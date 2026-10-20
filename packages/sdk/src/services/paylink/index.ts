@@ -34,6 +34,7 @@ export {
   POT_ACTION_CODES,
   POT_LEGS,
   POT_MEMO_MAX_BYTES,
+  POT_MAX_CREDITS,
   POT_PROPOSAL_TTL_SECONDS,
   potProposalFromWire,
   potProposalNullifier,

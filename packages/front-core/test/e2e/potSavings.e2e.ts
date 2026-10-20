@@ -54,7 +54,7 @@ import { liveSkySandbox } from "../../../sdk/test/utils/liveSkySandbox.js"
 import {
   buildPotPayoutTicket,
   landPotPayouts,
-  runPotSavingsPass,
+  scanPotSavings,
   scanPotArrivals,
 } from "../../src/core/services/pots/potSavings"
 import { buildSavingsMove } from "../../src/core/services/savings/savingsMoveBuild"
@@ -68,7 +68,7 @@ import { readSavingsPrice, readSavingsVault } from "../../src/core/services/savi
 const ADDED = [200n * 10n ** 18n, 120n * 10n ** 18n]
 
 describe("a pot that saves", () => {
-  it("each add lands as sUSDS credited to its member, and a close pays each member DAI", async () => {
+  it("each add lands as sUSDS for its member, and a close credits and pays each member DAI", async () => {
     const { dai, sky, client } = await liveSkySandbox()
     const { wallet, node, accounts, sponsoredFeePaymentMethod } = await setupTest()
     const advance = () => advanceChain(wallet, accounts[0]!, sponsoredFeePaymentMethod)
@@ -248,8 +248,8 @@ describe("a pot that saves", () => {
         (await depositOf(sky.portal, commitments[1]!.toString(), scanFrom)).amount!,
       ]
 
-      // The background pass finds both arrivals, parks them for the pot and credits each to its slot.
-      const pass = await runPotSavingsPass({
+      // The read-only pass finds both arrivals and parks them for the pot. It sends nothing.
+      const pass = await scanPotSavings({
         scan: async () =>
           (
             await scanPotArrivals(client, {
@@ -260,15 +260,10 @@ describe("a pot that saves", () => {
           ).arrivals,
         credited: (arrivals) => a.paylink.creditedSplitArrivals(params, arrivals),
         park: (one) => a.paylink.parkSplitArrivals(params, [one]),
-        credit: async (arrivals) =>
-          a.paylink.creditSplitArrivals(params, arrivals, { sponsor: await a.sponsor() }),
-        paused: async () => false,
-        push: async () => [],
       })
-      expect(pass.creditTxs.length).toBeGreaterThan(0)
-      expect(pass.pending).toEqual([])
-      const credited = await a.paylink.getSplitLinkStatus(params)
-      expect(credited.slots).toEqual(arrived)
+      expect(pass.parked.map((x) => x.amount)).toEqual(arrived)
+      const uncredited = await a.paylink.getSplitLinkStatus(params)
+      expect(uncredited.slots).toEqual([0n, 0n])
 
       // Each member signs where their slot pays out, at a fresh quote.
       const sharePrice = (
@@ -301,12 +296,14 @@ describe("a pot that saves", () => {
         })
       const tickets: PayoutTicket[] = [await ticketFor(a, 0), await ticketFor(b, 1)]
 
-      // Close 2-of-2 as added: the executor's pushes burn each slot to its ticket's escrow.
+      // Close 2-of-2 as added. The run credits both arrivals in its own tx, which also initialises
+      // both slots, then its follow-ups burn each slot to its ticket's escrow with no signature.
       const close: PotProposal = newPotProposal("close", 2, {
         validUntil: now + 7n * 86400n,
         shares: arrived,
-        slotsTotal: credited.potTotal,
-        approvedActions: credited.approvedActions,
+        credits: pass.parked,
+        slotsTotal: uncredited.potTotal + arrived[0]! + arrived[1]!,
+        approvedActions: uncredited.approvedActions,
       })
       const sign = async (m: typeof a, memberIndex: number) => ({
         memberIndex,
@@ -338,7 +335,10 @@ describe("a pot that saves", () => {
           tickets: (slot) => tickets[slot],
         },
       )
-      expect(closed.pushTxHashes).toHaveLength(2)
+      expect(closed.creditTxHashes).toEqual([])
+      const followUps = await closed.followUps
+      expect(followUps.error).toBeUndefined()
+      expect(followUps.txHashes).toHaveLength(2)
       const settled = await a.paylink.getSplitLinkStatus(params)
       expect(settled.ended).toBe("closed")
       expect(settled.slots).toEqual([0n, 0n])

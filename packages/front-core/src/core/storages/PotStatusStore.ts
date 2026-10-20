@@ -22,6 +22,11 @@ export interface PotStatusSnapshot {
   held: string
   /** Each slot's claim, in roster order; absent on a snapshot taken before it was recorded. */
   slots?: string[]
+  /**
+   * What each member has in the pot, counted or not (`potBalance`'s `perMember`), roster order. Set by
+   * whoever read the adds; absent otherwise.
+   */
+  added?: string[]
   contributions: { memberIndex: number; amount: string }[]
   pendingPayouts: { memberIndex: number; amount: string }[]
   seenAt: number
@@ -31,10 +36,12 @@ export function potStatusSnapshot(
   pot: { fragment: string; name?: string },
   status: SplitLinkStatus,
   seenAt: number = Date.now(),
+  added?: bigint[],
 ): PotStatusSnapshot {
   return {
     fragment: pot.fragment,
     ...(pot.name ? { name: pot.name } : {}),
+    ...(added ? { added: added.map(String) } : {}),
     memberCount: status.memberCount,
     settled: status.settled,
     ended: status.ended,

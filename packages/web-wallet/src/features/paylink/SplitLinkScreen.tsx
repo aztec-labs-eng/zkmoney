@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { type PaylinkParams, type PotMemberSignature, type PotProposal } from "@obsidion/sdk"
+import {
+  POT_MAX_CREDITS,
+  type PaylinkParams,
+  type PotMemberSignature,
+  type PotProposal,
+} from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
@@ -40,11 +45,11 @@ import {
   ownPotKeyMatches,
   potGoalCheck,
   potHasCreditsToPush,
-  potRaised,
   potJoinedSlots,
   potJoinStore,
-  pushPotCredits,
+  refundEveryone,
   runPotProposal,
+  sendPotPayouts,
   signPotProposals,
   splitLinkStatus,
   splitMemberIndex,
@@ -55,6 +60,7 @@ import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { paylinkEscrowAddress } from "./potRoster"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
+import { potBalanceOf } from "./potBalanceView"
 import { potDepositTally, potMemberStealthSecret } from "./potDeposits"
 import { currentPotAddress, potAddressKey, rememberPotAddress } from "./potAddress"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -72,8 +78,6 @@ import {
   isApproved,
   payoutAmounts,
   POT_MOVE_ETA,
-  POT_MOVE_MINUTES,
-  potAddedByMember,
   type PotFunds,
   type PotProposalGroup,
 } from "./potProposals"
@@ -84,9 +88,11 @@ import {
   potEarned,
   potGrossUp,
   potOutProblem,
+  potPendingArrivals,
   potSaves,
   potShares,
   potSharePrice,
+  potSkyAddressFunded,
   potSkyDepositAddress,
   potValue,
   potVersionGate,
@@ -133,7 +139,7 @@ type Host = "app" | "link"
 
 /** Polling cadence while the tab is visible; store pushes and visibility changes refresh sooner. */
 const LIVE_REFRESH_MS = 20_000
-/** How long after the refund date a wallet waits before pushing slots, so the chain has passed it. */
+/** How long after the refund date "Refund everyone" shows, so the chain's clock has passed it. */
 const REFUND_DATE_MARGIN_S = 300n
 const NUDGE_EVERY_MS = 60 * 60 * 1000
 
@@ -243,6 +249,9 @@ export function SplitLinkScreen({
     minimum?: bigint
   }>()
   const deriving = useRef(false)
+  const shownAddress = useRef(depositAddress)
+  shownAddress.current = depositAddress
+  const [sendingPayouts, setSendingPayouts] = useState(false)
   const { copied, copy } = useCopy()
   const [depositRecords, setDepositRecords] = useState(() => getSipaDepositGateway().records())
   useEffect(() => getSipaDepositGateway().subscribe(setDepositRecords), [])
@@ -372,16 +381,40 @@ export function SplitLinkScreen({
       }
       void syncPotJoin(deps, fragment).catch((e) => console.warn("[pots] join sync failed", e))
       // The bell diffs these reads; the screen's are the freshest.
-      void paylinkEscrowAddress(fragment, params).then((escrow) =>
-        PotStatusStore.get(webStorage).put(
-          escrow.toString(),
-          potStatusSnapshot({ fragment, name: sanitizePotName(params.name) }, status),
-        ),
-      )
+      void paylinkEscrowAddress(fragment, params)
+        .then((escrow) => {
+          const { perMember } = potBalanceOf({
+            status,
+            fragment,
+            decimals,
+            ...(potSaves(params)
+              ? { arrivals: potPendingArrivals(escrow.toString()) }
+              : { records: getSipaDepositGateway().records() }),
+          })
+          return PotStatusStore.get(webStorage).put(
+            escrow.toString(),
+            potStatusSnapshot(
+              { fragment, name: sanitizePotName(params.name) },
+              status,
+              Date.now(),
+              perMember,
+            ),
+          )
+        })
+        .catch((e) => console.warn("[pots] status snapshot failed", e))
+      // Each deposit gets a fresh address: once DAI reaches the shown one, the next is made.
+      const shown = shownAddress.current
+      if (potSaves(params) && shown?.ready) {
+        void potSkyAddressFunded(deps, fragment, shown.address)
+          .then((funded) => {
+            if (funded) setDepositAddress((d) => (d?.address === shown.address ? undefined : d))
+          })
+          .catch(() => undefined)
+      }
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e))
     }
-  }, [deps, params, fragment])
+  }, [deps, params, fragment, decimals])
 
   // Live: poll while visible, refresh on return to the tab, on every signature and every join.
   useEffect(() => {
@@ -403,26 +436,6 @@ export function SplitLinkScreen({
     live.trigger()
     return () => live.stop()
   }, [refresh, deps, params])
-
-  // Payouts are pushed, never claimed: any member's wallet that sees credits left pays them out.
-  const pushTried = useRef(0)
-  useEffect(() => {
-    if (!deps || !params || !status || busy) return
-    const now = BigInt(Math.floor(Date.now() / 1000))
-    const byAddress = saves
-      ? 0n
-      : potDepositTally(depositRecords, fragment, status.memberCount, decimals).byMember.reduce(
-          (a, b) => a + b,
-          0n,
-        )
-    const goal = potGoalCheck(params, status, { saves, sharePrice: price?.sharePrice, byAddress })
-    if (!potHasCreditsToPush(status, now - REFUND_DATE_MARGIN_S, goal)) return
-    if (Date.now() - pushTried.current < LIVE_REFRESH_MS * 3) return
-    pushTried.current = Date.now()
-    void pushPotCredits(deps, fragment, { afterRefundDate: !status.ended })
-      .then(() => refresh())
-      .catch((e) => console.warn("[pots] payout push failed", e))
-  }, [deps, params, status, busy, fragment, refresh, saves, price, depositRecords, decimals])
 
   if (!getConfig().splitLinksEnabled) {
     return (
@@ -511,28 +524,33 @@ export function SplitLinkScreen({
   const creatorOnly = status.mode === "creator-only"
   const need = approvalsNeeded(status.mode, status.threshold)
 
-  const contributed = members.map((_, i) =>
-    status.contributions.filter((c) => c.memberIndex === i).reduce((acc, c) => acc + c.amount, 0n),
+  // Every add shows as soon as it is seen: a pot that saves from its arrival scan, a DAI pot from
+  // its deposits by address. A run counts them on chain.
+  const balance = potBalanceOf({
+    status,
+    fragment,
+    decimals,
+    ...(saves ? { arrivals } : { records: depositRecords }),
+  })
+  // A DAI pot's claimed deposits by address: in its balance, in no slot, so a refund pays them as extras.
+  const byAddress = saves
+    ? members.map(() => 0n)
+    : potDepositTally(depositRecords, fragment, members.length, decimals).byMember
+  const contributed = members.map(
+    (_, i) =>
+      status.contributions
+        .filter((c) => c.memberIndex === i)
+        .reduce((acc, c) => acc + c.amount, 0n) + balance.uncounted[i]!,
   )
-  // A pot that saves takes no SIPA deposits: its arrivals are credited to slots instead.
-  const tally = saves
-    ? { byMember: [] as bigint[], inFlight: [] as bigint[] }
-    : potDepositTally(depositRecords, fragment, members.length, decimals)
-  const byAddress = members.map((_, i) => tally.byMember[i] ?? 0n)
-  const matched = byAddress.reduce((a, b) => a + b, 0n)
-  const arriving = members.map((_, i) =>
-    arrivals.filter((a) => a.memberIndex === i).reduce((acc, a) => acc + a.amount, 0n),
-  )
-  // Only parked arrivals are in the balance; the rest are still on their way to L2.
-  const parked = arrivals.filter((a) => a.parked).reduce((acc, a) => acc + a.amount, 0n)
-  const cash = status.held - parked
-  const outside = cash > status.potTotal ? cash - status.potTotal : 0n
-  const unmatched = outside > matched ? outside - matched : 0n
   const pending = status.pendingPayouts.reduce((a, p) => a + p.amount, 0n)
   const funds: PotFunds = {
-    cash: cash > 0n ? cash : 0n,
+    spendable: balance.spendable,
     pending,
     slots: status.slots,
+    credits: arrivals
+      .filter((a) => a.parked)
+      .slice(0, POT_MAX_CREDITS)
+      .map(({ memberIndex, leafIndex, amount }) => ({ memberIndex, leafIndex, amount })),
     actions: status.approvedActions,
   }
   const myAdds = savingsMoves.filter(
@@ -575,10 +593,10 @@ export function SplitLinkScreen({
     decimals,
     funds,
     ...(params.potGoal ? { goal: params.potGoal } : {}),
-    contributed: potAddedByMember(contributed, byAddress),
-    added: potAddedByMember(status.slots, byAddress),
+    contributed,
+    added: balance.perMember,
     byAddress,
-    unattributed: unmatched,
+    unattributed: balance.unattributed,
     need,
     creatorOnly,
     ...(groupTab ? { groupTab } : {}),
@@ -627,7 +645,24 @@ export function SplitLinkScreen({
   const run = async (proposal: PotProposal, signatures: PotMemberSignature[]) => {
     const result = await runPotProposal(deps, fragment, proposal, signatures)
     if (proposal.settles) groupTab?.onPayout?.(proposal, result.txHash)
+    setSendingPayouts(true)
+    void result.followUps.finally(() => {
+      setSendingPayouts(false)
+      void refresh()
+    })
   }
+
+  /** Sends what the pot owes from this tap: payouts left after it ended, or a refund past its date. */
+  const sendPayouts = () =>
+    void act("execute", async () => {
+      setSendingPayouts(true)
+      try {
+        if (status.ended) await sendPotPayouts(deps, fragment)
+        else await refundEveryone(deps, fragment, byAddress)
+      } finally {
+        setSendingPayouts(false)
+      }
+    })
 
   /** A burn is checked against the profile, the link and the member's ticket before it is signed. */
   const assertOutOk = async (proposal: PotProposal) => {
@@ -684,7 +719,7 @@ export function SplitLinkScreen({
   }
 
   // The goal is in DAI; the pot's figures are at the vault's price when it saves.
-  const held = toDai(funds.cash)
+  const held = toDai(balance.total)
   const goal = params.potGoal
   const goalLine = goal
     ? `${held >= goal ? "Goal reached · " : ""}${fmtDai(held)} of ${fmtDai(goal)}${
@@ -787,6 +822,9 @@ export function SplitLinkScreen({
     const ending = endingProposal(status.ended, groups, executed)
     const stillPending = (i: number) => status.pendingPayouts.some((p) => p.memberIndex === i)
     const late = status.held > pending ? status.held - pending : 0n
+    // Late arrivals to a pot that saves are credited to their adder and paid back by the same tap.
+    const owed = status.pendingPayouts.length > 0 || (saves && funds.credits.length > 0)
+    const sendLabel = sendingPayouts ? "sending" : "not sent yet"
     const mine = amounts[meIdx] ?? 0n
     const paidTotal = amounts.reduce((a, b) => a + b, 0n)
     const interest =
@@ -814,7 +852,9 @@ export function SplitLinkScreen({
             {mine === 0n
               ? "went to members"
               : stillPending(meIdx)
-              ? "is on its way to your balance"
+              ? sendingPayouts
+                ? "is on its way to your balance"
+                : "is waiting to be sent"
               : "is in your balance"}
           </span>
         </div>
@@ -829,11 +869,9 @@ export function SplitLinkScreen({
               label={who(i)}
               trailing={
                 <span className="ww-pot-row__amount">
-                  {!stillPending(i)
-                    ? figure(amounts[i] ?? 0n)
-                    : saves
-                    ? `On its way · about ${POT_MOVE_MINUTES} min`
-                    : `${figure(amounts[i] ?? 0n)} · sending`}
+                  {stillPending(i)
+                    ? `${figure(amounts[i] ?? 0n)} · ${sendLabel}`
+                    : figure(amounts[i] ?? 0n)}
                 </span>
               }
             />
@@ -864,7 +902,15 @@ export function SplitLinkScreen({
           </span>
         )}
         <div className="ww-pot-foot">
+          {owed && (
+            <PrimaryGradientButton
+              title={sendingPayouts ? "Sending payouts…" : "Send payouts"}
+              isDisabled={!!busy || sendingPayouts}
+              onClick={sendPayouts}
+            />
+          )}
           <PrimaryGradientButton
+            buttonStyle={owed ? "dark" : "gradient"}
             title={groupId ? "Back to the group" : "Done"}
             onClick={() => (groupId ? navigate(groupRoute(groupId)) : leave())}
           />
@@ -875,13 +921,15 @@ export function SplitLinkScreen({
 
   // ── Open ──
   const percent = goal && goal > 0n ? Number((held * 100n) / goal) : 0
-  const raised = potRaised(status, { saves, sharePrice, byAddress: matched })
-  const pastRefundDate =
-    status.expiresAt > 0n &&
-    BigInt(Math.floor(nowSec)) > status.expiresAt &&
-    !(goal && (raised === undefined || raised >= goal))
+  const uncounted = balance.uncounted.reduce((a, b) => a + b, 0n)
+  const pastRefundDate = potHasCreditsToPush(
+    status,
+    BigInt(Math.floor(nowSec)) - REFUND_DATE_MARGIN_S,
+    potGoalCheck(params, status, { saves, sharePrice, uncounted }),
+    balance.uncounted,
+  )
   const rate = savingsRate(price?.apy)
-  const addedBy = members.map((_, i) => contributed[i]! + byAddress[i]!)
+  const addedBy = balance.perMember
   const adders = addedBy.filter((a) => a > 0n).length
   const decides = creatorOnly
     ? meIdx === 0
@@ -947,6 +995,15 @@ export function SplitLinkScreen({
           {locked}
         </span>
       )}
+      {pastRefundDate && (
+        <div style={{ marginTop: 14 }}>
+          <PrimaryGradientButton
+            title={sendingPayouts ? "Refunding…" : "Refund everyone"}
+            isDisabled={!!busy || sendingPayouts}
+            onClick={sendPayouts}
+          />
+        </div>
+      )}
       <div className="ww-group-pot__buttons" style={{ marginTop: 14 }}>
         <PrimaryGradientButton
           title="Add to the pot"
@@ -1009,13 +1066,10 @@ export function SplitLinkScreen({
         <div className="ww-pay__summary" style={{ gap: 12, padding: 14, borderRadius: 20 }}>
           {members.map((_, i) => {
             const amount = addedBy[i]!
-            const onTheWay = saves ? arriving[i] : tally.inFlight[i]
             const value = !joined.includes(i)
               ? "Waiting to join"
               : amount > 0n
-              ? figure(amount) + (onTheWay ? ` · ${fmt(onTheWay)} on its way` : "")
-              : onTheWay
-              ? `${fmt(onTheWay)} on its way`
+              ? figure(amount)
               : "Nothing yet"
             return (
               <MemberRow
@@ -1030,12 +1084,12 @@ export function SplitLinkScreen({
               />
             )
           })}
-          {unmatched > 0n && (
+          {balance.unattributed > 0n && (
             <MemberRow
               seed="?"
               label="Anonymous"
               colors={ANONYMOUS}
-              trailing={<span className="ww-pot-row__amount">{figure(unmatched)}</span>}
+              trailing={<span className="ww-pot-row__amount">{figure(balance.unattributed)}</span>}
             />
           )}
           {adding > 0n && (

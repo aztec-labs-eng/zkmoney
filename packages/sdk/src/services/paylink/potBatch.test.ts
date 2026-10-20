@@ -134,9 +134,10 @@ describe("potBatch", () => {
     expect(est.frames.filter((f) => f.fn === "settle_slots")).toHaveLength(2)
   })
 
-  it("fills the FPC's five calls with one push_out, and pushes a pot that saves one slot a tx", () => {
+  it("sends a push_out with no account call, one slot a tx", () => {
     const est = estimatePotPushOut({ memberCount: 10, sponsored: true })
-    expect(est.calls).toBe(5)
+    // push_out, two broadcasts and the TEE publish.
+    expect(est.calls).toBe(4)
     expect(est.fits).toBe(true)
     expect(maxPotPushes({ memberCount: 10, sponsored: true, saves: true })).toBe(1)
   })
@@ -148,12 +149,61 @@ describe("potBatch", () => {
       sponsored: true,
     })
     expect(est.frames[0]).toEqual({ fn: "credit", nullifiers: 5, noteHashes: 5, logs: 5, calls: 0 })
-    expect(est.calls).toBe(2)
+    expect(est.calls).toBe(1)
     expect(estimatePotCredit([], { memberCount: 2, sponsored: true }).fits).toBe(false)
     expect(
       estimatePotCredit(Array(5).fill({ memberIndex: 0 }), { memberCount: 2, sponsored: true })
         .fits,
     ).toBe(false)
+  })
+
+  it("prices the account call only for a signed call", () => {
+    const close = newPotProposal("close", 2, { shares: ones(2) })
+    const signed = estimatePotBatch(close, { memberCount: 2, sponsored: true })
+    const credit = estimatePotCredit([{ memberIndex: 0 }], { memberCount: 2, sponsored: true })
+    const push = estimatePotPush([0], { memberCount: 2, sponsored: true })
+    expect(signed.calls).toBe(2)
+    expect(credit.calls).toBe(1)
+    expect(push.calls).toBe(2)
+    const unsignedFpc = 640 + 32
+    expect(credit.daGas).toBe(unsignedFpc + 608 + 632)
+  })
+
+  it("folds a credit of four arrivals into a 10-member close of a pot that saves", () => {
+    const close = newPotProposal("close", 10, { shares: ones(10) })
+    const est = estimatePotBatch(close, {
+      memberCount: 10,
+      sponsored: true,
+      credits: { arrivals: 4, slots: 4 },
+    })
+    expect(est.fits).toBe(true)
+    expect(est.calls).toBe(3)
+    expect(est.daGas).toBe(12_992)
+    expect(est.frames[0]).toEqual({ fn: "credit", nullifiers: 8, noteHashes: 8, logs: 8, calls: 0 })
+    const bare = estimatePotBatch(close, { memberCount: 10, sponsored: true })
+    expect(est.daGas - bare.daGas).toBe(608 * 4 + 632 * 4)
+  })
+
+  it("refuses a folded credit over four arrivals", () => {
+    const close = newPotProposal("close", 10, { shares: ones(10) })
+    const est = estimatePotBatch(close, {
+      memberCount: 10,
+      sponsored: true,
+      credits: { arrivals: 5, slots: 2 },
+    })
+    expect(est.fits).toBe(false)
+    expect(est.problem).toMatch(/credit/)
+  })
+
+  it("leaves less room for inline pushes when a credit rides the close", () => {
+    const close = newPotProposal("close", 10, { shares: ones(10) })
+    const bare = maxInlinePotPushes(close, { memberCount: 10, sponsored: true })
+    const credited = maxInlinePotPushes(close, {
+      memberCount: 10,
+      sponsored: true,
+      credits: { arrivals: 4, slots: 4 },
+    })
+    expect(credited).toBeLessThan(bare)
   })
 
   it("splits credited slots into push batches", () => {

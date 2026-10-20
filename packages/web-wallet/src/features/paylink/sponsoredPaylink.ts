@@ -35,9 +35,11 @@ import {
   readClaimFpcAllowance,
   UnknownRailError,
   ClaimBatchFullError,
+  NeedsUserTap,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SigningOrigin,
   type TeeSigner,
   type TokenService,
   type WithdrawalOptions,
@@ -113,7 +115,6 @@ import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
@@ -327,7 +328,7 @@ export async function finishPaylinkRow(
 }
 
 export async function failPaylinkRow(queueId: string, error: unknown): Promise<void> {
-  if (isPasskeyCancelled(error)) {
+  if (isFlowCancelled(error)) {
     // Completion clears queueId, so remove the pre-submit row before releasing its tracking.
     const removed = await TransactionStorage.get(webStorage)
       .removeTransaction((tx) => tx.queueId === queueId && !tx.txHash)
@@ -796,6 +797,8 @@ export interface ClaimSponsoredLinkOptions {
   fundRegistration?: boolean
   /** {@link CLAIM_BATCHES_REGISTRATION_BROADCAST} for this claim. */
   batchRegistrationBroadcast?: boolean
+  /** "background" for Home's own try: one that needs the passkey stops with `NeedsUserTap`. */
+  origin?: SigningOrigin
 }
 
 /** Resolves to the claim tx hash. */
@@ -856,7 +859,9 @@ async function claimSponsoredLinkFlow(
     )
     const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
     publish = slice?.unpublished
-      ? await prepare.within(registrationPublish(deps, slice.unpublished, batched))
+      ? await prepare.within(
+          registrationPublish(deps, slice.unpublished, batched, opts?.origin ?? "tap"),
+        )
       : undefined
     // What follows sends, and is never cut short.
     prepare.clear()
@@ -869,6 +874,7 @@ async function claimSponsoredLinkFlow(
     const send = (broadcasts?: ContractFunctionInteraction[]) =>
       svc.claimSponsoredPaylink(params, sponsor, {
         operationId,
+        origin: opts?.origin ?? "tap",
         ...(isEmail ? { zkProof } : {}),
         ...(voucherRail
           ? {
@@ -1112,6 +1118,7 @@ async function registrationPublish(
   deps: SponsoredPaylinkDeps,
   record: PendingRegistrationRecord,
   batched: boolean,
+  origin: SigningOrigin,
 ) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
@@ -1137,8 +1144,9 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record)
+    built = await registrationBroadcastPayload(deps.wallet, config, record, origin)
   } catch (err) {
+    if (err instanceof NeedsUserTap) throw err
     throw new RegistrationFundingError(
       "unpublished",
       `the registration's deposit address cannot be published yet: ${

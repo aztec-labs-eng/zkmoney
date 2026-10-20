@@ -20,13 +20,16 @@ import {
   buildPotPayoutTicket,
   findPotDepositEscrows,
   landPotPayouts,
+  POT_DEPOSIT_ADDRESS_REUSE_MS,
+  POT_DEPOSIT_REBROADCAST_MS,
   pickPayoutTicket,
-  planPotCredits,
-  potCreditsPaused,
   potDaiValues,
+  potDepositAddressReusable,
+  potDepositNeedsRebroadcast,
   potMoney,
-  runPotSavingsPass,
   scanPotArrivals,
+  scanPotSavings,
+  unknownPotCredits,
   ticketNeedsRefresh,
 } from "../../../src/core/services/pots"
 
@@ -122,24 +125,7 @@ describe("payout tickets", () => {
   })
 })
 
-describe("arrivals and credits", () => {
-  it("pauses credits while a close, refund or sweep is live or a run is in flight", () => {
-    expect(potCreditsPaused([{ action: "pay", live: true }], false)).toBe(false)
-    expect(potCreditsPaused([{ action: "close", live: false }], false)).toBe(false)
-    for (const action of ["close", "refund", "sweep"] as const) {
-      expect(potCreditsPaused([{ action, live: true }], false)).toBe(true)
-    }
-    expect(potCreditsPaused([], true)).toBe(true)
-  })
-
-  it("credits small arrivals only alongside one at the minimum", () => {
-    const small = arrival(0, 1n, 5n)
-    const big = arrival(1, 2n, 50n)
-    expect(planPotCredits([small], { paused: false, minimum: 10n })).toEqual([])
-    expect(planPotCredits([small, big], { paused: false, minimum: 10n })).toEqual([small, big])
-    expect(planPotCredits([big], { paused: true, minimum: 10n })).toEqual([])
-  })
-
+describe("arrivals", () => {
   it("leaves pending arrivals out of the cash and values the pot at the share price", () => {
     const money = { held: 1_000n, slots: [300n, 400n], pending: [arrival(0, 1n, 100n)] }
     expect(potMoney(money)).toEqual({ cash: 900n, pending: 100n, unattributed: 200n })
@@ -174,42 +160,54 @@ describe("arrivals and credits", () => {
     )
   })
 
-  it("parks what it can, credits only that, and pushes", async () => {
+  it("names the credits a signer's own scan does not hold", () => {
+    const seen = [arrival(0, 1n, 5n), arrival(1, 2n, 6n)]
+    expect(unknownPotCredits([arrival(1, 2n, 6n)], seen)).toEqual([])
+    expect(unknownPotCredits([arrival(1, 2n, 7n), arrival(0, 3n, 5n)], seen)).toEqual([
+      arrival(1, 2n, 7n),
+      arrival(0, 3n, 5n),
+    ])
+  })
+
+  it("parks what it can and sends nothing", async () => {
     const a = arrival(0, 1n)
     const b = arrival(1, 2n)
     const c = arrival(1, 3n)
-    const credit = vi.fn(async () => ["0xcredit"])
-    const push = vi.fn(async () => ["0xpush"])
-    const result = await runPotSavingsPass({
+    const result = await scanPotSavings({
       scan: async () => [a, b, c],
       credited: async () => [true, false, false],
       park: async (x) => {
         if (x === c) throw new Error("No L1 to L2 message found")
       },
-      credit,
-      paused: async () => false,
-      push,
     })
-    expect(credit).toHaveBeenCalledWith([b])
-    expect(result).toEqual({
-      pending: [c],
-      parked: [],
-      creditTxs: ["0xcredit"],
-      pushTxs: ["0xpush"],
-    })
+    expect(result).toEqual({ pending: [b, c], parked: [b] })
+  })
+})
 
-    credit.mockClear()
-    const paused = await runPotSavingsPass({
-      scan: async () => [b],
-      credited: async () => [false],
-      park: async () => undefined,
-      credit,
-      paused: async () => true,
-      push,
-    })
-    expect(credit).not.toHaveBeenCalled()
-    expect(paused.pending).toEqual([b])
-    expect(paused.parked).toEqual([b])
+describe("deposit address rotation", () => {
+  const fresh = { createdAtMs: 0, balance: 0n, tipCovers: true, nowMs: 60_000 }
+
+  it("shows an address again only while nothing reached it, it is young and its tip covers", () => {
+    expect(potDepositAddressReusable(fresh)).toBe(true)
+    expect(potDepositAddressReusable({ ...fresh, balance: 1n })).toBe(false)
+    expect(potDepositAddressReusable({ ...fresh, fundedAtMs: 30_000 })).toBe(false)
+    expect(potDepositAddressReusable({ ...fresh, tipCovers: false })).toBe(false)
+    expect(potDepositAddressReusable({ ...fresh, nowMs: POT_DEPOSIT_ADDRESS_REUSE_MS })).toBe(false)
+  })
+
+  it("broadcasts a funded escrow's run again at most every 30 minutes", () => {
+    const funded = { balance: 50n, relayerTip: 5n, nowMs: 10 * POT_DEPOSIT_REBROADCAST_MS }
+    expect(potDepositNeedsRebroadcast(funded)).toBe(true)
+    expect(potDepositNeedsRebroadcast({ ...funded, broadcastAtMs: funded.nowMs - 60_000 })).toBe(
+      false,
+    )
+    expect(
+      potDepositNeedsRebroadcast({
+        ...funded,
+        broadcastAtMs: funded.nowMs - POT_DEPOSIT_REBROADCAST_MS,
+      }),
+    ).toBe(true)
+    expect(potDepositNeedsRebroadcast({ ...funded, balance: 5n })).toBe(false)
   })
 })
 

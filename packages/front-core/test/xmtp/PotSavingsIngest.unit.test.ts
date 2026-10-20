@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
-  buildPotAddress,
   buildPotJoin,
   buildPotPaid,
   buildPotPayoutTicket,
-  type AztecPotAddressContent,
   type AztecPotJoinContent,
   type AztecPotPaidContent,
   type AztecPotPayoutTicketContent,
@@ -51,7 +49,6 @@ const ticketMessage = (validUntil: number, sig?: string) =>
 
 function harness(verify: () => Promise<boolean> = async () => true) {
   const tickets = new PotTicketStore(new InMemoryStorageAdapter())
-  const addresses: AztecPotAddressContent[] = []
   const paid: AztecPotPaidContent[] = []
   const ingest = new PotSavingsIngest(
     tickets,
@@ -59,13 +56,12 @@ function harness(verify: () => Promise<boolean> = async () => true) {
     { verify },
     { resolveTagIdentity: async () => ({ xmtpAddress: PEER, l2Address: MEMBERS[1] }) },
     {
-      address: async (c) => (addresses.push(c), true),
       paid: async (c) => (paid.push(c), true),
     },
     undefined,
     () => NOW,
   )
-  return { tickets, ingest, addresses, paid }
+  return { tickets, ingest, paid }
 }
 
 describe("PotSavingsIngest", () => {
@@ -102,20 +98,8 @@ describe("PotSavingsIngest", () => {
     })
   })
 
-  it("hands on a member's address and an outsider's payout", async () => {
-    const { ingest, addresses, paid } = harness()
-    const address = buildPotAddress({
-      potAddress: POT,
-      networkId: "aztec-sandbox",
-      memberIndex: 1,
-      factory: "0x" + "cd".repeat(20),
-      escrowArgs: { ...ticket(1).escrowArgs, route: 0 },
-      senderTag: "bob",
-    }) as AztecPotAddressContent
-    expect(await ingest.ingest(address, [PEER])).toEqual({
-      status: "accepted",
-      kind: "pot-address",
-    })
+  it("hands on an outsider's payout", async () => {
+    const { ingest, paid } = harness()
     const payout = buildPotPaid({
       networkId: "aztec-sandbox",
       portal: "0x" + "66".repeat(20),
@@ -127,7 +111,6 @@ describe("PotSavingsIngest", () => {
       senderTag: "bob",
     }) as AztecPotPaidContent
     expect(await ingest.ingest(payout, [PEER])).toEqual({ status: "accepted", kind: "pot-paid" })
-    expect(addresses).toHaveLength(1)
     expect(paid).toHaveLength(1)
   })
 

@@ -80,6 +80,7 @@ vi.mock("@obsidion/front-core", async () => {
     sanitizePotName: (v: unknown) =>
       typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
     money: actual.money,
+    potBalance: actual.potBalance,
     parsePotInviteRequestId: actual.parsePotInviteRequestId,
     parsePotLinkRequestId: actual.parsePotLinkRequestId,
     potInviteRequestId: actual.potInviteRequestId,
@@ -100,10 +101,16 @@ vi.mock("../src/features/paylink/linkRecords", () => ({
 const paylinkDeps = {}
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => paylinkDeps }))
 vi.mock("../src/features/paylink/splitLink", () => ({
-  splitLinkStatus: (...args: unknown[]) => splitStatus(...(args as [])),
+  splitLinkStatus: async (...args: unknown[]) => ({
+    params: {},
+    ...(await splitStatus(...(args as []))),
+  }),
   decodeSplitFragment: (fragment: string) => ({ potGoal: goals[fragment] }),
 }))
 vi.mock("../src/ui/hooks", () => ({ useBack: () => () => {} }))
+vi.mock("../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => ({ records: () => [] }),
+}))
 // Group pots have their own suite.
 vi.mock("../src/features/group/groupPot", () => ({
   useGroupPots: () => new Map(),

@@ -14,6 +14,7 @@ import {
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { getOperationStore } from "../operations/operations"
 import { onUserFlowsIdle, trackBackgroundProve, userFlowActive } from "../provingGate"
 import { broadcastState } from "./broadcastState"
@@ -24,6 +25,8 @@ export const WAIT_MS = 30_000
 /** Why the ledger waits on a broadcast, as the executors report it to a status row. */
 export const WAITING_FOR_UNLOCK = "Waiting for unlock"
 export const WAITING_FOR_REGISTRATION = "Waiting for the tag to register"
+/** A rebuild needs the passkey, which only the user's tap may raise. */
+export const WAITING_FOR_TAP = "Waiting for your tap"
 
 let ledger: BroadcastLedger | undefined
 
@@ -35,6 +38,7 @@ export function getBroadcastLedger(): BroadcastLedger {
 export function resetBroadcastsForTests(): void {
   ledger = undefined
   freshPayloads.clear()
+  tapped.clear()
 }
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
@@ -44,8 +48,93 @@ export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number
   return Number(terms > 0n && terms < claim ? terms : claim) * 1000
 }
 
-/** Payloads a session just signed, so the first attempt needs no re-sign. Gone on reload. */
-export const freshPayloads = new Map<string, RegistrationBroadcastPayload>()
+const PAYLOAD_PREFIX = "webwallet.registration.payload."
+
+const payloadJson = (payload: RegistrationBroadcastPayload) =>
+  JSON.stringify(payload, (_, v: unknown) =>
+    typeof v === "bigint" ? { $bigint: v.toString() } : v,
+  )
+
+const payloadFromJson = (raw: string) =>
+  JSON.parse(raw, (_, v: unknown) =>
+    v && typeof v === "object" && Object.keys(v).length === 1 && "$bigint" in v
+      ? BigInt((v as { $bigint: string }).$bigint)
+      : v,
+  ) as RegistrationBroadcastPayload
+
+/**
+ * Signed payloads by SIPA address, kept in wallet storage so a reload reuses them while their
+ * deadline holds instead of signing again.
+ */
+class PayloadCache {
+  private readonly held = new Map<string, RegistrationBroadcastPayload>()
+
+  get(address: string): RegistrationBroadcastPayload | undefined {
+    const key = address.toLowerCase()
+    const cached = this.held.get(key)
+    if (cached) return cached
+    try {
+      const raw = walletStorage.getItem(PAYLOAD_PREFIX + key)
+      if (!raw) return undefined
+      const payload = payloadFromJson(raw)
+      this.held.set(key, payload)
+      return payload
+    } catch {
+      return undefined
+    }
+  }
+
+  has(address: string): boolean {
+    return this.get(address) !== undefined
+  }
+
+  set(address: string, payload: RegistrationBroadcastPayload): void {
+    const key = address.toLowerCase()
+    this.held.set(key, payload)
+    try {
+      walletStorage.setItem(PAYLOAD_PREFIX + key, payloadJson(payload))
+    } catch {
+      // Kept for this page only.
+    }
+  }
+
+  delete(address: string): void {
+    const key = address.toLowerCase()
+    this.held.delete(key)
+    try {
+      walletStorage.removeItem(PAYLOAD_PREFIX + key)
+    } catch {
+      // Nothing was stored.
+    }
+  }
+
+  clear(): void {
+    this.held.clear()
+    try {
+      for (const key of walletStorage.keys())
+        if (key.startsWith(PAYLOAD_PREFIX)) walletStorage.removeItem(key)
+    } catch {
+      // Nothing was stored.
+    }
+  }
+}
+
+/** Payloads this wallet signed, so an attempt within their deadline needs no re-sign. */
+export const freshPayloads = new PayloadCache()
+
+/** Registration broadcasts the user tapped to finish: their next rebuild may raise the passkey. */
+const tapped = new Set<string>()
+
+/** Whether the next attempt at `address` came from the user's tap. Each tap covers one attempt. */
+export function takeRegistrationTap(address: string): boolean {
+  return tapped.delete(address.toLowerCase())
+}
+
+/** The user's tap on "Finish registration": the rebuild runs now and may ask for the passkey. */
+export async function finishRegistrationFromTap(address: string): Promise<void> {
+  tapped.add(address.toLowerCase())
+  await getBroadcastLedger().retryNow(address)
+}
 
 /** The session's payload, kept for when a sheet shows the address and owes its broadcast. */
 export function rememberRegistrationPayload(

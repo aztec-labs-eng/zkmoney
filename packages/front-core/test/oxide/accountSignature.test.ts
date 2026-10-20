@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { accountPersonalSignHash } from "@oxide/l1-contracts"
 import { privateKeyToAccount } from "viem/accounts"
 import { recoverAddress, type Hex } from "viem"
+import { NeedsUserTap } from "@obsidion/sdk"
 import { signAccountDigest, signAccountDigestWithPasskey } from "../../src/oxide/accountSignature"
 
 const bootstrap = privateKeyToAccount(`0x${"42".repeat(32)}`)
@@ -27,6 +28,7 @@ describe("account signatures", () => {
         hash,
         chainId,
         bootstrap,
+        origin: "tap",
         reader: { getCode: async () => code as Hex, readAuthKeys: async () => [] },
       })
       expect(
@@ -43,6 +45,7 @@ describe("account signatures", () => {
       hash,
       chainId,
       bootstrap,
+      origin: "tap",
       passkey: { key, sign },
       reader: {
         getCode: async () => "0x01",
@@ -56,6 +59,51 @@ describe("account signatures", () => {
     expect(sign).toHaveBeenCalledWith(accountPersonalSignHash(account, chainId, hash))
   })
 
+  it("never raises a passkey prompt outside a tap", async () => {
+    const sign = vi.fn(async () => auth)
+    const reader = {
+      getCode: async () => "0x01" as Hex,
+      readAuthKeys: async () => [{ key, metadata: "0x" as Hex }],
+    }
+    const passkey = { key, sign }
+    await expect(
+      signAccountDigest({
+        account,
+        hash,
+        chainId,
+        passkey,
+        reader,
+        bootstrap,
+        origin: "background",
+      }),
+    ).rejects.toBeInstanceOf(NeedsUserTap)
+    await expect(
+      signAccountDigestWithPasskey({
+        account,
+        hash,
+        chainId,
+        passkey,
+        reader,
+        origin: "background",
+      }),
+    ).rejects.toBeInstanceOf(NeedsUserTap)
+    expect(sign).not.toHaveBeenCalled()
+  })
+
+  it("signs with the bootstrap key in the background", async () => {
+    const signature = await signAccountDigest({
+      account,
+      hash,
+      chainId,
+      bootstrap,
+      origin: "background",
+      reader: { getCode: async () => "0x" as Hex, readAuthKeys: async () => [] },
+    })
+    expect(
+      await recoverAddress({ hash: accountPersonalSignHash(account, chainId, hash), signature }),
+    ).toBe(bootstrap.address)
+  })
+
   it("refuses a bootstrap fallback when another passkey is installed", async () => {
     const sign = vi.fn(async () => auth)
     await expect(
@@ -64,6 +112,7 @@ describe("account signatures", () => {
         hash,
         chainId,
         bootstrap,
+        origin: "tap",
         passkey: { key, sign },
         reader: {
           getCode: async () => "0x01",
@@ -82,6 +131,7 @@ describe("account signatures", () => {
         hash,
         chainId,
         bootstrap,
+        origin: "tap",
         passkey: { key, sign },
         reader: {
           getCode: async () => {
@@ -110,6 +160,7 @@ describe("passkey-only account signatures", () => {
           account,
           hash,
           chainId,
+          origin: "tap",
           passkey: { key, sign },
           reader: { getCode: async () => code as Hex, readAuthKeys: async () => [] },
         }),
@@ -124,6 +175,7 @@ describe("passkey-only account signatures", () => {
       account,
       hash,
       chainId,
+      origin: "tap",
       passkey: { key, sign },
       reader: installed([
         { key: { ...key, qx: auth.r }, metadata: "0x" },
@@ -137,11 +189,18 @@ describe("passkey-only account signatures", () => {
   it("refuses a missing or uninstalled passkey", async () => {
     const sign = vi.fn(async () => auth)
     const reader = installed([{ key: { ...key, qx: auth.r }, metadata: "0x" }])
-    await expect(signAccountDigestWithPasskey({ account, hash, chainId, reader })).rejects.toThrow(
-      "Unlock the installed account passkey",
-    )
     await expect(
-      signAccountDigestWithPasskey({ account, hash, chainId, passkey: { key, sign }, reader }),
+      signAccountDigestWithPasskey({ account, hash, chainId, origin: "tap", reader }),
+    ).rejects.toThrow("Unlock the installed account passkey")
+    await expect(
+      signAccountDigestWithPasskey({
+        account,
+        hash,
+        chainId,
+        origin: "tap",
+        passkey: { key, sign },
+        reader,
+      }),
     ).rejects.toThrow("not installed")
     expect(sign).not.toHaveBeenCalled()
   })

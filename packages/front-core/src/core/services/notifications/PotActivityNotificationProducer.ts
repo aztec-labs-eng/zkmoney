@@ -1,7 +1,8 @@
 /**
  * PotActivityNotificationProducer — what changed in a pot between two reads of the chain: another
- * member's contribution, the payout or refund, the refund date passing. The viewer's own
- * contributions are never an event. A deposit by address is the bridge producer's, as any deposit is.
+ * member's add, the payout or refund, the refund date passing. An add counts once it is seen, before
+ * any credit. The viewer's own adds are never an event. A deposit by address is the bridge
+ * producer's, as any deposit is.
  */
 import { logger } from "src/utils/logger"
 import { money } from "src/utils/money"
@@ -26,6 +27,10 @@ export interface PotActivityNotificationProducerOptions {
 
 const sumBy = (rows: { memberIndex: number; amount: string }[], memberIndex: number) =>
   rows.filter((r) => r.memberIndex === memberIndex).reduce((a, r) => a + BigInt(r.amount), 0n)
+
+/** What member `i` has added: the computed share when both reads carry it, else the credited rows. */
+const addedBy = (s: PotStatusSnapshot, i: number, computed: boolean) =>
+  computed ? BigInt(s.added![i] ?? "0") : sumBy(s.contributions, i)
 
 export class PotActivityNotificationProducer implements NotificationProducer {
   readonly id = PRODUCER_ID
@@ -88,10 +93,11 @@ export class PotActivityNotificationProducer implements NotificationProducer {
     const base = { producer: PRODUCER_ID, domain: DOMAIN, sourceId: pot, target }
     try {
       const funds: CreateAppNotificationInput[] = []
+      const computed = previous.added !== undefined && next.added !== undefined
       for (let i = 0; i < next.memberCount; i++) {
         if (i === me) continue
-        const before = sumBy(previous.contributions, i)
-        const after = sumBy(next.contributions, i)
+        const before = addedBy(previous, i, computed)
+        const after = addedBy(next, i, computed)
         if (after <= before) continue
         funds.push({
           ...base,
@@ -110,19 +116,18 @@ export class PotActivityNotificationProducer implements NotificationProducer {
       }))
 
       if (!previous.settled && next.settled) {
-        // Payouts are pushed to each member; a share still credited is on its way.
-        const mine = sumBy(next.pendingPayouts, me)
+        // A payout still in a slot moves only on a member's tap.
+        const waiting = next.pendingPayouts.length > 0
         const refunded = next.ended === "refunded"
         await store.createIfAbsent({
           ...base,
           id: `pot:settled:${pot}`,
           title: refunded ? "Pot refunded" : "Pot paid out",
-          description:
-            mine > 0n
-              ? `Your ${this.money(mine)} from ${name} is on its way`
-              : refunded
-              ? `${name} refunded everyone`
-              : `${name} paid out`,
+          description: waiting
+            ? "Payouts are waiting. Tap to send them"
+            : refunded
+            ? `${name} refunded everyone`
+            : `${name} paid out`,
           timestampMs: next.seenAt,
           systemIcon: "checkmark.circle.fill",
           severity: "success",
@@ -136,17 +141,17 @@ export class PotActivityNotificationProducer implements NotificationProducer {
         BigInt(s.expiresAt) > 0n &&
         BigInt(Math.floor(s.seenAt / 1000)) > BigInt(s.expiresAt)
       if (!expired(previous) && expired(next)) {
-        // The slot is what comes back: what was added, less approved payments.
-        const slot = me >= 0 ? next.slots?.[me] : undefined
-        const mine = slot !== undefined ? BigInt(slot) : sumBy(next.contributions, me)
+        // What comes back: what was added, less approved payments.
+        const share = me >= 0 ? next.added?.[me] ?? next.slots?.[me] : undefined
+        const mine = share !== undefined ? BigInt(share) : sumBy(next.contributions, me)
         await store.createIfAbsent({
           ...base,
           id: `pot:expired:${pot}`,
           title: "Refund date passed",
           description:
             mine > 0n
-              ? `Your ${this.money(mine)} comes back from ${name}`
-              : `${name} refunds everyone`,
+              ? `Tap Refund everyone to get your ${this.money(mine)} back from ${name}`
+              : `Tap Refund everyone in ${name}`,
           timestampMs: next.seenAt,
           systemIcon: "clock",
           severity: "info",

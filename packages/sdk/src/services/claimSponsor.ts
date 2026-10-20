@@ -132,12 +132,36 @@ export async function loadClaimFpcPolicyAt(
   }
 }
 
+/** Who started a signature: the user's own tap, or work the wallet runs by itself. */
+export type SigningOrigin = "tap" | "background"
+
+/** A signature was asked for outside a user's tap. Show a button that runs the same work. */
+export class NeedsUserTap extends Error {
+  readonly code = "needs-user-tap"
+  constructor(message = "This needs your tap") {
+    super(message)
+    this.name = "NeedsUserTap"
+  }
+}
+
+/** Refuses any signature not started by a tap, before the signer is reached. */
+export function assertUserTap(origin: SigningOrigin): void {
+  if (origin !== "tap") throw new NeedsUserTap()
+}
+
+/** The result of {@link authorizeSponsoredBatch}. */
+export interface SponsoredBatchAuthorization {
+  accountCall: { call: FunctionCall; classWitness: ClassWitnessInput }
+  intentHashes: Fr[]
+  combinedAuthWitness: AuthWitness
+}
+
 /**
  * The account's authorization of a sponsored batch: its account call, the operation's own intents
  * that call authorizes, and the one signature over them. One intent list feeds the signature, the
  * account call and the payload's capsule, since the account's intents note commits to exactly
  * that list. Spread the result into `buildSponsoredTeeOperation`'s args or the payload
- * builder's options.
+ * builder's options. Only a tap may sign.
  */
 export async function authorizeSponsoredBatch(
   wallet: ObsidionWallet,
@@ -147,11 +171,9 @@ export async function authorizeSponsoredBatch(
   authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
   ownIntents: Fr[],
   chainInfo: ChainInfo,
-): Promise<{
-  accountCall: { call: FunctionCall; classWitness: ClassWitnessInput }
-  intentHashes: Fr[]
-  combinedAuthWitness: AuthWitness
-}> {
+  origin: SigningOrigin,
+): Promise<SponsoredBatchAuthorization> {
+  assertUserTap(origin)
   // The signature first: on the web it is a passkey assertion that has to land inside the click's
   // user-activation window, before anything slow.
   const combinedAuthWitness = await authProvider.createAuthWit(

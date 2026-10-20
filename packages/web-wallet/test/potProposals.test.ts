@@ -15,6 +15,7 @@ import {
   groupPotProposals,
   payoutAmounts,
   potShortfall,
+  potSlotsWithCredits,
   type PotFunds,
 } from "../src/features/paylink/potProposals"
 
@@ -76,7 +77,7 @@ describe("amount splits", () => {
 })
 
 describe("potShortfall", () => {
-  const funds: PotFunds = { cash: 100n, pending: 0n, slots: [60n, 40n] }
+  const funds: PotFunds = { spendable: 100n, pending: 0n, slots: [60n, 40n], credits: [] }
 
   it("refuses a payment the pot cannot cover", () => {
     const p = newPotProposal("pay", 2, { legs: [{ to: BOB, amount: 150n }] })
@@ -111,6 +112,58 @@ describe("potShortfall", () => {
     expect(potShortfall(stale, funds, fmt)).toMatch(/Propose it again/)
     const refund = newPotProposal("refund", 2, { slotsTotal: 0n })
     expect(potShortfall(refund, funds, fmt)).toMatch(/Propose it again/)
+  })
+
+  describe("with adds no slot holds yet", () => {
+    // Bob's 30 is parked to the pot but not credited: in what it holds, in no slot.
+    const arrival = { memberIndex: 1, leafIndex: 7n, amount: 30n }
+    const withAdd: PotFunds = { ...funds, spendable: 130n, credits: [arrival] }
+
+    it("pays out everything, counting the add into the slot sum the run checks", () => {
+      const close = newPotProposal("close", 2, {
+        shares: [60n, 70n],
+        slotsTotal: 130n,
+        credits: [arrival],
+      })
+      expect(potShortfall(close, withAdd, fmt)).toBeNull()
+      expect(potShortfall({ ...close, slotsTotal: 100n }, withAdd, fmt)).toMatch(/again/)
+    })
+
+    it("still runs once another run credited the add first", () => {
+      const close = newPotProposal("close", 2, {
+        shares: [60n, 70n],
+        slotsTotal: 130n,
+        credits: [arrival],
+      })
+      const credited: PotFunds = { ...withAdd, slots: [60n, 70n], credits: [] }
+      expect(potShortfall(close, credited, fmt)).toBeNull()
+    })
+
+    it("refuses an add this wallet has not seen", () => {
+      const forged = { memberIndex: 0, leafIndex: 9n, amount: 500n }
+      const close = newPotProposal("close", 2, {
+        shares: [60n, 70n],
+        slotsTotal: 630n,
+        credits: [arrival, forged],
+      })
+      expect(potShortfall(close, withAdd, fmt)).toMatch(/hasn't seen every add/)
+    })
+
+    it("lets a payment debit an add before it is counted", () => {
+      const pay = newPotProposal("pay", 2, {
+        legs: [{ to: BOB, amount: 120n }],
+        debits: defaultPotDebits(potSlotsWithCredits(withAdd), 120n),
+      })
+      // Bob's debit reaches past his slot of 40 into his uncounted 30.
+      expect(pay.debits[1]).toBeGreaterThan(40n)
+      expect(potShortfall(pay, withAdd, fmt)).toBeNull()
+    })
+
+    it("refunds every member's own money, counted or not", () => {
+      const refund = newPotProposal("refund", 2, { slotsTotal: 130n, credits: [arrival] })
+      expect(potShortfall(refund, withAdd, fmt)).toBeNull()
+      expect(potShortfall(refund, { ...withAdd, spendable: 120n }, fmt)).toMatch(/needs \$130/)
+    })
   })
 
   it("refunds only what the pot covers, slots plus extras", () => {

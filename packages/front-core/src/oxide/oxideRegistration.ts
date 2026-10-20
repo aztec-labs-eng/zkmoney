@@ -37,6 +37,7 @@ import {
   EMPTY_SIGNED_TERMS,
   type DomainAuthArg,
   type SignedTermsArg,
+  type SigningOrigin,
   type SipaDeployArgs,
 } from "@obsidion/sdk"
 
@@ -343,6 +344,7 @@ async function consentFor(
   derivation: RegistrationDerivation,
   env: OxideRegistrationEnv,
   l1: RegistrationL1Reads,
+  origin: SigningOrigin,
   passkey?: AccountPasskey,
 ): Promise<Hex> {
   const metadata = await l1.readAccountMetadataRegistry(env.registry)
@@ -358,6 +360,7 @@ async function consentFor(
     bootstrap: deriveBootstrapKey(masterSecret),
     reader: l1,
     passkey,
+    origin,
   })
 }
 
@@ -417,6 +420,8 @@ export interface OxideSignDeps {
   /** The device passkey's P-256 public key — installed on the account by the sweep. */
   r1Key: R1PublicKeyArg
   passkey?: AccountPasskey
+  /** Whether a re-sign may raise the passkey: only when the user tapped. */
+  origin: SigningOrigin
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
   /** L1 reads a broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
@@ -447,6 +452,7 @@ export interface OxideRegistrationDeps {
   /** The device passkey's P-256 public key — installed on the account by the sweep. */
   r1Key: R1PublicKeyArg
   passkey?: AccountPasskey
+  origin: SigningOrigin
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
@@ -710,6 +716,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     derivation,
     env,
     l1,
+    deps.origin,
     deps.passkey,
   )
   const r1Install = await buildRegistrationR1Install(
@@ -1078,6 +1085,7 @@ async function rebuildBody(
     derivation,
     env,
     l1,
+    signDeps.origin,
     signDeps.passkey,
   )
   const r1Install = await buildRegistrationR1Install(

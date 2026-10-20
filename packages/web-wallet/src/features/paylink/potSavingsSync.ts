@@ -2,7 +2,8 @@
  * Pots that save, in the browser. Such a pot holds only zk-sUSDS: a member's add is a Sky stake that
  * lands on the pot, and every payment out is a Sky unstake to the person paid. This composes
  * front-core's pot savings pieces with the profile's Sky deployment: the payout tickets members sign,
- * the background pass that credits arrivals and pushes payouts, and each member's L1 deposit address.
+ * the background pass that finds and parks arrivals, and each member's L1 deposit address. Nothing
+ * here signs a pot tx: credits and payouts go out only inside a member's tapped run.
  */
 import { useSyncExternalStore } from "react"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -47,11 +48,13 @@ import {
   buildPotOutsiderOut,
   buildPotPayoutTicket,
   checkPotOut,
+  findPotDepositEscrows,
   getActiveNetworkId,
   landPotPaid,
   landPotPayouts,
   pickPayoutTicket,
-  potCreditsPaused,
+  potDepositAddressReusable,
+  potDepositNeedsRebroadcast,
   potPayoutKeys,
   potPaidClaim,
   potVersionProblem,
@@ -59,14 +62,13 @@ import {
   readSavingsPrice,
   readSavingsVault,
   resolveSkyFactory,
-  runPotSavingsPass,
   sanitizePotName,
   savingsValue,
   scanPotArrivals,
+  scanPotSavings,
   ticketNeedsRefresh,
   tupleField,
   type PotOutQuote,
-  type PotProposalState,
   type PotTicketVerifier,
   type SavingsDirection,
   type SavingsMoveStage,
@@ -74,7 +76,7 @@ import {
   type SavingsQuote,
   type SkyFactory,
 } from "@obsidion/front-core"
-import { formatUnits, type Address } from "viem"
+import { erc20Abi, formatUnits, type Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
@@ -87,26 +89,18 @@ import { resolveXmtpAddress } from "../contacts/requestActions"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../onboarding/rails"
 import {
   activeSavingsSource,
   connectSavingsSigner,
   getSavingsTuple,
 } from "../savings/savingsGateway"
 import { ownSwapRecoverer, withdrawalOptions } from "../withdraw/withdrawGateway"
-import { groupPotProposals } from "./potProposals"
 import { chainBinding, paylinkEscrowAddress, rosterTags } from "./potRoster"
 import {
   WRONG_POT_KEY,
   decodeSplitFragment,
-  executedPotProposals,
-  knownSplitSignatures,
   ownPotKeyMatches,
-  potGoalCheck,
-  potHasCreditsToPush,
   potJoinStore,
-  pushPotCredits,
   splitMemberIndex,
   type SplitLinkDeps,
 } from "./splitLink"
@@ -431,19 +425,6 @@ export async function sendPotPaid(out: PotOutLeg, params: PaylinkParams): Promis
   })
 }
 
-const runsInFlight = new Set<string>()
-
-/** Runs `fn` as a proposal run on `pot`: background credits wait until it is done. */
-export async function withPotRun<T>(pot: string, fn: () => Promise<T>): Promise<T> {
-  const key = pot.toLowerCase()
-  runsInFlight.add(key)
-  try {
-    return await fn()
-  } finally {
-    runsInFlight.delete(key)
-  }
-}
-
 // ── Escrow counters ──────────────────────────────────────────────────────────
 
 const counterKey = (pot: string, slot: number) =>
@@ -460,6 +441,12 @@ export function nextPotEscrowCounter(pot: string, slot: number): number {
   const next = readPotEscrowCounter(pot, slot) ?? 0
   walletStorage.setItem(counterKey(pot, slot), String(next + 1))
   return next
+}
+
+/** Moves the counter past `k`, never back. */
+function raisePotEscrowCounter(pot: string, slot: number, k: number): void {
+  if (k > (readPotEscrowCounter(pot, slot) ?? 0))
+    walletStorage.setItem(counterKey(pot, slot), String(k))
 }
 
 async function masterSecret() {
@@ -667,14 +654,15 @@ function writeLanding(pot: string, landing: Landing): void {
 /**
  * Claims into this wallet's balance what pushes paid to its tickets. Tickets signed on another device
  * of the account land too: their escrows come from the same counters, so every counter this device
- * used, and a gap past it, is scanned. A device with no counter yet starts past the ones its own
- * tickets, as other members hold them, already used.
+ * used, and a gap past it, is scanned. A device with no counter yet (`seedCounter`) moves past the
+ * ones its own tickets, as other members hold them, already used.
  */
 async function landOwnPayouts(
   deps: SplitLinkDeps,
   pot: AztecAddress,
   slot: number,
   sky: PotSky,
+  seedCounter: boolean,
 ): Promise<void> {
   const key = pot.toString()
   const landing = readLanding(key) ?? {
@@ -691,7 +679,7 @@ async function landOwnPayouts(
     member,
     count: (used ?? 0) + POT_ESCROW_SCAN_GAP,
   })
-  if (used === undefined) {
+  if (seedCounter) {
     const known = new Set(
       (await potTickets(key, slot + 1))[slot]!.map((t) =>
         t.destination.escrowArgs.recipientCommitment.toLowerCase(),
@@ -701,7 +689,7 @@ async function landOwnPayouts(
       known.has(d.destination.escrowArgs.recipientCommitment.toLowerCase()) ? [k] : [],
     )
     const last = matched.at(-1)
-    if (last !== undefined) walletStorage.setItem(counterKey(key, slot), String(last + 1))
+    if (last !== undefined) raisePotEscrowCounter(key, slot, last + 1)
   }
   const own = readOwnTickets(key).flatMap((wire) => {
     try {
@@ -900,30 +888,10 @@ export function foldArrivals(
 
 // ── The background pass ──────────────────────────────────────────────────────
 
-const REFUND_DATE_MARGIN_S = 300n
-
-async function proposalStates(
-  deps: SplitLinkDeps,
-  fragment: string,
-  memberCount: number,
-): Promise<PotProposalState[]> {
-  const { rows } = await knownSplitSignatures(fragment)
-  const groups = groupPotProposals(rows, memberCount)
-  const executed = await executedPotProposals(
-    deps,
-    fragment,
-    groups.map((g) => g.hash),
-  )
-  const now = Date.now() / 1000
-  return groups.map((g) => ({
-    action: g.proposal.action,
-    live: !executed.has(g.hash) && Number(g.proposal.validUntil) > now,
-  }))
-}
-
 /**
- * One pass for one pot that saves: refresh this member's ticket, find arrivals and credit them unless
- * a close, refund or sweep is live, push what the slots owe, and claim what landed for this member.
+ * One read-only pass for one pot that saves: refresh this member's ticket, find and park arrivals,
+ * find a restored wallet's deposit addresses, broadcast a funded address's run again, and claim what
+ * landed for this member. Sends no pot tx and asks for no signature.
  */
 async function savingsPass(deps: SplitLinkDeps, fragment: string): Promise<void> {
   const params = decodeSplitFragment(fragment)
@@ -934,7 +902,6 @@ async function savingsPass(deps: SplitLinkDeps, fragment: string): Promise<void>
   const client = l1PublicClient(getConfig())
   const { pot, commitments } = await svc.splitArrivalCommitments(params)
   const key = pot.toString()
-  const memberCount = params.members!.length
   const status = await svc.getSplitLinkStatus(params)
   // A ticket is only needed while this member's slot can still be paid out.
   if (!status.ended || (status.slots[meIdx] ?? 0n) > 0n) {
@@ -953,7 +920,7 @@ async function savingsPass(deps: SplitLinkDeps, fragment: string): Promise<void>
     (p) => p.sharePrice,
     () => undefined,
   )
-  const result = await runPotSavingsPass({
+  const result = await scanPotSavings({
     scan: async () => {
       const scan = await scanPotArrivals(client, {
         portal: tupleField(sky.savings, "portal"),
@@ -966,31 +933,18 @@ async function savingsPass(deps: SplitLinkDeps, fragment: string): Promise<void>
     },
     credited: (arrivals) => svc.creditedSplitArrivals(params, arrivals),
     park: (arrival) => svc.parkSplitArrivals(params, [arrival]),
-    credit: async (arrivals) =>
-      svc.creditSplitArrivals(params, arrivals, {
-        sponsor: await claimSponsorContext(deps, RAIL_REGISTERED),
-        operationId: nextOperationId("send"),
-      }),
-    paused: async () =>
-      potCreditsPaused(
-        await proposalStates(deps, fragment, memberCount),
-        runsInFlight.has(key.toLowerCase()),
-      ),
-    push: async () => {
-      // This device's own run pushes once it lands.
-      if (runsInFlight.has(key.toLowerCase())) return []
-      const now = nowSec() - REFUND_DATE_MARGIN_S
-      const goal = potGoalCheck(params, status, { saves: true, sharePrice: price })
-      if (!potHasCreditsToPush(status, now, goal)) return []
-      return pushPotCredits(deps, fragment, { afterRefundDate: !status.ended })
-    },
   })
   const parked = new Set(result.parked.map((a) => a.leafIndex))
   writeArrivals(key, {
     ...state,
     pending: result.pending.map((a) => ({ ...toWire(a), parked: parked.has(a.leafIndex) })),
   })
-  await landOwnPayouts(deps, pot, meIdx, sky)
+  const seedCounter = readPotEscrowCounter(key, meIdx) === undefined
+  if (seedCounter) await restoreSkyAddresses(deps, params, pot, meIdx, sky)
+  await rebroadcastFundedSkyAddresses(deps, key, meIdx, sky).catch((e) =>
+    console.warn(`[pots] deposit address rebroadcast failed for ${key}`, e),
+  )
+  await landOwnPayouts(deps, pot, meIdx, sky, seedCounter)
 }
 
 const passTargets = new Map<string, { deps: SplitLinkDeps; fragment: string }>()
@@ -1048,7 +1002,12 @@ interface SkyAddressRow {
   k: number
   factory: Address
   escrowArgs: SkyEscrowArgsWire
-  txHash?: string
+  /** Unix ms. Absent on a row a restore found. */
+  createdAt?: number
+  /** When DAI was first seen at it; the next deposit gets a fresh address. */
+  fundedAt?: number
+  /** The last broadcast of its run. */
+  broadcastAt?: number
 }
 
 const skyAddressKey = (pot: string, slot: number) =>
@@ -1068,31 +1027,141 @@ function saveSkyAddress(pot: string, slot: number, row: SkyAddressRow): void {
   walletStorage.setItem(skyAddressKey(pot, slot), JSON.stringify([...rows, row]))
 }
 
+function patchSkyAddress(
+  pot: string,
+  slot: number,
+  escrow: Address,
+  patch: Partial<SkyAddressRow>,
+): SkyAddressRow | undefined {
+  const rows = readSkyAddresses(pot, slot)
+  const at = rows.findIndex((r) => r.escrow === escrow)
+  if (at < 0) return undefined
+  rows[at] = { ...rows[at]!, ...patch }
+  walletStorage.setItem(skyAddressKey(pot, slot), JSON.stringify(rows))
+  return rows[at]
+}
+
+function escrowDai(escrow: Address, sky: PotSky): Promise<bigint> {
+  return l1PublicClient(getConfig()).readContract({
+    address: sky.dai.toString() as Address,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [escrow],
+  })
+}
+
 const broadcasting = new Map<string, Promise<void>>()
 
-/** Broadcasts the address's run for Main's relayer. */
+/** Broadcasts the address's run for Main's relayer: once when made, `again` for a later deposit. */
 function publishSkyAddress(
   deps: SplitLinkDeps,
   pot: string,
   slot: number,
   row: SkyAddressRow,
   sky: PotSky,
+  again = false,
 ): Promise<void> {
-  if (row.txHash) return Promise.resolve()
+  if (row.broadcastAt !== undefined && !again) return Promise.resolve()
   const running = broadcasting.get(row.escrow)
   if (running) return running
   const job = (async () => {
     const { run } = skyEscrowRun(row.factory, skyEscrowArgsFromWire(row.escrowArgs), sky.dai)
-    const txHash = await getSipaDepositGateway().broadcastOperations(
+    await getSipaDepositGateway().broadcastOperations(
       deps.wallet,
       deps.contractService,
       [run],
       nextOperationId("send"),
     )
-    saveSkyAddress(pot, slot, { ...row, txHash })
+    patchSkyAddress(pot, slot, row.escrow, { broadcastAt: Date.now() })
   })().finally(() => broadcasting.delete(row.escrow))
   broadcasting.set(row.escrow, job)
   return job
+}
+
+/**
+ * Broadcasts again the run of every address of this member's holding more than its tip, at most
+ * every half hour each: the relayer runs a broadcast once, and drops one that waits 14 days.
+ */
+async function rebroadcastFundedSkyAddresses(
+  deps: SplitLinkDeps,
+  pot: string,
+  slot: number,
+  sky: PotSky,
+): Promise<void> {
+  const factory = sky.factory.address.toLowerCase()
+  for (const row of readSkyAddresses(pot, slot)) {
+    if (row.factory.toLowerCase() !== factory) continue
+    const balance = await escrowDai(row.escrow, sky)
+    const current =
+      balance > 0n && row.fundedAt === undefined
+        ? patchSkyAddress(pot, slot, row.escrow, { fundedAt: Date.now() }) ?? row
+        : row
+    const again = potDepositNeedsRebroadcast({
+      balance,
+      relayerTip: BigInt(current.escrowArgs.relayerTip),
+      ...(current.broadcastAt !== undefined && { broadcastAtMs: current.broadcastAt }),
+      nowMs: Date.now(),
+    })
+    if (again) await publishSkyAddress(deps, pot, slot, current, sky, true)
+  }
+}
+
+/**
+ * A wallet with no counter for the pot looks for the deposit addresses it made on another device:
+ * the current factory's escrows that hold DAI or have run. They are kept, so the rebroadcast covers
+ * them, and the counter moves past them.
+ */
+async function restoreSkyAddresses(
+  deps: SplitLinkDeps,
+  params: PaylinkParams,
+  pot: AztecAddress,
+  slot: number,
+  sky: PotSky,
+): Promise<void> {
+  const key = pot.toString()
+  if (readSkyAddresses(key, slot).length > 0) return
+  const [{ commitments }, recoverer, msk] = await Promise.all([
+    service(deps).splitArrivalCommitments(params),
+    ownSwapRecoverer(sky.main),
+    masterSecret(),
+  ])
+  const client = l1PublicClient(getConfig())
+  const built = new Map<string, SkyAddressRow>()
+  const { found, next } = await findPotDepositEscrows({
+    escrowAt: async (k, relayerTip) => {
+      const escrow = await buildPotDepositEscrow({
+        masterSecret: msk,
+        potAddress: pot,
+        memberIndex: slot,
+        k,
+        arrivalCommitment: commitments[slot]!,
+        recoveryAccount: EthAddress.fromString(recoverer.account),
+        factory: sky.factory.address,
+        relayerTip,
+        dai: sky.dai,
+      })
+      built.set(escrow.escrow, {
+        escrow: escrow.escrow,
+        k,
+        factory: sky.factory.address,
+        escrowArgs: skyEscrowArgsToWire(escrow.escrowArgs),
+      })
+      return escrow.escrow
+    },
+    used: async (escrow) => {
+      const [code, balance] = await Promise.all([
+        client.getCode({ address: escrow }),
+        escrowDai(escrow, sky),
+      ])
+      return (!!code && code !== "0x") || balance > 0n
+    },
+  })
+  const now = Date.now()
+  for (const { escrow } of found)
+    saveSkyAddress(key, slot, { ...built.get(escrow)!, fundedAt: now })
+  // Written even at 0, so the scan runs once.
+  const counter = Math.max(next, readPotEscrowCounter(key, slot) ?? 0)
+  walletStorage.setItem(counterKey(key, slot), String(counter))
 }
 
 export interface PotSkyAddress {
@@ -1103,10 +1172,13 @@ export interface PotSkyAddress {
   published: Promise<void>
 }
 
+export const POT_DEPOSITS_PAUSED = "Deposits to this pot are paused."
+
 /**
  * This member's L1 deposit address for a pot that saves: a stake escrow that lands DAI sent to it
  * on the pot under the member's salt, recovering to the member's own L1 account. The newest one is
- * kept while its tip still covers a fresh quote; otherwise a fresh one is made.
+ * shown again only while nothing has reached it, it is under 12 days old, and its tip covers a fresh
+ * quote; otherwise a fresh one is made.
  */
 export async function potSkyDepositAddress(
   deps: SplitLinkDeps,
@@ -1116,14 +1188,30 @@ export async function potSkyDepositAddress(
   const version = await potVersionGate(params)
   if (version) throw new Error(version)
   const sky = await requireSky()
+  const frozen = await l1PublicClient(getConfig()).readContract({
+    address: tupleField(sky.savings, "portal"),
+    abi: PORTAL_FROZEN_ABI,
+    functionName: "$frozen",
+  })
+  if (frozen) throw new Error(POT_DEPOSITS_PAUSED)
   const rung = potEscrowTipRung((await potAddQuote(REFERENCE_DAI)).escrowTip)
   if (rung === undefined) throw new Error("Waiting for cheaper fees.")
   const key = pot.toString()
-  const newest = readSkyAddresses(key, meIdx).at(-1)
+  if (readPotEscrowCounter(key, meIdx) === undefined) {
+    await restoreSkyAddresses(deps, params, pot, meIdx, sky)
+  }
+  const newest = readSkyAddresses(key, meIdx)
+    .filter((r) => r.factory.toLowerCase() === sky.factory.address.toLowerCase())
+    .at(-1)
   const reuse =
     newest &&
-    newest.factory.toLowerCase() === sky.factory.address.toLowerCase() &&
-    BigInt(newest.escrowArgs.relayerTip) >= rung
+    potDepositAddressReusable({
+      createdAtMs: newest.createdAt ?? 0,
+      ...(newest.fundedAt !== undefined && { fundedAtMs: newest.fundedAt }),
+      balance: await escrowDai(newest.escrow, sky),
+      tipCovers: BigInt(newest.escrowArgs.relayerTip) >= rung,
+      nowMs: Date.now(),
+    })
   let row: SkyAddressRow
   if (reuse) row = newest
   else {
@@ -1148,6 +1236,7 @@ export async function potSkyDepositAddress(
       k,
       factory: sky.factory.address,
       escrowArgs: skyEscrowArgsToWire(built.escrowArgs),
+      createdAt: Date.now(),
     }
     saveSkyAddress(key, meIdx, row)
   }
@@ -1156,6 +1245,26 @@ export async function potSkyDepositAddress(
     minimum: BigInt(row.escrowArgs.relayerTip) * 10n,
     published: publishSkyAddress(deps, key, meIdx, row, sky),
   }
+}
+
+/**
+ * Whether DAI has reached this member's shown deposit address. Recorded the first time, so the
+ * next {@link potSkyDepositAddress} makes a fresh one. A read only.
+ */
+export async function potSkyAddressFunded(
+  deps: SplitLinkDeps,
+  fragment: string,
+  address: string,
+): Promise<boolean> {
+  const { meIdx, pot } = await memberOf(deps, fragment)
+  const row = readSkyAddresses(pot.toString(), meIdx).find(
+    (r) => r.escrow.toLowerCase() === address.toLowerCase(),
+  )
+  if (!row) return false
+  if (row.fundedAt !== undefined) return true
+  if ((await escrowDai(row.escrow, await requireSky())) === 0n) return false
+  patchSkyAddress(pot.toString(), meIdx, row.escrow, { fundedAt: Date.now() })
+  return true
 }
 
 /** Starts this member's next L1 address for a pot that saves, so its run is usually proven before it is shown. */

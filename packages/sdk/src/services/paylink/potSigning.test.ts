@@ -425,6 +425,35 @@ describe("potSigning", () => {
     }
   })
 
+  it("carries credits on the wire without hashing them", () => {
+    const credits = [
+      { memberIndex: 0, leafIndex: 7n, amount: 5n },
+      { memberIndex: 2, leafIndex: 9n, amount: 6n },
+    ]
+    const close = newPotProposal("close", 3, { shares: [1n, 2n, 3n], slotsTotal: 17n })
+    const withCredits = { ...close, credits }
+    expect(computePotProposalHash(withCredits)).toBe(computePotProposalHash(close))
+    const back = potProposalFromWire(JSON.parse(JSON.stringify(potProposalToWire(withCredits))))
+    expect(back.credits).toEqual(credits)
+    expect(potProposalToWire(close).credits).toBeUndefined()
+  })
+
+  it("names what is wrong with a proposal's credits", () => {
+    const close = newPotProposal("close", 3, { shares: [1n, 0n, 0n] })
+    const arrival = { memberIndex: 0, leafIndex: 1n, amount: 5n }
+    expect(potProposalProblem({ ...close, credits: [arrival] }, 3)).toBeNull()
+    expect(potProposalProblem({ ...close, credits: [{ ...arrival, memberIndex: 3 }] }, 3)).toBe(
+      "malformed credit",
+    )
+    expect(potProposalProblem({ ...close, credits: [arrival, arrival] }, 3)).toBe(
+      "a credit listed twice",
+    )
+    const cancel = newPotProposal("cancel", 3, { supersedes: Fr.random() })
+    expect(potProposalProblem({ ...cancel, credits: [arrival] }, 3)).toBe(
+      "a cancel credits nothing",
+    )
+  })
+
   it("keeps proposal and terminal nullifiers in disjoint domains", () => {
     const nhk = Fr.random()
     const hash = VEC.hashes.CLOSE

@@ -4,7 +4,6 @@
 
 import type {
   AztecPaymentRequestContent,
-  AztecPotAddressContent,
   AztecPotJoinContent,
   AztecPotPaidContent,
   AztecPotPayoutTicketContent,
@@ -125,7 +124,7 @@ export interface PotJoinIngestLike {
 /** Verified ingestion of the pot savings messages (`PotSavingsIngest`). */
 export interface PotSavingsIngestLike {
   ingest(
-    content: AztecPotPayoutTicketContent | AztecPotAddressContent | AztecPotPaidContent,
+    content: AztecPotPayoutTicketContent | AztecPotPaidContent,
     senderXmtpAddresses: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus>
 }

@@ -352,7 +352,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     const run = await receiverService.executePotProposal(params, close, [
       await signFor(senderMaster, 0, params, close),
     ])
-    expect(run.pushTxHashes).toEqual([])
+    expect(await run.followUps).toEqual({ txHashes: [] })
     const closed = await receiverService.getSplitLinkStatus(params)
     expect(closed.ended).toBe("closed")
     expect(closed.pendingPayouts).toEqual([])
@@ -499,13 +499,14 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       await signFor(receiverMaster, 1, params, close),
       await signFor(senderMaster, 0, params, close),
     ])
+    const pushes = await run.followUps
     const status = await senderService.getSplitLinkStatus(params)
     expect(status.ended).toBe("closed")
     expect(status.pendingPayouts).toEqual([])
     expect(status.slots.every((s) => s === 0n)).toBe(true)
     expect(run.txHash).toBeTruthy()
-    expect(run.pushError).toBeUndefined()
-    expect(run.pushTxHashes).toHaveLength(1)
+    expect(pushes.error).toBeUndefined()
+    expect(pushes.txHashes).toHaveLength(1)
 
     // Another member finding nothing left pushes nothing. Opening the pot also registers its tags.
     expect(await receiverService.pushSplitCredits(params)).toEqual([])
@@ -681,7 +682,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     const senderBefore = await tokenService.getBalance(senderAccount)
     const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
     const run = await receiverService.executePotProposal(params, close, sigs)
-    expect(run.pushTxHashes).toEqual([])
+    expect(await run.followUps).toEqual({ txHashes: [] })
     expect((await tokenService.getBalance(senderAccount)) - senderBefore).toBe(30000n)
     expect((await receiverTokenService.getBalance(receiverAccount)) - receiverBefore).toBe(70000n)
     const status = await senderService.getSplitLinkStatus(params)

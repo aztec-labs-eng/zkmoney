@@ -294,18 +294,20 @@ describe("PaylinkSplit: two creators, one day", () => {
 
     const aliceBefore = await alice.tokenService.getBalance(alice.account)
     const bobBefore = await bob.tokenService.getBalance(bob.account)
-    await alice.service.executeSponsoredPotProposal(
+    const aliceRun = await alice.service.executeSponsoredPotProposal(
       potA,
       close,
       [await signFor(alice, 0, await escrowOf(alice, potA))],
       await sponsorFor(alice),
     )
-    await bob.service.executeSponsoredPotProposal(
+    await aliceRun.followUps
+    const bobRun = await bob.service.executeSponsoredPotProposal(
       potB,
       close,
       [await signFor(bob, 0, await escrowOf(bob, potB))],
       await sponsorFor(bob),
     )
+    await bobRun.followUps
     expect((await alice.service.getSplitLinkStatus(potA)).ended).toBe("closed")
     expect((await bob.service.getSplitLinkStatus(potB)).ended).toBe("closed")
 
