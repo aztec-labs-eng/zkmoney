@@ -1,7 +1,14 @@
 import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
 import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isAllZeroHex } from "@obsidion/core/oxide"
+import {
+  feeTokenBridge,
+  isAllZeroHex,
+  loadOxideDeployment,
+  type OxideDeploymentTable,
+  type PinnedOxideDeployment,
+} from "@obsidion/core/oxide"
+import { readDeploymentTable } from "@obsidion/sdk"
 import {
   fetchSignupResolverOperator,
   loadOxideManifestTuple,
@@ -40,6 +47,70 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   return cached.tuple
 }
 
+let deploymentCached: { key: string; deployment: Promise<PinnedOxideDeployment> } | undefined
+
+/** Dev demo seam, as {@link primeOxideTuple}. */
+export function primeOxideDeployment(config: WebWalletConfig, pinned: PinnedOxideDeployment): void {
+  deploymentCached = { key: cacheKey(config), deployment: Promise.resolve(pinned) }
+}
+
+/** The pinned deployment with every bridge, fetched once per profile like {@link getOxideTuple}. */
+export function getOxideDeployment(config: WebWalletConfig): Promise<PinnedOxideDeployment> {
+  const key = cacheKey(config)
+  if (deploymentCached?.key !== key) {
+    const deployment = loadOxideDeployment({ ...config.oxideProfile, network: config.network })
+    deploymentCached = { key, deployment }
+    deployment.catch(() => {
+      if (deploymentCached?.deployment === deployment) deploymentCached = undefined
+    })
+  }
+  return deploymentCached.deployment
+}
+
+/**
+ * The fee token's bridge, where registrations and metadata updates settle; the pinned bridge's own entry when it is
+ * that bridge, so it carries the overlay {@link getOxideTuple} applies.
+ */
+export async function getFeeTokenBridgeTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
+  const [pinned, { deployment }] = await Promise.all([
+    getOxideTuple(config),
+    getOxideDeployment(config),
+  ])
+  const fee = feeTokenBridge(deployment)
+  if (!fee || fee.portal.toLowerCase() === pinned.portal.toLowerCase()) return pinned
+  return fee.tuple
+}
+
+/** How long a read of the table's rows is reused. The owner can change a row at any time. */
+export const DEPLOYMENT_TABLE_TTL_MS = 30_000
+
+let tableCached: { key: string; at: number; table: Promise<OxideDeploymentTable> } | undefined
+
+/**
+ * The pinned table's rows, read off L1 and reused for {@link DEPLOYMENT_TABLE_TTL_MS}. `fresh` reads again, for a
+ * quote the user is about to act on. A failed read is not sticky.
+ */
+export function getDeploymentTable(
+  config: WebWalletConfig,
+  opts: { fresh?: boolean } = {},
+): Promise<OxideDeploymentTable> {
+  const key = cacheKey(config)
+  if (
+    opts.fresh ||
+    tableCached?.key !== key ||
+    Date.now() - tableCached.at > DEPLOYMENT_TABLE_TTL_MS
+  ) {
+    const table = getOxideDeployment(config).then(({ deployment }) =>
+      readDeploymentTable(l1PublicClient(config), deployment),
+    )
+    tableCached = { key, at: Date.now(), table }
+    table.catch(() => {
+      if (tableCached?.table === table) tableCached = undefined
+    })
+  }
+  return tableCached.table
+}
+
 let retiredCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
 
 const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
@@ -56,9 +127,7 @@ export const ASSET_TUPLE_TIMEOUT_MS = 20_000
  * has no account, so a slow manifest must not fail it sooner than a portal tuple fetch. The bound
  * also keeps a fetch that never settles out of the cache.
  */
-export async function getRetiredRollupSources(
-  config: WebWalletConfig,
-): Promise<OxideEnvTuple[]> {
+export async function getRetiredRollupSources(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
   const key = cacheKey(config)
   if (retiredCached?.key !== key) {
     const deployments = withTimeout(
