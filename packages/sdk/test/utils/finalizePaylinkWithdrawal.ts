@@ -12,11 +12,12 @@ import {
 } from "../../src/oxide/withdrawFinalizationCall.js"
 import { sendEmptyTx } from "../../src/utils/helper.js"
 import { type OxideTokenSandbox } from "./oxideTokenSandbox.js"
+import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "./tee/oxidePortalHarness.js"
 
 /**
  * Exercise the production finalization builder against the real portal; assert actual ERC20
- * delivery. `owner` is the account the burn spent from; `wallet` holds its keys and reads its
- * recovery events.
+ * delivery, and the executor's fee reaching its beneficiary. `owner` is the account the burn spent
+ * from; `wallet` holds its keys and reads its recovery events.
  */
 export async function finalizePaylinkWithdrawal(
   sandbox: OxideTokenSandbox,
@@ -35,14 +36,15 @@ export async function finalizePaylinkWithdrawal(
   const executor = sandbox.withdrawal.tuple?.plainWithdrawalExecutor
   if (!executor)
     throw new Error("The sandbox withdrawal deployment has no plain withdrawal executor")
-  const balance = () =>
+  const balance = (holder: Address = recipient) =>
     publicClient.readContract({
       address: deployment.testToken,
       abi: MintableTokenAbi,
       functionName: "balanceOf",
-      args: [recipient],
+      args: [holder],
     })
   const before = await balance()
+  const feeBefore = await balance(HARNESS_FEE_BENEFICIARY)
   for (let attempt = 0; attempt < 24; attempt++) {
     try {
       const call = await buildWithdrawFinalizationCall(
@@ -71,6 +73,7 @@ export async function finalizePaylinkWithdrawal(
       const receipt = await publicClient.waitForTransactionReceipt({ hash })
       expect(receipt.status).toBe("success")
       expect((await balance()) - before).toBe(expectedNet)
+      expect((await balance(HARNESS_FEE_BENEFICIARY)) - feeBefore).toBe(HARNESS_WITHDRAWAL_FEE)
       console.log(`Email withdrawal finalized: l2=${burnTxHash} l1=${hash} net=${expectedNet}`)
       return
     } catch (error) {
