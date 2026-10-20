@@ -81,7 +81,10 @@ export function createWithdrawEventSource(deps: {
   wallet: ObsidionWallet
   portal: PortalDomain
   accountAddress: string
-  /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */
+  /**
+   * The terms of an executor a burn names. A burn through an executor of another portal, or one whose
+   * terms cannot be read, is skipped; a later scan finds it again.
+   */
   readExecutor(address: Address): Promise<WithdrawalExecutor>
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
@@ -99,14 +102,17 @@ export function createWithdrawEventSource(deps: {
         recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
         filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
       })
-      const executors = new Map<Address, Promise<WithdrawalExecutor>>()
+      const executors = new Map<Address, Promise<WithdrawalExecutor | undefined>>()
       const scanned: ScannedWithdrawEvent[] = []
       for (const { txHash, finalizationData, memo } of withdrawals) {
         const address = getAddress(finalizationData.executor.toString())
         let read = executors.get(address)
-        if (!read) executors.set(address, (read = deps.readExecutor(address)))
+        if (!read) {
+          read = deps.readExecutor(address).catch(() => undefined)
+          executors.set(address, read)
+        }
         const executor = await read
-        if (!isAddressEqual(executor.portal, portal)) continue
+        if (!executor || !isAddressEqual(executor.portal, portal)) continue
         const { blockNumber } = await node.getTxReceipt(txHash)
         if (blockNumber === undefined) continue
         const { recipient, relayerTip } = decodePlainWithdrawalPayload(finalizationData.userPayload)

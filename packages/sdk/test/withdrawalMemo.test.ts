@@ -324,4 +324,18 @@ describe("createWithdrawEventSource", () => {
     ])
     expect(reads).toEqual([EXECUTOR, swapped, foreign])
   })
+
+  it("skips the burns through an executor whose terms cannot be read, and keeps the rest", async () => {
+    const unreadable = getAddress(`0x${"99".repeat(20)}`)
+    const tx = (byte: string) => TxHash.fromString(`0x${byte.repeat(32)}`)
+    recovered.withdrawals = [
+      burn(SWAP.recipient, Buffer.alloc(0), unreadable, tx("01")),
+      burn(SWAP.recipient, Buffer.alloc(0), EXECUTOR, tx("02")),
+    ]
+    const listed = await source(async (address) => {
+      if (address === unreadable) throw new Error("execution reverted: FEE")
+      return terms(address, 5n)
+    }).listWithdrawals(0, 10)
+    expect(listed.map(({ txHash }) => txHash)).toEqual([tx("02").toString()])
+  })
 })
