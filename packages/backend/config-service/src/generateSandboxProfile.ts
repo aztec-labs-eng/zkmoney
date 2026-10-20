@@ -16,6 +16,7 @@ import {
   formatProfileIssues,
   parseConfigProfile,
 } from "@obsidion/config-client"
+import { createPublicClient, erc20Abi, http, type Address } from "viem"
 import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 
 /**
@@ -71,8 +72,8 @@ export interface SandboxProfileInputs {
   /** Parsed sandbox oxide manifest. */
   manifest: unknown
   endpoints: SandboxEndpoints
-  /** A Sky deployment beside the DAI one: its portal in the manifest, and the escrow factory it lacks. */
-  savings?: { portal: string; skyEscrowFactory: string }
+  /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
+  readSymbol?: (token: string) => Promise<string>
   /** A profile whose versions stay beside the new current one: the deployments a cutover retired. */
   retired?: ConfigProfile
   now?: () => Date
@@ -138,21 +139,21 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   const pinOf = (gitSha: string) =>
     /^[0-9a-f]{40}$/.test(gitSha) && !/^0{40}$/.test(gitSha) ? gitSha : undefined
   const expectedGitSha = pinOf(tuple.gitSha)
-  const savingsTuple =
-    input.savings &&
-    extractPinnedOxideEnvTuple(input.manifest, { portal: input.savings.portal }).tuple
-  // The Sky deployment is another asset, not a newer DAI one.
-  const newest = oxideManifestEntries(input.manifest)
-    .filter((entry) => String(entry.portal).toLowerCase() !== savingsTuple?.portal.toLowerCase())
-    .at(-1)?.portal
-  if (typeof newest !== "string" || newest.toLowerCase() !== portal.toLowerCase()) {
+  // The envelope's portal is the fee token's bridge; its deployment's other bridges are the other assets.
+  const entries = oxideManifestEntries(input.manifest)
+  const pinnedEntry = entries.find(
+    (entry) => String(entry.portal).toLowerCase() === portal.toLowerCase(),
+  )
+  const newest = entries.at(-1)
+  if (!pinnedEntry || newest?.label !== pinnedEntry.label) {
     throw new Error(
       `sandbox profile: the deploy envelope describes ${portal} but the newest sandbox deployment is ` +
         `${String(
-          newest,
+          newest?.label,
         )} — the contract deploy after the roll did not complete; re-run the deploy`,
     )
   }
+  const deployment = entries.filter((entry) => entry.label === pinnedEntry.label)
   if (Date.parse(tuple.timestamp) !== Date.parse(envelope.oxide.timestamp)) {
     throw new Error(
       `sandbox profile: deployment ${portal} is published ${tuple.timestamp} but the deploy ` +
@@ -197,14 +198,27 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     if (SKIPPED_ENVELOPE_ENTRIES.has(key) || key in CONTRACTS) continue
     warn(`sandbox profile: envelope contract "${key}" has no profile entry`)
   }
-  if (input.savings) contracts.skyEscrowFactory = { address: input.savings.skyEscrowFactory }
+  for (const [name, address] of featureContracts(pinnedEntry)) contracts[name] = { address }
   const pinned = (entry: { portal: string; gitSha: string }) => {
     const sha = pinOf(entry.gitSha)
     return { portal: entry.portal, ...(sha ? { expectedGitSha: sha } : {}) }
   }
+  const others = deployment.filter((entry) => entry !== pinnedEntry)
+  if (others.length > 0 && !input.readSymbol) {
+    throw new Error(
+      "sandbox profile: the deployment has other bridges and no reader for their symbols",
+    )
+  }
   const assets = [
     { symbol: WALLET_TOKEN_SYMBOL, ...pinned({ portal, gitSha: tuple.gitSha }) },
-    ...(savingsTuple ? [{ symbol: "sUSDS", ...pinned(savingsTuple) }] : []),
+    ...(await Promise.all(
+      others.map(async (entry) => {
+        const bridge = extractPinnedOxideEnvTuple(input.manifest, {
+          portal: String(entry.portal),
+        }).tuple
+        return { symbol: await input.readSymbol!(bridge.token), ...pinned(bridge) }
+      }),
+    )),
   ]
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
@@ -258,6 +272,18 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   }
 }
 
+/** The L1 contracts of the deployment's features, by contract name. */
+function featureContracts(entry: Record<string, unknown>): [string, string][] {
+  if (!isRecord(entry.features)) return []
+  return Object.values(entry.features).flatMap((feature) =>
+    isRecord(feature) && isRecord(feature.contracts)
+      ? Object.entries(feature.contracts).filter(
+          (pair): pair is [string, string] => typeof pair[1] === "string",
+        )
+      : [],
+  )
+}
+
 /** The patch after the highest of `ids`. */
 function nextVersionId(ids: string[]): string {
   const [major, minor, patch] = ids
@@ -295,14 +321,11 @@ function parseArgs(argv: string[]): {
   envelopePath: string
   manifestPath: string
   outDir: string
-  savings?: { portal: string; skyEscrowFactory: string }
   retirePrevious: boolean
 } {
   let envelopePath: string | undefined
   let manifestPath = DEFAULT_MANIFEST_PATH
   let outDir = DEFAULT_OUTPUT_DIR
-  let savingsPortal: string | undefined
-  let skyEscrowFactory: string | undefined
   let retirePrevious = false
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -310,30 +333,25 @@ function parseArgs(argv: string[]): {
     if (arg === "--envelope") envelopePath = argv[++i]
     else if (arg === "--manifest") manifestPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
-    else if (arg === "--savings-portal") savingsPortal = argv[++i]
-    else if (arg === "--sky-escrow-factory") skyEscrowFactory = argv[++i]
     else if (arg === "--retire-previous") retirePrevious = true
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!envelopePath) throw new Error("--envelope <path> is required: the sandbox deploy's envelope")
-  if (!savingsPortal !== !skyEscrowFactory)
-    throw new Error("--savings-portal and --sky-escrow-factory name one Sky deployment together")
-  const savings =
-    savingsPortal && skyEscrowFactory ? { portal: savingsPortal, skyEscrowFactory } : undefined
-  return { envelopePath, manifestPath, outDir, savings, retirePrevious }
+  return { envelopePath, manifestPath, outDir, retirePrevious }
 }
 
 async function main() {
-  const { envelopePath, manifestPath, outDir, savings, retirePrevious } = parseArgs(
-    process.argv.slice(2),
-  )
+  const { envelopePath, manifestPath, outDir, retirePrevious } = parseArgs(process.argv.slice(2))
   // The file layer requires `<profileId>.json`, so the name is never an operator's choice.
   const path = join(outDir, `${SANDBOX_PROFILE_ID}.json`)
+  const endpoints = sandboxEndpoints()
+  const l1 = createPublicClient({ transport: http(endpoints.l1RpcUrl) })
   const profile = await buildSandboxProfile({
     envelope: readJson(envelopePath, "deployment manifest envelope"),
     manifest: readJson(manifestPath, "sandbox oxide manifest"),
-    endpoints: sandboxEndpoints(),
-    savings,
+    endpoints,
+    readSymbol: (token) =>
+      l1.readContract({ address: token as Address, abi: erc20Abi, functionName: "symbol" }),
     ...(retirePrevious ? { retired: parseConfigProfile(readJson(path, "sandbox profile")) } : {}),
   })
   writeProfileFile(path, profile)
