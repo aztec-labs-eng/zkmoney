@@ -4,7 +4,7 @@
  * it, and then fails here until this file pins what it reports.
  */
 import { describe, expect, it } from "vitest"
-import { parseUnits } from "viem"
+import { parseUnits, type Address } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type {
   SIPADepositRecord,
@@ -398,6 +398,49 @@ describe("deposits", () => {
       },
     ])
     expect(rows[0]?.aztecTxHash).toBeUndefined()
+  })
+})
+
+describe("deposits across rows", () => {
+  const SUSDS = "0x5875eee11cf8398102fdad704c9e96607675467a" as Address
+  const USDC = { tokenSymbol: "USDC", tokenDecimals: 6 }
+  const twoTokens = deposit({
+    inboxIndex: "8",
+    claimedInboxIndexes: ["7", "8"],
+    tokenAddress: SUSDS,
+    tokenSymbol: "sUSDS",
+    sweeps: [
+      sweep("7", undefined, "19", { tokenSymbol: "DAI", tokenDecimals: 18 }),
+      {
+        inboxIndex: "8",
+        sweepTxHash: "0xsweep8" as SIPASweep["sweepTxHash"],
+        netAmount: "4500000",
+        grossAmount: "5000000",
+        fundingTokenSymbol: "USDC",
+        fundingTokenDecimals: 6,
+        ...USDC,
+      },
+    ],
+  })
+
+  it("reports each sweep in the token and decimals of the row it credited", () => {
+    const rows = buildActivityCsvRows({ ...EMPTY, items: [twoTokens] })
+    expect(rows.map((r) => [r.received, r.fee])).toEqual([
+      [{ amount: "19", currency: "DAI" }, undefined],
+      [
+        { amount: "5", currency: "USDC" },
+        { amount: "0.5", currency: "USDC" },
+      ],
+    ])
+  })
+
+  it("reports a token split out of its address's record once, among the record's sweeps", () => {
+    const split: ActivityItem = {
+      kind: "bridge.sipaDeposit",
+      record: (twoTokens as { record: SIPADepositRecord }).record,
+      credit: "0x6b175474e89094c44da98b954eedeac495271d0f",
+    }
+    expect(buildActivityCsvRows({ ...EMPTY, items: [twoTokens, split] })).toHaveLength(2)
   })
 })
 
