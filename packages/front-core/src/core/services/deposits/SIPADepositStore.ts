@@ -199,6 +199,15 @@ export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
   return SETTLED_PHASES.has(phase)
 }
 
+/** Whether the rail has claimed every sweep it saw at the address, and at least one. */
+export function sipaSweepsReceived(record: SIPADepositRecord | null | undefined): boolean {
+  return (
+    record?.phase === "claimed" &&
+    !!record.claimedInboxIndexes?.length &&
+    !record.pendingSweeps?.length
+  )
+}
+
 /**
  * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
  * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —

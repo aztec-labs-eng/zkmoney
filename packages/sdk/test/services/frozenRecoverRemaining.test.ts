@@ -20,7 +20,6 @@ vi.mock("../../src/services/migrationDeposit.js", () => ({
     resolution: { messageSecret: { day, nonce } },
   }),
   migrationDepositCalls: async () => [],
-  receiveMigrationSweeps: chain.received,
 }))
 vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
   broadcastL1Operation: () => ({ request: async () => ({ calls: [] }) }),
@@ -81,6 +80,7 @@ function fixture(
     refunded: vi.fn(async (ids: string[]) => ids.every((id) => spent.has(id))),
   }
   const options = {
+    received: chain.received,
     runtime,
     destinationAsset: "0x0000000000000000000000000000000000000001",
     destination: { portal: "0x01", factory: "0x01", rollupVersion: 5n },

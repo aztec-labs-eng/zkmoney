@@ -59,6 +59,7 @@ import {
   metadataConsent,
   migrationDestination,
   registerMigrationIdentity,
+  sandboxDepositRail,
   setupMigrationSandbox,
 } from "./metadataMigration/fixture"
 import { MigrationRelayer } from "./metadataMigration/migrationRelayer"
@@ -247,6 +248,12 @@ describe("funded metadata migration through the real relayer", () => {
       tokenService: sandbox.tokenService,
       broadcaster,
       registered,
+      received: sandboxDepositRail(sandbox, {
+        wallet,
+        recipient: user.getAddress(),
+        recoveryAccount: owner,
+        secret: new Fr(123456n),
+      }),
     }
     const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-settlement-"))
     const file = (key: string) => join(dir, encodeURIComponent(key))

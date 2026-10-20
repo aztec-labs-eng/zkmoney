@@ -21,6 +21,17 @@ import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { p256 } from "@noble/curves/p256"
 import { signMetadataConsent } from "../../../src/oxide/metadataConsent"
+import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
+import type { AztecAddress } from "@aztec/aztec.js/addresses"
+import type { Fr } from "@aztec/aztec.js/fields"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { syncSipaDeposits } from "../../../src/oxide/sipaClaims"
+import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
+import {
+  SIPADepositStore,
+  sipaSweepsReceived,
+} from "../../../src/core/services/deposits/SIPADepositStore"
+import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,
@@ -227,4 +238,51 @@ export async function metadataConsent(
       { client, owner, bootstrap, ...(authority === "passkey" ? { passkey } : {}) },
       digest,
     )
+}
+
+/**
+ * The deposit rail over `recipient`'s SIPAs on the sandbox, as the wallet routes run it: each check runs one full
+ * pass, which observes and claims, then reads the SIPA's record. What the migration's `received` reads.
+ */
+export function sandboxDepositRail(
+  sandbox: OxideTokenSandbox,
+  o: {
+    wallet: OxideTokenSandbox["wallet"]
+    recipient: AztecAddress
+    recoveryAccount: Address
+    secret: Fr
+  },
+): (sipa: Address) => Promise<boolean> {
+  const { publicClient, l1Deployment: d } = sandbox.oxideStack
+  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
+  const tuple = {
+    portal: d.tokenPortal,
+    token: d.testToken,
+    l2Token: sandbox.tokenContract.address.toString(),
+    rollupVersion: sandbox.rollupVersion.toString(),
+    sipaFactory: d.sipaFactory,
+    accountFactory: d.accountFactory,
+    accountMetadataRegistry: d.accountMetadataRegistry,
+    depositSIPAImplementation: d.depositSIPAImplementation,
+    registrationSIPAImplementation: d.registrationSIPAImplementation,
+    updateMetadataSIPAImplementation: d.updateMetadataSIPAImplementation,
+    sipaRecoveryProtocol: "account",
+  } as OxideEnvTuple
+  return async (sipa) => {
+    await syncSipaDeposits({
+      publicClient: publicClient as never,
+      node: o.wallet.node as never,
+      wallet: o.wallet as never,
+      tokenService: sandbox.tokenService,
+      store,
+      tuple,
+      recipient: o.recipient,
+      stealthPublicKey: deriveStealthKey(o.secret).publicKey,
+      masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(o.secret),
+      recoveryAccount: o.recoveryAccount,
+      token: { address: d.testToken as Address, symbol: "TST", decimals: sandbox.tokenDecimals },
+      l1ChainId: foundry.id,
+    })
+    return sipaSweepsReceived(store.get(sipa))
+  }
 }

@@ -217,7 +217,10 @@ import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipa
 import { resetDepositFeesForTests } from "../../src/oxide/sipaImplementations"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
-import { isUnfundedSipaDeposit } from "../../src/core/services/deposits/SIPADepositStore"
+import {
+  isUnfundedSipaDeposit,
+  sipaSweepsReceived,
+} from "../../src/core/services/deposits/SIPADepositStore"
 
 const SIPA_A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
 const SIPA_B = "0xcccccccccccccccccccccccccccccccccccccccc" as Address
@@ -3146,6 +3149,29 @@ describe("syncSipaDeposits balance refresh", () => {
     })
   })
 
+  it("reads as received for a migration only once the rail claimed every sweep", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+      { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },
+    ])
+    mocks.readDepositMessageKey.mockImplementation(async (...args: unknown[]) =>
+      fr(`0x${(args[3] as bigint).toString(16).padStart(64, "0")}`),
+    )
+    mocks.isL1ToL2MessageReady.mockImplementation(
+      async (_node: unknown, key: unknown) => BigInt(String(key)) === 7n,
+    )
+
+    await syncSipaDeposits(deps)
+    expect(sipaSweepsReceived(store.records.get(SIPA_A) as never)).toBe(false)
+
+    mocks.isL1ToL2MessageReady.mockResolvedValue(true)
+    vi.mocked(deps.publicClient.getBlockNumber).mockResolvedValue(HEAD + 1n)
+    await syncSipaDeposits(deps)
+    expect(sipaSweepsReceived(store.records.get(SIPA_A) as never)).toBe(true)
+  })
+
   it("keeps the cursor where it was when a claim's record never lands", async () => {
     const store = makeStore()
     const upsert = store.upsert.getMockImplementation()!
@@ -3366,6 +3392,17 @@ describe("syncSipaDeposits upgrade SIPAs", () => {
       expect.objectContaining({ getBlockNumber: deps.publicClient.getBlockNumber }),
       UPGRADE_IMPLEMENTATION,
     )
+  })
+
+  it("claims a swept upgrade SIPA, so a migration reads its metadata deposit as received", async () => {
+    const { deps, store } = upgradeDeps([SIPA_UPGRADE])
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
+    mocks.isL1ToL2MessageReady.mockResolvedValue(true)
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata", phase: "claimed" })
+    expect(sipaSweepsReceived(store.records.get(SIPA_UPGRADE) as never)).toBe(true)
   })
 
   it("reads a non-deposit event as a registration until its upgrade address is swept", async () => {

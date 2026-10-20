@@ -169,12 +169,13 @@ The migration's destination SIPAs are already rail subjects: the rail discovers 
 
 As registration did in phase 2:
 
-- **Seeding.** When the migration plans a destination SIPA, it seeds the SIPA's record: address, salt, commitment, intent, and `observedFrom` = the plan's or batch's `fromBlock`. The rail's first pass then reads that window rather than the deployment's history.
-- **Observation and claims.** The rail observes and claims those SIPAs like any other.
-- **What the migration reads.** It reads the records. A destination is swept when its record lists a sweep (`sweeps[]` or `pendingSweeps[]`). It is complete when every inbox index the rail saw is claimed (`sweeps[]`).
-- **One rule for phase transitions.** They follow "every sweep claimed", which replaces today's two diverging checks.
-- **What it stops doing.** `observe()` and the batch arrival stop reading SIPAs from L1 and stop claiming. `receiveMigrationSweeps` goes.
+- **Discovery.** The rail already finds the migration's destination SIPAs from the `SIPA` events their broadcasts send this wallet, observes them and claims them.
+- **What the migration reads.** The session hands the migration `received(sipa)` over the rail's store (`sipaSweepsReceived`): true once the record is `claimed`, with at least one claimed inbox index and nothing pending.
+- **One rule for phase transitions.** Phase transitions follow that one rule, which replaces today's two diverging checks.
+- **What it stops doing.** `observe()`, `subscribe()`, recovery and the batch arrival stop reading SIPAs from L1 and stop claiming. `receiveMigrationSweeps` goes.
 - **What stays.** The reads that are not about SIPAs: metadata state, the Inbox registration message, the FPC subscription, and the receipts of the migration's own transactions.
+
+The migration advances only while the rail runs, which it does on every wallet route, beside the migration's own mount. The sandbox settlement e2e runs a real rail pass in its `received`.
 
 ### Retired deployments: one observation per portal
 
@@ -195,10 +196,12 @@ A refund, a recovery or a new address must not act on a record that is up to one
 
 ### Phase 4 deletions
 
-- `readSweepEvents`, `readDepositMessageKey`, `isSipaDepositClaimed` (sdk `sipaClaim.ts`);
-- `receiveMigrationSweeps` (sdk `migrationDeposit.ts`);
-- `createRefundDepositL1Reads` and `enumerateRefundableDeposits` (no callers today), with `scanRefundableDeposits` and `scanSweptDeposits` reduced to reading an observation;
-- the migration's SIPA reads and claim in `observe()`.
+- First PR, the migration on the rail: `receiveMigrationSweeps`, and the migration's `Sweep` scans, receipts, readiness reads and claims in `observe()`, `subscribe()`, recovery and batch arrival.
+- Second PR, one observation per retired portal:
+  - `readSweepEvents`, `readDepositMessageKey` and `isSipaDepositClaimed` (sdk `sipaClaim.ts`), whose last callers are the refund scans;
+  - `createRefundDepositL1Reads`, and the already-uncalled `enumerateRefundableDeposits`;
+  - `scanRefundableDeposits` and `scanSweptDeposits`, reduced to reading an observation.
+- Third PR, action-time reads: the balance reads in `assertRegistrationUnfunded`, `assertRegistrationRefunded` and `reconcileRegistrationRefund`.
 
 The registration funding detail (`useFundingTransfer`, the total funded shown after the sweep) keeps its one-off `readFundingTransfers` read. Moving it would make the rail read incoming transfers for good and add a record field. It would also bring its own edge cases:
 

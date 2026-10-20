@@ -2,6 +2,7 @@ import {
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
   UpgradeActivity,
+  SIPADepositStore,
 } from "@obsidion/front-core"
 import {
   createLocalMetadataMigrationSource,
@@ -71,6 +72,7 @@ export async function createWebMetadataMigration(params: {
     secretKey: keys.secretKey,
     key,
     activity: UpgradeActivity.get(webStorage),
+    deposits: SIPADepositStore.get(webStorage),
     storage: {
       getItem: async (key) => {
         checkSession()
