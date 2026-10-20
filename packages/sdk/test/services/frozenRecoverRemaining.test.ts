@@ -120,6 +120,14 @@ describe("proving every later batch up front", () => {
     expect([...f.saved.values()].every((b) => b.approved && b.day !== undefined)).toBe(true)
   })
 
+  it("records what each batch's deposit pays on the destination", async () => {
+    const f = fixture()
+
+    await f.make().prepareRemaining(3n, { depositFee: 2n })
+
+    expect([...f.saved.values()].map((b) => b.depositFee)).toEqual(["2", "2", "2"])
+  })
+
   it("resumes a refused approval with the same batches, unapproved ones first", async () => {
     const f = fixture()
     f.build.mockImplementationOnce(async ({ ids }: { ids: string[] }) => {

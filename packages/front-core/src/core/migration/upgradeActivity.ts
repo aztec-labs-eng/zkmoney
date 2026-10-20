@@ -17,6 +17,8 @@ export interface UpgradeBatchItem {
   /** What the source refunds, before its exit fee. */
   amount: string
   exitFee: string
+  /** What its deposit pays on the destination; absent on a batch planned without it. */
+  depositFee?: string
   /** Planned, sent to L2, refunded on L1, or received on the destination. */
   state: "planned" | "sent" | "refunded" | "received"
   /** The user approved its refund; the first batch's approval comes with the run's plan. */
@@ -30,19 +32,20 @@ export function upgradeBatchArrived(arrival?: Pick<SIPADepositRecord, "phase">):
   return arrival?.phase === "claimed"
 }
 
-/** A batch's figure: its credit once its deposit has one, what left the old version until then. */
+/** A batch's figure: what it lands, from its deposit once swept, from its fees until then. */
 export function upgradeBatchFigure(
-  batch: Pick<UpgradeBatchItem, "amount" | "exitFee">,
+  batch: Pick<UpgradeBatchItem, "amount" | "exitFee" | "depositFee">,
   arrival?: SIPADepositRecord,
 ): bigint {
-  const credited = upgradeBatchArrived(arrival) && depositAmounts(arrival!).netAtomic
-  return credited || BigInt(batch.amount) - BigInt(batch.exitFee)
+  if (upgradeBatchArrived(arrival) || arrival?.netAmount != null)
+    return depositAmounts(arrival!).netAtomic
+  return BigInt(batch.amount) - BigInt(batch.exitFee) - BigInt(batch.depositFee ?? 0)
 }
 
 /** What a run's batches bring to the balance: one whose deposit settled uncredited brings nothing. */
 export function upgradeRunTotal(
   legs: readonly {
-    batch: Pick<UpgradeBatchItem, "amount" | "exitFee">
+    batch: Pick<UpgradeBatchItem, "amount" | "exitFee" | "depositFee">
     arrival?: SIPADepositRecord
   }[],
 ): bigint {
@@ -229,6 +232,7 @@ function item(run: string, id: string, batch: MigrationFundingBatch, first: bool
     recipient: batch.recipient,
     amount: batch.amount,
     exitFee: batch.exitFee,
+    depositFee: batch.depositFee,
     startTime: batch.sentAt ?? batch.createdAt ?? 0,
   }
 }

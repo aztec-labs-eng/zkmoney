@@ -64,6 +64,8 @@ export interface MetadataMigrationSource {
     recipient: Address,
     minimumNetAmount: bigint,
     onSelected?: (id: string) => Promise<void>,
+    /** What the batch's deposit pays on the destination, recorded with it. */
+    depositFee?: bigint,
   ): Promise<{
     id: string
     netAmount: bigint
@@ -88,6 +90,8 @@ export interface MetadataMigrationSource {
   prepareRemaining?(
     minimumNetAmount: bigint,
     opts: {
+      /** What each batch's deposit pays on the destination, recorded with it. */
+      depositFee?: bigint
       exclude?: string
       reserved?: { day: number; nonce: number }[]
       signal?: AbortSignal
@@ -280,7 +284,7 @@ export class MetadataMigrationService {
     const batch =
       sourceState === "empty" || first.skipped
         ? undefined
-        : await this.firstSourceBatch(saved, metadata.sipa, first.minimum, saveDraft, signal)
+        : await this.firstSourceBatch(saved, metadata.sipa, first, saveDraft, signal)
     const before = consent + (batch ? 1 : 0)
     if (batch) await onApproval?.(before, total)
     signal?.throwIfAborted()
@@ -332,7 +336,7 @@ export class MetadataMigrationService {
   private async firstSourceBatch(
     draft: Draft,
     sipa: Address,
-    minimum: bigint,
+    first: { fee: bigint; minimum: bigint },
     saveDraft: ((draft: string) => Promise<void>) | undefined,
     signal: AbortSignal | undefined,
   ) {
@@ -345,10 +349,15 @@ export class MetadataMigrationService {
         if (!(error instanceof StalePlanError)) throw error
       }
     }
-    return o.source.prepare(sipa, minimum, async (id) => {
-      await saveDraft?.(JSON.stringify({ ...draft, sourceBatch: id } satisfies Draft))
-      signal?.throwIfAborted()
-    })
+    return o.source.prepare(
+      sipa,
+      first.minimum,
+      async (id) => {
+        await saveDraft?.(JSON.stringify({ ...draft, sourceBatch: id } satisfies Draft))
+        signal?.throwIfAborted()
+      },
+      first.fee,
+    )
   }
 
   /** Plan and prove every later batch, beside the first batch and the plan's own coordinates. */
@@ -359,7 +368,9 @@ export class MetadataMigrationService {
   ) {
     const o = this.options
     if (!o.source.prepareRemaining) return
-    await o.source.prepareRemaining((await readOrdinaryDepositFee(o.client, o.destination)) + 1n, {
+    const depositFee = await readOrdinaryDepositFee(o.client, o.destination)
+    await o.source.prepareRemaining(depositFee + 1n, {
+      depositFee,
       exclude: plan.sourceBatch,
       reserved: [{ day: plan.day, nonce: plan.nonce }],
       signal,
@@ -474,7 +485,7 @@ export class MetadataMigrationService {
     const fee = skipped
       ? await readOrdinaryDepositFee(o.client, o.destination)
       : await readMetadataUpdateFee(o.client, o.destination)
-    return { skipped, minimum: fee + 1n }
+    return { skipped, fee, minimum: fee + 1n }
   }
 
   /**

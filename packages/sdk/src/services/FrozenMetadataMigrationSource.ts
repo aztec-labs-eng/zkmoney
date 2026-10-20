@@ -267,6 +267,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     recipient: Address,
     minimumNetAmount: bigint,
     onSelected?: (id: string) => Promise<void>,
+    depositFee?: bigint,
   ) {
     const o = this.o
     await o.runtime.validate(o.destinationAsset)
@@ -290,6 +291,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         recipient,
         amount: String(amount),
         exitFee: String(tip),
+        ...(depositFee === undefined ? {} : { depositFee: String(depositFee) }),
         sourceSelection: ids,
         sourceKind: kind,
         fromBlock: String(await o.client.getBlockNumber()),
@@ -385,6 +387,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   async prepareRemaining(
     minimumNetAmount: bigint,
     opts: {
+      depositFee?: bigint
       /** The first batch's id: its selection is not a later batch's. */
       exclude?: string
       /** Coordinates another SIPA of this migration already uses. */
@@ -432,6 +435,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         recipient: resolved.sipaAddress,
         amount: String(selected.amount),
         exitFee: String(WITHDRAW_RELAYER_TIP),
+        ...(opts.depositFee === undefined ? {} : { depositFee: String(opts.depositFee) }),
         sourceSelection: selected.ids,
         sourceKind: selected.kind,
         fromBlock: String(await o.client.getBlockNumber()),
