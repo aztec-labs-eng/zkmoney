@@ -49,25 +49,20 @@ export async function sourceSipaSources(o: SourceSipaScan) {
         )
       : undefined
   if (chain.kind === "generation") {
-    const override = getConfig()
-      .sourceRollups?.flatMap((rollup) => rollup.pins)
-      .find((pin) => pin.portal.toLowerCase() === tuple.portal.toLowerCase())?.resolverL2Address
     if (!tuple.accountMetadataRegistry || !tuple.forwardingTable)
       throw new Error("The source deployment has no resolver registry or forwarding table")
-    const senders = override
-      ? [override]
-      : (
-          await fetchHistoricalSipaResolverOperators(
-            publicClient,
-            tuple.accountMetadataRegistry as Address,
-            await deploymentScanRange(publicClient, tuple, o.scanHead),
-            {
-              forwardingTable: tuple.forwardingTable,
-              resolverGatewayUrl: tuple.resolverGatewayUrl,
-              ...resolverSelectionPolicy(getConfig().network),
-            },
-          )
-        ).map((record) => record.l2Address)
+    const senders = (
+      await fetchHistoricalSipaResolverOperators(
+        publicClient,
+        tuple.accountMetadataRegistry as Address,
+        await deploymentScanRange(publicClient, tuple, o.scanHead),
+        {
+          forwardingTable: tuple.forwardingTable,
+          resolverGatewayUrl: tuple.resolverGatewayUrl,
+          ...resolverSelectionPolicy(getConfig().network),
+        },
+      )
+    ).map((record) => record.l2Address)
     const sources = await chain.session.sipaSources({
       tuple,
       resolverL2Addresses: senders,

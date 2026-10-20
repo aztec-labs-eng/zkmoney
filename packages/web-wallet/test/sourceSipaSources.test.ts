@@ -1,10 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
   sender: "0x" + "12".repeat(32),
   deriveSources: vi.fn(() => []),
   history: vi.fn(),
-  override: undefined as string | undefined,
   range: vi.fn(async () => ({ fromBlock: 1n, toBlock: 42n })),
 }))
 
@@ -24,46 +23,13 @@ vi.mock("@obsidion/sdk", () => ({
   resolverSelectionPolicy: () => ({ failOnAmbiguousMatch: true }),
 }))
 vi.mock("../src/config/classArtifacts", () => ({ getWebBroadcasterArtifact: vi.fn() }))
-vi.mock("../src/config/env", () => ({
-  getConfig: () => ({
-    sourceRollups: [{ pins: [{ portal: "0xABC", resolverL2Address: h.override }] }],
-  }),
-}))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 
 const { sourceSipaSources } = await import("../src/features/migration/sourceSipaSources")
 
-beforeEach(() => {
-  h.override = undefined
-  h.history.mockReset().mockResolvedValue([{ l2Address: h.sender }, { l2Address: "rotated" }])
-})
-
 describe("sourceSipaSources", () => {
-  it("passes the matching retired portal's sender to the source generation", async () => {
-    const sipaSources = vi.fn(async () => [])
-    h.override = h.sender
-    const tuple = {
-      portal: "0xabc",
-      accountMetadataRegistry: "registry",
-      forwardingTable: "table",
-    } as never
-    const current = { portal: "0xcurrent" } as never
-    await sourceSipaSources({
-      chain: { kind: "generation", session: { address: "account", sipaSources } as never },
-      tuple,
-      current,
-      publicClient: {} as never,
-      masterSecret: {} as never,
-      scanHead: 42n,
-    })
-    expect(sipaSources).toHaveBeenCalledWith({
-      tuple,
-      resolverL2Addresses: [h.sender],
-      stealthPublicKey: { x: "3", y: "4" },
-      recoveryAccount: undefined,
-    })
-    expect(h.deriveSources).not.toHaveBeenCalled()
-  })
-  it("passes historical senders to the v5 bundle without a profile override", async () => {
+  it("passes every historical source sender to the v5 bundle", async () => {
+    h.history.mockResolvedValue([{ l2Address: h.sender }, { l2Address: "rotated" }])
     const sipaSources = vi.fn(async () => [])
     const tuple = {
       portal: "0xabc",

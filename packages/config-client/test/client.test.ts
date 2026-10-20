@@ -451,13 +451,11 @@ describe("retiredRollupVersions", () => {
     old.nodeUrl = "https://v5.rpc.example"
     old.oxide.manifestUrl = "https://manifests.example/staging.v4.json"
     old.oxide.portal = "0x" + "ab".repeat(20)
-    old.oxide.resolverL2Address = "0x" + "12".repeat(32)
     old.assets = [
       { symbol: "DAI", portal: "0x" + "AB".repeat(20), expectedGitSha: old.oxide.expectedGitSha },
       {
         symbol: "sUSDS",
         portal: "0x" + "ef".repeat(20),
-        resolverL2Address: "0x" + "34".repeat(32),
       },
     ]
     expect(retiredRollupVersions(parseConfigProfile(doc))).toEqual([
@@ -469,9 +467,8 @@ describe("retiredRollupVersions", () => {
           {
             portal: "0x" + "ab".repeat(20),
             expectedGitSha: old.oxide.expectedGitSha,
-            resolverL2Address: old.oxide.resolverL2Address,
           },
-          { portal: "0x" + "ef".repeat(20), resolverL2Address: "0x" + "34".repeat(32) },
+          { portal: "0x" + "ef".repeat(20) },
         ],
       },
     ])

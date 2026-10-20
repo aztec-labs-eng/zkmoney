@@ -241,7 +241,7 @@ export interface RetiredRollupVersion {
   nodeUrl: string
   manifestUrl: string
   /** Its deployments: the oxide pin and each asset's. */
-  pins: { portal: string; expectedGitSha?: string; resolverL2Address?: string }[]
+  pins: { portal: string; expectedGitSha?: string }[]
 }
 
 export function retiredRollupVersions(profile: ConfigProfile): RetiredRollupVersion[] {
@@ -250,15 +250,11 @@ export function retiredRollupVersions(profile: ConfigProfile): RetiredRollupVers
     if (versionId === profile.current || !isSupportedVersion(version)) return []
     if (version.nodeUrl === nodeUrl) return []
     const pins = new Map<string, RetiredRollupVersion["pins"][number]>()
-    for (const { portal, expectedGitSha, resolverL2Address } of [
-      version.oxide,
-      ...(version.assets ?? []),
-    ]) {
+    for (const { portal, expectedGitSha } of [version.oxide, ...(version.assets ?? [])]) {
       if (pins.has(portal.toLowerCase())) continue
       pins.set(portal.toLowerCase(), {
         portal,
         ...(expectedGitSha ? { expectedGitSha } : {}),
-        ...(resolverL2Address ? { resolverL2Address } : {}),
       })
     }
     return [
