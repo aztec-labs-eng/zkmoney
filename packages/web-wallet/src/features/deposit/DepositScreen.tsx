@@ -217,6 +217,8 @@ export function DepositScreen({
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
+  // A funding click waiting on the target's address.
+  const [fundWhenShown, setFundWhenShown] = useState(false)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
   // new funding waits until funds reach it or the user starts again.
   const unresolvedScope = loadWalletIdentity()?.address ?? "unknown"
@@ -449,9 +451,18 @@ export function DepositScreen({
     if (fee == null || (claiming && !target)) return
     // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
     if (shown) return void setFundOpen(true)
-    if (target) return target.create?.()
+    if (target) {
+      setFundWhenShown(true)
+      return target.create?.()
+    }
     if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
   }, [fee, shown, generating, resolveAddress, claiming, target])
+  // A target's address appears on its own, after `create`.
+  useEffect(() => {
+    if (!fundWhenShown || !shown) return
+    setFundWhenShown(false)
+    setFundOpen(true)
+  }, [fundWhenShown, shown])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
   // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
