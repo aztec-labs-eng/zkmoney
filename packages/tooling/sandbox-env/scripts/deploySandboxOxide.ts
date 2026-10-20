@@ -149,6 +149,8 @@ const DEFAULT_PAYMASTER_SIGNER_KEY =
 const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
 /** Stand-in FPC funder seeded as fee beneficiary 1: anvil account 1, unused by any other sandbox role. */
 const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+/** The plain withdrawal executor's `FEE()`: 0.1 DAI, the devnext figure. */
+const DEFAULT_WITHDRAWAL_FEE = "100000000000000000"
 
 /** The relayer's cut each registration sweep pays: the sweep tip of the table's registration row. */
 const registrationSweepFee = () =>
@@ -1294,14 +1296,17 @@ export async function deployLocalOxideSandbox(params: {
       priceFeed,
       EthAddress.fromString(shared.sipaFactory),
     )
-    // Fee-free by default, as oxide's e2e portals are; OXIDE_SANDBOX_WITHDRAWAL_FEE charges one.
-    const withdrawalFee = BigInt(env("OXIDE_SANDBOX_WITHDRAWAL_FEE", "0"))
+    // The deployed bridges' fee by default, paid to the stand-in FPC funder.
+    // OXIDE_SANDBOX_WITHDRAWAL_FEE=0 deploys a fee-free executor.
+    const withdrawalFee = BigInt(env("OXIDE_SANDBOX_WITHDRAWAL_FEE", DEFAULT_WITHDRAWAL_FEE))
     const { executor: plainWithdrawalExecutor, withdrawalSubsidy } =
       await deployPlainWithdrawalExecutor(
         extendedClient,
         portalContract.address,
         withdrawalFee,
-        withdrawalFee > 0n ? owner : EthAddress.ZERO,
+        withdrawalFee > 0n
+          ? EthAddress.fromString(env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY))
+          : EthAddress.ZERO,
         owner,
         priceFeed,
       )
@@ -1348,7 +1353,9 @@ export async function deployLocalOxideSandbox(params: {
       proverSubsidy: proverSubsidy.toString(),
       plainWithdrawalExecutor: plainWithdrawalExecutor.toString(),
       // Staging publishes no metadata-update SIPA, so by default the wallet migrates intra-rollup here too.
-      ...(env("OXIDE_SANDBOX_METADATA_MIGRATION") === "1" ? { updateMetadataSIPAImplementation } : {}),
+      ...(env("OXIDE_SANDBOX_METADATA_MIGRATION") === "1"
+        ? { updateMetadataSIPAImplementation }
+        : {}),
       operationExecutor: operationExecutor.toString(),
       swapEscrowFactoryV2,
       l2Token: l2Token.toString(),
