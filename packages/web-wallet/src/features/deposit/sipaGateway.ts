@@ -822,12 +822,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Put an address back on the deposit scanner's per-tick lane and stamp the feed time as now: on
-   * hand-out, and again when a screen sees funds at it. The record was created when the background
-   * broadcast was discovered, so `startTime` is the fill moment (the activity row would sort as if
-   * it were old) and, if it sat in the pool past the 10-minute fresh window, it has already dropped
-   * onto the 5-minute slow lane. Only the hidden unfunded shape is touched, whatever its phase; a
-   * record with any evidence of funds is the scanner's.
+   * Stamp the feed time as now: on hand-out, and again when a screen sees funds at the address. The
+   * record was created when the background broadcast was discovered, so `startTime` is the fill
+   * moment, and the activity row would sort as if it were old and the sync would poll at its idle
+   * cadence. Only the hidden unfunded shape is touched, whatever its phase; a record with any
+   * evidence of funds is the scanner's.
    */
   async wakeDeposit(address: Address): Promise<void> {
     try {
@@ -838,7 +837,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         phase: record.phase,
         reorgEpoch: record.reorgEpoch,
         startTime: Date.now(),
-        lastScanAt: 0,
       })
     } catch (err) {
       console.warn("[sipaGateway] could not rearm the deposit record", err)

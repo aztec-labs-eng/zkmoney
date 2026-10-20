@@ -4,7 +4,7 @@ title: SIPA chain pipeline
 
 # SIPA chain pipeline
 
-Status: `proposal`. Phase 1 is implemented on `gj/sipa-discovery-latency`. The later phases are planned and are not implemented.
+Status: `proposal`. Phase 1 is implemented: `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts`, read by `syncSipaDeposits`. Phases 2 to 4 are planned and not implemented.
 
 This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
 
@@ -68,7 +68,7 @@ The [per-SIPA phase machine](sipa-deposits.md#deposit-phase-machine) is unchange
 - An outflow to anything but the portal, the relayer fee or the fee recipient, with no portal deposit in its transaction, is a recovery.
 - An ETH balance that drops to zero with no outflow is an ETH recovery.
 
-Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone. `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` stay in the record type so older records still parse. The pipeline neither reads nor writes them.
+Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone, and so are the per-SIPA fallbacks a refused batch used to take. A record carries `observedFrom` (its history was read), `rescanFrom` (a failed pass left it a window to re-read) and `pendingSweeps` (claim inputs of sweeps not yet claimed). `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` are no longer in the record type; a stored record that still holds them parses as before and the pipeline ignores them. On the first pass after an upgrade, every record lacks `observedFrom` and reads its history once, in one observation for all of them.
 
 ## RPC budget
 
@@ -80,6 +80,15 @@ Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and th
 | Steady tick, N > 10 on publicnode | Batched reads refused, then per SIPA: about N × (2 + T) `getLogs`, one after another | 3 `getLogs`, 1 multicall |
 | Fresh device, N replayed | About 2 × R/8 round trips one after another, plus a receipt per sweep, and per SIPA when refused | 3R `getLogs` total, R/8 round trips, no receipts |
 | Registration or upgrade event | `getCode` and an R-chunk `Sweep` scan each | Nothing extra |
+
+## Measured against publicnode Sepolia
+
+The staging profile's L1 RPC, measured on 2026-10-20:
+
+- `eth_getLogs` accepts at most 10 addresses per filter ("A maximum of 10 addresses is allowed"), and topic lists of 1,000 values.
+- Ranges over 10k blocks are refused.
+- History is pruned unevenly across the pool: a 100-block query 9k blocks back answered, 12k to 50k back failed with "pruned history unavailable", 100k back answered, and 500k back failed. A history backfill on this RPC fails until it reaches a backend that kept the range. The old pipeline had the same dependency.
+- A steady window for 600 SIPAs took 7 JSON-RPC calls and 289 ms: two chunks each for deposits, outflows and inflows, and one multicall.
 
 ## Stranded funds
 
@@ -96,10 +105,11 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
 | Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on | Phase 4 |
 | An address typed into the stranded-recovery screen with no record | No path | Open |
+| An L1 RPC that does not serve the deployment's whole log history (publicnode prunes unevenly) | A new device's backfill fails until it reaches a backend with the range | Open: the profiles need an RPC that serves the history, or the backfill needs its own source |
 
 ## Phases
 
-1. **The observation and the rail.** The sdk readers (portal deposits by commitment, token flows by topic, holdings), the per-deployment cursor, and `syncSipaDeposits` reading the observation. The l1Logs fallback is bounded so a refused round cannot fan out.
+1. **The observation and the rail.** The sdk readers (portal deposits by commitment, token flows by topic, holdings), the per-deployment cursor, and `syncSipaDeposits` reading the observation. Implemented.
 2. **Registration on the rail.** The registration tick reads its address's record instead of scanning, and a `sweeping` record that stays unswept past a threshold re-publishes its broadcast.
 3. **One balance source for the UI.** `useDepositWatch`, the deposit screen and the receive code read the rail's observation and wake the pass.
 4. **Migration and retired generations.** The metadata observer and the historic probe add their SIPAs as subjects of their deployment's observation.

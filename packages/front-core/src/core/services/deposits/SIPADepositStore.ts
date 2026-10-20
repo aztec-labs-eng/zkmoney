@@ -56,6 +56,16 @@ export interface SIPASweep {
   fundingTokenDecimals?: number
 }
 
+/** A sweep seen on L1 and not yet claimed: its claim inputs, kept so a later pass claims it without
+ *  reading L1 again. Decimal strings for the bigints. */
+export interface SIPAPendingSweep {
+  inboxIndex: string
+  amount: string
+  messageKey: Hex
+  blockNumber: string
+  sweepTxHash: Hash
+}
+
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
   sipaAddress: Address
@@ -131,17 +141,14 @@ export interface SIPADepositRecord {
   /** Error message when phase === "failed". */
   error?: string
   /**
-   * L1 block height through which this SIPA's `Sweep` logs have been read (decimal
-   * string, JSON-safe bigint). The next sync resumes just below it rather than
-   * re-walking the whole look-back.
+   * The head (decimal string) of the pass that first read this SIPA's whole history. From then on
+   * it rides the deployment's cursor.
    */
-  lastScannedBlock?: string
-  /** A scan from the account's history start has completed for this SIPA. */
-  historyScanned?: boolean
-  /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
-  lastScanAt?: number
-  /** Blocks (decimal strings) of sweeps a tick left unresolved; the next tick re-reads each one. */
-  unresolvedSweepBlocks?: string[]
+  observedFrom?: string
+  /** A block (decimal string) a failed pass left this SIPA to re-read from. */
+  rescanFrom?: string
+  /** Sweeps seen and not yet claimed, in inbox order. */
+  pendingSweeps?: SIPAPendingSweep[]
   /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
@@ -166,6 +173,7 @@ export interface SIPADepositRecord {
 }
 
 const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
+const KEY_OBSERVED_THROUGH = "@obsidion/sipa-deposits/observed-through/"
 
 type UpdatedListener = (record: SIPADepositRecord) => void
 type ListChangedListener = (records: SIPADepositRecord[]) => void
@@ -233,7 +241,7 @@ export class SIPADepositStore {
   private static instance: SIPADepositStore | null = null
   private store: RecordStorage<SIPADepositRecord>
 
-  private constructor(storage: IStorageAdapter) {
+  private constructor(private readonly storage: IStorageAdapter) {
     this.store = new RecordStorage<SIPADepositRecord>({
       storage,
       storageKey: KEY_SIPA_DEPOSITS,
@@ -338,6 +346,16 @@ export class SIPADepositStore {
 
   async clearAll(): Promise<void> {
     await this.store.clearAll()
+  }
+
+  /** The block through which every observed SIPA of the deployment at `portal` has been read. */
+  async observedThrough(portal: Address): Promise<bigint | undefined> {
+    const stored = await this.storage.getItem(KEY_OBSERVED_THROUGH + portal.toLowerCase())
+    return stored ? BigInt(stored) : undefined
+  }
+
+  async setObservedThrough(portal: Address, block: bigint): Promise<void> {
+    await this.storage.setItem(KEY_OBSERVED_THROUGH + portal.toLowerCase(), block.toString())
   }
 
   onUpdated(listener: UpdatedListener): () => void {
