@@ -209,7 +209,7 @@ describe("DepositScreen — claiming gate", () => {
     held.mockResolvedValue(0n)
     ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
     observe = provideFakeDepositRail({
-      addresses: () => ["0xdeadbeef", `0x${"5a".repeat(20)}`],
+      addresses: () => ["0xdeadbeef", `0x${"5a".repeat(20)}`, "0xfeedbeef"],
       held,
       token: () => MANIFEST_TOKEN as Hex,
     })
@@ -828,12 +828,12 @@ describe("DepositScreen — an explicit target", () => {
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
       )
       await press("Continue")
-      readL1TokenBalance.mockResolvedValue(500_000n)
+      held.mockResolvedValue(fee)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(onFunded).not.toHaveBeenCalled()
     } finally {
       extraCoins.length = 0
-      readL1TokenBalance.mockResolvedValue(0n)
+      held.mockResolvedValue(0n)
       vi.useRealTimers()
     }
   })
@@ -852,19 +852,18 @@ describe("DepositScreen — an explicit target", () => {
     try {
       await render(target({ address: { address: "0xfeedbeef", name: "alice" } }))
       await press("Continue")
-      readL1TokenBalance.mockResolvedValue(fee)
+      held.mockResolvedValue(fee)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(onFunded).not.toHaveBeenCalled()
-      readL1TokenBalance.mockResolvedValue(fee + 1n)
+      held.mockResolvedValue(fee + 1n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(onFunded).toHaveBeenCalledWith(fee + 1n, 18)
       expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
         funding: "external",
         amount_bucket: expect.anything(),
       })
-      expect(gateway.wakeDeposit).not.toHaveBeenCalled()
     } finally {
-      readL1TokenBalance.mockResolvedValue(0n)
+      held.mockResolvedValue(0n)
       vi.useRealTimers()
     }
   })

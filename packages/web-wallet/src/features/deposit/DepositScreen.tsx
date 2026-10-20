@@ -657,10 +657,10 @@ export function DepositScreen({
       ? undefined
       : (target.floor * 10n ** BigInt(token.decimals) + unit - 1n) / unit
   const recordRead = useCallback(
-    (next: bigint) => {
+    (next: bigint, at: number) => {
       setReadError(false)
       setBalance(next)
-      setLastReadAt(Date.now())
+      setLastReadAt(at)
       if (next === 0n) return
       const floor = floorRef.current
       if (targetRef.current && (floor === undefined || next < floor)) return
@@ -674,13 +674,19 @@ export function DepositScreen({
   // address, which would read as an instant external send; the connected-wallet path is tracked by
   // its own detail sheet.
   const watched = useDepositWatch(
-    shown && qrToken && !fundOpen && !sent && funded == null && !(import.meta.env.DEV && isDemoMode())
+    shown &&
+      qrToken &&
+      !fundOpen &&
+      !sent &&
+      funded == null &&
+      !(import.meta.env.DEV && isDemoMode())
       ? shown.address
       : null,
   )
+  const watchedBalance = settledToToken(watched.balance)
   useEffect(() => {
-    if (watched.readAt !== undefined) recordRead(watched.balance)
-  }, [watched.readAt, watched.balance, recordRead])
+    if (watched.readAt !== undefined) recordRead(watchedBalance, watched.readAt)
+  }, [watched.readAt, watchedBalance, recordRead])
 
   /** An observe pass, on demand. */
   const refresh = () => {
