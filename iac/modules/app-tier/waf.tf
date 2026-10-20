@@ -85,8 +85,7 @@ module "waf_web_wallet" {
   sampled_requests_enabled = false # Staging viewers send basic-auth; redaction does not cover samples.
 }
 
-# The prod-preview host reaches prod APIs from the staging account, outside prod's edge ACLs, so it
-# carries its own ACL. Geo counts: testers are in blocked geos.
+# Wallet previews have their own ACL. Geo counts: testers are in blocked geos.
 module "waf_web_wallet_prod_previews" {
   count  = local.web_wallet_prod_previews_enabled ? 1 : 0
   source = "../lib/waf-managed"
@@ -98,16 +97,13 @@ module "waf_web_wallet_prod_previews" {
   scope = "CLOUDFRONT"
 
   rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
-  rate_limit_uri_regex = "^/(svc|api|invite)/"
+  rate_limit_uri_regex = "^/svc/"
 
   geo_blocked_countries = module.geo_policy.countries
   geo_blocked_regions   = module.geo_policy.regions
   geo_enforce           = false
 
   block_anonymous_ips = false
-  # Campaign previews post eligibility proofs past the managed rule's 8 KiB body ceiling, as on the
-  # campaign ACL.
-  managed_rule_overrides = { AWSManagedRulesCommonRuleSet = ["SizeRestrictions_BODY"] }
 
   log_retention_days       = 30
   sampled_requests_enabled = false # Viewers send basic-auth; redaction does not cover samples.
