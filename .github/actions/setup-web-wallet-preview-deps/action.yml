@@ -21,6 +21,7 @@ runs:
           packages/proving-progress/dist
           packages/sdk/dist
           packages/front-core/dist
+          vendor/oxide/yarn-project/oxide-lib-tee/dest
           vendor/oxide/yarn-project/oxide-lib/dest
           vendor/oxide/yarn-project/resolver-lib/dest
           vendor/oxide/yarn-project/tee-enclave/dest
