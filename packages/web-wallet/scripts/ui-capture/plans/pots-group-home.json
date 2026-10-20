@@ -3,6 +3,7 @@
   "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
   "splitLinks": true,
   "path": "/",
+  "fixtureTime": "2026-09-02T01:30:00.000Z",
   "ready": {
     "role": "button",
     "name": "Notifications",
@@ -43,8 +44,7 @@
     },
     {
       "action": "waitFor",
-      "text": "Open chat",
-      "exact": true
+      "placeholder": "Message the group"
     },
     {
       "action": "waitFor",
@@ -53,9 +53,14 @@
       "exact": true
     },
     {
+      "action": "waitFor",
+      "text": "@ada added $300 to Flights",
+      "exact": true
+    },
+    {
       "action": "screenshot",
       "file": "GroupHomePhone.png",
-      "state": "Group home with the pot and a waiting proposal"
+      "state": "Group home: tab, pot card and the feed"
     }
   ]
 }

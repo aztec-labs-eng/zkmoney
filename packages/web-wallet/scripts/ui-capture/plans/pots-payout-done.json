@@ -21,18 +21,12 @@
     },
     {
       "action": "waitFor",
-      "text": "Open chat",
-      "exact": true
-    },
-    {
-      "action": "click",
-      "text": "Open chat",
-      "exact": true
+      "placeholder": "Message the group"
     },
     {
       "action": "click",
       "role": "button",
-      "name": "You started Flights",
+      "name": "You started Flights pot · goal $2,000",
       "exact": true
     },
     {

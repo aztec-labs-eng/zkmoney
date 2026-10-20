@@ -109,7 +109,7 @@ export interface PotGroupTab {
   settle?: { nets: MemberNet[]; settles: { groupId: string; round: string } }
   /** Why a payout that settles the tab does not match this device's ledger, or null. */
   payoutProblem?: (p: PotProposal) => string | null
-  onOpenChat?: () => void
+  onOpenGroup?: () => void
   /** Posts a line to the group's chat. */
   onComment?: (text: string) => Promise<void>
   /** Called once a payout has run. */

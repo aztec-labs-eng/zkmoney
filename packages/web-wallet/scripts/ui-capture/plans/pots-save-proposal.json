@@ -21,8 +21,7 @@
     },
     {
       "action": "waitFor",
-      "text": "Open chat",
-      "exact": true
+      "placeholder": "Message the group"
     },
     {
       "action": "click",

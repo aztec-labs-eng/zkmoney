@@ -181,16 +181,6 @@ export function settlementRows(
   })
 }
 
-/** One expense row's face: who paid, what for, the total, and the viewer's own share of it. */
-export function expenseShareLine(
-  share: bigint | undefined,
-  decimals: number,
-  paidByMe: boolean,
-): string {
-  if (share === undefined || share === 0n) return paidByMe ? "you paid" : "not your share"
-  return `your share ${money(share, decimals)}`
-}
-
 /** What the viewer owes `payerTag` for: the costs that payer covered and the viewer shares in. */
 export function owedFor(
   expenses: GroupExpense[],
@@ -225,12 +215,4 @@ export function oweLine(
       return `to ${r.toTag === myTag ? "you" : label(r.toTag)}${what ? ` for ${what}` : ""}`
     })
     .join(" · ")
-}
-
-/** What a member has paid for the group, `"Paid $186"`, or `"Paid nothing"`. */
-export function paidLine(expenses: GroupExpense[], tag: string, decimals: number): string {
-  const total = expenses
-    .filter((e) => normalizeGroupTag(e.payerTag) === tag)
-    .reduce((sum, e) => sum + e.amount, 0n)
-  return total > 0n ? `Paid ${money(total, decimals)}` : "Paid nothing"
 }
