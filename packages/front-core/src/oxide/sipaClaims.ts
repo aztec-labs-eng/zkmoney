@@ -233,7 +233,7 @@ export interface SipaDepositSyncDeps {
   /**
    * A funded, sweepable SIPA has gone unswept for `SWEEP_OVERDUE_MS`: the relayer dropped its
    * operation (it drops one that waits 14 days) or never had it. The caller publishes it again and
-   * says whether it could. Asked at most once per `REPUBLISH_INTERVAL_MS`.
+   * says whether it could. Asked at most once per `REPUBLISH_INTERVAL_MS`, whatever the answer.
    */
   onSweepOverdue?: (sipaAddress: Address) => Promise<boolean>
 }
@@ -374,6 +374,7 @@ export async function syncSipaDeposits(
   const ready = new Map<string, Promise<boolean>>()
   const run: SyncRunContext = {
     consumed: new Set(),
+    retryFrom: new Map(),
     head,
     now,
     feeFor,
@@ -502,7 +503,7 @@ export async function syncSipaDeposits(
       ),
     })
 
-    await adoptStrays(deps, planned, strays)
+    await adoptStrays(deps, run, planned, strays)
 
     const due: DueScan[] = []
     for (const plan of planned) {
@@ -600,6 +601,7 @@ function lookbackStart(head: bigint): bigint {
  */
 async function adoptStrays(
   deps: SipaDepositSyncDeps,
+  run: SyncRunContext,
   planned: readonly PlannedEvent[],
   strays: readonly PortalDeposit[],
 ): Promise<void> {
@@ -640,6 +642,11 @@ async function adoptStrays(
           },
         )
       } catch (err) {
+        // The commitment's SIPA re-reads from the deposit, so a later pass meets the stray again.
+        const owner = plan.addresses[0]!.toLowerCase()
+        const known = run.retryFrom.get(owner)
+        if (known === undefined || deposit.blockNumber < known)
+          run.retryFrom.set(owner, deposit.blockNumber)
         logger.warn(`[sipaClaims] could not track the SIPA behind deposit ${deposit.index}:`, err)
       }
     }),
@@ -794,6 +801,8 @@ interface SyncRunContext {
   claimed: (write: () => Promise<void>) => void
   /** Sweeps whose deposits were already spent, by `consumedKey`. */
   consumed: Set<string>
+  /** Blocks SIPAs must re-read from on a later pass, by lowercased address: a stray they lost. */
+  retryFrom: Map<string, bigint>
   /** Whether the L1→L2 message `messageKey` is ready to claim, read at most once per run. */
   messageReady: (messageKey: Hex) => Promise<boolean>
 }
@@ -1602,7 +1611,9 @@ function covered(due: DueScan, pending: SIPAPendingSweep[] = []): Partial<SIPADe
   const patch: Partial<SIPADepositRecord> = {}
   if (due.complete && (due.backfilled || !stored?.observedFrom))
     patch.observedFrom = due.run.head.toString()
-  if (stored?.rescanFrom) patch.rescanFrom = undefined
+  const retry = due.run.retryFrom.get(due.sipaAddress.toLowerCase())
+  if (retry !== undefined) patch.rescanFrom = retry.toString()
+  else if (stored?.rescanFrom) patch.rescanFrom = undefined
   const same = JSON.stringify(stored?.pendingSweeps ?? []) === JSON.stringify(pending)
   if (!same) patch.pendingSweeps = pending.length ? pending : undefined
   return patch
@@ -1612,13 +1623,15 @@ function covered(due: DueScan, pending: SIPAPendingSweep[] = []): Partial<SIPADe
 async function republishIfOverdue(deps: SipaDepositSyncDeps, run: SyncRunContext, sipa: Address) {
   const record = deps.store.get(sipa)
   if (!deps.onSweepOverdue || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
-  if (record.republishedAt && run.now - record.republishedAt < REPUBLISH_INTERVAL_MS) return
+  if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
+  // Asked once per interval whatever the answer: an address with no broadcast of ours to repeat
+  // answers no every time.
+  await deps.store.upsert(sipa, { phase: record.phase, republishAskedAt: run.now })
   try {
-    if (!(await deps.onSweepOverdue(sipa))) return
-    logger.info(`[sipaClaims] ${sipa} is overdue for its sweep: published again`)
-    await deps.store.upsert(sipa, { phase: record.phase, republishedAt: run.now })
+    if (await deps.onSweepOverdue(sipa))
+      logger.info(`[sipaClaims] ${sipa} is overdue for its sweep: published again`)
   } catch (err) {
-    logger.warn(`[sipaClaims] ${sipa} republish failed, retrying next scan:`, err)
+    logger.warn(`[sipaClaims] ${sipa} republish failed, asking again in a day:`, err)
   }
 }
 

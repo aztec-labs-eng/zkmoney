@@ -2320,7 +2320,31 @@ describe("syncSipaDeposits observation windows", () => {
 
     expect(onSweepOverdue).toHaveBeenCalledOnce()
     expect(onSweepOverdue).toHaveBeenCalledWith(SIPA_A)
-    expect(store.records.get(SIPA_A)?.republishedAt).toEqual(expect.any(Number))
+    expect(store.records.get(SIPA_A)?.republishAskedAt).toEqual(expect.any(Number))
+  })
+
+  it("asks once a day for an address it cannot publish again, too", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 1n
+    store.records.set(
+      SIPA_A,
+      observedRecord({ phase: "sweeping", startTime: Date.now() - 2 * 3_600_000 }),
+    )
+    const { deps } = makeDeps(store)
+    const onSweepOverdue = vi.fn(async () => false)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      ...empty,
+      balance: 1_000_000n,
+      scaledBalance: 1_000_000n,
+      sweepable: true,
+    })
+
+    await syncSipaDeposits({ ...deps, onSweepOverdue })
+    await syncSipaDeposits({ ...deps, onSweepOverdue })
+
+    expect(onSweepOverdue).toHaveBeenCalledOnce()
   })
 
   it("leaves a SIPA funded within the hour to the relayer", async () => {

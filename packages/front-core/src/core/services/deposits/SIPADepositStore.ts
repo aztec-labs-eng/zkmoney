@@ -152,8 +152,8 @@ export interface SIPADepositRecord {
   rescanFrom?: string
   /** Sweeps seen and not yet claimed, in inbox order. */
   pendingSweeps?: SIPAPendingSweep[]
-  /** ms epoch the rail last published this funded, overdue SIPA again. */
-  republishedAt?: number
+  /** ms epoch the rail last asked for this funded, overdue SIPA to be published again. */
+  republishAskedAt?: number
   /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is

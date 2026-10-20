@@ -363,4 +363,31 @@ describe("a wallet with the previous sync's storage", () => {
     )
     expect(store().get(SIPA_C)).toMatchObject({ phase: "claimed", claimedInboxIndexes: ["21"] })
   })
+
+  it("re-reads a stray's block on the next pass when tracking its SIPA failed", async () => {
+    const registration = await oldRecord(0x77n, SIPA_A, { intent: "registration" })
+    chain.deposits.push({
+      sipa: SIPA_C,
+      commitment: registration.commitment,
+      index: 31n,
+      amount: 700_000n,
+      blockNumber: 800_000n,
+      txHash: "0x1f",
+    })
+    chain.sweptBy.set("0x1f", SIPA_C)
+    await restart()
+    const { readSweptSipa } = await import("@obsidion/sdk")
+    vi.mocked(readSweptSipa).mockRejectedValueOnce(new Error("receipt unavailable"))
+    const { run } = sync()
+
+    await run()
+    expect(store().get(SIPA_C)).toBeNull()
+    expect(store().get(SIPA_A)).toMatchObject({
+      rescanFrom: "800000",
+      observedFrom: HEAD.toString(),
+    })
+
+    await run()
+    expect(store().get(SIPA_C)).toMatchObject({ intent: "registration" })
+  })
 })
