@@ -18,7 +18,7 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 
 ## Product decisions under test
 
-- **Per-operation limit.** Deposits and withdrawals are each limited to USD 2,500 gross, fees included. A deposit counts the USD value sent; a withdrawal counts the USD value taken from the balance. The valuation is a disclosed nominal $1 per token the pinned forwarding table accepts, matched by token address, not by symbol. It is not a market price.
+- **Per-operation limit.** Deposits and withdrawals are each limited to USD 2,500 gross, fees included. A deposit counts the USD value sent; a withdrawal counts the USD value taken from the balance. The valuation is a disclosed nominal $1 per token Main's rows of the pinned forwarding table accept, matched by token address, not by symbol. A product row's token, such as Savings' sUSDS, has no valuation and is not named. It is not a market price.
 - **Rows credit their own token.** Each row of the pinned forwarding table credits its own L2 asset one to one, less that row's fixed fee, in the token's own units. The deposit screens state the fee in the row token's units and say what the picked token credits. Only a swap input credits another token: the mainnet USDC and USDT, which oxide's SIPA swaps into DAI through the 3pool while the mainnet table has no USDC or USDT row. Swap wording appears only for those inputs, and a row is never described as converted to DAI.
 - **Swap routes.** The nominal valuation checks the public limit only. It does not give a swap-credit quote. The portal credit of a connected swap-input deposit, and therefore its capacity fit, is unknown before the send. A USDC or USDT deposit on a table that lists their own rows is not a swap route: its credit, and so its capacity fit, is known.
 - **Protocol ceiling.** Each row's portal `TX_AMOUNT_CAP()` (2,583 DAI of net settlement credit on the sandbox and in oxide's deploy default), read from the portal, is a separate internal check and is never shown as the product limit. A deposit is checked against the cap and the capacity bucket of the row its token settles on, never the pinned bridge's.
@@ -147,6 +147,16 @@ The two sandbox criteria ran on the two-row sandbox (`pnpm sandbox:up`: DAI, the
 | --- | --- |
 | USDS, which has no row, sent to a wallet's deposit address is recovered from Settings, Recover a Deposit, to the connected wallet | Passed: the address holds no USDS afterwards and the wallet gained all of it |
 | A deposit of sUSDS, the second row, is swept by hand from its detail sheet while the relayer is paused | Passed: the address holds no sUSDS afterwards and the sUSDS portal gained a positive amount below what was sent, the rest being the row's fee and tip |
+
+## Main's tokens only
+
+OX-2217 limits the generic deposit surfaces to the rows that credit Main. A row whose bridge a deployment feature binds, other than the fee token's, is that feature's product row (the Sky feature's `sUsds` row credits Savings) and is offered only by its product's UI ([`sipa-deposits.md`](./bridge/sipa-deposits.md#rows-and-accepted-tokens)). The deposit picker, the wallet-funding form (which takes the picked token), the request pay sheet, the registration sheet, the About limits token list and the published-limit valuation read Main's tokens; the funding detection, the pre-broadcast, the claim, the manual sweep and the recovery still read every row.
+
+| Claim | Evidence |
+| --- | --- |
+| Over a Sky manifest (sUSDS, then DAI the fee token) the policy offers DAI on Main and keeps sUSDS as the Sky feature's `sUsds` product row; a table no feature binds offers both; a plain row beside the feature's is offered; the fee token's row stays on Main whatever binds it; on mainnet Main lists DAI, USDC and USDT and no product row | [`depositRows.test.ts`](../packages/front-core/test/oxide/depositRows.test.ts) |
+| The wallet's token read offers only the fee token's row of a Sky manifest, while its funding and recovery lists still cover the product row; a plain second row is offered | [`depositTokens.test.ts`](../packages/web-wallet/test/depositTokens.test.ts) |
+| About limits names and values only Main's tokens | [`aboutLimitsSheet.test.tsx`](../packages/web-wallet/test/aboutLimitsSheet.test.tsx) |
 
 ## Protocol runs
 
