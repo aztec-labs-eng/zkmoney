@@ -5,22 +5,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { IntraRollupMigrationDeps } from "../../src/services/IntraRollupMigrationService.js"
 import type { WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
-vi.mock("@oxide/l1-contracts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@oxide/l1-contracts")>()),
-  OxidePortalContract: class {
-    async getUnderlying() {
-      return EthAddress.fromString(`0x${"11".repeat(20)}`)
-    }
-  },
-}))
-vi.mock("../../src/oxide/sipaPortalTerms.js", () => ({
-  readSipaPortalTerms: async () => ({
+const readSipaPortalTerms = vi.hoisted(() =>
+  vi.fn(async (_client: unknown, _route: { token: string }) => ({
     portal: `0x${"44".repeat(20)}`,
     token: `0x${"11".repeat(20)}`,
     depositFee: 1n,
     txAmountCap: 10n ** 24n,
-  }),
-}))
+  })),
+)
+vi.mock("../../src/oxide/sipaPortalTerms.js", () => ({ readSipaPortalTerms }))
 
 import { IntraRollupMigrationService } from "../../src/services/IntraRollupMigrationService.js"
 import { planPayout } from "../../src/services/plainWithdrawal.js"
@@ -128,6 +121,8 @@ describe("migration withdrawal source", () => {
         live.portal,
         source.plainWithdrawalExecutor,
       ])
+      // The destination row is read for the source bridge's own asset.
+      expect(readSipaPortalTerms.mock.calls[0]![1].token).toBe(source.token)
       expect(getArtifactForInstance.mock.calls[0]![0]).toEqual(
         AztecAddress.fromStringUnsafe(source.l2Broadcaster),
       )

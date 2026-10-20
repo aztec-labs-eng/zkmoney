@@ -16,6 +16,7 @@ import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hash
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { Network } from "@obsidion/core/constants"
 import {
+  bridgeUnderlying,
   extractPinnedOxideEnvTuple,
   migrationSources,
   pinnedEntryPolicy,
@@ -42,7 +43,7 @@ export interface IntraRollupMigrationDeps {
   /** Pinned to the new deployment's token. */
   toTokenService: TokenService
   /** Retiring deployment for the withdrawal and value-continuity checks. */
-  from: WithdrawalDeployment
+  from: WithdrawalDeployment & Pick<OxideEnvTuple, "underlying">
   /**
    * Self-resolution for the deployment-B SIPA: the account's stealth scalar plus its self-SIPA key
    * (same construction as the receive flow's deposit-address derivation).
@@ -288,8 +289,8 @@ export class IntraRollupMigrationService {
         underlying === pinned
           ? current
           : tuple.rollupVersion !== current.rollupVersion
-            ? products[productUnderlyings.indexOf(underlying!)]
-            : undefined
+          ? products[productUnderlyings.indexOf(underlying!)]
+          : undefined
       if (!destination) return
       historic.push(tuple)
       destinations.set(tuple.portal.toLowerCase(), destination)
@@ -556,20 +557,9 @@ export class IntraRollupMigrationService {
     const { from, to, publicClient } = this.deps
     if (amount <= 0n) throw new Error("IntraRollupMigrationService: nothing to migrate")
 
-    const client = publicClient as unknown as ViemClient
-    const [underlyingA, underlyingB] = await Promise.all([
-      new OxidePortalContract(client, from.portal as Hex).getUnderlying(),
-      new OxidePortalContract(client, to.portal).getUnderlying(),
-    ])
-    // Both portals escrowing one ERC20 is deployment convention, not contract law — a mismatch
-    // would strand the withdrawal at a SIPA whose portal expects a different asset.
-    if (!underlyingA.equals(underlyingB)) {
-      throw new Error(
-        `IntraRollupMigrationService: portal underlyings differ (${underlyingA} vs ${underlyingB})`,
-      )
-    }
-    const underlying = underlyingA.toString() as Address
-
+    // Value continuity: the destination row for the source's asset must name `to.portal`. The table
+    // lists a row only for a portal that holds its token, so a portal of another asset fails here.
+    const underlying = bridgeUnderlying(from) as Address
     const terms = await readSipaPortalTerms(publicClient as unknown as PublicClient, {
       forwardingTable: to.forwardingTable as Address,
       token: underlying,

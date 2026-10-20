@@ -17,6 +17,7 @@ import {
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import { keccak256, zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { readSipaPortalTerms, type SipaRoute } from "../oxide/sipaPortalTerms.js"
 import { readDepositFee } from "./sipaClaim.js"
@@ -33,7 +34,7 @@ export interface MetadataDestination {
   portal: Address
   implementation: Address
   namePortal: Address
-  /** The portal's underlying token; the SIPA is funded and swept in it. */
+  /** The fee token: the portal's underlying, which the SIPA is funded and swept in. */
   token: Address
   depositSubsidy: Address
   operationExecutor: Address
@@ -83,9 +84,16 @@ function address(value: string | undefined, field: string): Address {
   return value as Address
 }
 
+/** The destination of a metadata update: the fee token's bridge, whose row the update sweeps on. */
 export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
   if (!tuple.chainId || !tuple.rollupVersion)
     throw new Error("Destination chain identity is missing")
+  const token = bridgeUnderlying(tuple)
+  if (tuple.feeToken && !same(tuple.feeToken, token)) {
+    throw new Error(
+      `Metadata updates settle on the fee token ${tuple.feeToken}; the destination bridge holds ${token}`,
+    )
+  }
   return {
     chainId: BigInt(tuple.chainId),
     rollupVersion: BigInt(tuple.rollupVersion),
@@ -100,7 +108,7 @@ export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
       "updateMetadataSIPAImplementation",
     ),
     namePortal: address(tuple.namePortal, "namePortal"),
-    token: address(tuple.token, "token"),
+    token: address(token, "underlying"),
     depositSubsidy: address(tuple.depositSubsidy, "depositSubsidy"),
     operationExecutor: address(tuple.operationExecutor, "operationExecutor"),
   }

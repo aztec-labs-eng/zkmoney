@@ -8,7 +8,6 @@ import {
   decodeMetadataUpdateIntentData,
   decodeMetadataUpdateProofs,
   encodeUserRecordMetadata,
-  OxidePortalAbi,
   predictSIPA,
   readMetadataStateHash,
   readNameOf,
@@ -198,13 +197,7 @@ export class MetadataMigrationService {
   async funding(raw: string) {
     const { sipa, plan } = await this.restore(raw)
     const o = this.options
-    // The SIPA funds the portal's own asset. The entry's `token` can name another one, as on the
-    // Sky sUSDS entry.
-    const token = await o.client.readContract({
-      address: o.destination.portal,
-      abi: OxidePortalAbi,
-      functionName: "UNDERLYING",
-    })
+    const token = o.destination.token
     const [fee, decimals, symbol] = await Promise.all([
       readMetadataUpdateFee(o.client, o.destination),
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
