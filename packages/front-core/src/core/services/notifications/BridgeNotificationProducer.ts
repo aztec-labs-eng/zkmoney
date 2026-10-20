@@ -223,9 +223,10 @@ interface UpgradeRunRows {
 }
 
 function upgradeRunsOf(items: ActivityItem[]): UpgradeRunRows[] {
+  // An arrival is its address's own record; a token split out of it is not the arrival.
   const deposits = new Map(
     items.flatMap((i) =>
-      i.kind === "bridge.sipaDeposit"
+      i.kind === "bridge.sipaDeposit" && !i.credit
         ? [[i.record.sipaAddress.toLowerCase(), i.record] as const]
         : [],
     ),
