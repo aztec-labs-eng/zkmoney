@@ -446,6 +446,10 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
   }
 
   it("claims each row's sweep on its own L2 token, and a fresh device rebuilds both", async () => {
+    // A recipient of its own: the sync claims every SIPA of its recipient, other tests' included.
+    recipientKeys = { secret: Fr.random(), salt: Fr.random() }
+    const user = await setup.wallet.createSchnorrAccount(recipientKeys.secret, recipientKeys.salt)
+    recipient = (await user.getCompleteAddress()).address
     const routes = sipaSweepRoutes(table, CHAIN_ID, "deposit")
     const rows = await sipaRows(table, CHAIN_ID, async (token) => ({
       symbol: await l1.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
