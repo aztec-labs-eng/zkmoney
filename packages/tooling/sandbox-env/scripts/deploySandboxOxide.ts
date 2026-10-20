@@ -1445,36 +1445,47 @@ export async function deployLocalOxideSandbox(params: {
       fee: { paymentMethod },
     })
 
-    const skyOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> = sky
-      ? {
-          bridges: [
-            {
-              key: SKY_ROW,
-              token: sky.sUsds,
-              portal: sky.portal,
-              l2Token: sky.l2Token,
-              deployedAtBlock: sky.deployedAtBlock,
-              depositSubsidy: (
-                await depositSubsidyOf(EthAddress.fromString(sky.portal))
-              ).toString(),
-              withdrawalSubsidy: sky.withdrawalSubsidy,
-              proverSubsidy: sky.proverSubsidy,
-              // The wallet releases a Savings withdrawal through the bridge's executor.
-              plainWithdrawalExecutor: sky.skyWithdrawalExecutor,
-            },
-          ],
-          features: {
-            sky: {
-              project: "sky",
-              bridges: { sUsds: SKY_ROW, dai: DAI_ROW },
-              contracts: {
-                skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
-                skyEscrowFactory: sky.skyEscrowFactory,
+    // Every bridge deploys its own plain executor. The Sky executor serves the sUSDS Portal beside it, as a feature.
+    const sUsdsPlain =
+      sky &&
+      (await deployPlainWithdrawalExecutor(
+        extendedClient,
+        EthAddress.fromString(sky.portal),
+        withdrawalFee,
+        withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
+        owner,
+        priceFeed,
+      ))
+    const skyOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
+      sky && sUsdsPlain
+        ? {
+            bridges: [
+              {
+                key: SKY_ROW,
+                token: sky.sUsds,
+                portal: sky.portal,
+                l2Token: sky.l2Token,
+                deployedAtBlock: sky.deployedAtBlock,
+                depositSubsidy: (
+                  await depositSubsidyOf(EthAddress.fromString(sky.portal))
+                ).toString(),
+                withdrawalSubsidy: sUsdsPlain.withdrawalSubsidy.toString(),
+                proverSubsidy: sky.proverSubsidy,
+                plainWithdrawalExecutor: sUsdsPlain.executor.toString(),
+              },
+            ],
+            features: {
+              sky: {
+                project: "sky",
+                bridges: { sUsds: SKY_ROW, dai: DAI_ROW },
+                contracts: {
+                  skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
+                  skyEscrowFactory: sky.skyEscrowFactory,
+                },
               },
             },
-          },
-        }
-      : {}
+          }
+        : {}
 
     return {
       bridgeKey: DAI_ROW,
