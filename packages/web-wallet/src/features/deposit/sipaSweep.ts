@@ -43,6 +43,7 @@ import {
   computeAccountSIPAAddress,
   depositAmounts,
   SIPADepositStore,
+  sipaIntentName,
   sipaRecordIntent,
   sipaRecordRoute,
   sipaSweepAllowed,
@@ -52,11 +53,13 @@ import {
   type SipaSweepSubject,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { sipaProcessingObserver } from "./sipaProcessing"
+import { loadDepositTokens, settlementOf, type DepositTokens } from "./loadDepositFacts"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
@@ -398,6 +401,26 @@ export async function sweepChannel(params: {
   })
 }
 
+/** The row a sweep of one token reads, and the factor that scales its balance into the row token's units. */
+export interface SweepRow {
+  rowToken: Address
+  /** The swept token's decimals. */
+  decimals: number
+  balanceScale: bigint
+}
+
+/** The row a sweep of `token` settles on; undefined for a token the table routes no sweep of for this intent. */
+export function sweepRowOf(tokens: DepositTokens, token: Address): SweepRow | undefined {
+  const sent = tokens.options.find((t) => t.address.toLowerCase() === token.toLowerCase())
+  if (!sent) return undefined
+  const row = settlementOf(tokens, sent)
+  return {
+    rowToken: sent.settlesIn,
+    decimals: sent.decimals,
+    balanceScale: 10n ** BigInt(Math.max(row.decimals - sent.decimals, 0)),
+  }
+}
+
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
 export async function selfSweep(
   record: SIPADepositRecord,
@@ -406,35 +429,47 @@ export async function selfSweep(
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const tuple = await getOxideTuple(config)
-  const manifest = sweepManifestFrom(tuple)
+  // A record that predates token tracking holds the pinned bridge's row token.
+  const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
   const route = sipaRecordRoute(record) ?? {
     forwardingTable: manifest.forwardingTable,
     intent: sipaRecordIntent(record.intent),
+  }
+  // The swept token's own row prices the sweep and caps it.
+  const token = record.tokenAddress ?? manifest.token
+  const row = sweepRowOf(await loadDepositTokens(config, sipaIntentName(route.intent)), token)
+  if (!row) {
+    throw new SweepRefusedError(
+      `The network has no route for ${
+        record.tokenSymbol || "this token"
+      }, so it can't be swept. ${RECOVER_INSTEAD}`,
+    )
   }
   const [implementation, terms] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
       : readDepositSIPAImplementation(publicClient, manifest.sipaFactory),
-    readSipaPortalTerms(publicClient, { ...route, token: manifest.token }),
+    readSipaPortalTerms(publicClient, { ...route, token: row.rowToken }),
   ])
   const cap = terms.txAmountCap
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
-  return await selfSweepDeposit(record, {
+  // The row names the swept token's decimals where the record does not.
+  const swept = { ...record, tokenDecimals: record.tokenDecimals ?? row.decimals }
+  return await selfSweepDeposit(swept, {
     channel,
     manifest,
     implementation,
     txAmountCap: cap,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
-    // A 6-dec stable on the SIPA is measured against the 18-dec DAI fee it swaps into.
+    // A swapped token's balance is measured against its row token's fee.
     readFunding: (sipa, token) =>
       readSipaFundingStatus(publicClient, {
         sipa,
         token,
         fee: terms.depositFee,
         txAmountCap: cap,
-        balanceScale:
-          10n ** BigInt(Math.max(DEFAULT_DECIMALS - (record.tokenDecimals ?? DEFAULT_DECIMALS), 0)),
+        balanceScale: row.balanceScale,
       }),
     predict: (args) =>
       Promise.resolve(
