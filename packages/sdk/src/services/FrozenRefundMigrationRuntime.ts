@@ -19,9 +19,10 @@ import {
   deriveRefundOwnerAddress,
   type RefundOwner,
 } from "@oxide/oxide-lib/refund_authorization.js"
-import { keccak256, toHex, type Address } from "viem"
+import { getAddress, keccak256, toHex, type Address } from "viem"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { assertExecutorServesPortal, readExecutorPortal } from "../oxide/withdrawalExecutor.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
   WebAuthnAlphaAuthProvider,
@@ -500,6 +501,12 @@ export async function createLocalMetadataMigrationSource(
   }
   if (!tuple.plainWithdrawalExecutor)
     throw new Error("The frozen source has no withdrawal executor")
+  // A refund pays no executor fee, but the executor still accepts only its own portal's calls.
+  const executor = getAddress(tuple.plainWithdrawalExecutor)
+  assertExecutorServesPortal(
+    { address: executor, portal: await readExecutorPortal(options.client, executor) },
+    tuple.portal as Address,
+  )
   const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
   const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
@@ -521,7 +528,7 @@ export async function createLocalMetadataMigrationSource(
       )(chain.account.getAddress()),
       depositDescriptors: options.depositDescriptors,
       teeSigner: options.teeSigner,
-      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
+      executor: EthAddress.fromString(executor),
       tipRecipient: EthAddress.fromString(options.destination.operationExecutor),
     }),
   })
