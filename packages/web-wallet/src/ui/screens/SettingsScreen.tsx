@@ -18,6 +18,7 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
+import { PasskeysModal } from "../PasskeysModal"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
@@ -80,6 +81,7 @@ export function SettingsScreen() {
     | "recover"
     | "config"
     | "name"
+    | "passkeys"
   >()
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
@@ -161,6 +163,12 @@ export function SettingsScreen() {
                 )}
               </>
             }
+          />
+          <SettingsRow
+            icon="key"
+            label="Passkeys"
+            onClick={() => setModal("passkeys")}
+            trailing={<RowChevron />}
           />
           <SettingsRow
             icon="link"
@@ -280,6 +288,7 @@ export function SettingsScreen() {
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
+      {modal === "passkeys" && <PasskeysModal onClose={() => setModal(undefined)} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet topic="sponsorship" onClose={() => setModal(undefined)} />
       )}
