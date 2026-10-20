@@ -106,8 +106,8 @@ export const depositCapacityStore: typeof actual.depositCapacityStore = (key) =>
 }
 
 /** The demo tuple has no chain id; the demo's configured L1 chain stands in. */
-export const activeCapacityKey: typeof actual.activeCapacityKey = async () => {
-  if (!isDemoMode()) return actual.activeCapacityKey()
+export const activeCapacityKey: typeof actual.activeCapacityKey = async (rowToken) => {
+  if (!isDemoMode()) return actual.activeCapacityKey(rowToken)
   return portalCapacityKey({
     chainId: getConfig().l1ChainId,
     portal: DEMO_OXIDE_TUPLE.portal,

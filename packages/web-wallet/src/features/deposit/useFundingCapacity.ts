@@ -35,6 +35,8 @@ export interface FundingCapacity {
  * settlement token's base units; it is the credit only when `exactCredit`.
  */
 export function useFundingCapacity(input: {
+  /** The row the picked token settles on; the pinned bridge's when unset. */
+  rowToken?: string
   amountAtomic?: bigint
   decimals: number
   exactCredit: boolean
@@ -47,11 +49,13 @@ export function useFundingCapacity(input: {
   const [key, setKey] = useState<PortalCapacityKey>()
   const [keyFailed, setKeyFailed] = useState(false)
   const [keyAttempt, setKeyAttempt] = useState(0)
+  const { rowToken } = input
 
   useEffect(() => {
     let stale = false
     let again: ReturnType<typeof setTimeout> | undefined
-    activeCapacityKey().then(
+    setKey(undefined)
+    activeCapacityKey(rowToken).then(
       (next) => {
         if (stale) return
         setKeyFailed(false)
@@ -72,7 +76,7 @@ export function useFundingCapacity(input: {
       stale = true
       clearTimeout(again)
     }
-  }, [keyAttempt])
+  }, [keyAttempt, rowToken])
 
   const store = useMemo(() => (key ? depositCapacityStore(key) : undefined), [key])
   const state: PortalCapacityState | undefined = useSyncExternalStore(
