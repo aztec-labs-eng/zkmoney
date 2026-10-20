@@ -16,7 +16,7 @@ import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee/testing"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
-import { L1_CHAIN_ID, L1_RPC_URL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
@@ -458,10 +458,6 @@ export async function setupOxideTokenSandbox(
 
   const setup = await setupTest()
   const { wallet, node, contractService, sponsoredFeePaymentMethod, accounts } = setup
-  // TokenService reads decimals from the network (`tokenDecimalsForNetwork`), not
-  // the token's immutables, so fund at that same value. Any other value
-  // mis-scales every balance in this harness by 10^(networkDecimals - n).
-  const tokenDecimals = tokenDecimalsForNetwork(contractService.getNetwork())
   const relayerAccount = accounts[relayerAccountIndex]
   const holderAccount = accounts[holderAccountIndex]
   if (!relayerAccount || !holderAccount) {
@@ -494,6 +490,7 @@ export async function setupOxideTokenSandbox(
   }
   const tokenContract = publisher.published()
   await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenContract.address)
+  const tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
   await awaitTeeRegistrationMessage({
     wallet,
     registration: oxideStack.teeRegistration,

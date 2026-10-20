@@ -27,12 +27,7 @@ import {
   ensureContractRegisteredInPXE,
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
-import {
-  emptyTransferMeta,
-  tokenDecimalsForNetwork,
-  WALLET_TOKEN_SYMBOL,
-  WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
@@ -95,17 +90,6 @@ export type VerifyTransferClaimsResult =
       }
     }
   | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
-
-/**
- * Static display identity for the consolidated token. `OxideToken` exposes
- * on-chain `name`/`symbol`/`decimals` views, but the wallet takes name/symbol
- * from here and decimals (18 on every network) from `tokenDecimalsForNetwork` in
- * `fetchTokenInformation`, rather than reading the on-chain views.
- */
-const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
-  name: WALLET_TOKEN_SYMBOL,
-  symbol: WALLET_TOKEN_SYMBOL,
-}
 
 /**
  * TokenService — user-facing wrapper around the vendored OxideTokenContract
@@ -404,29 +388,14 @@ export class TokenService extends ServiceContractBase {
     return BigInt(decodeFromAbi(call.returnType, result) as bigint)
   }
 
-  /**
-   * Token metadata. `OxideToken` exposes name/symbol/decimals on-chain, but the
-   * wallet sources name/symbol from `TOKEN_DISPLAY_METADATA`, decimals (18 on
-   * every network) from `tokenDecimalsForNetwork`, and the address from
-   * `requireTokenAddress()`.
-   */
+  /** The token's address, and its name, symbol and decimals from its immutables. */
   public async fetchTokenInformation(): Promise<Token> {
-    if (!this.wallet || !this.account) {
-      throw new Error("PXE or Aztec Node or Obsidion Account not initialized")
-    }
-
-    if (this.tokenInfo) {
-      return this.tokenInfo
-    }
-
+    if (this.tokenInfo) return this.tokenInfo
     const address = this.requireTokenAddress()
-
-    this.tokenInfo = {
-      address: address.toString(),
-      ...TOKEN_DISPLAY_METADATA,
-      decimals: tokenDecimalsForNetwork(this.contractService.getNetwork()),
-    }
-
+    const source = TokenService.immutablesSource
+    if (!source) throw new Error(`No immutables source to read the metadata of token ${address}`)
+    const { name, symbol, decimals } = await source(address)
+    this.tokenInfo = { address: address.toString(), name, symbol, decimals }
     return this.tokenInfo
   }
 
@@ -1123,6 +1092,8 @@ export class TokenService extends ServiceContractBase {
 
     this.bridgeContract = OxideTokenContract.at(token.address, artifact, this.wallet)
     this.contractAddress = token.address
+    const { name, symbol, decimals } = immutables
+    this.tokenInfo = { address: token.address.toString(), name, symbol, decimals }
     await this.contractService.setContractAddress(this.contractName, token.address)
     return this.bridgeContract
   }
