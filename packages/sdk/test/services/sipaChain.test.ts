@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex, PublicClient } from "viem"
+import { encodeAbiParameters, encodeEventTopics, parseAbiItem } from "viem"
 import {
   readPortalDeposits,
+  readSweptSipa,
   readTokenTransfers,
   SIPA_TOPICS_PER_FILTER,
 } from "../../src/services/sipaChain.js"
@@ -104,5 +106,31 @@ describe("readTokenTransfers", () => {
     const client = { getContractEvents } as unknown as PublicClient
     await expect(readTokenTransfers(client, [DAI], "to", [], 0n, 1n)).resolves.toEqual([])
     expect(getContractEvents).not.toHaveBeenCalled()
+  })
+})
+
+describe("readSweptSipa", () => {
+  const sweepEvent = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
+  const sweepLog = (address: Address, index: bigint) => ({
+    address,
+    topics: encodeEventTopics({ abi: [sweepEvent], eventName: "Sweep" }),
+    data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [index, 5n]),
+    blockNumber: 1n,
+    transactionHash: hex(9, 32),
+    logIndex: 0,
+    blockHash: hex(1, 32),
+    transactionIndex: 0,
+    removed: false,
+  })
+
+  it("names the SIPA whose Sweep carries the deposit's index", async () => {
+    const a = hex(0xaa, 20) as Address
+    const b = hex(0xbb, 20) as Address
+    const client = {
+      getTransactionReceipt: vi.fn(async () => ({ logs: [sweepLog(a, 3n), sweepLog(b, 4n)] })),
+    } as unknown as PublicClient
+
+    expect(await readSweptSipa(client, hex(9, 32), 4n)).toBe(b)
+    expect(await readSweptSipa(client, hex(9, 32), 5n)).toBeUndefined()
   })
 })

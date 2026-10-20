@@ -152,6 +152,8 @@ export interface SIPADepositRecord {
   rescanFrom?: string
   /** Sweeps seen and not yet claimed, in inbox order. */
   pendingSweeps?: SIPAPendingSweep[]
+  /** ms epoch the rail last asked for this funded, overdue SIPA to be published again. */
+  republishAskedAt?: number
   /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
@@ -342,6 +344,9 @@ export class SIPADepositStore {
         // and the ledger so the next scan re-attempts the claim.
         claimedInboxIndexes: existing.claimedInboxIndexes?.filter((i) => i !== existing.inboxIndex),
         sweeps: existing.sweeps?.filter((s) => s.inboxIndex !== existing.inboxIndex),
+        // The sweep sits behind the deployment cursor, so the record reads its history again.
+        observedFrom: undefined,
+        rescanFrom: undefined,
       }
     })
   }

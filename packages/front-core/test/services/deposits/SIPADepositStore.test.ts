@@ -113,6 +113,8 @@ describe("SIPADepositStore", () => {
           inboxIndex: "7",
           claimedInboxIndexes: ["5", "7"],
           sweeps: [sweep("5"), sweep("7")],
+          observedFrom: "900",
+          rescanFrom: "800",
         },
         makeFallback(),
       )
@@ -125,6 +127,9 @@ describe("SIPADepositStore", () => {
       expect(demoted?.claimTxHash).toBe("0x" + "aa".repeat(32))
       expect(demoted?.claimedInboxIndexes).toEqual(["5"])
       expect(demoted?.sweeps).toEqual([sweep("5")])
+      // Its sweep sits behind the cursor: the record reads its history again.
+      expect(demoted?.observedFrom).toBeUndefined()
+      expect(demoted?.rescanFrom).toBeUndefined()
     })
 
     it("L1-derived terminals (recovered, failed) refuse demote", async () => {
