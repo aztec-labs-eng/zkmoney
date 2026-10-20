@@ -101,7 +101,8 @@ async function migrateFlow(
     params.account.makeDepositSpendMetadataResolver(),
   ])
   const [token, deployment, fee] = await Promise.all([
-    params.toTokenService.fetchTokenInformation(),
+    // The record is of the burned token: the retired deployment's.
+    fromTokenService.fetchTokenInformation(),
     // The historic portal: the tracker polls its spent bit, not the live one's.
     currentDeployment(params.historic),
     // Only prices the rows; a failed read leaves them without a fee rather than a wrong one.
