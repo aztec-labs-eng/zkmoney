@@ -90,6 +90,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
       readNameOf: h.installedNameOf,
       getCode: h.getCode,
       readAuthKeys: h.readAuthKeys,
+      readAuthKeysCounted: async (account: string, max: number) => {
+        const entries = await h.readAuthKeys(account, max)
+        return { entries, authKeyCount: entries.length }
+      },
     }),
     readInstalledPasskeyKey: h.readInstalledPasskeyKey,
   }
@@ -135,9 +139,11 @@ const authKey = (pubkeyHex: string) => ({
   metadata: `0x${"07".repeat(16)}`,
 })
 
-/** Both master keys' predicted accounts are named, deployed and hold `pubkeyHex`. */
+/** The real master key's predicted account is named, deployed and holds `pubkeyHex`; the sibling's is nameless. */
 function installs(pubkeyHex: string) {
-  h.installedNameOf.mockResolvedValue(NAME)
+  h.installedNameOf.mockImplementation(async (_registry: string, at: string) =>
+    at === accountOf(msk) ? NAME : NAMELESS,
+  )
   h.getCode.mockResolvedValue("0x6080")
   h.readAuthKeys.mockResolvedValue([authKey(pubkeyHex)])
 }
@@ -383,7 +389,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     expect(begun.settle).toHaveBeenCalledWith(undefined, expect.anything())
   })
 
-  it("the two accounts naming different possible keys: asked again", async () => {
+  it("the two accounts naming different possible keys: ambiguous, no second prompt, nothing written", async () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
     h.installedNameOf.mockResolvedValue(NAME)
@@ -392,9 +398,48 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
       authKey(at === accountOf(msk) ? REAL : WRONG),
     ])
     const { gate } = gateFor()
+    await expect(enter(gate)).rejects.toMatchObject({ name: "AmbiguousPasskeyError" })
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(begun.settle).not.toHaveBeenCalled()
+    expectNothingAdopted()
+  })
+
+  it("two accounts holding the key with different sets: ambiguous, no second prompt, nothing written", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    h.installedNameOf.mockResolvedValue(NAME)
+    h.getCode.mockResolvedValue("0x6080")
+    h.readAuthKeys.mockImplementation(async (at: string) =>
+      at === accountOf(msk) ? [authKey(REAL)] : [authKey(REAL), authKey("ef".repeat(64))],
+    )
+    const { gate } = gateFor()
+    await expect(enter(gate)).rejects.toMatchObject({ name: "AmbiguousPasskeyError" })
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(begun.settle).not.toHaveBeenCalled()
+    expectNothingAdopted()
+  })
+
+  it("a holding account with more keys than the read returned: set unread, no second prompt, nothing written", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    installs(REAL)
+    h.readInstalledPasskeyKey.mockResolvedValueOnce({ kind: "incomplete" })
+    const { gate } = gateFor()
+    await expect(enter(gate)).rejects.toMatchObject({ name: "PasskeySetUnreadError" })
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(begun.settle).not.toHaveBeenCalled()
+    expectNothingAdopted()
+  })
+
+  it("a two-key account settles with the matched key in one prompt", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    installs(REAL)
+    h.readAuthKeys.mockResolvedValue([authKey(REAL), authKey("ef".repeat(64))])
+    const { gate } = gateFor()
     await enter(gate)
-    expect(gate).toHaveBeenCalledTimes(2)
-    expect(begun.settle).toHaveBeenCalledWith(undefined, expect.anything())
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(begun.settle).toHaveBeenCalledWith(REAL)
   })
 
   it("the L1 read's key derives no anchored address: unknown, nothing adopted, no second prompt", async () => {

@@ -93,6 +93,7 @@ import {
 } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import {
+  AmbiguousPasskeyError,
   PasskeyPolicyError,
   type PasskeyRequestScope,
   currentDevicePosture,
@@ -330,6 +331,19 @@ export class PasskeyMismatchError extends PasskeyPolicyError {
 }
 
 /**
+ * The passkey's account holds more keys than the sign-in could read, so its address cannot be
+ * derived; the tag-first sign-in reads the set in full.
+ */
+export class PasskeySetUnreadError extends Error {
+  constructor() {
+    super(
+      "This passkey's account has more passkeys than this sign-in could read. Sign in with your @tag.",
+    )
+    this.name = "PasskeySetUnreadError"
+  }
+}
+
+/**
  * Which existing passkey to enter with: the credential to assert with, and its public key (raw
  * 64-byte `x||y`, hex), which saves the second assertion that would otherwise recover it. A hint
  * that does not match the signature throws rather than selecting a key. `discover` leaves the
@@ -500,10 +514,18 @@ async function withinBudget<T>(
   }
 }
 
+/** A signing key the L1 read settled, with every key of the account that installed it. */
+interface InstalledKey {
+  pubkeyHex: string
+  passkeys: readonly string[]
+}
+
 /**
  * The key the L1 accounts of `recovered`'s master keys installed, when they name exactly one of its
- * two possible keys within the budget; otherwise undefined, and the passkey is asked again. A cancel
- * is reported by the caller's own check.
+ * two possible keys within the budget, with that account's whole key set; `undefined` when none
+ * does, or the read times out or fails, and the passkey is asked again. Several holding accounts
+ * end the attempt as ambiguous, and a holding account whose set could not be read in full ends it
+ * as unread, both before any second prompt. A cancel is reported by the caller's own check.
  */
 async function installedKeyFor(
   recovered: UnsettledRecovery,
@@ -511,7 +533,7 @@ async function installedKeyFor(
   registry: Hex,
   accountFactories: readonly Hex[],
   cancels: readonly AbortSignal[],
-): Promise<string | undefined> {
+): Promise<InstalledKey | undefined> {
   const masterKeys = [recovered.candidates.first, recovered.candidates.second].filter(
     (msk): msk is Fr => msk !== undefined,
   )
@@ -526,7 +548,13 @@ async function installedKeyFor(
     INSTALLED_KEY_BUDGET_MS,
     cancels,
   )
-  if (outcome.kind === "value") return outcome.value
+  if (outcome.kind === "value") {
+    const read = outcome.value
+    if (read.kind === "found") return { pubkeyHex: read.pubkeyHex, passkeys: read.passkeys }
+    if (read.kind === "ambiguous") throw new AmbiguousPasskeyError()
+    if (read.kind === "incomplete") throw new PasskeySetUnreadError()
+    return undefined
+  }
   // The error's text can carry the RPC URL, so only its class is logged.
   if (outcome.kind === "timeout") {
     console.warn("[oxideOnboarding] installed passkey key: timeout; asking the passkey again")
@@ -1228,7 +1256,7 @@ export async function enterWithPasskey(
   // A hinted sign-in arrives with its key settled; otherwise the key is settled before any
   // candidate is derived, because the address depends on it.
   const generations = await generationsRead
-  let installedKey: string | undefined
+  let installedKey: InstalledKey | undefined
   if (isUnsettled(begun)) {
     throwIfEnded()
     const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
@@ -1241,7 +1269,12 @@ export async function enterWithPasskey(
     )
     throwIfEnded()
   }
-  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
+  const recovered = await settleRecovery(
+    begun,
+    options.gate,
+    attemptFrom(attempt),
+    installedKey?.pubkeyHex,
+  )
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, recovered.pubkey))
   const addressesFor = generationAddresses(config, recovered.pubkey)
