@@ -85,6 +85,11 @@ describe("tipQuote", () => {
     ).rejects.toThrow(/stale/)
   })
 
+  it("refuses a token feed that does not answer with 8 decimals", async () => {
+    const token: TipTokenPrice = { kind: "feed", feed: TOKEN_FEED, decimals: 18 }
+    await expect(tipIn(token, fakeClient({ feedDecimals: 18 }))).rejects.toThrow(/18 decimals/)
+  })
+
   it("reads the feed a contract names instead of the chain's", async () => {
     const client = fakeClient()
     await readTipPrices(client as unknown as PublicClient, { eth: { feed: TOKEN_FEED } })
