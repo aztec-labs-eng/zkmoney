@@ -48,7 +48,7 @@ A frozen v5 deployment can use a version-matched snapshot instead of its archiva
 
 The snapshot must support PXE recovery reads, including chain tips, contract classes and instances, public storage, nullifier membership, and tagged logs. It must also serve frozen fee defaults for local simulation. Capture contract publication and upgrade indexes before you stop the archival node. Older proof-only captures lack these indexes and require a fresh capture for wallet recovery. Keep the original node until the snapshot passes a fresh-wallet recovery check.
 
-The wallet supplies the account keys and decodes SIPA events. Keep `resolverL2Address` on the retired deployment's profile pin when the shared L1 operator entry changes. The snapshot does not capture the L1 operator registry. Refund discovery still reads L1 deposit logs, and refund submission still uses L1 and the deployment's enclave.
+The wallet supplies the account keys and decodes SIPA events. The wallet reads retired resolver senders from historical L1 registry events. The snapshot does not capture the L1 operator registry. Refund discovery still reads L1 deposit logs, and refund submission still uses L1 and the deployment's enclave.
 
 
 ## Detection
