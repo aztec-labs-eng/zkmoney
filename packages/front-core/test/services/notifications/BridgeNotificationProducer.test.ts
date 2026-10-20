@@ -470,6 +470,22 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         ])
       })
 
+      it("waits on the arrival's own record, not another token its address credited", async () => {
+        producer.start()
+        const credit: ActivityItem = {
+          ...sipaDeposit({ phase: "claimed", endTime: 1_100, inboxIndex: 6 as never }),
+          credit: "0x5875eee11cf8398102fdad704c9e96607675467a",
+        } as ActivityItem
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ phase: "pendingClaim", endTime: undefined }),
+          credit,
+        ])
+        await producer.flush()
+        expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
+        expect(shown()).toMatchObject([{ id: `migration-run:${RUN}`, pending: true }])
+      })
+
       it("reports no completion for a run whose deposit was recovered to Ethereum", async () => {
         producer.start()
         feed.emit([
