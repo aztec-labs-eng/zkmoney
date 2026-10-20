@@ -203,23 +203,6 @@ describe("preparing an upgrade", () => {
     })
   })
 
-  it("charges each batch its source executor's fee besides the tip", async () => {
-    const { service, source } = fixture()
-    Object.assign(source, {
-      quote: async () => ({
-        movable: 30n,
-        stranded: 0n,
-        waiting: 0n,
-        batches: 3,
-        tip: 7n,
-        executorFee: 4n,
-      }),
-    })
-    expect(await service.quote({ firstBatchSettled: true })).toMatchObject({
-      fees: 3n * (4n + 7n) + 3n * 2n,
-    })
-  })
-
   it("counts no consent approval for an account that signs it with its bootstrap key", async () => {
     const { service, source } = fixture({ consentPrompts: async () => false })
     Object.assign(source, {

@@ -25,7 +25,7 @@ type Candidate = import("../../src/services/FrozenMetadataMigrationSource.js").F
 
 beforeEach(() => {
   quoteTip.mockReset()
-  quoteTip.mockResolvedValue({ relayerTip: TIP, minPayout: TIP, fee: 0n })
+  quoteTip.mockResolvedValue({ relayerTip: TIP, minPayout: TIP })
 })
 
 const AMOUNTS: Record<string, bigint> = {
@@ -39,8 +39,6 @@ const note = (id: string, amount = AMOUNTS[id]!): Candidate => ({
   amount: String(amount),
   kind: "note",
 })
-
-const EXECUTOR = "0x0000000000000000000000000000000000000e0e" as const
 
 function fixture(candidates: Candidate[] = [note("small"), note("medium"), note("large")]) {
   const recipient = "0x0000000000000000000000000000000000000001" as const
@@ -62,7 +60,6 @@ function fixture(candidates: Candidate[] = [note("small"), note("medium"), note(
   const options = {
     runtime,
     destinationAsset: recipient,
-    sourceExecutor: EXECUTOR,
     destination: { portal: recipient, factory: recipient, rollupVersion: 5n, chainId: 1n },
     registered: { user: AztecAddress.ZERO },
     wallet: { node: {} },
@@ -94,7 +91,6 @@ function partition(
       maxBatchAmount,
       minimumNetAmount: need,
       tip: 0n,
-      fee: 0n,
     })
     if (!batch) return { batches, left: left.reduce((sum, c) => sum + BigInt(c.amount), 0n) }
     batches.push(batch.amount)
@@ -127,10 +123,9 @@ describe("frozen refund batch selection", () => {
         maxBatchAmount: 10_000n * TIP,
         minimumNetAmount: 5n + 1n,
         tip: TIP,
-        fee: 2n,
       })
-    expect(at(5n + 2n + TIP)).toBeUndefined()
-    expect(at(5n + 2n + TIP + 1n)?.ids).toEqual(["d"])
+    expect(at(5n + TIP)).toBeUndefined()
+    expect(at(5n + TIP + 1n)?.ids).toEqual(["d"])
   })
 
   it("keeps a note batch within the portal's amount cap", () => {
@@ -150,7 +145,6 @@ describe("frozen refund batch selection", () => {
         maxBatchAmount: 1000n * TIP,
         minimumNetAmount,
         tip: TIP,
-        fee: 0n,
       })
     expect(select(1n)).toMatchObject({ kind: "note", ids: ["medium"] })
     expect(select(10n * TIP)).toMatchObject({ kind: "frozen-deposit", ids: ["deposit"] })
@@ -341,9 +335,9 @@ describe("frozen migration batch selection and restart", () => {
   })
   it("commits the quoted tip and quotes on the destination's L1", async () => {
     const f = fixture()
-    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: TIP, fee: 0n })
+    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: TIP })
     const prepared = await f.make().prepare(f.recipient, 15n * TIP)
-    expect(quoteTip).toHaveBeenCalledWith(f.client, { chainId: 1n, executor: EXECUTOR })
+    expect(quoteTip).toHaveBeenCalledWith(f.client, { chainId: 1n })
     expect(prepared.netAmount).toBe(19n * TIP)
     expect(f.runtime.build).toHaveBeenCalledWith(
       { kind: "note", ids: ["large", "small"] },
@@ -353,23 +347,23 @@ describe("frozen migration batch selection and restart", () => {
     expect(f.saved.get(prepared.id)).toMatchObject({ exitFee: String(2n * TIP) })
   })
 
-  it("nets the refund after the executor fee and the tip", async () => {
+  // Oxide's FeeChargingExecutorBase takes FEE on Flow.Withdrawal alone; the portal refunds under its own flows.
+  it("nets a refund after its tip alone: a refund pays no executor fee", async () => {
     const f = fixture()
-    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: TIP, fee: TIP })
+    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: TIP })
     const prepared = await f.make().prepare(f.recipient, 15n * TIP)
-    // large + small: 21 TIP refunded, the executor keeps 1, the relayer 2.
-    expect(prepared.netAmount).toBe(21n * TIP - TIP - 2n * TIP)
-    expect((await f.make().restore(prepared.id, f.recipient)).netAmount).toBe(18n * TIP)
-    // The largest batch, large + medium, holds 28 TIP: 26 after the tip, 25 after the fee too.
-    expect(await f.make().movable(26n * TIP)).toBe(false)
-    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: TIP, fee: 0n })
+    // large + small: 21 TIP refunded, 2 TIP to the relayer.
+    expect(prepared.netAmount).toBe(21n * TIP - 2n * TIP)
+    expect((await f.make().restore(prepared.id, f.recipient)).netAmount).toBe(19n * TIP)
+    // The largest batch, large + medium, holds 28 TIP and clears a 26 TIP minimum after the tip.
     expect(await f.make().movable(26n * TIP)).toBe(true)
+    expect(await f.make().movable(26n * TIP + 1n)).toBe(false)
   })
 
   it("selects only batches that net enough after the quoted tip", async () => {
     const f = fixture()
     expect(await f.make().movable(27n * TIP)).toBe(true)
-    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: 2n * TIP, fee: 0n })
+    quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: 2n * TIP })
     expect(await f.make().movable(27n * TIP)).toBe(false)
   })
 
@@ -385,7 +379,7 @@ describe("frozen migration batch selection and restart", () => {
   it("refuses to restore a tip below the relayer's floor now", async () => {
     const f = fixture()
     const prepared = await f.make().prepare(f.recipient, 15n * TIP)
-    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: TIP + 1n, fee: 0n })
+    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: TIP + 1n })
     await expect(f.make().restore(prepared.id, f.recipient)).rejects.toThrow("no longer covers")
   })
 
@@ -401,7 +395,7 @@ describe("frozen migration batch selection and restart", () => {
       nonce: 1,
       sourceSelection: ["large"],
     })
-    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: 2n * TIP, fee: 0n })
+    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: 2n * TIP })
     await f.make().prepareRemaining(ORDINARY_FEE)
     expect(f.saved.get("remaining-0")!.abandoned).toBe(true)
     expect(f.saved.get("remaining-1")).toMatchObject({
@@ -428,7 +422,6 @@ describe("frozen migration quote", () => {
       waiting: 0n,
       batches: 1,
       tip: TIP,
-      executorFee: 0n,
     })
   })
 
@@ -449,7 +442,6 @@ describe("frozen migration quote", () => {
       waiting: 0n,
       batches: 0,
       tip: TIP,
-      executorFee: 0n,
     })
     expect((await f.make().quote({ first: minimums.later, later: minimums.later })).movable).toBe(
       AMOUNTS.medium,
@@ -476,7 +468,6 @@ describe("frozen migration quote", () => {
       waiting: 7n * TIP,
       batches: 1,
       tip: TIP,
-      executorFee: 0n,
     })
   })
 })

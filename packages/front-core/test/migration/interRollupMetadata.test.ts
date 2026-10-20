@@ -49,7 +49,6 @@ vi.mock("../../../sdk/src/oxide/frozenRefundTip.js", async () => {
     quoteFrozenRefundTip: async () => ({
       relayerTip: WITHDRAW_RELAYER_TIP,
       minPayout: WITHDRAW_RELAYER_TIP,
-      fee: 0n,
     }),
   }
 })
@@ -57,9 +56,7 @@ vi.mock("../../../sdk/src/services/claimSponsor.js", () => ({
   claimFpcSubscriptionUses: async () => (chain.recurring ? 10 : 0),
   hasClaimFpcSubscription: async () => chain.recurring,
 }))
-vi.mock("@aztec-labs/aztec.js/messaging", () => ({
-  isL1ToL2MessageReady: async () => chain.messages,
-}))
+vi.mock("@aztec-labs/aztec.js/messaging", () => ({ isL1ToL2MessageReady: async () => chain.messages }))
 vi.mock("../../../sdk/src/services/registrationMessage.js", () => ({
   REGISTRATION_MESSAGE_SECRET: 1,
   registrationInbox: () => ({}),

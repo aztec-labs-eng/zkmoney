@@ -54,11 +54,7 @@ const { createWebMetadataMigration } = await import(
 
 const account = { getAddress: () => "0xacct" } as never
 const current = { portal: "0xcurrent", rollupVersion: "7" } as never
-const historic = {
-  portal: "0xv5portal",
-  rollupVersion: "5",
-  plainWithdrawalExecutor: "0xv5executor",
-} as never
+const historic = { portal: "0xv5portal", rollupVersion: "5" } as never
 const context = {
   destination: { portal: "0xdestportal", operationExecutor: "0xexecutor" },
   registered: {},
@@ -110,7 +106,6 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
     expect(h.frozenSource.mock.calls[0]![0]).toMatchObject({
       batches: "batches",
       destinationAsset: "0xdai",
-      sourceExecutor: "0xv5executor",
       runtime: { converted: runtime },
     })
   })

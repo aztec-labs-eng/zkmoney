@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, it, vi } from "vitest"
-import { ContractFunctionZeroDataError, parseGwei, type Address, type PublicClient } from "viem"
+import { parseGwei, type Address, type PublicClient } from "viem"
 import { ETH_USD_FEED_DECIMALS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
@@ -8,47 +9,28 @@ import {
   gasCostAtQuotePrice,
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
-import {
-  FROZEN_REFUND_GAS,
-  quoteFrozenRefundTip,
-  readFrozenRefundFee,
-} from "../../src/oxide/frozenRefundTip.js"
-import { ethUsdFeedOf } from "../../src/oxide/tipQuote.js"
+import { FROZEN_REFUND_GAS, quoteFrozenRefundTip } from "../../src/oxide/frozenRefundTip.js"
+import { ethUsdFeedOf, type TipTokenPrice } from "../../src/oxide/tipQuote.js"
 
 const NOW = 1_800_000_000n
 const PRIORITY_FEE = parseGwei("1")
 const ETH_USD = 4000n * 10n ** ETH_USD_FEED_DECIMALS
-const EXECUTOR = "0x0000000000000000000000000000000000000e0e" as Address
 const VAULT = "0x0000000000000000000000000000000000005a5e" as Address
-const FEE = 5n * 10n ** 17n
 
-function fakeClient(
-  baseFee: bigint,
-  { updatedAt = NOW, fee = FEE as bigint | Error, assetsPerShare = 10n ** 18n } = {},
-) {
+function fakeClient(baseFee: bigint, { updatedAt = NOW, assetsPerShare = 10n ** 18n } = {}) {
   return {
     getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: baseFee, timestamp: NOW })),
     estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
-    readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
-      if (functionName === "FEE") {
-        if (fee instanceof Error) throw fee
-        return fee
-      }
-      if (functionName === "convertToAssets") return assetsPerShare
-      return [1n, ETH_USD, 0n, updatedAt, 1n] as const
-    }),
+    readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
+      functionName === "convertToAssets"
+        ? assetsPerShare
+        : ([1n, ETH_USD, 0n, updatedAt, 1n] as const),
+    ),
   }
 }
 
-const quote = (
-  client: ReturnType<typeof fakeClient>,
-  token?: Parameters<typeof quoteFrozenRefundTip>[1]["token"],
-) =>
-  quoteFrozenRefundTip(client as unknown as PublicClient, {
-    chainId: 1n,
-    executor: EXECUTOR,
-    token,
-  })
+const quote = (client: ReturnType<typeof fakeClient>, token?: TipTokenPrice) =>
+  quoteFrozenRefundTip(client as unknown as PublicClient, { chainId: 1n, token })
 
 describe("quoteFrozenRefundTip", () => {
   it("prices the refund's measured gas at the relayer's quote price, with the wallet's margin", async () => {
@@ -67,15 +49,11 @@ describe("quoteFrozenRefundTip", () => {
     expect(tip).toEqual({
       minPayout,
       relayerTip: (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n,
-      fee: FEE,
     })
     // A 10 gwei base fee at $4,000 ETH asks for more than 100 DAI, not a fixed 0.1 DAI.
     expect(tip.relayerTip).toBeGreaterThan(100n * 10n ** 18n)
     expect(client.readContract).toHaveBeenCalledWith(
       expect.objectContaining({ address: ethUsdFeedOf({ chainId: 1n }) }),
-    )
-    expect(client.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: EXECUTOR, functionName: "FEE" }),
     )
   })
 
@@ -104,18 +82,30 @@ describe("quoteFrozenRefundTip", () => {
   })
 })
 
-describe("readFrozenRefundFee", () => {
-  it("reads no fee from an executor without FEE", async () => {
-    const client = fakeClient(1n, {
-      fee: new ContractFunctionZeroDataError({ functionName: "FEE" }),
-    })
-    expect(await readFrozenRefundFee(client as unknown as PublicClient, EXECUTOR)).toBe(0n)
+describe("a refund pays no executor fee", () => {
+  it("never reads the executor's FEE", async () => {
+    const client = fakeClient(parseGwei("10"))
+    await quote(client)
+    expect(client.readContract.mock.calls.map(([call]) => call.functionName)).not.toContain("FEE")
   })
 
-  it("propagates any other failure", async () => {
-    const client = fakeClient(1n, { fee: new Error("rpc down") })
-    await expect(readFrozenRefundFee(client as unknown as PublicClient, EXECUTOR)).rejects.toThrow(
-      "rpc down",
+  it("matches oxide's FeeChargingExecutorBase, which charges FEE on Flow.Withdrawal alone", () => {
+    const source = readFileSync(
+      new URL(
+        "../../../../vendor/oxide/l1-contracts/src/periphery/FeeChargingExecutorBase.sol",
+        import.meta.url,
+      ),
+      "utf8",
     )
+    const execute = source.slice(
+      source.indexOf("function execute("),
+      source.indexOf("function _execute("),
+    )
+    const [withdrawal, otherFlows] = execute.split("} else {")
+    expect(withdrawal).toContain("if (_flow == IExecutor.Flow.Withdrawal) {")
+    expect(withdrawal).toContain("ASSET.safeTransfer(BENEFICIARY, fee)")
+    // Every other flow, the portal's refunds among them, runs on the full amount.
+    expect(otherFlows).toContain("_execute(_flow, _amount, _userPayload, _relayerPayload)")
+    expect(execute.match(/BENEFICIARY/g)).toHaveLength(1)
   })
 })

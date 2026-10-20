@@ -110,8 +110,6 @@ export async function createWebMetadataMigration(params: {
     },
     source: async (context, batches, savedRefundSigner) => {
       if (chain?.kind === "generation") {
-        const executor = params.historic.plainWithdrawalExecutor
-        if (!executor) throw new Error("The frozen source has no withdrawal executor")
         const runtime = await chain.session.refundRuntime({
           tuple: params.historic,
           tipRecipient: context.destination.operationExecutor,
@@ -125,7 +123,6 @@ export async function createWebMetadataMigration(params: {
           batches,
           runtime: frozenRuntimeFromSourceGeneration(runtime),
           destinationAsset: asset.toString() as Address,
-          sourceExecutor: executor as Address,
         })
       }
       if (!sourceContext)
