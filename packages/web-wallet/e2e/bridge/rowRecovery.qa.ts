@@ -4,12 +4,12 @@ import { expect, test, type Page } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { navigateTo, waitForDepositAddress } from "../support/wallet"
+import { navigateTo, openDepositSheet, waitForDepositAddress } from "../support/wallet"
 
 /**
- * Manual QA on the two-row sandbox (DAI and sUSDS): a token the table has no row for, sent to one of the wallet's
- * deposit addresses, is recovered from Settings, and a deposit of the sUSDS row is swept by hand into its own portal.
- * USDS, under the sUSDS row, has no row of its own. The L1 wallet is an injected provider that forwards to anvil, which
+ * Manual QA on the two-row sandbox (DAI and sUSDS). The deposit surfaces offer only Main's DAI. A token the table has
+ * no row for, sent to one of the wallet's deposit addresses, is recovered from Settings. A deposit of the sUSDS row is
+ * swept by hand into its own portal. USDS, under the sUSDS row, has no row of its own. The L1 wallet is an injected provider that forwards to anvil, which
  * signs for its own dev account.
  */
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
@@ -24,12 +24,20 @@ function cast(args: string[]): string {
 const balanceOf = (token: string, holder: string) =>
   BigInt(cast(["call", token, "balanceOf(address)(uint256)", holder]).split(/\s+/)[0]!)
 
+/** The sandbox manifest's newest deployment: the pinned one. */
+async function pinnedDeployment(): Promise<{
+  feeToken: string
+  bridges: { underlying: string; portal: string }[]
+}> {
+  const manifest = (await (await fetch(MANIFEST_URL)).json()) as {
+    deployments: Awaited<ReturnType<typeof pinnedDeployment>>[]
+  }
+  return manifest.deployments.at(-1)!
+}
+
 /** USDS: the asset under the sUSDS row's token, with no row of its own. */
 async function unlistedToken(): Promise<string> {
-  const manifest = (await (await fetch(MANIFEST_URL)).json()) as {
-    deployments: { bridges: { underlying: string }[] }[]
-  }
-  const rows = manifest.deployments.at(-1)!.bridges.map((b) => b.underlying.toLowerCase())
+  const rows = (await pinnedDeployment()).bridges.map((b) => b.underlying.toLowerCase())
   for (const row of rows) {
     let asset: string
     try {
@@ -126,15 +134,43 @@ test("a token with no row sent to a deposit address is recovered from Settings",
   expect(balanceOf(token, WALLET) - before).toBe(AMOUNT)
 })
 
+const symbolOf = (token: string) => cast(["call", token, "symbol()(string)"]).replace(/^"|"$/g, "")
+
+test("the deposit surfaces offer only Main's token, never the Savings row's", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(FLOW_TIMEOUT)
+  await addVirtualAuthenticator(context, page)
+  forwardBrowserProblems(page)
+  await injectWallet(page)
+  const main = symbolOf((await pinnedDeployment()).feeToken)
+  const { share } = await shareRow()
+  const savings = symbolOf(share)
+
+  await onboard(page, suiteHandle("rm"), FLOW_TIMEOUT)
+  await navigateTo(page, "Deposit")
+  await expect(page.locator(".ww-deposit__coin").first()).toBeVisible({ timeout: 60_000 })
+  const coins = await page
+    .locator('[data-testid^="deposit-coin-"]')
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")))
+  expect(coins).toEqual([`deposit-coin-${main}`])
+
+  await openDepositSheet(page, 180_000)
+  const sheet = page.getByRole("dialog", { name: "Deposit address" })
+  await expect(sheet).not.toContainText(savings)
+  await sheet.getByRole("button", { name: "About the deposit limit" }).first().click()
+  const limits = page.getByTestId("about-limits-operation")
+  await expect(limits).toContainText(`1 ${main}`)
+  await expect(limits).not.toContainText(savings)
+})
+
 /** Anvil dev account 4 buys the sUSDS it sends; no sandbox service sends from it. */
 const FUNDER_KEY = "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a"
 
 /** The row whose token is an ERC-4626 share: sUSDS, a listed row other than the fee token's. */
 async function shareRow(): Promise<{ share: string; asset: string; portal: string }> {
-  const manifest = (await (await fetch(MANIFEST_URL)).json()) as {
-    deployments: { bridges: { underlying: string; portal: string }[] }[]
-  }
-  for (const { underlying, portal } of manifest.deployments.at(-1)!.bridges) {
+  for (const { underlying, portal } of (await pinnedDeployment()).bridges) {
     try {
       return { share: underlying, asset: cast(["call", underlying, "asset()(address)"]), portal }
     } catch {
