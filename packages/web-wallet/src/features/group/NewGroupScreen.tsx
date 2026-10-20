@@ -22,6 +22,7 @@ import { GroupAvatar, GroupPage } from "./GroupListRows"
 import { clampGroupName, groupRoute } from "./groupManifest"
 import { sendGroupInvites, type GroupXmtpDeps } from "./groupInvites"
 import { MAX_GROUP_MEMBERS, rememberGroup, type GroupMember } from "./groupStore"
+import { sendOrQueue } from "./messageOutbox"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 type Phase = "details" | "sending"
@@ -76,6 +77,7 @@ export function NewGroupScreen() {
     const asset = resolveAssetConstants(getConfig().network).DAI
     return {
       broadcaster: getRequestBroadcaster(),
+      sendOrQueue,
       resolveXmtpAddress,
       requesterTag: myTag,
       networkId,
