@@ -60,6 +60,8 @@ const OXIDE_CHAIN = {
   stakeEscrowFactory: "L1",
   stakeVault: "L1",
   stakeExitQueue: "L1",
+  stakeRuleAllocator: "L1",
+  stakeQueueFinisher: "L1",
   operationExecutor: "L1",
   certManager: "L1",
   nitroValidator: "L1",

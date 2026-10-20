@@ -231,6 +231,10 @@ export interface OxideEnvTuple {
   stakeVault?: string
   /** L1 ExitQueue for `stakeVault`: shares wait there when the vault holds too little idle AZTEC to redeem them. */
   stakeExitQueue?: string
+  /** The vault's optional RuleAllocator: a queue request starts a validator's exit through it in the same transaction. */
+  stakeRuleAllocator?: string
+  /** L1 QueueFinisher: releases finished exits, pays the exit queue and runs the escrows it paid, in one call. */
+  stakeQueueFinisher?: string
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
    *  tip is priced by simulating the relayer's exact `execute` call against it. */
   operationExecutor?: string
@@ -472,7 +476,11 @@ export interface ZkProofClaimInput {
 }
 
 // ── Generation manifest ──────────────────────────────────────────────
-export type { GenerationStatus, GenerationManifestEntry, GenerationServices } from "./generations.js"
+export type {
+  GenerationStatus,
+  GenerationManifestEntry,
+  GenerationServices,
+} from "./generations.js"
 
 export type {
   RegistrationIntent,

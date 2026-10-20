@@ -123,6 +123,7 @@ vi.mock("../src/features/invite/useInvite", () => ({
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
 vi.mock("../src/features/savings/MoveFundsSheet", () => ({ MoveFundsSheet: () => null }))
 vi.mock("../src/features/staking/StakeSheet", () => ({ StakeSheet: () => null }))
+vi.mock("../src/features/staking/UnstakeSheet", () => ({ UnstakeSheet: () => null }))
 // The calculator has its own suite; here only that Home opens it.
 vi.mock("../src/features/savings/EarningsCalculator", async (original) => ({
   ...(await original<typeof import("../src/features/savings/EarningsCalculator")>()),

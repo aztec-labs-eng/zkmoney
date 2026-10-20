@@ -161,3 +161,26 @@ export function deriveStakeEscrowRecoverySalt(masterSecret: FieldLike, nonce: He
     ),
   )
 }
+
+/**
+ * The two salts an unstake escrow commits to: the secret of the deposit it makes back into the portal, which this
+ * account claims, and the salt hiding the recovery account. Both come from the master secret and the escrow nonce, so
+ * a wallet restored from its secret finds and claims its unstakes from the escrows' public args.
+ */
+export function deriveUnstakeSalts(
+  masterSecret: FieldLike,
+  nonce: Hex,
+): { recipient: Fr; recovery: Fr } {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new Error("deriveUnstakeSalts: nonce must be 0x-prefixed 32-byte hex")
+  }
+  const salt = (purpose: string) =>
+    new Fr(
+      deriveScalar(
+        masterSecret,
+        `oxide:unstake-escrow-${purpose}-salt:${nonce.toLowerCase()}`,
+        Fr.MODULUS,
+      ),
+    )
+  return { recipient: salt("recipient"), recovery: salt("recovery") }
+}

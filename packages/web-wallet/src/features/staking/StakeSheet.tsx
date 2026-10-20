@@ -37,14 +37,17 @@ import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import { withdrawalLimitProblem, withdrawalMaxAtomic } from "../limits/withdrawalLimit"
 import { STAKE_MIN_ATOMIC, formatAztec, minimumAssets } from "./stakingFormat"
+import { UNSTAKE_WAIT_DAYS } from "./unstakeCopy"
 import { StakeQuoteChangedError, type StakeStage, useStaking } from "./stakingState"
 
 const QUOTE_DEBOUNCE_MS = 400
 
 const slippagePercent = `${Number(STAKE_SLIPPAGE_BPS) / 100}%`
 
-export const STAKE_EXIT_TERMS =
-  "Unstaking is instant when the vault has spare funds. Otherwise it takes about 10 days."
+export const STAKE_EXIT_TERMS = `Unstaking takes under an hour when the vault has free funds. Otherwise it takes at least ${UNSTAKE_WAIT_DAYS} days.`
+
+/** What "Max" leaves in the balance, so an unstake can always pay its small fees. */
+export const STAKE_MAX_RESERVE_ATOMIC = 10n * 10n ** 18n
 
 /**
  * Amount entry, review and the sponsored burn of a stake. The typed figure is the DAI that leaves the balance; the
@@ -71,7 +74,10 @@ export function StakeSheet({ onClose }: { onClose: () => void }) {
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
 
   const available = walletAsset?.balanceAtomic ?? 0n
-  const maxValue = withdrawalMaxAtomic(available) ?? 0n
+  const afterReserve =
+    available > STAKE_MAX_RESERVE_ATOMIC ? available - STAKE_MAX_RESERVE_ATOMIC : 0n
+  const portalMax = withdrawalMaxAtomic(available) ?? 0n
+  const maxValue = portalMax < afterReserve ? portalMax : afterReserve
   const maxAmount =
     assetsLoaded && maxValue > 0n ? floorToCents(maxValue, DEFAULT_DECIMALS) : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -263,6 +269,12 @@ export function StakeSheet({ onClose }: { onClose: () => void }) {
               </p>
             )}
             <p className="ww-sheet__note">{STAKE_EXIT_TERMS}</p>
+            {maxed && (
+              <p className="ww-sheet__note">
+                We keep {usdAtomic(STAKE_MAX_RESERVE_ATOMIC)} in your balance so you can unstake
+                later. You can still spend it.
+              </p>
+            )}
           </div>
           <PrimaryGradientButton
             title="Review"

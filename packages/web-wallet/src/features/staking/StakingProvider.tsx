@@ -11,6 +11,8 @@ import {
 } from "@obsidion/front-core"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { createStakingSource, getStakingTuple, stakeRecords } from "./stakingGateway"
+import { createUnstakeSource, type UnstakeView } from "./unstakeGateway"
+import { hasUnstakeStack } from "@obsidion/front-core"
 import { StakingContext } from "./stakingState"
 
 /** How often the position is read while the wallet is open. */
@@ -51,6 +53,24 @@ export function WebStakingProvider({ children }: { children: ReactNode }) {
     [tuple, obsidionWallet, obsidionAccount, tokenService, contractService],
   )
 
+  const unstaking = useMemo(
+    () =>
+      source &&
+      tuple &&
+      hasUnstakeStack(tuple) &&
+      obsidionWallet &&
+      obsidionAccount &&
+      tokenService &&
+      contractService
+        ? createUnstakeSource(
+            { wallet: obsidionWallet, account: obsidionAccount, contractService, tokenService },
+            tuple,
+            source.stakingAccount,
+          )
+        : null,
+    [source, tuple, obsidionWallet, obsidionAccount, tokenService, contractService],
+  )
+  const [unstakes, setUnstakes] = useState<UnstakeView[]>([])
   const { records } = useCachedRecords(useMemo(getWithdrawalStore, []))
   const stakes = stakeRecords(records)
   const pending = stakes.filter((record) => !settled(record))
@@ -74,8 +94,26 @@ export function WebStakingProvider({ children }: { children: ReactNode }) {
     // A stake that lands changes the position: read again then.
   }, [source, finished, tick])
 
+  useEffect(() => {
+    if (!unstaking) return
+    let cancelled = false
+    const sync = () =>
+      unstaking.sync().then(
+        (next) =>
+          !cancelled &&
+          setUnstakes([...next].sort((a, b) => b.record.startTime - a.record.startTime)),
+        (err) => console.warn("[staking] unstake sync failed:", err),
+      )
+    void sync()
+    const timer = setInterval(sync, POSITION_INTERVAL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [unstaking, tick])
+
   return (
-    <StakingContext.Provider value={{ source, position, pending, refresh }}>
+    <StakingContext.Provider value={{ source, unstaking, unstakes, position, pending, refresh }}>
       {children}
     </StakingContext.Provider>
   )

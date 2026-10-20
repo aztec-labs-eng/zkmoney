@@ -38,6 +38,7 @@ import { SavingsArt } from "../../features/savings/SavingsArt"
 import { SavingsCards } from "../../features/savings/SavingsCards"
 import { StakeSheet } from "../../features/staking/StakeSheet"
 import { StakingCard } from "../../features/staking/StakingCard"
+import { UnstakeSheet } from "../../features/staking/UnstakeSheet"
 import { useStaking } from "../../features/staking/stakingState"
 import {
   ESTIMATE_TITLE,
@@ -375,6 +376,7 @@ export function HomeScreen() {
   }
   const staking = useStaking()
   const [stakeOpen, setStakeOpen] = useState(false)
+  const [unstakeOpen, setUnstakeOpen] = useState(false)
   const stake: HomeAction[] = staking.source
     ? [{ title: "Stake", icon: "earn", phoneIcon: "earn", run: () => setStakeOpen(true) }]
     : []
@@ -523,7 +525,13 @@ export function HomeScreen() {
       </div>
       {!onSavings && <UpgradeBanner />}
       <HomeActions actions={actions} phone={phone} />
-      {!onSavings && <StakingCard hidden={hideBal} onStake={() => setStakeOpen(true)} />}
+      {!onSavings && (
+        <StakingCard
+          hidden={hideBal}
+          onStake={() => setStakeOpen(true)}
+          onUnstake={() => setUnstakeOpen(true)}
+        />
+      )}
       {onSavings ? (
         savingsHydrated && savingsEntries.length === 0 ? (
           <div className="ww-home__cta">
@@ -660,6 +668,7 @@ export function HomeScreen() {
       {claim.modal}
       {detailModals}
       {stakeOpen && <StakeSheet onClose={() => setStakeOpen(false)} />}
+      {unstakeOpen && <UnstakeSheet onClose={() => setUnstakeOpen(false)} />}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}

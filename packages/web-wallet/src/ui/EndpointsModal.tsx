@@ -72,6 +72,10 @@ function EndpointsDialog({
         Endpoints
       </GradientText>
       <p className="ww-endpoints__intro">Leave a field empty to use the default.</p>
+      <p className="ww-endpoints__intro">
+        With the defaults, zk.money's servers handle your staking transactions and could connect
+        your staking account to your zk.money account. Your own node and RPC avoid this.
+      </p>
       <div className="ww-feedback__body">
         <EndpointFields editor={editor} defaults={defaults} disabled={saving} />
         {losesTransaction && (

@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react"
 import type { StakeQuote, StakingPosition, WithdrawalRecord } from "@obsidion/front-core"
 import type { Address } from "viem"
+import type { UnstakeSource, UnstakeView } from "./unstakeGateway"
 
 /** Same words as the withdraw sheet's stage line. */
 export type StakeStage = "building" | "proving" | "submitting"
@@ -23,6 +24,10 @@ export interface StakingSource {
 export interface StakingState {
   /** Null where the deployment has no staking contracts; every staking surface stays hidden then. */
   source: StakingSource | null
+  /** Null where the deployment has no exit queue: the wallet then offers no unstake. */
+  unstaking: UnstakeSource | null
+  /** Unstakes this wallet started or found, newest first. */
+  unstakes: UnstakeView[]
   /** Null until the first read answers. */
   position: StakingPosition | null
   /** Stakes still on their way into the vault. */
@@ -32,6 +37,8 @@ export interface StakingState {
 
 export const StakingContext = createContext<StakingState>({
   source: null,
+  unstaking: null,
+  unstakes: [],
   position: null,
   pending: [],
   refresh: () => {},

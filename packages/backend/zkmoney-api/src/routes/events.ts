@@ -218,6 +218,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A stake's burn, from the Stake sheet.
     "stake",
     "unlock_access",
+    // An unstake, from the Unstake sheet.
+    "unstake",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",

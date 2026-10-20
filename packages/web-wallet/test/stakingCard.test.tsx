@@ -32,17 +32,64 @@ afterEach(() => {
 })
 
 function render(state: Partial<StakingState>, hidden = false) {
-  const value: StakingState = { source, position: null, pending: [], refresh: () => {}, ...state }
+  const value: StakingState = {
+    source,
+    unstaking: null,
+    unstakes: [],
+    position: null,
+    pending: [],
+    refresh: () => {},
+    ...state,
+  }
   act(() =>
     root.render(
       <StakingContext.Provider value={value}>
-        <StakingCard onStake={() => {}} hidden={hidden} />
+        <StakingCard onStake={() => {}} onUnstake={() => {}} hidden={hidden} />
       </StakingContext.Provider>,
     ),
   )
 }
 
 describe("StakingCard", () => {
+  it("offers Unstake once the account holds shares and the deployment has an exit queue", () => {
+    render({ position: { shares: 0n, assets: 0n, readAt: 0 }, unstaking: {} as never })
+    expect(container.querySelector('[data-testid="staking-unstake"]')).toBeNull()
+    render({ position: { shares: ONE, assets: ONE, readAt: 0 }, unstaking: {} as never })
+    expect(container.querySelector('[data-testid="staking-unstake"]')).not.toBeNull()
+  })
+
+  it("shows an unstake's lines", () => {
+    render({
+      position: { shares: ONE, assets: ONE, readAt: 0 },
+      unstaking: {} as never,
+      unstakes: [
+        {
+          record: {
+            id: "u1",
+            startTime: Date.now(),
+            stakingAccount: "0x0000000000000000000000000000000000000001",
+            factory: "0x0000000000000000000000000000000000000002",
+            phase: "sent",
+            userOp: { key: "0", nonce: "0" },
+            legs: [
+              {
+                kind: "now",
+                escrow: "0x0000000000000000000000000000000000000003",
+                args: {} as never,
+                shares: "1",
+                quotedDai: (200n * ONE).toString(),
+                deposits: [],
+                scanFrom: "0",
+              },
+            ],
+          },
+          tranches: new Map(),
+        },
+      ],
+    })
+    expect(container.textContent).toContain("Unstaking $200.00 · usually under an hour")
+  })
+
   it("renders nothing without staking contracts", () => {
     render({ source: null })
     expect(container.innerHTML).toBe("")

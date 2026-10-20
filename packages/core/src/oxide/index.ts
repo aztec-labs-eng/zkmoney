@@ -173,7 +173,13 @@ export function assertProdOxideTuple(
     if (tuple.skyEscrowFactory !== undefined) {
       requireNonZeroL1Address(tuple.skyEscrowFactory, "skyEscrowFactory")
     }
-    for (const field of ["stakeEscrowFactory", "stakeVault", "stakeExitQueue"] as const) {
+    for (const field of [
+      "stakeEscrowFactory",
+      "stakeVault",
+      "stakeExitQueue",
+      "stakeRuleAllocator",
+      "stakeQueueFinisher",
+    ] as const) {
       const value = tuple[field]
       if (value !== undefined) requireNonZeroL1Address(value, field)
     }
@@ -307,6 +313,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     stakeEscrowFactory: optionalString(entry.stakeEscrowFactory),
     stakeVault: optionalString(entry.stakeVault),
     stakeExitQueue: optionalString(entry.stakeExitQueue),
+    stakeRuleAllocator: optionalString(entry.stakeRuleAllocator),
+    stakeQueueFinisher: optionalString(entry.stakeQueueFinisher),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
