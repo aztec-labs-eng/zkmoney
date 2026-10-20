@@ -41,6 +41,12 @@ const tokenServiceStub = {
   setTeeSigner: vi.fn(),
   tokenAddress: { toString: () => ACTIVE_ADDR },
   getBalance: vi.fn(async () => BALANCE),
+  fetchTokenInformation: vi.fn(async () => ({
+    address: ACTIVE_ADDR,
+    name: "Dai",
+    symbol: "DAI",
+    decimals: 18,
+  })),
 }
 
 vi.mock("@obsidion/sdk", async () => {
