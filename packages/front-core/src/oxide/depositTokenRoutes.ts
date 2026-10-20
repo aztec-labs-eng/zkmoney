@@ -11,6 +11,7 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { Address } from "viem"
+import { SKY_PROJECT, SKY_ROLES } from "../core/services/savings/savingsDeployment"
 
 /** A token a SIPA of the pinned table accepts, and the row its sweep settles on. */
 export interface DepositTokenRoute {
@@ -70,28 +71,34 @@ export interface DepositRows {
   product: ProductRow[]
 }
 
-function featureBinding(
+/** The role a known feature binds Main's bridge in. */
+const MAIN_ROLES: Readonly<Record<string, string>> = { [SKY_PROJECT]: SKY_ROLES.main }
+
+/** The first feature that binds `bridge` in a role other than Main's. */
+function productBinding(
   deployment: OxideDeployment,
   bridge: OxideBridge,
 ): Omit<ProductRow, "row"> | undefined {
   if (bridge.id === undefined) return undefined
   for (const feature of deployment.features ?? []) {
-    const role = Object.keys(feature.bridges).find((role) => feature.bridges[role] === bridge.id)
+    const role = Object.keys(feature.bridges).find(
+      (role) => feature.bridges[role] === bridge.id && role !== MAIN_ROLES[feature.project],
+    )
     if (role !== undefined) return { feature, role }
   }
   return undefined
 }
 
 /**
- * Splits the table's rows into Main's and products'. A row is a product's when a feature binds its bridge, unless it is
- * the fee token's row, which is Main's whatever binds it. So a new plain row is offered with no release, and a new
- * feature-bound row stays hidden until its product surfaces it.
+ * Splits the table's rows into Main's and products'. A row is a product's when a feature binds its bridge in a role
+ * other than Main's (Sky binds DAI as `dai`), unless it is the fee token's row, which is Main's whatever binds it. So a
+ * new plain row is offered with no release, and a new feature-bound row stays hidden until its product surfaces it.
  */
 export function depositRows(table: OxideDeploymentTable): DepositRows {
   const fee = feeTokenRow(table)
   const rows: DepositRows = { main: [], product: [] }
   for (const row of table.rows) {
-    const binding = row === fee ? undefined : featureBinding(table.deployment, row.bridge)
+    const binding = row === fee ? undefined : productBinding(table.deployment, row.bridge)
     if (binding) rows.product.push({ row, ...binding })
     else rows.main.push(row)
   }

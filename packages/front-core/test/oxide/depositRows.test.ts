@@ -95,6 +95,15 @@ describe("depositRows", () => {
     expect(underlying(rows.product.map(({ row }) => row))).toEqual([SUSDS])
   })
 
+  it("keeps Sky's DAI on Main when another token pays the fees", () => {
+    const rows = depositRows(
+      table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], { features: SKY_FEATURE }, USD2),
+    )
+
+    expect(underlying(rows.main)).toEqual([DAI, USD2])
+    expect(underlying(rows.product.map(({ row }) => row))).toEqual([SUSDS])
+  })
+
   it("keeps the fee token's row on Main whatever role a feature binds it in", () => {
     const features = {
       "fea-other-sandbox": {
