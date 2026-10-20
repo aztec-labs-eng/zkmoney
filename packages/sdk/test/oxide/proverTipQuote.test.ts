@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import { ProverSubsidyAbi } from "@oxide/l1-contracts"
-import { priceFeedForChainId } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import { quoteProverTip } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
 import type { PublicClient } from "viem"
 
 import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../src/oxide/proverTipQuote.js"
+import { ethUsdFeedOf } from "../../src/oxide/tipQuote.js"
 
 const SUBSIDY = `0x${"22".repeat(20)}` as const
 const NOW = 1_800_000_000n
@@ -71,7 +71,7 @@ describe("quoteWithdrawalProverTip", () => {
     await quote(c)
 
     expect(c.readContract.mock.calls[0]![0]).toMatchObject({
-      address: priceFeedForChainId(1n).toString(),
+      address: ethUsdFeedOf({ chainId: 1n }),
       functionName: "latestRoundData",
     })
   })
