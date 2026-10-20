@@ -4,8 +4,8 @@
  * gas maths stays oxide's.
  *
  * The source must value the token as the relayer does on that path, or the tip misses its floor. Oxide's relayer
- * values an L1 operation's payout at one USD per 18-dec unit (`L1OperationSubmitter`), and a prover claim at its
- * price oracle's rate, which values an ERC-4626 share at its vault rate (`SimplePriceOracle`).
+ * values every L1 operation's payout at one USD per 18-dec unit (`L1OperationSubmitter`), so L1 operation tips are
+ * priced at `PAR_TIP_TOKEN` only. A prover claim is valued at the relayer's price oracle's rate.
  */
 import {
   ETH_USD_FEED_DECIMALS,
@@ -23,7 +23,7 @@ import {
   type PortalTokenPrice,
 } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { erc4626Abi, type Address, type FeeValuesEIP1559, type PublicClient } from "viem"
+import type { Address, FeeValuesEIP1559, PublicClient } from "viem"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 
 /** How a tip token is valued in USD. */
@@ -32,8 +32,6 @@ export type TipTokenPrice =
   | { kind: "fixed"; price: PortalTokenPrice }
   /** A Chainlink token/USD feed with `ETH_USD_FEED_DECIMALS` decimals. Stale answers are refused. */
   | { kind: "feed"; feed: Address; decimals: number }
-  /** An ERC-4626 share of a dollar-pegged asset, valued at the vault rate. */
-  | { kind: "vault"; vault: Address; decimals: number; assetDecimals: number }
 
 /** An 18-dec dollar token such as DAI; what the relayer assumes for every L1 operation payout. */
 export const PAR_TIP_TOKEN: TipTokenPrice = { kind: "fixed", price: PAR_TOKEN_PRICE }
@@ -50,7 +48,6 @@ export function ethUsdFeedOf(source: EthUsdSource): Address {
     : (priceFeedForChainId(source.chainId).toString() as Address)
 }
 
-const USD_SCALE = 10n ** 18n
 const FEED_TO_USD = 10n ** (18n - ETH_USD_FEED_DECIMALS)
 
 /** USD per whole token, 18 decimals. Throws on a stale or non-positive feed answer. */
@@ -64,17 +61,6 @@ export async function readTokenPrice(
     case "feed": {
       const answer = await readUsdPerEth(client, EthAddress.fromString(token.feed))
       return { usdPerToken: answer * FEED_TO_USD, decimals: token.decimals }
-    }
-    case "vault": {
-      const assets = await client.readContract({
-        address: token.vault,
-        abi: erc4626Abi,
-        functionName: "convertToAssets",
-        args: [10n ** BigInt(token.decimals)],
-      })
-      if (assets <= 0n) throw new Error(`vault ${token.vault} values a share at ${assets}`)
-      const usdPerToken = (assets * USD_SCALE) / 10n ** BigInt(token.assetDecimals)
-      return { usdPerToken, decimals: token.decimals }
     }
   }
 }

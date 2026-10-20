@@ -14,7 +14,6 @@ import {
 const NOW = 1_800_000_000n
 const ETH_FEED = ethUsdFeedOf({ chainId: 1n }).toLowerCase()
 const TOKEN_FEED = "0x000000000000000000000000000000000000feed" as Address
-const VAULT = "0x0000000000000000000000000000000000005a5e" as Address
 const usd = (dollars: bigint) => dollars * 10n ** ETH_USD_FEED_DECIMALS
 // With oxide's capped priority fee, gas costs 10 gwei.
 const BLOCK = { number: 7n, baseFeePerGas: parseGwei("9.9") }
@@ -23,7 +22,7 @@ const GAS = 1_000_000n
 function fakeClient({
   usdPerEth = usd(3000n),
   usdPerToken = usd(1n),
-  assetsPerShare = 10n ** 18n,
+  feedDecimals = 8,
   updatedAt = NOW,
   tokenUpdatedAt = NOW,
 } = {}) {
@@ -32,7 +31,7 @@ function fakeClient({
     estimateMaxPriorityFeePerGas: vi.fn(async () => parseGwei("1")),
     readContract: vi.fn(
       async ({ address, functionName }: { address: string; functionName: string }) => {
-        if (functionName === "convertToAssets") return assetsPerShare
+        if (functionName === "decimals") return feedDecimals
         return address.toLowerCase() === ETH_FEED
           ? [1n, usdPerEth, 0n, updatedAt, 1n]
           : [1n, usdPerToken, 0n, tokenUpdatedAt, 1n]
@@ -71,14 +70,6 @@ describe("tipQuote", () => {
   it("quotes in the token's own decimals", async () => {
     const usdc: TipTokenPrice = { kind: "fixed", price: { usdPerToken: 10n ** 18n, decimals: 6 } }
     expect(await tipIn(usdc)).toBe(30n * 10n ** 6n)
-  })
-
-  it("values a vault share at the vault rate", async () => {
-    const share: TipTokenPrice = { kind: "vault", vault: VAULT, decimals: 18, assetDecimals: 18 }
-    const at = (rate: bigint) => tipIn(share, fakeClient({ assetsPerShare: rate }))
-    expect(await at(10n ** 18n)).toBe(30n * 10n ** 18n)
-    // A share worth $1.50 pays $30 in 20 shares.
-    expect(await at(15n * 10n ** 17n)).toBe(20n * 10n ** 18n)
   })
 
   it("fails on a stale ETH/USD feed", async () => {
