@@ -81,12 +81,15 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
 }
 
 /** A held lock waits for its upgrade; an account current here waits only on one it is known to need. */
-function upgradeVerdict({
+export function upgradeVerdict({
   upgrade,
   current,
   locked,
   lockChecked,
-}: ActionState): "upgrade" | "holding" | undefined {
+}: Pick<ActionState, "upgrade" | "current" | "locked" | "lockChecked">):
+  | "upgrade"
+  | "holding"
+  | undefined {
   if (locked) return "upgrade"
   if (!lockChecked) return "holding"
   switch (upgrade) {

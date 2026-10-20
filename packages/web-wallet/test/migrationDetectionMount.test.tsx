@@ -1807,6 +1807,22 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ["is still running", () => h.probe.mockReturnValue(new Promise(() => {}))],
+    ["failed", () => h.probe.mockRejectedValueOnce(new Error("node unreachable"))],
+  ])(
+    "starts a held action for an account current here while the check %s, as a press now would",
+    async (_, check) => {
+      walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
+      check()
+      await render({ request: false })
+      const run = vi.fn()
+      await act(async () => openMigrationDialog({ action: "send", then: run }))
+      expect(run).toHaveBeenCalledOnce()
+      expect(detectedModal()).toBeNull()
+    },
+  )
+
   it("offers a registration update with nothing to move, and opens it only when asked", async () => {
     needsMigration.mockResolvedValue(true)
     probe()

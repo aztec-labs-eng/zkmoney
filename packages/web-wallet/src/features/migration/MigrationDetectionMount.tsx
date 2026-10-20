@@ -68,6 +68,7 @@ import {
   useLeavingLosesTransaction,
 } from "../operations/operations"
 import { runUserFlow, useUserFlowActive } from "../provingGate"
+import { upgradeVerdict } from "../actionGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
 import { UpgradeIntro } from "./UpgradeIntro"
@@ -811,15 +812,21 @@ export function MigrationDetectionMount() {
     })
     return () => clearTimeout(timer)
   }, [state, obsidionAccount, releaseRetries])
-  // A held action goes ahead once the account turns out to need no upgrade and the lock is open.
-  const lockOpen = useUpgradeLock(obsidionAccount?.getAddress().toString()).state === "released"
+  // A held action goes ahead once the gate would let a press through now.
+  const lock = useUpgradeLock(obsidionAccount?.getAddress().toString())
+  const cleared = !upgradeVerdict({
+    upgrade: state,
+    current: lock.state === "released",
+    locked: lock.state === "held",
+    lockChecked: lock.checked,
+  })
   useEffect(() => {
-    if (!requested || state !== "none" || !lockOpen || !actionAsked?.then) return
+    if (!requested || !cleared || !actionAsked?.then) return
     const run = actionAsked.then
     setRequested(false)
     setActionAsked(undefined)
     run()
-  }, [requested, state, lockOpen, actionAsked])
+  }, [requested, cleared, actionAsked])
 
   const movedOn =
     runActive ||
