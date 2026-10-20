@@ -207,13 +207,13 @@ export function GroupScreen() {
       </div>
 
       {netsError && (
-        <span className="ww-pot-hint" data-tone="pink" style={{ display: "block", marginTop: 16 }}>
+        <span className="ww-pot-hint" data-tone="pink" style={{ display: "block", marginTop: 12 }}>
           These balances don't add up: {netsError}. Ask whoever added the last cost to check the
           group.
         </span>
       )}
       {waiting.length > 0 && (
-        <span className="ww-pot-hint" style={{ display: "block", marginTop: 16 }}>
+        <span className="ww-pot-hint" style={{ display: "block", marginTop: 12 }}>
           Waiting on {plural(waiting.length, "member")} to join. Nothing they add counts until they
           do.
         </span>

@@ -21,7 +21,7 @@ import {
   type PotPayoutEvidence,
 } from "@obsidion/front-core"
 import type { PaylinkParams, PotProposal } from "@obsidion/sdk"
-import { PrimaryGradientButton, RowChevron, SettingsRow } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -402,13 +402,14 @@ export function GroupPotCard({ groupId, pot }: { groupId: string; pot?: GroupPot
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   if (!pot || pot.ended) {
     return (
-      <div style={{ marginTop: 16 }}>
-        <SettingsRow
-          label="Start a pot"
-          labelSize={15}
-          description="Collect money up front to save as you spend."
+      <div className="ww-group-pot">
+        <span className="ww-group-pot__line">
+          <b>{pot ? `${potTitle(pot.name)} has ended` : "No pot yet"}</b>
+        </span>
+        <span className="ww-pot-hint">Pool money with the group, then pay from it together.</span>
+        <PrimaryGradientButton
+          title="Start a pot"
           onClick={() => navigate(groupRoute(groupId, "pot"))}
-          trailing={<RowChevron />}
         />
       </div>
     )

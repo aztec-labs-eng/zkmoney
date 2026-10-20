@@ -8094,11 +8094,19 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-group-feed {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 12px;
+  margin-top: 12px;
+  padding-bottom: 12px;
+}
+/* Reactions and delivery notes hug their item; one author's run of items sits close. */
+.ww-group-feed > :is(.ww-group-reactions, .ww-pot-hint),
+.ww-group-item[data-side="left"]:not([data-lead]) + .ww-group-item,
+.ww-group-item[data-side="left"]:not([data-lead]) + .ww-group-reactions + .ww-group-item,
+.ww-group-item[data-side="right"] + .ww-group-item[data-side="right"],
+.ww-group-item[data-side="right"] + .ww-group-reactions + .ww-group-item[data-side="right"] {
+  margin-top: -6px;
 }
 .ww-group-feed > .ww-chat__date {
-  margin-top: 6px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -8235,7 +8243,11 @@ details[open] .ww-withdraw__warning-chevron {
   flex-basis: 100%;
 }
 @media (min-width: 641px) {
-  /* The feed scrolls under the composer, which spans the card. */
+  /* The feed scrolls under the composer, which spans the card and closes it. */
+  .ww-pot-card.ww-group-home {
+    padding-bottom: 0;
+    overflow: clip;
+  }
   .ww-group-composer {
     margin: auto -40px 0;
     padding: 12px 40px;
@@ -8304,6 +8316,29 @@ details[open] .ww-withdraw__warning-chevron {
   height: 42px;
   border-radius: 9999px;
 }
+/* Group home: one 12px rhythm under the nav, at every width. */
+.ww-group-home > [role="status"] {
+  margin-bottom: 12px;
+}
+.ww-group-home .ww-group-hero {
+  gap: 2px;
+  padding: 0;
+  line-height: 1.2;
+}
+.ww-group-home .ww-group-actions {
+  box-sizing: border-box;
+  margin-top: 12px;
+  padding: 0 24px;
+}
+.ww-group-home .ww-group-actions .zkm-quick-action {
+  gap: 6px;
+}
+.ww-group-home .ww-group-pot {
+  margin-top: 12px;
+  gap: 8px;
+  padding: 12px 14px;
+  line-height: 1.2;
+}
 @media (max-width: 640px) {
   /* The composer is the phone's bottom bar; the card leaves room for it. */
   .ww-pot-card.ww-group-fill {
@@ -8311,7 +8346,11 @@ details[open] .ww-withdraw__warning-chevron {
     margin-bottom: -24px;
   }
   .ww-group-fill .ww-group-feed {
-    padding-bottom: 96px;
+    padding-bottom: 77px;
+  }
+  /* The + menu grows the composer to 122px. */
+  .ww-group-fill:has(.ww-group-composer > .ww-links__actions) .ww-group-feed {
+    padding-bottom: 134px;
   }
   .ww-group-composer {
     position: fixed;
@@ -8330,31 +8369,12 @@ details[open] .ww-withdraw__warning-chevron {
   .ww-group-home > .zkm-screen-nav {
     padding: 0 0 8px;
   }
-  .ww-group-home .ww-group-hero {
-    gap: 2px;
-    padding: 0;
-    line-height: 1.2;
-  }
   .ww-group-home .ww-group-hero .ww-pot-hero__amount {
     font-size: 34px;
-  }
-  .ww-group-home .ww-group-actions {
-    box-sizing: border-box;
-    margin-top: 12px;
-    padding: 0 24px;
-  }
-  .ww-group-home .ww-group-actions .zkm-quick-action {
-    gap: 6px;
   }
   .ww-group-home .ww-group-actions .zkm-quick-action__tile {
     width: 44px;
     height: 44px;
-  }
-  .ww-group-home .ww-group-pot {
-    margin-top: 12px;
-    gap: 8px;
-    padding: 12px 14px;
-    line-height: 1.2;
   }
   .ww-group-home .ww-group-pot .ww-pot-bar {
     height: 6px;
