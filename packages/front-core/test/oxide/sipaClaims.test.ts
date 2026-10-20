@@ -2123,7 +2123,8 @@ describe("syncSipaDeposits observation windows", () => {
 
     await syncSipaDeposits(deps)
 
-    expect(scanRanges()).toEqual([[HEAD - 600n - 128n, HEAD]])
+    // The saved bound already holds the overlap.
+    expect(scanRanges()).toEqual([[HEAD - 600n, HEAD]])
     expect(store.records.get(SIPA_A)?.rescanFrom).toBeUndefined()
   })
 
@@ -2146,6 +2147,154 @@ describe("syncSipaDeposits observation windows", () => {
     expect(await syncSipaDeposits(deps)).toMatchObject({ failed: 1 })
     expect(store.records.get(SIPA_A)).toMatchObject({ rescanFrom: (HEAD - 1n - 128n).toString() })
     expect(store.cursor).toBe(HEAD)
+  })
+
+  const observedRecord = (fields: Record<string, unknown> = {}) => ({
+    phase: "broadcast",
+    messageSecret: SECRET_A.toString(),
+    recipientL2Address: RECIPIENT_HEX,
+    startTime: 1,
+    amount: "0",
+    observedFrom: (HEAD - 1_000n).toString(),
+    ...fields,
+  })
+
+  it("leaves a record whose plan failed the window this pass would have read", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 1n
+    store.records.set(SIPA_A, observedRecord({ intent: "registration" }))
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([])
+    mocks.readRegistrationSIPAImplementation.mockRejectedValue(new Error("rpc down"))
+
+    expect(await syncSipaDeposits(deps)).toMatchObject({ failed: 1 })
+    expect(store.records.get(SIPA_A)).toMatchObject({ rescanFrom: (HEAD - 1n - 128n).toString() })
+    expect(store.cursor).toBe(HEAD)
+  })
+
+  it("keeps an observed record's window when a new record falls back to the look-back", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 200_000n
+    store.records.set(SIPA_B, { ...observedRecord(), messageSecret: SECRET_B.toString() })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+
+    await syncSipaDeposits({
+      ...deps,
+      historyStartBlock: async () => {
+        throw new Error("rpc down")
+      },
+    })
+
+    const ranges = new Map(mocks.readSweepEvents.mock.calls.map((c) => [c[1], c[2]]))
+    expect(ranges.get(SIPA_A)).toBe(HEAD - 50_000n)
+    expect(ranges.get(SIPA_B)).toBe(HEAD - 200_000n - 128n)
+  })
+
+  it("drops a saved sweep that the window covers and no longer shows: reorged away", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 1n
+    store.records.set(
+      SIPA_A,
+      observedRecord({
+        phase: "pendingClaim",
+        pendingSweeps: [
+          {
+            inboxIndex: "7",
+            amount: "990000",
+            messageKey: `0x${"0a".repeat(32)}`,
+            blockNumber: (HEAD - 10n).toString(),
+            sweepTxHash: TX_HASH,
+          },
+        ],
+      }),
+    )
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      ...empty,
+      balance: 1_000_000n,
+      scaledBalance: 1_000_000n,
+      sweepable: true,
+    })
+
+    await syncSipaDeposits(deps)
+
+    expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
+    expect(store.records.get(SIPA_A)?.pendingSweeps).toBeUndefined()
+    expect(store.records.get(SIPA_A)?.phase).toBe("sweeping")
+  })
+
+  it("keeps a delayed sweep's gross and token with its claim inputs, for a claim past its window", async () => {
+    const usdc = {
+      address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+      symbol: "USDC",
+      decimals: 6,
+    }
+    const { deps, store } = makeDeps()
+    ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt = vi.fn(
+      async () => ({
+        logs: [
+          {
+            address: usdc.address,
+            topics: encodeEventTopics({
+              abi: erc20Abi,
+              eventName: "Transfer",
+              args: { from: SIPA_A, to: "0x000000000000000000000000000000000000dead" },
+            }),
+            data: pad(toHex(5_000_000n)),
+          },
+        ],
+      }),
+    )
+    const syncDeps = {
+      ...deps,
+      token: { ...deps.token, decimals: 18 },
+      fundingTokens: [deps.token, usdc],
+    }
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValueOnce([
+      { index: 7n, amount: 4n * 10n ** 18n, blockNumber: HEAD - 5_000n, txHash: TX_HASH },
+    ])
+    mocks.isL1ToL2MessageReady.mockResolvedValueOnce(false)
+
+    await syncSipaDeposits(syncDeps)
+    expect(store.records.get(SIPA_A)?.pendingSweeps).toEqual([
+      expect.objectContaining({ grossAmount: "5000000", fundingToken: usdc.address }),
+    ])
+
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.isL1ToL2MessageReady.mockResolvedValue(true)
+    await syncSipaDeposits(syncDeps)
+
+    expect(store.records.get(SIPA_A)?.sweeps).toEqual([
+      expect.objectContaining({
+        inboxIndex: "7",
+        grossAmount: "5000000",
+        fundingTokenSymbol: "USDC",
+      }),
+    ])
+  })
+
+  it("writes strictly, and holds the cursor when a record write does not land", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: HEAD - 5n, txHash: TX_HASH },
+    ])
+    const upsert = store.upsert.getMockImplementation()!
+    store.upsert.mockImplementation(async (address, patch, fallback, opts) => {
+      if ((patch as { phase?: string }).phase === "claimed") throw new Error("quota exceeded")
+      return upsert(address, patch, fallback, opts)
+    })
+
+    await syncSipaDeposits(deps)
+
+    expect(store.upsert.mock.calls.every((c) => (c[3] as { strict?: boolean })?.strict)).toBe(true)
+    expect(store.cursor).toBeUndefined()
   })
 
   it("counts an in-flight sweep as active however old the record is", async () => {

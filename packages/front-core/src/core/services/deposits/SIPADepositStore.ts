@@ -64,6 +64,9 @@ export interface SIPAPendingSweep {
   messageKey: Hex
   blockNumber: string
   sweepTxHash: Hash
+  /** What the sweep took out of the SIPA and in which token, once the window it was seen in is gone. */
+  grossAmount?: string
+  fundingToken?: Address
 }
 
 export interface SIPADepositRecord {
@@ -282,9 +285,12 @@ export class SIPADepositStore {
     sipaAddress: Address,
     patch: SIPADepositPatch,
     fallback?: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
+    opts?: { strict?: boolean },
   ): Promise<SIPADepositRecord> {
-    const stored = await this.store.updateRecord(sipaAddress.toLowerCase(), (existing) =>
-      merge(sipaAddress, existing, patch, fallback),
+    const stored = await this.store.updateRecord(
+      sipaAddress.toLowerCase(),
+      (existing) => merge(sipaAddress, existing, patch, fallback),
+      opts,
     )
     return stored as SIPADepositRecord
   }

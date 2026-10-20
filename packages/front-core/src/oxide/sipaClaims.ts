@@ -251,7 +251,11 @@ export interface SipaDepositSyncResult {
 export async function syncSipaDeposits(
   callerDeps: SipaDepositSyncDeps,
 ): Promise<SipaDepositSyncResult> {
-  const deps = { ...callerDeps, publicClient: passClient(callerDeps.publicClient) }
+  const deps = {
+    ...callerDeps,
+    publicClient: passClient(callerDeps.publicClient),
+    store: strictWrites(callerDeps.store),
+  }
   const { tuple } = deps
   if (!tuple.sipaFactory || !tuple.portal) {
     throw new Error(
@@ -424,6 +428,8 @@ export async function syncSipaDeposits(
   try {
     // Every event and record names the addresses it needs read; one observation reads them all.
     const planned: PlannedEvent[] = []
+    // Records whose plan failed: they keep the window this pass would have read.
+    const unplanned: Address[] = []
     for (const [i, event] of events.entries()) {
       const key = eventKey(i)
       if (seen.has(key)) continue
@@ -433,6 +439,7 @@ export async function syncSipaDeposits(
           planEvent(deps, event, depositImplementation, run, pin),
         )
         if (plan) planned.push(plan)
+        else if (pin) unplanned.push(pin)
       }
     }
     for (const r of eventless) {
@@ -445,14 +452,19 @@ export async function syncSipaDeposits(
         return planEvent(deps, pseudo, depositImplementation, run, r.sipaAddress)
       })
       if (plan) planned.push(plan)
+      else unplanned.push(r.sipaAddress)
     }
 
     const cursor = await deps.store.observedThrough?.(tuple.portal as Address)
-    const backfillFrom = planned.some((p) => windowStart(p.owner, cursor, 0n) === undefined)
+    for (const address of unplanned) {
+      const start = windowStart(deps.store.get(address), cursor)
+      if (start !== undefined) run.record(markForRescan(deps, address, start))
+    }
+    const backfillFrom = planned.some((p) => windowStart(p.owner, cursor) === undefined)
       ? (await historyStart()) ?? lookbackStart(head)
       : 0n
     const windowOf = (plan: PlannedEvent) => {
-      const start = windowStart(plan.owner, cursor, backfillFrom)
+      const start = windowStart(plan.owner, cursor)
       return {
         fromBlock: start ?? backfillFrom,
         backfilled: start === undefined,
@@ -488,6 +500,7 @@ export async function syncSipaDeposits(
       }
       const scan = await attempt("event", () => finishEvent(plan, observed, window, result, run))
       if (scan) due.push(scan)
+      else run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
     }
     await readConsumed(deps, run, due)
     await prefetchSweepReads(deps, run, due)
@@ -535,19 +548,29 @@ export async function syncSipaDeposits(
 
 /**
  * Where a SIPA's read starts: the deployment's cursor once its history was read, less the reorg
- * overlap, or an earlier block a failed pass left it. Undefined when its history is still unread,
- * as for every record written before the cursor existed.
+ * overlap, or the start of a window a failed pass left it, if earlier. Undefined when its history is
+ * still unread, as for every record written before the cursor existed.
  */
 function windowStart(
   owner: SIPADepositRecord | null,
   cursor: bigint | undefined,
-  backfillFrom: bigint,
 ): bigint | undefined {
   if (cursor === undefined || !owner?.observedFrom) return undefined
+  const steady = bigMax(cursor - SCAN_REORG_OVERLAP_BLOCKS, 0n)
   const rescan = owner.rescanFrom ? BigInt(owner.rescanFrom) : undefined
-  const from = rescan !== undefined && rescan < cursor ? rescan : cursor
-  const start = bigMax(from - SCAN_REORG_OVERLAP_BLOCKS, 0n)
-  return start < backfillFrom ? backfillFrom : start
+  return rescan !== undefined && rescan < steady ? rescan : steady
+}
+
+/** The pass's store: every write is strict, so one that did not land fails and holds the cursor. */
+function strictWrites(store: SipaDepositSyncDeps["store"]): SipaDepositSyncDeps["store"] {
+  return {
+    get: (address) => store.get(address),
+    list: () => store.list(),
+    remove: (address) => store.remove(address),
+    upsert: (address, patch, fallback) => store.upsert(address, patch, fallback, { strict: true }),
+    observedThrough: store.observedThrough?.bind(store),
+    setObservedThrough: store.setObservedThrough?.bind(store),
+  }
 }
 
 function lookbackStart(head: bigint): bigint {
@@ -812,17 +835,28 @@ async function readConsumed(
   }
 }
 
-/** What the pass observed swept from a SIPA, plus the sweeps an earlier pass left unclaimed. */
-function sweepsOf(scan: DueScan): ObservedSweep[] {
-  const sweeps = [...scan.observed.sweeps]
+/** A sweep to settle, with what an earlier pass saw it take when its window is gone. */
+type PassSweep = ObservedSweep & { funding?: { token: Address; gross: bigint } }
+
+/**
+ * What the pass observed swept from a SIPA, plus the sweeps an earlier pass left unclaimed. The
+ * observation answers for its window: a saved sweep inside it that it no longer shows was reorged
+ * away, and one it shows again takes its observed claim inputs.
+ */
+function sweepsOf(scan: DueScan): PassSweep[] {
+  const sweeps: PassSweep[] = [...scan.observed.sweeps]
   for (const pending of scan.record?.pendingSweeps ?? []) {
     if (sweeps.some((s) => s.index.toString() === pending.inboxIndex)) continue
+    if (BigInt(pending.blockNumber) >= scan.fromBlock) continue
     sweeps.push({
       index: BigInt(pending.inboxIndex),
       amount: BigInt(pending.amount),
       messageKey: pending.messageKey,
       blockNumber: BigInt(pending.blockNumber),
       txHash: pending.sweepTxHash,
+      ...(pending.grossAmount && pending.fundingToken
+        ? { funding: { token: pending.fundingToken, gross: BigInt(pending.grossAmount) } }
+        : {}),
     })
   }
   return sweeps.sort((a, b) =>
@@ -1282,7 +1316,10 @@ async function scanOne(due: DueScan): Promise<void> {
   // Sweeps this pass could not claim keep their claim inputs, so a later pass claims them without
   // reading L1 again however far the cursor moves.
   const unresolved: SIPAPendingSweep[] = []
-  const leaveForRetry = (sweep: ObservedSweep) => {
+  const leaveForRetry = (
+    sweep: PassSweep,
+    swept: { token: SipaFundingToken; gross?: bigint } | undefined,
+  ) => {
     if (unresolved.some((s) => s.inboxIndex === sweep.index.toString())) return
     unresolved.push({
       inboxIndex: sweep.index.toString(),
@@ -1290,6 +1327,9 @@ async function scanOne(due: DueScan): Promise<void> {
       messageKey: sweep.messageKey,
       blockNumber: sweep.blockNumber.toString(),
       sweepTxHash: sweep.txHash,
+      ...(swept?.gross === undefined
+        ? {}
+        : { grossAmount: swept.gross.toString(), fundingToken: swept.token.address }),
     })
   }
 
@@ -1330,7 +1370,13 @@ async function scanOne(due: DueScan): Promise<void> {
     const readSwept = async (): Promise<
       { token: SipaFundingToken; gross?: bigint } | undefined
     > => {
-      const found = sweptFunding(observed.outflows, sweep.txHash, run.fundingTokens)
+      const saved = sweep.funding
+      const savedToken = saved
+        ? run.fundingTokens.find((t) => t.address.toLowerCase() === saved.token.toLowerCase())
+        : undefined
+      const found =
+        sweptFunding(observed.outflows, sweep.txHash, run.fundingTokens) ??
+        (savedToken ? { token: savedToken, gross: saved!.gross } : undefined)
       const single = run.fundingTokens.length === 1 ? run.fundingTokens[0] : undefined
       return single ? { token: single, gross: found?.gross } : found
     }
@@ -1437,7 +1483,7 @@ async function scanOne(due: DueScan): Promise<void> {
           }),
         )
         result.pendingSettlement += 1
-        leaveForRetry(sweep)
+        leaveForRetry(sweep, swept)
         continue
       }
 
@@ -1463,7 +1509,7 @@ async function scanOne(due: DueScan): Promise<void> {
         continue
       }
       result.failed += 1
-      leaveForRetry(sweep)
+      leaveForRetry(sweep, swept)
       logger.warn(`[sipaClaims] sweep ${indexKey} failed (will retry next sync):`, err)
     }
   }
@@ -1494,10 +1540,7 @@ function covered(due: DueScan, pending: SIPAPendingSweep[] = []): Partial<SIPADe
   if (due.complete && (due.backfilled || !stored?.observedFrom))
     patch.observedFrom = due.run.head.toString()
   if (stored?.rescanFrom) patch.rescanFrom = undefined
-  const before = stored?.pendingSweeps ?? []
-  const same =
-    before.length === pending.length &&
-    before.every((s, i) => s.inboxIndex === pending[i]!.inboxIndex)
+  const same = JSON.stringify(stored?.pendingSweeps ?? []) === JSON.stringify(pending)
   if (!same) patch.pendingSweeps = pending.length ? pending : undefined
   return patch
 }
