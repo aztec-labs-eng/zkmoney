@@ -1,7 +1,7 @@
 /**
- * Requires `pnpm sandbox:up --no-ticker`, which deploys Sky savings beside DAI with both mock TEEs and the real
- * oxide-relayer. Each move is one burn into a Sky escrow; only the relayer releases it and runs the escrow, whose
- * deposit the account then claims at the other deployment.
+ * Requires `pnpm sandbox:up --no-ticker`, which deploys Sky savings as the second bridge of the DAI deployment, with
+ * the mock TEE and the real oxide-relayer. Each move is one burn into a Sky escrow; only the relayer releases it and
+ * runs the escrow, whose deposit the account then claims at the other bridge.
  * Run: pnpm --dir packages/sdk test:paylink-relayer test/sandbox/skySavings.relayer.test.ts
  */
 import { expect, it, vi } from "vitest"
