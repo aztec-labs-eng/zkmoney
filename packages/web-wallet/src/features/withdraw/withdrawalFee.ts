@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertExecutorServesPortal,
+  readExecutorSubsidy,
   readWithdrawalExecutor,
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
@@ -12,36 +13,46 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
 const executors = new Map<string, Promise<WithdrawalExecutor>>()
+const subsidies = new Map<string, Promise<Address>>()
 const factoryPortals = new Map<string, Promise<SkyFactoryPortals>>()
 
-/**
- * The terms of the withdrawal executor at `address`. Immutables, so one read serves the session; a
- * failed read is dropped.
- */
+/** One read per key for the session; a failed read is dropped. */
+function readOnce<T>(
+  cache: Map<string, Promise<T>>,
+  key: string,
+  read: () => Promise<T>,
+): Promise<T> {
+  let value = cache.get(key)
+  if (!value) {
+    value = read()
+    value.catch(() => cache.delete(key))
+    cache.set(key, value)
+  }
+  return value
+}
+
+/** The terms of the withdrawal executor at `address`. Immutables, so one read serves the session. */
 export function withdrawalExecutorAt(
   address: Address,
   kind: WithdrawalExecutorKind = "plain",
 ): Promise<WithdrawalExecutor> {
-  const key = `${kind}:${getAddress(address)}`
-  let read = executors.get(key)
-  if (!read) {
-    read = readWithdrawalExecutor(l1PublicClient(getConfig()), address, kind)
-    read.catch(() => executors.delete(key))
-    executors.set(key, read)
-  }
-  return read
+  return readOnce(executors, `${kind}:${getAddress(address)}`, () =>
+    readWithdrawalExecutor(l1PublicClient(getConfig()), address, kind),
+  )
+}
+
+/** The withdrawal subsidy the executor at `address` created; an immutable, read once per session. */
+export function executorSubsidyAt(address: Address): Promise<Address> {
+  return readOnce(subsidies, getAddress(address), () =>
+    readExecutorSubsidy(l1PublicClient(getConfig()), address),
+  )
 }
 
 /** The portals a Sky escrow factory's escrows deposit into; immutables, read once per session. */
 export function skyFactoryPortalsAt(factory: Address): Promise<SkyFactoryPortals> {
-  const key = getAddress(factory)
-  let read = factoryPortals.get(key)
-  if (!read) {
-    read = readSkyFactoryPortals(l1PublicClient(getConfig()), factory)
-    read.catch(() => factoryPortals.delete(key))
-    factoryPortals.set(key, read)
-  }
-  return read
+  return readOnce(factoryPortals, getAddress(factory), () =>
+    readSkyFactoryPortals(l1PublicClient(getConfig()), factory),
+  )
 }
 
 /** The executor a deployment's burns pay, checked to serve the deployment's portal. */
