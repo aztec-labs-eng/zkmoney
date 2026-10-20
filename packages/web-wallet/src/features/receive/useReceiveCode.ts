@@ -20,6 +20,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { createAndStoreRequestLink, requestLinkOrigin } from "../requests/requestLinkCreation"
 import {
   CODE_ADDRESS_MAX_AGE_MS,
+  clearCode,
   codeIsStale,
   currentCode,
   nextCode,
@@ -243,6 +244,10 @@ export function useReceiveCode(enabled: boolean) {
     },
     [deps, run],
   )
+  const clearAmount = useCallback(async () => {
+    if (!deps) return
+    setCode(await run(() => clearCode(deps)))
+  }, [deps, run])
 
   return {
     tag,
@@ -251,6 +256,7 @@ export function useReceiveCode(enabled: boolean) {
     failed,
     ready: !!deps,
     setAmount,
+    clearAmount,
     showCode: () => setPayment(undefined),
   }
 }
