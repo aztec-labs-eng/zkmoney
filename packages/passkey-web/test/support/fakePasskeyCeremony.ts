@@ -82,6 +82,8 @@ export type FakeCeremonyOptions = {
   assertHandle?: boolean
   /** `"unknown"` makes the flags unreadable on every response. */
   backupEligible?: boolean | "unknown"
+  /** When false the authenticator skipped user verification: UV is clear on every response. */
+  userVerified?: boolean
   /** When false the provider returns only `first`, as a one-salt provider would. */
   secondSlot?: boolean
   /** When false the create response carries no readable authenticator data. */
@@ -156,6 +158,11 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     return be === "unknown" ? undefined : be
   }
 
+  /** Undefined whenever the flags are unreadable. */
+  private userVerified(): boolean | undefined {
+    return this.backupEligible() === undefined ? undefined : this.opts.userVerified ?? true
+  }
+
   /** The PRF this fake returns for `slot` on `route` (what the caller's salt for that slot yields). */
   prfFor(
     credentialId: string,
@@ -198,7 +205,8 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       : crypto.getRandomValues(new Uint8Array(37 + extra))
     // Flags: bit 7 marks extension data present, which is what makes the trailing bytes signed
     // content rather than padding.
-    buf[32] = (be ? 0x1d : 0x05) | (extra > 0 ? 0x80 : 0)
+    const uv = this.userVerified() ? 0 : 0x04
+    buf[32] = ((be ? 0x1d : 0x05) & ~uv) | (extra > 0 ? 0x80 : 0)
     return buf
   }
 
@@ -222,13 +230,16 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       secret: crypto.getRandomValues(new Uint8Array(32)),
       handle,
     })
+    const authData = this.opts.createAuthData ?? true
     const result: PasskeyCreateResult = {
       credentialId,
       pubkey: p256.getPublicKey(priv, false).slice(1),
       ...(this.opts.prfAtCreate ?? true ? this.prfOutputs(credentialId, request, this.route) : {}),
       authenticatorAttachment: this.attachment(false, this.route),
-      backupEligible: this.opts.createAuthData ?? true ? this.backupEligible() : undefined,
+      backupEligible: authData ? this.backupEligible() : undefined,
+      userVerified: authData ? this.userVerified() : undefined,
       ...(this.opts.aaguid ? { aaguid: this.opts.aaguid } : {}),
+      ...(authData && this.opts.aaguid ? { attestedAaguid: this.opts.aaguid } : {}),
       transports: this.opts.transports,
       userHandle: handle,
     }
@@ -275,6 +286,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       ...(this.opts.prfAtAssert ?? true ? this.prfOutputs(credentialId, request, route) : {}),
       authenticatorAttachment: this.attachment(true, route),
       backupEligible: this.backupEligible(),
+      userVerified: this.userVerified(),
       signatureDer: signature.toDERRawBytes(),
       authenticatorData,
       clientDataJSON,

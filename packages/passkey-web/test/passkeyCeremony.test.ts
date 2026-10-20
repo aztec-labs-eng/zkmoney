@@ -423,6 +423,26 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(nameless.userHandle).toBeUndefined()
   })
 
+  it("reads the user-verified flag, and nothing from authenticator data too short for flags", async () => {
+    const credential = fakeAssertionCredential()
+    const verified = new Uint8Array(37)
+    verified[32] = 0x05
+    get.mockResolvedValueOnce({
+      ...credential,
+      response: { ...credential.response, authenticatorData: verified.buffer },
+    })
+    expect((await new BrowserPasskeyCeremony(timing).assert(request)).userVerified).toBe(true)
+
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    expect((await new BrowserPasskeyCeremony(timing).assert(request)).userVerified).toBe(false)
+
+    get.mockResolvedValueOnce({
+      ...credential,
+      response: { ...credential.response, authenticatorData: new Uint8Array(20).buffer },
+    })
+    expect((await new BrowserPasskeyCeremony(timing).assert(request)).userVerified).toBeUndefined()
+  })
+
   it("queues behind a live ceremony instead of aborting it", async () => {
     let settleFirst!: (credential: unknown) => void
     get.mockImplementationOnce(() => new Promise((resolve) => (settleFirst = resolve)))
@@ -1053,6 +1073,24 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
     expect(result.backupEligible).toBe(true)
     expect(result.authenticatorAttachment).toBe("cross-platform")
+  })
+
+  it("reads the user-verified flag, undefined when the flags do not parse", async () => {
+    expect((await stubCreate()).userVerified).toBe(false)
+    const verified = await stubCreate({}, {}, undefined, { flags: 0x40 | 0x08 | 0x04 })
+    expect(verified.userVerified).toBe(true)
+    const unreadable = await stubCreate({ getAuthenticatorData: () => new Uint8Array(20).buffer })
+    expect(unreadable.userVerified).toBeUndefined()
+  })
+
+  it("keeps the attested id apart from the reported one: zeros stay, no attested data is undefined", async () => {
+    expect((await stubCreate()).attestedAaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
+    const zeros = await stubCreate({}, {}, undefined, { aaguidHex: "0".repeat(32) })
+    expect(zeros.aaguid).toBeUndefined()
+    expect(zeros.attestedAaguid).toBe(ZERO_AAGUID)
+    const unattested = await stubCreate({}, {}, undefined, { flags: 0x08 | 0x04 })
+    expect(unattested.aaguid).toBeUndefined()
+    expect(unattested.attestedAaguid).toBeUndefined()
   })
 
   it("passes the hints and the attachment filter through to the browser as given", async () => {

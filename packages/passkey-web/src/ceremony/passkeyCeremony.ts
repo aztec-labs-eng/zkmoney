@@ -12,6 +12,7 @@ import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { iosBelowFloor, parseUserAgent } from "../policy/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
+  type AuthenticatorDataFlags,
   parseAaguid,
   parseAttestedAaguid,
   parseAuthenticatorDataFlags,
@@ -61,8 +62,12 @@ export type PasskeyCreateResult = {
   authenticatorAttachment?: PasskeyAttachment
   /** Undefined when the response carried no readable authenticator data. */
   backupEligible?: boolean
+  /** Undefined when the response carried no readable authenticator data. */
+  userVerified?: boolean
   /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
   aaguid?: string
+  /** The id as attested, all zeros included; undefined without attested data. */
+  attestedAaguid?: string
   /**
    * The transports the client believes this authenticator supports, as it reported them. Undefined
    * when the browser offers no answer; the policy layer decides what a given list means. Always
@@ -99,6 +104,8 @@ export type PasskeyAssertResult = {
   authenticatorAttachment?: PasskeyAttachment
   /** Undefined when the authenticator data did not parse. */
   backupEligible?: boolean
+  /** Undefined when the authenticator data did not parse. */
+  userVerified?: boolean
   /** ASN.1 DER ECDSA signature as returned by WebAuthn. */
   signatureDer: Uint8Array
   authenticatorData: Uint8Array
@@ -551,10 +558,10 @@ function toAttachment(value: string | null | undefined): PasskeyAttachment | und
   return value === "platform" || value === "cross-platform" ? value : undefined
 }
 
-function readBackupEligible(authenticatorData: Uint8Array | undefined): boolean | undefined {
+function readFlags(authenticatorData: Uint8Array | undefined): AuthenticatorDataFlags | undefined {
   if (!authenticatorData) return undefined
   try {
-    return parseAuthenticatorDataFlags(authenticatorData).backupEligible
+    return parseAuthenticatorDataFlags(authenticatorData)
   } catch {
     return undefined
   }
@@ -796,14 +803,17 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       }
 
       const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
+      const flags = readFlags(authData)
       return {
         credentialId: credential.id,
         pubkey,
         prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
         prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
         authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
-        backupEligible: readBackupEligible(authData),
+        backupEligible: flags?.backupEligible,
+        userVerified: flags?.userVerified,
         aaguid: readAaguid(authData),
+        attestedAaguid: authData ? tryRead(() => parseAttestedAaguid(authData)) : undefined,
         transports: readTransports(response),
         userHandle,
       }
@@ -848,12 +858,14 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       prf?: { results?: unknown }
     }
     const authenticatorData = new Uint8Array(response.authenticatorData)
+    const flags = readFlags(authenticatorData)
     return {
       credentialId: credential.id,
       prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
       prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
       authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
-      backupEligible: readBackupEligible(authenticatorData),
+      backupEligible: flags?.backupEligible,
+      userVerified: flags?.userVerified,
       signatureDer: new Uint8Array(response.signature),
       authenticatorData,
       clientDataJSON: new Uint8Array(response.clientDataJSON),
