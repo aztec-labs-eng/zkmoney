@@ -271,32 +271,30 @@ test("a deployment without features lists none", () => {
   assert.equal(deployment.features, undefined)
 })
 
-test("a malformed feature fails the deployment", () => {
+test("a malformed feature is left out, and the deployment still loads", () => {
   const manifest = withFeature()
-  manifest.deployments[0].features["fea-swap-v6"].bridges = ["brg-usdc-v6"]
+  manifest.deployments[0].features["fea-bad-v6"] = {
+    project: "bad",
+    bridges: ["brg-usdc-v6"],
+    contracts: {},
+  }
 
-  assert.throws(
-    () => pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }),
-    (err) =>
-      err instanceof OxideManifestValidationError &&
-      /features\.fea-swap-v6\.bridges/.test(err.message),
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+
+  assert.deepEqual(
+    deployment.features.map((f) => f.id),
+    ["fea-swap-v6"],
   )
 })
 
-test("the mainnet gate rejects a feature that binds a bridge of no deployment", () => {
+test("the mainnet gate holds no feature against its deployment; a feature's use checks it", () => {
   const policy = pinnedEntryPolicy({ network: Network.MAINNET, expectedGitSha: GIT_SHA })
+  const manifest = withFeature({ usdc: "brg-usdc-v5" })
+  manifest.deployments[0].features["fea-swap-v6"].contracts.escrowFactory = `0x${"0".repeat(40)}`
 
-  assert.throws(
-    () =>
-      pinnedOxideDeployment(withFeature({ usdc: "brg-usdc-v5" }), { portal: DAI_PORTAL }, policy),
-    /binds brg-usdc-v5 as usdc/,
-  )
-  const zero = withFeature()
-  zero.deployments[0].features["fea-swap-v6"].contracts.escrowFactory = `0x${"0".repeat(40)}`
-  assert.throws(
-    () => pinnedOxideDeployment(zero, { portal: DAI_PORTAL }, policy),
-    /contracts\.escrowFactory is the zero address/,
-  )
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, policy)
+
+  assert.equal(featureBridge(deployment, deployment.features[0], "usdc"), undefined)
 })
 
 test("loadOxideDeployment keeps the features through the mainnet overlay", async () => {
@@ -330,5 +328,26 @@ test("the manifest's deployments skip one with a malformed entry", () => {
       ["v6.0.0", 1],
       ["v6.0.2", 0],
     ],
+  )
+})
+
+test("the manifest's deployments skip one that fails the mainnet gate when asked to hold them to it", () => {
+  const manifest = withFeature()
+  manifest.deployments.push({
+    ...shared,
+    label: "v6.0.1",
+    bridges: [
+      { ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), plainWithdrawalExecutor: undefined },
+    ],
+  })
+  const gate = { requireProdSchema: true }
+
+  assert.deepEqual(
+    oxideManifestDeployments(manifest).map((d) => d.label),
+    ["v6.0.0", "v6.0.1"],
+  )
+  assert.deepEqual(
+    oxideManifestDeployments(manifest, gate).map((d) => d.label),
+    ["v6.0.0"],
   )
 })

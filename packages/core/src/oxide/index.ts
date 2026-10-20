@@ -17,7 +17,6 @@ import type { OxideEnvProfile, OxideEnvTuple, OxideFeature } from "../types/inde
 import {
   bridgeByToken,
   deploymentOfTuples,
-  featureBridge,
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
@@ -357,33 +356,32 @@ export function parseDeployment(entry: Record<string, unknown>): {
   return { tuple: Object.freeze(tuple), timestampMs }
 }
 
-function stringRecord(value: unknown, field: string): Readonly<Record<string, string>> {
-  if (!isRecord(value) || Object.values(value).some((v) => typeof v !== "string")) {
-    throw new OxideManifestValidationError(`oxide env registry: ${field} is not a map of strings`)
-  }
-  return Object.freeze({ ...(value as Record<string, string>) })
-}
+const isStringRecord = (value: unknown): value is Record<string, string> =>
+  isRecord(value) && Object.values(value).every((v) => typeof v === "string")
 
-/** The deployment's `features`, by ID. Contract addresses are checked by the mainnet gate and where they are used. */
+/**
+ * The deployment's `features`, by ID. A feature serves only its own bridges, so a malformed one is left out rather
+ * than failing the deployment; its contracts and roles are checked where they are used.
+ */
 function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
-  if (value === undefined) return undefined
-  if (!isRecord(value)) {
-    throw new OxideManifestValidationError("oxide env registry: features is not an object")
-  }
+  if (!isRecord(value)) return undefined
   return Object.freeze(
-    Object.entries(value).map(([id, feature]) => {
-      if (!isRecord(feature)) {
-        throw new OxideManifestValidationError(
-          `oxide env registry: features.${id} is not an object`,
-        )
-      }
-      return Object.freeze({
-        id,
-        project: requirePattern(feature.project, /\S/, `features.${id}.project`),
-        bridges: stringRecord(feature.bridges, `features.${id}.bridges`),
-        contracts: stringRecord(feature.contracts, `features.${id}.contracts`),
-      })
-    }),
+    Object.entries(value).flatMap(([id, feature]) =>
+      isRecord(feature) &&
+      typeof feature.project === "string" &&
+      /\S/.test(feature.project) &&
+      isStringRecord(feature.bridges) &&
+      isStringRecord(feature.contracts)
+        ? [
+            Object.freeze({
+              id,
+              project: feature.project,
+              bridges: Object.freeze({ ...feature.bridges }),
+              contracts: Object.freeze({ ...feature.contracts }),
+            }),
+          ]
+        : [],
+    ),
   )
 }
 
@@ -526,27 +524,28 @@ export function assertProdOxideDeployment(
       )
     }
   }
-  for (const feature of deployment.features ?? []) {
-    for (const role of Object.keys(feature.bridges)) {
-      if (!featureBridge(deployment, feature, role)) {
-        throw new OxideManifestValidationError(
-          `oxide env registry: feature ${feature.id} binds ${feature.bridges[role]} as ${role}, ` +
-            `which is no bridge of deployment ${deployment.label}`,
-        )
-      }
-    }
-    for (const [name, address] of Object.entries(feature.contracts)) {
-      requireNonZeroL1Address(address, `features.${feature.id}.contracts.${name}`)
-    }
-  }
 }
 
-/** Every deployment of the manifest, each bridge parsed, in document order. A deployment with a malformed entry is skipped. */
-export function oxideManifestDeployments(manifest: unknown): OxideDeployment[] {
+/**
+ * Every deployment of the manifest, each bridge parsed, in document order. With `opts`, each must pass the mainnet
+ * gate as {@link pinnedOxideDeployment} applies it. A deployment that is malformed or fails the gate is skipped.
+ */
+export function oxideManifestDeployments(
+  manifest: unknown,
+  opts?: ExtractOxideEnvTupleOptions,
+): OxideDeployment[] {
   return oxideManifestGroups(manifest).flatMap((group) => {
     try {
-      const tuples = group.map((entry) => parseDeployment(entry).tuple)
-      return [deploymentOfTuples(tuples as [OxideEnvTuple, ...OxideEnvTuple[]])]
+      const tuples = group.map((entry) => parseDeployment(entry).tuple) as [
+        OxideEnvTuple,
+        ...OxideEnvTuple[],
+      ]
+      const deployment = deploymentOfTuples(tuples)
+      if (opts) {
+        for (const tuple of tuples) assertProdOxideTuple(tuple, opts)
+        assertProdOxideDeployment(deployment, opts)
+      }
+      return [deployment]
     } catch {
       return []
     }
