@@ -48,7 +48,10 @@ export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): 
 const metadata = new Map<string, Promise<{ symbol: string; decimals: number }>>()
 
 /** A token's ERC-20 symbol and decimals, read once per token: both are immutable. */
-function tokenMetadata(config: WebWalletConfig, token: Address) {
+export function tokenMetadata(
+  config: WebWalletConfig,
+  token: Address,
+): Promise<{ symbol: string; decimals: number }> {
   const key = `${config.l1ChainId}:${token.toLowerCase()}`
   let read = metadata.get(key)
   if (!read) {

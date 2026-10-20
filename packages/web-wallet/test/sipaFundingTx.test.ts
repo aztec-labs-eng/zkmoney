@@ -162,26 +162,36 @@ describe("depositWindowError", () => {
   const FEE = dai("0.25")
 
   it("refuses a send at or below the quoted fee", () => {
-    expect(depositWindowError(FEE, FEE, 18, "DAI", TX_AMOUNT_CAP)).toContain(
+    expect(depositWindowError(FEE, FEE, 18, "DAI", TX_AMOUNT_CAP, 18)).toContain(
       "must exceed the deposit fee (0.25 DAI)",
     )
-    expect(depositWindowError(dai("0.24"), FEE, 18, "DAI", TX_AMOUNT_CAP)).toBeDefined()
+    expect(depositWindowError(dai("0.24"), FEE, 18, "DAI", TX_AMOUNT_CAP, 18)).toBeDefined()
   })
 
   it("refuses a send whose credited amount would exceed the cap, without naming the internal ceiling", () => {
     // The fee rides on top of what the portal meters, so the cap plus the fee is still accepted.
-    expect(depositWindowError(dai(CAP) + FEE, FEE, 18, "DAI", TX_AMOUNT_CAP)).toBeUndefined()
-    const over = depositWindowError(dai(CAP) + FEE + 1n, FEE, 18, "DAI", TX_AMOUNT_CAP)
+    expect(depositWindowError(dai(CAP) + FEE, FEE, 18, "DAI", TX_AMOUNT_CAP, 18)).toBeUndefined()
+    const over = depositWindowError(dai(CAP) + FEE + 1n, FEE, 18, "DAI", TX_AMOUNT_CAP, 18)
     expect(over).toBe("This amount is over the network's maximum per deposit")
     expect(over).not.toContain(CAP)
   })
 
-  it("measures a 6-decimal token in its own units", () => {
+  it("measures a send to a 6-decimal row against that row's own cap", () => {
     const usdc = (display: string) => parseUnits(display, 6)
     const fee = usdc("0.25")
-    expect(depositWindowError(usdc("100"), fee, 6, "USDC", TX_AMOUNT_CAP)).toBeUndefined()
-    expect(depositWindowError(usdc(CAP) + fee, fee, 6, "USDC", TX_AMOUNT_CAP)).toBeUndefined()
-    expect(depositWindowError(usdc(CAP) + fee + 1n, fee, 6, "USDC", TX_AMOUNT_CAP)).toBe(
+    const cap = usdc("1000")
+    expect(depositWindowError(usdc("1000") + fee, fee, 6, "USDC", cap, 6)).toBeUndefined()
+    expect(depositWindowError(usdc("1000") + fee + 1n, fee, 6, "USDC", cap, 6)).toBe(
+      "This amount is over the network's maximum per deposit",
+    )
+  })
+
+  it("measures a 6-decimal token swapped into an 18-decimal row in its own units", () => {
+    const usdc = (display: string) => parseUnits(display, 6)
+    const fee = usdc("0.25")
+    expect(depositWindowError(usdc("100"), fee, 6, "USDC", TX_AMOUNT_CAP, 18)).toBeUndefined()
+    expect(depositWindowError(usdc(CAP) + fee, fee, 6, "USDC", TX_AMOUNT_CAP, 18)).toBeUndefined()
+    expect(depositWindowError(usdc(CAP) + fee + 1n, fee, 6, "USDC", TX_AMOUNT_CAP, 18)).toBe(
       "This amount is over the network's maximum per deposit",
     )
   })

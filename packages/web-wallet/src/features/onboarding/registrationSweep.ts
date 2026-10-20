@@ -177,12 +177,13 @@ export async function manualRegistrationSweep(
   const tokens = await sipaFundingTokens(config, record.depositToken as Address, "registration")
   const covers = (balance: bigint, sent: SipaFundingToken) =>
     floor !== undefined && settledBalance(tokens[0], sent, balance) >= floor
+  const fee = BigInt(record.fee)
   const { token, status } = await readSipaFunding(publicClient, {
     sipa: record.sipaAddress as Address,
     routes: tokens.map((sent) => ({
       token: sent,
       settlesIn: tokens[0],
-      fee: BigInt(record.fee),
+      fee,
       txAmountCap: cap ?? 0n,
     })),
     accepted: floor === undefined ? undefined : covers,
