@@ -31,7 +31,7 @@ import {
   useAztecContext,
   useContractServiceContext,
   retryableStop,
-  readSavingsPosition,
+  readSavingsPrice,
   readSavingsVault,
   runMetadataMigration,
   savingsValue,
@@ -505,7 +505,7 @@ export function MigrationDetectionMount() {
         try {
           const client = l1PublicClient(getConfig())
           const vault = await readSavingsVault(client, destination.portal as `0x${string}`)
-          prices.set(portal, (await readSavingsPosition(client, vault, 0n)).sharePrice)
+          prices.set(portal, (await readSavingsPrice(client, vault)).sharePrice)
         } catch (error) {
           failed = true
           console.warn(`[migration] share price read failed for ${destination.portal}:`, error)
@@ -538,7 +538,7 @@ export function MigrationDetectionMount() {
           continue
         }
         try {
-          const destination = destinationOf(r.tuple)!
+          const destination = destinationOf(tuple)!
           const session = await createWebMetadataMigration({
             wallet: obsidionWallet,
             account: obsidionAccount,
