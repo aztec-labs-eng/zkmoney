@@ -27,6 +27,8 @@ export interface SipaSubject {
 
 /** A sweep of one SIPA, with its claim inputs. */
 export interface ObservedSweep {
+  /** The portal whose `Deposit` the sweep made: it names the row the sweep settled on. */
+  portal: Address
   index: bigint
   /** The amount credited on L2. */
   amount: bigint
@@ -49,7 +51,7 @@ export interface SipaObserved {
 }
 
 /**
- * Observes `subjects` through `head`. Subjects that share a commitment are read from the earliest of
+ * Observes `subjects` through `head`, on every one of `portals`. Subjects that share a commitment are read from the earliest of
  * their starts, so a deposit to that commitment always meets the outflow that names its SIPA. Each
  * window is read on its own: a subject whose window failed is missing from the result, and the rest
  * are observed.
@@ -57,7 +59,7 @@ export interface SipaObserved {
 export async function observeSipas(
   publicClient: PublicClient,
   params: {
-    portal: Address
+    portals: readonly Address[]
     tokens: readonly Address[]
     subjects: readonly SipaSubject[]
     head: bigint
@@ -67,7 +69,7 @@ export async function observeSipas(
   /** Deposits to a tracked commitment that no tracked SIPA sent: their SIPAs are not tracked yet. */
   strays: PortalDeposit[]
 }> {
-  const { portal, tokens, head } = params
+  const { portals, tokens, head } = params
   const subjects = dedupe(params.subjects)
   const startOf = new Map<string, bigint>()
   for (const s of subjects) {
@@ -86,13 +88,19 @@ export async function observeSipas(
       [...windows].map(async ([from, group]) => {
         const addresses = group.map((s) => s.address)
         const [deposits, outflows, inflows] = await Promise.all([
-          readPortalDeposits(
-            publicClient,
-            portal,
-            group.map((s) => s.commitment),
-            from,
-            head,
-          ),
+          Promise.all(
+            portals.map(async (portal) =>
+              (
+                await readPortalDeposits(
+                  publicClient,
+                  portal,
+                  group.map((s) => s.commitment),
+                  from,
+                  head,
+                )
+              ).map((deposit) => ({ ...deposit, portal })),
+            ),
+          ).then((perPortal) => perPortal.flat()),
           readTokenTransfers(publicClient, tokens, "from", addresses, from, head),
           readTokenTransfers(
             publicClient,
@@ -132,7 +140,7 @@ export async function observeSipas(
       balances: balances?.get(key),
     })
   }
-  const deposits = new Map<string, PortalDeposit>()
+  const deposits = new Map<string, PortalDeposit & { portal: Address }>()
   for (const read of reads) {
     for (const deposit of read.deposits)
       deposits.set(`${deposit.txHash}:${deposit.logIndex}`, deposit)
@@ -153,6 +161,7 @@ export async function observeSipas(
       continue
     }
     out.get(owner)!.sweeps.push({
+      portal: deposit.portal,
       index: deposit.index,
       amount: deposit.amount,
       messageKey: deposit.key,

@@ -75,6 +75,8 @@ export interface SIPAPendingSweep {
   messageKey: Hex
   blockNumber: string
   sweepTxHash: Hash
+  /** The portal whose `Deposit` the sweep made, which names its row. Absent on a sweep saved before rows. */
+  portal?: Address
   /** What the sweep took out of the SIPA and in which token, once the window it was seen in is gone. */
   grossAmount?: string
   fundingToken?: Address
