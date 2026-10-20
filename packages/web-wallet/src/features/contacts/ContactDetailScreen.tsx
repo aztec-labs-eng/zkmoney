@@ -148,7 +148,8 @@ export function ContactDetailScreen() {
       const found = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
       if (found) {
         if (!cancelled) {
-          setSaved(true)
+          // A row the wallet added is not the user's contact until they add or pay it.
+          setSaved(!found.autoAdded)
           setEntry(found)
         }
         return
