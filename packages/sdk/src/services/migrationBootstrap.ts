@@ -138,8 +138,7 @@ export async function prepareMigrationBootstrap(
   }
   const { destination } = metadata
   await assertSubsidySweepsSipa(args.client, {
-    depositSubsidy: destination.depositSubsidy,
-    portal: destination.portal,
+    routes: [destination],
     sipaFactory: destination.factory,
     intent: SipaIntent.UpdateMetadata,
     deployArgs: metadata.deployArgs,
@@ -165,7 +164,7 @@ export async function prepareMigrationBootstrap(
   const interactions: ContractFunctionInteraction[] = [
     ...(args.refund ? [broadcastL1Operation(args.broadcaster, args.refund)] : []),
     ...buildSipaBroadcast(
-      args.token,
+      [args.token],
       args.broadcaster,
       {
         recipient: fpc.user,
