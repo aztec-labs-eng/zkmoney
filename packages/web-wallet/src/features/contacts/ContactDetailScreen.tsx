@@ -66,7 +66,8 @@ import {
   l2ContactLabel,
   removeIdentityOf,
 } from "./contactsView"
-import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
+import { declineRequestById, resolveXmtpAddress } from "./requestActions"
+import { REMIND_TITLE, useRemind } from "./useRemind"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
 import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
@@ -97,7 +98,6 @@ export function ContactDetailScreen() {
   const [requestDraft, setRequestDraft] = useState<{ amount: string; note: string }>()
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
-  const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [sources, setSources] = useState<ContactChatSources>({})
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
@@ -121,8 +121,7 @@ export function ContactDetailScreen() {
       const footer = chatFooter.current
       const latest = footer?.getClientRects().length ? footer : el?.lastElementChild
       latest?.scrollIntoView({ block: "end" })
-    }
-    else if (el) el.scrollTop = el.scrollHeight
+    } else if (el) el.scrollTop = el.scrollHeight
   }, [messages, phone])
 
   // Phones scroll the page, so the request form and its error can open below the fold.
@@ -263,7 +262,7 @@ export function ContactDetailScreen() {
     if (!isL1 && !entry.tag) return
     setConfirmingDelete(false)
     setRenameError("")
-    setAlias(isL1 ? l1AliasDraft(entry) : (l2ContactLabel(entry) ?? ""))
+    setAlias(isL1 ? l1AliasDraft(entry) : l2ContactLabel(entry) ?? "")
     setRenaming(true)
   }
 
@@ -364,10 +363,7 @@ export function ContactDetailScreen() {
     })
   }
 
-  const remind = (id: string) =>
-    void remindRequestById(id, tokenService?.tokenAddress?.toString())
-      .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
-      .catch(console.warn)
+  const { remind, stateOf: remindStateOf } = useRemind(tokenService?.tokenAddress?.toString())
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
@@ -396,12 +392,13 @@ export function ContactDetailScreen() {
         { label: "Send", onClick: () => void payRequest(m).catch(console.warn) },
       ]
     if (m.role === "request-out") {
-      const reminded = remindedIds.has(m.id)
+      const state = remindStateOf(m.id, sources.requests?.find((r) => r.id === m.id)?.remindedAt)
       return [
         { label: "Cancel", onClick: () => setRequestDetail({ id: m.id, step: "confirm" }) },
         {
-          label: reminded ? "Reminder sent" : "Remind",
-          disabled: reminded,
+          label: REMIND_TITLE[state],
+          loading: state === "sending",
+          disabled: state === "sent",
           onClick: () => remind(m.id),
         },
       ]
@@ -439,7 +436,7 @@ export function ContactDetailScreen() {
   const handle = entry.tag ?? entry.name
   const header = isL1 ? l1ContactHeader(entry) : l2ContactHeader(entry)
   const avatarKey = isL1 ? header.title : handle
-  const avatarName = isL1 ? header.title : (l2ContactLabel(entry) ?? handle)
+  const avatarName = isL1 ? header.title : l2ContactLabel(entry) ?? handle
   const renamable = saved && (isL1 || Boolean(entry.tag))
   const ownHandle = loadWalletIdentity()?.handle ?? "me"
   // Payment rails need a completed handshake (payable L2 address) and a registered tag to
@@ -694,7 +691,9 @@ export function ContactDetailScreen() {
               onSubmit={() => void saveRename()}
             />
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
-              {isL1 ? "Leave blank to show the address instead." : `Leave blank to show @${handle} instead.`}
+              {isL1
+                ? "Leave blank to show the address instead."
+                : `Leave blank to show @${handle} instead.`}
             </div>
             {renameError && (
               <p role="alert" className="ww-chat__unsaved-error">
@@ -722,9 +721,7 @@ export function ContactDetailScreen() {
 
         {confirmingDelete && !renaming && (
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>
-              Delete {header.title}?
-            </div>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Delete {header.title}?</div>
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 16 }}>
               This only removes them from your device.
             </div>
