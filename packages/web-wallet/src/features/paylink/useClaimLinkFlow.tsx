@@ -809,10 +809,10 @@ export function useClaimLinkFlow(
     const timer = setTimeout(() => setDetectExpiredFor(fragment), DETECT_BUDGET_MS)
     return () => clearTimeout(timer)
   }, [detecting, fragment])
-  // The hero asks for no deposit while the link may pay it, and leads back to the review once it
-  // does. A closed review keeps what it last said.
+  // The hero asks for no deposit while the link may pay an entered account's unfunded registration,
+  // and leads back to the review once it does. A ticket signup keeps its own claiming hero.
   const linkFunding =
-    !fragment || link?.status !== "unclaimed"
+    !fragment || !unfunded || link?.status !== "unclaimed"
       ? null
       : detecting
       ? "checking"

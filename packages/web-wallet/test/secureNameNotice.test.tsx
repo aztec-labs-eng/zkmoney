@@ -1065,6 +1065,21 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     expect(state()).toBe("missing_link")
   })
 
+  it("keeps its claiming hero whatever Home says about a link that may pay a deposit", async () => {
+    await pendingName()
+    ticketTerms()
+    stash()
+    for (const state of ["checking", "review"] as const) {
+      setLinkFunding({ fragment: "paylink-frag", state })
+      await render()
+      await settleReads()
+      expect(container.textContent).toContain("Claiming @taga")
+      expect(container.textContent).not.toContain("Checking your payment")
+      expect(container.textContent).not.toContain("you were sent pays for")
+    }
+    setLinkFunding(null)
+  })
+
   it("shows progress once the burn is submitted, while the address still reads zero", async () => {
     await pendingName({ fundedAt: Date.now() })
     ticketTerms()

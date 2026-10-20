@@ -149,6 +149,8 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   // The link's voucher read, which a registration it funds needs for the claim batch.
   useLinkVoucher: (link: unknown) => ({ uses: voucherPending.value ? undefined : link ? 1 : 0 }),
 }))
+/** This browser's registrations, as Home loads them. */
+const registrationsLoad: { value: Promise<void> } = { value: Promise.resolve() }
 /** The voucher read has not answered. */
 const voucherPending = { value: false }
 /** Some speed choice was asked to price its tip. */
@@ -182,7 +184,7 @@ vi.mock("../src/features/paylink/ticketSpent", () => ({
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   releaseLinkDeposit: (record: unknown) => releaseLinkDeposit(record),
   unfundedRegistration: () => unfunded.value,
-  loadRegistrations: async () => {},
+  loadRegistrations: () => registrationsLoad.value,
   broadcastUnspent: () => broadcastUnspent.value,
   fundingRefusalCopy: (e: Error) =>
     e.name === "RegistrationFundingError" ? "the funding's copy" : undefined,
@@ -451,6 +453,7 @@ describe("useClaimLinkFlow", () => {
     claimTag.mockReset()
     ticketMarker.value = null
     voucherPending.value = false
+    registrationsLoad.value = Promise.resolve()
     speedActive.value = false
     setLinkFunding(null)
     fireEvent.mockClear()
@@ -1357,6 +1360,15 @@ describe("useClaimLinkFlow", () => {
       await settle()
       expect(review()).not.toBeNull()
       expect(container.textContent).toContain("Free with ticket")
+    })
+
+    it("tells the hero nothing while the registrations load, so a ticket signup keeps its own hero", async () => {
+      entered()
+      continuation.value = null
+      registrationsLoad.value = new Promise(() => {})
+      await render()
+      await settle()
+      expect(funding()).toBe("none")
     })
 
     it("lets the link go once its registration has moved past the claim", async () => {
