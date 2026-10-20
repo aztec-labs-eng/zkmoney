@@ -51,6 +51,9 @@ export function sourceGenerations(): Plugin {
         const match = /^\/generations\/v(\d+)\/([^?]+)/.exec(req.url ?? "")
         const file = match && bundles.find((b) => b.major === match[1])?.files.get(match[2]!)
         if (!file) return next()
+        // The page's cross-origin isolation refuses a worker served without it.
+        for (const [name, value] of Object.entries(server.config.server.headers ?? {}))
+          res.setHeader(name, value as string)
         res.setHeader(
           "Content-Type",
           CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream",
