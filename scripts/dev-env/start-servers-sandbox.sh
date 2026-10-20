@@ -121,23 +121,6 @@ if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
 fi
-# Sky savings' enclave, when deploySandboxSky.ts wrote its env file. Step 5 registers it only if the
-# manifest still lists that portal.
-SKY_ENCLAVE_ENV="$SANDBOX_ENV_DIR/mock-oxide-tee/.env.sky.sandbox"
-SKY_ENCLAVE_HTTP_PORT=$((5072 + ${PORT_OFFSET:-0}))
-SKY_ENCLAVE_TCP_PORT=$((5002 + ${PORT_OFFSET:-0}))
-PID_SKY_ENCLAVE=""
-start_sky_enclave() {
-  kill_port "$SKY_ENCLAVE_HTTP_PORT" "Sky enclave"
-  kill_port "$SKY_ENCLAVE_TCP_PORT" "Sky enclave"
-  (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && MOCK_TEE_ENV_FILE="$SKY_ENCLAVE_ENV" ./run.sh) &
-  PID_SKY_ENCLAVE=$!
-}
-if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ] && [ -f "$SKY_ENCLAVE_ENV" ]; then
-  echo "Starting Sky savings' mock TEE/enclave..."
-  start_sky_enclave
-fi
-
 # 0a. Verify the committed resolver_circuit pin (the verifier regenerated from the pinned vk still
 # matches PinnedResolverVerifier.sol) before starting services, so a drifted pin fails loudly here
 # instead of reverting every on-chain resolve. Idempotent: no-op while the vendor sha matches the
@@ -267,7 +250,6 @@ echo "  Account Service     → localhost:$ACCOUNT_PORT"
 echo "  Resolver Service    → localhost:$RESOLVER_PORT"
 if [ "$WITH_ENCLAVE" = "1" ]; then
   echo "  Mock TEE Enclave    → localhost:$ENCLAVE_HTTP_PORT"
-  [ -f "$SKY_ENCLAVE_ENV" ] && echo "  Sky Mock TEE        → localhost:$SKY_ENCLAVE_HTTP_PORT"
 fi
 echo ""
 
@@ -284,9 +266,7 @@ sleep 1
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 echo "Generating sandbox config profile..."
-SAVINGS_ARGS=$(savings_profile_args "$MANIFEST_PATH")
-# shellcheck disable=SC2086 # two flag pairs, unquoted on purpose
-(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox --envelope "$ENVELOPE_PATH" $SAVINGS_ARGS)
+(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox --envelope "$ENVELOPE_PATH")
 (cd "$CONFIG_DIR" && \
   PORT=$CONFIG_PORT \
   CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \
@@ -330,15 +310,14 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   # port only after Barretenberg CRS init and worker spin-up — minutes on a cold CI runner. A
   # /health-only wait hands registration a live proxy with no backend: 502/ECONNREFUSED.
   wait_enclave() {
-    local http="${1:-$ENCLAVE_HTTP_PORT}" tcp="${2:-$ENCLAVE_TCP_PORT}"
     for _ in $(seq 1 "${ENCLAVE_BOOT_SECS:-300}"); do
-      if curl -sf "http://localhost:$http/health" >/dev/null 2>&1 &&
-        (exec 3<>"/dev/tcp/127.0.0.1/$tcp") 2>/dev/null; then
+      if curl -sf "http://localhost:$ENCLAVE_HTTP_PORT/health" >/dev/null 2>&1 &&
+        (exec 3<>"/dev/tcp/127.0.0.1/$ENCLAVE_TCP_PORT") 2>/dev/null; then
         return 0
       fi
       sleep 1
     done
-    echo "Enclave not ready ($http/health + tcp $tcp) within ${ENCLAVE_BOOT_SECS:-300}s."
+    echo "Enclave not ready ($ENCLAVE_HTTP_PORT/health + tcp $ENCLAVE_TCP_PORT) within ${ENCLAVE_BOOT_SECS:-300}s."
     return 1
   }
 
@@ -350,7 +329,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     PID_ENCLAVE=$!
   fi
   wait_enclave || {
-    kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_SKY_ENCLAVE 2>/dev/null || true
+    kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
     exit 1
   }
 
@@ -363,48 +342,14 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
     wait_enclave || {
-      kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_SKY_ENCLAVE 2>/dev/null || true
+      kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     }
     if ! (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
-      kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_SKY_ENCLAVE 2>/dev/null || true
+      kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     fi
-  fi
-
-  # The relayer's Sky worker signs withdrawals through this enclave, so it registers here too.
-  SKY_PORTAL=$(node -e '
-    const fs = require("fs")
-    const [manifestPath, envPath] = process.argv.slice(1)
-    if (!fs.existsSync(envPath)) process.exit(0)
-    const portal = /^PORTAL_ADDRESS=(.*)$/m.exec(fs.readFileSync(envPath, "utf8"))?.[1]?.trim().toLowerCase()
-    const sky = require(manifestPath)
-      .deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b })))
-      .find((d) => d.label === "sky")
-    if (sky?.portal.toLowerCase() === portal) process.stdout.write(sky.portal)
-  ' "$MANIFEST_PATH" "$SKY_ENCLAVE_ENV")
-  register_sky_enclave() {
-    wait_enclave "$SKY_ENCLAVE_HTTP_PORT" "$SKY_ENCLAVE_TCP_PORT" &&
-      (cd "$SANDBOX_ENV_DIR" && OXIDE_PORTAL="$SKY_PORTAL" "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts)
-  }
-  if [ -n "$SKY_PORTAL" ]; then
-    [ -n "$PID_SKY_ENCLAVE" ] || start_sky_enclave
-    echo "Registering Sky savings' enclave..."
-    if ! register_sky_enclave; then
-      echo "Sky enclave registration failed — restarting it (fresh keys) before one retry..."
-      kill "$PID_SKY_ENCLAVE" 2>/dev/null || true
-      start_sky_enclave
-      if ! register_sky_enclave; then
-        echo "Sky enclave registration failed twice — exiting. Re-run the launcher to try again."
-        kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_SKY_ENCLAVE 2>/dev/null || true
-        exit 1
-      fi
-    fi
-  elif [ -n "$PID_SKY_ENCLAVE" ]; then
-    echo "The manifest lists no Sky deployment for $SKY_ENCLAVE_ENV; stopping its enclave."
-    kill "$PID_SKY_ENCLAVE" 2>/dev/null || true
-    PID_SKY_ENCLAVE=""
   fi
 fi
 
@@ -412,7 +357,7 @@ fi
 # deploys). Withdrawal completion needs the registered enclave. The resolver service sweeps deposits.
 RELAYER_MODES="l1-operations"
 stop_services() {
-  kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_SKY_ENCLAVE $PID_RELAYER 2>/dev/null || true
+  kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null || true
 }
 
 # Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits

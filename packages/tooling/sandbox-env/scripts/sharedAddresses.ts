@@ -1,5 +1,5 @@
 import { oxideManifestEntries } from "@obsidion/core/oxide"
-import { newestPortal } from "./sandboxManifest.js"
+import { newestPortal, readable } from "./sandboxManifest.js"
 
 export const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
@@ -36,7 +36,7 @@ const isLiveAddress = (value: unknown): value is string =>
   typeof value === "string" && L1_ADDRESS.test(value) && !/^0x0+$/i.test(value)
 
 function entryOf(manifest: unknown, portal: string | undefined): Record<string, unknown> {
-  const entries = oxideManifestEntries(manifest)
+  const entries = oxideManifestEntries(readable(manifest))
   const pin = portal ?? newestPortal(manifest)
   const entry = entries.find(
     (d) => typeof d.portal === "string" && d.portal.toLowerCase() === pin.toLowerCase(),
