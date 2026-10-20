@@ -75,10 +75,11 @@ A bridge can replace its executor (a new fee, a new beneficiary), and a burn alr
 
 - A new record stamps the executor of the deployment the burn pays (`currentDeployment`).
 - A rescan reads the executor off each recovered burn's finalization data, accepts every executor that serves the scanned portal, and stamps each rebuilt record with that executor and its `FEE`, not the fee of the executor the bridge lists today.
-- A self-finalize sends the burn through the executor its record names; `buildWithdrawFinalizationCall` refuses a burn whose recovered executor differs from it.
+- A self-finalize sends the burn to the portal and through the executor its record names; `buildWithdrawFinalizationCall` refuses a burn whose recovered executor differs from it.
+- A rescan skips a burn whose executor's terms cannot be read, and finds it again on a later scan.
 - A frozen-deployment refund checks that the source's executor serves the frozen portal before it builds the refund.
 
-Records are versioned (`WITHDRAWAL_RECORD_VERSION`). Version 1 records predate the executor stamp. When the web wallet boots its withdrawal tracker, `WithdrawalStorage.migrateExecutors` stamps each version 1 record with the executor its portal's manifest entry lists, then marks it version 2 and never restamps it. A version 1 burn paid the executor its bridge listed, so the migration is correct as long as it runs before the bridge replaces its executor. A record whose portal it cannot resolve stays at version 1 for the next boot, and its self-finalize uses the executor the bridge lists.
+Records are versioned (`WITHDRAWAL_RECORD_VERSION`). Version 1 records predate the executor stamp. The rescan reads every burn's recovery data anyway, so `rebuildWithdrawals` also migrates: `WithdrawalStorage.migrateExecutors` stamps each version 1 record whose burn it found with the executor that burn paid, and that executor's fee where the record names none, then marks it version 2 and never restamps it. A record whose burn no scan has found stays at version 1. Its self-finalize uses the executor the bridge lists, and it is refused when the record's portal is not the bridge's.
 
 ## Withdrawal phase machine
 
