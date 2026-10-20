@@ -305,3 +305,15 @@ export function settlementToken(
   if (!token) return tokens?.settlement.settlesIn
   return tokens?.options.find((t) => sameAddress(t.address, token))?.settlesIn
 }
+
+/** The decimals of the row a funding in `token` settles on: the units of its record's amounts. */
+export function settlementDecimals(
+  tokens: DepositTokens | undefined,
+  token: string | undefined,
+): number | undefined {
+  if (!tokens) return undefined
+  const funded = token
+    ? tokens.options.find((t) => sameAddress(t.address, token))
+    : tokens.settlement
+  return funded && settlementOf(tokens, funded).decimals
+}
