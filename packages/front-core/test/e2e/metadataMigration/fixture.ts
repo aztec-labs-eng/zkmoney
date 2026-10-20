@@ -21,7 +21,7 @@ import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { p256 } from "@noble/curves/p256"
 import { signMetadataConsent } from "../../../src/oxide/metadataConsent"
-import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
+import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -250,7 +250,10 @@ export function sandboxDepositRail(
     wallet: OxideTokenSandbox["wallet"]
     recipient: AztecAddress
     recoveryAccount: Address
-    secret: Fr
+    /** The recipient account's own key: the rail finds already-spent deposits by its nullifiers. */
+    masterNullifierHidingKey: GrumpkinScalar
+    /** Only a legacy-eoa SIPA's recovery address uses it; account-protocol SIPAs recover to `recoveryAccount`. */
+    stealthSecret: Fr
   },
 ): (sipa: Address) => Promise<boolean> {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
@@ -277,8 +280,8 @@ export function sandboxDepositRail(
       store,
       tuple,
       recipient: o.recipient,
-      stealthPublicKey: deriveStealthKey(o.secret).publicKey,
-      masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(o.secret),
+      stealthPublicKey: deriveStealthKey(o.stealthSecret).publicKey,
+      masterNullifierHidingKey: o.masterNullifierHidingKey,
       recoveryAccount: o.recoveryAccount,
       token: { address: d.testToken as Address, symbol: "TST", decimals: sandbox.tokenDecimals },
       l1ChainId: foundry.id,

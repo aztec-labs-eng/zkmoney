@@ -252,7 +252,10 @@ describe("funded metadata migration through the real relayer", () => {
         wallet,
         recipient: user.getAddress(),
         recoveryAccount: owner,
-        secret: new Fr(123456n),
+        masterNullifierHidingKey: (
+          await (await user.makeDepositSpendMetadataResolver())(user.getAddress())
+        ).masterNullifierHidingKey as never,
+        stealthSecret: new Fr(123456n),
       }),
     }
     const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-settlement-"))
