@@ -19,8 +19,10 @@ import {
 import {
   isRetiredRollupSource,
   loadRetiredRollupSources,
+  oxideManifestDeployments,
   oxideManifestEntries,
   parseDeployment,
+  type OxideDeployment,
 } from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
@@ -238,16 +240,41 @@ export function getManifestBridges(
   return bridgesCached!.bridges
 }
 
-async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
+async function fetchManifest(manifestUrl: string): Promise<unknown> {
   const response = await fetch(manifestUrl)
   if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
-  return oxideManifestEntries(await response.json()).flatMap((entry) => {
+  return response.json()
+}
+
+async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
+  return oxideManifestEntries(await fetchManifest(manifestUrl)).flatMap((entry) => {
     try {
       return [parseDeployment(entry).tuple]
     } catch {
       return []
     }
   })
+}
+
+let deploymentsCached: { key: string; deployments: Promise<OxideDeployment[]> } | undefined
+
+/**
+ * Every deployment the profile's manifest lists, with its features: where a contract a record names, such as an older
+ * Sky escrow factory, is looked up. Fetched once per profile; a failed or stalled fetch is not sticky.
+ */
+export function getManifestDeployments(config: WebWalletConfig): Promise<OxideDeployment[]> {
+  const key = cacheKey(config)
+  if (deploymentsCached?.key !== key) {
+    const deployments = withTimeout(
+      fetchManifest(config.oxideProfile.manifestUrl).then(oxideManifestDeployments),
+      ASSET_TUPLE_TIMEOUT_MS,
+    )
+    deploymentsCached = { key, deployments }
+    deployments.catch(() => {
+      if (deploymentsCached?.deployments === deployments) deploymentsCached = undefined
+    })
+  }
+  return deploymentsCached.deployments
 }
 
 /** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */

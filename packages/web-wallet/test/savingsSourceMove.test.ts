@@ -11,7 +11,8 @@ const h = vi.hoisted(() => ({
   signerToken: vi.fn(),
   loadTuple: vi.fn(),
   settle: vi.fn(),
-  portals: vi.fn(),
+  bridges: vi.fn(),
+  manifestDeployments: vi.fn(),
   quote: vi.fn(),
   setTeeSigner: vi.fn(),
   runBurn: vi.fn(),
@@ -25,6 +26,8 @@ const TUPLE = {
   l2Broadcaster: `0x${"2c".repeat(32)}`,
   plainWithdrawalExecutor: `0x${"e7".repeat(20)}`,
 }
+const SKY_EXECUTOR = `0x${"5e".repeat(20)}`
+const FACTORY = "0xnew"
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -42,9 +45,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   quoteSavingsMove: h.quote,
   loadOxideManifestTuple: h.loadTuple,
   settleSavingsMoves: h.settle,
-  readSkyFactoryPortals: h.portals,
+  skyBridgesOfFactory: h.bridges,
   readSavingsVault: async () => `0x${"cc".repeat(20)}`,
-  resolveSkyFactory: async () => ({}),
+  resolveSkySavings: async () => ({
+    deployments: { main: TUPLE, savings: TUPLE, skyExecutor: SKY_EXECUTOR },
+    factory: { address: FACTORY },
+  }),
   buildSavingsMove: async () => ({
     escrow: `0x${"ee".repeat(20)}`,
     nonce: `0x${"01".repeat(32)}`,
@@ -64,9 +70,11 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => TUPLE,
-  getAssetTuple: () => Promise.resolve(TUPLE),
-  getPortalTuple: (_config: unknown, portal: string) => h.loadTuple({ portal }),
+  getOxideDeployment: async () => ({ deployment: {} }),
+  getManifestDeployments: h.manifestDeployments,
+  oxideProfileKey: () => "profile",
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
+  getPortalTuple: (_config: unknown, portal: string) => h.loadTuple({ portal }),
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
 vi.mock("../src/features/token/oxideToken", () => ({
@@ -185,12 +193,20 @@ describe("createSavingsSource move", () => {
     h.quote.mockResolvedValue({ ...quoteOf(90n), value: 105n })
     await source().move("out", 100n, () => {})
     expect(h.runBurn.mock.calls[0][0].record.skyMove).toMatchObject({ value: "105" })
-    // The move's record names the executor its burn pays, so it finalizes after the bridge replaces it.
+    // The move's record names the executor its burn pays: a move out's is the Sky executor.
     expect(h.runBurn.mock.calls[0][0].record.deployment).toEqual({
       portal: TUPLE.portal,
       l2Token: TUPLE.l2Token,
-      executor: TUPLE.plainWithdrawalExecutor,
+      executor: SKY_EXECUTOR,
     })
+  })
+
+  it("burns a move in through Main's plain executor", async () => {
+    h.quote.mockResolvedValue(quoteOf(90n))
+    await source().move("in", 100n, () => {})
+    expect(h.runBurn.mock.calls[0][0].record.deployment.executor).toBe(
+      TUPLE.plainWithdrawalExecutor,
+    )
   })
 
   it("connects the Savings co-signer for the Savings token", async () => {
@@ -216,50 +232,43 @@ describe("createSavingsSource move", () => {
     expect(h.loadTuple).not.toHaveBeenCalled()
   })
 
-  it("settles an older move on the deployment its factory deposits into, and a current one on the current", async () => {
+  it("settles an older move on the bridge its factory's feature binds, and a current one on the current", async () => {
     const OLD = `0x${"0b".repeat(20)}`
     const older = { ...TUPLE, portal: OLD, l2Token: `0x${"0c".repeat(32)}` }
-    h.loadTuple.mockResolvedValue(older)
-    h.portals.mockImplementation(async (_client: unknown, factory: string) =>
-      factory === "0xold"
-        ? { daiPortal: TUPLE.portal, sUsdsPortal: OLD }
-        : { daiPortal: TUPLE.portal, sUsdsPortal: TUPLE.portal },
+    const listed = [{ label: "older" }]
+    h.manifestDeployments.mockResolvedValue(listed)
+    h.bridges.mockImplementation(async (_client: unknown, deployments: unknown, factory: string) =>
+      deployments === listed && factory === "0xold" ? { main: TUPLE, savings: older } : undefined,
     )
     await source().settle()
     const { destinationFor } = h.settle.mock.calls[0][1] as {
       destinationFor: (move: object) => Promise<{ portal: string }>
     }
-    const old = await destinationFor({ direction: "in", factory: "0xold" })
-    expect(old.portal).toBe(OLD)
-    expect(h.loadTuple).toHaveBeenCalledWith(expect.objectContaining({ portal: OLD }))
-    // The factory's portals are read once for the page; the tuple comes from the shared portal cache.
-    await destinationFor({ direction: "in", factory: "0xold" })
-    expect(h.portals).toHaveBeenCalledTimes(1)
-    h.loadTuple.mockClear()
-    const current = await destinationFor({ direction: "in", factory: "0xnew" })
+    await expect(destinationFor({ direction: "in", factory: "0xold" })).resolves.toMatchObject({
+      portal: OLD,
+    })
+    await expect(destinationFor({ direction: "out", factory: "0xold" })).resolves.toMatchObject({
+      portal: TUPLE.portal,
+    })
+    h.manifestDeployments.mockClear()
+    const current = await destinationFor({ direction: "in", factory: FACTORY })
     expect(current.portal).toBe(TUPLE.portal)
-    expect(h.loadTuple).not.toHaveBeenCalled()
+    expect(h.manifestDeployments).not.toHaveBeenCalled()
   })
 
-  it("gives up on a stalled factory read so the pass can end, and reads again on the next pass", async () => {
-    vi.useFakeTimers()
-    try {
-      h.portals.mockReturnValueOnce(new Promise(() => {}))
-      await source().settle()
-      const { destinationFor } = h.settle.mock.calls.at(-1)![1] as {
-        destinationFor: (move: object) => Promise<{ portal: string }>
-      }
-      const stalled = destinationFor({ direction: "in", factory: "0xstall" })
-      const settled = expect(stalled).rejects.toThrow("timed out")
-      await vi.advanceTimersByTimeAsync(20_000)
-      await settled
-      h.portals.mockResolvedValueOnce({ daiPortal: TUPLE.portal, sUsdsPortal: TUPLE.portal })
-      await expect(destinationFor({ direction: "in", factory: "0xstall" })).resolves.toMatchObject({
-        portal: TUPLE.portal,
-      })
-      expect(h.portals).toHaveBeenCalledTimes(2)
-    } finally {
-      vi.useRealTimers()
+  it("fails the search of a move whose factory no deployment lists, and looks again on the next pass", async () => {
+    h.manifestDeployments.mockResolvedValue([])
+    h.bridges.mockReturnValue(undefined)
+    await source().settle()
+    const { destinationFor } = h.settle.mock.calls.at(-1)![1] as {
+      destinationFor: (move: object) => Promise<{ portal: string }>
     }
+    await expect(destinationFor({ direction: "in", factory: "0xgone" })).rejects.toThrow(
+      "No deployment lists the Sky escrow factory 0xgone",
+    )
+    h.bridges.mockReturnValue({ main: TUPLE, savings: TUPLE })
+    await expect(destinationFor({ direction: "in", factory: "0xgone" })).resolves.toMatchObject({
+      portal: TUPLE.portal,
+    })
   })
 })
