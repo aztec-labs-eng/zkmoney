@@ -129,7 +129,7 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 | Label | Backend | Hosts | Bucket |
 | --- | --- | --- | --- |
 | `preview-wallet`, `preview-full` | staging | `wallet-pr-<n>.staging.zk.money` | `obsidion-staging-web-wallet`, prefix `previews/` |
-| `preview-prod` | **prod** | `wallet-pr-<n>.preview.zk.money`, `launch-pr-<n>.preview.zk.money` | `obsidion-staging-web-wallet-prod-previews` |
+| `preview-prod` | **prod** | `wallet-pr-<n>.preview.zk.money` | `obsidion-staging-web-wallet-prod-previews` |
 | `preview-keep` | | Keeps the preview past the nightly cleanup | |
 
 - Previews idle for three days are deleted nightly (`cleanup-previews.yml`) unless the PR is open and labeled `preview-keep`. Buckets expire previews after 14 days regardless; push to the PR to bring it back.
@@ -138,26 +138,24 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 
 ## Prod-backed preview host
 
-`preview-prod` builds the PR against **prod**: mainnet, prod contracts, `account.zk.money`, the prod campaign API. Users and funds are real. It is hosted in the staging account under its own passkey RP, `preview.zk.money`, so no prod passkey is ever reachable from PR code. A tester onboards one preview account (a real, paid name) and reuses it on every prod-backed preview.
+`preview-prod` builds the wallet PR against **prod**: mainnet, prod contracts and `account.zk.money`. Users and funds are real. It is hosted in the staging account under its own passkey RP, `preview.zk.money`, so no prod passkey is ever reachable from PR code. A tester onboards one preview account (a real, paid name) and reuses it on every prod-backed preview.
 
 | Fact | Value |
 | --- | --- |
 | Zone | `preview.zk.money` in the staging account, delegated from prod |
-| Distribution | One wildcard distribution for both apps; routes by host label |
-| WAF | `obsidion-staging-web-wallet-prod-previews`: per-IP rate rule on `/svc/*`, `/api/*`, `/invite/*`; geo counts only |
+| Distribution | One wildcard distribution accepting only `wallet-pr-<n>` host labels; other hosts return 404 |
+| WAF | `obsidion-staging-web-wallet-prod-previews`: per-IP rate rule on `/svc/*`; geo counts only; the 8 KiB body-size rule exempts only `POST /svc/usage/error-reports` on wallet preview hosts (the API caps reports at 16 KiB) |
 | Gate | Optional KVS key `preview-basic-auth` in `obsidion-staging-web-wallet-prod-previews-auth`. Absent means public |
 | Wallet `/svc/*` | Staging's proxy and staging's routes: analytics and screening use staging credentials |
-| Campaign `/api/*`, `/invite/*` | `api.launch.zk.money`, stamped with KVS `origin-secret` = prod's `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, accepted only for `launch-pr-<n>.preview.zk.money` |
-| Publish role | `github-actions-web-wallet-prod-preview-staging`, only `previews/*` and `campaign/previews/*` |
+| Publish role | `github-actions-web-wallet-prod-preview-staging`, only `previews/*` |
 
 ### Bring up the host
 
 1. **Zone.** Apply `iac/accounts/staging`. Note `terraform output preview_zone_name_servers`.
 2. **Delegation.** Make the `preview` NS record in `iac/accounts/prod/dns.tf` match, apply prod, and wait until `dig NS preview.zk.money +short` answers. The certificate validates in this zone.
 3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF, publish role and the `web-wallet/prod-preview/*` facts. Note the outputs `web_wallet_prod_preview_publish_role_arn` and `web_wallet_prod_preview_auth_kvs_arn`.
-4. **Campaign stamp.** In prod's campaign: build the API zip (`pnpm build:api-lambda` in `packages/launch-campaign-web`), apply `iac/launch-campaign` as prod, then `pnpm deploy:backend prod` (Terraform does not update Lambda code). Add a fresh `CAMPAIGN_PREVIEW_ORIGIN_SECRET` and `https://*.preview.zk.money` in `TRUSTED_ORIGINS` to the prod API secret, run `pnpm secrets:push prod`, reset the authorizer cache, then write the same value as `origin-secret` in the prod-preview KeyValueStore. Commands: [Launch campaign runbook](launch-campaign.md).
-5. **GitHub.** Environment `web-wallet-preview-prod`: branch policy `next` only, variable `AWS_PREVIEW_ROLE_ARN` = the publish role. Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` and `launch-campaign-production` with `WEB_WALLET_PREVIEW_*` and `LAUNCH_CAMPAIGN_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` and `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE` = `preview.zk.money`. Leave `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` unset: previews report to staging metrics, and a prod value fails the build.
-6. **Google sign-in (optional).** Keep one PR open forever with `preview-prod` and `preview-keep`, and register `https://wallet-pr-<n>.preview.zk.money` and its `/auth/google/callback` on the prod Google client. Other prod-backed previews are passkey-only.
+4. **GitHub.** Environment `web-wallet-preview-prod`: branch policy `next` only, variable `AWS_PREVIEW_ROLE_ARN` = the publish role. Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`.
+5. **Google sign-in (optional).** Keep one PR open forever with `preview-prod` and `preview-keep`, and register `https://wallet-pr-<n>.preview.zk.money` and its `/auth/google/callback` on the prod Google client. Other prod-backed previews are passkey-only.
 
 Before the first preview, confirm prod's node gateway, L1 RPC keys and Oxide enclave accept the `*.preview.zk.money` origin.
 
@@ -168,12 +166,21 @@ Labels alone do not unpublish. With staging credentials:
 ```sh
 B=obsidion-staging-web-wallet-prod-previews
 aws s3 rm --recursive "s3://$B/previews/wallet-pr-<n>/"
-aws s3 rm --recursive "s3://$B/campaign/previews/launch-pr-<n>/"
 ```
 
 Entry pages are `no-store`, so the hosts go dark at once. Then remove the PR's `preview-prod` and `preview-keep` labels so it is not republished. Do not use account-service `FREEZE`: it stops prod registration for everyone.
 
-If the campaign preview stamp leaks, delete `origin-secret` from the prod-preview KeyValueStore (every preview's campaign API returns 503), then rotate `CAMPAIGN_PREVIEW_ORIGIN_SECRET`. The canonical campaign stamp is unaffected.
+### Retire campaign preview data
+
+The campaign preview relay is removed from the configuration. Completing its retirement in a deployed environment requires these operator steps:
+
+1. Review and apply the staging app plan. It must remove the campaign origin, `/api/*` and `/invite/*` behaviors and campaign publish permissions, and replace the global WAF body-size exception with the wallet-report exception, while retaining the wallet preview distribution, bucket, DNS, certificate, auth store and publish role.
+2. Wait for the CloudFront deployment to finish. Confirm unauthenticated GETs to `https://launch-pr-1.preview.zk.money/`, `/og.png`, `/api/admission/verify`, `/api/registration/claimed`, `/api/og-images/test.png`, `/api/reminders/unsubscribe` and `/invite/test` return 404. Check an existing wallet preview still serves its bundle, link cards and `/svc/*` under the configured auth policy.
+3. Delete the `origin-secret` key from `obsidion-staging-web-wallet-prod-previews-auth` using the current KeyValueStore ETag. Preserve `preview-basic-auth`; Terraform does not manage either key's contents. Retire the corresponding `CAMPAIGN_PREVIEW_ORIGIN_SECRET` wherever campaign secrets remain, and never reuse it.
+4. Delete only `campaign/previews/` objects from `obsidion-staging-web-wallet-prod-previews` and invalidate `/*` on that distribution. Preserve `previews/` wallet bundles.
+5. Inspect and remove the orphaned `api.launch.zk.money` record in the production DNS zone separately. It is not managed by this Terraform configuration and is not removed by the staging app apply.
+
+The wildcard zone and delegation remain in use by wallet previews. Wallet viewer-IP handling is a separate concern; removing the campaign relay does not change the wallet `/svc/*` path.
 
 <details>
 <summary>One-time: link pages for bundles older than the link-page functions</summary>

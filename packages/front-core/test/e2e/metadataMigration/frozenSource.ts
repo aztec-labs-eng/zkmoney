@@ -11,7 +11,7 @@ import {
   readRefundableFrozenDeposits,
   readRefundableFrozenNotes,
 } from "../../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
-import { isSipaDepositClaimed } from "../../../../sdk/src/services/sipaClaim.js"
+import { readSipaDepositsConsumed } from "../../../../sdk/src/services/sipaClaim.js"
 import {
   l1DepositAndClaimPrivateBalance,
   l1PortalDeposit,
@@ -158,21 +158,18 @@ export async function prepareFrozenMetadataSource(
     // Spending more than the notes hold consumes the deposit, after the freeze archive.
     await send(FROZEN_NOTES[0] + FROZEN_NOTES[1] + SPENT_AFTER_FREEZE / 2n)
     const spent = descriptors[1]!
-    const consumed = await isSipaDepositClaimed(chain.node, {
-      l1Portal: source.tuple.portal as Hex,
-      l1ChainId: 31337n,
-      l2Token: AztecAddress.fromStringUnsafe(source.tuple.l2Token),
-      rollupVersion: chain.rollupVersion,
-      recipient: user.getAddress(),
-      messageSecret: Fr.fromString(spent.sharedSecretSalt),
-      amount: BigInt(spent.amount),
-      inboxIndex: BigInt(spent.messageLeafIndex),
-      masterNullifierHidingKey: (
-        await (
-          await user.makeDepositSpendMetadataResolver()
-        )(user.getAddress())
-      ).masterNullifierHidingKey,
-    })
+    const [consumed] = await readSipaDepositsConsumed(
+      chain.node,
+      {
+        l2Token: AztecAddress.fromStringUnsafe(source.tuple.l2Token),
+        masterNullifierHidingKey: (
+          await (
+            await user.makeDepositSpendMetadataResolver()
+          )(user.getAddress())
+        ).masterNullifierHidingKey,
+      },
+      [spent.messageKey as Hex],
+    )
     if (!consumed) throw new Error("The post-freeze spend did not consume the deposit")
   }
   const notes = await readRefundableFrozenNotes({

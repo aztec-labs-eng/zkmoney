@@ -28,6 +28,7 @@ import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
+import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
@@ -230,6 +231,7 @@ export function HomeScreen() {
       () => void healRegistrationDeposits(getConfig()).catch(() => {}),
       4_000,
     )
+    void discoverRegistrationDeposits(getConfig()).catch(() => {})
     return () => clearTimeout(timer)
   }, [])
 
@@ -332,7 +334,8 @@ export function HomeScreen() {
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savings.hydrated : balanceKnown
-  const syncing = !onSavings && balanceKnown && balanceSyncing
+  // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
+  const syncing = balanceShown && balanceSyncing
   const openDeposit = () => navigate("/deposit")
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)

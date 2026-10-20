@@ -27,11 +27,8 @@ import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAcc
 import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { buildClaimSponsorPayload } from "../../../sdk/src/feePaymentMethod/index.js"
 import { claimFpcSponsoredFee } from "../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js"
-import {
-  readDepositFee,
-  readDepositMessageKey,
-  readSweepEvents,
-} from "../../../sdk/src/services/sipaClaim.js"
+import { readDepositFee } from "../../../sdk/src/services/sipaClaim.js"
+import { readDepositMessageKey, readSweepEvents } from "../../../sdk/test/utils/sipaSweeps.js"
 import { readDepositSIPAImplementation } from "../../../sdk/src/services/sipaIntents.js"
 import {
   migrationDepositCalls,
@@ -59,6 +56,7 @@ import {
   metadataConsent,
   migrationDestination,
   registerMigrationIdentity,
+  sandboxDepositRail,
   setupMigrationSandbox,
 } from "./metadataMigration/fixture"
 import { MigrationRelayer } from "./metadataMigration/migrationRelayer"
@@ -247,6 +245,15 @@ describe("funded metadata migration through the real relayer", () => {
       tokenService: sandbox.tokenService,
       broadcaster,
       registered,
+      received: sandboxDepositRail(sandbox, {
+        wallet,
+        recipient: user.getAddress(),
+        recoveryAccount: owner,
+        masterNullifierHidingKey: (
+          await (await user.makeDepositSpendMetadataResolver())(user.getAddress())
+        ).masterNullifierHidingKey as never,
+        stealthSecret: new Fr(123456n),
+      }),
     }
     const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-settlement-"))
     const file = (key: string) => join(dir, encodeURIComponent(key))

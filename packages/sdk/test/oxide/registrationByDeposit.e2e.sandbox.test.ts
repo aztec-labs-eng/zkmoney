@@ -54,8 +54,6 @@ import {
   encodeRegistrationSweep,
   epochDay,
   readDepositFee,
-  readDepositMessageKey,
-  readSweepEvents,
   type SweepSigStruct,
 } from "../../src/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
@@ -68,6 +66,7 @@ import {
   type OxideTokenSandbox,
 } from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
 
 // The registry's schedule is a per-deployment immutable, so this harness picks its own: non-zero,
 // because a zero fee transfers nothing for the beneficiary assertion to see.

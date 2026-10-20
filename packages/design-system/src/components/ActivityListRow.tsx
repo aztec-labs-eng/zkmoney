@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { GradientInitialAvatar } from "./Avatars"
+import { Spinner } from "./Effects"
 import { Icon } from "./Icon"
 import { StatusBadge, type StatusBadgeStyle } from "./StatusPill"
 
@@ -9,6 +10,9 @@ export interface TransactionRowAction {
   actionStyle?: "neutral" | "gradient"
   /** Optional leading icon (the app uses "share"). */
   icon?: string
+  /** A spinner in place of the label, and no taps, while the action runs. */
+  isLoading?: boolean
+  isDisabled?: boolean
   onClick?: () => void
 }
 
@@ -169,10 +173,19 @@ export function ActivityListRow({
               className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--${
                 a.actionStyle ?? "neutral"
               }`}
+              disabled={a.isLoading || a.isDisabled}
+              aria-busy={a.isLoading || undefined}
+              aria-label={a.isLoading ? a.title : undefined}
               onClick={a.onClick}
             >
-              {a.icon && <Icon name={a.icon} size={16} />}
-              {a.title}
+              {a.isLoading ? (
+                <Spinner size={16} color="#fff" />
+              ) : (
+                <>
+                  {a.icon && <Icon name={a.icon} size={16} />}
+                  {a.title}
+                </>
+              )}
             </button>
           ))}
         </div>

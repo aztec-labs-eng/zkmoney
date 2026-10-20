@@ -18,7 +18,6 @@ import {
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
-  receiveMigrationSweeps,
   resolveMigrationDeposit,
   type MigrationDestinationContext,
 } from "./migrationDeposit.js"
@@ -161,11 +160,11 @@ type Options = Pick<
   | "destination"
   | "selfResolver"
   | "token"
-  | "tokenService"
   | "broadcaster"
   | "registered"
   | "owner"
   | "batches"
+  | "received"
 > & {
   runtime: FrozenMigrationRuntime
   destinationAsset: Address
@@ -525,14 +524,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         await o.batches.set(id, { ...batch, refunded: true })
       }
       const resolved = await this.resolve(batch)
-      if (
-        await receiveMigrationSweeps(
-          this.deposits,
-          resolved.sipaAddress,
-          BigInt(batch.fromBlock),
-          resolved.resolution.messageSecret,
-        )
-      )
+      if (await this.deposits.received(resolved.sipaAddress))
         await o.batches.set(id, { ...batch, refunded: true, received: true })
     }
     if (

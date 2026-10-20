@@ -92,7 +92,7 @@ import { BrowserNotificationsMount } from "./features/notifications/BrowserNotif
 import { PotStatusMount } from "./features/paylink/PotStatusMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
-import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
+import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -297,11 +297,6 @@ function AssetGate({
       <Outlet />
     </AssetProvider>
   )
-}
-
-function SipaDepositsMount() {
-  useSipaDeposits()
-  return null
 }
 
 /**

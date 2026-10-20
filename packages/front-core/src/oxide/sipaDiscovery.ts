@@ -21,17 +21,16 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import type { PublicClient } from "viem"
+import type { Address, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   Network,
   ensureContractRegisteredInPXE,
-  fetchSipaResolverOperators,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
-import { deploymentScanRange } from "./deploymentScanRange"
+import { readResolverOperatorRecords } from "./resolverOperatorRecords"
 import { getGenerationBroadcasterArtifact } from "./generationBroadcasterArtifact"
 
 /** The narrow PXE surface the setup drives. Registration shape is per-generation:
@@ -107,14 +106,13 @@ export async function setupSipaDiscovery(deps: {
     )
   }
 
-  // sdk's reads are typed against @aztec/viem; a plain-viem client is
-  // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
-  const records = await fetchSipaResolverOperators(
-    publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0],
-    accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
-    // The retired tuple's own window: it starts before the live deployment, so the fallback
-    // record is inside it too.
-    await deploymentScanRange(publicClient, tuple, deps.scanHead),
+  // The retired tuple's own window: it starts before the live deployment, so the fallback record
+  // is inside it too.
+  const records = await readResolverOperatorRecords(
+    publicClient,
+    accountMetadataRegistry as Address,
+    tuple,
+    deps.scanHead,
   )
   // updateResolverOperator is permissionless, so match the gateway URL too and apply the
   // shared per-network anti-squatter policy — a squatter can copy every record

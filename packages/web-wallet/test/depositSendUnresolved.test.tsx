@@ -24,10 +24,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
-  readL1TokenBalance: vi.fn(async () => 0n),
-}))
 const feed = vi.hoisted(() => ({
   records: [] as { sipaAddress: string; phase: string; amount: string; sweepTxHash?: string }[],
 }))
@@ -39,7 +35,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
-  wakeDeposit: vi.fn(async () => {}),
   // An open with nothing queued stays resolving.
   depositAddress: vi.fn(() => {
     const address = pool.next.shift()

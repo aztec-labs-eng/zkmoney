@@ -47,8 +47,6 @@ import {
   fetchSipaEvents,
   getBroadcasterArtifact,
   readDepositFee,
-  readDepositMessageKey,
-  readSweepEvents,
   type SelfResolvedSipa,
 } from "../../src/index.js"
 import {
@@ -87,6 +85,7 @@ import {
   testNamePortalAccount,
   type TestRegistrant,
 } from "../utils/claimFpcFixture.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
 
 const NONCE = 4242
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n

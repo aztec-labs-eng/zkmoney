@@ -307,6 +307,9 @@ export const WALLET_VALUES: ReadonlySet<string> = new Set([
   "paylink",
 ])
 
+/** Signup stream prop values that seeded HogQL quotes, from zkmoney-api's ONBOARDING_EVENT_PROPS. */
+export const ONBOARDING_VALUES: ReadonlySet<string> = new Set(["ticket"])
+
 /**
  * Campaign prop values that seeded HogQL quotes: ping values from zkmoney-api's FORWARDED_PROPS,
  * the wallet hand-off diagnostics' HANDOFF_EVENT_PROPS, and the facts forwarder's `camp`
@@ -769,7 +772,7 @@ export const DASHBOARDS: DashboardSpec[] = [
       {
         name: "Signup steps by day",
         description:
-          "Daily counts, not people, each step dated to its own hour, so a day's later steps can exceed its earlier ones. An attempt is a Create wallet click; first_attempts is the first of a page load. tags_drawn counts first draws, shuffles the re-rolls on the activation card. passkeys counts signup passkey creations that succeeded. Rows are counted once by uuid, since the hourly send can repeat an hour.",
+          "Daily counts by step, each dated to its own hour, so later steps can exceed earlier ones. started: Create wallet screens and payment links' ticket offers. attempts: Create wallet clicks and ticket passkey requests; first_attempts the first of a page load. tags_drawn: first draws; shuffles: re-rolls. passkeys: successful passkey creations; accounts: those with a new passkey (mode = create).",
         query: hogql(
           `
 select toStartOfDay(timestamp) as day,
@@ -779,7 +782,7 @@ select toStartOfDay(timestamp) as day,
   countIf(event = 'onboarding_tag_drawn' and shuffle is null) as tags_drawn,
   countIf(event = 'onboarding_tag_drawn' and shuffle is not null) as shuffles,
   countIf(event = 'passkey_ceremony') as passkeys,
-  countIf(event = 'onboarding_account_created') as accounts,
+  countIf(event = 'onboarding_account_created' and mode = 'create') as accounts,
   countIf(event = 'wallet_entered') as entered,
   countIf(event = 'registration_deposit_opened') as deposit_opened,
   countIf(event = 'registration_deposit_shown') as deposit_shown,
@@ -787,7 +790,8 @@ select toStartOfDay(timestamp) as day,
   countIf(event = 'registration_deposit_swept') as deposit_swept,
   countIf(event = 'onboarding_tag_claimed') as tags_confirmed
 from (
-  select distinct uuid, event, timestamp, properties.attempt as attempt, properties.shuffle as shuffle
+  select distinct uuid, event, timestamp, properties.attempt as attempt, properties.shuffle as shuffle,
+    properties.mode as mode
   from events
   where (event in ('onboarding_started', 'onboarding_create_attempted', 'onboarding_tag_drawn',
       'onboarding_account_created', 'wallet_entered', 'registration_deposit_opened',
@@ -805,7 +809,7 @@ group by day order by day desc`,
       {
         name: "Landings by source",
         description:
-          "Create wallet screens shown, by traffic source: a known utm_source, an invite link, an X referrer, or direct.",
+          "Create wallet screens shown and payment links that offered a ticket (entry = ticket), by traffic source: a known utm_source, an invite link, an X referrer, or direct.",
         query: trends([ev("onboarding_started", { label: "Create wallet screens" })], {
           breakdown: ["source"],
         }),
@@ -813,14 +817,15 @@ group by day order by day desc`,
       {
         name: "Tag choice at passkey",
         description:
-          "Accounts created, by how their tag was got when the passkey was made: random (drawn, kept or shuffled), paid (own pick), past_user (free own pick) or ticket. percent is each route's share. A tag changed after the passkey shows in Name sheet opens and routes.",
+          "Accounts made with a new passkey (mode = create), by how their tag was got when the passkey was made: random (drawn, kept or shuffled), paid (own pick), past_user (free own pick) or ticket. percent is each route's share. A tag changed after the passkey shows in Name sheet opens and routes.",
         query: hogql(
           `
 select route, count() as accounts, round(100 * count() / sum(count()) over (), 1) as percent
 from (
   select distinct uuid, properties.route as route
   from events
-  where event = 'onboarding_account_created' and properties.route is not null and {filters}
+  where event = 'onboarding_account_created' and properties.mode = 'create'
+    and properties.route is not null and {filters}
 )
 group by route order by accounts desc`,
           "-30d",
@@ -2579,7 +2584,7 @@ order by approvals desc`,
       {
         name: "Signup conversion",
         description:
-          "Signup steps in the range, counted once by uuid, ending when the registration deposit is first funded. Each step is a percent of the one before (_pct); funded_of_landed_pct is the whole chain. get_started counts every Get started click; accounts counts new passkeys only. A ticket signup owes no deposit, so it stops at completed.",
+          "Signup steps in the range, counted once by uuid, ending when the registration deposit is first funded. Each step is a percent of the one before (_pct); funded_of_landed_pct is the whole chain. get_started counts Get started clicks and ticket passkey requests; accounts counts new passkeys only. A ticket signup owes no deposit, so it stops at completed (see Golden ticket conversion).",
         query: hogql(
           `
 select landed, get_started, passkeys, accounts, completed, deposit_funded,
@@ -2611,9 +2616,35 @@ from (
         ),
       },
       {
+        name: "Golden ticket conversion",
+        description:
+          "Link-paid signups, once by uuid: links that offered to pay for an account, by ticket or at the name's price (shown), their passkey requests (attempts), accounts made with a new passkey (passkeys). Each step is a percent of the one before; passkeys_of_shown_pct is the whole chain. Claiming the payment is not counted. shown and attempts exist only since the ticket flow joined the stream.",
+        query: hogql(
+          `
+select shown, attempts, passkeys,
+  round(100 * attempts / nullIf(shown, 0), 1) as attempts_pct,
+  round(100 * passkeys / nullIf(attempts, 0), 1) as passkeys_pct,
+  round(100 * passkeys / nullIf(shown, 0), 1) as passkeys_of_shown_pct
+from (
+  select countIf(event = 'onboarding_started' and entry = 'ticket') as shown,
+    countIf(event = 'onboarding_create_attempted' and entry = 'ticket') as attempts,
+    countIf(event = 'onboarding_account_created' and route = 'ticket' and mode = 'create') as passkeys
+  from (
+    select distinct uuid, event, properties.entry as entry, properties.route as route,
+      properties.mode as mode
+    from events
+    where event in ('onboarding_started', 'onboarding_create_attempted', 'onboarding_account_created')
+      and {filters}
+  )
+)`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
         name: "Signup completion by day",
         description:
-          "Per day: Get started clicks and completed signups as a percent of landings. Steps are dated to their own hour, so a signup that spans midnight counts on two days.",
+          "Per day: Get started clicks (with ticket passkey requests) and completed signups as a percent of landings (with ticket offers). Steps are dated to their own hour, so a signup that spans midnight counts on two days.",
         query: hogql(
           `
 select day,

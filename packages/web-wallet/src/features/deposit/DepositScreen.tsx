@@ -33,7 +33,6 @@ import { useRegistrationEscalated, useTagPresentationPending } from "../onboardi
 import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { useOwedRegistration } from "../onboarding/owedRegistration"
 import { registrationAddressPublished } from "../onboarding/webRegistration"
-import { noteRegistrationDepositSeen } from "../onboarding/registrationRailSync"
 import { reportRegistrationDepositShown } from "../onboarding/registrationFunnel"
 import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationAskLine, useRegistrationAsk } from "../onboarding/RegistrationAskLine"
@@ -63,7 +62,7 @@ import type { LimitsTopic } from "../limits/aboutLimitsView"
 import { targetEligibility, useTargetCapacity } from "./targetCapacity"
 import { fundingCapacityView } from "./fundingCapacity"
 import { useL1Wallet } from "./l1Wallet"
-import { readL1TokenBalance } from "./l1DepositTokenBalance"
+import { useDepositWatch } from "../onboarding/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "./OneTimeAddressWarning"
 import {
@@ -96,7 +95,6 @@ import { useDepositArrivalMinutes } from "./depositArrival"
 const PUBLISHING_LIMIT = 2
 
 /** How often the address on screen is checked for a transfer nobody told us about. */
-const FUNDING_POLL_MS = 10_000
 
 /** How long the sheet says "Address copied!" before it waits for the funds. */
 const COPIED_MS = 2_000
@@ -615,12 +613,8 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
         ...(registrationAddress && { registration: true }),
       })
       setFunded(next)
-      // The scanner moves the record on; back on its per-tick lane, the row shows within a tick.
-      if (registrationAddress)
-        void noteRegistrationDepositSeen(registrationAddress.address, next, token.decimals)
-      else if (deposit) void gateway.wakeDeposit(deposit.address)
     },
-    [token.decimals, deposit, gateway, registrationAddress],
+    [token.decimals, registrationAddress],
   )
   // The ask is priced in the settlement token; any stablecoin funds it one to one, in its own units.
   const settledToToken = (settled: bigint) =>
@@ -630,10 +624,10 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
   registrationFloorRef.current =
     registrationAsk?.floor === undefined ? undefined : settledToToken(registrationAsk.floor)
   const recordRead = useCallback(
-    (next: bigint) => {
+    (next: bigint, at: number) => {
       setReadError(false)
       setBalance(next)
-      setLastReadAt(Date.now())
+      setLastReadAt(at)
       if (next === 0n) return
       const floor = registrationFloorRef.current
       if (registrationAddress && (floor === undefined || next < floor)) return
@@ -642,41 +636,31 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
     [markFunded, registrationAddress],
   )
 
-  // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
-  // five-minute lane once the address is ten minutes old — too slow for a screen someone is
-  // watching. A seen balance moves the sheet to spotted; the sweep credits it.
+  // A third-party send leaves no local trace: the rail's record of the address is what moves the
+  // sheet to spotted, and the sweep credits it. The demo's fake L1 reports a balance for every
+  // address, which would read as an instant external send; the connected-wallet path is tracked by
+  // its own detail sheet.
+  const watched = useDepositWatch(
+    shown &&
+      qrToken &&
+      !fundOpen &&
+      !sent &&
+      funded == null &&
+      !(import.meta.env.DEV && isDemoMode())
+      ? shown.address
+      : null,
+  )
+  const watchedBalance = settledToToken(watched.balance)
   useEffect(() => {
-    // The connected-wallet path is tracked by its own detail sheet.
-    if (!shown || !qrToken || fundOpen || sent || funded != null) return
-    // The demo's fake L1 reports a balance for every address, which would read as
-    // an instant external send.
-    if (import.meta.env.DEV && isDemoMode()) return
-    let cancelled = false
-    // Only the picked token is watched; funding in another one still lands via the sync loop's
-    // own read, just without this screen noticing.
-    const timer = setInterval(() => {
-      void readL1TokenBalance(qrToken, shown.address)
-        .then((next) => {
-          if (!cancelled) recordRead(next)
-        })
-        .catch((e) => {
-          if (cancelled) return
-          setReadError(true)
-          console.warn("[deposit] funding poll failed:", e)
-        })
-    }, FUNDING_POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [shown, qrToken, fundOpen, sent, funded, recordRead])
+    if (watched.readAt !== undefined) recordRead(watchedBalance, watched.readAt)
+  }, [watched.readAt, watchedBalance, recordRead])
 
-  /** The poll's read, on demand. */
+  /** An observe pass, on demand. */
   const refresh = () => {
     if (!shown || !qrToken || refreshing) return
     setRefreshing(true)
-    readL1TokenBalance(qrToken, shown.address)
-      .then(recordRead)
+    watched
+      .read()
       .catch((e) => {
         setReadError(true)
         console.warn("[deposit] balance read failed:", e)

@@ -821,7 +821,8 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
   }
 }
 
-const ENTRY = enumOf("direct", "link", "invite")
+// `ticket`: a golden-ticket signup, started on the payment link that pays for it.
+const ENTRY = enumOf("direct", "link", "invite", "ticket")
 
 /**
  * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
@@ -837,7 +838,8 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       entry: ENTRY,
       source: enumOf("email", "x-post", "x-ads", "invite", "direct"),
     },
-    onboarding_create_attempted: { attempt: enumOf("1", "2+") },
+    // `entry` only on a ticket signup's passkey requests; a drawn Create wallet click sends none.
+    onboarding_create_attempted: { attempt: enumOf("1", "2+"), entry: ENTRY },
     onboarding_tag_drawn: { shuffle: BOOL },
     onboarding_account_created: {
       mode: enumOf("create", "enter"),

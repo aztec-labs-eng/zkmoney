@@ -56,7 +56,7 @@ function harness(
     ),
   }
   const scheduler = makeScheduler()
-  const boot = { notesSynced: vi.fn() }
+  const boot = { notesSynced: vi.fn(), historyReplayed: vi.fn() }
   const coordinator = new WalletSyncCoordinator({
     source,
     storage: memStorage(),
@@ -312,6 +312,29 @@ describe("WalletSyncCoordinator", () => {
     await h.coordinator.tickNow()
     expect(h.writes).toHaveLength(1)
     expect(h.boot.notesSynced).toHaveBeenCalled()
+    h.coordinator.stop()
+  })
+
+  it("settles the boot history stage only on a pass that read up to head", async () => {
+    const h = harness()
+    h.source.readSnapshot.mockRejectedValueOnce(
+      new Error("PXE anchor changed during wallet snapshot; retry the read"),
+    )
+    await h.coordinator.start(h.ctx)
+    expect(h.boot.historyReplayed).not.toHaveBeenCalled()
+
+    // PXE behind head: the balance publishes, the history does not count as read.
+    h.source.readSnapshot.mockResolvedValueOnce({
+      events: [],
+      balances: { "0xtok": 0n },
+      anchorBlock: 60,
+    })
+    await h.coordinator.tickNow()
+    expect(h.boot.notesSynced).toHaveBeenCalled()
+    expect(h.boot.historyReplayed).not.toHaveBeenCalled()
+
+    await h.coordinator.tickNow()
+    expect(h.boot.historyReplayed).toHaveBeenCalled()
     h.coordinator.stop()
   })
 

@@ -9670,6 +9670,11 @@ details[open] .ww-withdraw__warning-chevron {
   display: none;
 }
 @media (max-width: 959px) {
+  /* The intro is the dialog's own child, so it moves only when the dialog scrolls, as the sheet's
+     slide-in overflows it: nothing scrolls while the intro covers the screen. */
+  .ww-modal-overlay:has(> .ww-ticket-intro) {
+    overflow: clip;
+  }
   .ww-ticket-intro {
     position: fixed;
     inset: 0;

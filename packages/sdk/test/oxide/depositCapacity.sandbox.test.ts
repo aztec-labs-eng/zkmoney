@@ -40,9 +40,7 @@ import {
   classifyPortalCapError,
   epochDay,
   readDepositFee,
-  readDepositMessageKey,
   readPortalCapacity,
-  readSweepEvents,
   type PortalCapacitySnapshot,
   type SelfResolvedSipa,
   type SipaSweepCall,
@@ -52,6 +50,7 @@ import { L1_RPC_URL, SANDBOX_URL, TIMEOUT, getChainTimestamp } from "../utils/in
 import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
 
 const DECIMALS = 18
 const tokens = (n: bigint) => n * 10n ** BigInt(DECIMALS)

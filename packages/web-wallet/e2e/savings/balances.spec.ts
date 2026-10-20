@@ -17,8 +17,9 @@ import { depositIntoWallet, navigateTo } from "../support/wallet"
  * Savings moves never make a balance jump. A claimed move's funds show in its destination as it
  * leaves the funds on their way, so neither figure dips. A wallet with history on both accounts,
  * recovered in a browser with no storage, climbs to its balances and stays there: replayed deposits
- * and rebuilt moves may raise a figure while the fresh device catches up, but neither figure may
- * drop or overshoot where it settles.
+ * and rebuilt moves may raise a figure while the balance shows as syncing, but neither figure may
+ * drop or overshoot where it settles, nor change once the syncing ends. The last move is a move
+ * out, so the recovered device holds an unspent deposit that only the replay of its moves finds.
  */
 const DEPOSIT_TOKENS = 40n
 const MOVES_KEY = "@obsidion/savings/moves"
@@ -41,7 +42,11 @@ interface Sample {
   main: string | null
   savings: string | null
   earned: string | null
+  /** The balance shows as syncing. */
+  busy: boolean
 }
+
+type Figure = "main" | "savings" | "earned"
 
 test("savings: a recovered wallet climbs to its balances without jumping", async ({
   context,
@@ -60,6 +65,8 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
     ...(await move(page, "out", "4", log)),
     // The move out burned the first move's deposited shares, so its deposit is spent on L2.
     ...(await move(page, "in", "5", log)),
+    // Nothing spends this one's deposit: a recovered device must store it again.
+    ...(await move(page, "out", "2", log)),
   ]
 
   await page.getByRole("button", { name: "Select account" }).click()
@@ -81,6 +88,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
     ...atClaims,
     ...report("Main after recovery", samples, "main", "landing", last(samples, "main")!, log),
     ...report("Savings after recovery", samples, "savings", "landing", savingsBefore, []),
+    ...changedAfterSync(samples),
   ]
   expect(found).toEqual([])
   expect(last(samples, "main")).toBe(mainBefore)
@@ -185,7 +193,8 @@ async function watchFigures(
           text(page, '[data-testid="savings-balance"]'),
           text(page, ".ww-home__earned b"),
         ])
-    samples.push({ at: Date.now() - start, main, savings, earned })
+    const busy = (await page.locator('.ww-home__balance-value[aria-busy="true"]').count()) > 0
+    samples.push({ at: Date.now() - start, main, savings, earned, busy })
     if (until && end === Infinity && Date.now() - checked >= 1_000) {
       checked = Date.now()
       if (await until()) end = Date.now() + ms
@@ -195,7 +204,7 @@ async function watchFigures(
   return samples
 }
 
-const last = (samples: Sample[], key: keyof Omit<Sample, "at">) =>
+const last = (samples: Sample[], key: Figure) =>
   samples
     .map((s) => s[key])
     .filter((v): v is string => v !== null)
@@ -231,8 +240,32 @@ function problems(
   return out
 }
 
+/**
+ * Where a figure changed once the balance stopped showing as syncing, from the first sample with
+ * both figures shown. Savings is compared in whole cents, past its ticking digits.
+ */
+function changedAfterSync(samples: Sample[]): string[] {
+  const shown = (value: string | null) => value !== null && !value.includes("•")
+  const from = samples.findIndex((s) => !s.busy && shown(s.main) && shown(s.savings))
+  if (from < 0) return ["the balance never stopped showing as syncing"]
+  const cents = (figure: string | null) => figure?.replace(/(\.\d\d)\d+/, "$1") ?? null
+  console.log(`--- syncing ended at ${samples[from].at}ms`)
+  const out: string[] = []
+  for (const key of ["main", "savings"] as const) {
+    const settled = cents(samples[from][key])
+    for (const sample of samples.slice(from + 1)) {
+      const value = cents(sample[key])
+      if (value !== null && value !== settled) {
+        out.push(`${sample.at}ms ${key}: ${settled} -> ${value} after syncing ended`)
+        break
+      }
+    }
+  }
+  return out
+}
+
 /** Every change of a figure, for the log. */
-function changes(samples: Sample[], key: keyof Omit<Sample, "at">): string[] {
+function changes(samples: Sample[], key: Figure): string[] {
   const out: string[] = []
   let prev: string | null | undefined
   for (const sample of samples) {

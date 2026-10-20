@@ -206,6 +206,18 @@ afterEach(() => {
 })
 
 describe("Add contact on the person page", () => {
+  it("offers Add contact for a person the wallet added from a payment", async () => {
+    const added = { ...BOB, autoAdded: true }
+    m.entries = [ADA, added]
+    m.save.mockResolvedValue("added")
+    await goTo("bob")
+    expect(title()).toBe("@bob")
+    expect(unsavedStrip()).not.toBeNull()
+    expect(deleteButton()).toBeNull()
+    await clickAdd()
+    expect(m.save).toHaveBeenCalledWith(added)
+  })
+
   it("saves the person and shows them as saved", async () => {
     const save = deferred<SaveResult>()
     m.save.mockReturnValue(save.promise)
