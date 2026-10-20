@@ -35,6 +35,7 @@ vi.mock("../../src/oxide/generationBroadcasterArtifact", () => ({
 }))
 import { Network } from "@obsidion/sdk"
 import { setupSipaDiscovery } from "../../src/oxide/sipaDiscovery"
+import { resetResolverOperatorRecordsForTests } from "../../src/oxide/resolverOperatorRecords"
 
 const PREFERRED_RESOLVER_OWNER = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
 
@@ -81,6 +82,7 @@ function makeNode(instance: unknown = INSTANCE) {
 }
 
 beforeEach(() => {
+  resetResolverOperatorRecordsForTests()
   fetchRecordsMock.mockReset().mockResolvedValue([RESOLVER_RECORD])
   selectResolverMock.mockReset().mockReturnValue(RESOLVER_RECORD)
 })

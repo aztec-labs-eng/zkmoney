@@ -20,7 +20,8 @@ import {
   type PublicClient,
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import {
   OxidePortalEventsAbi,
@@ -38,17 +39,16 @@ import {
   encodeRecoverCall,
   fetchSipaEvents,
   isSipaDepositClaimed,
+  readSipaDepositsConsumed,
   MULTICALL3_ADDRESS,
   readDepositFee,
   readDepositMessageKey,
   readFundingTransfers,
-  readFundingTransfersMany,
   readSipaBalancesMany,
   readSipaDeployedMany,
   readSipaHoldingsAtHead,
   readSipaFundingStatus,
   readSweepEvents,
-  readSweepEventsMany,
   TX_AMOUNT_CAP,
 } from "../../src/services/sipaClaim.js"
 import { OxideTokenContract } from "@obsidion/contracts"
@@ -83,6 +83,67 @@ describe("isSipaDepositClaimed", () => {
     )
     expect(getNullifierMembershipWitness.mock.calls[0]![0]).toBe("latest")
     expect(String(getNullifierMembershipWitness.mock.calls[0]![1])).toMatch(/^0x[0-9a-f]+$/)
+  })
+})
+
+describe("readSipaDepositsConsumed", () => {
+  const scope = {
+    l1Portal: PORTAL,
+    l1ChainId: 31337n,
+    l2Token: AztecAddress.fromBigIntUnsafe(0x1234n),
+    rollupVersion: 7n,
+    recipient: AztecAddress.fromBigIntUnsafe(0xbee0n),
+    masterNullifierHidingKey: GrumpkinScalar.random(),
+  }
+
+  it("looks every nullifier up in batches of the node's limit, all at once, in order", async () => {
+    const hashes = Array.from({ length: 250 }, (_, i) => new Fr(BigInt(i + 1)).toString() as Hex)
+    let inFlight = 0
+    let peak = 0
+    const findLeavesIndexes = vi.fn(async (_block: string, _tree: unknown, leaves: unknown[]) => {
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      inFlight--
+      // Every third deposit has been consumed.
+      return leaves.map((_, i) => (i % 3 === 0 ? { data: 1n } : undefined))
+    })
+
+    const consumed = await readSipaDepositsConsumed({ findLeavesIndexes } as never, scope, hashes)
+
+    expect(findLeavesIndexes.mock.calls.map((c) => c[2].length)).toEqual([100, 100, 50])
+    expect(peak).toBe(3)
+    expect(consumed.filter(Boolean)).toHaveLength(34 + 34 + 17)
+    expect(consumed.slice(0, 4)).toEqual([true, false, false, true])
+  })
+
+  it("looks up the nullifier the single check derives from the same deposit", async () => {
+    const claim = { messageSecret: new Fr(11n), amount: 100n, inboxIndex: 9n }
+    const messageHash = await computeDepositMessageHash(
+      {
+        l1Portal: EthAddress.fromString(scope.l1Portal),
+        l1ChainId: scope.l1ChainId,
+        l2Portal: scope.l2Token,
+        rollupVersion: scope.rollupVersion,
+      } as never,
+      {
+        sharedSecretSalt: claim.messageSecret,
+        recipient: scope.recipient,
+        amount: claim.amount,
+        messageLeafIndex: new Fr(claim.inboxIndex),
+      } as never,
+    )
+    const getNullifierMembershipWitness = vi.fn(async () => undefined)
+    const findLeavesIndexes = vi.fn(async () => [undefined])
+
+    await isSipaDepositClaimed({ getNullifierMembershipWitness } as never, { ...scope, ...claim })
+    await readSipaDepositsConsumed({ findLeavesIndexes } as never, scope, [
+      messageHash.toString() as Hex,
+    ])
+
+    expect(String(findLeavesIndexes.mock.calls[0]![2]![0])).toBe(
+      String(getNullifierMembershipWitness.mock.calls[0]![1]),
+    )
   })
 })
 
@@ -125,17 +186,6 @@ describe("readSweepEvents", () => {
     expect(call.eventName).toBe("Sweep")
   })
 
-  // An `earliest → latest` range is refused outright by rate-limited RPCs, so the scan is
-  // bounded and chunked — never one unbounded call.
-  it("never asks for a range wider than the 10k chunk", async () => {
-    const client = clientAt(11_383_721n)
-    await readSweepEvents(client, SIPA)
-    for (const [from, to] of ranges(client)) {
-      expect(typeof from).toBe("bigint")
-      expect((to as bigint) - (from as bigint)).toBeLessThan(10_000n)
-    }
-  })
-
   it("scans the look-back window up to the head, and no further", async () => {
     const head = 11_383_721n
     const client = clientAt(head)
@@ -170,88 +220,6 @@ describe("readSweepEvents", () => {
     const client = clientAt(11_383_721n)
     await readSweepEvents(client, SIPA, undefined, 60_000n)
     expect(ranges(client)[0][0]).toBe(10_000n)
-  })
-})
-
-describe("readSweepEventsMany", () => {
-  const SIPA_2 = "0x2222222222222222222222222222222222222222" as Address
-  const sweep = (address: Address, blockNumber: bigint, index: bigint) => ({
-    address,
-    args: { index, amount: 1n },
-    blockNumber,
-    transactionHash: TX_HASH,
-  })
-
-  it("scans every SIPA in one address-list read over their union, keeping each to its window", async () => {
-    const getContractEvents = vi.fn(async (_request: object) => [
-      sweep(SIPA, 100n, 1n),
-      sweep(SIPA_2, 100n, 2n),
-      sweep(SIPA_2, 400n, 3n),
-    ])
-    const client = { getBlockNumber: vi.fn(), getContractEvents } as unknown as PublicClient
-
-    const sweeps = await readSweepEventsMany(
-      client,
-      [
-        { sipa: SIPA, fromBlock: 50n },
-        { sipa: SIPA_2, fromBlock: 300n },
-      ],
-      500n,
-    )
-
-    expect(getContractEvents).toHaveBeenCalledOnce()
-    expect(getContractEvents.mock.calls[0]![0]).toMatchObject({
-      address: [SIPA, SIPA_2],
-      eventName: "Sweep",
-      fromBlock: 50n,
-      toBlock: 500n,
-    })
-    expect(client.getBlockNumber).not.toHaveBeenCalled()
-    expect(sweeps.get(SIPA.toLowerCase())!.map((s) => s.index)).toEqual([1n])
-    expect(sweeps.get(SIPA_2.toLowerCase())!.map((s) => s.index)).toEqual([3n])
-  })
-
-  it("reaches back the look-back for a SIPA with no cursor, and reads nothing for no SIPAs", async () => {
-    const getContractEvents = vi.fn(async (_request: object) => [])
-    const client = { getContractEvents } as unknown as PublicClient
-
-    expect(await readSweepEventsMany(client, [], 60_000n)).toEqual(new Map())
-    expect(getContractEvents).not.toHaveBeenCalled()
-
-    await readSweepEventsMany(client, [{ sipa: SIPA }, { sipa: SIPA, fromBlock: 59_000n }], 60_000n)
-    expect(getContractEvents.mock.calls[0]![0]).toMatchObject({ fromBlock: 10_000n })
-  })
-})
-
-describe("readFundingTransfersMany", () => {
-  const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
-  const SIPA_2 = "0x2222222222222222222222222222222222222222" as Address
-
-  it("filters Transfer on to = any SIPA and groups by recipient", async () => {
-    const getContractEvents = vi.fn(async (_request: object) => [
-      { args: { from: PORTAL, to: SIPA_2, value: 5n }, blockNumber: 10n, transactionHash: TX_HASH },
-    ])
-    const client = { getContractEvents } as unknown as PublicClient
-
-    const transfers = await readFundingTransfersMany(
-      client,
-      TOKEN,
-      [
-        { sipa: SIPA, fromBlock: 0n },
-        { sipa: SIPA_2, fromBlock: 0n },
-      ],
-      20n,
-    )
-
-    expect(getContractEvents.mock.calls[0]![0]).toMatchObject({
-      address: TOKEN,
-      eventName: "Transfer",
-      args: { to: [SIPA, SIPA_2] },
-    })
-    expect(transfers.get(SIPA.toLowerCase())).toEqual([])
-    expect(transfers.get(SIPA_2.toLowerCase())).toEqual([
-      { from: PORTAL, amount: 5n, blockNumber: 10n, txHash: TX_HASH },
-    ])
   })
 })
 

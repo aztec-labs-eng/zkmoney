@@ -32,7 +32,7 @@ import {
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { deploymentScanRange } from "./deploymentScanRange"
+import { readResolverOperatorRecords } from "./resolverOperatorRecords"
 import { readFirstFunding, readSipaBalance, type SipaFundingToken } from "./sipaFunding"
 import {
   MAX_NONCE,
@@ -40,7 +40,6 @@ import {
   Network,
   SipaSelfResolver,
   deriveSharedSecret,
-  fetchSipaResolverOperators,
   readDepositFee,
   readFpcFundingCut,
   readRegistrationSIPAImplementation,
@@ -95,10 +94,10 @@ export async function fetchSignupResolverRecord(
         "signup needs it to record a live resolver operator",
     )
   }
-  const records = await fetchSipaResolverOperators(
-    publicClient as Parameters<typeof fetchSipaResolverOperators>[0],
-    accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
-    await deploymentScanRange(publicClient, tuple),
+  const records = await readResolverOperatorRecords(
+    publicClient,
+    accountMetadataRegistry as Address,
+    tuple,
   )
   const record = selectManifestResolverOperator(records, {
     portal,

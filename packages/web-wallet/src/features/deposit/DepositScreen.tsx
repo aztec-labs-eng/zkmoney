@@ -615,7 +615,7 @@ export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
         ...(registrationAddress && { registration: true }),
       })
       setFunded(next)
-      // The scanner moves the record on; back on its per-tick lane, the row shows within a tick.
+      // The scanner moves the record on; freshly stamped, it polls at its fast cadence.
       if (registrationAddress)
         void noteRegistrationDepositSeen(registrationAddress.address, next, token.decimals)
       else if (deposit) void gateway.wakeDeposit(deposit.address)

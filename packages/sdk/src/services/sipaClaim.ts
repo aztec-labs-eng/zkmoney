@@ -24,6 +24,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { MAX_RPC_LEN } from "@aztec/stdlib/interfaces/api-limit"
+import { MerkleTreeId } from "@aztec/stdlib/trees"
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
@@ -65,6 +67,48 @@ export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" a
 /** Inner calls per Multicall3 `eth_call`: at ~8k gas each a batch stays far under node gas caps. */
 const BALANCE_CALLS_PER_MULTICALL = 1_000
 
+/** What every deposit of one recipient through one portal shares in its consumed check. */
+export interface SipaDepositClaimScope {
+  l1Portal: Address
+  l1ChainId: bigint
+  l2Token: AztecAddress
+  rollupVersion: bigint
+  recipient: AztecAddress
+  masterNullifierHidingKey: GrumpkinScalar
+}
+
+/** One swept deposit's claim inputs. */
+export interface SipaDepositClaim {
+  messageSecret: Fr
+  amount: bigint
+  inboxIndex: bigint
+}
+
+/** The siloed nullifier a deposit's claim emits, from its message and the recipient's NHK. */
+async function depositNullifier(scope: SipaDepositClaimScope, claim: SipaDepositClaim) {
+  // oxide-lib currently resolves its Aztec value classes through a second workspace pin. The
+  // values are wire-identical; keep the nominal-version bridge at this package boundary.
+  const messageHash = await computeDepositMessageHash(
+    {
+      l1Portal: EthAddress.fromString(scope.l1Portal),
+      l1ChainId: scope.l1ChainId,
+      l2Portal: scope.l2Token,
+      rollupVersion: scope.rollupVersion,
+    } as never,
+    {
+      sharedSecretSalt: claim.messageSecret,
+      recipient: scope.recipient,
+      amount: claim.amount,
+      messageLeafIndex: new Fr(claim.inboxIndex),
+    } as never,
+  )
+  return computeSiloedDepositMessageNullifier(
+    scope.l2Token as never,
+    messageHash,
+    scope.masterNullifierHidingKey as never,
+  )
+}
+
 /**
  * Chain-authoritative consumed check for one same-rollup SIPA sweep. The nullifier is derived from
  * the deposit message and the recipient's NHK, then looked up at the live rollup tip; no wallet
@@ -72,40 +116,42 @@ const BALANCE_CALLS_PER_MULTICALL = 1_000
  */
 export async function isSipaDepositClaimed(
   node: Pick<AztecNode, "getNullifierMembershipWitness">,
-  params: {
-    l1Portal: Address
-    l1ChainId: bigint
-    l2Token: AztecAddress
-    rollupVersion: bigint
-    recipient: AztecAddress
-    messageSecret: Fr
-    amount: bigint
-    inboxIndex: bigint
-    masterNullifierHidingKey: GrumpkinScalar
-  },
+  params: SipaDepositClaimScope & SipaDepositClaim,
 ): Promise<boolean> {
-  // oxide-lib currently resolves its Aztec value classes through a second workspace pin. The
-  // values are wire-identical; keep the nominal-version bridge at this package boundary.
-  const messageHash = await computeDepositMessageHash(
-    {
-      l1Portal: EthAddress.fromString(params.l1Portal),
-      l1ChainId: params.l1ChainId,
-      l2Portal: params.l2Token,
-      rollupVersion: params.rollupVersion,
-    } as never,
-    {
-      sharedSecretSalt: params.messageSecret,
-      recipient: params.recipient,
-      amount: params.amount,
-      messageLeafIndex: new Fr(params.inboxIndex),
-    } as never,
-  )
-  const nullifier = await computeSiloedDepositMessageNullifier(
-    params.l2Token as never,
-    messageHash,
-    params.masterNullifierHidingKey as never,
-  )
+  const nullifier = await depositNullifier(params, params)
   return (await node.getNullifierMembershipWitness("latest", nullifier as never)) !== undefined
+}
+
+/**
+ * Which deposits the chain has consumed, in order, by their L1→L2 message hashes: the `key` each
+ * portal `Deposit` log carries. Each nullifier is derived from that hash and the recipient's NHK,
+ * and they go to the node in batched `findLeavesIndexes` lookups, as many as one request takes,
+ * every request at once.
+ */
+export async function readSipaDepositsConsumed(
+  node: Pick<AztecNode, "findLeavesIndexes">,
+  scope: Pick<SipaDepositClaimScope, "l2Token" | "masterNullifierHidingKey">,
+  messageHashes: readonly Hex[],
+): Promise<boolean[]> {
+  const nullifiers = await Promise.all(
+    messageHashes.map((hash) =>
+      computeSiloedDepositMessageNullifier(
+        scope.l2Token as never,
+        Fr.fromHexString(hash) as never,
+        scope.masterNullifierHidingKey as never,
+      ),
+    ),
+  )
+  const batches: (typeof nullifiers)[] = []
+  for (let i = 0; i < nullifiers.length; i += MAX_RPC_LEN) {
+    batches.push(nullifiers.slice(i, i + MAX_RPC_LEN))
+  }
+  const found = await Promise.all(
+    batches.map((batch) =>
+      node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, batch as never),
+    ),
+  )
+  return found.flat().map((leaf) => leaf !== undefined)
 }
 
 /** Cap on the backward sweep scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
@@ -174,131 +220,6 @@ function toSweepEvent(log: unknown): SipaSweepEvent {
   return { index: args.index, amount: args.amount, blockNumber, txHash: transactionHash }
 }
 
-/** One SIPA's scan start; without `fromBlock` it takes the finite look-back. */
-export interface SipaScanWindow {
-  sipa: Address
-  fromBlock?: bigint
-}
-
-/**
- * Logs for many SIPAs from one chunked `getLogs` over the union of their windows, grouped by the
- * SIPA `ownerOf` names. Each SIPA keeps only the logs inside its own window, so the result matches
- * one per-SIPA read each. Every window gets an entry, empty when nothing matched.
- */
-async function readLogsByWindow(
-  publicClient: PublicClient,
-  windows: readonly SipaScanWindow[],
-  toBlock: bigint,
-  request: (sipas: Address[]) => {
-    address: Address | Address[]
-    abi: unknown
-    eventName: string
-    args?: unknown
-  },
-  ownerOf: (log: { address: Address; args: Record<string, unknown> }) => unknown,
-): Promise<Map<string, unknown[]>> {
-  const out = new Map<string, unknown[]>()
-  const starts = new Map<string, bigint>()
-  for (const w of windows) {
-    const key = w.sipa.toLowerCase()
-    const { from } = await sweepScanWindow(publicClient, w.fromBlock, toBlock)
-    const known = starts.get(key)
-    starts.set(key, known === undefined || from < known ? from : known)
-    out.set(key, [])
-  }
-  if (starts.size === 0) return out
-  const from = [...starts.values()].reduce((min, b) => (b < min ? b : min))
-  // One address list per call: an RPC that caps filter lists fails the batch, and the caller
-  // reads per SIPA.
-  const logs = await chunkedContractEvents(
-    publicClient,
-    request(windows.map((w) => w.sipa)),
-    from,
-    toBlock,
-  )
-  for (const log of logs) {
-    const key = String(ownerOf(log as never)).toLowerCase()
-    const start = starts.get(key)
-    if (start !== undefined && (log as { blockNumber: bigint }).blockNumber >= start) {
-      out.get(key)!.push(log)
-    }
-  }
-  return out
-}
-
-/** `readSweepEvents` for many SIPAs in one scan, keyed by lowercased SIPA address. */
-export async function readSweepEventsMany(
-  publicClient: PublicClient,
-  windows: readonly SipaScanWindow[],
-  toBlock: bigint,
-): Promise<Map<string, SipaSweepEvent[]>> {
-  const logs = await readLogsByWindow(
-    publicClient,
-    windows,
-    toBlock,
-    (sipas) => ({ address: sipas, abi: SIPAAbi, eventName: "Sweep" }),
-    (log) => log.address,
-  )
-  return new Map([...logs].map(([sipa, l]) => [sipa, l.map(toSweepEvent)]))
-}
-
-export interface SipaRecoveredEvent {
-  /** The recovered token; `0x0` for the ETH path. */
-  token: Address
-  /** Where the funds went — the address the signature named, not the submitter. */
-  target: Address
-  amount: bigint
-  blockNumber: bigint
-  txHash: Hex
-}
-
-export async function readRecoveredEvents(
-  publicClient: PublicClient,
-  sipa: Address,
-  fromBlock?: bigint,
-  toBlock?: bigint,
-): Promise<SipaRecoveredEvent[]> {
-  const window = await sweepScanWindow(publicClient, fromBlock, toBlock)
-  const logs = await chunkedContractEvents(
-    publicClient,
-    { address: sipa, abi: SIPAAbi, eventName: "Recovered" },
-    window.from,
-    window.to,
-  )
-  return logs.map(toRecoveredEvent)
-}
-
-function toRecoveredEvent(log: unknown): SipaRecoveredEvent {
-  const { args, blockNumber, transactionHash } = log as {
-    args: { token: Address; target: Address; amount: bigint }
-    blockNumber: bigint
-    transactionHash: Hex
-  }
-  return {
-    token: args.token,
-    target: args.target,
-    amount: args.amount,
-    blockNumber,
-    txHash: transactionHash,
-  }
-}
-
-/** `readRecoveredEvents` for many SIPAs in one scan, keyed by lowercased SIPA address. */
-export async function readRecoveredEventsMany(
-  publicClient: PublicClient,
-  windows: readonly SipaScanWindow[],
-  toBlock: bigint,
-): Promise<Map<string, SipaRecoveredEvent[]>> {
-  const logs = await readLogsByWindow(
-    publicClient,
-    windows,
-    toBlock,
-    (sipas) => ({ address: sipas, abi: SIPAAbi, eventName: "Recovered" }),
-    (log) => log.address,
-  )
-  return new Map([...logs].map(([sipa, l]) => [sipa, l.map(toRecoveredEvent)]))
-}
-
 /** An ERC-20 `Transfer` into a SIPA — the funding-attribution source. */
 export interface SipaFundingTransfer {
   /** Token-level sender. A contract-mediated transfer attributes the intermediary, not the wallet. */
@@ -349,23 +270,6 @@ function toFundingTransfer(log: unknown): SipaFundingTransfer {
     transactionHash: Hex
   }
   return { from: args.from, amount: args.value, blockNumber, txHash: transactionHash }
-}
-
-/** `readFundingTransfers` for many SIPAs in one scan (`to` is an OR filter), keyed by lowercased SIPA. */
-export async function readFundingTransfersMany(
-  publicClient: PublicClient,
-  token: Address,
-  windows: readonly SipaScanWindow[],
-  toBlock: bigint,
-): Promise<Map<string, SipaFundingTransfer[]>> {
-  const logs = await readLogsByWindow(
-    publicClient,
-    windows,
-    toBlock,
-    (sipas) => ({ address: token, abi: erc20Abi, eventName: "Transfer", args: { to: sipas } }),
-    (log) => log.args.to,
-  )
-  return new Map([...logs].map(([sipa, l]) => [sipa, l.map(toFundingTransfer)]))
 }
 
 /**

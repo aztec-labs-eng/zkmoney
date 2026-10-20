@@ -37,6 +37,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
+import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
 import { DEFAULT_DECIMALS, quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -46,7 +47,7 @@ import {
   buildDepositIntent,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
-  predictAccountAddress,
+  predictAccountAddressLocally,
   deriveSelfSipaSecret,
   chainEpochDay,
   DEFAULT_CONTRACTS,
@@ -58,7 +59,6 @@ import {
   readSipaHoldingsAtHead,
   type ObsidionAccount,
   type ObsidionWallet,
-  readDepositFee,
   selfSipaNonce,
   type SelfResolvedSipa,
   type SipaIntent,
@@ -70,6 +70,8 @@ import {
 import {
   deploymentScanRange,
   depositSipaImplementation,
+  implementationDepositFee,
+  readResolverOperatorRecords,
   deriveSelfSipaKey,
   deriveStealthKey,
   deriveBootstrapKey,
@@ -617,7 +619,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private async quotedFee(tuple: OxideEnvTuple): Promise<bigint> {
     const [fee, cut] = await Promise.all([
       this.depositImplementation(tuple).then((implementation) =>
-        readDepositFee(this.publicClient, implementation),
+        implementationDepositFee(this.publicClient, implementation),
       ),
       fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
     ])
@@ -821,12 +823,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Put an address back on the deposit scanner's per-tick lane and stamp the feed time as now: on
-   * hand-out, and again when a screen sees funds at it. The record was created when the background
-   * broadcast was discovered, so `startTime` is the fill moment (the activity row would sort as if
-   * it were old) and, if it sat in the pool past the 10-minute fresh window, it has already dropped
-   * onto the 5-minute slow lane. Only the hidden unfunded shape is touched, whatever its phase; a
-   * record with any evidence of funds is the scanner's.
+   * Stamp the feed time as now: on hand-out, and again when a screen sees funds at the address. The
+   * record was created when the background broadcast was discovered, so `startTime` is the fill
+   * moment, and the activity row would sort as if it were old and the sync would poll at its idle
+   * cadence. Only the hidden unfunded shape is touched, whatever its phase; a record with any
+   * evidence of funds is the scanner's.
    */
   async wakeDeposit(address: Address): Promise<void> {
     try {
@@ -837,7 +838,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         phase: record.phase,
         reorgEpoch: record.reorgEpoch,
         startTime: Date.now(),
-        lastScanAt: 0,
       })
     } catch (err) {
       console.warn("[sipaGateway] could not rearm the deposit record", err)
@@ -992,8 +992,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     } = await selfResolver.resolveAddress({
       protocol: tuple.sipaRecoveryProtocol ?? "legacy-eoa",
       user,
-      recoveryAccount: await predictAccountAddress(
-        this.publicClient,
+      recoveryAccount: predictAccountAddressLocally(
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
       ),
@@ -1507,6 +1506,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       this.tokenMeta(),
       deploymentScanRange(this.publicClient, tuple),
       this.depositImplementation(tuple),
+      // The discovery setup the first pass waits on selects from these.
+      readResolverOperatorRecords(
+        this.publicClient,
+        requireTupleField(tuple, "accountMetadataRegistry") as Address,
+        tuple,
+      ),
     ])
   }
 
@@ -1542,8 +1547,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       tuple,
       recipient: keys.account.getAddress(),
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
-      recoveryAccount: await predictAccountAddress(
-        this.publicClient,
+      masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(keys.msk),
+      recoveryAccount: predictAccountAddressLocally(
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
       ),
@@ -1560,10 +1565,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           )
       },
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
-      historyStartBlock: async () =>
+      historyStartBlock: async (head) =>
         (
-          await deploymentScanRange(this.publicClient, tuple)
+          await deploymentScanRange(this.publicClient, tuple, head)
         ).fromBlock,
+      fpcFundingCut: () =>
+        fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
     })
     // This pass is what creates the records the funding hashes were waiting on.
     await drainFundingTxStash(this.store, this.pendingFundingTx)
@@ -1637,8 +1644,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return readResolverDeployments({
       publicClient: this.publicClient,
       sources,
-      recoveryAccount: await predictAccountAddress(
-        this.publicClient,
+      recoveryAccount: predictAccountAddressLocally(
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
       ),
