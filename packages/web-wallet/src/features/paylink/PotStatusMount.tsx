@@ -3,8 +3,8 @@
  * member's computed share, so the bell learns of an add or a payout while the pot screen is closed.
  * On the way it sends this wallet's join attestation where it is missing; a pot that saves also gets
  * its read-only pass, which finds arrivals and claims what landed for this wallet. It never sends a
- * pot tx: payouts and refunds go out only from a member's tap. Payments pots made to this wallet
- * from outside them are claimed here too.
+ * pot tx: payouts and refunds go out only from a member's tap. Payments pots made to this wallet by
+ * its tag are claimed here too.
  */
 import { useEffect } from "react"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"

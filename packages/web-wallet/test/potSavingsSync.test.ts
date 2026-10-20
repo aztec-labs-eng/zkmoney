@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { potEscrowNonce } from "@obsidion/sdk"
+import { payoutTicketToWire, potEscrowNonce, type PotOutLeg } from "@obsidion/sdk"
+import { buildPotPayoutTicket } from "@obsidion/front-core"
 
 const SHARE = 10n ** 18n
 const POT = AztecAddress.fromStringUnsafe("0x" + "07".repeat(32))
@@ -36,6 +37,10 @@ const h = vi.hoisted(() => ({
   balances: new Map<string, bigint>(),
   broadcast: vi.fn(async () => "0xbroadcast"),
   find: vi.fn(),
+  tags: [] as (string | null)[],
+  resolve: vi.fn(),
+  ticketRows: [] as { memberIndex: number; ticket: unknown }[],
+  potPaid: vi.fn(async () => undefined),
 }))
 
 vi.mock("../src/platform/storage/walletStorage", () => ({
@@ -90,6 +95,20 @@ vi.mock("../src/features/paylink/splitLink", () => ({
 }))
 vi.mock("../src/features/paylink/potRoster", () => ({
   paylinkEscrowAddress: async () => POT,
+  rosterTags: async () => h.tags,
+  chainBinding: async () => ({ chainId: new Fr(31337n), version: new Fr(1n) }),
+}))
+vi.mock("../src/features/contacts/registryResolution", () => ({
+  resolveTagViaRegistry: (tag: string) => h.resolve(tag),
+}))
+vi.mock("../src/features/contacts/requestActions", () => ({
+  resolveXmtpAddress: async (tag: string) => `xmtp:${tag}`,
+}))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadWalletIdentity: () => ({ handle: "joe" }),
+}))
+vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
+  getRequestBroadcaster: () => ({ broadcastPotPaid: h.potPaid }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -114,15 +133,16 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   landPotPaid: (args: unknown) => h.landPotPaid(args),
   WalletSyncCoordinator: { refreshBalance: () => h.refreshBalance() },
   findPotDepositEscrows: (args: unknown) => h.find(args),
-  PotTicketStore: { get: () => ({ list: async () => [], add: async () => {} }) },
+  PotTicketStore: { get: () => ({ list: async () => h.ticketRows, add: async () => {} }) },
   ticketNeedsRefresh: () => false,
-  quoteSavingsMove: async () => ({
+  getActiveNetworkId: () => "aztec-sandbox",
+  quoteSavingsMove: async (_deps: unknown, _direction: string, amount: bigint) => ({
     escrowTip: SHARE / 10n,
     releaseTip: SHARE / 10n,
     sourceCut: 0n,
     arrivalCut: 0n,
-    fee: 0n,
-    net: 0n,
+    fee: SHARE / 5n,
+    net: amount,
   }),
   readSavingsVault: async () => "0x" + "5b".repeat(20),
   readSavingsPrice: async () => ({ sharePrice: SHARE, apy: 0 }),
@@ -149,6 +169,12 @@ beforeEach(() => {
   h.broadcast.mockClear()
   h.find.mockReset()
   h.find.mockResolvedValue({ found: [], next: 0 })
+  h.tags = []
+  h.resolve.mockReset()
+  h.ticketRows = []
+  h.potPaid.mockClear()
+  h.landPotPaid.mockReset()
+  h.refreshBalance.mockClear()
   h.params = {
     name: "Flights",
     potToken: AztecAddress.fromStringUnsafe(SAVINGS.l2Token),
@@ -315,6 +341,110 @@ describe("arrivals and earnings", () => {
     expect(sync.potEarned(POT.toString(), 100n * SHARE, (5n * SHARE) / 4n)).toBe(15n * SHARE)
     // Below cost there is nothing earned to show.
     expect(sync.potEarned(POT.toString(), 100n * SHARE, SHARE)).toBe(0n)
+  })
+})
+
+describe("paying a member of a pot that saves", () => {
+  const MAYA = AztecAddress.fromBigIntUnsafe(5n)
+  const ME = deps.account.getAddress()
+  const SECRET = Fr.random()
+  const member = () =>
+    ({
+      ...h.params,
+      secret: SECRET,
+      members: [MAYA, ME],
+      signerPubkeys: [],
+    } as unknown as Parameters<typeof sync.buildPotPayment>[0])
+  const registered = (l2Address: AztecAddress) => ({
+    status: "resolved",
+    account: "0x" + "a1".repeat(20),
+    l2Address: l2Address.toString(),
+  })
+
+  it("pays a member with no fresh ticket by their tag, and the approvers' check accepts it", async () => {
+    h.tags = ["maya", null]
+    h.resolve.mockResolvedValue(registered(MAYA))
+    const { out } = await sync.buildPotPayment(member(), POT, { slot: 0 }, 88n * SHARE)
+    expect(out.build).toMatchObject({
+      kind: "outsider",
+      outsider: { recipient: MAYA.toString(), recipientTag: "maya" },
+    })
+    expect(h.resolve).toHaveBeenCalledWith("maya")
+    expect(await sync.potOutProblem({} as never, member(), POT, out)).toBeNull()
+  })
+
+  it("keeps the ticket path for a member with a fresh ticket", async () => {
+    h.tags = ["maya", null]
+    const ticket = await buildPotPayoutTicket({
+      masterSecret: MSK,
+      member: MAYA,
+      recoveryAccount: EthAddress.fromString("0x" + "ac".repeat(20)),
+      potAddress: POT,
+      chainId: new Fr(31337n),
+      version: new Fr(1n),
+      slot: 0,
+      k: 0,
+      factory: ("0x" + "fa".repeat(20)) as `0x${string}`,
+      l1Executor: EthAddress.fromString(SAVINGS.plainWithdrawalExecutor),
+      dai: EthAddress.fromString("0x" + "da".repeat(20)),
+      quote: {
+        escrowTip: SHARE / 10n,
+        releaseTip: SHARE / 10n,
+        withdrawalCutShares: 0n,
+        depositCut: 0n,
+        sharePrice: SHARE,
+      },
+      now: BigInt(Math.floor(Date.now() / 1000)),
+    })
+    h.ticketRows = [{ memberIndex: 0, ticket: payoutTicketToWire(ticket) }]
+    const { out } = await sync.buildPotPayment(member(), POT, { slot: 0 }, 88n * SHARE)
+    expect(out.build).toMatchObject({ kind: "member", member: { memberIndex: 0 } })
+    expect(h.resolve).not.toHaveBeenCalled()
+  })
+
+  it("blocks a member whose name the Registry does not know", async () => {
+    h.tags = ["maya", null]
+    h.resolve.mockResolvedValue({ status: "notFound" })
+    await expect(sync.buildPotPayment(member(), POT, { slot: 0 }, 88n * SHARE)).rejects.toThrow(
+      "@maya can't be paid yet: their name isn't registered.",
+    )
+    // A name that now points at someone else is no better.
+    h.resolve.mockResolvedValue(registered(AztecAddress.fromBigIntUnsafe(9n)))
+    await expect(sync.buildPotPayment(member(), POT, { slot: 0 }, 88n * SHARE)).rejects.toThrow(
+      "@maya can't be paid yet: their name isn't registered.",
+    )
+  })
+
+  it("lands in the member's wallet once, from the pot-paid message the run sends", async () => {
+    h.tags = [null, "joe"]
+    h.resolve.mockResolvedValue(registered(ME))
+    const { out } = await sync.buildPotPayment(member(), POT, { slot: 1 }, 88n * SHARE)
+    await sync.sendPotPaid(out as PotOutLeg, member())
+    expect(h.potPaid).toHaveBeenCalledOnce()
+    const sent = (h.potPaid.mock.calls[0] as unknown as [Record<string, unknown>])[0]
+    expect(sent).toMatchObject({ recipientXmtpAddress: "xmtp:joe", senderTag: "joe" })
+    const content = {
+      ...sent,
+      kind: "pot-paid",
+      requestId: "r1",
+      amountAtomic: String(sent.amountAtomic),
+    } as unknown as Parameters<typeof sync.recordPotPaid>[0]
+    expect(await sync.recordPotPaid(content)).toBe(true)
+    expect(await sync.recordPotPaid(content)).toBe(false)
+
+    h.landPotPaid.mockResolvedValueOnce({
+      claimed: ["9"],
+      landed: [{ inboxIndex: 9n, amount: 88n * SHARE, txHash: "0xcd", blockNumber: 1012n }],
+      scanFrom: 1020n,
+    })
+    await sync.claimPotPaid(deps)
+    const claim = (h.landPotPaid.mock.calls[0] as unknown as [{ salt: Fr; recipient: unknown }])[0]
+    expect(claim.recipient).toEqual(ME)
+    expect(claim.salt.equals(Fr.fromString(sent.salt as string))).toBe(true)
+    expect(h.refreshBalance).toHaveBeenCalledOnce()
+
+    await sync.claimPotPaid(deps)
+    expect(h.landPotPaid).toHaveBeenCalledOnce()
   })
 })
 

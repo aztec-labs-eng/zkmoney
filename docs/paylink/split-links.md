@@ -163,6 +163,7 @@ Every payment out burns zk-sUSDS through the Sky deployment's `SkyWithdrawalExec
 
 - **`SHARE_CAP = TX_AMOUNT_CAP * 4 / 5`.** The largest burn: covers a share price up to 1.25 under the DAI portal's per-deposit cap. `push_out` chunks with `cap_split_shares`; out legs must be at most it.
 - **Approved out legs** (pay, close) carry `[l1_executor, user_payload_hash, amount, Poseidon2(meta)]` in the proposal hash. Every signer rebuilds the escrow and payload hash with oxide's public helpers before Approve (`checkPotOut`).
+- **Paid by tag.** An approved out leg to someone outside the pot, or to a member with no fresh ticket, goes to the recipient's Registry L2 address under `pot-out-salt` and recovers to their Registry L1 account. Signers resolve the tag again before Approve. The run's wallet sends the salt in a `pot-paid` message, and the recipient's wallet claims the deposit. A member's tickets use other salts, so nothing is claimed twice. A tag the Registry does not resolve blocks the payment ("@x can't be paid yet: their name isn't registered.").
 - **Payout tickets.** A permissionless push cannot be trusted with the L1 payload, so each member signs, with their pot key, the destination for their own slot:
 
 ```
