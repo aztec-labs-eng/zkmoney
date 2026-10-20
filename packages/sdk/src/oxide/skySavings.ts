@@ -29,7 +29,14 @@ import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 import { quoteL1OperationTip, type RelayerTipEstimate } from "./l1OperationQuote.js"
 import type { SwapEscrowCall, SwapRecovery } from "./swapOnWithdraw.js"
 import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"
-import { netOfSubsidy, readTipPrices, tipQuote, withTipMargin } from "./tipQuote.js"
+import {
+  PAR_TIP_TOKEN,
+  netOfSubsidy,
+  readTipPrices,
+  tipQuote,
+  withTipMargin,
+  type TipTokenPrice,
+} from "./tipQuote.js"
 
 /** The run opens neither commitment; both only need to be nonzero and field-sized. */
 const SIMULATION_COMMITMENT = `0x00${keccak256(
@@ -38,6 +45,13 @@ const SIMULATION_COMMITMENT = `0x00${keccak256(
 const SIMULATION_NONCE = keccak256(
   new TextEncoder().encode("obsidion.sky-savings.simulation-nonce"),
 )
+/**
+ * What every Sky savings tip is paid and priced in: DAI, at one USD per whole token, as the relayer values an L1
+ * operation's payout. A move out's release pays it after the Sky executor redeems the shares, so sUSDS's vault rate
+ * never prices a tip.
+ */
+export const SKY_TIP_TOKEN: TipTokenPrice = PAR_TIP_TOKEN
+
 /** Gas depends on whether the tip transfer writes a nonzero balance, not on the amount, so 1 wei prices any tip. */
 const SIMULATION_TIP = 1n
 
@@ -93,6 +107,7 @@ export async function quoteSkyEscrowTip(
     executor: deployment.operationExecutor,
     sender: args.sender,
     eth: { feed: ethUsdFeed },
+    token: SKY_TIP_TOKEN,
     payout: SIMULATION_TIP,
     operation: {
       target: deployment.skyEscrowFactory,
@@ -152,7 +167,7 @@ export async function quoteSkyReleaseTip(
   ])
   const baseFee = block.baseFeePerGas ?? 0n
   const [prices, quoted] = await Promise.all([
-    readTipPrices(client, { eth: { feed } }),
+    readTipPrices(client, { eth: { feed }, token: SKY_TIP_TOKEN }),
     // The subsidy pays at the release's gas price: the base fee plus the relayer's priority fee.
     client.call({
       to: withdrawalSubsidy,
