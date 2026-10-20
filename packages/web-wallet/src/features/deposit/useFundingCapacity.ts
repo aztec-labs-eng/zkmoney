@@ -51,10 +51,15 @@ export function useFundingCapacity(input: {
   const [keyAttempt, setKeyAttempt] = useState(0)
   const { rowToken } = input
 
+  // Another row is another bucket: neither the last key nor its failure carries over.
+  useEffect(() => {
+    setKey(undefined)
+    setKeyFailed(false)
+  }, [rowToken])
+
   useEffect(() => {
     let stale = false
     let again: ReturnType<typeof setTimeout> | undefined
-    setKey(undefined)
     activeCapacityKey(rowToken).then(
       (next) => {
         if (stale) return
