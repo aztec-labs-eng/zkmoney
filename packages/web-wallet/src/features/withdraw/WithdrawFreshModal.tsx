@@ -154,7 +154,7 @@ export function WithdrawFreshModal({
   const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
   const quote = useSwapSimulation({
     receiveAsset: fundsAsset,
-    amountAtomic: charged !== undefined ? freshBurnAmount(charged, String(gas), floor) : undefined,
+    amountAtomic: charged !== undefined ? freshBurnAmount(charged, String(gas), floor, DEFAULT_DECIMALS) : undefined,
     recipient,
     network,
     proverTip: speed.pricedTip,
