@@ -55,12 +55,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
-import {
-  getOxideTuple,
-  getPortalTuple,
-  l1PublicClient,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
@@ -106,12 +101,6 @@ export async function currentDeployment(
     : undefined
 }
 
-/** The executor `portal`'s bridge lists today: the one a record from before executor stamps paid. */
-async function listedExecutor(portal: Hex): Promise<Hex | undefined> {
-  const tuple = await getPortalTuple(getConfig(), portal)
-  return resolveWithdrawalWiring(tuple)?.plainWithdrawalExecutor
-}
-
 /**
  * Boot (once per page load) and resume the chain watcher. Returns null when
  * the manifest lacks the oxide-rails coordinates — withdrawals are simply
@@ -148,7 +137,6 @@ export function ensureWithdrawalTracker(
         l1BlockAt: async (ms) =>
           findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
       })
-      await getWithdrawalStore().migrateExecutors(listedExecutor)
       await tracker.resumeAll()
       return tracker
     })()

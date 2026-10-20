@@ -182,6 +182,35 @@ describe("rebuildWithdrawals", () => {
     })
   })
 
+  it("stamps a stored record from before executor stamps with the executor its burn paid", async () => {
+    const store = await newStore()
+    await store.create({
+      localId: "known",
+      version: 1,
+      l2TxHash: KNOWN_TX,
+      recipient: RECIPIENT,
+      recipientProvenance: "saved-recipient",
+      amount: "1",
+      tokenSymbol: "DAI",
+      phase: "awaiting_proven",
+      startTime: 5,
+      deployment: DEPLOYMENT,
+    })
+    const known = EVENTS.find((event) => event.txHash === KNOWN_TX)!
+    const source = makeSource([{ ...known, executor: SWAPPED_EXECUTOR, withdrawalFee: TIP }])
+
+    expect(
+      await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 }),
+    ).toEqual([])
+
+    expect(store.get("known")).toMatchObject({
+      version: 2,
+      phase: "awaiting_proven",
+      deployment: { ...DEPLOYMENT, executor: SWAPPED_EXECUTOR },
+      withdrawalFee: TIP.toString(),
+    })
+  })
+
   it("rebuilds a swap record from the escrow args of the burn's memo", async () => {
     const store = await newStore()
     const SWAP_TX = `0x${"44".repeat(32)}` as Hash
