@@ -230,6 +230,17 @@ describe("SIPA sweep broadcasts", () => {
     }
   })
 
+  it("refuses one token routed through two rows", () => {
+    const { token, broadcaster } = stubs()
+    const sent = address("81")
+    expect(() =>
+      buildSipaSweepBroadcasts(token, broadcaster, {
+        ...params,
+        routes: [route(sent), route(sent, address("72"))],
+      }),
+    ).toThrow("routed through two rows")
+  })
+
   it("does not build a broadcast without a route", () => {
     const { token, broadcaster, notify, broadcasts } = stubs()
     expect(() => buildSipaSweepBroadcasts(token, broadcaster, { ...params, routes: [] })).toThrow(

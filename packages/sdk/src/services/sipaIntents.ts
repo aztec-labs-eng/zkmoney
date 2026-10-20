@@ -332,11 +332,19 @@ export function buildSipaSweepBroadcasts(
     routes: readonly SipaSweepRoute[]
   },
 ): ContractFunctionInteraction[] {
-  const seen = new Set<string>()
-  const routes = params.routes.filter(({ token }) => {
-    const key = token.toLowerCase()
-    return !seen.has(key) && !!seen.add(key)
-  })
+  const byToken = new Map<string, SipaSweepRoute>()
+  for (const route of params.routes) {
+    const known = byToken.get(route.token.toLowerCase())
+    if (
+      known &&
+      (!sameAddress(known.depositSubsidy, route.depositSubsidy) ||
+        !sameAddress(known.portal, route.portal))
+    ) {
+      throw new Error(`Token ${route.token} is routed through two rows`)
+    }
+    byToken.set(route.token.toLowerCase(), known ?? route)
+  }
+  const routes = [...byToken.values()]
   if (!routes.length) throw new Error("A SIPA broadcast needs at least one sweep route")
   return buildSipaBroadcast(
     notifier,
