@@ -17,7 +17,7 @@ const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
 
 // Stable like the real contexts: the source is memoized over them.
 const ctx = vi.hoisted(() => ({
-  aztec: { obsidionWallet: {} },
+  aztec: { obsidionWallet: {}, currentNetwork: { type: "sandbox" } },
   account: { obsidionAccount: {} },
   asset: { tokenService: {} },
   contracts: { contractService: {} },
