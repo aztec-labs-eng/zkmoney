@@ -17,8 +17,10 @@ export interface UpgradeBatchItem {
   /** What the source refunds, before its exit fee. */
   amount: string
   exitFee: string
-  /** Planned and approved, sent to L2, refunded on L1, or received on the destination. */
+  /** Planned, sent to L2, refunded on L1, or received on the destination. */
   state: "planned" | "sent" | "refunded" | "received"
+  /** The user approved its refund; the first batch's approval comes with the run's plan. */
+  approved: boolean
   tx?: string
   startTime: number
 }
@@ -168,6 +170,7 @@ export class UpgradeActivity {
         out.push({
           ...item(run, plan.sourceBatch!, first, true),
           state: received ? "received" : record.bootstrapTx ? "sent" : "planned",
+          approved: true,
           tx: record.bootstrapTx,
         })
       }
@@ -185,6 +188,7 @@ export class UpgradeActivity {
             : batch.broadcastTx
             ? "sent"
             : "planned",
+          approved: !!batch.approved,
           tx: batch.broadcastTx,
         })
       }
