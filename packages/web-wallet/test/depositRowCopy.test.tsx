@@ -62,6 +62,8 @@ describe("what a row's token credits", () => {
     expect(settlementToken(mainnetTokens(), MAINNET_USDC)).toBe(MAINNET_DAI)
     expect(settlementToken(twoRowTokens(), `0x${"ee".repeat(20)}`)).toBeUndefined()
     expect(settlementToken(undefined, ROW_USDC)).toBeUndefined()
+    // A record that predates token tracking was made on the pinned bridge.
+    expect(settlementToken(twoRowTokens("USDC"), undefined)).toBe(ROW_USDC)
   })
 })
 

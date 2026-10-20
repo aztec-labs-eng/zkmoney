@@ -294,10 +294,14 @@ export function settlementSymbol(
   return funded && tokens ? settlementOf(tokens, funded).symbol : fallback
 }
 
-/** The row token a funding in `token` settles on; undefined until read, or for a token the table omits. */
+/**
+ * The row token a funding in `token` settles on: the pinned bridge's for a record that predates token tracking.
+ * Undefined until read, or for a token the table omits.
+ */
 export function settlementToken(
   tokens: DepositTokens | undefined,
   token: string | undefined,
 ): Address | undefined {
-  return token ? tokens?.options.find((t) => sameAddress(t.address, token))?.settlesIn : undefined
+  if (!token) return tokens?.settlement.settlesIn
+  return tokens?.options.find((t) => sameAddress(t.address, token))?.settlesIn
 }
