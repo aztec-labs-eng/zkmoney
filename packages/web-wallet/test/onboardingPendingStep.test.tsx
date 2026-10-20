@@ -433,6 +433,10 @@ vi.mock("../src/features/paylink/usePaylinkDeps", async (importOriginal) => ({
   usePaylinkKit: () => h.paylinkDeps,
   useLinkVoucher: () => h.voucher,
 }))
+vi.mock("../src/features/paylink/chainTime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/paylink/chainTime")>()),
+  latestChainSeconds: async () => 1_000,
+}))
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => h.offer,
 }))
@@ -539,6 +543,7 @@ const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
 const { clearNameGrant } = await import("../src/features/onboarding/nameGrant")
+const { ticketSignupContinuation } = await import("../src/features/paylink/ticketContinuation")
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
@@ -3987,6 +3992,52 @@ describe("the wallet owns signup", () => {
     })
   })
 
+  describe("with a payment link stashed", () => {
+    const LINK = "paylink-frag"
+    beforeEach(() => {
+      sessionStorage.setItem(CLAIM_STASH_KEY, LINK)
+      h.viewLink.mockResolvedValue({ flavor: "direct", status: "unclaimed", claimableFrom: 0 })
+    })
+    const toLinkSignup = () =>
+      expect(h.navigate).toHaveBeenCalledWith(`/link#${LINK}`, {
+        replace: true,
+        state: { receive: "account" },
+      })
+
+    it("Open account with the link still open lands on the link's own signup, never a drawn tag", async () => {
+      await withStubbedAssign(async () => {
+        await render("/claim")
+        await click("Open account")
+        await settleReads()
+        expect(h.drawTag).not.toHaveBeenCalled()
+        toLinkSignup()
+        expect(h.navigate).not.toHaveBeenCalledWith("/")
+      })
+    })
+
+    it("Open account draws a tag as before once the link is claimed", async () => {
+      h.viewLink.mockResolvedValue({ flavor: "direct", status: "claimed" })
+      await withStubbedAssign(async () => {
+        await render("/claim")
+        await click("Open account")
+        await settleReads()
+        expect(h.drawTag).toHaveBeenCalledTimes(1)
+        expect(h.navigate).toHaveBeenCalledWith("/")
+      })
+    })
+
+    it("a tag drawn before the link was stashed gives way to the link's signup", async () => {
+      sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
+      await withStubbedAssign(async () => {
+        await render("/claim", DraftHome)
+        await settleReads()
+      })
+      toLinkSignup()
+      expect(sessionStorage.getItem("obsidion.drawn-offer")).toBeNull()
+      expect(h.createAccount).not.toHaveBeenCalled()
+    })
+  })
+
   it("a named account on the bare step stays too", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
     await withStubbedAssign(async (assign) => {
@@ -4408,6 +4459,70 @@ describe("deposit terms step — before any passkey prompt", () => {
         return { kind: "pending", claim, oxideAccount: ACCOUNT }
       })
 
+    describe("with no ticket for the link (it pays the name's own price)", () => {
+      /** The visitor page's marker for a link with no ticket: the typed name's own schedule. */
+      const paidStash = (amount = 20n * ONE) =>
+        stashTicketSignup({
+          fragment: "paylink-frag",
+          paid: true,
+          schedule: { fee: String(425n * 10n ** 16n), minDeposit: String(15n * 10n ** 16n) },
+          amount: amount.toString(),
+        })
+      const DEPOSIT_LINK = {
+        fragment: "paylink-frag",
+        amount: 20n * ONE,
+        proverTip: 10n ** 18n,
+        speed: "faster",
+      }
+      const STANDARD_CLAIM = { ...CLAIM, terms: { ...WAIVED_CLAIM.terms!, reduced: false } }
+
+      it("picks any name at its price on the same modal, and the link pays it with the tip", async () => {
+        paidStash()
+        h.claimTag.mockImplementation(async (tag: string) => {
+          await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+          return {
+            kind: "pending",
+            claim: STANDARD_CLAIM,
+            oxideAccount: ACCOUNT,
+            depositLink: DEPOSIT_LINK,
+          }
+        })
+        await render("/claim")
+        await typeTag("taga")
+        await clickClaimTag()
+        await settleReads()
+        const cta = ["Continue with your passkey", "Continue", TICKET_CTA].find((l) => button(l))
+        if (cta) await click(cta)
+        await settleReads()
+        // No ticket is redeemed: the link pays the deposit, with the tip its split committed.
+        expect((h.claimTag.mock.calls[0] as unknown[]).slice(8)).toEqual([null, DEPOSIT_LINK])
+        expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+          paylinkFunded: true,
+          paylinkDeposit: true,
+          paylinkId: "id:paylink-frag",
+          proverTip: String(10n ** 18n),
+        })
+        expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])?.activation.state).toBe(
+          "ready",
+        )
+        expect(enteredWallet()).toBe(true)
+      })
+
+      it("a quote the link cannot cover enters at the name's price, and Home claims the link as any other", async () => {
+        paidStash()
+        h.claimTag.mockImplementation(async (tag: string) => {
+          await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+          return { kind: "pending", claim: STANDARD_CLAIM, oxideAccount: ACCOUNT }
+        })
+        await walkToPasskey()
+        await settleReads()
+        expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkId")
+        expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
+        expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
+        expect(enteredWallet()).toBe(true)
+      })
+    })
+
     it("shows the payment's split with the passkey: what the account costs and what is kept", async () => {
       ticketStash({ amount: 20n * ONE })
       const skim = h.skim
@@ -4427,6 +4542,23 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(kept).toBeGreaterThan(15)
         expect(kept).toBeLessThan(20)
         expect(container.textContent).not.toContain(DEPOSIT_TERMS_PENDING)
+      } finally {
+        h.skim = skim
+      }
+    })
+
+    it("shows the ticket's tag free though its fee is above the live sweep fee", async () => {
+      ticketStash({ amount: 20n * ONE })
+      const skim = h.skim
+      h.skim = ONE / 4n
+      try {
+        await render("/claim")
+        await typeTag("taga")
+        await clickClaimTag()
+        await settleReads()
+        expect(
+          container.querySelector('[data-testid="paylink-signup-tag-price"]')?.textContent,
+        ).toBe("Free with ticket")
       } finally {
         h.skim = skim
       }
@@ -4608,6 +4740,30 @@ describe("deposit terms step — before any passkey prompt", () => {
           }
         },
       )
+
+      it("a ticket note that cannot cover the account deposit opens no passkey", async () => {
+        ticketStash({ amount: ONE, threshold: ONE / 2n })
+        await walkToTag()
+        expect(container.textContent).toContain("This payment cannot cover the account deposit.")
+        expect(claimCta()?.disabled).toBe(true)
+      })
+
+      it("a paid link too small for the name goes on to an ordinary deposit", async () => {
+        stashTicketSignup({
+          fragment: "paylink-frag",
+          paid: true,
+          schedule: { fee: String(425n * 10n ** 16n), minDeposit: String(15n * 10n ** 16n) },
+          amount: ONE.toString(),
+        })
+        pendingClaim(CLAIM)
+        await walkToWelcome()
+        expect(container.textContent).not.toContain("cannot cover the account deposit")
+        expect(container.textContent).toContain("so you deposit for it")
+        expect(passkeyCta()?.disabled).toBe(false)
+        await act(async () => passkeyCta()!.click())
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(h.claimTag).toHaveBeenCalledTimes(1)
+      })
 
       it("a note exactly at the threshold opens the passkey", async () => {
         ticketStash({ amount: 5n * ONE, threshold: 5n * ONE })
@@ -6105,6 +6261,42 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("already claimed")
     })
 
+    it("never asks a link-funded registration for a deposit when its link is not on this tab", async () => {
+      screenProps = {}
+      ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: String(ONE),
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkDeposit: true,
+        paylinkId: "id:paylink-frag",
+      })
+      // The link's burn is out; the reload lost the tab's stash.
+      const { WithdrawalStorage: Burns } = await import("@obsidion/front-core")
+      const { webStorage: store } = await import("../src/platform/storage/WebStorageAdapter")
+      await Burns.get(store).create({
+        localId: "wdraw_reload",
+        recipient: getPendingStore().current()!.sipaAddress as Hex,
+        recipientProvenance: "saved-recipient",
+        amount: "1.7",
+        tokenSymbol: "DAI",
+        phase: "submitting",
+        startTime: Date.now(),
+      })
+      await render("/claim/taga")
+      await settleReads()
+      expect(container.textContent).not.toContain(getPendingStore().current()!.sipaAddress)
+      expect(container.textContent).not.toContain("Waiting for deposit")
+      expect(container.textContent).toContain(
+        "Registering @taga. Waiting for the network to sweep the deposit.",
+      )
+    })
+
     it("claims from the pending step on the working beat, and enters once it is sent", async () => {
       screenProps = {}
       // No burn left in the store by an earlier case: this one's claim is ready.
@@ -6486,6 +6678,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         undefined,
         undefined,
         expect.objectContaining({ fragment: "paylink-frag" }),
+        // Its link pays through the ticket, never as the name's own deposit.
+        undefined,
       )
 
       // The link stays stashed for Home's claim; nothing here spends it.

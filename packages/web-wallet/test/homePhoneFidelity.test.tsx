@@ -158,6 +158,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),
+  useLinkVoucher: () => ({ uses: 0 }),
 }))
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => 1_000 }))
 // The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
@@ -167,6 +168,9 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
   pendingTicketRegistration: () => false,
   onTicketRegistrationsChanged: () => () => {},
   ticketHoldNotice: () => undefined,
+  unfundedRegistration: () => null,
+  loadRegistrations: async () => {},
+  releaseLinkDeposit: () => {},
 }))
 vi.mock("../src/features/withdraw/freshAddressAvailability", () => ({
   useFreshAddressAvailable: () => state.fresh,

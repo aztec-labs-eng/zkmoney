@@ -18,6 +18,7 @@ import {
   TxInFlightError,
   useAccountContext,
   useAztecContext,
+  useContractServiceContext,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -88,9 +89,12 @@ import {
   clearTicketSignup,
   peekClaimStash,
   peekTicketSignup,
+  RECEIVE_TO_ACCOUNT,
   updateTicketSignup,
+  type TicketSignupStash,
 } from "../paylink/claimStash"
 import { linkIdentity } from "../paylink/linkIdentity"
+import { openStashedLink } from "../paylink/linkStatus"
 import { endClaim, startClaim } from "../paylink/runningClaims"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import {
@@ -136,6 +140,7 @@ import {
   PasskeyMismatchError,
   reusePasskeyAccount,
   type ClaimTagOutcome,
+  type LinkDeposit,
   type OnboardingKeys,
   type PasskeyHints,
   type SignupStage,
@@ -224,6 +229,7 @@ import {
   floorExceedsAsk,
   quotedRegistrationKind,
   registrationKind,
+  registrationOffer,
   registrationQuote,
   reservedUntil,
   commitRegistrationProverTip,
@@ -373,6 +379,18 @@ function TicketSheet(
   )
 }
 
+/** A `paid` marker's link, with the tip its split committed: it pays the deposit it covers. */
+function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined {
+  if (!marker?.paid || marker.amount === undefined) return undefined
+  return {
+    fragment: marker.fragment,
+    amount: BigInt(marker.amount),
+    proverTip: BigInt(marker.proverTip ?? 0),
+    ...(marker.speed ? { speed: marker.speed } : {}),
+    ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
+  }
+}
+
 /**
  * Signup wizard (/claim/:handle?), ULT-667: a full-bleed invitation page with
  * the signup steps as modals over it — create account (passkey, then the
@@ -447,6 +465,7 @@ export function OnboardingScreen({
   // The registration address's record stays current while its funds move, on every host of signup.
   useSignupDeposits(useRegistrationInCustody())
   const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const { createAccount, setObsidionAccount, obsidionAccount } = useAccountContext()
   const paylinkDeps = useMemo(
     () => (paylinkKit && obsidionAccount ? { ...paylinkKit, account: obsidionAccount } : undefined),
@@ -871,6 +890,15 @@ export function OnboardingScreen({
     setInviteBusy(false)
   }
 
+  /** An open stashed link, which a signup started here picks its name on instead of a draw. */
+  const stashedLinkOpen = () =>
+    fromPaylink || !obsidionWallet || !contractService
+      ? Promise.resolve(null)
+      : openStashedLink({ wallet: obsidionWallet, contractService })
+  /** The link's own signup, which pays for the name when the link can. */
+  const toLinkSignup = (fragment: string) =>
+    navigate(`/link#${fragment}`, { replace: true, state: RECEIVE_TO_ACCOUNT })
+
   /** "Open account": the claim server draws the tag, and the passkey and claim run at once. */
   const createDrawnWallet = async () => {
     setInviteNotice(undefined)
@@ -880,6 +908,9 @@ export function OnboardingScreen({
       attempt: ++createAttempts.current === 1 ? "1" : "2+",
     })
     try {
+      const linked = await stashedLinkOpen()
+      if (gen !== inviteGen.current) return
+      if (linked) return toLinkSignup(linked)
       const { tag, grantToken } = await drawTag()
       if (gen !== inviteGen.current) return
       fireOnboardingEvent("onboarding_tag_drawn")
@@ -901,6 +932,21 @@ export function OnboardingScreen({
     if (startedBeforeBoot && takePreBootCreate()) void createDrawnWallet()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the tap taken before boot
   }, [])
+  // A tag drawn before a link was stashed gives way to the link's signup.
+  useEffect(() => {
+    if (!draftTag || mock) return
+    let live = true
+    void stashedLinkOpen().then((linked) => {
+      if (!live || !linked) return
+      toLinkSignup(linked)
+      setChosenTag(undefined)
+      setDrawnOfferTag(undefined)
+    })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the reads' deps are up
+  }, [draftTag, obsidionWallet, contractService])
   /**
    * Swaps the shown tag for another draw, dropping any kept or picked one; the shown tag stays if the
    * draw fails.
@@ -1311,6 +1357,7 @@ export function OnboardingScreen({
   }
 
   const claimWithAnalytics = (keys: OnboardingKeys) => {
+    const ticketMarker = fromPaylink ? peekTicketSignup() : null
     const elapsed = lapTimer()
     const lap = lapTimer()
     setSignupStage(undefined)
@@ -1327,7 +1374,8 @@ export function OnboardingScreen({
       expectedEarned,
       undefined,
       undefined,
-      fromPaylink ? peekTicketSignup() : null,
+      ticketMarker?.paid ? null : ticketMarker,
+      linkDeposit(ticketMarker),
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
       // here; a submitted op fires it from the detection tick once the Registry read settles, with
@@ -1476,7 +1524,11 @@ export function OnboardingScreen({
       return
     }
     let ticket = fromPaylink ? peekTicketSignup() : null
-    if (ticket && !wireTermsFundTicket(outcome.claim.terms)) {
+    if (ticket?.paid) {
+      // A link that cannot cover the name's own price is claimed on Home as any other.
+      if (!outcome.depositLink) clearTicketSignup()
+      ticket = null
+    } else if (ticket && !wireTermsFundTicket(outcome.claim.terms)) {
       if (!outcome.ticketUnavailable) {
         await abandonPendingRegistration()
         throw new Error(PAYLINK_TICKET_REFUSED_MESSAGE)
@@ -1492,6 +1544,7 @@ export function OnboardingScreen({
       checkpointRegistrationTerms(outcome.oxideAccount, handle, outcome.claim, {
         earnedExpected: expectedEarned,
         ticket,
+        depositLink: outcome.depositLink,
       }),
     )
     setFreshClaim(outcome.claim)
@@ -2047,6 +2100,9 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
+  // The link's burn is on its way to this registration, so no deposit is asked for it, whether or
+  // not its link is on this tab.
+  const linkBurnOut = stage === "funding" && registrationOffer(terms).funding === "paylink"
   const pendingUrgent =
     openPending &&
     (custodyHeld || (!record.broadcast && !paylinkStashed)) &&
@@ -2056,7 +2112,7 @@ export function OnboardingScreen({
   useEffect(() => {
     if (!fromPaylink || !ticketFragment || !obsidionWallet || mock) return
     if (step !== "tag" && step !== "terms") return
-    prewarmGoldenTicket(obsidionWallet, ticketFragment)
+    if (!peekTicketSignup()?.paid) prewarmGoldenTicket(obsidionWallet, ticketFragment)
     oxideEnvFor(config).catch(() => {})
   }, [fromPaylink, ticketFragment, obsidionWallet, mock, step, config])
   const readChain = (step === "terms" || step === "pending") && !mock
@@ -2230,6 +2286,7 @@ export function OnboardingScreen({
           cuts: ticketCuts,
           sweepFee: relayerFee,
           proverTip: ticketProverTip,
+          ticket: !ticketStash.paid,
         })
       : undefined
   const chainLabel = depositChainLabel(config)
@@ -2390,6 +2447,9 @@ export function OnboardingScreen({
     }
     if (registrationsPaused) {
       return `@${pendingTag} is held for you. No deposit is needed right now.`
+    }
+    if (linkBurnOut && !paylinkStashed) {
+      return `Registering @${pendingTag}. Waiting for the network to sweep the deposit.`
     }
     if (awaitingDeposit && paylinkStashed) {
       return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
@@ -2647,7 +2707,10 @@ export function OnboardingScreen({
     fromPaylink &&
     !!ticketStash &&
     (paylinkQuote === undefined || paylinkQuote.tagWaived === undefined)
-  const ticketUncovered = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
+  // A paid link too small for the name goes on to an ordinary deposit, and Home claims it as any
+  // other payment: only a ticket signup is held for it.
+  const linkShort = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
+  const ticketUncovered = linkShort && !ticketStash?.paid
   // The cut and the sweep fee price the split; while either is unread the hold says so.
   const ticketFeeUnread =
     fromPaylink && !!ticketStash && (sweepDeductions === undefined || relayerFee === undefined)
@@ -2655,7 +2718,9 @@ export function OnboardingScreen({
   // account resumes what it committed; its redeem checks the live threshold before spending.
   const ticketThreshold =
     fromPaylink && ticketStash && !resumingTicket
-      ? ticketEligibility(ticketStash.amount, ticketStash.threshold)
+      ? ticketStash.paid
+        ? undefined
+        : ticketEligibility(ticketStash.amount, ticketStash.threshold)
       : undefined
   const ticketHeld =
     ticketUnpriced ||
@@ -2695,6 +2760,12 @@ export function OnboardingScreen({
         {ticketUncovered && (
           <p className="ww-invite-modal-error" role="alert">
             This payment cannot cover the account deposit.
+          </p>
+        )}
+        {linkShort && !ticketUncovered && (
+          <p className="ww-reg-sheet__note">
+            This payment cannot cover the name, so you deposit for it. The payment goes to your
+            balance.
           </p>
         )}
         {ticketFeeUnread && chainReads.retrying && (
@@ -2842,6 +2913,7 @@ export function OnboardingScreen({
   const pendingAddressShown =
     step === "pending" &&
     !paylinkPending &&
+    !linkBurnOut &&
     !ticketBlocked &&
     openPending &&
     !wrongChain &&
@@ -2933,6 +3005,7 @@ export function OnboardingScreen({
             tokenDecimals: tokenDecimalsForNetwork(config.network),
             tokenSymbol: WALLET_TOKEN_SYMBOL,
             senderTag: ticketStash?.senderTag,
+            paid: ticketStash?.paid,
           }}
           initialHandle={handle || undefined}
           busy={inviteBusy}
