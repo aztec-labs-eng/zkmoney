@@ -248,6 +248,15 @@ describe("boundTicketSignup / ticketSignupCommitted", () => {
     expect(boundTicketSignup(bound)?.fragment).toBe("paylink-frag")
   })
 
+  it("rebuilds a deposit the link pays at the name's price as paid, never as a ticket", () => {
+    stashClaimLink("paylink-frag")
+    const paid = ticketBoundTerms({ account: ACCOUNT, deadline: 1, paylinkDeposit: true })
+    expect(boundTicketSignup(paid)).toMatchObject({ fragment: "paylink-frag", paid: true })
+    expect(
+      boundTicketSignup(ticketBoundTerms({ account: ACCOUNT, deadline: 1 })),
+    ).not.toHaveProperty("paid")
+  })
+
   it("selects the link's registration rather than a newer unrelated record, until it settles", async () => {
     const store = PendingRegistrationStore.get(webStorage)
     expect(ticketSignupCommitted("paylink-frag")).toBe(false)

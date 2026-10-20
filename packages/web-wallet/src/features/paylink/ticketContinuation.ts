@@ -53,7 +53,13 @@ function markerFor(terms: RegistrationTerms, fragment: string): TicketSignupStas
       senderTag: marker.senderTag ?? stored.senderTag,
     }
   if (terms.fee === undefined || terms.minDeposit === undefined) return null
-  return { fragment, schedule: { fee: terms.fee, minDeposit: terms.minDeposit }, ...stored }
+  return {
+    fragment,
+    schedule: { fee: terms.fee, minDeposit: terms.minDeposit },
+    // No ticket priced a deposit the link pays, so its split shows the name's price.
+    ...(terms.paylinkDeposit ? { paid: true as const } : {}),
+    ...stored,
+  }
 }
 
 /**
