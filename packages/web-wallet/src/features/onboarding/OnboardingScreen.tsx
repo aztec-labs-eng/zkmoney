@@ -161,11 +161,14 @@ import {
   registrationTermsAreInUse,
   runDetectionTick,
 } from "./webRegistration"
-import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { ActivationDraft } from "./ActivationHome"
 import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
-import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
+import {
+  confirmRegistrationTag,
+  useRegistrationInCustody,
+  useRegistrationStage,
+} from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -206,6 +209,7 @@ import { TicketPaymentCard, ticketClaimLabel } from "./steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { WelcomeStep } from "./steps/WelcomeStep"
 import { useDepositWatch } from "./useDepositWatch"
+import { useSignupDeposits } from "../deposit/useSipaDeposits"
 import {
   depositChainLabel,
   loadRegistrationTerms,
@@ -440,6 +444,8 @@ export function OnboardingScreen({
   const entryCohort = routeHandle ? "link" : "direct"
   const navigate = useNavigate()
   const config = getConfig()
+  // The registration address's record stays current while its funds move, on every host of signup.
+  useSignupDeposits(useRegistrationInCustody())
   const { obsidionWallet } = useAztecContext()
   const { createAccount, setObsidionAccount, obsidionAccount } = useAccountContext()
   const paylinkDeps = useMemo(
@@ -589,6 +595,8 @@ export function OnboardingScreen({
   // that enter on their own stand down from then on: only the retry enters, once.
   const [identityRetry, setIdentityRetry] = useState<() => Promise<void>>()
   const entryRetryRef = useRef(false)
+  // An identity save is out: the effects that enter on their own may fire again before it lands.
+  const enteringRef = useRef(false)
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
   // The pill's own read of the address is out.
   const [reading, setReading] = useState(false)
@@ -1538,6 +1546,8 @@ export function OnboardingScreen({
 
   /** Reloaded-tab completion: the record carries the identity and no wizard step remains. */
   const enterWithRecordIdentity = async (rec: PendingRegistrationRecord) => {
+    if (enteringRef.current) return
+    enteringRef.current = true
     try {
       await saveWalletIdentity({
         handle: rec.tag,
@@ -1553,6 +1563,8 @@ export function OnboardingScreen({
         retry: { label: "Retry entering wallet", run: () => void retry() },
       })
       return
+    } finally {
+      enteringRef.current = false
     }
     setIdentityRetry(undefined)
     if (rec.phase === "confirmed") clearNameGrant(rec.tag)
@@ -2229,19 +2241,12 @@ export function OnboardingScreen({
   // promotes the record right away instead of waiting for the detection cadence. A funded record
   // is watched too, while unswept: its refund action reads what the address holds now.
   const watchedDeposit = useDepositWatch(
-    config,
     openPending && !wrongChain && !mock && record && canManualRegistrationSweep(record)
-      ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
+      ? (record.sipaAddress as Address)
       : null,
   )
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
-  // Seen here first: the rail carries it from now on.
-  useEffect(() => {
-    if (!mock && record && depositSeen > 0n) {
-      void noteRegistrationDepositSeen(record.sipaAddress, depositSeen)
-    }
-  }, [mock, record, depositSeen])
   const depositSeenAny = awaitingDeposit && depositSeen > 0n
   // Only an earned tag has a cheaper price to restart at; a paid deposit is watched, not refunded.
   const needsRefund =

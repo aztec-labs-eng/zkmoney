@@ -122,6 +122,7 @@ Measured 2026-10-20, previous pipeline at `7da9b5f59`:
 | Steady pass | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP |
 | Slow-lane turn (previous: every 5 min) | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP |
 | First pass on previous storage | — | 0.6 s, 3 HTTP |
+| Watched tick, no new block (observe-only) | — | 0.2 s, 1 HTTP, 1 RPC |
 
 On previous storage nothing is claimed twice: every recorded sweep is ledgered, and the history read is one request per log query. A fresh device checks every unclaimed sweep's nullifier before any claim, in batched `findLeavesIndexes` lookups (100 per request, all requests at once). A sweep whose deposit was spent is recorded claimed with no readiness read and no PXE claim, so 25 replayed spent deposits cost one L2 request instead of 75. A deposit stored on another device but unspent has no nullifier yet, and is claimed into this PXE as before.
 
@@ -134,6 +135,7 @@ On previous storage nothing is claimed twice: every recorded sweep is ledgered, 
 | Steady tick | 1 + T + 2 `getLogs`, 1 multicall, and a full rescan of every settled SIPA every 5 minutes | 3 `getLogs`, 1 multicall |
 | Fresh device, N replayed | Two rounds of R-chunk scans one after another, a receipt per sweep, and a PXE claim attempt per sweep | 3 `getLogs` (one request each), no receipts, one batched nullifier lookup |
 | Registration or upgrade event | `getCode` and an R-chunk `Sweep` scan each | Nothing extra |
+| A screen watching an address | 1 balance read per screen every 5–10 s, beside the rail's own tick | 1 `eth_blockNumber` per 4 s; a steady-tick observation once per block |
 
 ## Stranded funds
 
@@ -156,5 +158,5 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 1. **The observation and the rail.** The sdk readers (portal deposits by commitment, token flows by topic, holdings), the per-deployment cursor, and `syncSipaDeposits` reading the observation. Implemented.
 1b. **The rail's gaps.** Stray deposits adopted, reorg demotion re-reads history, overdue sweeps published again. Implemented.
 2. **Registration on the rail.** Implemented. The registration tick reads its address's record (`heldBalance`, the sweep ledger, `fundingTxHash`) instead of reading L1; only the schedule floor's immutables stay L1 reads. Signup (`/claim`) runs the rail as an observe-only pass while its registration holds custody: L1 reads and record writes, no events, readiness reads or claims, and no asset layer, so the sponsored account setup beside it keeps the PXE. The full rail claims once the wallet routes mount.
-3. **One balance source for the UI.** `useDepositWatch`, the deposit screen and the receive code read the rail's observation and wake the pass.
+3. **One balance source for the UI.** Implemented. `useDepositWatch`, the deposit sheet, the receive code and the registration detail read the address's record (`heldBalance`, a funded record, `sweepTxHash`) instead of reading L1. `depositPasses` is the one scheduler of observe-only passes: the wallet routes observe the wallet's account only while a screen watches (every 4 s), and signup observes its registration's account every 12 s while it holds custody, 4 s while watched. A pass whose head has not passed the cursor, with every SIPA already read through it, reads only the head, so watching costs one `eth_blockNumber` per tick and a full observation once per block. The gateway runs one pass at a time, so observe-only and full passes never write the same records together. Signup keys off the pending registration record, so a signup reloaded before it saved the wallet identity still observes. Still reading L1 on their own: the registration funding detail (`useFundingTransfer`, the total funded across tokens, which the record does not keep), the refund and recovery actions' just-in-time balance reads, the resolver payment watcher, and the migration readers of phase 4.
 4. **Migration and retired generations.** The metadata observer and the historic probe add their SIPAs as subjects of their deployment's observation.

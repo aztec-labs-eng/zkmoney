@@ -521,6 +521,7 @@ const { LostRegistrationNoticeCard } = await import(
 const { applyIdentityOutcome, getPendingStore } = await import(
   "../src/features/onboarding/webRegistration"
 )
+const { provideFakeDepositRail } = await import("./fakeDepositRail")
 const { NameTakenError, PasskeyMismatchError } = await import(
   "../src/features/onboarding/oxideOnboarding"
 )
@@ -685,6 +686,12 @@ beforeEach(async () => {
   // The asked total must come from the constants here, never from a developer's .env.local.
   vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")
   resetRegistrationStores()
+  // The rail observes the open registration's address: what the fake token answers for it.
+  provideFakeDepositRail({
+    addresses: () => [getPendingStore().current()?.sipaAddress],
+    held: () => h.balanceRead ?? h.balance,
+    token: () => getPendingStore().current()?.depositToken as Hex | undefined,
+  })
   h.prepareRefund.mockReset()
   h.recoverDeposit.mockReset()
   h.l1.account = null

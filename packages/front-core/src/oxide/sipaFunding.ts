@@ -6,7 +6,6 @@
 import { zeroAddress, type Address, type Hash, type PublicClient } from "viem"
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import {
-  readFundingTransfers,
   readSipaFundingStatus,
   type SipaFundingStatus,
   type SipaFundingTransfer,
@@ -139,28 +138,6 @@ export async function readSipaBalance(
   tokens: readonly [SipaFundingToken, ...SipaFundingToken[]],
 ): Promise<bigint> {
   return (await readSipaHolding(publicClient, sipa, tokens)).status.scaledBalance
-}
-
-/** The earliest transfer into `sipa` across `fundingTokens`: a SIPA is single-use, so it is the deposit. */
-export async function readFirstFunding(
-  publicClient: PublicClient,
-  sipa: Address,
-  fundingTokens: readonly SipaFundingToken[],
-  fromBlock?: bigint,
-  toBlock?: bigint,
-): Promise<{ transfer: SipaFundingTransfer; token: SipaFundingToken } | undefined> {
-  const perToken = await Promise.all(
-    fundingTokens.map((token) =>
-      readFundingTransfers(
-        publicClient as never,
-        token.address as never,
-        sipa as never,
-        fromBlock,
-        toBlock,
-      ),
-    ),
-  )
-  return firstFunding(perToken, fundingTokens)
 }
 
 /** The earliest of `perToken[i]`, the transfers of `fundingTokens[i]` into one SIPA. */

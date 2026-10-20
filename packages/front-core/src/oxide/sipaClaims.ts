@@ -178,7 +178,8 @@ export interface SipaDepositSyncDeps {
   /**
    * Reads L1 and writes records only: no L2 events, no readiness reads, no claims. A claimable sweep
    * keeps its claim inputs for a full pass. For a surface that must not compete with the PXE, such
-   * as signup's sponsored account setup.
+   * as signup's sponsored account setup, or a screen watching an address. It reads only the head
+   * while the head has not passed the cursor.
    */
   observeOnly?: boolean
   /**
@@ -485,6 +486,15 @@ export async function syncSipaDeposits(
       const start = windowStart(deps.store.get(address), cursor)
       if (start !== undefined) run.record(markForRescan(deps, address, start))
     }
+    // Observing only, with every SIPA read through a cursor the head has not passed: nothing is new.
+    if (
+      deps.observeOnly &&
+      cursor !== undefined &&
+      head <= cursor &&
+      unplanned.length === 0 &&
+      planned.every((p) => p.owner?.observedFrom && !p.owner.rescanFrom)
+    )
+      return result
     const backfillFrom = planned.some((p) => windowStart(p.owner, cursor) === undefined)
       ? (await historyStart()) ?? lookbackStart(head)
       : 0n
@@ -1285,11 +1295,16 @@ async function scanOne(due: DueScan): Promise<void> {
       decided: !undecided,
       balances: observed.balances,
     })
+    const before = deps.store.get(sipaAddress) ?? record
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
     // sweep overwrites `amount` with the net. An unpriced pass writes neither, and the UI shows
-    // the gross until a later pass reads the fee.
+    // the gross until a later pass reads the fee. Funds first seen with no funding block to date
+    // them start the record's clock: the feed sorts it as new and the overdue sweep counts from then.
     const funded = {
+      ...(funding.balance > 0n && startTime === undefined && before && isUnfundedSipaDeposit(before)
+        ? { startTime: run.now }
+        : {}),
       amount: formatUnits(funding.balance, fundedWith.decimals),
       ...(priced ? { fee: (fee + cut).toString(), fpcFundingCut: cut.toString() } : {}),
       tokenAddress: fundedWith.address,
@@ -1299,7 +1314,6 @@ async function scanOne(due: DueScan): Promise<void> {
     }
     // A listed sweep the observation no longer shows is dropped here.
     const scanned = covered(due)
-    const before = deps.store.get(sipaAddress) ?? record
     const paidAgain = funding.balance > 0n && !!before && claimedBefore(before)
     const resweepable = (before?.origin ?? fallback.origin)?.resweepable !== false
     if (unsweepable && funding.balance > 0n) {
