@@ -1,14 +1,14 @@
 import {
   bridgeByToken,
   featureBridge,
-  requireNonZeroL1Address,
-  type OxideBridge,
+  isAllZeroHex,
   type OxideDeployment,
   type OxideFeature,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { SkyEscrowFactoryAbi } from "@oxide/experiments/sky/sky_savings.js"
 import type { Address, PublicClient } from "viem"
+import { logger } from "src/utils/logger"
 import type { SavingsDirection } from "./types"
 
 /** The Etherplan project of oxide's Sky savings feature. */
@@ -44,62 +44,61 @@ export function skyFeature(deployment: OxideDeployment): OxideFeature | undefine
   return deployment.features?.find((feature) => feature.project === SKY_PROJECT)
 }
 
-function roleBridges(
+const isUsableAddress = (value: string | undefined): value is Address =>
+  !!value && /^0x[0-9a-fA-F]{40}$/.test(value) && !isAllZeroHex(value)
+
+/**
+ * The Sky savings `feature` lists. Undefined, with the reason logged, where it binds no bridge of the deployment in a
+ * role or lists no usable contract: Savings then stays hidden.
+ */
+function featureSkySavings(
   deployment: OxideDeployment,
   feature: OxideFeature,
-): { main: OxideBridge; savings: OxideBridge } {
+): SkySavings | undefined {
   const main = featureBridge(deployment, feature, SKY_ROLES.main)
   const savings = featureBridge(deployment, feature, SKY_ROLES.savings)
-  if (!main || !savings) {
-    const role = main ? SKY_ROLES.savings : SKY_ROLES.main
-    throw new Error(
-      `Sky feature ${feature.id} binds no ${role} bridge of deployment ${deployment.label}`,
+  const factory = feature.contracts.skyEscrowFactory
+  const executor = feature.contracts.skyWithdrawalExecutor
+  const unusable = (what: string) => {
+    logger.warn(
+      `[savings] Sky feature ${feature.id} of deployment ${deployment.label} has no usable ${what}; no Savings there`,
     )
+    return undefined
   }
-  return { main, savings }
+  if (!main) return unusable(`${SKY_ROLES.main} bridge`)
+  if (!savings) return unusable(`${SKY_ROLES.savings} bridge`)
+  if (!isUsableAddress(factory)) return unusable("skyEscrowFactory")
+  if (!isUsableAddress(executor)) return unusable("skyWithdrawalExecutor")
+  return {
+    deployments: { main: main.tuple, savings: savings.tuple, skyExecutor: executor },
+    factory: {
+      address: factory,
+      dai: main.underlying as Address,
+      sUsds: savings.underlying as Address,
+    },
+  }
 }
 
 /**
- * Sky savings on `deployment`: the escrow factory and withdrawal executor its Sky feature lists, between the bridges
- * the feature binds by role. Undefined where the deployment names no Sky savings.
- *
- * A deployment without the feature falls back to a `skyEscrowFactory` published beside its fields: its bridges are
- * the rows of the tokens the factory moves, and the Sky executor is the sUSDS bridge's executor.
+ * The Sky savings of a `skyEscrowFactory` published beside the deployment's fields: its bridges are the rows of the
+ * tokens the factory moves, and the Sky executor is the sUSDS bridge's executor. Undefined, logged, where the factory
+ * moves tokens of no bridge of the deployment.
  */
-export async function resolveSkySavings(
+async function factorySkySavings(
   client: Pick<PublicClient, "readContract">,
   deployment: OxideDeployment,
+  address: Address,
 ): Promise<SkySavings | undefined> {
-  const feature = skyFeature(deployment)
-  if (feature) {
-    const { main, savings } = roleBridges(deployment, feature)
-    const contract = (name: string) =>
-      requireNonZeroL1Address(feature.contracts[name], `${feature.id}.${name}`) as Address
-    return {
-      deployments: {
-        main: main.tuple,
-        savings: savings.tuple,
-        skyExecutor: contract("skyWithdrawalExecutor"),
-      },
-      factory: {
-        address: contract("skyEscrowFactory"),
-        dai: main.underlying as Address,
-        sUsds: savings.underlying as Address,
-      },
-    }
-  }
-  const address = deployment.bridges.find((bridge) => bridge.tuple.skyEscrowFactory)?.tuple
-    .skyEscrowFactory as Address | undefined
-  if (!address) return undefined
   const read = (functionName: "DAI" | "SUSDS") =>
     client.readContract({ address, abi: SkyEscrowFactoryAbi, functionName }) as Promise<Address>
   const [dai, sUsds] = await Promise.all([read("DAI"), read("SUSDS")])
   const main = bridgeByToken(deployment, dai)
   const savings = bridgeByToken(deployment, sUsds)
   if (!main || !savings) {
-    throw new Error(
-      `The Sky escrow factory ${address} moves ${dai} and ${sUsds}, not tokens of deployment ${deployment.label}`,
+    logger.warn(
+      `[savings] The Sky escrow factory ${address} moves ${dai} and ${sUsds}, not tokens of deployment ${deployment.label}`,
     )
+    return undefined
   }
   return {
     deployments: {
@@ -111,21 +110,48 @@ export async function resolveSkySavings(
   }
 }
 
+const publishedFactory = (deployment: OxideDeployment): Address | undefined =>
+  deployment.bridges.find((bridge) => bridge.tuple.skyEscrowFactory)?.tuple.skyEscrowFactory as
+    | Address
+    | undefined
+
 /**
- * The bridges the Sky feature listing `factory` binds, in any of `deployments`: where an older move's escrow deposits.
- * Undefined where no deployment lists that factory.
+ * Sky savings on `deployment`: the escrow factory and withdrawal executor its Sky feature lists, between the bridges
+ * the feature binds by role. A deployment without the feature falls back to a `skyEscrowFactory` published beside
+ * its fields. Undefined where the deployment names no usable Sky savings.
  */
-export function skyBridgesOfFactory(
+export async function resolveSkySavings(
+  client: Pick<PublicClient, "readContract">,
+  deployment: OxideDeployment,
+): Promise<SkySavings | undefined> {
+  const feature = skyFeature(deployment)
+  if (feature) return featureSkySavings(deployment, feature)
+  const address = publishedFactory(deployment)
+  return address ? factorySkySavings(client, deployment, address) : undefined
+}
+
+/**
+ * The bridges `factory` moves between, in any of `deployments`: where an older move's escrow deposits. A Sky feature
+ * that lists the factory names them; else a deployment that publishes it beside its fields. Undefined where none does.
+ */
+export async function skyBridgesOfFactory(
+  client: Pick<PublicClient, "readContract">,
   deployments: readonly OxideDeployment[],
   factory: string,
-): { main: OxideEnvTuple; savings: OxideEnvTuple } | undefined {
+): Promise<{ main: OxideEnvTuple; savings: OxideEnvTuple } | undefined> {
   for (const deployment of deployments) {
     for (const feature of deployment.features ?? []) {
       const listed = feature.contracts.skyEscrowFactory
       if (feature.project !== SKY_PROJECT || !listed || !sameAddress(listed, factory)) continue
-      const { main, savings } = roleBridges(deployment, feature)
-      return { main: main.tuple, savings: savings.tuple }
+      const sky = featureSkySavings(deployment, feature)
+      if (sky) return { main: sky.deployments.main, savings: sky.deployments.savings }
     }
+  }
+  for (const deployment of deployments) {
+    const published = publishedFactory(deployment)
+    if (!published || !sameAddress(published, factory)) continue
+    const sky = await factorySkySavings(client, deployment, published)
+    if (sky) return { main: sky.deployments.main, savings: sky.deployments.savings }
   }
   return undefined
 }

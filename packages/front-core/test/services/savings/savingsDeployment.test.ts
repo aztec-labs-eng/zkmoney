@@ -113,7 +113,8 @@ describe("resolveSkySavings", () => {
     ).resolves.toBeUndefined()
   })
 
-  it("refuses a feature that binds no DAI bridge of the deployment", async () => {
+  it("finds no Savings, and says why, on a feature that binds no DAI bridge of the deployment", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const feature = {
       "fea-sky-sandbox": {
         ...SKY_FEATURE["fea-sky-sandbox"],
@@ -123,28 +124,44 @@ describe("resolveSkySavings", () => {
 
     await expect(
       resolveSkySavings(factoryClient(), deploymentOf(manifest({ features: feature }))),
-    ).rejects.toThrow(/binds no dai bridge of deployment sandbox/)
+    ).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/no usable dai bridge/))
+    warn.mockRestore()
   })
 
-  it("refuses a feature that lists no executor", async () => {
+  it("finds no Savings on a feature that lists no usable executor", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const feature = {
       "fea-sky-sandbox": {
         ...SKY_FEATURE["fea-sky-sandbox"],
-        contracts: { skyEscrowFactory: FACTORY },
+        contracts: { skyEscrowFactory: FACTORY, skyWithdrawalExecutor: `0x${"0".repeat(40)}` },
       },
     }
 
     await expect(
       resolveSkySavings(factoryClient(), deploymentOf(manifest({ features: feature }))),
-    ).rejects.toThrow(/skyWithdrawalExecutor/)
+    ).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/no usable skyWithdrawalExecutor/))
+    warn.mockRestore()
   })
 
-  it("refuses a fallback factory that moves tokens of no bridge", async () => {
+  it("finds no Savings where the fallback factory moves tokens of no bridge", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const client = { readContract: vi.fn(async () => l1("77")) }
 
     await expect(
       resolveSkySavings(client, deploymentOf(manifest({ skyEscrowFactory: FACTORY }))),
-    ).rejects.toThrow(/not tokens of deployment sandbox/)
+    ).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/not tokens of deployment sandbox/))
+    warn.mockRestore()
+  })
+
+  it("fails a fallback whose factory cannot be read, so the read is tried again", async () => {
+    const client = { readContract: vi.fn(async () => Promise.reject(new Error("rpc down"))) }
+
+    await expect(
+      resolveSkySavings(client, deploymentOf(manifest({ skyEscrowFactory: FACTORY }))),
+    ).rejects.toThrow("rpc down")
   })
 })
 
@@ -162,13 +179,28 @@ describe("savingsSourceExecutor", () => {
 })
 
 describe("skyBridgesOfFactory", () => {
-  it("finds the bridges of the feature that lists a factory, in any case", () => {
+  it("finds the bridges of the feature that lists a factory, in any case, and reads nothing", async () => {
+    const client = factoryClient()
     const deployments = [deploymentOf(manifest({ features: SKY_FEATURE }))]
 
-    const bridges = skyBridgesOfFactory(deployments, FACTORY.toUpperCase().replace("0X", "0x"))
+    const bridges = await skyBridgesOfFactory(
+      client,
+      deployments,
+      FACTORY.toUpperCase().replace("0X", "0x"),
+    )
 
     expect(bridges?.main.portal).toBe(MAIN_PORTAL)
     expect(bridges?.savings.portal).toBe(SAVINGS_PORTAL)
-    expect(skyBridgesOfFactory(deployments, l1("0f"))).toBeUndefined()
+    expect(client.readContract).not.toHaveBeenCalled()
+    await expect(skyBridgesOfFactory(client, deployments, l1("0f"))).resolves.toBeUndefined()
+  })
+
+  it("finds the bridges of a factory a deployment publishes beside its fields", async () => {
+    const deployments = [deploymentOf(manifest({ skyEscrowFactory: FACTORY }))]
+
+    const bridges = await skyBridgesOfFactory(factoryClient(), deployments, FACTORY)
+
+    expect(bridges?.main.portal).toBe(MAIN_PORTAL)
+    expect(bridges?.savings.portal).toBe(SAVINGS_PORTAL)
   })
 })
