@@ -781,7 +781,8 @@ export function OnboardingScreen({
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     startedAtRef.current = performance.now()
-    if (startedReported) return
+    // A ticket signup's start is the link page's offer, reported there.
+    if (fromPaylink || startedReported) return
     startedReported = true
     fireOnboardingEvent("onboarding_started", {
       entry: entryCohort,
@@ -1069,7 +1070,6 @@ export function OnboardingScreen({
    */
   const acquireAndClaim = async (
     acquire: (gen: number, signal: AbortSignal) => Promise<OnboardingKeys>,
-    mode: "create" | "enter",
   ) => {
     setModalError(undefined)
     setModalRefusal(undefined)
@@ -1102,10 +1102,15 @@ export function OnboardingScreen({
             ? "paid"
             : "random"
           : undefined
+      // Sent before a ticket resume or session reload can leave the page: the request outlives it.
+      fireOnboardingEvent("onboarding_account_created", {
+        duration_ms: elapsed(),
+        mode: lastAttempt.current === CREATE_PASSKEY ? "create" : "enter",
+        route,
+      })
       if (route) rememberRegistrationRoute(handle, route)
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
-      fireOnboardingEvent("onboarding_account_created", { duration_ms: elapsed(), mode, route })
       setCreateBusyPhase("claim")
       await applyClaimOutcome(await claimWithAnalytics(keys))
       // Kept at signup: the tag is settled, so its address may be broadcast.
@@ -1135,10 +1140,7 @@ export function OnboardingScreen({
           setStep("claim")
         }
       } else {
-        fireEvent("action_failed", {
-          action: mode === "create" ? "create_account" : "enter_passkey",
-          code,
-        })
+        fireEvent("action_failed", { action: "create_account", code })
         if (!PASSKEY_STEP_CODE.test(code)) {
           fireOnboardingEvent("onboarding_failed", { step: "account", code })
         }
@@ -1193,7 +1195,7 @@ export function OnboardingScreen({
             ...attempted,
           })
         } else {
-          setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
+          setModalError(passkeyErrorMessage(err))
         }
       }
     } finally {
@@ -1354,6 +1356,13 @@ export function OnboardingScreen({
           attempted.ticketAttemptId = ticket.attemptId
         }
         getAuthService()?.useLaptopCreation?.(creation ?? PHONE_CREATION, choice)
+        // Counted when the creation is asked for: a held sheet or a refused ticket restart is none.
+        if (fromPaylink) {
+          fireOnboardingEvent("onboarding_create_attempted", {
+            attempt: ++createAttempts.current === 1 ? "1" : "2+",
+            entry: "ticket",
+          })
+        }
         return createAccount(false, AUTH_TYPE.WEB_AUTHN, statusForAttempt(own), handle, undefined, {
           route,
           signal,
@@ -1366,7 +1375,7 @@ export function OnboardingScreen({
         })
       })
       return collectOnboardingKeys(account)
-    }, "create")
+    })
   }
 
   const claimWithAnalytics = (keys: OnboardingKeys) => {

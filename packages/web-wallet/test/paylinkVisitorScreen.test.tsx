@@ -24,6 +24,7 @@ const bell: {
 } = {}
 const stashClaimLink = vi.fn()
 const fireEvent = vi.fn()
+const fireOnboardingEvent = vi.fn()
 
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
@@ -101,7 +102,7 @@ vi.mock("../src/ui/NotificationsBell", () => ({
     return <div data-testid="bell" />
   },
 }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent }))
+vi.mock("../src/lib/analytics", () => ({ fireEvent, fireOnboardingEvent }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({ cashOutLink: vi.fn() }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum", badge: "pending" }),
@@ -584,6 +585,100 @@ describe("PaylinkVisitorScreen", () => {
     expect(clearTicketSignup).toHaveBeenCalledOnce()
     expect(stashTicketSignup).not.toHaveBeenCalled()
     expect(testId("signup")).toBeTruthy()
+  })
+
+  describe("the ticket start on the signup stream", () => {
+    const TICKET_OFFER = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    const starts = () =>
+      fireOnboardingEvent.mock.calls.filter(([event]) => event === "onboarding_started")
+
+    it("reports a redeemable offer once per mount, before any choice", () => {
+      voucher.uses = 1
+      offer.value = TICKET_OFFER
+      render({ link: link() })
+      expect(starts()).toEqual([["onboarding_started", { entry: "ticket", source: "direct" }]])
+      render({ link: link() })
+      act(() => button("Receive to zk.money")!.click())
+      expect(starts()).toHaveLength(1)
+    })
+
+    it("waits for the offer and the voucher to both say the link pays for an account", () => {
+      voucher.uses = undefined
+      offer.value = undefined
+      render({ link: link() })
+      offer.value = TICKET_OFFER
+      render({ link: link() })
+      expect(fireOnboardingEvent).not.toHaveBeenCalled()
+      voucher.uses = 1
+      render({ link: link() })
+      expect(starts()).toHaveLength(1)
+    })
+
+    it.each([
+      [
+        "no offer",
+        () => {
+          voucher.uses = 1
+          offer.value = null
+        },
+      ],
+      [
+        "a spent voucher",
+        () => {
+          voucher.uses = 0
+          offer.value = TICKET_OFFER
+        },
+      ],
+      [
+        "a note below the threshold",
+        () => {
+          voucher.uses = 1
+          offer.value = { ...TICKET_OFFER, threshold: (30n * 10n ** 18n).toString() }
+        },
+      ],
+      [
+        "a cash-out under way",
+        () => {
+          voucher.uses = 1
+          offer.value = TICKET_OFFER
+          withdrawal.record = { recipient: `0x${"dd".repeat(20)}`, phase: "submitting" }
+        },
+      ],
+    ])("reports nothing with %s", (_, arrange) => {
+      arrange()
+      render({ link: link() })
+      expect(fireOnboardingEvent).not.toHaveBeenCalled()
+    })
+
+    it("the return to a signup already under way reports no second start", () => {
+      voucher.uses = 1
+      offer.value = TICKET_OFFER
+      resumable.value = true
+      render({ link: link() })
+      expect(testId("ticket-signup")).toBeTruthy()
+      expect(fireOnboardingEvent).not.toHaveBeenCalled()
+    })
+
+    it("a link sent here that pays the name's own price reports its start once, as its signup opens", () => {
+      voucher.uses = 1
+      offer.value = null
+      route.state = { receive: "account" }
+      render({ link: link() })
+      expect(testId("ticket-signup")).toBeTruthy()
+      expect(starts()).toEqual([["onboarding_started", { entry: "ticket", source: "direct" }]])
+      render({ link: link() })
+      expect(starts()).toHaveLength(1)
+    })
+
+    it("a reload that resumes a paid signup reports no second start", () => {
+      voucher.uses = 1
+      offer.value = null
+      resumable.value = true
+      saved.value = { fragment: "frag", schedule: { fee: "5", minDeposit: "0" }, paid: true }
+      render({ link: link() })
+      expect(testId("ticket-signup")).toBeTruthy()
+      expect(fireOnboardingEvent).not.toHaveBeenCalled()
+    })
   })
 
   describe("the ticket's threshold, checked before the signup starts", () => {

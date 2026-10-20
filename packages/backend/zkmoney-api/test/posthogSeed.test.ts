@@ -21,6 +21,7 @@ import {
   KNOWN_PROPS,
   KNOWN_VALUES,
   LABEL_SEPARATORS,
+  ONBOARDING_VALUES,
   SEED_TAG,
   trends,
   WALLET_VALUES,
@@ -49,6 +50,7 @@ const unknownLiterals = (query: string): string[] =>
         !KNOWN_VALUES.has(token) &&
         !CAMPAIGN_VALUES.has(token) &&
         !WALLET_VALUES.has(token) &&
+        !ONBOARDING_VALUES.has(token) &&
         !LABEL_SEPARATORS.has(token),
     )
 
@@ -1363,6 +1365,13 @@ describe("campaign dashboards", () => {
       spec.kind === "enum" ? [...spec.values] : [],
     )
     for (const value of WALLET_VALUES) expect(enums.includes(value), value).toBe(true)
+  })
+
+  it("quotes only onboarding values the export can send", () => {
+    const enums = [...ONBOARDING_EVENT_PROPS.values()].flatMap((props) =>
+      Object.values(props).flatMap((spec) => (spec.kind === "enum" ? [...spec.values] : [])),
+    )
+    for (const value of ONBOARDING_VALUES) expect(enums.includes(value), value).toBe(true)
   })
 
   it("puts every campaign event on a campaign panel", () => {
