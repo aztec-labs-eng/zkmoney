@@ -158,8 +158,15 @@ export interface OxideEnvTuple {
   portal: string
   /** L1 chain id as a decimal string. */
   chainId?: string
-  /** L1 ERC-20 token address (20-byte hex). */
+  /** The L1 ERC-20 users hold and are paid in (20-byte hex). */
   token: string
+  /**
+   * The L1 ERC-20 the portal holds: the token a SIPA sweeps into it and the forwarding-table row's key. Differs from
+   * `token` only on a Sky bridge (sUSDS under DAI). Absent ⇒ `token`; see `bridgeUnderlying`.
+   */
+  underlying?: string
+  /** The bridge's forwarding-table row key, e.g. `dai`; absent on a bridge that serves no table. */
+  bridgeKey?: string
   /** L2 oxide-token address (32-byte hex). */
   l2Token: string
   /** Public TEE proxy /rpc endpoint for this version's enclave. */
@@ -467,7 +474,11 @@ export interface ZkProofClaimInput {
 }
 
 // ── Generation manifest ──────────────────────────────────────────────
-export type { GenerationStatus, GenerationManifestEntry, GenerationServices } from "./generations.js"
+export type {
+  GenerationStatus,
+  GenerationManifestEntry,
+  GenerationServices,
+} from "./generations.js"
 
 export type {
   RegistrationIntent,

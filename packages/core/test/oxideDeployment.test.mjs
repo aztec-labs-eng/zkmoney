@@ -1,0 +1,219 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { Network } from "../dist/constants/index.js"
+import {
+  OxideManifestValidationError,
+  bridgeByPortal,
+  bridgeByToken,
+  extractPinnedOxideEnvTuple,
+  feeTokenBridge,
+  feeTokenRow,
+  loadOxideDeployment,
+  pinnedEntryPolicy,
+  pinnedOxideDeployment,
+  rowSweepFee,
+  sipaIntentBridge,
+  sipaIntentRow,
+  tableRowByPortal,
+} from "../dist/oxide/index.js"
+
+const GIT_SHA = "c92f24e54e11222d5255e653d673851122cbbf04"
+const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
+const USDC_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458"
+const TABLE = "0x00000000000000000000000000000000000000fb"
+const l2 = (byte) => `0x${byte.repeat(32)}`
+
+const shared = {
+  label: "v6.0.0",
+  gitSha: GIT_SHA,
+  deployedAt: "2026-10-13T20:24:20.754Z",
+  updatedAt: "2026-10-14T20:24:20.754Z",
+  chainId: "1",
+  rollupVersion: "2934756905",
+  enclaveUrl: "https://enclave.example/rpc",
+  nameRegistry: "0xee17cff830cd8344d3908c2e07f1a57d9605efb6",
+  resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
+  l2Broadcaster: l2("08"),
+  forwardingTable: TABLE,
+  feeToken: DAI,
+}
+
+const bridge = (key, token, portal, byte) => ({
+  key,
+  token,
+  underlying: token,
+  portal,
+  l2Token: l2(byte),
+  plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
+  depositSubsidy: `0x${byte.repeat(19)}d1`,
+})
+
+const twoBridges = () => ({
+  schemaVersion: "5",
+  deployments: [
+    {
+      ...shared,
+      bridges: [bridge("dai", DAI, DAI_PORTAL, "a1"), bridge("usdc", USDC, USDC_PORTAL, "b2")],
+    },
+  ],
+})
+
+const oneBridge = () => ({
+  schemaVersion: "5",
+  deployments: [{ ...shared, bridges: [bridge("dai", DAI, DAI_PORTAL, "a1")] }],
+})
+
+const row = (bridge, intents) => ({ bridge, intents, txAmountCap: 1000n })
+
+test("the pinned deployment lists every bridge of a two-bridge schema 5 manifest", () => {
+  const { deployment, pinned } = pinnedOxideDeployment(twoBridges(), { portal: USDC_PORTAL })
+
+  assert.equal(deployment.label, "v6.0.0")
+  assert.equal(deployment.forwardingTable, TABLE)
+  assert.deepEqual(
+    deployment.bridges.map((b) => [b.key, b.underlying, b.portal]),
+    [
+      ["dai", DAI, DAI_PORTAL],
+      ["usdc", USDC, USDC_PORTAL],
+    ],
+  )
+  assert.equal(pinned.portal, USDC_PORTAL)
+  assert.equal(pinned.tuple.depositSubsidy, `0x${"b2".repeat(19)}d1`)
+})
+
+test("bridges are found by token, by portal, and as the fee token's", () => {
+  const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
+
+  assert.equal(bridgeByToken(deployment, USDC.toLowerCase())?.portal, USDC_PORTAL)
+  assert.equal(bridgeByPortal(deployment, USDC_PORTAL.toLowerCase())?.key, "usdc")
+  assert.equal(feeTokenBridge(deployment)?.key, "dai")
+  assert.equal(bridgeByToken(deployment, `0x${"00".repeat(19)}01`), undefined)
+})
+
+test("a deposit settles on its token's bridge; a registration or metadata update on the fee token's", () => {
+  const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
+
+  assert.equal(sipaIntentBridge(deployment, "deposit", USDC)?.key, "usdc")
+  assert.equal(sipaIntentBridge(deployment, "registration", USDC)?.key, "dai")
+  assert.equal(sipaIntentBridge(deployment, "metadata", USDC)?.key, "dai")
+})
+
+test("a one-bridge manifest is a deployment of one row", () => {
+  const { deployment, pinned } = pinnedOxideDeployment(oneBridge(), { portal: DAI_PORTAL })
+
+  assert.equal(deployment.bridges.length, 1)
+  assert.equal(pinned, deployment.bridges[0])
+  assert.equal(feeTokenBridge(deployment), pinned)
+  assert.equal(sipaIntentBridge(deployment, "deposit", USDC), undefined)
+})
+
+test("a schema 4 entry is a deployment of one bridge whose underlying is its token", () => {
+  const manifest = {
+    schemaVersion: "4",
+    deployments: [{ ...shared, token: DAI, portal: DAI_PORTAL, l2Token: l2("a1") }],
+  }
+  const { deployment, pinned } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+
+  assert.equal(deployment.bridges.length, 1)
+  assert.equal(pinned.underlying, DAI)
+  assert.equal(pinned.key, undefined)
+})
+
+test("a Sky bridge keeps its own underlying beside the environment token", () => {
+  const sUsds = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
+  const manifest = twoBridges()
+  manifest.deployments[0].bridges[1] = {
+    ...bridge("susds", DAI, USDC_PORTAL, "b2"),
+    underlying: sUsds,
+  }
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+  const sky = bridgeByPortal(deployment, USDC_PORTAL)
+
+  assert.equal(sky.token, DAI)
+  assert.equal(sky.underlying, sUsds)
+  assert.equal(sky.tuple.underlying, sUsds)
+  assert.equal(bridgeByToken(deployment, DAI)?.key, "dai")
+})
+
+test("the per-portal tuple reads its bridge's underlying and row key", () => {
+  const { tuple } = extractPinnedOxideEnvTuple(twoBridges(), { portal: USDC_PORTAL })
+
+  assert.equal(tuple.underlying, USDC)
+  assert.equal(tuple.bridgeKey, "usdc")
+})
+
+test("an unknown pin names every available portal", () => {
+  assert.throws(
+    () => pinnedOxideDeployment(twoBridges(), { portal: `0x${"11".repeat(20)}` }),
+    (err) =>
+      err instanceof OxideManifestValidationError &&
+      err.message.includes(DAI_PORTAL) &&
+      err.message.includes(USDC_PORTAL),
+  )
+})
+
+test("the mainnet gate rejects a fee token without a bridge", () => {
+  const manifest = oneBridge()
+  manifest.deployments[0].feeToken = USDC
+  const policy = pinnedEntryPolicy({ network: Network.MAINNET, expectedGitSha: GIT_SHA })
+
+  assert.throws(
+    () => pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, policy),
+    /no bridge for its fee token/,
+  )
+})
+
+test("the mainnet gate rejects two bridges for one token", () => {
+  const manifest = twoBridges()
+  manifest.deployments[0].bridges[1] = bridge("dai2", DAI, USDC_PORTAL, "b2")
+  const policy = pinnedEntryPolicy({ network: Network.MAINNET, expectedGitSha: GIT_SHA })
+
+  assert.throws(
+    () => pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, policy),
+    /two bridges for token/,
+  )
+})
+
+test("the mainnet gate holds every bridge to the per-entry checks", () => {
+  const manifest = twoBridges()
+  delete manifest.deployments[0].bridges[1].plainWithdrawalExecutor
+  const policy = pinnedEntryPolicy({ network: Network.MAINNET, expectedGitSha: GIT_SHA })
+
+  assert.throws(
+    () => pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, policy),
+    /plainWithdrawalExecutor/,
+  )
+})
+
+test("loadOxideDeployment overlays the mainnet constants on every bridge", async () => {
+  const { deployment, pinned } = await loadOxideDeployment({
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: USDC_PORTAL,
+    network: Network.MAINNET,
+    expectedGitSha: GIT_SHA,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => twoBridges() }),
+  })
+
+  assert.equal(pinned.portal, USDC_PORTAL)
+  assert.ok(deployment.bridges.every((b) => b.tuple.ensDomain && b.tuple.entryPoint))
+  assert.ok(deployment.bridges.includes(pinned))
+})
+
+test("table rows answer by portal, by fee token and by intent", () => {
+  const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
+  const [dai, usdc] = deployment.bridges
+  const terms = { sweepTip: 3n, beneficiaryFee: 2n }
+  const table = {
+    deployment,
+    rows: [row(dai, { deposit: terms, registration: terms }), row(usdc, { deposit: terms })],
+  }
+
+  assert.equal(tableRowByPortal(table, USDC_PORTAL)?.bridge, usdc)
+  assert.equal(feeTokenRow(table)?.bridge, dai)
+  assert.equal(sipaIntentRow(table, "registration", USDC)?.bridge, dai)
+  assert.equal(sipaIntentRow(table, "metadata", USDC), undefined)
+  assert.equal(rowSweepFee(table.rows[1], "deposit"), 5n)
+  assert.equal(rowSweepFee(table.rows[1], "registration"), undefined)
+})

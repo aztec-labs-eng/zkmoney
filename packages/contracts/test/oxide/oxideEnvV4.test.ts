@@ -68,6 +68,7 @@ describe("parseDeployment", () => {
       deployedAt: V1.deployedAt,
       portal: V1.portal,
       token: V1.token,
+      underlying: V1.token,
       l2Token: V1.l2Token,
       enclaveUrl: V1.enclaveUrl,
       pcr0: V1.pcr0,
