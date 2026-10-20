@@ -67,7 +67,6 @@ vi.mock("../src/config/oxideTuple", () => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readFundingTransfers: async () => [],
-  readSweepEvents: async () => [],
   readSipaPortalTerms: async (_client: unknown, implementation: string) => {
     h.termsReads.push(implementation)
     if (h.termsFail) throw new Error("terms read failed")

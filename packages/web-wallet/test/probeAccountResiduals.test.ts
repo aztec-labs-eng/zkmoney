@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({
   fetchSipaEvents: vi.fn(),
   frozenSourceSummary: vi.fn(),
   historicChain: vi.fn(),
-  isSipaDepositClaimed: vi.fn(),
+  readSipaDepositsConsumed: vi.fn(async (_node: unknown, _scope: unknown, _keys: unknown[]) => [false]),
   serviceDeps: [] as unknown[],
 }))
 
@@ -36,7 +36,7 @@ vi.mock("@obsidion/sdk", () => ({
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
   frozenSourceSummary: h.frozenSourceSummary,
-  isSipaDepositClaimed: h.isSipaDepositClaimed,
+  readSipaDepositsConsumed: h.readSipaDepositsConsumed,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1 }),
@@ -135,9 +135,10 @@ describe("probeAccountResiduals — frozen sources", () => {
       expect.objectContaining({ pxe: source.wallet.pxe, node: source.wallet.node }),
     )
     expect(h.fetchSipaEvents.mock.calls[0]![0]).toBe(source.wallet)
-    const deposit = { messageSecret: "0x05", amount: 1n, messageLeafIndex: 0n }
-    await sipaDiscovery.claimed({ ...tuple, rollupVersion: "2" }, deposit)
-    expect(h.isSipaDepositClaimed.mock.calls[0]![0]).toBe(source.wallet.node)
+    const deposit = { messageKey: "0x" + "05".repeat(32), amount: 1n, messageLeafIndex: 0n }
+    await sipaDiscovery.consumed({ ...tuple, rollupVersion: "2" }, [deposit])
+    expect(h.readSipaDepositsConsumed.mock.calls[0]![0]).toBe(source.wallet.node)
+    expect(h.readSipaDepositsConsumed.mock.calls[0]![2]).toEqual([deposit.messageKey])
   })
 })
 

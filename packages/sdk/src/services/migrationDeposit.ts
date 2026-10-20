@@ -1,6 +1,5 @@
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import type { Fr } from "@aztec/aztec.js/fields"
 import type { FunctionCall } from "@aztec/stdlib/abi"
 import { isContractDeployed } from "@oxide/l1-contracts"
 import type { L1OperationBroadcaster } from "@oxide/oxide-client/broadcaster_calls.js"

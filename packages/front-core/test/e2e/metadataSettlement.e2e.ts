@@ -27,11 +27,8 @@ import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAcc
 import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { buildClaimSponsorPayload } from "../../../sdk/src/feePaymentMethod/index.js"
 import { claimFpcSponsoredFee } from "../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js"
-import {
-  readDepositFee,
-  readDepositMessageKey,
-  readSweepEvents,
-} from "../../../sdk/src/services/sipaClaim.js"
+import { readDepositFee } from "../../../sdk/src/services/sipaClaim.js"
+import { readDepositMessageKey, readSweepEvents } from "../../../sdk/test/utils/sipaSweeps.js"
 import { readDepositSIPAImplementation } from "../../../sdk/src/services/sipaIntents.js"
 import {
   migrationDepositCalls,

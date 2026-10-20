@@ -5,7 +5,6 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   AppNotificationStore,
@@ -19,11 +18,10 @@ import {
 import {
   frozenSourceSummary,
   IntraRollupMigrationService,
-  isSipaDepositClaimed,
+  readSipaDepositsConsumed,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -126,25 +124,17 @@ export async function probeAccountResiduals(
           masterSecret: msk,
           scanHead,
         }),
-      balance: (tuple, sipaAddress) =>
-        publicClient.readContract({
-          address: tuple.token as Address,
-          abi: erc20Abi,
-          functionName: "balanceOf",
-          args: [sipaAddress as Address],
-        }),
-      claimed: async (tuple, deposit) =>
-        isSipaDepositClaimed((await chainFor(tuple)).wallet.node as never, {
-          l1Portal: tuple.portal as Address,
-          l1ChainId: BigInt(config.l1ChainId),
-          l2Token: AztecAddress.fromStringUnsafe(tuple.l2Token),
-          rollupVersion: BigInt(tuple.rollupVersion),
-          recipient,
-          messageSecret: Fr.fromString(deposit.messageSecret),
-          amount: deposit.amount,
-          inboxIndex: deposit.messageLeafIndex,
-          masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey as never,
-        }),
+      consumed: async (tuple, deposits) =>
+        readSipaDepositsConsumed(
+          (
+            await chainFor(tuple)
+          ).wallet.node as never,
+          {
+            l2Token: AztecAddress.fromStringUnsafe(tuple.l2Token),
+            masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey as never,
+          },
+          deposits.map((deposit) => deposit.messageKey),
+        ),
     },
   })
   const withdrawals = WithdrawalStorage.get(webStorage)

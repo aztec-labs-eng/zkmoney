@@ -1,30 +1,21 @@
 /**
- * SIPA claim primitives — unit tests over stub clients. The Deposit logs are
- * encoded with viem's own event encoders against the vendored
- * OxidePortalEventsAbi, so the messageKey extraction is tested against real
- * log wire format (including the multi-sweep-per-tx batch case); the sweep
- * calldata builder is decoded back with viem and compared against the
- * vendored encoders directly.
+ * SIPA claim primitives — unit tests over stub clients. The sweep calldata builder is decoded back
+ * with viem and compared against the vendored encoders directly.
  */
 
 import { describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
-  encodeAbiParameters,
-  encodeEventTopics,
   multicall3Abi,
-  parseAbiParameters,
   parseEther,
   type Address,
   type Hex,
   type PublicClient,
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import {
-  OxidePortalEventsAbi,
   encodeDeploySIPA,
   encodeRegistrationProofs,
   encodeSweep,
@@ -38,61 +29,24 @@ import {
   EMPTY_SIGNED_TERMS,
   encodeRecoverCall,
   fetchSipaEvents,
-  isSipaDepositClaimed,
   readSipaDepositsConsumed,
   MULTICALL3_ADDRESS,
   readDepositFee,
-  readDepositMessageKey,
   readFundingTransfers,
   readSipaBalancesMany,
   readSipaDeployedMany,
   readSipaHoldingsAtHead,
   readSipaFundingStatus,
-  readSweepEvents,
   TX_AMOUNT_CAP,
 } from "../../src/services/sipaClaim.js"
 import { OxideTokenContract } from "@obsidion/contracts"
 
 const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
-const PORTAL = "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9" as Address
 const TX_HASH = `0x${"ab".repeat(32)}` as Hex
-
-describe("isSipaDepositClaimed", () => {
-  it("uses the live nullifier tree as the claimed source of truth", async () => {
-    const getNullifierMembershipWitness = vi
-      .fn()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ leafIndex: 7n })
-    const params = {
-      l1Portal: PORTAL,
-      l1ChainId: 31337n,
-      l2Token: AztecAddress.fromBigIntUnsafe(0x1234n),
-      rollupVersion: 7n,
-      recipient: AztecAddress.fromBigIntUnsafe(0xbee0n),
-      messageSecret: new Fr(11n),
-      amount: 100n,
-      inboxIndex: 9n,
-      masterNullifierHidingKey: GrumpkinScalar.random(),
-    }
-
-    expect(await isSipaDepositClaimed({ getNullifierMembershipWitness } as never, params)).toBe(
-      false,
-    )
-    expect(await isSipaDepositClaimed({ getNullifierMembershipWitness } as never, params)).toBe(
-      true,
-    )
-    expect(getNullifierMembershipWitness.mock.calls[0]![0]).toBe("latest")
-    expect(String(getNullifierMembershipWitness.mock.calls[0]![1])).toMatch(/^0x[0-9a-f]+$/)
-  })
-})
 
 describe("readSipaDepositsConsumed", () => {
   const scope = {
-    l1Portal: PORTAL,
-    l1ChainId: 31337n,
     l2Token: AztecAddress.fromBigIntUnsafe(0x1234n),
-    rollupVersion: 7n,
-    recipient: AztecAddress.fromBigIntUnsafe(0xbee0n),
     masterNullifierHidingKey: GrumpkinScalar.random(),
   }
 
@@ -117,110 +71,6 @@ describe("readSipaDepositsConsumed", () => {
     expect(consumed.slice(0, 4)).toEqual([true, false, false, true])
   })
 
-  it("looks up the nullifier the single check derives from the same deposit", async () => {
-    const claim = { messageSecret: new Fr(11n), amount: 100n, inboxIndex: 9n }
-    const messageHash = await computeDepositMessageHash(
-      {
-        l1Portal: EthAddress.fromString(scope.l1Portal),
-        l1ChainId: scope.l1ChainId,
-        l2Portal: scope.l2Token,
-        rollupVersion: scope.rollupVersion,
-      } as never,
-      {
-        sharedSecretSalt: claim.messageSecret,
-        recipient: scope.recipient,
-        amount: claim.amount,
-        messageLeafIndex: new Fr(claim.inboxIndex),
-      } as never,
-    )
-    const getNullifierMembershipWitness = vi.fn(async () => undefined)
-    const findLeavesIndexes = vi.fn(async () => [undefined])
-
-    await isSipaDepositClaimed({ getNullifierMembershipWitness } as never, { ...scope, ...claim })
-    await readSipaDepositsConsumed({ findLeavesIndexes } as never, scope, [
-      messageHash.toString() as Hex,
-    ])
-
-    expect(String(findLeavesIndexes.mock.calls[0]![2]![0])).toBe(
-      String(getNullifierMembershipWitness.mock.calls[0]![1]),
-    )
-  })
-})
-
-function depositLog(portal: Address, key: Hex, index: bigint) {
-  const topics = encodeEventTopics({
-    abi: OxidePortalEventsAbi,
-    eventName: "Deposit",
-    args: { recipientCommitment: `0x${"11".repeat(32)}` as Hex },
-  })
-  const data = encodeAbiParameters(parseAbiParameters("uint256, bytes32, uint256"), [
-    1000n,
-    key,
-    index,
-  ])
-  return { address: portal, topics, data }
-}
-
-describe("readSweepEvents", () => {
-  /** A client whose head is `head` and which yields `logs` from the first chunk only. */
-  const clientAt = (head: bigint, logs: unknown[] = []) =>
-    ({
-      getBlockNumber: vi.fn(async () => head),
-      getContractEvents: vi.fn(async () => logs.splice(0, logs.length)),
-    } as unknown as PublicClient)
-
-  const ranges = (client: PublicClient) =>
-    (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls.map(([c]) => [
-      c.fromBlock,
-      c.toBlock,
-    ])
-
-  it("maps Sweep logs to claim inputs including the emitting tx", async () => {
-    const client = clientAt(100n, [
-      { args: { index: 7n, amount: 990n }, blockNumber: 100n, transactionHash: TX_HASH },
-    ])
-    const sweeps = await readSweepEvents(client, SIPA)
-    expect(sweeps).toEqual([{ index: 7n, amount: 990n, blockNumber: 100n, txHash: TX_HASH }])
-    const call = (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls[0][0]
-    expect(call.address).toBe(SIPA)
-    expect(call.eventName).toBe("Sweep")
-  })
-
-  it("scans the look-back window up to the head, and no further", async () => {
-    const head = 11_383_721n
-    const client = clientAt(head)
-    await readSweepEvents(client, SIPA)
-    const r = ranges(client)
-    expect(r[0][0]).toBe(head - 50_000n)
-    expect(r[r.length - 1][1]).toBe(head)
-  })
-
-  it("honours an explicit fromBlock for a deposit older than the look-back", async () => {
-    const client = clientAt(25_000n)
-    await readSweepEvents(client, SIPA, 1_000n)
-    expect(ranges(client)[0][0]).toBe(1_000n)
-  })
-
-  it("clamps to genesis on a chain shorter than the look-back", async () => {
-    const client = clientAt(120n)
-    await readSweepEvents(client, SIPA)
-    expect(ranges(client)).toEqual([[0n, 120n]])
-  })
-
-  // A caller scanning many SIPAs bounds them all by one head, so it reads that head itself
-  // and each scan costs no eth_blockNumber of its own.
-  it("honours an explicit toBlock without reading the head", async () => {
-    const client = clientAt(11_383_721n)
-    await readSweepEvents(client, SIPA, 11_380_000n, 11_380_500n)
-    expect(client.getBlockNumber).not.toHaveBeenCalled()
-    expect(ranges(client)).toEqual([[11_380_000n, 11_380_500n]])
-  })
-
-  it("derives the look-back from an explicit toBlock, not the live head", async () => {
-    const client = clientAt(11_383_721n)
-    await readSweepEvents(client, SIPA, undefined, 60_000n)
-    expect(ranges(client)[0][0]).toBe(10_000n)
-  })
 })
 
 describe("readSipaBalancesMany", () => {
@@ -336,34 +186,6 @@ describe("readSipaHoldingsAtHead", () => {
 
     await expect(readSipaHoldingsAtHead(client, holdings)).rejects.toThrow(/one Multicall3 call/)
     expect(multicall).not.toHaveBeenCalled()
-  })
-})
-
-describe("readDepositMessageKey", () => {
-  // In-field values — real message keys are sha256ToField outputs (< BN254 r).
-  const KEY_A = `0x${"0a".repeat(32)}` as Hex
-  const KEY_B = `0x${"0b".repeat(32)}` as Hex
-
-  it("selects the Deposit event matching the inbox index in a multi-sweep batch tx", async () => {
-    const client = {
-      getTransactionReceipt: vi.fn(async () => ({
-        logs: [depositLog(PORTAL, KEY_A, 7n), depositLog(PORTAL, KEY_B, 8n)],
-      })),
-    } as unknown as PublicClient
-
-    const key = await readDepositMessageKey(client, PORTAL, TX_HASH, 8n)
-    expect(key?.toString()).toBe(KEY_B)
-  })
-
-  it("ignores Deposit events from other contracts and returns null when nothing matches", async () => {
-    const otherPortal = "0x9999999999999999999999999999999999999999" as Address
-    const client = {
-      getTransactionReceipt: vi.fn(async () => ({
-        logs: [depositLog(otherPortal, KEY_A, 7n)],
-      })),
-    } as unknown as PublicClient
-
-    expect(await readDepositMessageKey(client, PORTAL, TX_HASH, 7n)).toBeNull()
   })
 })
 
