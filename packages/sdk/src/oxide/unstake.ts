@@ -103,11 +103,14 @@ export const stakePriceOracleAbi = parseAbi([
 ])
 
 const BPS = 10_000n
-/** UserOp gas: the clone deploy runs under verification; each queue request is about 120k of call gas. */
-const VERIFICATION_GAS = 150_000n
-const VERIFICATION_GAS_WITH_DEPLOY = 400_000n
-const CALL_GAS_BASE = 300_000n
-const CALL_GAS_PER_CALL = 150_000n
+/**
+ * UserOp gas limits. The UserOp pays no fee, so a limit costs the user nothing; the relayer pays only the gas used.
+ * They are sized for state-creation gas costs on L1 (Amsterdam): the account's clone deploy alone takes about 320k.
+ */
+const VERIFICATION_GAS = 300_000n
+const VERIFICATION_GAS_WITH_DEPLOY = 1_200_000n
+const CALL_GAS_BASE = 500_000n
+const CALL_GAS_PER_CALL = 400_000n
 const PRE_VERIFICATION_GAS = 60_000n
 /** The tip a simulation offers: gas is the same for any nonzero tip. */
 const SIMULATION_TIP = 1n
