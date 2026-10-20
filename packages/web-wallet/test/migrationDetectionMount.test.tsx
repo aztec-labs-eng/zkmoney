@@ -2207,7 +2207,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     let atStart: unknown
     h.runMetadata.mockImplementation(async () => {
       atStart = lock()
-      return new Promise(() => {})
+      return null
     })
     await render()
     await act(async () => button("Upgrade now")!.click())
@@ -2215,6 +2215,31 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     // $2 live and $20.50 on the old version, less $1.50 in fees, $0.30 too small to move and $0.20
     // still waiting on the old network.
     expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n })
+  })
+
+  it("starts only once the figure it holds is known", async () => {
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    markOldHoldingsRead("0xabc")
+    h.balance = { walletBalance: "0.00", balanceKnown: false }
+    withTokenService()
+    session()
+    h.probe.mockResolvedValue({
+      current,
+      historic: [source.tuple],
+      residuals: [source],
+      pendingWithdrawals: 0,
+    })
+    h.runMetadata.mockImplementation(async () => null)
+    await render()
+    await act(async () => button("Upgrade now")!.click())
+    expect(button("Upgrade now")!.disabled).toBe(true)
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    expect(lock()).toEqual({ state: "pending" })
+
+    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    await render()
+    await act(async () => button("Upgrade now")!.click())
+    expect(lock()).toEqual({ state: "held", main: expect.any(BigInt) })
   })
 
   it("opens and marks the account current once nothing is left to upgrade", async () => {

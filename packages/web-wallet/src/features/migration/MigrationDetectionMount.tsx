@@ -595,6 +595,8 @@ export function MigrationDetectionMount() {
       ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.total - lost
       : undefined
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
+  // A fresh start takes the lock at that figure, so it waits until the figure is known.
+  const figurePending = metadataFlow && !(resumeSource && metadataRecord) && heldMain === undefined
   const amount = moving > 0n ? usd(dollars(moving)) : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
@@ -766,7 +768,7 @@ export function MigrationDetectionMount() {
   }, [])
 
   const onMigrate = async () => {
-    if (migrationRun.current) return
+    if (migrationRun.current || figurePending) return
     if (
       !source ||
       !current ||
@@ -1118,7 +1120,7 @@ export function MigrationDetectionMount() {
                         ? continueLabel(metadataRecord)
                         : "Upgrade now"
                 }
-                isDisabled={busy || runActive}
+                isDisabled={busy || runActive || figurePending}
                 onClick={() => void onMigrate()}
               />
             ) : (
