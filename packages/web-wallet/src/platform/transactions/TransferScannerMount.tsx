@@ -89,7 +89,7 @@ export function TransferScannerMount(): null {
       .then(() => (disposed ? undefined : rescanWithdrawals(obsidionWallet, [{ tokenService }])))
       .catch((err: unknown) =>
         console.warn(
-          "[TransferScannerMount] withdrawal rescan failed (retried on next mount)",
+          "[TransferScannerMount] withdrawal rescan failed (the Savings replay retries it)",
           err,
         ),
       )
