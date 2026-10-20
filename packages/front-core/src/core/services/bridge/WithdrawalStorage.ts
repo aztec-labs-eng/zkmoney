@@ -14,8 +14,13 @@
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
-import { isHash } from "viem"
-import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalPhase, type WithdrawalRecord } from "./types"
+import { isHash, type Hex } from "viem"
+import {
+  WITHDRAWAL_RECORD_VERSION,
+  WITHDRAWAL_TERMINAL_PHASES,
+  type WithdrawalPhase,
+  type WithdrawalRecord,
+} from "./types"
 import { RecordStorage } from "./RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
@@ -154,11 +159,49 @@ export class WithdrawalStorage {
     await this.load()
     const stamped = this.stampTerminal({
       ...record,
+      version: record.version ?? WITHDRAWAL_RECORD_VERSION,
       networkId: record.networkId ?? getActiveNetworkId(),
     })
     const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
     this.indexAddIfPresent(stored)
     return stored
+  }
+
+  /**
+   * Migrate records written before {@link WITHDRAWAL_RECORD_VERSION} 2: stamp each burn's executor as
+   * the one `executorOf` names for its portal. A version 1 burn paid the executor its bridge listed,
+   * and the stamp keeps it once the bridge lists another, so run this before any executor change.
+   * A record whose portal `executorOf` cannot resolve stays at version 1 for the next run. Returns
+   * the records migrated.
+   */
+  async migrateExecutors(
+    executorOf: (portal: Hex) => Promise<Hex | undefined>,
+  ): Promise<WithdrawalRecord[]> {
+    await this.load()
+    const migrated: WithdrawalRecord[] = []
+    for (const record of this.store.list()) {
+      if ((record.version ?? 1) >= WITHDRAWAL_RECORD_VERSION) continue
+      const { deployment } = record
+      let executor = deployment?.executor
+      if (deployment && !executor) {
+        executor = await executorOf(deployment.portal).catch(() => undefined)
+        if (!executor) continue
+      }
+      const written: { record?: WithdrawalRecord } = {}
+      await this.store.updateRecord(keyForRecord(record), (current) => {
+        if (!current || (current.version ?? 1) >= WITHDRAWAL_RECORD_VERSION) return null
+        written.record = {
+          ...current,
+          version: WITHDRAWAL_RECORD_VERSION,
+          ...(current.deployment && executor
+            ? { deployment: { ...current.deployment, executor } }
+            : {}),
+        }
+        return written.record
+      })
+      if (written.record) migrated.push(written.record)
+    }
+    return migrated
   }
 
   /**

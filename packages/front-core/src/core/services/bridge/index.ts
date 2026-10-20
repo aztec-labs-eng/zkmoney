@@ -3,7 +3,7 @@ export type { RecordStorageOptions } from "./RecordStorage"
 
 export { WithdrawalStorage, newWithdrawalLocalId } from "./WithdrawalStorage"
 
-export { WITHDRAWAL_TERMINAL_PHASES } from "./types"
+export { WITHDRAWAL_RECORD_VERSION, WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type {
   WithdrawalCancelReason,
   WithdrawalPhase,
