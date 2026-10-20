@@ -30,7 +30,11 @@ import { useCopy } from "../../ui/hooks"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../deposit/l1Wallet"
-import { useDepositTokens, type DepositTokenOption } from "../deposit/loadDepositFacts"
+import {
+  settlementToken,
+  useDepositTokens,
+  type DepositTokenOption,
+} from "../deposit/loadDepositFacts"
 import testIcon from "../../assets/deposit/ethereum.webp"
 import {
   OneTimeAddressPoints,
@@ -85,8 +89,10 @@ export function ExternalWalletPayModal({
   /** The payment confirmed on Ethereum. */
   onPaid?: () => void
 }) {
-  // The request names the token its payee is paid in: its row's cap and bucket apply.
-  const txAmountCap = useRowTxAmountCap(result.token)
+  const depositTokens = useDepositTokens()
+  // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
+  const rowToken = settlementToken(depositTokens, result.token) ?? result.token
+  const txAmountCap = useRowTxAmountCap(rowToken)
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
@@ -106,7 +112,6 @@ export function ExternalWalletPayModal({
   const [unresolved, setUnresolved] = useState(() => paymentHeld(config.network, payee))
   const [infoOpen, setInfoOpen] = useState(false)
 
-  const depositTokens = useDepositTokens()
   const listed = depositTokens?.options.find(
     (t) => !t.swapped && t.address.toLowerCase() === result.token.toLowerCase(),
   )
@@ -144,7 +149,7 @@ export function ExternalWalletPayModal({
   const maxSend = maximumSendAtomic(route, valuation)
   const expired = result.deployment === "expired"
   const target: CapacityTarget =
-    result.deployment === "active" ? { kind: "active", token: result.token } : { kind: "unproven" }
+    result.deployment === "active" ? { kind: "active", token: rowToken } : { kind: "unproven" }
   const capacity = useTargetCapacity(target)
   const required: RequiredCredit =
     fixed && capacity.store

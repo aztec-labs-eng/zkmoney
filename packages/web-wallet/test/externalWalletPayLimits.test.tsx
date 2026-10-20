@@ -10,7 +10,15 @@ import { parseUnits } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
 import { shortL1Addr } from "../src/ui/format"
 import type { LinkDeployment } from "../src/features/requests/accountlessRequest"
-import { mockLoadDepositFacts, ROW_USDC, singleToken, twoRowTokens } from "./support/depositTokens"
+import {
+  MAINNET_DAI,
+  MAINNET_USDC,
+  mainnetTokens,
+  mockLoadDepositFacts,
+  ROW_USDC,
+  singleToken,
+  twoRowTokens,
+} from "./support/depositTokens"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -24,6 +32,7 @@ const capacity = vi.hoisted(() => ({
   keys: [] as string[],
   rowTokens: [] as (string | undefined)[],
   twoRows: false,
+  mainnet: false,
 }))
 vi.mock("../src/features/deposit/capacityStore", async () =>
   (await import("./fakeCapacity")).fakeCapacityStore(capacity),
@@ -48,7 +57,11 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 // The sandbox's one-row table.
 vi.mock("../src/features/deposit/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () =>
-    capacity.twoRows ? twoRowTokens() : singleToken(L1_TOKEN, "TEST"),
+    capacity.mainnet
+      ? mainnetTokens()
+      : capacity.twoRows
+      ? twoRowTokens()
+      : singleToken(L1_TOKEN, "TEST"),
   ),
 )
 vi.mock("@obsidion/web-ds", () => ({
@@ -138,6 +151,7 @@ beforeEach(() => {
   capacity.keys.length = 0
   capacity.rowTokens = []
   capacity.twoRows = false
+  capacity.mainnet = false
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -220,6 +234,38 @@ describe("ExternalWalletPayModal on a two-row table", () => {
     expect(document.body.textContent).toContain("Send more than 0.10 USDC.")
     expect(document.body.textContent).not.toContain("DAI")
     expect(capacity.rowTokens).toEqual([ROW_USDC])
+  })
+})
+
+describe("ExternalWalletPayModal for a swapped token", () => {
+  it("reads the bucket of the row the request's token swaps into", async () => {
+    capacity.mainnet = true
+    const p = {
+      ...packet("0", false),
+      tokenSymbol: "USDC",
+      tokenDecimals: 6,
+    } as RequestInlinePacket
+    await act(async () => {
+      root.render(
+        <ExternalWalletPayModal
+          packet={p}
+          result={{
+            ...result(p, "active"),
+            token: MAINNET_USDC,
+            decimals: 6,
+            feeAtomic: 100_000n,
+            grossAtomic: 0n,
+          }}
+          onClose={() => {}}
+          onFeeChanged={() => {}}
+        />,
+      )
+    })
+    for (let i = 0; i < 5; i++) await act(async () => {})
+
+    const asked = capacity.rowTokens.map((t) => t?.toLowerCase())
+    expect(asked).toContain(MAINNET_DAI.toLowerCase())
+    expect(asked).not.toContain(MAINNET_USDC.toLowerCase())
   })
 })
 
