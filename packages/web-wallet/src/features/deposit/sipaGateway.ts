@@ -62,7 +62,6 @@ import {
   type SelfResolvedSipa,
   type SipaIntent,
   readDepositFee,
-  type SipaSweepRoute,
   BroadcasterContract,
   SipaSelfResolver,
   type TokenService,
@@ -79,7 +78,6 @@ import {
   BroadcastAbandoned,
   BroadcastDeferred,
   setupSipaDiscovery,
-  sipaBroadcastPlan,
   syncSipaDeposits,
   SIPADepositStore,
   upsertDepositL1WalletContact,
@@ -97,12 +95,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
-import {
-  getOxideTuple,
-  getSipaDeploymentTable,
-  l1PublicClient,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { txAmountCap } from "../token/oxideToken"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -125,6 +118,7 @@ import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { loadDepositDisplayFacts, sipaFundingTokens, tokenMetadata } from "./loadDepositFacts"
 import { readSipaDeployed } from "./sipaSweep"
+import { getSipaSweepPlan } from "./sipaSweepPlan"
 import { predictSipaCandidate } from "./sipaPredict"
 
 /** How long one read of the resolver deployments serves the watcher. */
@@ -1225,7 +1219,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { address, user, messageSecret, intent, sipaArgs } = inputs
     const [deployed, plan] = await Promise.all([
       readSipaDeployed(this.publicClient, address),
-      this.broadcastPlan(tuple, sipaArgs),
+      getSipaSweepPlan(this.config, tuple, sipaArgs, "deposit", requireTupleField(tuple, "token")),
     ])
     if (!deployed && !("recoveryAddress" in sipaArgs)) {
       await assertSubsidySweepsSipa(this.publicClient, {
@@ -1304,31 +1298,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
     return txHash
-  }
-
-  /**
-   * What a broadcast of the SIPA sweeps: every deposit row of the table it commits to, each row's L2 token notified. A
-   * legacy SIPA commits to no table and sweeps the pinned bridge alone.
-   */
-  private async broadcastPlan(
-    tuple: OxideEnvTuple,
-    sipaArgs: SipaPublishInputs["sipaArgs"],
-  ): Promise<{ routes: SipaSweepRoute[]; l2Tokens: string[] }> {
-    if ("recoveryAddress" in sipaArgs) {
-      return {
-        routes: [
-          {
-            token: requireTupleField(tuple, "token") as Address,
-            portal: requireTupleField(tuple, "portal") as Address,
-            depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
-          },
-        ],
-        l2Tokens: [requireTupleField(tuple, "l2Token")],
-      }
-    }
-    const table = await getSipaDeploymentTable(this.config, sipaArgs.forwardingTable)
-    const { routes, rows } = sipaBroadcastPlan(table, this.config.l1ChainId, "deposit")
-    return { routes, l2Tokens: rows.map((row) => row.bridge.l2Token) }
   }
 
   async broadcastTxHashes(
