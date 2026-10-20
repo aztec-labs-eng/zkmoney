@@ -550,6 +550,7 @@ export function findBridgeItem(
         (item.record.localId === openWithdrawalId ||
           (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
       (item.kind === "bridge.sipaDeposit" &&
+        !item.credit &&
         (item.record.sipaAddress.toLowerCase() === deposit ||
           (!!txHash && item.record.claimTxHash?.toLowerCase() === txHash))),
   )
@@ -818,7 +819,10 @@ export function useActivityEntries(): ActivityEntriesState {
     navigate,
   ])
   const sipaRecords = useMemo(
-    () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
+    () =>
+      items.flatMap((item) =>
+        item.kind === "bridge.sipaDeposit" && !item.credit ? [item.record] : [],
+      ),
     [items],
   )
   // Requests from non-contacts are listed on their own page (NonContactRequestsScreen). Without a
@@ -974,12 +978,14 @@ export function useActivityEntries(): ActivityEntriesState {
   const depositDetailItem = items.find(
     (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
       item.kind === "bridge.sipaDeposit" &&
+      !item.credit &&
       item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
   )
   const depositDetail = depositDetailItem?.record ?? null
   const tagDetail = items.find(
     (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
       item.kind === "bridge.sipaDeposit" &&
+      !item.credit &&
       item.record.sipaAddress.toLowerCase() === tagDetailId?.toLowerCase(),
   )?.record
   const tagDetailTag = tagDetail && registrationTagForDeposit(tagDetail.sipaAddress)
@@ -1240,11 +1246,15 @@ export function useActivityEntries(): ActivityEntriesState {
           setNotice(undefined)
           setDepositDetailId(item.record.sipaAddress)
         }
+        // Another token the address credited is a row of its own; the address's detail covers it.
+        const rowId = item.credit
+          ? `${item.record.sipaAddress}:${item.credit.toLowerCase()}`
+          : item.record.sipaAddress
         const tag = registrationTagForDeposit(item.record.sipaAddress)
         // The tag's price came out of the deposit before it reached L2; its own row says where it went.
         const tagPrice = tagPriceOf(item.record)
         const tagPurchase =
-          tag && tagPrice && item.record.phase === "claimed"
+          tag && tagPrice && item.record.phase === "claimed" && !item.credit
             ? [
                 {
                   id: `${item.record.sipaAddress}:tag`,
@@ -1272,13 +1282,13 @@ export function useActivityEntries(): ActivityEntriesState {
         return [
           ...tagPurchase,
           {
-            id: item.record.sipaAddress,
+            id: rowId,
             ts,
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
             node: (
               <DepositRow
-                key={item.record.sipaAddress}
+                key={rowId}
                 row={sipaDepositIntentRow(item.record, tag, !!burn)}
                 processing={item.processing}
                 arriving={

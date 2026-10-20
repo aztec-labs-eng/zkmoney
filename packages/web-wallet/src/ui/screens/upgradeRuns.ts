@@ -38,7 +38,7 @@ export const legArrived = (leg: UpgradeLeg) => upgradeBatchArrived(leg.arrival)
 export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
   const deposits = new Map(
     items.flatMap((item) =>
-      item.kind === "bridge.sipaDeposit"
+      item.kind === "bridge.sipaDeposit" && !item.credit
         ? [[item.record.sipaAddress.toLowerCase(), item.record] as const]
         : [],
     ),
