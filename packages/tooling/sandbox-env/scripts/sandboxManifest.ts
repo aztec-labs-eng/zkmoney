@@ -206,12 +206,6 @@ const feeTokenBridge = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => (
   plainWithdrawalExecutor: outputs.plainWithdrawalExecutor,
 })
 
-/** The SkyEscrowFactory a feature names, which the wallet reads off the deployment. */
-function skyEscrowFactory(features: OxideSandboxOutputs["features"]): string | undefined {
-  return Object.values(features ?? {}).find((feature) => feature.contracts.skyEscrowFactory)
-    ?.contracts.skyEscrowFactory
-}
-
 /**
  * The deployment's entries, one per bridge. The fee token's bridge is last, so a reader that takes the newest entry
  * finds the bridge that registrations settle in.
@@ -251,7 +245,6 @@ export function sandboxDeployment(
     pcr0: bareHex(meta.pcr0, 96),
     operationExecutor: outputs.operationExecutor,
     ...optional("swapEscrowFactoryV2", outputs.swapEscrowFactoryV2),
-    ...optional("skyEscrowFactory", skyEscrowFactory(outputs.features)),
     ...(outputs.features
       ? {
           features: Object.fromEntries(

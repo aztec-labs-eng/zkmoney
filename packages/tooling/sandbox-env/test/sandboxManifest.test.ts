@@ -325,7 +325,7 @@ describe("a deployment with two bridges", () => {
         depositSubsidy: A("62"),
         withdrawalSubsidy: A("5f"),
         proverSubsidy: A("60"),
-        plainWithdrawalExecutor: A("5e"),
+        plainWithdrawalExecutor: A("5a"),
       },
     ],
     features: {
@@ -347,7 +347,6 @@ describe("a deployment with two bridges", () => {
       feeToken: L1("2"),
       l2Broadcaster: L2("b"),
       enclaveUrl: META.enclaveUrl,
-      skyEscrowFactory: SKY_FACTORY,
       features: {
         "fea-sky-sandbox": {
           project: "sky",
@@ -364,7 +363,7 @@ describe("a deployment with two bridges", () => {
         underlying: A("5d"),
         deployedAtBlock: "42",
         depositSubsidy: A("62"),
-        plainWithdrawalExecutor: A("5e"),
+        plainWithdrawalExecutor: A("5a"),
       }),
       expect.objectContaining({
         bridgeId: "brg-dai-sandbox",
@@ -387,9 +386,19 @@ describe("a deployment with two bridges", () => {
       forwardingTable: dai.forwardingTable,
       enclaveUrl: dai.enclaveUrl,
       l2Broadcaster: dai.l2Broadcaster,
-      skyEscrowFactory: SKY_FACTORY,
-      plainWithdrawalExecutor: A("5e"),
+      plainWithdrawalExecutor: A("5a"),
+      bridgeId: "brg-susds-sandbox",
+      features: dai.features,
     })
+    expect(sky.skyEscrowFactory).toBeUndefined()
+    expect(sky.features).toEqual([
+      {
+        id: "fea-sky-sandbox",
+        project: "sky",
+        bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
+        contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
+      },
+    ])
     expect(migrationSources(doc, dai).map((t) => t.portal)).toEqual([A("51")])
   })
 

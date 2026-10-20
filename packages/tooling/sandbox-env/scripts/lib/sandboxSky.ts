@@ -26,8 +26,6 @@ export interface SkyBridge {
   deployedAtBlock: string
   /** Redeems a withdrawal's shares to DAI. */
   skyWithdrawalExecutor: Address
-  /** The executor's own withdrawal subsidy, which pays in DAI. */
-  withdrawalSubsidy: Address
   proverSubsidy: Address
   skyEscrowFactory: Address
 }
@@ -78,11 +76,6 @@ export async function deploySkyBridge(params: {
     SkyWithdrawalExecutorBytecode,
     [portalAddress, route, owner, params.priceFeed.toString()],
   )
-  const withdrawalSubsidy = (await client.readContract({
-    address: skyWithdrawalExecutor,
-    abi: SkyWithdrawalExecutorAbi,
-    functionName: "SUBSIDY",
-  })) as Address
   const proverSubsidy = await deployProverSubsidy(client, params.owner, portal)
   const skyEscrowFactory = await deploy(SkyEscrowFactoryAbi, SkyEscrowFactoryBytecode, [
     route,
@@ -96,7 +89,6 @@ export async function deploySkyBridge(params: {
     l2Token,
     deployedAtBlock,
     skyWithdrawalExecutor,
-    withdrawalSubsidy,
     proverSubsidy: proverSubsidy.toString() as Address,
     skyEscrowFactory,
   }
