@@ -41,14 +41,14 @@ import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
 import { confirmRegistrationTag, useRegistrationTagConfirmed } from "../onboarding/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
-import { DepositCoinModal } from "./DepositCoinModal"
+import { DepositCoinModal, DepositTokensStatus } from "./DepositCoinModal"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
   loadDepositDisplayFacts,
   settlementOf,
-  useDepositTokens,
+  useDepositTokensRead,
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
@@ -154,8 +154,21 @@ export const FEE_UNAVAILABLE_NOTE = "Use Retry to load the fee and continue."
  */
 export function DepositScreen({ onClose }: { onClose?: () => void } = {}) {
   const owed = useOwedRegistration() !== null
-  const tokens = useDepositTokens(owed ? "registration" : "deposit")
-  return tokens ? <DepositScreenBody onClose={onClose} tokens={tokens} /> : null
+  const { tokens, failed, retry } = useDepositTokensRead(owed ? "registration" : "deposit")
+  if (tokens) return <DepositScreenBody onClose={onClose} tokens={tokens} />
+  const title = owed ? "Deposit to activate your account" : "Deposit funds"
+  const status = <DepositTokensStatus failed={failed} onRetry={retry} />
+  if (onClose) return <DepositCoinModal title={title} status={status} onClose={onClose} />
+  return (
+    <div className="ww-panel ww-deposit">
+      <div className="ww-deposit__stealth ww-deposit__stealth--top">
+        <GradientText size={24} weight={700}>
+          {title}
+        </GradientText>
+        {status}
+      </div>
+    </div>
+  )
 }
 
 function DepositScreenBody({ onClose, tokens }: { onClose?: () => void; tokens: DepositTokens }) {

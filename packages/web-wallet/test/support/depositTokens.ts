@@ -76,6 +76,8 @@ export async function mockLoadDepositFacts(
   importOriginal: () => Promise<unknown>,
   tokens: () => DepositTokens | undefined,
   facts?: () => Promise<DepositDisplayFacts>,
+  /** Whether the last read failed, and what Retry does; a read never fails unless given. */
+  read?: () => { failed: boolean; retry: () => void },
 ) {
   const actual =
     (await importOriginal()) as typeof import("../../src/features/deposit/loadDepositFacts")
@@ -87,6 +89,12 @@ export async function mockLoadDepositFacts(
   return {
     ...actual,
     useDepositTokens: () => tokens(),
+    useDepositTokensRead: () => ({
+      tokens: tokens(),
+      failed: false,
+      retry: () => {},
+      ...read?.(),
+    }),
     loadDepositTokens: loaded,
     sipaFundingTokens: async (
       _config: unknown,

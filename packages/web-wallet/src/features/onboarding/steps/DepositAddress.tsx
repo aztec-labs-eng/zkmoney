@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   addressShareDecision,
   fixedAmountLimits,
@@ -31,8 +31,8 @@ import {
   isWrongNetwork,
   useL1Wallet,
 } from "../../deposit/l1Wallet"
-import { useDepositTokens, type DepositTokenOption } from "../../deposit/loadDepositFacts"
-import daiIcon from "../../../assets/deposit/dai.svg"
+import { useDepositTokensRead, type DepositTokenOption } from "../../deposit/loadDepositFacts"
+import { DepositTokensStatus } from "../../deposit/DepositCoinModal"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -321,13 +321,14 @@ function ConnectedWalletPay({
   const state = payment?.state ?? "idle"
   // The last check refused this payment; nothing was sent.
   const [refusal, setRefusal] = useState<string>()
-  // The fee token, and the tokens the sweep swaps into it.
-  const registrationTokens = useDepositTokens("registration")
+  // The fee token, and the tokens the sweep swaps into it. Nothing is paid before they are read.
+  const tokensRead = useDepositTokensRead("registration")
+  const registrationTokens = tokensRead.tokens
   const feeToken = registrationTokens?.settlement ?? {
     address: token,
-    symbol: WALLET_TOKEN_SYMBOL,
+    symbol: "",
     decimals: tokenDecimalsForNetwork(getConfig().network),
-    icon: daiIcon,
+    icon: ethIcon,
     settlesIn: token,
     swapped: false,
   }
@@ -459,7 +460,7 @@ function ConnectedWalletPay({
     state !== "check" &&
     (state !== "idle" ||
       !!overLimit ||
-      (!!l1.account && (!cleared || total === 0n || !funding.canFund)))
+      (!!l1.account && (!cleared || total === 0n || !funding.canFund || !registrationTokens)))
   const reason =
     state === "holding"
       ? WALLET_HOLDING
@@ -508,6 +509,9 @@ function ConnectedWalletPay({
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
         )}
       </button>
+      {l1.account && !registrationTokens && state === "idle" && (
+        <DepositTokensStatus failed={tokensRead.failed} onRetry={tokensRead.retry} />
+      )}
       {!confirming && stallNote}
       {reason && (
         <p className="ww-capacity__reason" role="status" data-testid="registration-pay-reason">
@@ -524,7 +528,7 @@ function ConnectedWalletPay({
         </button>
       )}
       {/* Once the transfer is broadcast the row tracks it; the modal is only the ask. */}
-      {confirming && l1.account && state in PAY_STAGE_LABEL && (
+      {confirming && l1.account && registrationTokens && state in PAY_STAGE_LABEL && (
         <PayConfirmModal
           from={`${l1.walletName ?? "Wallet"} · ${shortL1Addr(l1.account)}`}
           to={address}
