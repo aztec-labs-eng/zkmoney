@@ -271,6 +271,12 @@ const MIN_OUT_FEE_MULTIPLE = 10n
 
 const withMargin = (quoted: bigint) => (quoted * 11n + 9n) / 10n
 
+/** The tips a push carries: a fresh quote's plus 10%. */
+export const potOutTips = (quote: { escrowTip: bigint; releaseTip: bigint }) => ({
+  escrowTip: withMargin(quote.escrowTip),
+  releaseTip: withMargin(quote.releaseTip),
+})
+
 /** Fresh quotes for one push, in DAI except the sUSDS portal's cut. */
 export interface PotOutQuote {
   escrowTip: bigint
@@ -308,8 +314,7 @@ export async function buildPotPayoutTicket(args: {
   if (args.quote.sharePrice <= 0n) throw new Error("no share price")
   const nonce = potEscrowNonce(args.masterSecret, args.potAddress, args.slot, args.k)
   const salts = deriveSkyEscrowSalts(args.masterSecret, nonce)
-  const escrowTip = withMargin(args.quote.escrowTip)
-  const releaseTip = withMargin(args.quote.releaseTip)
+  const { escrowTip, releaseTip } = potOutTips(args.quote)
   const destination = {
     factory: args.factory,
     escrowArgs: {
@@ -514,6 +519,7 @@ export async function buildPotOutsiderOut(args: {
   nonce?: Hex
 }): Promise<PotOutLeg> {
   const nonce = (args.nonce ?? Fr.random().toString()).toLowerCase() as Hex
+  const tips = potOutTips(args.quote)
   const destination: PotOutDestination = {
     factory: getAddress(args.factory),
     escrowArgs: {
@@ -529,10 +535,10 @@ export async function buildPotOutsiderOut(args: {
       )
         .toString()
         .toLowerCase() as Hex,
-      relayerTip: withMargin(args.quote.escrowTip),
+      relayerTip: tips.escrowTip,
       nonce,
     },
-    releaseTip: withMargin(args.quote.releaseTip),
+    releaseTip: tips.releaseTip,
   }
   return {
     ...potOutLeg(destination, { l1Executor: args.l1Executor, amount: args.amount, dai: args.dai }),

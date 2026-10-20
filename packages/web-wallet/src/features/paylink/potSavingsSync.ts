@@ -47,6 +47,7 @@ import {
   buildPotDepositEscrow,
   buildPotMemberOut,
   buildPotOutsiderOut,
+  potOutTips,
   buildPotPayoutTicket,
   checkPotOut,
   findPotDepositEscrows,
@@ -284,14 +285,24 @@ export const potOutQuote = cached(async (): Promise<PotOutQuote> => {
   }
 }, 5 * 60_000)
 
-/** The shares a payment of `dai` burns so the recipient gets `dai`, and the fees on top. */
-export async function potGrossUp(dai: bigint): Promise<{ shares: bigint; fee: bigint }> {
-  const { sharePrice } = await potSharePrice()
+/**
+ * The shares a payment of `dai` burns so the recipient gets `dai`, and the fees on top. `tips` are the
+ * ones the payment carries; by default a fresh quote's, as a payment by tag signs them.
+ */
+export async function potGrossUp(
+  dai: bigint,
+  tips?: PotOutTips,
+): Promise<{ shares: bigint; fee: bigint }> {
+  const [{ sharePrice }, carried] = await Promise.all([
+    potSharePrice(),
+    tips ?? potOutQuote().then(potOutTips),
+  ])
   let shares = ceilDiv(dai * SHARE, sharePrice)
   for (let attempt = 0; attempt < 4; attempt++) {
     const q = await quote("out", shares)
-    if (q.net >= dai) return { shares, fee: q.fee }
-    shares += ceilDiv((dai - q.net) * SHARE, sharePrice)
+    const net = q.net + q.escrowTip + q.releaseTip - carried.escrowTip - carried.releaseTip
+    if (net >= dai) return { shares, fee: q.fee + q.net - net }
+    shares += ceilDiv((dai - net) * SHARE, sharePrice)
   }
   throw new Error("Fees changed. Try again.")
 }
@@ -362,6 +373,7 @@ export async function potOutProblem(
 }
 
 type PotPayee = { slot: number } | { recipient: AztecAddress; tag: string }
+type PotOutTips = ReturnType<typeof potOutTips>
 
 /** A burn to `to` (a roster slot, or anyone by their tag) of enough shares that `dai` lands. */
 export async function buildPotPayment(
@@ -370,8 +382,24 @@ export async function buildPotPayment(
   to: PotPayee,
   dai: bigint,
 ): Promise<{ out: PotOutLeg; fee: bigint }> {
-  const { shares, fee } = await potGrossUp(dai)
+  const { shares, fee } = await potGrossUp(dai, await potPaymentTips(params, pot, to))
   return { out: await potPaymentOut(params, pot, to, shares), fee }
+}
+
+/** The tips a payment to `to` carries: its ticket's, else a fresh quote's. */
+async function potPaymentTips(
+  params: PaylinkParams,
+  pot: AztecAddress,
+  to: PotPayee,
+): Promise<PotOutTips | undefined> {
+  if (!("slot" in to)) return undefined
+  const ticket = (await potTicketSource(pot.toString(), params.members?.length ?? 0))(to.slot)
+  return ticket
+    ? {
+        escrowTip: ticket.destination.escrowArgs.relayerTip,
+        releaseTip: ticket.destination.releaseTip,
+      }
+    : undefined
 }
 
 /** `out` again at fresh fees: the same payee and shares. */
