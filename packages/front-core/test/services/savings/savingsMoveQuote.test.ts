@@ -84,6 +84,7 @@ const client = {
 const factory = { address: FACTORY, dai: DAI, sUsds: SUSDS }
 
 beforeEach(() => {
+  sdk.assertExecutorServesPortal.mockClear()
   sdk.quoteSkyReleaseTip.mockResolvedValue({ relayerTip: ONE, subsidy: 0n })
   sdk.quoteSkyEscrowTip.mockResolvedValue({ relayerTip: ONE / 2n })
   sdk.readWithdrawalExecutor
@@ -102,6 +103,10 @@ describe("quoteSavingsMove", () => {
     expect(quote.withdrawalFee).toBe(FEE)
     expect(quote.feeBeneficiary).toBe(BENEFICIARY)
     expect(sdk.readWithdrawalExecutor).toHaveBeenCalledWith(client, MAIN_EXECUTOR, "plain")
+    expect(sdk.assertExecutorServesPortal).toHaveBeenCalledWith(
+      executors[MAIN_EXECUTOR],
+      MAIN_PORTAL,
+    )
     expect(quote.escrowFunding).toBe(100n * ONE - FEE - ONE)
     expect(quote.net).toBe(quote.escrowFunding - ONE / 2n)
     expect(quote.fee).toBe(quote.value - quote.net)
@@ -119,6 +124,7 @@ describe("quoteSavingsMove", () => {
     expect(quote.unit).toBe(DAI)
     expect(quote.value).toBe(105n * ONE)
     expect(sdk.readWithdrawalExecutor).toHaveBeenCalledWith(client, SKY_EXECUTOR, "sky")
+    expect(sdk.assertExecutorServesPortal).toHaveBeenCalledWith(executors[SKY_EXECUTOR], SKY_PORTAL)
     expect(quote.withdrawalFee).toBe(0n)
     expect(quote).not.toHaveProperty("feeBeneficiary")
     expect(quote.escrowFunding).toBe(105n * ONE - ONE)
@@ -127,11 +133,21 @@ describe("quoteSavingsMove", () => {
     expect(sdk.quoteSkyReleaseTip).toHaveBeenCalledWith(client, SKY_SUBSIDY, 1)
   })
 
-  it("nets whatever fee the source executor reports, either way", async () => {
-    sdk.readWithdrawalExecutor.mockResolvedValueOnce({ ...executors[SKY_EXECUTOR], fee: FEE })
-    const quote = await quoteSavingsMove({ client, deployments, factory }, "out", 100n * ONE)
-    expect(quote.escrowFunding).toBe(105n * ONE - FEE - ONE)
-    expect(quote.fee).toBe(FEE + ONE + ONE / 2n)
+  it("reads the executor's terms through the reads a front injects", async () => {
+    const executorReads = {
+      executor: vi.fn(async (address: Address) => executors[address]),
+      subsidy: vi.fn(async (address: Address) => subsidies[address]),
+    }
+    const quote = await quoteSavingsMove(
+      { client, deployments, factory, executorReads },
+      "in",
+      100n * ONE,
+    )
+    expect(quote.withdrawalFee).toBe(FEE)
+    expect(executorReads.executor).toHaveBeenCalledWith(MAIN_EXECUTOR, "plain")
+    expect(executorReads.subsidy).toHaveBeenCalledWith(MAIN_EXECUTOR)
+    expect(sdk.readWithdrawalExecutor).not.toHaveBeenCalled()
+    expect(sdk.readExecutorSubsidy).not.toHaveBeenCalled()
   })
 
   it("refuses an executor that serves another portal", async () => {
