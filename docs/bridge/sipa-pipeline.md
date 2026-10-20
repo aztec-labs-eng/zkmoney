@@ -141,11 +141,11 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 
 | Gap | Today | Closed by |
 | --- | --- | --- |
-| A swept registration address that a new device never seeded | Unclaimed | Partly. Phase 1 finds a sweep to a tracked commitment from a tracked address, whatever its fee. A deposit to a tracked commitment from an untracked address is logged and dropped: seeding the address (PR #2713) is what makes it claimable |
-| A reorg demotes a claimed record to `pendingClaim` | A re-included sweep older than the reorg overlap stays pending | Open: `demote` should set `rescanFrom` to the reorged block |
+| A swept SIPA this device never derived, such as a name's registration at another fee: its deposit goes to a tracked commitment from an untracked address | Unclaimed | Phase 1b: a deposit is attributed only to the SIPA that sent tokens in its transaction, and a stray one's own `Sweep` log names its SIPA, which is tracked and claimed on the next pass |
+| A reorg demotes a claimed record to `pendingClaim` | A re-included sweep older than the reorg overlap stays pending | Phase 1b: `demote` clears `observedFrom`, so the record reads its history again |
 | A claimed record whose event never arrived is skipped once settled, so a second payment there goes unwatched | Unwatched | Phase 1: every subject is in every steady window |
 | A resolver deposit funded after the resolver pruned its resolution (one day) never gets an event, and `ResolverPaymentWatcher` only looks at today and yesterday | No record, no exit | Open. The salt is an ECDH secret the wallet can derive, so a search over past days is possible. Needs a decision on how far back and how often |
-| A funded, sweepable address the relayer dropped after 14 days | Funds sit, no broadcast | Open. Phase 2 re-publishes a broadcast for a record that stays `sweeping` past a threshold |
+| A funded, sweepable address the relayer dropped after 14 days | Funds sit, no broadcast | Phase 1b: a record `sweeping` for `SWEEP_OVERDUE_MS` (1 hour) asks the caller to publish it again, at most once per `REPUBLISH_INTERVAL_MS` (a day). The web gateway repeats this wallet's own broadcasts; a resolver-published address has none to repeat |
 | A `recoverable` record waits for the user, and notifications stay quiet | Waits | Open, needs a product call |
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
 | Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on | Phase 4 |
@@ -154,6 +154,7 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 ## Phases
 
 1. **The observation and the rail.** The sdk readers (portal deposits by commitment, token flows by topic, holdings), the per-deployment cursor, and `syncSipaDeposits` reading the observation. Implemented.
+1b. **The rail's gaps.** Stray deposits adopted, reorg demotion re-reads history, overdue sweeps published again. Implemented.
 2. **Registration on the rail.** The registration tick reads its address's record instead of scanning, and a `sweeping` record that stays unswept past a threshold re-publishes its broadcast.
 3. **One balance source for the UI.** `useDepositWatch`, the deposit screen and the receive code read the rail's observation and wake the pass.
 4. **Migration and retired generations.** The metadata observer and the historic probe add their SIPAs as subjects of their deployment's observation.

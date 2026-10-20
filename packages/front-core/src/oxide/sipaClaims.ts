@@ -50,6 +50,8 @@ import {
   readBlockTimeMs,
   readFpcFundingCut,
   readSipaDepositsConsumed,
+  readSweptSipa,
+  type PortalDeposit,
   type SipaEvent,
   type TokenService,
   type TokenTransfer,
@@ -105,6 +107,12 @@ export interface SipaClaimsNode {
  * nothing (inbox-index dedup); missing one strands the deposit.
  */
 const SCAN_REORG_OVERLAP_BLOCKS = 128n
+
+/** How long a funded, sweepable SIPA may wait for the relayer before it is published again. */
+export const SWEEP_OVERDUE_MS = 60 * 60_000
+
+/** How often an overdue SIPA is published again while it stays unswept. */
+export const REPUBLISH_INTERVAL_MS = 24 * 60 * 60_000
 
 /** How long a fresh SIPA counts as in flight, so the caller keeps its fast cadence. */
 const FRESH_WINDOW_MS = 10 * 60_000
@@ -222,6 +230,12 @@ export interface SipaDepositSyncDeps {
    * Aztec, so the caller publishes it again. Fired once, when the record reopens.
    */
   onSweptAddressFunded?: (sipaAddress: Address) => Promise<void>
+  /**
+   * A funded, sweepable SIPA has gone unswept for `SWEEP_OVERDUE_MS`: the relayer dropped its
+   * operation (it drops one that waits 14 days) or never had it. The caller publishes it again and
+   * says whether it could. Asked at most once per `REPUBLISH_INTERVAL_MS`.
+   */
+  onSweepOverdue?: (sipaAddress: Address) => Promise<boolean>
 }
 
 export interface SipaDepositSyncResult {
@@ -471,7 +485,7 @@ export async function syncSipaDeposits(
         complete: start !== undefined || !historyFailed,
       }
     }
-    const observed = await observeSipas(deps.publicClient, {
+    const { observed, strays } = await observeSipas(deps.publicClient, {
       portal: tuple.portal as Address,
       tokens: [
         ...new Set([deps.token, ...fundingTokens].map((t) => t.address.toLowerCase())),
@@ -487,6 +501,8 @@ export async function syncSipaDeposits(
         })),
       ),
     })
+
+    await adoptStrays(deps, planned, strays)
 
     const due: DueScan[] = []
     for (const plan of planned) {
@@ -575,6 +591,59 @@ function strictWrites(store: SipaDepositSyncDeps["store"]): SipaDepositSyncDeps[
 
 function lookbackStart(head: bigint): bigint {
   return head > SIPA_DEFAULT_LOOKBACK_BLOCKS ? head - SIPA_DEFAULT_LOOKBACK_BLOCKS : 0n
+}
+
+/**
+ * Tracks the SIPA behind a deposit to one of this wallet's commitments that no tracked SIPA sent,
+ * such as a registration address this device never derived: the deposit's own `Sweep` log names it.
+ * The next pass reads its history and claims it like any other.
+ */
+async function adoptStrays(
+  deps: SipaDepositSyncDeps,
+  planned: readonly PlannedEvent[],
+  strays: readonly PortalDeposit[],
+): Promise<void> {
+  if (strays.length === 0) return
+  const byCommitment = new Map(
+    planned.map((plan) => [
+      (plan.owner?.recipientHash || plan.recipientCommitment.toString()).toLowerCase(),
+      plan,
+    ]),
+  )
+  await Promise.all(
+    strays.map(async (deposit) => {
+      const plan = byCommitment.get(deposit.recipientCommitment.toLowerCase())
+      if (!plan) return
+      try {
+        const sipa = await readSweptSipa(deps.publicClient, deposit.txHash, deposit.index)
+        if (!sipa || deps.store.get(sipa)) return
+        logger.info(
+          `[sipaClaims] tracking ${sipa}: it swept deposit ${deposit.index} to this wallet`,
+        )
+        const intent =
+          plan.pinned?.intent ??
+          (plan.fromEvent && !plan.fromEvent.deposit ? "registration" : undefined)
+        await deps.store.upsert(
+          sipa,
+          { phase: "broadcast", replayed: true },
+          {
+            recipientL2Address: deps.recipient.toString(),
+            messageSecret: plan.sharedSecretSalt.toString(),
+            recipientHash: deposit.recipientCommitment,
+            recoveryAddress: plan.accountProtocol ? "" : plan.recoveryAddress.toString(),
+            l1ChainId: deps.l1ChainId,
+            amount: "0",
+            tokenSymbol: deps.token.symbol,
+            startTime: Date.now(),
+            tokenAddress: deps.token.address,
+            ...(intent ? { intent } : {}),
+          },
+        )
+      } catch (err) {
+        logger.warn(`[sipaClaims] could not track the SIPA behind deposit ${deposit.index}:`, err)
+      }
+    }),
+  )
 }
 
 /** A failed SIPA re-reads from the window it missed, however far the cursor moves meanwhile. */
@@ -1247,6 +1316,7 @@ async function scanOne(due: DueScan): Promise<void> {
       )
     } else if (funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
+      await republishIfOverdue(deps, run, sipaAddress)
     } else {
       // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
@@ -1536,6 +1606,20 @@ function covered(due: DueScan, pending: SIPAPendingSweep[] = []): Partial<SIPADe
   const same = JSON.stringify(stored?.pendingSweeps ?? []) === JSON.stringify(pending)
   if (!same) patch.pendingSweeps = pending.length ? pending : undefined
   return patch
+}
+
+/** Publishes a funded SIPA again when the relayer has left it unswept past `SWEEP_OVERDUE_MS`. */
+async function republishIfOverdue(deps: SipaDepositSyncDeps, run: SyncRunContext, sipa: Address) {
+  const record = deps.store.get(sipa)
+  if (!deps.onSweepOverdue || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
+  if (record.republishedAt && run.now - record.republishedAt < REPUBLISH_INTERVAL_MS) return
+  try {
+    if (!(await deps.onSweepOverdue(sipa))) return
+    logger.info(`[sipaClaims] ${sipa} is overdue for its sweep: published again`)
+    await deps.store.upsert(sipa, { phase: record.phase, republishedAt: run.now })
+  } catch (err) {
+    logger.warn(`[sipaClaims] ${sipa} republish failed, retrying next scan:`, err)
+  }
 }
 
 /** A claimed sweep the ledger has no entry for: the record was claimed before the ledger existed. */

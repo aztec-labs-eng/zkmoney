@@ -180,7 +180,7 @@ vi.mock("../../src/oxide/sipaObservation", async () => {
             ).get(address.toLowerCase()),
           })
         }
-        return out
+        return { observed: out, strays: [] }
       },
     ),
   }
@@ -1917,9 +1917,9 @@ describe("syncSipaDeposits observation windows", () => {
     ])
     const real = vi.mocked(observeSipas).getMockImplementation()!
     vi.mocked(observeSipas).mockImplementationOnce(async (client, params) => {
-      const observed = await real(client, params)
-      observed.delete(SIPA_B.toLowerCase())
-      return observed
+      const result = await real(client, params)
+      result.observed.delete(SIPA_B.toLowerCase())
+      return result
     })
 
     const result = await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
@@ -2295,6 +2295,52 @@ describe("syncSipaDeposits observation windows", () => {
 
     expect(store.upsert.mock.calls.every((c) => (c[3] as { strict?: boolean })?.strict)).toBe(true)
     expect(store.cursor).toBeUndefined()
+  })
+
+  it("publishes a funded SIPA the relayer left unswept again, at most once a day", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 1n
+    store.records.set(
+      SIPA_A,
+      observedRecord({ phase: "sweeping", startTime: Date.now() - 2 * 3_600_000 }),
+    )
+    const { deps } = makeDeps(store)
+    const onSweepOverdue = vi.fn(async () => true)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      ...empty,
+      balance: 1_000_000n,
+      scaledBalance: 1_000_000n,
+      sweepable: true,
+    })
+
+    await syncSipaDeposits({ ...deps, onSweepOverdue })
+    await syncSipaDeposits({ ...deps, onSweepOverdue })
+
+    expect(onSweepOverdue).toHaveBeenCalledOnce()
+    expect(onSweepOverdue).toHaveBeenCalledWith(SIPA_A)
+    expect(store.records.get(SIPA_A)?.republishedAt).toEqual(expect.any(Number))
+  })
+
+  it("leaves a SIPA funded within the hour to the relayer", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 1n
+    store.records.set(SIPA_A, observedRecord({ phase: "sweeping", startTime: Date.now() - 60_000 }))
+    const { deps } = makeDeps(store)
+    const onSweepOverdue = vi.fn(async () => true)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      ...empty,
+      balance: 1_000_000n,
+      scaledBalance: 1_000_000n,
+      sweepable: true,
+    })
+
+    await syncSipaDeposits({ ...deps, onSweepOverdue })
+
+    expect(onSweepOverdue).not.toHaveBeenCalled()
   })
 
   it("counts an in-flight sweep as active however old the record is", async () => {

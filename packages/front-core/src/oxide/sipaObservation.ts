@@ -62,7 +62,11 @@ export async function observeSipas(
     subjects: readonly SipaSubject[]
     head: bigint
   },
-): Promise<Map<string, SipaObserved>> {
+): Promise<{
+  observed: Map<string, SipaObserved>
+  /** Deposits to a tracked commitment that no tracked SIPA sent: their SIPAs are not tracked yet. */
+  strays: PortalDeposit[]
+}> {
   const { portal, tokens, head } = params
   const subjects = dedupe(params.subjects)
   const startOf = new Map<string, bigint>()
@@ -141,12 +145,11 @@ export async function observeSipas(
     const key = s.commitment.toLowerCase()
     byCommitment.set(key, [...(byCommitment.get(key) ?? []), s])
   }
+  const strays: PortalDeposit[] = []
   for (const deposit of [...deposits.values()].sort(byPosition)) {
     const owner = ownerOf(deposit, byCommitment.get(deposit.recipientCommitment) ?? [], out)
     if (!owner) {
-      logger.warn(
-        `[sipaObservation] deposit ${deposit.index} to a tracked commitment from an untracked SIPA (tx ${deposit.txHash})`,
-      )
+      strays.push(deposit)
       continue
     }
     out.get(owner)!.sweeps.push({
@@ -161,19 +164,19 @@ export async function observeSipas(
     const swept = new Set(observed.sweeps.map((s) => s.txHash.toLowerCase()))
     observed.recoveries = observed.outflows.filter((flow) => !swept.has(flow.txHash.toLowerCase()))
   }
-  return out
+  return { observed: out, strays }
 }
 
 /**
- * The tracked SIPA a deposit swept: the only subject with its commitment, else the one that sent
- * tokens in the deposit's transaction.
+ * The tracked SIPA a deposit swept: the one with that commitment that sent tokens in the deposit's
+ * transaction, as every sweep does. Commitment alone is not enough: addresses that share a salt,
+ * such as one name's registrations at two fees, share it.
  */
 function ownerOf(
   deposit: PortalDeposit,
   candidates: readonly SipaSubject[],
   observed: Map<string, SipaObserved>,
 ): string | undefined {
-  if (candidates.length === 1) return candidates[0]!.address.toLowerCase()
   const tx = deposit.txHash.toLowerCase()
   return candidates
     .map((s) => s.address.toLowerCase())

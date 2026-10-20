@@ -5,8 +5,8 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { erc20Abi } from "viem"
-import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
+import { erc20Abi, parseEventLogs } from "viem"
+import { OxidePortalEventsAbi, SIPAAbi } from "@oxide/l1-contracts"
 import { chunkedContractEvents } from "./l1Logs.js"
 
 /** Topic values per filter. */
@@ -131,4 +131,21 @@ export async function readTokenTransfers(
       logIndex: log.logIndex,
     }))
     .sort(byPosition)
+}
+
+/**
+ * The SIPA whose sweep made the portal deposit at `index` in `txHash`: the emitter of its `Sweep`
+ * log. Undefined when the transaction holds no such sweep.
+ */
+export async function readSweptSipa(
+  publicClient: PublicClient,
+  txHash: Hex,
+  index: bigint,
+): Promise<Address | undefined> {
+  const { logs } = await publicClient.getTransactionReceipt({ hash: txHash })
+  const sweeps = parseEventLogs({ abi: SIPAAbi, eventName: "Sweep", logs } as never) as unknown as {
+    address: Address
+    args: { index: bigint }
+  }[]
+  return sweeps.find((log) => log.args.index === index)?.address
 }

@@ -1564,6 +1564,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
             `[sipaGateway] ${sipa} has no landed broadcast to repeat; stuck exits remain`,
           )
       },
+      // Only this wallet's own broadcasts can be repeated; a resolver-published address cannot.
+      onSweepOverdue: async (sipa) =>
+        getBroadcastLedger().republish(sipa, Number(await wallet.node.getBlockNumber())),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head) =>
         (

@@ -12,10 +12,20 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
-type Deposit = { commitment: Hex; index: bigint; amount: bigint; blockNumber: bigint; txHash: Hex }
+/** A sweep of `sipa`: the portal deposit, and the transfer out of the SIPA every sweep makes. */
+type Deposit = {
+  sipa: string
+  commitment: Hex
+  index: bigint
+  amount: bigint
+  blockNumber: bigint
+  txHash: Hex
+}
 
 const chain = vi.hoisted(() => ({
   deposits: [] as Deposit[],
+  /** Which SIPA a deposit's sweep was emitted by, by tx. */
+  sweptBy: new Map<string, string>(),
   balances: new Map<string, bigint>(),
   failHistoryBelow: undefined as bigint | undefined,
 }))
@@ -26,6 +36,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
     ...actual,
     fetchSipaEvents: vi.fn(async () => []),
     readDepositSIPAImplementation: vi.fn(async () => "0x00000000000000000000000000000000000000d5"),
+    readRegistrationSIPAImplementation: vi.fn(
+      async () => "0x00000000000000000000000000000000000000d6",
+    ),
     readDepositFee: vi.fn(async () => 10n),
     readFpcFundingCut: vi.fn(async () => 0n),
     readBlockTimeMs: vi.fn(async (_c: unknown, block: bigint) => Number(block) * 1000),
@@ -48,7 +61,26 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
           }))
       },
     ),
-    readTokenTransfers: vi.fn(async () => []),
+    readTokenTransfers: vi.fn(
+      async (_c: unknown, _t: unknown, side: string, sipas: string[], from: bigint, to: bigint) => {
+        if (side !== "from") return []
+        const wanted = new Set(sipas.map((a) => a.toLowerCase()))
+        return chain.deposits
+          .filter(
+            (d) => wanted.has(d.sipa.toLowerCase()) && d.blockNumber >= from && d.blockNumber <= to,
+          )
+          .map((d) => ({
+            token: DAI,
+            from: d.sipa,
+            to: TUPLE.portal,
+            value: d.amount,
+            blockNumber: d.blockNumber,
+            txHash: d.txHash,
+            logIndex: 1,
+          }))
+      },
+    ),
+    readSweptSipa: vi.fn(async (_c: unknown, txHash: string) => chain.sweptBy.get(txHash)),
     readSipaBalancesMany: vi.fn(
       async (_c: unknown, sipas: string[]) =>
         new Map(
@@ -139,6 +171,7 @@ const SIPA_C = "0x00000000000000000000000000000000000000cc" as Address
 beforeEach(async () => {
   storage = new InMemoryStorageAdapter()
   chain.deposits = []
+  chain.sweptBy = new Map()
   chain.balances = new Map()
   chain.failHistoryBelow = undefined
   await restart()
@@ -160,6 +193,7 @@ describe("a wallet with the previous sync's storage", () => {
       lastScanAt: 5,
     })
     chain.deposits.push({
+      sipa: SIPA_A,
       commitment: claimed.commitment,
       index: 7n,
       amount: 990_000n,
@@ -195,6 +229,7 @@ describe("a wallet with the previous sync's storage", () => {
       lastScanAt: 5,
     })
     chain.deposits.push({
+      sipa: SIPA_B,
       commitment: pending.commitment,
       index: 9n,
       amount: 500_000n,
@@ -227,6 +262,7 @@ describe("a wallet with the previous sync's storage", () => {
     })
     chain.deposits.push(
       {
+        sipa: SIPA_C,
         commitment: repaid.commitment,
         index: 3n,
         amount: 100_000n,
@@ -234,6 +270,7 @@ describe("a wallet with the previous sync's storage", () => {
         txHash: "0x03",
       },
       {
+        sipa: SIPA_C,
         commitment: repaid.commitment,
         index: 12n,
         amount: 200_000n,
@@ -275,6 +312,7 @@ describe("a wallet with the previous sync's storage", () => {
       unresolvedSweepBlocks: ["600000"],
     })
     chain.deposits.push({
+      sipa: SIPA_B,
       commitment: pending.commitment,
       index: 9n,
       amount: 500_000n,
@@ -291,5 +329,38 @@ describe("a wallet with the previous sync's storage", () => {
     chain.failHistoryBelow = undefined
     expect(await run()).toMatchObject({ claimed: 1, failed: 0 })
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
+  })
+
+  it("tracks a SIPA this device never derived once it sweeps to one of its commitments, then claims", async () => {
+    const registration = await oldRecord(0x66n, SIPA_A, {
+      intent: "registration",
+      lastScannedBlock: (HEAD - 10n).toString(),
+    })
+    // The same name's registration at another fee: same salt and commitment, another address.
+    chain.deposits.push({
+      sipa: SIPA_C,
+      commitment: registration.commitment,
+      index: 21n,
+      amount: 700_000n,
+      blockNumber: 800_000n,
+      txHash: "0x15",
+    })
+    chain.sweptBy.set("0x15", SIPA_C)
+    await restart()
+    const { run, tokenService } = sync()
+
+    await run()
+    expect(store().get(SIPA_C)).toMatchObject({
+      intent: "registration",
+      messageSecret: registration.secret.toString(),
+      recipientHash: registration.commitment,
+    })
+
+    // Attributed to the address now tracked: its history is read and the sweep claimed.
+    expect(await run()).toMatchObject({ claimed: 1 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledWith(
+      expect.objectContaining({ inboxIndex: 21n, amount: 700_000n }),
+    )
+    expect(store().get(SIPA_C)).toMatchObject({ phase: "claimed", claimedInboxIndexes: ["21"] })
   })
 })

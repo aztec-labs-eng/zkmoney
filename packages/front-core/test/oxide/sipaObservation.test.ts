@@ -55,8 +55,11 @@ describe("observeSipas", () => {
       deposit(COMMIT_A, 7n, "0x01"),
       deposit(COMMIT_B, 8n, "0x02"),
     ])
+    h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
+      side === "from" ? [transfer(SIPA_A, RELAYER, "0x01"), transfer(SIPA_B, RELAYER, "0x02")] : [],
+    )
 
-    const observed = await observeSipas({} as never, {
+    const { observed } = await observeSipas({} as never, {
       portal: PORTAL,
       tokens: [DAI],
       head: HEAD,
@@ -86,7 +89,7 @@ describe("observeSipas", () => {
       side === "from" ? [transfer(SIPA_B, RELAYER, "0x01")] : [],
     )
 
-    const observed = await observeSipas({} as never, {
+    const { observed } = await observeSipas({} as never, {
       portal: PORTAL,
       tokens: [DAI],
       head: HEAD,
@@ -111,7 +114,7 @@ describe("observeSipas", () => {
         : [],
     )
 
-    const observed = await observeSipas({} as never, {
+    const { observed } = await observeSipas({} as never, {
       portal: PORTAL,
       tokens: [DAI],
       head: HEAD,
@@ -132,7 +135,7 @@ describe("observeSipas", () => {
           : [],
     )
 
-    const observed = await observeSipas({} as never, {
+    const { observed } = await observeSipas({} as never, {
       portal: PORTAL,
       tokens: [DAI],
       head: HEAD,
@@ -178,12 +181,15 @@ describe("observeSipas", () => {
   it("leaves out the SIPAs of a window that failed, and observes the rest", async () => {
     h.readPortalDeposits.mockImplementation(
       async (_c: unknown, _p: unknown, _commitments: Hex[], from: bigint) => {
-        if (from === 10n) throw new Error("pruned history unavailable")
+        if (from === 10n) throw new Error("request failed")
         return [deposit(COMMIT_B, 8n, "0x02")]
       },
     )
+    h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
+      side === "from" ? [transfer(SIPA_B, RELAYER, "0x02")] : [],
+    )
 
-    const observed = await observeSipas({} as never, {
+    const { observed } = await observeSipas({} as never, {
       portal: PORTAL,
       tokens: [DAI],
       head: HEAD,
@@ -197,11 +203,37 @@ describe("observeSipas", () => {
     expect(observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([8n])
   })
 
+  it("hands back a deposit to a tracked commitment that no tracked SIPA sent", async () => {
+    h.readPortalDeposits.mockResolvedValue([
+      deposit(COMMIT_A, 7n, "0x01"),
+      deposit(COMMIT_A, 8n, "0x02"),
+    ])
+    h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
+      side === "from" ? [transfer(SIPA_A, RELAYER, "0x01")] : [],
+    )
+
+    const { observed, strays } = await observeSipas({} as never, {
+      portal: PORTAL,
+      tokens: [DAI],
+      head: HEAD,
+      subjects: [
+        { address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false },
+        { address: SIPA_B, commitment: COMMIT_A, fromBlock: 800n, inflows: false },
+      ],
+    })
+
+    expect(observed.get(SIPA_A)!.sweeps.map((s) => s.index)).toEqual([7n])
+    expect(strays.map((d) => d.index)).toEqual([8n])
+  })
+
   it("leaves holdings unknown when their read fails, and still observes the logs", async () => {
     h.readSipaBalancesMany.mockRejectedValue(new Error("rpc down"))
     h.readPortalDeposits.mockResolvedValue([deposit(COMMIT_A, 7n, "0x01")])
+    h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
+      side === "from" ? [transfer(SIPA_A, RELAYER, "0x01")] : [],
+    )
 
-    const observed = await observeSipas({} as never, {
+    const { observed } = await observeSipas({} as never, {
       portal: PORTAL,
       tokens: [DAI],
       head: HEAD,
