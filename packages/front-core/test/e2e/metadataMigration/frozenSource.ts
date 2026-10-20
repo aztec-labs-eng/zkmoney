@@ -11,6 +11,7 @@ import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
 import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletTest.js"
+import { alphaPasskeySet } from "../../../../sdk/src/obsidion/alpha/account/alphaPasskeySet.js"
 import {
   readRefundableFrozenDeposits,
   readRefundableFrozenNotes,
@@ -32,18 +33,23 @@ class PasskeyAccountWallet extends ObsidionWalletTest {
 }
 
 /**
- * A frozen refund is authorized by the account's passkey, so the migrating user is a P-256 account: one key and
- * secret, so one address, registered in each chain's wallet.
+ * A frozen refund is authorized by a member of the account's passkey set, so the migrating user is a P-256 account
+ * committed to two keys and signing with the one in the second slot: one secret and set, so one address, registered
+ * in each chain's wallet, and the refund circuits prove a non-first member. `passkey` is one member, and the
+ * account's own key on Aztec v5.
  */
 export async function createPasskeyUsers(
   chains: Array<Pick<SourceChain, "wallet" | "node">>,
   { secret, passkey } = { secret: Fr.random(), passkey: new SoftwareWebauthnKey() },
 ): Promise<ObsidionAccount[]> {
+  const other = new SoftwareWebauthnKey()
+  const set = [passkey.pubkeyHex, other.pubkeyHex]
+  const signer = (await alphaPasskeySet(set)).keys[1] === passkey.pubkeyHex ? passkey : other
   return Promise.all(
     chains.map(async ({ wallet, node }) => {
       const user = await new PasskeyAccountWallet(wallet.pxe, node).createObsidionAccount(
         secret,
-        passkey.provider(),
+        signer.provider(set),
       )
       await wallet.setAccounts([user], "alpha")
       return user
