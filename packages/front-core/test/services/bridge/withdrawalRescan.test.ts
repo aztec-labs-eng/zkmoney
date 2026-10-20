@@ -25,11 +25,15 @@ const DEPLOYMENT = {
   portal: `0x${"70".repeat(20)}` as Hex,
   l2Token: "0xl2",
 }
+const EXECUTOR = getAddress(`0x${"ec".repeat(20)}`)
+const SWAPPED_EXECUTOR = getAddress(`0x${"ed".repeat(20)}`)
 
 const EVENTS: ScannedWithdrawEvent[] = [
   {
     txHash: ESCROW_TX,
     blockNumber: 20,
+    executor: EXECUTOR,
+    withdrawalFee: 0n,
     l1Recipient: ESCROW,
     amount: 100n * 10n ** 18n,
     relayerTip: TIP,
@@ -37,6 +41,8 @@ const EVENTS: ScannedWithdrawEvent[] = [
   {
     txHash: DIRECT_TX,
     blockNumber: 10,
+    executor: EXECUTOR,
+    withdrawalFee: 0n,
     l1Recipient: RECIPIENT,
     amount: 25n * 10n ** 17n,
     relayerTip: TIP,
@@ -44,6 +50,8 @@ const EVENTS: ScannedWithdrawEvent[] = [
   {
     txHash: KNOWN_TX,
     blockNumber: 30,
+    executor: EXECUTOR,
+    withdrawalFee: 0n,
     l1Recipient: RECIPIENT,
     amount: 10n ** 18n,
     relayerTip: TIP,
@@ -130,23 +138,34 @@ describe("rebuildWithdrawals", () => {
       relayerTip: TIP.toString(),
       tokenSymbol: "DAI",
       startTime: 1_000,
-      deployment: DEPLOYMENT,
+      deployment: { ...DEPLOYMENT, executor: EXECUTOR },
       rebuilt: true,
       recipientProvenance: "saved-recipient",
     })
     expect(direct.swapOutput).toBeUndefined()
-    // A rescan told no executor fee records none.
+    // A burn through an executor that takes no fee records none.
     expect(direct.withdrawalFee).toBeUndefined()
     expect(withdrawalRecipients(direct).viaEscrow).toBe(false)
   })
 
-  it("stamps every rebuilt record with the fee its deployment's executor took", async () => {
+  it("stamps each rebuilt record with its own burn's executor and fee, over two executors on one portal", async () => {
     const store = await newStore()
+    const [escrow, direct] = EVENTS
+    const source = makeSource([
+      { ...direct!, executor: EXECUTOR, withdrawalFee: TIP },
+      { ...escrow!, executor: SWAPPED_EXECUTOR, withdrawalFee: 3n * TIP },
+    ])
 
-    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", withdrawalFee: TIP })
+    await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", deployment: DEPLOYMENT })
 
-    expect(store.getByL2TxHash(DIRECT_TX)?.withdrawalFee).toBe(TIP.toString())
-    expect(store.getByL2TxHash(ESCROW_TX)?.withdrawalFee).toBe(TIP.toString())
+    expect(store.getByL2TxHash(DIRECT_TX)).toMatchObject({
+      deployment: { ...DEPLOYMENT, executor: EXECUTOR },
+      withdrawalFee: TIP.toString(),
+    })
+    expect(store.getByL2TxHash(ESCROW_TX)).toMatchObject({
+      deployment: { ...DEPLOYMENT, executor: SWAPPED_EXECUTOR },
+      withdrawalFee: (3n * TIP).toString(),
+    })
   })
 
   it("rebuilds a swap record from the escrow args of the burn's memo", async () => {
