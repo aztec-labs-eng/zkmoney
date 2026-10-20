@@ -90,6 +90,9 @@ export type AnalyticsEvent =
   | "passkey_by_tag_lookup_resolved"
   // ── Passkeys ── One per passkey attempt, in the closed vocabulary `@obsidion/passkey-web` owns.
   | "passkey_ceremony"
+  // One per backup passkey add attempt and per backup passkey sign-in (lib/backupPasskeyTelemetry.ts).
+  | "backup_passkey_add"
+  | "backup_passkey_sign_in"
 
 /**
  * The onboarding stream (docs/analytics/signup-funnel-events.md): sent on the signup platform
