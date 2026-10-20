@@ -128,8 +128,8 @@ describe("sentDepositRecord", () => {
     expect(merged.tokenSymbol).toBe("USDC")
     expect(merged.tokenDecimals).toBe(6)
     expect(merged.tokenAddress).toBe(ROW_USDC)
-    // Record fees are 18-decimal, whatever the token's own decimals.
-    expect(merged.fee).toBe("250000000000000000")
+    // The row's fee, in the row token's base units.
+    expect(merged.fee).toBe(FACTS.sweepFeeAtomic.toString())
     expect(merged.phase).toBe("funding")
   })
 
@@ -230,6 +230,25 @@ describe("DepositDetailModal on a just-sent deposit", () => {
     expect(valueOf("Fee")).toBe("0.25 DAI")
     expect(valueOf("Received")).toBe("100 DAI")
     expect(valueOf("Tx hash")).not.toBe("--")
+  })
+
+  it("reads a swept USDC record's amounts in USDC's own decimals", async () => {
+    const swept = placeholder({
+      phase: "claimed",
+      amount: "99.9",
+      netAmount: "99900000",
+      fee: "100000",
+      tokenSymbol: "USDC",
+      tokenAddress: ROW_USDC,
+      tokenDecimals: 6,
+    })
+    await act(async () => {
+      root.render(<DepositDetailModal record={swept} onClose={vi.fn()} />)
+    })
+
+    expect(valueOf("Fee")).toBe("0.10 USDC")
+    expect(valueOf("Received")).toBe("99.90 USDC")
+    expect(valueOf("Sent")).toBe(usdFigure("100"))
   })
 
   it("prices a USDC row's deposit in USDC, its own units, and names no DAI", async () => {

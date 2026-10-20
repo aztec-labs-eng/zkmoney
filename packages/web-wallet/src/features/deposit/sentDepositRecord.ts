@@ -5,15 +5,13 @@
  * placeholder record, stamped from the manifest token before anything was sent there, so the merge
  * keeps the charged figures over a placeholder's and takes every other field the store holds.
  */
-import { parseUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import type { SentDeposit } from "./DepositFromWalletModal"
 import type { DepositDisplayFacts } from "./loadDepositFacts"
 
 /**
  * Display-only stand-in for the record event discovery has not created yet. It carries the quoted
- * fee at the 18 decimals `depositAmounts` reads every record's amounts in, so it reproduces the charge.
+ * fee in its row token's base units, the units a record's amounts are in, so it reproduces the charge.
  */
 export function pendingDepositRecord(
   sent: SentDeposit,
@@ -24,7 +22,7 @@ export function pendingDepositRecord(
     sipaAddress: sent.address,
     phase: "funding",
     amount: sent.amount,
-    fee: parseUnits(facts.fee, DEFAULT_DECIMALS).toString(),
+    fee: facts.sweepFeeAtomic.toString(),
     tokenSymbol: sent.tokenSymbol,
     tokenAddress: sent.tokenAddress,
     tokenDecimals: sent.tokenDecimals,

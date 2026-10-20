@@ -15,6 +15,7 @@ import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import {
+  settlementDecimals,
   settlementSymbol as settledSymbol,
   settlementToken,
   useDepositTokens,
@@ -80,13 +81,15 @@ export function DepositDetailModal({
   const config = getConfig()
   const depositTokens = useDepositTokens()
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
-  const amounts = depositAmounts(record)
+  const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
+  const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
   const status = depositStatus(record)
   const { fundingTxHash } = depositAttribution(record)
   const { title, address } = depositHeadline(record)
-  const sentFigure = amounts.grossAtomic > 0n ? depositGrossFigure(record) : "--"
+  const sentFigure =
+    amounts.grossAtomic > 0n ? depositGrossFigure(record, "full", rowDecimals) : "--"
   // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
   // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
   const headline =
@@ -223,7 +226,7 @@ export function DepositDetailModal({
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record, txAmountCap)}</p>
+        <p className="ww-sheet__note">{unsweepableCopy(record, txAmountCap, rowDecimals)}</p>
       )}
       {exit && (
         <PrimaryGradientButton
