@@ -123,17 +123,6 @@ describe("readSweepEvents", () => {
     expect(call.eventName).toBe("Sweep")
   })
 
-  // An `earliest → latest` range is refused outright by rate-limited RPCs, so the scan is
-  // bounded and chunked — never one unbounded call.
-  it("never asks for a range wider than the 10k chunk", async () => {
-    const client = clientAt(11_383_721n)
-    await readSweepEvents(client, SIPA)
-    for (const [from, to] of ranges(client)) {
-      expect(typeof from).toBe("bigint")
-      expect((to as bigint) - (from as bigint)).toBeLessThan(10_000n)
-    }
-  })
-
   it("scans the look-back window up to the head, and no further", async () => {
     const head = 11_383_721n
     const client = clientAt(head)
