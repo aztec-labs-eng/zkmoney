@@ -84,6 +84,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   TokenService: { create: h.tokenCreate },
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/features/token/oxideToken", () => ({
+  oxideTokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
+}))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),

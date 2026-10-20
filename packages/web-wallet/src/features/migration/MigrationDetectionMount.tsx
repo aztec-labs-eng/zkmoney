@@ -19,6 +19,7 @@ import { Modal } from "../../ui/Modal"
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { oxideTokenImmutablesOf } from "../token/oxideToken"
 import {
   AppNotificationStore,
   bootPriority,
@@ -556,17 +557,28 @@ export function MigrationDetectionMount() {
     staleTime: Infinity,
     retry: false,
   })
+  const sourceDecimals = useQuery({
+    queryKey: ["token-decimals", migratable?.tuple.l2Token],
+    queryFn: async () => (await oxideTokenImmutablesOf(migratable!.tuple.l2Token)).decimals,
+    enabled: !!migratable && !metadataFlow,
+    staleTime: Infinity,
+    retry: false,
+  })
   const quote =
-    migratable && fee.data
+    migratable && fee.data && sourceDecimals.data !== undefined
       ? migrationAmounts({
-          amount: formatUnits(migratable.balance, DEFAULT_DECIMALS),
+          amount: formatUnits(migratable.balance, sourceDecimals.data),
           rawAmount: migratable.balance.toString(),
-          tokenDecimals: DEFAULT_DECIMALS,
+          tokenDecimals: sourceDecimals.data,
           ...fee.data,
         })
       : undefined
   const feeValue = (display: string | undefined) =>
-    fee.isPending ? "…" : display ? `~${usd(Number(display))}` : undefined
+    fee.isPending || sourceDecimals.isPending
+      ? "…"
+      : display
+      ? `~${usd(Number(display))}`
+      : undefined
 
   // What this run won't move: "Also there", and the notification. Residuals with nothing to do (a
   // deposit in transit, a paylink still in its claim window) are a notification, not a boot modal:
