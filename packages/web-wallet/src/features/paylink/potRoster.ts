@@ -128,6 +128,8 @@ export async function knownPotContexts(storage: DraftStorage): Promise<PotNotifi
         potAddress: address.toString(),
         fragment: record.fragment,
         ...(record.name ? { name: record.name } : {}),
+        ...(params.potThreshold !== undefined ? { threshold: params.potThreshold } : {}),
+        creatorOnly: params.potMode === "creator-only",
       })
     } catch {
       // A stale or foreign fragment never blocks the others.

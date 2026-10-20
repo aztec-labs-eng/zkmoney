@@ -162,6 +162,8 @@ export type RequestIgnoreReason =
   | "no-matching-request"
   /** The claimed tag's bootstrap address is not on the peer's inbox. */
   | "sender-binding-mismatch"
+  /** The claimed tag does not resolve on the Registry yet (not found, or on a stale rollup). */
+  | "sender-unresolved"
   /** No pot-signature ingestion is wired on this mount. */
   | "pot-signatures-unavailable"
   /** The pot address is not one this device holds a link for. */

@@ -71,7 +71,9 @@ import { currentPotAddress, potAddressKey, rememberPotAddress } from "./potAddre
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
+import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { ProgressBar, usePotGroupTab, type PotRouteState } from "../group/groupPot"
+import { useUndelivered } from "../group/messageOutbox"
 import { potDateLabel, savingsRate } from "./NewPotForm"
 import { potSavingsPosition, PotTickingFigure } from "./potSavingsEstimate"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
@@ -213,6 +215,7 @@ export function SplitLinkScreen({
   const { contacts } = useContactsDirectory()
   const [screen, setScreen] = useState<Screen>(initialScreen ?? "home")
   const back = () => (screen === "home" ? leave() : setScreen("home"))
+  const undelivered = useUndelivered()
 
   const params = useMemo<PaylinkParams | null>(() => {
     try {
@@ -374,9 +377,8 @@ export function SplitLinkScreen({
       setSignatureRows(known.rows)
       setJoined(joinedSlots)
       setLoadError(undefined)
-      void executedPotProposals(deps, fragment, hashes)
-        .then(setExecuted)
-        .catch(() => undefined)
+      const executed = executedPotProposals(deps, fragment, hashes)
+      void executed.then(setExecuted).catch(() => undefined)
       if (potSaves(params)) {
         void potSharePrice()
           .then((next) =>
@@ -388,8 +390,8 @@ export function SplitLinkScreen({
       }
       void syncPotJoin(deps, fragment).catch((e) => console.warn("[pots] join sync failed", e))
       // The bell diffs these reads; the screen's are the freshest.
-      void paylinkEscrowAddress(fragment, params)
-        .then((escrow) => {
+      void Promise.all([paylinkEscrowAddress(fragment, params), executed.catch(() => undefined)])
+        .then(([escrow, ran]) => {
           const { perMember } = potBalanceOf({
             status,
             fragment,
@@ -405,6 +407,7 @@ export function SplitLinkScreen({
               status,
               Date.now(),
               perMember,
+              ran,
             ),
           )
         })
@@ -858,6 +861,9 @@ export function SplitLinkScreen({
             view={{ ...view, busy: locked ? "locked" : busy }}
             group={group}
             approved={isApproved(group.signers, status.mode, status.threshold)}
+            undelivered={group.rows.some(
+              (r) => r.memberIndex === meIdx && undelivered.has(r.signature),
+            )}
             canNudge={Date.now() - nudgedAt(group.hash) > NUDGE_EVERY_MS}
             {...(outCheck?.hash === group.hash && outCheck.problem
               ? { checkProblem: outProblemCopy(group, outCheck.problem) }
@@ -1225,6 +1231,7 @@ function Shell({
         onLeading={onBack}
         trailing={trailing}
       />
+      {host === "app" && <MessagingBanner starting />}
       {children}
     </>
   )

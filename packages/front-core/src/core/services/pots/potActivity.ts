@@ -119,6 +119,7 @@ const PAYOUT_LINE: Record<PotPayoutReason, string> = {
 
 export const POT_ADD_LINE = "Added to pot"
 export const POT_ETH_ADD_LINE = "Added from Ethereum"
+export const POT_STARTED_LINE = "Started"
 
 /** The line under a pot's name for money it paid this account; "From pot" when the reason is not known. */
 export const potPayoutLine = (reason?: PotPayoutReason): string =>

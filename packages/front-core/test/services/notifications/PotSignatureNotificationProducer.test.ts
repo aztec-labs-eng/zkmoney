@@ -4,6 +4,7 @@ import {
   AppNotificationStore,
   PotSignatureNotificationProducer,
   type IStorageAdapter,
+  type PotNotificationContext,
   type PotSignatureRow,
 } from "../../../src/index.js"
 
@@ -47,7 +48,12 @@ function signature(overrides: Partial<PotSignatureRow> = {}): PotSignatureRow {
   }
 }
 
-function build(rows: PotSignatureRow[], myTag = "me") {
+function build(
+  rows: PotSignatureRow[],
+  myTag = "me",
+  pot: Partial<PotNotificationContext> = {},
+  describe?: () => string,
+) {
   let listeners: ((potAddress: string) => void)[] = []
   const store = new AppNotificationStore(new InMemoryStorage())
   const signatures = {
@@ -62,8 +68,9 @@ function build(rows: PotSignatureRow[], myTag = "me") {
   const producer = new PotSignatureNotificationProducer({
     notificationStore: store,
     signatures,
-    pots: async () => [{ potAddress: POT, fragment: FRAGMENT, name: "Ski trip" }],
+    pots: async () => [{ potAddress: POT, fragment: FRAGMENT, name: "Ski trip", ...pot }],
     myTag: () => myTag,
+    ...(describe ? { describe } : {}),
     now: () => NOW,
   })
   return { store, producer, notify: () => listeners.forEach((l) => l(POT.toLowerCase())) }
@@ -160,5 +167,88 @@ describe("PotSignatureNotificationProducer", () => {
       build([signature(), signature({ memberIndex: 0, mine: true, senderTag: undefined })]),
     )
     expect(list).toHaveLength(0)
+  })
+
+  const mine = (overrides: Partial<PotSignatureRow> = {}) =>
+    signature({
+      memberIndex: 0,
+      mine: true,
+      senderTag: undefined,
+      receivedAt: NOW - 90_000,
+      ...overrides,
+    })
+
+  it("tells the proposer each member who approves", async () => {
+    const list = await run(
+      build(
+        [mine(), signature({ memberIndex: 1, senderTag: "bob" })],
+        "me",
+        {},
+        () => "paying @maya $600",
+      ),
+    )
+    expect(list.map((n) => [n.title, n.description])).toEqual([
+      ["Approved", "@bob approved paying @maya $600"],
+    ])
+  })
+
+  it("does not tell a signer about approvals that came before theirs", async () => {
+    const list = await run(
+      build([
+        signature({ memberIndex: 1, senderTag: "bob", receivedAt: NOW - 90_000 }),
+        signature({ memberIndex: 2, senderTag: "carol", receivedAt: NOW - 80_000 }),
+        mine({ receivedAt: NOW - 70_000 }),
+        signature({ memberIndex: 3, senderTag: "dave", receivedAt: NOW - 60_000 }),
+      ]),
+    )
+    expect(list.map((n) => n.description)).toEqual(["@dave approved a payout for Ski trip"])
+  })
+
+  it("says a proposal is ready once it has its approvals, not twice", async () => {
+    const rows = [mine(), signature({ memberIndex: 1, senderTag: "bob" })]
+    const setup = build(rows, "me", { threshold: 2 }, () => "paying @maya $600")
+    setup.producer.start()
+    await setup.producer.flush()
+    setup.notify()
+    await setup.producer.flush()
+    expect(setup.store.list().map((n) => [n.title, n.description])).toEqual([
+      ["Ready to run", "Paying @maya $600 in Ski trip has enough approvals"],
+    ])
+  })
+
+  it("tells a member who did not sign that it is ready, instead of waiting on them", async () => {
+    const list = await run(
+      build(
+        [
+          signature({ memberIndex: 1, senderTag: "bob", receivedAt: NOW - 90_000 }),
+          signature({ memberIndex: 2, senderTag: "carol", receivedAt: NOW - 60_000 }),
+        ],
+        "me",
+        { threshold: 2 },
+      ),
+    )
+    expect(list.map((n) => [n.title, n.description])).toEqual([
+      ["Ready to run", "A proposal in Ski trip has enough approvals"],
+    ])
+  })
+
+  it("says nothing is ready when the viewer's own signature completed it", async () => {
+    const list = await run(
+      build(
+        [signature({ memberIndex: 1, senderTag: "bob" }), mine({ receivedAt: NOW - 30_000 })],
+        "me",
+        { threshold: 2 },
+      ),
+    )
+    expect(list).toEqual([])
+  })
+
+  it("in a creator-only pot, only the creator's signature makes it ready", async () => {
+    const proposer = signature({ memberIndex: 2, senderTag: "carol", receivedAt: NOW - 90_000 })
+    const creator = signature({ memberIndex: 0, senderTag: "alice", receivedAt: NOW - 60_000 })
+    const waiting = await run(build([proposer], "me", { creatorOnly: true }))
+    expect(waiting.map((n) => n.title)).toEqual(["Payout proposed"])
+    const ready = await run(build([proposer, creator], "me", { creatorOnly: true }))
+    expect(ready.map((n) => n.title)).toEqual(["Ready to run"])
   })
 })

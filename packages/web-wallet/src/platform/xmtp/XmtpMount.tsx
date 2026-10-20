@@ -72,6 +72,7 @@ async function createLeaderClient(
   getWallet: () => ObsidionWallet | undefined,
   signal: AbortSignal,
   allowNonContactRequests: () => boolean,
+  onRevoked: () => void,
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
@@ -83,6 +84,7 @@ async function createLeaderClient(
     env: config.xmtpEnv,
     storage,
     signal,
+    onRevoked,
   })
   if (signal.aborted) {
     client.close()
@@ -278,6 +280,7 @@ export function XmtpMount(): null {
           () => walletRef.current,
           signal,
           () => config.get("allowNonContactRequests"),
+          () => lifecycle.restart(),
         ),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),

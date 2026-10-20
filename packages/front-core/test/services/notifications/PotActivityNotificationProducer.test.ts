@@ -3,7 +3,10 @@ import {
   AppNotificationStore,
   PotActivityNotificationProducer,
   PotStatusStore,
+  emptyPotStatusSnapshot,
   type IStorageAdapter,
+  type PotActivityNotificationProducerOptions,
+  type PotSignatureRow,
   type PotStatusSnapshot,
 } from "../../../src/index.js"
 
@@ -42,7 +45,7 @@ function snapshot(overrides: Partial<PotStatusSnapshot> = {}): PotStatusSnapshot
   }
 }
 
-function build() {
+function build(extra: Partial<PotActivityNotificationProducerOptions> = {}) {
   const notifications = new AppNotificationStore(new InMemoryStorage())
   const statuses = new PotStatusStore(new InMemoryStorage())
   const producer = new PotActivityNotificationProducer({
@@ -51,6 +54,7 @@ function build() {
     myIndex: () => 0,
     who: (_s, i) => `@m${i}`,
     decimals: () => 6,
+    ...extra,
   })
   producer.start()
   return { notifications, statuses, producer }
@@ -118,7 +122,7 @@ describe("PotActivityNotificationProducer", () => {
     )
     await producer.flush()
     expect(notifications.list().map((r) => [r.title, r.description])).toEqual([
-      ["Pot paid out", "Payouts are waiting. Tap to send them"],
+      ["Pot paid out", "Ski trip paid out. Tap to send the payouts"],
     ])
 
     const other = "0xOtherPot"
@@ -179,6 +183,133 @@ describe("PotActivityNotificationProducer", () => {
     await producer.flush()
     expect(notifications.list().map((r) => [r.title, r.description])).toEqual([
       ["Pot refunded", "Ski trip refunded everyone"],
+    ])
+  })
+
+  it("names an add that landed before this device first read a pot it was just given", async () => {
+    const { notifications, statuses, producer } = build()
+    const seeded = emptyPotStatusSnapshot({ fragment: "frag-1", name: "Ski trip" }, 3, NOW)
+    expect(await statuses.seed(POT, seeded)).toBe(true)
+    // A pot already read is never seeded over.
+    expect(await statuses.seed(POT, seeded)).toBe(false)
+    const first = snapshot({ added: ["0", "5000000", "0"], seenAt: NOW + 60_000 })
+    await statuses.put(POT, first)
+    await statuses.put(POT, { ...first, seenAt: NOW + 120_000 })
+    await producer.flush()
+    expect(notifications.list().map((r) => r.description)).toEqual(["@m1 added $5 to Ski trip"])
+  })
+
+  it("names a saving pot's amounts in the pot's own money", async () => {
+    // Shares worth 1.1 DAI each.
+    const { notifications, statuses, producer } = build({
+      money: async () => (shares) => `$${(Number(shares * 11n) / 10 / 1e6).toFixed(2)}`,
+    })
+    await statuses.put(POT, snapshot({ added: ["0", "0", "0"] }))
+    await statuses.put(POT, snapshot({ added: ["0", "10000000", "0"], seenAt: NOW + 60_000 }))
+    await producer.flush()
+    expect(notifications.list().map((r) => r.description)).toEqual(["@m1 added $11.00 to Ski trip"])
+  })
+})
+
+describe("PotActivityNotificationProducer runs", () => {
+  const pay = (hash: string, amount: string): PotSignatureRow => ({
+    proposalHash: hash,
+    proposal: {
+      action: "pay",
+      salt: "0x" + "11".repeat(32),
+      validUntil: 1_790_000_000,
+      legs: [{ to: "0x" + "22".repeat(32), amountAtomic: amount }],
+      shares: ["0", "0", "0"],
+      debits: [amount, "0", "0"],
+    },
+    memberIndex: 1,
+    pubkey: "0xpub",
+    signature: "0xsig",
+    receivedAt: NOW,
+  })
+  const before = snapshot({ potTotal: "900000000", approvedActions: 0, ran: [] })
+  const after = snapshot({
+    potTotal: "300000000",
+    approvedActions: 1,
+    ran: ["0xpay"],
+    seenAt: NOW + 60_000,
+  })
+
+  it("tells the other members a payment ran, with what it paid", async () => {
+    const { notifications, statuses, producer } = build({
+      proposals: async () => [pay("0xPAY", "600000000")],
+    })
+    await statuses.put(POT, before)
+    await statuses.put(POT, after)
+    await statuses.put(POT, { ...after, seenAt: NOW + 120_000 })
+    await producer.flush()
+    expect(notifications.list().map((r) => [r.title, r.description])).toEqual([
+      ["Payment sent", "Ski trip paid $600"],
+    ])
+  })
+
+  it("says it in the pot's words when it can", async () => {
+    const { notifications, statuses, producer } = build({
+      proposals: async () => [pay("0xpay", "600000000")],
+      describe: () => "paid @maya $600",
+    })
+    await statuses.put(POT, before)
+    await statuses.put(POT, after)
+    await producer.flush()
+    expect(notifications.list().map((r) => r.description)).toEqual(["Ski trip paid @maya $600"])
+  })
+
+  it("stays quiet on the device that ran it", async () => {
+    const { notifications, statuses, producer } = build({
+      proposals: async () => [pay("0xpay", "600000000")],
+      ranHere: (pot, since) => pot === POT.toLowerCase() && since === NOW,
+    })
+    await statuses.put(POT, before)
+    await statuses.put(POT, after)
+    await producer.flush()
+    expect(notifications.list()).toEqual([])
+  })
+
+  it("says a payment went out when it does not know which", async () => {
+    const { notifications, statuses, producer } = build({ proposals: async () => [] })
+    await statuses.put(POT, before)
+    await statuses.put(POT, after)
+    await producer.flush()
+    expect(notifications.list().map((r) => r.description)).toEqual(["Ski trip sent a payment"])
+  })
+
+  it("says nothing for a run against a read that never counted them", async () => {
+    const { notifications, statuses, producer } = build({
+      proposals: async () => [pay("0xpay", "600000000")],
+    })
+    await statuses.put(POT, snapshot({ potTotal: "900000000" }))
+    await statuses.put(POT, after)
+    await producer.flush()
+    expect(notifications.list()).toEqual([])
+  })
+
+  it("names what a payout paid", async () => {
+    const close: PotSignatureRow = {
+      ...pay("0xclose", "0"),
+      proposal: {
+        ...pay("0xclose", "0").proposal,
+        action: "close",
+        legs: [],
+        shares: ["400000000", "500000000", "0"],
+      },
+    }
+    const { notifications, statuses, producer } = build({ proposals: async () => [close] })
+    await statuses.put(POT, before)
+    await statuses.put(POT, {
+      ...before,
+      settled: true,
+      ended: "closed",
+      ran: ["0xclose"],
+      seenAt: NOW + 60_000,
+    })
+    await producer.flush()
+    expect(notifications.list().map((r) => [r.title, r.description])).toEqual([
+      ["Pot paid out", "Ski trip paid out $900"],
     ])
   })
 })

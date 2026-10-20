@@ -1,6 +1,6 @@
 /**
- * Browser notifications: a new bell entry shows a system notification only while the tab is hidden,
- * permission is granted and this device has not opted out; a click opens the entry's route. Phones
+ * Browser notifications: a new bell entry shows a system notification only while the page is hidden
+ * or out of focus, permission is granted and this device has not opted out; a click opens the entry's route. Phones
  * show it through the wallet's worker. The permission is asked only from the bell's card or the
  * Settings toggle, and neither shows where the browser cannot deliver.
  */
@@ -147,11 +147,20 @@ describe("browser notifications", () => {
     expect(AppNotificationStore.get().get("0xnew")?.dismissedAt).toBeTruthy()
   })
 
-  it("stays quiet while the tab is visible", async () => {
+  it("stays quiet while the page is visible and focused", async () => {
     visibility = "visible"
+    vi.spyOn(document, "hasFocus").mockReturnValue(true)
     await mount()
     await arrive("0xseen")
     expect(FakeNotification.shown).toHaveLength(0)
+  })
+
+  it("shows a new entry while visible in a window that does not have focus", async () => {
+    visibility = "visible"
+    vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    await mount()
+    await arrive("0xbehind")
+    expect(FakeNotification.shown.map((n) => n.options.tag)).toEqual(["0xbehind"])
   })
 
   it("stays quiet when this device opted out or permission is not granted", async () => {

@@ -8,7 +8,13 @@
  */
 import { useEffect } from "react"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { PotStatusStore, potStatusSnapshot } from "@obsidion/front-core"
+import {
+  PotSignatureStore,
+  PotStatusStore,
+  potStatusSnapshot,
+  type PotStatusSnapshot,
+} from "@obsidion/front-core"
+import type { SplitLinkStatus } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
@@ -16,10 +22,39 @@ import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { potBalanceOf } from "./potBalanceView"
 import { knownPotContexts } from "./potRoster"
 import { claimPotPaid, potPendingArrivals, potSaves, requestPotSavingsPass } from "./potSavingsSync"
-import { decodeSplitFragment, splitLinkStatus, syncPotJoin } from "./splitLink"
+import {
+  decodeSplitFragment,
+  executedPotProposals,
+  splitLinkStatus,
+  syncPotJoin,
+  type SplitLinkDeps,
+} from "./splitLink"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
 export const POT_STATUS_POLL_MS = 60_000
+
+/**
+ * The proposals this device knows that have run. Read again only when the pot ran something since
+ * the last read, so a quiet pot costs no extra call.
+ */
+export async function potRanHashes(
+  deps: SplitLinkDeps,
+  pot: { potAddress: string; fragment: string },
+  status: Pick<SplitLinkStatus, "approvedActions" | "settled">,
+  seen: PotStatusSnapshot | null,
+): Promise<string[] | undefined> {
+  const quiet =
+    seen?.ran && seen.approvedActions === status.approvedActions && seen.settled === status.settled
+  if (quiet) return seen.ran
+  const rows = await PotSignatureStore.get(webStorage)
+    .list(pot.potAddress)
+    .catch(() => null)
+  if (!rows) return seen?.ran
+  const hashes = [...new Set(rows.map((r) => r.proposalHash.toLowerCase()))]
+  return executedPotProposals(deps, pot.fragment, hashes)
+    .then((ran) => [...ran])
+    .catch(() => seen?.ran)
+}
 
 export function PotStatusMount() {
   const deps = usePaylinkDeps()
@@ -48,9 +83,10 @@ export function PotStatusMount() {
               ? { arrivals: potPendingArrivals(pot.potAddress) }
               : { records: getSipaDepositGateway().records() }),
           })
+          const ran = await potRanHashes(deps, pot, status, seen)
           await store.put(
             pot.potAddress,
-            potStatusSnapshot(pot, status, Date.now(), balance.perMember),
+            potStatusSnapshot(pot, status, Date.now(), balance.perMember, ran),
           )
         } catch (err) {
           console.warn(`[pots] status read failed for ${pot.potAddress}`, err)

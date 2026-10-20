@@ -80,6 +80,19 @@ describe("XmtpLifecycle", () => {
     expect(tab.states.at(-1)).toBe("leader")
   })
 
+  it("restart closes the leader's client and leads again with a new one", async () => {
+    const locks = new FakeLocks()
+    const tab = makeTab(locks)
+    tab.lifecycle.start()
+    await flush()
+    tab.lifecycle.restart()
+    await flush()
+    await flush()
+    expect(tab.close).toHaveBeenCalledTimes(1)
+    expect(tab.createClient).toHaveBeenCalledTimes(2)
+    expect(tab.states.at(-1)).toBe("leader")
+  })
+
   it("a second visible tab stays 'another-tab' and never constructs a client", async () => {
     const locks = new FakeLocks()
     const a = makeTab(locks)

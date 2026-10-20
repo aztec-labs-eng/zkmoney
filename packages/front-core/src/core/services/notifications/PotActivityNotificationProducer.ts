@@ -1,11 +1,13 @@
 /**
  * PotActivityNotificationProducer — what changed in a pot between two reads of the chain: another
- * member's add, the payout or refund, the refund date passing. An add counts once it is seen, before
- * any credit. The viewer's own adds are never an event. A deposit by address is the bridge
- * producer's, as any deposit is.
+ * member's add, a payment the pot made, the payout or refund, the refund date passing. An add counts
+ * once it is seen, before any credit. The viewer's own adds and runs are never an event. A deposit by
+ * address is the bridge producer's, as any deposit is.
  */
+import type { PotProposalWire } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 import { money } from "src/utils/money"
+import type { PotSignatureRow } from "../../storages/PotSignatureStore"
 import type { PotStatusSnapshot, PotStatusStore } from "../../storages/PotStatusStore"
 import { sanitizePotName } from "../../potName"
 import { AppNotificationStore, type CreateAppNotificationInput } from "./AppNotificationStore"
@@ -23,6 +25,29 @@ export interface PotActivityNotificationProducerOptions {
   /** How a roster slot is named to the viewer. */
   who: (snapshot: PotStatusSnapshot, memberIndex: number) => string
   decimals: () => number
+  /** How amounts in a pot read, in DAI also for a pot that saves. Defaults to the token's decimals. */
+  money?: (snapshot: PotStatusSnapshot) => Promise<(atomic: bigint) => string>
+  /** The signatures this device holds for a pot: what names a run. */
+  proposals?: (potAddress: string) => Promise<PotSignatureRow[]>
+  /** A payment in words, past tense: "paid @maya $600". */
+  describe?: (
+    snapshot: PotStatusSnapshot,
+    proposal: PotProposalWire,
+  ) => Promise<string | undefined> | string | undefined
+  /** Whether this device ran anything on the pot since `sinceMs`. */
+  ranHere?: (potAddress: string, sinceMs: number) => boolean
+}
+
+const ENDING_ACTIONS = new Set(["close", "refund"])
+
+const total = (values: string[]) => values.reduce((a, v) => a + BigInt(v), 0n)
+
+/** What a run moves: a payment's legs, a payout's shares, a refund's slots and extras. */
+export function potProposalAmount(p: PotProposalWire): bigint {
+  const out = BigInt(p.out?.amountAtomic ?? "0")
+  if (p.action === "pay") return total(p.legs.map((l) => l.amountAtomic)) + out
+  if (p.action === "refund") return BigInt(p.slotsTotal ?? "0") + total(p.shares)
+  return total(p.shares) + out
 }
 
 const sumBy = (rows: { memberIndex: number; amount: string }[], memberIndex: number) =>
@@ -74,11 +99,15 @@ export class PotActivityNotificationProducer implements NotificationProducer {
     return this.chain
   }
 
-  private money(atomic: bigint): string {
-    return money(atomic, this.opts.decimals())
+  private async formatter(snapshot: PotStatusSnapshot): Promise<(atomic: bigint) => string> {
+    const decimals = () => (atomic: bigint) => money(atomic, this.opts.decimals())
+    return this.opts.money ? this.opts.money(snapshot).catch(decimals) : decimals()
   }
 
-  /** A first read has nothing to compare against: the pot is announced by its invite, not here. */
+  /**
+   * A first read has nothing to compare against: the pot is announced by its invite, not here. A pot
+   * this device just learned of is seeded with an empty read, so its first real read is compared.
+   */
   private async onChange(
     potAddress: string,
     previous: PotStatusSnapshot | null,
@@ -92,6 +121,7 @@ export class PotActivityNotificationProducer implements NotificationProducer {
     const target = { type: "pot.activity" as const, fragment: next.fragment }
     const base = { producer: PRODUCER_ID, domain: DOMAIN, sourceId: pot, target }
     try {
+      const fmt = await this.formatter(next)
       const funds: CreateAppNotificationInput[] = []
       const computed = previous.added !== undefined && next.added !== undefined
       for (let i = 0; i < next.memberCount; i++) {
@@ -103,7 +133,7 @@ export class PotActivityNotificationProducer implements NotificationProducer {
           ...base,
           id: `pot:fund:${pot}:${i}:${after}`,
           title: "Funds added",
-          description: `${this.opts.who(next, i)} added ${this.money(after - before)} to ${name}`,
+          description: `${this.opts.who(next, i)} added ${fmt(after - before)} to ${name}`,
           timestampMs: next.seenAt,
           systemIcon: "plus.circle",
           severity: "info",
@@ -115,19 +145,57 @@ export class PotActivityNotificationProducer implements NotificationProducer {
         description: `${items.length} members added funds to ${name}`,
       }))
 
-      if (!previous.settled && next.settled) {
+      const ended = !previous.settled && next.settled
+      const acted = (next.approvedActions ?? 0) > (previous.approvedActions ?? Infinity)
+      // A member's own run is not news to them.
+      const mine = (ended || acted) && !!this.opts.ranHere?.(pot, previous.seenAt)
+      const runs = mine ? [] : await this.runs(pot, previous, next)
+
+      if (acted && !mine) {
+        const pays = runs.filter((r) => r.action === "pay")
+        const fallback = BigInt(next.potTotal) < BigInt(previous.potTotal)
+        for (const pay of pays) {
+          const what = await this.opts.describe?.(next, pay)
+          await store.createIfAbsent({
+            ...base,
+            id: `pot:ran:${pot}:${pay.hash}`,
+            title: "Payment sent",
+            description: `${name} ${what ?? `paid ${fmt(potProposalAmount(pay))}`}`,
+            timestampMs: next.seenAt,
+            systemIcon: "arrow.up.right",
+            severity: "info",
+          })
+        }
+        if (!pays.length && !runs.length && fallback) {
+          await store.createIfAbsent({
+            ...base,
+            id: `pot:actions:${pot}:${next.approvedActions}`,
+            title: "Payment sent",
+            description: `${name} sent a payment`,
+            timestampMs: next.seenAt,
+            systemIcon: "arrow.up.right",
+            severity: "info",
+          })
+        }
+      }
+
+      if (ended && !mine) {
         // A payout still in a slot moves only on a member's tap.
         const waiting = next.pendingPayouts.length > 0
         const refunded = next.ended === "refunded"
+        const ending = runs.find((r) => ENDING_ACTIONS.has(r.action))
+        const amount = ending ? potProposalAmount(ending) : BigInt(previous.potTotal)
+        const done =
+          amount > 0n
+            ? `${name} ${refunded ? "refunded" : "paid out"} ${fmt(amount)}`
+            : refunded
+            ? `${name} refunded everyone`
+            : `${name} paid out`
         await store.createIfAbsent({
           ...base,
           id: `pot:settled:${pot}`,
           title: refunded ? "Pot refunded" : "Pot paid out",
-          description: waiting
-            ? "Payouts are waiting. Tap to send them"
-            : refunded
-            ? `${name} refunded everyone`
-            : `${name} paid out`,
+          description: waiting ? `${done}. Tap to send the payouts` : done,
           timestampMs: next.seenAt,
           systemIcon: "checkmark.circle.fill",
           severity: "success",
@@ -150,7 +218,7 @@ export class PotActivityNotificationProducer implements NotificationProducer {
           title: "Refund date passed",
           description:
             mine > 0n
-              ? `Tap Refund everyone to get your ${this.money(mine)} back from ${name}`
+              ? `Tap Refund everyone to get your ${fmt(mine)} back from ${name}`
               : `Tap Refund everyone in ${name}`,
           timestampMs: next.seenAt,
           systemIcon: "clock",
@@ -160,5 +228,21 @@ export class PotActivityNotificationProducer implements NotificationProducer {
     } catch (err) {
       logger.warn("[PotActivityNotificationProducer] mint failed:", err)
     }
+  }
+
+  /** Proposals that ran between the two reads, as this device knows them. */
+  private async runs(
+    pot: string,
+    previous: PotStatusSnapshot,
+    next: PotStatusSnapshot,
+  ): Promise<(PotProposalWire & { hash: string })[]> {
+    if (!previous.ran || !next.ran || !this.opts.proposals) return []
+    const fresh = next.ran.filter((h) => !previous.ran!.includes(h))
+    if (!fresh.length) return []
+    const rows = await this.opts.proposals(pot).catch(() => [])
+    return fresh.flatMap((hash) => {
+      const row = rows.find((r) => r.proposalHash.toLowerCase() === hash)
+      return row ? [{ ...row.proposal, hash }] : []
+    })
   }
 }

@@ -8498,6 +8498,22 @@ details[open] .ww-withdraw__warning-chevron {
 :is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > button {
   flex-shrink: 0;
 }
+/* A page with its own header has no bell: its toasts sit at the top of the screen. */
+.ww-shell .ww-notifications__toast--floating {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  left: 16px;
+  right: 16px;
+  z-index: 60;
+  width: auto;
+  max-width: none;
+}
+.ww-shell .ww-notifications__toast--floating .zkm-toast__message {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* The visitor page's bell is at the right edge, so its panel and toast open leftward. */
 .ww-invite .ww-notifications,
 .ww-invite .ww-notifications__toast {

@@ -31,6 +31,7 @@ vi.mock("../src/features/onboarding/openRegistration", () => ({
   useRegistrationDepositOwed: () => state.owed,
 }))
 vi.mock("@obsidion/front-core", () => ({
+  AppNotificationStore: { get: () => state },
   INTERRUPTED_ERRORS: {},
   nameL1ContactsByEns: () => () => {},
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
@@ -248,7 +249,7 @@ describe("phone shell", () => {
       ...(phone ? ["Requests", "Send"] : ["Send", "Requests"]),
       "Withdraw",
       "Activity",
-      "Groups and pots",
+      "Groups & pots",
       "Settings",
     ])
   })
@@ -447,6 +448,29 @@ describe("phone shell", () => {
     })
     expect(toasts()).toHaveLength(0)
     await act(async () => store.dismiss("op-toast"))
+  })
+  it("toasts on a page with its own header, including what ended while no bell was up", async () => {
+    const { getOperationStore } = await import("../src/features/operations/operations")
+    const store = getOperationStore() as unknown as {
+      begin(r: object): Promise<void>
+      settle(id: string, hash?: string): Promise<void>
+      dismiss(id: string): Promise<void>
+    }
+    render("/")
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => {
+      await store.begin({ operationId: "op-away", flow: "send", summary: "$4 to @jo", scope: null })
+      await store.settle("op-away", "0x04")
+    })
+    render("/pots", ["/pots"])
+    expect(button("Notifications")).toBeUndefined()
+    const toasts = () => host.querySelectorAll('[data-testid="toast"]')
+    expect(toasts()).toHaveLength(1)
+    expect(toasts()[0].textContent).toContain("Sent: $4 to @jo")
+    click("Dismiss toast")
+    expect(toasts()).toHaveLength(0)
+    await act(async () => store.dismiss("op-away"))
   })
   it("rings the bell for a sent transaction this page no longer runs", async () => {
     const { getOperationStore } = await import("../src/features/operations/operations")

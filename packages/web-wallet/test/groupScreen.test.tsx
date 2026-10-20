@@ -96,6 +96,15 @@ vi.mock("@obsidion/front-core", async () => {
 })
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
   getRequestBroadcaster: () => ({ announce }),
+  getXmtpSender: () => null,
+  getXmtpUiState: () => "leader",
+  subscribeXmtpUiState: () => () => {},
+  replayParkedRequests: async () => 0,
+  XMTP_STATE_COPY: {},
+}))
+const outbox = { undelivered: new Set<string>() }
+vi.mock("../src/features/group/messageOutbox", () => ({
+  useUndelivered: () => outbox.undelivered,
 }))
 vi.mock("../src/features/contacts/requestActions", () => ({
   resolveXmtpAddress: async (tag: string) => xmtpAddresses.byTag[tag] ?? null,
@@ -716,6 +725,16 @@ describe("group chat", () => {
       b.getAttribute("data-side"),
     )
     expect(sides).toEqual(["left", "right"])
+  })
+
+  it("marks the viewer's own message until every member has it", async () => {
+    ledgerState.chat = chat({
+      messages: [message({ id: "m2", sentBy: "me", signature: "0xmine" })],
+    })
+    outbox.undelivered = new Set(["0xmine"])
+    await open()
+    expect(container.textContent).toContain("Not delivered yet")
+    outbox.undelivered = new Set()
   })
 
   it("sends what the viewer types, and nothing when it is empty", async () => {

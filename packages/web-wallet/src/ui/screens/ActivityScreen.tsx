@@ -11,8 +11,8 @@ const FILTERS = ["All", "Sent", "Received", "Pending"] as const
 type Filter = (typeof FILTERS)[number]
 
 function matches(entry: ActivityEntry, filter: Filter): boolean {
-  if (filter === "Sent") return entry.direction === "out" && !entry.unpaidRequest
-  if (filter === "Received") return entry.direction === "in" && !entry.unpaidRequest
+  if (filter === "Sent") return entry.direction === "out" && !entry.unpaidRequest && !entry.note
+  if (filter === "Received") return entry.direction === "in" && !entry.unpaidRequest && !entry.note
   if (filter === "Pending") return entry.pending
   return true
 }

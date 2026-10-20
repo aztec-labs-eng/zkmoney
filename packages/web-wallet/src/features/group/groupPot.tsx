@@ -8,7 +8,9 @@ import { useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   checkPotPayout,
+  emptyPotStatusSnapshot,
   groupNets,
+  POT_ACTIVITY_WINDOW_MS,
   PotSignatureStore,
   PotStatusStore,
   sanitizePotName,
@@ -98,6 +100,39 @@ function myPotTag(): string {
   return normalizeTag(loadWalletIdentity()?.handle ?? "")
 }
 
+/**
+ * Remember a pot link. A pot new to this device and started inside the activity window starts from
+ * an empty read, so what members added before this device first reads it is news; an older one, as
+ * on a restored device, stays quiet.
+ */
+function rememberPot(
+  storage: DraftStorage,
+  fragment: string,
+  role: "created" | "opened",
+  startedAt: number,
+): boolean {
+  const fresh = !listLinkRecords(storage).some((r) => r.fragment === fragment)
+  const params = decodeSplitFragment(fragment)
+  const name = sanitizePotName(params.name)
+  const memberCount = params.members?.length ?? 0
+  rememberLink(
+    storage,
+    { fragment, flavor: "split", role, detail: `${memberCount} members`, name },
+    startedAt,
+  )
+  if (fresh && Date.now() - startedAt < POT_ACTIVITY_WINDOW_MS) {
+    void paylinkEscrowAddress(fragment, params)
+      .then((address) =>
+        PotStatusStore.get(webStorage).seed(
+          address.toString(),
+          emptyPotStatusSnapshot({ fragment, ...(name ? { name } : {}) }, memberCount),
+        ),
+      )
+      .catch(() => undefined)
+  }
+  return fresh
+}
+
 /** Remember every group pot this wallet is in, so its signatures and status are tracked. */
 export async function attachGroupPots(storage: DraftStorage = accountLocalStorage): Promise<void> {
   const me = myPotTag()
@@ -109,13 +144,12 @@ export async function attachGroupPots(storage: DraftStorage = accountLocalStorag
       try {
         const params = decodeSplitFragment(pot.potFragment)
         if (!(params.memberTags ?? []).map(normalizeTag).includes(me)) continue
-        rememberLink(storage, {
-          fragment: pot.potFragment,
-          flavor: "split",
-          role: normalizeTag(pot.by) === me ? "created" : "opened",
-          detail: `${params.members?.length ?? 0} members`,
-          name: sanitizePotName(params.name),
-        })
+        rememberPot(
+          storage,
+          pot.potFragment,
+          normalizeTag(pot.by) === me ? "created" : "opened",
+          pot.startedAt,
+        )
       } catch {
         // A pot link this build cannot read is skipped.
       }
@@ -138,17 +172,9 @@ export function attachDeliveredPots(
   for (const link of sharedPotLinks(rows)) {
     if (link.kind === "group" || known.has(link.fragment)) continue
     try {
-      const params = decodeSplitFragment(link.fragment)
-      const members = params.members ?? []
+      const members = decodeSplitFragment(link.fragment).members ?? []
       if (!members.some((m) => m.toString().toLowerCase() === me)) continue
-      rememberLink(storage, {
-        fragment: link.fragment,
-        flavor: "split",
-        role: "opened",
-        detail: `${members.length} members`,
-        name: sanitizePotName(params.name),
-      })
-      attached = true
+      if (rememberPot(storage, link.fragment, "opened", link.createdAt)) attached = true
     } catch {
       // A pot link this build cannot read is skipped.
     }

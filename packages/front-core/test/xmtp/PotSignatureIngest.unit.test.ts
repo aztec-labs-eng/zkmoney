@@ -158,9 +158,12 @@ describe("PotSignatureIngest", () => {
         [PEER],
       ),
     ).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
+  })
+
+  it("parks a sender whose tag does not resolve yet, rather than calling it a mismatch", async () => {
     expect(await harness({ identity: null }).ingest.ingest(content, [PEER])).toEqual({
       status: "ignored",
-      reason: "sender-binding-mismatch",
+      reason: "sender-unresolved",
     })
   })
 

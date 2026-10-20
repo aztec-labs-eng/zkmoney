@@ -1,17 +1,14 @@
 /**
- * PotSignatureNotificationProducer — a proposal another member put up for approval: a payment, a
- * payout, a refund.
+ * PotSignatureNotificationProducer — a proposal another member put up for approval (a payment, a
+ * payout, a refund), another member approving one the viewer proposed or approved, and a proposal
+ * reaching its approvals.
  *
- * A proposal is one notification however many members sign it: the rows are grouped by their
- * proposal hash and the earliest foreign signer is credited, so a multisig pot collecting its
- * signatures reads as one event rather than one per co-signer. The viewer's own signature is never
- * an event, and the store marks it `mine` at the moment it is written.
- *
- * A pot's funding, its payout executing, and a post-expiry reclaim are read live from chain and
- * kept in no local store, so they are outside what this producer can see.
+ * A proposal waiting on the viewer is one notification however many members sign it: the earliest
+ * foreign signer is credited. The viewer's own signature is never an event, and the store marks it
+ * `mine` at the moment it is written. What runs is read from chain: see the pot activity producer.
  */
 
-import type { PotAction } from "@obsidion/sdk"
+import type { PotAction, PotProposalWire } from "@obsidion/sdk"
 import { normalizeGroupTag } from "../groups/ledgerTypes"
 import { sanitizePotName } from "../../potName"
 import type { PotSignatureRow, PotSignatureStore } from "../../storages/PotSignatureStore"
@@ -39,6 +36,10 @@ export interface PotNotificationContext {
   /** The link fragment that reopens it. */
   fragment: string
   name?: string
+  /** Signatures a proposal needs; absent when unknown, and then nothing is called ready. */
+  threshold?: number
+  /** Only the creator's signature approves. */
+  creatorOnly?: boolean
 }
 
 export interface PotSignatureNotificationProducerOptions {
@@ -48,6 +49,11 @@ export interface PotSignatureNotificationProducerOptions {
   pots: () => Promise<PotNotificationContext[]>
   /** The viewer's own tag. Nothing they signed is ever notified back to them. */
   myTag: () => string
+  /** A proposal in words, as a gerund: "paying @maya $600". */
+  describe?: (
+    pot: PotNotificationContext,
+    proposal: PotProposalWire,
+  ) => Promise<string | undefined> | string | undefined
   /** Test seam; defaults to `Date.now`. */
   now?: () => number
 }
@@ -132,26 +138,67 @@ export class PotSignatureNotificationProducer implements NotificationProducer {
 
     const cutoff = this.now() - POT_ACTIVITY_WINDOW_MS
     const name = sanitizePotName(pot.name) ?? "your pot"
-    // A proposal the viewer already approved is not waiting on them.
-    const approved = new Set(rows.filter((r) => r.mine).map((r) => r.proposalHash.toLowerCase()))
-    const foreign = rows.filter(
-      (row) =>
-        !row.mine &&
-        !approved.has(row.proposalHash.toLowerCase()) &&
-        row.receivedAt >= cutoff &&
-        (me.length === 0 || normalizeGroupTag(row.senderTag ?? "") !== me),
-    )
+    const foreignRow = (row: PotSignatureRow) =>
+      !row.mine && (me.length === 0 || normalizeGroupTag(row.senderTag ?? "") !== me)
+    const target = { type: "pot.activity" as const, fragment: pot.fragment }
+    const base = { producer: PRODUCER_ID, domain: DOMAIN, sourceId: pot.potAddress.toLowerCase() }
 
     const proposals: CreateAppNotificationInput[] = []
-    for (const [hash, signatures] of bucketBy(foreign, (row) => row.proposalHash.toLowerCase())) {
-      const first = [...signatures].sort((a, b) => a.receivedAt - b.receivedAt)[0]!
+    const approvals: CreateAppNotificationInput[] = []
+    const ready: CreateAppNotificationInput[] = []
+    for (const [hash, signatures] of bucketBy(rows, (row) => row.proposalHash.toLowerCase())) {
+      const sorted = [...signatures].sort((a, b) => a.receivedAt - b.receivedAt)
+      const proposal = sorted[0]!.proposal
+      const copy = PROPOSAL_COPY[proposal.action] ?? PROPOSAL_COPY.close
+      const what = await this.opts.describe?.(pot, proposal)
+      const id = `${pot.potAddress.toLowerCase()}:${hash}`
+      const completing = this.completing(pot, sorted)
+      const mine = sorted.find((r) => r.mine)
+
+      if (completing && !completing.mine && completing.receivedAt >= cutoff) {
+        ready.push({
+          ...base,
+          id: `pot:ready:${id}`,
+          title: "Ready to run",
+          description: what
+            ? `${what[0]!.toUpperCase()}${what.slice(1)} in ${name} has enough approvals`
+            : `A proposal in ${name} has enough approvals`,
+          timestampMs: completing.receivedAt,
+          systemIcon: "checkmark.circle",
+          severity: "success",
+          target,
+        })
+      }
+
+      if (mine) {
+        // Approvals that came in after the viewer's own signature.
+        for (const row of sorted.slice(1)) {
+          if (!foreignRow(row) || row === completing) continue
+          if (row.receivedAt < cutoff || row.receivedAt <= mine.receivedAt) continue
+          const who = normalizeGroupTag(row.senderTag ?? "")
+          approvals.push({
+            ...base,
+            id: `pot:approved:${id}:${row.memberIndex}`,
+            title: "Approved",
+            description: `${who ? `@${who}` : "A member"} approved ${
+              what ?? `${copy.what} ${name}`
+            }`,
+            timestampMs: row.receivedAt,
+            systemIcon: "signature",
+            severity: "info",
+            target,
+          })
+        }
+        continue
+      }
+
+      // A proposal waiting on the viewer: not one they signed, nor one already approved.
+      const first = sorted.find(foreignRow)
+      if (!first || completing || first.receivedAt < cutoff) continue
       const who = normalizeGroupTag(first.senderTag ?? "")
-      const copy = PROPOSAL_COPY[first.proposal.action] ?? PROPOSAL_COPY.close
       proposals.push({
-        id: `pot:proposal:${pot.potAddress.toLowerCase()}:${hash}`,
-        producer: PRODUCER_ID,
-        domain: DOMAIN,
-        sourceId: pot.potAddress.toLowerCase(),
+        ...base,
+        id: `pot:proposal:${id}`,
         title: copy.title,
         description: who
           ? `@${who} proposed ${copy.what} ${name}`
@@ -159,9 +206,22 @@ export class PotSignatureNotificationProducer implements NotificationProducer {
         timestampMs: first.receivedAt,
         systemIcon: "signature",
         severity: "info",
-        target: { type: "pot.activity", fragment: pot.fragment },
+        target,
       })
     }
+
+    ready.sort((a, b) => a.timestampMs - b.timestampMs)
+    await mintBatch(this.opts.notificationStore, ready, this.absorbed, (items) => ({
+      ...items[items.length - 1]!,
+      id: `pot:ready-batch:${pot.potAddress.toLowerCase()}:${items[items.length - 1]!.id}`,
+      description: `${items.length} proposals in ${name} have enough approvals`,
+    })).catch((err) => logger.warn("[PotSignatureNotificationProducer] mint failed:", err))
+    approvals.sort((a, b) => a.timestampMs - b.timestampMs)
+    await mintBatch(this.opts.notificationStore, approvals, this.absorbed, (items) => ({
+      ...items[items.length - 1]!,
+      id: `pot:approvals:${pot.potAddress.toLowerCase()}:${items[items.length - 1]!.id}`,
+      description: `${items.length} new approvals in ${name}`,
+    })).catch((err) => logger.warn("[PotSignatureNotificationProducer] mint failed:", err))
 
     proposals.sort((a, b) => a.timestampMs - b.timestampMs)
     await mintBatch(this.opts.notificationStore, proposals, this.absorbed, (items) => {
@@ -175,5 +235,20 @@ export class PotSignatureNotificationProducer implements NotificationProducer {
     }).catch((err) => {
       logger.warn("[PotSignatureNotificationProducer] mint failed:", err)
     })
+  }
+
+  /** The signature that gave the proposal its approvals, or undefined while it has too few. */
+  private completing(
+    pot: PotNotificationContext,
+    sorted: PotSignatureRow[],
+  ): PotSignatureRow | undefined {
+    if (pot.creatorOnly) return sorted.find((r) => r.memberIndex === 0)
+    if (!pot.threshold) return undefined
+    const signers = new Set<number>()
+    for (const row of sorted) {
+      signers.add(row.memberIndex)
+      if (signers.size >= pot.threshold) return row
+    }
+    return undefined
   }
 }

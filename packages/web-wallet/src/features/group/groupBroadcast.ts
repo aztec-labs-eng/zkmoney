@@ -2,9 +2,9 @@
  * Fan-out of the group-ledger messages over XMTP. Every entry goes to every other member as a DM,
  * because the ledger is replicated per device — there is no escrow and no server holding the truth.
  *
- * Delivery is best-effort and per member: the entry is already stored and signed locally before
- * anything is sent, so an unreachable member costs them the update, never the entry. The caller
- * gets one outcome per member so the screen can say who did not get it.
+ * The entry is already stored and signed locally before anything is sent. A member it does not
+ * reach now gets it from the outbox once they can, so the caller's outcome per member is only
+ * what went out at once.
  *
  * The content builders live in the sdk; this only routes and reports.
  */
@@ -30,8 +30,7 @@ import type {
   GroupSettledEdge,
   GroupSettlementRound,
 } from "@obsidion/front-core"
-import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
-import { resolveXmtpAddress } from "../contacts/requestActions"
+import { sendOrQueue } from "./messageOutbox"
 
 export interface GroupDelivery {
   tag: string
@@ -43,32 +42,13 @@ export function otherMembers(memberTags: string[], senderTag: string): string[] 
   return memberTags.filter((tag) => tag !== senderTag)
 }
 
-/**
- * Send one already-built payload to each named member. Never throws: a member with no messaging
- * address, an unreachable one, and a transport failure all read as `delivered: false`.
- */
-export async function fanOut(
+/** Send a built payload to each named member; queued for any it misses. Never throws. */
+export function fanOut(
   tags: string[],
   content: AztecPaymentRequestContent,
+  signature: string,
 ): Promise<GroupDelivery[]> {
-  const sender = getXmtpSender()
-  if (!sender) return tags.map((tag) => ({ tag, delivered: false }))
-  return Promise.all(
-    tags.map(async (tag) => {
-      try {
-        const address = await resolveXmtpAddress(tag)
-        if (!address) return { tag, delivered: false }
-        const reachable = await sender.canMessage([address])
-        if (!(reachable[address.toLowerCase()] === true || reachable[address] === true)) {
-          return { tag, delivered: false }
-        }
-        await sender.sendRequest(address, content)
-        return { tag, delivered: true }
-      } catch {
-        return { tag, delivered: false }
-      }
-    }),
-  )
+  return sendOrQueue(signature, tags, content)
 }
 
 export function broadcastExpense(tags: string[], expense: GroupExpense): Promise<GroupDelivery[]> {
@@ -87,6 +67,7 @@ export function broadcastExpense(tags: string[], expense: GroupExpense): Promise
       recordedBy: expense.recordedBy,
       signature: expense.signature,
     }),
+    expense.signature,
   )
 }
 
@@ -100,6 +81,7 @@ export function broadcastVoid(tags: string[], entry: GroupExpenseVoid): Promise<
       ...(entry.voidedAt !== undefined ? { voidedAt: entry.voidedAt } : {}),
       signature: entry.signature,
     }),
+    entry.signature,
   )
 }
 
@@ -122,6 +104,7 @@ export function broadcastSettlementRound(
       proposedAt: round.proposedAt,
       signature: round.signature,
     }),
+    round.signature,
   )
 }
 
@@ -146,6 +129,7 @@ export function broadcastSettledEdge(
       ...(senderTag ? { senderTag } : {}),
       signature: edge.signature,
     }),
+    edge.signature,
   )
 }
 
@@ -160,6 +144,7 @@ export function broadcastMessage(tags: string[], message: GroupMessage): Promise
       sentAt: message.sentAt,
       signature: message.signature,
     }),
+    message.signature,
   )
 }
 
@@ -178,6 +163,7 @@ export function broadcastReaction(
       reactedAt: reaction.reactedAt,
       signature: reaction.signature,
     }),
+    reaction.signature,
   )
 }
 
@@ -194,6 +180,7 @@ export function broadcastNudge(tags: string[], nudge: GroupNudge): Promise<Group
       nudgedAt: nudge.nudgedAt,
       signature: nudge.signature,
     }),
+    nudge.signature,
   )
 }
 
@@ -208,5 +195,6 @@ export function broadcastGroupPot(tags: string[], pot: GroupPot): Promise<GroupD
       startedAt: pot.startedAt,
       signature: pot.signature,
     }),
+    pot.signature,
   )
 }

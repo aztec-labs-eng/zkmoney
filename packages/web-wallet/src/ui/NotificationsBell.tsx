@@ -1,6 +1,7 @@
 import { Icon, Toast } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { AppNotificationEntry } from "@obsidion/front-core"
+import { AppNotificationStore, type AppNotificationEntry } from "@obsidion/front-core"
+import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { useOperationsInProgress, useTabBoundOperation } from "../features/operations/operations"
 import type { TabPlace } from "../features/operations/TabLine"
 import {
@@ -16,7 +17,6 @@ import {
 import { PhoneIcon } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
 
-/** Bell + dropdown. Closing by any route marks everything read. */
 /**
  * The bell while the wallet starts: nothing is listed yet. A tap opens the panel, which shows once
  * the wallet is up.
@@ -64,6 +64,102 @@ function BellButton({
   )
 }
 
+const store = () => AppNotificationStore.get(webStorage)
+
+/**
+ * Toast keys the wallet's bell has listed, per store. Shared by every unscoped toast surface, so one
+ * mounted after another toasts what arrived while none was on screen, and nothing twice.
+ */
+const listedByStore = new WeakMap<object, { keys: Set<string> | null }>()
+
+/**
+ * Entries minted after hydration, queued to pop one at a time; the stored backlog stays behind the
+ * bell. An id leaves the queue once its toast has shown. Only listed keys are remembered, so an
+ * entry removed and minted again under its id toasts again.
+ */
+function useToastQueue(
+  entries: AppNotificationEntry[],
+  hydrated: boolean,
+  open: boolean,
+  shared: object | undefined,
+) {
+  const own = useRef<{ keys: Set<string> | null }>({ keys: null })
+  let memory = own.current
+  if (shared) {
+    memory = listedByStore.get(shared) ?? { keys: null }
+    listedByStore.set(shared, memory)
+  }
+  const [queue, setQueue] = useState<AppNotificationEntry[]>([])
+  const toast = queue[0] ?? null
+  useEffect(() => {
+    if (!hydrated) return
+    const fresh = memory.keys ? freshToasts(entries, memory.keys) : []
+    memory.keys = new Set(entries.map(toastKey))
+    if (fresh.length) setQueue((q) => [...q, ...fresh])
+  }, [entries, hydrated, memory])
+  const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(dropToast, 8000)
+    return () => clearTimeout(t)
+  }, [toast, dropToast])
+  // Opening the panel shows the same entries; a toast for a dismissed entry has nothing to open.
+  useEffect(() => {
+    if (open) setQueue([])
+  }, [open])
+  useEffect(() => {
+    if (toast && !entries.some((e) => e.id === toast.id)) dropToast()
+  }, [entries, toast, dropToast])
+  return { toast, dropToast }
+}
+
+function EntryToast({
+  entry,
+  canOpen,
+  onOpen,
+  onDismiss,
+  floating,
+}: {
+  entry: AppNotificationEntry
+  canOpen: boolean
+  onOpen: () => void
+  onDismiss: () => void
+  floating?: boolean
+}) {
+  return (
+    <Toast
+      className={`ww-notifications__toast${floating ? " ww-notifications__toast--floating" : ""}`}
+      kind={entry.severity === "error" ? "error" : "success"}
+      message={`${entry.title}: ${entry.description}`}
+      actionLabel={canOpen ? "Open" : undefined}
+      onAction={onOpen}
+      onDismiss={onDismiss}
+    />
+  )
+}
+
+/** The bell's toasts without the bell, for a phone page whose own header has none. */
+export function NotificationToasts() {
+  const opener = useRouteOpener()
+  const { entries, hydrated, opened } = useNotificationList()
+  const { toast, dropToast } = useToastQueue(entries, hydrated, false, store())
+  if (!toast) return null
+  return (
+    <EntryToast
+      floating
+      entry={toast}
+      canOpen={!!opener(toast)}
+      onOpen={() => {
+        opened(toast)
+        dropToast()
+        opener(toast)?.()
+      }}
+      onDismiss={dropToast}
+    />
+  )
+}
+
+/** Bell + dropdown. Closing by any route marks everything read. */
 export function NotificationsBell({
   openEntry,
   place = "tab",
@@ -94,31 +190,7 @@ export function NotificationsBell({
   }, [open, markAllRead])
   const close = useCallback(() => setOpen(false), [setOpen])
 
-  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
-  // bell. An id leaves the queue once its toast has shown. `seen` holds the listed entries' keys
-  // only, so an entry removed and minted again under its id toasts again.
-  const seen = useRef<Set<string> | null>(null)
-  const [queue, setQueue] = useState<AppNotificationEntry[]>([])
-  const toast = queue[0] ?? null
-  useEffect(() => {
-    if (!hydrated) return
-    const fresh = seen.current ? freshToasts(entries, seen.current) : []
-    seen.current = new Set(entries.map(toastKey))
-    if (fresh.length) setQueue((q) => [...q, ...fresh])
-  }, [entries, hydrated])
-  const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(dropToast, 8000)
-    return () => clearTimeout(t)
-  }, [toast, dropToast])
-  // Opening the panel shows the same entries; a toast for a dismissed entry has nothing to open.
-  useEffect(() => {
-    if (open) setQueue([])
-  }, [open])
-  useEffect(() => {
-    if (toast && !entries.some((e) => e.id === toast.id)) dropToast()
-  }, [entries, toast, dropToast])
+  const { toast, dropToast } = useToastQueue(entries, hydrated, open, scope ? undefined : store())
   const openToast = () => {
     if (!toast) return
     opened(toast)
@@ -161,12 +233,10 @@ export function NotificationsBell({
         <NotificationsPanel onClose={close} openEntry={opener} place={place} scope={scope} />
       )}
       {toast && !open && (
-        <Toast
-          className="ww-notifications__toast"
-          kind={toast.severity === "error" ? "error" : "success"}
-          message={`${toast.title}: ${toast.description}`}
-          actionLabel={opener(toast) ? "Open" : undefined}
-          onAction={openToast}
+        <EntryToast
+          entry={toast}
+          canOpen={!!opener(toast)}
+          onOpen={openToast}
           onDismiss={dropToast}
         />
       )}

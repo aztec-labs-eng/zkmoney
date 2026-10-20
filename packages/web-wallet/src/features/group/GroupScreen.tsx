@@ -5,6 +5,7 @@ import { Icon, PrimaryGradientButton, ScreenNavBar, TopNavIconButton } from "@ob
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
+import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { Modal } from "../../ui/Modal"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack } from "../../ui/hooks"
@@ -32,6 +33,7 @@ import { GroupPotCard, GroupPotProposals } from "./groupPot"
 import { memberJoinStates, needsSetup } from "./groupSetup"
 import { unverifiableMembers } from "./groupInvites"
 import { rosterTags } from "./groupStore"
+import { useUndelivered } from "./messageOutbox"
 import { useGroup } from "./useGroup"
 
 type Busy = "add" | "void" | undefined
@@ -60,6 +62,7 @@ export function GroupScreen() {
   const [busy, setBusy] = useState<Busy>()
   const [adding, setAdding] = useState(false)
   const [showMembers, setShowMembers] = useState(false)
+  const undelivered = useUndelivered()
 
   const setup = !!group && !!requests && needsSetup(group, memberJoinStates(group, myTag, requests))
   useEffect(() => {
@@ -100,7 +103,7 @@ export function GroupScreen() {
   const roster = group.members.map((m) => m.tag)
   const hero = heroPosition(nets, decimals, myTag)
   const waiting = unverifiableMembers(group).filter((tag) => tag !== myTag)
-  const ctx = { myTag, decimals, label }
+  const ctx = { myTag, decimals, label, undelivered }
   // Messages stay in the chat; the pot card already stands for the pot.
   const latest = groupChatRows(buildGroupFeed(ledger, chat, myTag), pots, [])
     .filter((row) => row.kind === "feed" && row.item.kind !== "message")
@@ -438,6 +441,7 @@ export function GroupShell({
           onLeading={onBack}
           trailing={trailing}
         />
+        <MessagingBanner starting />
         {children}
       </section>
     </div>

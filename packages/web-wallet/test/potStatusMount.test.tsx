@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   seen: new Map<string, unknown>(),
   status: new Map<string, Record<string, unknown>>(),
   reads: vi.fn(),
+  executed: vi.fn(async (_deps: unknown, _fragment: string, hashes: string[]) => new Set(hashes)),
   send: vi.fn(async () => [] as string[]),
 }))
 
@@ -41,6 +42,9 @@ vi.mock("../src/features/paylink/potSavingsSync", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  PotSignatureStore: {
+    get: () => ({ list: async () => [{ proposalHash: "0xPAID" }] }),
+  },
   PotStatusStore: {
     get: () => ({
       get: async (pot: string) => h.seen.get(pot) ?? null,
@@ -55,6 +59,7 @@ vi.mock("../src/features/paylink/splitLink", () => ({
     return { params: {}, status: h.status.get(fragment) }
   },
   syncPotJoin: async () => undefined,
+  executedPotProposals: h.executed,
   sendPotPayouts: h.send,
   refundEveryone: h.send,
   runPotProposal: h.send,
@@ -94,6 +99,7 @@ beforeEach(() => {
     ["done", status({})],
   ])
   h.reads.mockClear()
+  h.executed.mockClear()
   h.send.mockClear()
 })
 
@@ -117,5 +123,18 @@ describe("PotStatusMount", () => {
     await act(async () => vi.advanceTimersByTimeAsync(0))
     // Member 0's deposit by address is in no slot, and still counts as theirs.
     expect((h.seen.get("0xowed") as { added?: string[] }).added).toEqual(["10", "5"])
+  })
+
+  it("records which known proposals have run, and reads them again only after the pot ran one", async () => {
+    h.pots = [{ potAddress: "0xowed", fragment: "owed" }]
+    h.status.set("owed", status({ ended: null, settled: false, approvedActions: 1 }))
+    await act(async () => root.render(<PotStatusMount />))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect((h.seen.get("0xowed") as { ran?: string[] }).ran).toEqual(["0xpaid"])
+    await act(async () => vi.advanceTimersByTimeAsync(POT_STATUS_POLL_MS))
+    expect(h.executed).toHaveBeenCalledTimes(1)
+    h.status.set("owed", status({ ended: null, settled: false, approvedActions: 2 }))
+    await act(async () => vi.advanceTimersByTimeAsync(POT_STATUS_POLL_MS))
+    expect(h.executed).toHaveBeenCalledTimes(2)
   })
 })

@@ -19,6 +19,7 @@ import { chatPlaces, ChatRow } from "./GroupFeedItem"
 import { groupRoute } from "./groupManifest"
 import { useGroupPots } from "./groupPot"
 import { GroupShell } from "./GroupScreen"
+import { useUndelivered } from "./messageOutbox"
 import { useGroup } from "./useGroup"
 
 /**
@@ -36,6 +37,7 @@ export function GroupChatScreen() {
   const [sending, setSending] = useState(false)
   const [menu, setMenu] = useState(false)
   const [adding, setAdding] = useState(false)
+  const undelivered = useUndelivered()
   useMarkChatSeen(groupId, chat.messages)
 
   useEffect(() => {
@@ -83,7 +85,7 @@ export function GroupChatScreen() {
       setAdding(false)
     })
 
-  const ctx = { myTag, decimals, label }
+  const ctx = { myTag, decimals, label, undelivered }
   const open = pot && !pot.ended ? pot : undefined
   const feed = groupChatRows(
     buildGroupFeed(ledger, chat, myTag),

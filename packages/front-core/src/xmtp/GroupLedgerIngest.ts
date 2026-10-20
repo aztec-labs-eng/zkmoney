@@ -214,15 +214,12 @@ export class GroupLedgerIngest {
       this.logger.warn("[GroupLedgerIngest] binding resolver threw", { cause: String(cause) })
       return { status: "deferred", reason: "binding-resolver-unavailable" }
     }
+    if (!identity?.xmtpAddress) return ignored("sender-unresolved")
     const memberAddress = roster.memberAddresses?.[slot]
     const addressMismatch =
       !!memberAddress &&
-      (!identity?.l2Address || identity.l2Address.toLowerCase() !== memberAddress.toLowerCase())
-    if (
-      !identity?.xmtpAddress ||
-      !hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) ||
-      addressMismatch
-    ) {
+      (!identity.l2Address || identity.l2Address.toLowerCase() !== memberAddress.toLowerCase())
+    if (!hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) || addressMismatch) {
       this.logger.warn("[GroupLedgerIngest] sender binding mismatch, message dropped", {
         tag: senderTag,
       })

@@ -36,6 +36,8 @@ export interface FeedContext {
   myTag: string
   decimals: number
   label: (tag: string) => string
+  /** Signatures of this wallet's entries some member has not received yet. */
+  undelivered?: ReadonlySet<string>
 }
 
 type ExpenseItem = Extract<GroupFeedItem, { kind: "expense" }>
@@ -100,6 +102,37 @@ export function feedLine(item: GroupFeedItem, { myTag, decimals, label }: FeedCo
         item.nudge.amount ? ` about ${money(item.nudge.amount, decimals)}` : ""
       }`
   }
+}
+
+/** The signature an item's own entry carries. */
+function itemSignature(item: GroupFeedItem): string | undefined {
+  switch (item.kind) {
+    case "message":
+      return item.message.signature
+    case "expense":
+      return item.expense.signature
+    case "void":
+      return item.entry.signature
+    case "round":
+      return item.round.signature
+    case "settled":
+      return item.edge.signature
+    case "nudge":
+      return item.nudge.signature
+  }
+}
+
+function undelivered(item: GroupFeedItem, ctx: FeedContext): boolean {
+  const signature = itemSignature(item)
+  return !!signature && !!ctx.undelivered?.has(signature)
+}
+
+function NotDelivered({ align }: { align?: "right" | "center" }) {
+  return (
+    <span className="ww-pot-hint" style={{ display: "block", fontSize: 12, textAlign: align }}>
+      Not delivered yet
+    </span>
+  )
 }
 
 const shortTime = (ms: number) => relativeTimeLabel(ms).replace(/ ago$/, "")
@@ -189,6 +222,7 @@ export function HomeActivityRow({
                 )}`}
           </span>
         )}
+        {undelivered(item, ctx) && <NotDelivered />}
       </span>
       {mine && !item.voided && onVoid ? (
         <RemoveButton item={item} onVoid={() => onVoid(item)} />
@@ -312,12 +346,15 @@ export function ChatRow({
   }
   if (row.kind === "feed" && row.item.kind !== "message" && row.item.kind !== "expense") {
     return (
-      <span className="ww-group-sys">
-        <Avatar tag={feedActor(row.item)} size={18} />
-        <span>
-          <Emph text={feedLine(row.item, ctx)} />
+      <>
+        <span className="ww-group-sys">
+          <Avatar tag={feedActor(row.item)} size={18} />
+          <span>
+            <Emph text={feedLine(row.item, ctx)} />
+          </span>
         </span>
-      </span>
+        {undelivered(row.item, ctx) && <NotDelivered align="center" />}
+      </>
     )
   }
 
@@ -366,6 +403,9 @@ export function ChatRow({
   return (
     <>
       {body}
+      {row.kind === "feed" && undelivered(row.item, ctx) && (
+        <NotDelivered {...(place.right ? { align: "right" as const } : {})} />
+      )}
       {place.right ? (
         reactions.length > 0 && chips
       ) : place.last ? (

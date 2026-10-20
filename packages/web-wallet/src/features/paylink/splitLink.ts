@@ -9,6 +9,8 @@ import type { Point } from "@aztec/foundation/curves/grumpkin"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
   PaylinkService,
+  buildPotJoin,
+  buildPotSignature,
   derivePotSigningPubkey,
   encodePaylinkInline,
   newPotProposal,
@@ -46,10 +48,9 @@ import {
   type PotSignatureRow,
 } from "@obsidion/front-core"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { resolveXmtpAddress } from "../contacts/requestActions"
+import { sendOrQueue } from "../group/messageOutbox"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { chainBinding, paylinkEscrowAddress, rosterTags } from "./potRoster"
 import { getConfig } from "../../config/env"
@@ -233,50 +234,48 @@ export interface PotSignatureDelivery {
   delivered: boolean
 }
 
-/** Gossip one signed proposal to every other member. */
+/** Gossip signed proposals to every other member; the outbox keeps whatever does not go out now. */
 async function broadcastPotRow(
   params: PaylinkParams,
   potAddress: string,
   meIdx: number,
   rows: Pick<PotSignatureRow, "proposalHash" | "proposal" | "bundleId" | "signature">[],
 ): Promise<PotSignatureDelivery[]> {
-  const broadcaster = getRequestBroadcaster()
   const senderTag = loadWalletIdentity()?.handle
   const networkId = getActiveNetworkId()
   const tags = await rosterTags(params)
   const potName = sanitizePotName(params.name)
-  const out = await Promise.all(
-    params.members!.map(async (_, memberIndex): Promise<PotSignatureDelivery | null> => {
-      if (memberIndex === meIdx) return null
-      const tag = tags[memberIndex] ?? null
-      if (!tag || !broadcaster || !senderTag || !networkId) {
-        return { memberIndex, tag, delivered: false }
-      }
+  const others = params.members!.map((_, i) => i).filter((i) => i !== meIdx)
+  const routable = others.map((i) => tags[i]).filter((tag): tag is string => !!tag)
+  const delivered = new Map<string, boolean>()
+  if (senderTag && networkId) {
+    for (const row of rows) {
+      let content
       try {
-        const recipientXmtpAddress = await resolveXmtpAddress(tag)
-        let delivered = true
-        for (const row of rows) {
-          const result = await broadcaster.broadcastPotSignature({
-            recipientXmtpAddress,
-            potAddress,
-            networkId,
-            proposalHash: row.proposalHash,
-            proposal: row.proposal,
-            ...(row.bundleId ? { bundleId: row.bundleId } : {}),
-            memberIndex: meIdx,
-            senderTag,
-            signature: row.signature,
-            ...(potName ? { potName } : {}),
-          })
-          delivered &&= result.status === "sent"
-        }
-        return { memberIndex, tag, delivered }
+        content = buildPotSignature({
+          potAddress,
+          networkId,
+          proposalHash: row.proposalHash,
+          proposal: row.proposal,
+          ...(row.bundleId ? { bundleId: row.bundleId } : {}),
+          memberIndex: meIdx,
+          senderTag,
+          signature: row.signature,
+          ...(potName ? { potName } : {}),
+        })
       } catch {
-        return { memberIndex, tag, delivered: false }
+        routable.forEach((tag) => delivered.set(tag, false))
+        continue
       }
-    }),
-  )
-  return out.filter((d): d is PotSignatureDelivery => d !== null)
+      for (const d of await sendOrQueue(row.signature, routable, content)) {
+        delivered.set(d.tag, (delivered.get(d.tag) ?? true) && d.delivered)
+      }
+    }
+  }
+  return others.map((memberIndex) => {
+    const tag = tags[memberIndex] ?? null
+    return { memberIndex, tag, delivered: !!tag && delivered.get(tag) === true }
+  })
 }
 
 /**
@@ -670,10 +669,9 @@ export async function syncPotJoin(deps: SplitLinkDeps, fragment: string): Promis
     await store.addIfAbsent(potAddress.toString(), mine)
   }
 
-  const broadcaster = getRequestBroadcaster()
   const senderTag = loadWalletIdentity()?.handle
   const networkId = getActiveNetworkId()
-  if (!broadcaster || !senderTag || !networkId) return
+  if (!senderTag || !networkId) return
   const sent = readJoinSent(potAddress.toString())
   const tags = await rosterTags(params)
   // The newest ticket rides the join, so a member opening the pot late still gets a live one.
@@ -685,33 +683,38 @@ export async function syncPotJoin(deps: SplitLinkDeps, fragment: string): Promis
       )
     : []
   const payoutTicket = newest?.ticket ?? mine.payoutTicket
-  let changed = false
+  const due: { i: number; tag: string }[] = []
   for (let i = 0; i < params.members!.length; i++) {
     if (i === meIdx) continue
     const theirs = rows.find((r) => r.memberIndex === i)
     const last = sent[i]
     if (last !== undefined && (!theirs || theirs.receivedAt <= last)) continue
     const tag = tags[i]
-    if (!tag) continue
-    try {
-      const result = await broadcaster.broadcastPotJoin({
-        recipientXmtpAddress: await resolveXmtpAddress(tag),
-        potAddress: potAddress.toString(),
-        networkId,
-        memberIndex: meIdx,
-        member: mine.member,
-        l1Account: mine.l1Account,
-        senderTag,
-        signature: mine.signature,
-        ...(payoutTicket && { payoutTicket }),
-      })
-      if (result.status === "sent") {
-        sent[i] = Date.now()
-        changed = true
-      }
-    } catch {
-      // Retried on the next sync.
-    }
+    if (tag) due.push({ i, tag })
   }
-  if (changed) walletStorage.setItem(joinSentKey(potAddress.toString()), JSON.stringify(sent))
+  if (due.length === 0) return
+  let content
+  try {
+    content = buildPotJoin({
+      potAddress: potAddress.toString(),
+      networkId,
+      memberIndex: meIdx,
+      member: mine.member,
+      l1Account: mine.l1Account,
+      senderTag,
+      signature: mine.signature,
+      ...(payoutTicket && { payoutTicket }),
+    })
+  } catch {
+    return
+  }
+  // A join the outbox holds counts as sent: it goes out once the member can be reached.
+  await sendOrQueue(
+    mine.signature,
+    due.map((d) => d.tag),
+    content,
+  )
+  const now = Date.now()
+  for (const d of due) sent[d.i] = now
+  walletStorage.setItem(joinSentKey(potAddress.toString()), JSON.stringify(sent))
 }

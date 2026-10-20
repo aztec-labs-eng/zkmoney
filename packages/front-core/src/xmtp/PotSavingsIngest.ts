@@ -105,8 +105,8 @@ export class PotSavingsIngest {
       this.logger.warn("[PotSavingsIngest] binding resolver threw", { cause: String(cause) })
       return { status: "deferred", reason: "binding-resolver-unavailable" }
     }
+    if (!identity?.xmtpAddress) return { status: "ignored", reason: "sender-unresolved" }
     if (
-      !identity?.xmtpAddress ||
       !hasAddress(peers ?? [], identity.xmtpAddress) ||
       (member !== undefined &&
         (!identity.l2Address || identity.l2Address.toLowerCase() !== member.toLowerCase()))

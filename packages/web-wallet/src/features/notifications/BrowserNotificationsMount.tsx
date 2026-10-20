@@ -1,6 +1,7 @@
 /**
- * System notifications for new bell entries while the tab is hidden. Local only: no push server, so
- * nothing arrives once the tab is closed or the browser freezes it in the background.
+ * System notifications for new bell entries while the tab is hidden or another window has focus.
+ * Local only: no push server, so nothing arrives once the tab is closed or the browser freezes it in
+ * the background.
  */
 
 import { useCallback, useEffect, useRef } from "react"
@@ -20,7 +21,7 @@ import {
   showBrowserNotification,
 } from "./browserNotifications"
 
-/** Shows each entry the bell would toast, while the tab is hidden. The stored backlog stays quiet. */
+/** Shows each entry the bell would toast while the page is out of focus. The stored backlog stays quiet. */
 export function BrowserNotificationsMount(): null {
   const { entries, hydrated, opened } = useNotificationList()
   const opener = useRouteOpener()
@@ -37,7 +38,9 @@ export function BrowserNotificationsMount(): null {
     if (!hydrated) return
     const fresh = seen.current ? freshToasts(entries, seen.current) : []
     seen.current = new Set(entries.map(toastKey))
-    if (!fresh.length || document.visibilityState !== "hidden" || !browserNotificationsOn()) return
+    if (!fresh.length || !browserNotificationsOn()) return
+    // The focused page shows its own toast.
+    if (document.visibilityState === "visible" && document.hasFocus()) return
     for (const entry of fresh) {
       void showBrowserNotification(entry, notificationRoute(entry)?.to ?? "/", () => open(entry))
     }

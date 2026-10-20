@@ -29,6 +29,10 @@ export interface PotStatusSnapshot {
   added?: string[]
   contributions: { memberIndex: number; amount: string }[]
   pendingPayouts: { memberIndex: number; amount: string }[]
+  /** Approved actions run; absent on a snapshot taken before it was recorded. */
+  approvedActions?: number
+  /** Lowercase hashes of the proposals this device knows that have run; absent when not read. */
+  ran?: string[]
   seenAt: number
 }
 
@@ -37,11 +41,14 @@ export function potStatusSnapshot(
   status: SplitLinkStatus,
   seenAt: number = Date.now(),
   added?: bigint[],
+  ran?: Iterable<string>,
 ): PotStatusSnapshot {
   return {
     fragment: pot.fragment,
     ...(pot.name ? { name: pot.name } : {}),
     ...(added ? { added: added.map(String) } : {}),
+    ...(ran ? { ran: [...new Set([...ran].map((h) => h.toLowerCase()))] } : {}),
+    approvedActions: status.approvedActions,
     memberCount: status.memberCount,
     settled: status.settled,
     ended: status.ended,
@@ -57,6 +64,32 @@ export function potStatusSnapshot(
       memberIndex: p.memberIndex,
       amount: p.amount.toString(),
     })),
+    seenAt,
+  }
+}
+
+/** A pot as it starts: nothing added, nothing run. The baseline for a pot this device just learned of. */
+export function emptyPotStatusSnapshot(
+  pot: { fragment: string; name?: string },
+  memberCount: number,
+  seenAt: number = Date.now(),
+): PotStatusSnapshot {
+  const zeros = Array.from({ length: memberCount }, () => "0")
+  return {
+    fragment: pot.fragment,
+    ...(pot.name ? { name: pot.name } : {}),
+    memberCount,
+    settled: false,
+    ended: null,
+    expiresAt: "0",
+    potTotal: "0",
+    held: "0",
+    slots: zeros,
+    added: zeros,
+    contributions: [],
+    pendingPayouts: [],
+    approvedActions: 0,
+    ran: [],
     seenAt,
   }
 }
@@ -105,6 +138,16 @@ export class PotStatusStore {
     const previous = await this.get(potAddress)
     await this.storage.setItem(this.key(potAddress), JSON.stringify(next))
     for (const listener of this.listeners) listener(potAddress.toLowerCase(), previous, next)
+  }
+
+  /**
+   * Records `snapshot` as the last read when the pot has none, telling no listener: the first real
+   * read then diffs against it.
+   */
+  async seed(potAddress: string, snapshot: PotStatusSnapshot): Promise<boolean> {
+    if (await this.storage.getItem(this.key(potAddress))) return false
+    await this.storage.setItem(this.key(potAddress), JSON.stringify(snapshot))
+    return true
   }
 
   subscribe(listener: PotStatusListener): () => void {

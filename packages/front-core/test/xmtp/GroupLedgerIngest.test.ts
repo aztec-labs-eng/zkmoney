@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
+import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 import {
   GroupLedgerIngest,
   GroupLedgerStore,
+  ParkingRequestReceiver,
   RequestReceiver,
   buildSettlementPlan,
   groupNets,
@@ -140,11 +142,42 @@ describe("GroupLedgerIngest — expenses", () => {
     expect(await h.store.listExpenses(GROUP)).toEqual([])
   })
 
-  it("drops an expense with no resolvable sender binding", async () => {
-    const h = harness({ identity: null })
-    expect(await h.ingest.ingest(expenseWire(), [PEER])).toMatchObject({
-      reason: "sender-binding-mismatch",
-    })
+  it("parks an expense whose sender's tag does not resolve yet, and lands it once it does", async () => {
+    let identity: { xmtpAddress: string } | null = null
+    const store = new GroupLedgerStore(new InMemoryStorageAdapter())
+    const verify = async () => true
+    const ingest = new GroupLedgerIngest(
+      store,
+      { resolveGroupRoster: async () => roster },
+      { resolveTagIdentity: async () => identity },
+      undefined,
+      {
+        verifyExpense: verify,
+        verifyVoid: verify,
+        verifyRound: verify,
+        verifySettledEdge: verify,
+        verifyMessage: verify,
+        verifyReaction: verify,
+        verifyNudge: verify,
+        verifyPot: verify,
+      },
+    )
+    const parking = new ParkingRequestReceiver(
+      {
+        process: ({ content, senderXmtpAddresses }) => ingest.ingest(content, senderXmtpAddresses),
+      },
+      new InMemoryStorageAdapter(),
+    )
+    const input = {
+      content: expenseWire() as unknown as AztecPaymentRequestContent,
+      senderXmtpAddresses: [PEER],
+    }
+    expect(await parking.process(input)).toEqual({ status: "ignored", reason: "sender-unresolved" })
+    expect(await parking.replay()).toBe(0)
+
+    identity = { xmtpAddress: PEER }
+    expect(await parking.replay()).toBe(1)
+    expect(await store.listExpenses(GROUP)).toHaveLength(1)
   })
 
   it("drops an expense when the DM peer is unknown", async () => {

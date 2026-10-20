@@ -42,6 +42,33 @@ describe("ParkingRequestReceiver", () => {
     expect(inner.seen).toBe(0)
   })
 
+  it("replays a message whose sender's tag resolves later", async () => {
+    let resolved = false
+    const inner: RequestReceiverLike = {
+      process: async () =>
+        resolved
+          ? { status: "accepted", kind: "pot-join" }
+          : { status: "ignored", reason: "sender-unresolved" },
+    }
+    const receiver = new ParkingRequestReceiver(inner, new InMemoryStorageAdapter())
+    await receiver.process({ content: signature(1), senderXmtpAddresses: ["0xa"] })
+    expect(await receiver.replay()).toBe(0)
+    resolved = true
+    expect(await receiver.replay()).toBe(1)
+  })
+
+  it("never parks a real binding mismatch", async () => {
+    const storage = new InMemoryStorageAdapter()
+    const inner: RequestReceiverLike = {
+      process: async () => ({ status: "ignored", reason: "sender-binding-mismatch" }),
+    }
+    await new ParkingRequestReceiver(inner, storage).process({
+      content: signature(1),
+      senderXmtpAddresses: ["0xa"],
+    })
+    expect(await storage.getItem("@obsidion/xmtp-parked-requests")).toBeNull()
+  })
+
   it("never parks a message that failed for good", async () => {
     const storage = new InMemoryStorageAdapter()
     const inner: RequestReceiverLike = {

@@ -65,6 +65,8 @@ vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel
 
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+const { accountLocalStorage } = await import("../src/platform/storage/accountLocalStorage")
+const { LINK_RECORDS_KEY, rememberLink } = await import("../src/features/paylink/linkRecords")
 
 const E18 = 10n ** 18n
 const deposits = SIPADepositStore.get(webStorage)
@@ -108,6 +110,7 @@ beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   await deposits.clearAll()
   await activity.clearAll()
+  accountLocalStorage.removeItem(LINK_RECORDS_KEY)
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -174,5 +177,25 @@ describe("pot activity rows", () => {
       "Ski trip | Pot payout | +$12.50",
       "Rent | Added from Ethereum | $20",
     ])
+  })
+
+  it("lists a pot this wallet started, with no amount, and not one it was added to", async () => {
+    const pot = { flavor: "split" as const, detail: "3 members" }
+    rememberLink(
+      accountLocalStorage,
+      { ...pot, fragment: "f1", role: "created", name: "Flat" },
+      5_000,
+    )
+    rememberLink(
+      accountLocalStorage,
+      { ...pot, fragment: "f2", role: "opened", name: "Bills" },
+      6_000,
+    )
+    rememberLink(
+      accountLocalStorage,
+      { fragment: "f3", flavor: "direct", role: "created", detail: "$5" },
+      7_000,
+    )
+    expect((await render()).rows).toEqual(["Flat | Started"])
   })
 })

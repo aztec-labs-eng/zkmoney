@@ -72,7 +72,9 @@ import {
   useSavingsSource,
   useEnsName,
   POT_ETH_ADD_LINE,
+  POT_STARTED_LINE,
   potMoneyRowView,
+  potTitle,
   type PotMoneyRecord,
   type SavingsMoveRecord,
 } from "@obsidion/front-core"
@@ -497,6 +499,8 @@ export interface ActivityEntry {
   incomingRequest?: boolean
   /** A request nobody has paid yet: Pending only, never Sent or Received, until money moves. */
   unpaidRequest?: boolean
+  /** Moves no money: listed under All only. */
+  note?: boolean
   node: ReactNode
   /** An unpaid request as a plain row that opens its detail, for the Requests list. */
   compactNode?: ReactNode
@@ -1327,6 +1331,26 @@ export function useActivityEntries(): ActivityEntriesState {
         ),
       }
     }),
+    ...potLinks.started.map(
+      (pot): ActivityEntry => ({
+        id: `pot-started:${pot.fragment}`,
+        ts: pot.at,
+        direction: "out",
+        pending: false,
+        note: true,
+        node: (
+          <ActivityListRow
+            key={`pot-started:${pot.fragment}`}
+            counterparty={potTitle(pot.name)}
+            timestamp={`${POT_STARTED_LINE} · ${rowTimestamp(pot.at)}`}
+            amount=""
+            avatarIcon="person"
+            onClick={() => openPot(pot.fragment)}
+            ariaLabel="Open pot"
+          />
+        ),
+      }),
+    ),
     // The pending registration's own row, unless a burn from this wallet funds it: that burn's
     // row is the registration's until the deposit rail credits the return.
     ...(registrationDeposit &&

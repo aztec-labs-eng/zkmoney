@@ -8,6 +8,7 @@
  */
 
 import { useEffect } from "react"
+import { potProposalFromWire, type PotProposalWire } from "@obsidion/sdk"
 import {
   AppNotificationStore,
   BridgeNotificationProducer,
@@ -38,12 +39,58 @@ import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { listGroups } from "../group/groupStore"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { money } from "../group/balanceRows"
 import { knownPotContexts } from "../paylink/potRoster"
-import { decodeSplitFragment, splitMemberIndex } from "../paylink/splitLink"
+import { describePotProposal, type PotProposalForm } from "../paylink/potProposals"
+import { decodeSplitFragment, potActivityStore, splitMemberIndex } from "../paylink/splitLink"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
+
+/** A pot's amounts in DAI; a pot that saves converts its shares at the current price. */
+async function potMoney(fragment: string): Promise<(atomic: bigint) => string> {
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const portal = decodeSplitFragment(fragment).potArrivalPortal
+  if (!portal || portal.isZero()) return (v) => money(v, decimals)
+  const sync = await import("../paylink/potSavingsSync")
+  const { sharePrice } = await sync.potSharePrice()
+  return (v) => money(sync.potValue(v, sharePrice), decimals)
+}
+
+/** A pot proposal in words, naming members by tag and the viewer as "you". */
+async function potProposalWords(
+  fragment: string,
+  wire: PotProposalWire,
+  form: PotProposalForm,
+): Promise<string | undefined> {
+  try {
+    const params = decodeSplitFragment(fragment)
+    const members = (params.members ?? []).map((m) => m.toString().toLowerCase())
+    const me = loadWalletIdentity()?.address?.toLowerCase()
+    const who = (address: string) => {
+      const at = members.indexOf(address.toLowerCase())
+      const tag = at >= 0 ? normalizeTag(params.memberTags?.[at] ?? "") : undefined
+      return address.toLowerCase() === me ? "you" : tag ? `@${tag}` : "someone"
+    }
+    return describePotProposal(
+      potProposalFromWire(wire),
+      who,
+      await potMoney(fragment),
+      members,
+      form,
+    )
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether this device ran anything on the pot since `sinceMs`. */
+function potRanHere(potAddress: string, sinceMs: number): boolean {
+  return potActivityStore()
+    .list()
+    .some((r) => r.kind === "run" && r.potAddress?.toLowerCase() === potAddress && r.at >= sinceMs)
+}
 
 export function NotificationsMount(): null {
   const { obsidionWallet } = useAztecContext()
@@ -103,6 +150,7 @@ export function NotificationsMount(): null {
           signatures: PotSignatureStore.get(webStorage),
           pots: () => knownPotContexts(accountLocalStorage),
           myTag,
+          describe: (pot, proposal) => potProposalWords(pot.fragment, proposal, "gerund"),
         }),
       )
       producers.register(
@@ -119,8 +167,15 @@ export function NotificationsMount(): null {
             return clean ? `@${clean}` : `Member ${memberIndex + 1}`
           },
           decimals: () => tokenDecimalsForNetwork(getConfig().network),
+          money: (snapshot) => potMoney(snapshot.fragment),
+          proposals: (potAddress) => PotSignatureStore.get(webStorage).list(potAddress),
+          describe: (snapshot, proposal) => potProposalWords(snapshot.fragment, proposal, "past"),
+          ranHere: potRanHere,
         }),
       )
+      void potActivityStore()
+        .load()
+        .catch(() => undefined)
     }
     producers.register(
       RegistrationNotificationProducer.getOrCreate({

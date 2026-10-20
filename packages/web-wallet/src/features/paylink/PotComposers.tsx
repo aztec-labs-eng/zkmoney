@@ -988,6 +988,7 @@ export function PotProposalView({
   view,
   group,
   approved,
+  undelivered,
   canNudge,
   checkProblem,
   onApprove,
@@ -999,6 +1000,8 @@ export function PotProposalView({
   view: PotView
   group: PotProposalGroup
   approved: boolean
+  /** This wallet's approval has not reached every member yet. */
+  undelivered?: boolean
   canNudge: boolean
   /** Why this wallet's own check of the payment refuses it, once the check has run. */
   checkProblem?: string | null
@@ -1107,6 +1110,11 @@ export function PotProposalView({
         {!approved && !signed && !problem && (
           <span className="ww-pot-hint" style={{ textAlign: "center" }}>
             Your approval makes it {after} of {view.need}.{effect}
+          </span>
+        )}
+        {signed && undelivered && (
+          <span className="ww-pot-hint" style={{ textAlign: "center" }}>
+            Your approval is not delivered yet.
           </span>
         )}
         {onRepropose ? (

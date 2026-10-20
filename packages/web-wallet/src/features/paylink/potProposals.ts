@@ -216,28 +216,62 @@ export function potPaymentRecipients(p: PotProposal, members: string[]): string[
   return [...p.legs.map((leg) => leg.to.toString()), ...(burn ? [burn] : [])]
 }
 
-/** The proposal in words: "Pay @maya $600", "Pay out $1,240 and close". */
+const VERBS = {
+  imperative: {
+    pay: "Pay",
+    payOut: "Pay out",
+    close: "close",
+    refund: "Refund everyone",
+    send: "Send",
+    cancel: "Cancel a proposal",
+  },
+  gerund: {
+    pay: "paying",
+    payOut: "paying out",
+    close: "closing",
+    refund: "refunding everyone",
+    send: "sending",
+    cancel: "cancelling a proposal",
+  },
+  past: {
+    pay: "paid",
+    payOut: "paid out",
+    close: "closed",
+    refund: "refunded everyone",
+    send: "sent",
+    cancel: "cancelled a proposal",
+  },
+}
+
+export type PotProposalForm = keyof typeof VERBS
+
+/**
+ * The proposal in words: "Pay @maya $600", "Pay out $1,240 and close". `gerund` and `past` give
+ * "paying @maya $600" and "paid @maya $600" for a sentence around it.
+ */
 export function describePotProposal(
   p: PotProposal,
   who: (address: string) => string,
   fmt: (v: bigint) => string,
   members: string[] = [],
+  form: PotProposalForm = "imperative",
 ): string {
+  const v = VERBS[form]
   switch (p.action) {
     case "pay": {
-      const legs = p.legs.map((leg) => `Pay ${who(leg.to.toString())} ${fmt(leg.amount)}`)
+      const legs = p.legs.map((leg) => `${v.pay} ${who(leg.to.toString())} ${fmt(leg.amount)}`)
       const [burnTo] = potPaymentRecipients({ ...p, legs: [] }, members)
-      if (p.out) legs.push(`Pay ${burnTo ? who(burnTo) : "someone"} ${fmt(p.out.amount)}`)
+      if (p.out) legs.push(`${v.pay} ${burnTo ? who(burnTo) : "someone"} ${fmt(p.out.amount)}`)
       return legs.join(" and ")
     }
     case "close":
-      return `Pay out ${fmt(sum(p.shares) + outflowOf(p))} and close`
+      return `${v.payOut} ${fmt(sum(p.shares) + outflowOf(p))} and ${v.close}`
     case "refund":
-      return "Refund everyone"
+      return v.refund
     case "sweep":
-      return `Send ${fmt(sum(p.shares) + outflowOf(p))} of late money back`
+      return `${v.send} ${fmt(sum(p.shares) + outflowOf(p))} of late money back`
     case "cancel":
-      return "Cancel a proposal"
+      return v.cancel
   }
 }
 

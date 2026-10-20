@@ -14,7 +14,8 @@
  *
  * Pots started in a group arrive on the ledger rail, and pots delivered in chat on the invite rail;
  * each one this wallet is in joins its links. Messages parked for a pot or member this device did
- * not know yet are re-run whenever either rail changes.
+ * not know yet are re-run whenever either rail changes. Group and pot messages that did not reach a
+ * member go out from the outbox.
  */
 import { useEffect } from "react"
 import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
@@ -30,6 +31,7 @@ import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
 import { announceOwedRosters, groupXmtpDeps, type GroupXmtpDeps } from "./groupInvites"
 import { attachDeliveredPots, attachGroupPots } from "./groupPot"
 import { ledgerStore } from "./groupActions"
+import { startOutboxFlusher } from "./messageOutbox"
 import { applyGroupJoins, syncGroupsFromRequests } from "./groupSync"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
@@ -77,6 +79,7 @@ export function GroupSyncMount(): null {
       ledgerStore().subscribe(() => void attach()),
       // A roster that could not go out before messaging started goes out once it has.
       subscribeXmtpUiState(() => void sync()),
+      startOutboxFlusher(),
     ]
     return () => stops.forEach((stop) => stop())
   }, [tokenAddress])

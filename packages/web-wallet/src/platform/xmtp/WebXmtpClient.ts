@@ -8,7 +8,8 @@
  * keyed by a per-account cached inboxId (`xmtp.v2.inboxId.<xmtpAddress>`); cold start
  * (`Client.create`) registers a fresh installation, first revoking the inbox's oldest one when the
  * inbox is at XMTP's per-inbox installation cap; a warm start whose local DB holds no registered
- * installation, or that keeps failing to build, falls back to the cold path. Adapter methods
+ * installation, or that keeps failing to build, falls back to the cold path. So does one whose
+ * installation the network has revoked, after deleting its local DB. Adapter methods
  * normalize browser-sdk shapes to the port DTOs: bigint `sentAtNs` passes straight through, numeric
  * consent enums map to the driver's `"allowed" | "unknown" | "denied"` strings.
  */
@@ -90,6 +91,8 @@ export interface WebXmtpClientOptions {
   storage: IStorageAdapter
   /** Fires if the tab lifecycle gives up on this attempt; `create` then starts no further SDK call. */
   signal?: AbortSignal
+  /** Called once when a failed stream finds this installation revoked; the owner restarts. */
+  onRevoked?: () => void
 }
 
 /** The wallet's bootstrap EOA as an XMTP signer: the inbox's only identity. */
@@ -136,12 +139,60 @@ async function buildClient(
 }
 
 /**
+ * True once the network's inbox state no longer lists this installation: another device revoked it
+ * at the installation cap. libxmtp's `isRegistered` reads the local DB, which still says yes. An
+ * unreadable state counts as not revoked, so going offline never costs the installation.
+ */
+async function installationRevoked(client: NativeClient): Promise<boolean> {
+  try {
+    const id = client.installationId?.toLowerCase()
+    const bytes = client.installationIdBytes
+    if (!id) return false
+    const { installations } = await client.preferences.fetchInboxState()
+    return !installations.some(
+      (i) => i.id.toLowerCase() === id || (!!bytes && sameBytes(i.bytes, bytes)),
+    )
+  } catch {
+    return false
+  }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
+/**
+ * Delete a revoked installation's local DB, or the cold start would load its keys again. Retried
+ * because a closed client lets go of the OPFS files a moment late.
+ */
+async function dropInboxDatabase(inboxId: string, signal?: AbortSignal): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    let left = 0
+    try {
+      const opfs = await Opfs.create()
+      try {
+        for (const file of await opfs.listFiles()) {
+          if (file.includes(inboxId) && !(await opfs.deleteFile(file).catch(() => false))) left++
+        }
+      } finally {
+        opfs.close()
+      }
+    } catch {
+      left++
+    }
+    if (left === 0 || attempt === XMTP_BUILD_RETRY_MS.length || signal?.aborted) return
+    await sleep(XMTP_BUILD_RETRY_MS[attempt], signal)
+  }
+}
+
+/**
  * Build against the local DB; undefined when it holds no registered installation (wallet
- * re-create, OPFS wipe, env switch) so the caller cold-starts via `Client.create`. A build that
- * throws is retried first: a cold start on a database still held would fail too, and could revoke
- * an installation on the way. One that throws every time also cold-starts: a local DB that lost
- * its installation fails to build on a full inbox, and only the cold start's revoke frees a slot.
- * Closes the built client first — the OPFS VFS supports a single connection.
+ * re-create, OPFS wipe, env switch) or a revoked one, so the caller cold-starts via
+ * `Client.create`. A build that throws is retried first: a cold start on a database still held
+ * would fail too, and could revoke an installation on the way. One that throws every time also
+ * cold-starts: a local DB that lost its installation fails to build on a full inbox, and only the
+ * cold start's revoke frees a slot. Closes the built client first — the OPFS VFS supports a single
+ * connection.
  */
 async function warmStart(
   identifier: Identifier,
@@ -153,7 +204,14 @@ async function warmStart(
     let built: NativeClient | undefined
     try {
       built = await buildClient(identifier, clientOptions)
-      if (!signal?.aborted && (await built.isRegistered())) return built
+      if (!signal?.aborted && (await built.isRegistered())) {
+        if (!(await installationRevoked(built))) return built
+        console.warn("[xmtp] this installation was revoked, starting a new one")
+        const inboxId = built.inboxId
+        closeQuietly(built)
+        if (inboxId) await dropInboxDatabase(inboxId, signal)
+        return undefined
+      }
       closeQuietly(built)
       return undefined
     } catch {
@@ -273,12 +331,15 @@ async function coldStart(
 }
 
 export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, HistorySyncPort {
+  private revoked = false
+
   private constructor(
     private readonly client: NativeClient,
     /** This wallet's messaging address: the bootstrap EOA, the inbox's only identity. */
     readonly xmtpAddress: string,
     /** True on the cold `Client.create` path — the mount imports history then (KTD-10). */
     readonly isFirstInstallation: boolean,
+    private readonly onRevoked?: () => void,
   ) {}
 
   static async create(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
@@ -321,7 +382,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
       closeQuietly(client)
       throw new Error(XMTP_ABANDONED)
     }
-    return new WebXmtpClient(client, bootstrap.address, isFirstInstallation)
+    return new WebXmtpClient(client, bootstrap.address, isFirstInstallation, options.onRevoked)
   }
 
   close(): void {
@@ -381,7 +442,10 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
       consentStates: RECEIVE_CONSENT_STATES,
       onValue: (message) => onMessage(wrapMessage(message)),
       onEnd: () => onClose?.(),
-      onFail: () => onClose?.(),
+      onFail: () => {
+        void this.checkRevoked()
+        onClose?.()
+      },
     })
     return () => {
       void stream.end().catch(() => {})
@@ -486,6 +550,14 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
   }
 
   // ── Internal ──────────────────────────────────────────────────────────────
+
+  /** A stream that fails may be the network refusing a revoked installation. */
+  private async checkRevoked(): Promise<void> {
+    if (this.revoked || !(await installationRevoked(this.client)) || this.revoked) return
+    this.revoked = true
+    console.warn("[xmtp] this installation was revoked, restarting messaging")
+    this.onRevoked?.()
+  }
 
   private wrapConversation(native: NativeConversation): WrappedConversation {
     return {

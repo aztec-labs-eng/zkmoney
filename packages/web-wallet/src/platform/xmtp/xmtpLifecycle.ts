@@ -17,13 +17,13 @@ export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "er
 
 /** User-facing prose per unusable messaging state. The banner renders these; send paths throw them. */
 export const XMTP_STATE_COPY: Partial<Record<XmtpUiState, string>> = {
-  "another-tab": "Wallet open in another tab — messaging paused here",
-  unsupported: "Messaging isn't supported in this browser — contacts still work",
-  error: "Messaging couldn't start — it will retry when you return to this tab",
+  "another-tab": "Wallet open in another tab. Messaging is paused here.",
+  unsupported: "Messaging isn't supported in this browser. Contacts still work.",
+  error: "Messaging couldn't start. It retries when you return to this tab.",
 }
 
 export function xmtpUnavailableMessage(state: XmtpUiState): string {
-  return XMTP_STATE_COPY[state] ?? "Messaging is still starting up — try again in a moment"
+  return XMTP_STATE_COPY[state] ?? "Messaging is still starting. Try again in a moment."
 }
 
 const XMTP_LOCK_NAME = "xmtp-client"
@@ -180,6 +180,11 @@ export class XmtpLifecycle {
     this.abort = null
     this.construction?.abort()
     this.setState("off")
+  }
+
+  /** Close the leader's client and lead again with a fresh one. A no-op while not leading. */
+  restart(): void {
+    this.releaseHold?.()
   }
 
   private onVisibility(): void {

@@ -1,7 +1,8 @@
 /**
  * Holds pot and group messages this device cannot check yet: a pot or group it has not attached,
- * or a member whose signing key has not reached it. The inbox cursor moves past them and nothing
- * re-sends them, so they wait here and `replay` re-runs them once the local pots or rosters change.
+ * a member whose signing key has not reached it, or a sender whose tag does not resolve yet. The
+ * inbox cursor moves past them and nothing re-sends them, so they wait here and `replay` re-runs
+ * them once the local pots or rosters change, or on the mount's timer.
  */
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 import type { IStorageAdapter } from "../core/storages/adapter.js"
@@ -14,6 +15,7 @@ const PARKABLE: ReadonlySet<RequestIgnoreReason> = new Set<RequestIgnoreReason>(
   "unknown-pot",
   "unknown-group",
   "not-a-group-member",
+  "sender-unresolved",
 ])
 
 export const MAX_PARKED = 200

@@ -98,8 +98,8 @@ export class PotSignatureIngest {
       this.logger.warn("[PotSignatureIngest] binding resolver threw", { cause: String(cause) })
       return { status: "deferred", reason: "binding-resolver-unavailable" }
     }
+    if (!identity?.xmtpAddress) return { status: "ignored", reason: "sender-unresolved" }
     if (
-      !identity?.xmtpAddress ||
       !identity.l2Address ||
       !hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) ||
       identity.l2Address.toLowerCase() !== memberAddress.toLowerCase()
