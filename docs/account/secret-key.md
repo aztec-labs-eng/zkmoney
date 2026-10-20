@@ -35,6 +35,7 @@ engineers who don't need the full harness context.
 - [Known PRF issues](#known-prf-issues)
 - [Supported passkey providers](#supported-passkey-providers)
 - [Security keys (YubiKey)](#security-keys-yubikey)
+- [Backup passkeys](#backup-passkeys)
 - [Missing PRF and the orphan-passkey gotcha](#missing-prf-and-the-orphan-passkey-gotcha)
 - [Recovery: verify-before-commit](#recovery-verify-before-commit)
 - [Where the MSK lives at rest](#where-the-msk-lives-at-rest)
@@ -687,6 +688,9 @@ detect-and-fail-closed**.
 The refusal names the provider when its id is known (the display-name table in `@obsidion/passkey-web`
 is best-effort; an unrecognized id yields generic copy) and steers the user to a supported one.
 
+This table is the first passkey's. A backup passkey admits a wider set; see
+[Backup passkeys](#backup-passkeys).
+
 ---
 
 ## Security keys (YubiKey)
@@ -733,6 +737,54 @@ What's true about the security-key path on the web:
   1Password and the phone, and a phone's own sign-up button, carry no loss warning: a laptop that
   picks a key inside the browser's prompt under one of those options, and a phone that picks one in
   its browser's sheet, are not warned before the ceremony.
+
+---
+
+## Backup passkeys
+
+An account can hold a backup passkey beside its first one. The backup's PRF opens an envelope that
+holds the master key; it never derives the master key itself. So it only has to give the same PRF
+back when the same manager reads it again, and that changes which rules apply
+(`backupAdmission.ts`, `runBackupPasskeyCreation` in `drivers.ts`).
+
+- **What does not apply.** The backup gate, the route rules and the slot rule above. A device-bound
+  passkey and a laptop's own passkey are fine: the envelope records the slot the backup used, and
+  the same manager evaluates the same salt again. The slot is the route's preferred one when it
+  holds a value, else the other; a one-salt provider is fine.
+- **What does.** A PRF on this device, from a response whose user-verified flag is set.
+  `hmac-secret` keeps a separate secret for reads without user verification, so a value read without
+  it would not come back on a verified read. A creation that returns a PRF must carry the flag
+  itself, with no second prompt. Only a creation with no PRF chains one assertion, held to the
+  credential just made; that assertion's PRF and flag decide.
+- **Who is admitted.** The first passkey's managers (iCloud Keychain, Google Password Manager,
+  1Password) and any security key whose id names no manager, a wider set than the first passkey's
+  YubiKey 5 ids. An absent or all-zero id passes, as for the first passkey. Windows Hello, Proton
+  Pass desktop and Samsung Pass are candidates in `BACKUP_CANDIDATES`, each with the OS families its
+  measurement covers (Windows Hello: Windows; Proton Pass: macOS, Windows, Linux; Samsung Pass:
+  Android) and a `measured` flag. A candidate passes only when its flag is set, the answer came from
+  this device's own manager (`platform`), and the requesting browser reports one of those OS
+  families. The measurement is a chained create-then-get on the production origin; when it passes,
+  setting the flag is a one-line change.
+- **Steering.** The add request asks for no attachment, since asking for this device would hide
+  security keys in browsers that ignore hints, and names `client-device` and `security-key`, never
+  `hybrid`. With a security key named, 1Password's extension stands aside, so on Windows a 1Password
+  backup comes from its Windows app, which returns no PRF ([Known PRF issues](#known-prf-issues)
+  #3), and is refused as `no-prf`. A manager's answer that arrives over QR despite the hints is
+  admitted if it passes the rest; a candidate's never is.
+- **Proton Pass and the page-start lock.** On Chromium the page-start lock restores the browser's own
+  `create` and `get` over Proton Pass's extension wrapper, so a Proton Pass measurement covers what
+  reaches the wallet page: the desktop app as the system's provider, or the extension where the lock
+  does not displace it.
+- **Same manager.** A backup in the first passkey's manager is allowed: every user handle ends in 16
+  random bytes, so it can never replace the first passkey. `sameBackupManager` tells a screen when
+  the two share a manager, for its copy. It is never true for a security key, since two keys of one
+  model share an id.
+- **Refusals.** Each is a `BackupPasskeyRefusedError` with a `kind`: `provider`, `no-prf`,
+  `key-no-prf`, `unverified` or `other-credential`. The credential is forgotten and the error marked
+  written, as for the first passkey. Unlike the first passkey, a backup the browser saved but the
+  ceremony could not read is forgotten too: the ceremony hands the driver its id through `onWritten`.
+- **Telemetry.** One `backup_passkey_add` per add attempt and one `backup_passkey_sign_in` per sign-in
+  with a backup passkey; [dashboards.md](../analytics/dashboards.md) lists their props.
 
 ---
 
@@ -911,9 +963,10 @@ What bounds it:
 | `K(x)` contextualize, both salts, Aztec-free MSK reduction                                     | [`passkey-web/src/policy/derivation.ts`](../../packages/passkey-web/src/policy/derivation.ts); pinned to sdk's `Fr` derivation in [`sdk mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                        |
 | Route → slot, route rules, security-key class, transports and hints                            | [`passkey-web/src/policy/slotRule.ts`](../../packages/passkey-web/src/policy/slotRule.ts)                                                                                                                                                                                                                             |
 | Laptop creation: which laptops may create on their own manager, with which, and the withdrawals | [`passkey-web/src/policy/laptopCreation.ts`](../../packages/passkey-web/src/policy/laptopCreation.ts)                                                                                                                                                                                                                 |
+| Backup passkeys: admitted providers, candidates, slot, same-manager, telemetry facts            | [`passkey-web/src/policy/backupAdmission.ts`](../../packages/passkey-web/src/policy/backupAdmission.ts); events in [`backupPasskeyTelemetry.ts`](../../packages/web-wallet/src/lib/backupPasskeyTelemetry.ts)                                                                                                       |
 | Backup / PRF gates, both-slot candidates, preferred slot                                        | [`passkey-web/src/policy/evidence.ts`](../../packages/passkey-web/src/policy/evidence.ts)                                                                                                                                                                                                                             |
 | Provider allowlist, display names, refusal kind                                                | [`passkey-web/src/policy/passkeyProviders.ts`](../../packages/passkey-web/src/policy/passkeyProviders.ts)                                                                                                                                                                                                             |
-| Creation and sign-in ceremony sequences (chained assertion, key cleanup)                        | [`passkey-web/src/policy/drivers.ts`](../../packages/passkey-web/src/policy/drivers.ts)                                                                                                                                                                                                                               |
+| Creation, backup creation and sign-in sequences (chained assertion, key cleanup)                | [`passkey-web/src/policy/drivers.ts`](../../packages/passkey-web/src/policy/drivers.ts)                                                                                                                                                                                                                               |
 | Device posture, desktop floors, phone-reach probe, typed refusals and copy                      | [`devicePosture.ts`](../../packages/passkey-web/src/policy/devicePosture.ts), [`passkeyCapabilities.ts`](../../packages/passkey-web/src/policy/passkeyCapabilities.ts), [`passkeyErrors.ts`](../../packages/passkey-web/src/policy/passkeyErrors.ts), [`refusalCopy.ts`](../../packages/passkey-web/src/policy/refusalCopy.ts) |
 | WebAuthn wrapper (both salts, attachment, hints, transports)                                   | [`passkey-web/src/ceremony/passkeyCeremony.ts`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts)                                                                                                                                                                                                           |
 | Wallet: anchors, identity map, plain-text MSK cache, proved restore                             | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`WebPasskeyIdentityMap.ts`](../../packages/web-wallet/src/platform/auth/WebPasskeyIdentityMap.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
