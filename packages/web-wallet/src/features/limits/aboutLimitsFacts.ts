@@ -33,10 +33,15 @@ export function productLimitFacts({
   if (!valuationOf) return facts
   const valued = tokens.flatMap((token) => {
     const valuation = valuationOf(token)
-    return valuation ? [{ symbol: token.symbol, valuation }] : []
+    return valuation ? [{ token, valuation }] : []
   })
   const nominal = valued.every(({ valuation }) => valuation.source === NOMINAL_USD_VALUATION.source)
-  if (valued.length > 0 && nominal) facts.valuation = { tokens: valued.map((v) => v.symbol) }
+  if (valued.length > 0 && nominal) {
+    facts.valuation = {
+      tokens: valued.map((v) => v.token.symbol),
+      ...(valued.some((v) => v.token.swapped) ? { swaps: true } : {}),
+    }
+  }
   return facts
 }
 

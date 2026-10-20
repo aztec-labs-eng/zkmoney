@@ -10,7 +10,15 @@ import { parseUnits } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
 import { shortL1Addr } from "../src/ui/format"
 import type { LinkDeployment } from "../src/features/requests/accountlessRequest"
-import { mockLoadDepositFacts, singleToken } from "./support/depositTokens"
+import {
+  MAINNET_DAI,
+  MAINNET_USDC,
+  mainnetTokens,
+  mockLoadDepositFacts,
+  ROW_USDC,
+  singleToken,
+  twoRowTokens,
+} from "./support/depositTokens"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -22,12 +30,16 @@ const capacity = vi.hoisted(() => ({
   globalLimitAtomic: undefined as bigint | undefined,
   epoch: 0,
   keys: [] as string[],
+  rowTokens: [] as (string | undefined)[],
+  twoRows: false,
+  mainnet: false,
 }))
 vi.mock("../src/features/deposit/capacityStore", async () =>
   (await import("./fakeCapacity")).fakeCapacityStore(capacity),
 )
 vi.mock("../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
+  useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
@@ -44,7 +56,13 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 }))
 // The sandbox's one-row table.
 vi.mock("../src/features/deposit/loadDepositFacts", (importOriginal) =>
-  mockLoadDepositFacts(importOriginal, () => singleToken(L1_TOKEN, "TEST")),
+  mockLoadDepositFacts(importOriginal, () =>
+    capacity.mainnet
+      ? mainnetTokens()
+      : capacity.twoRows
+      ? twoRowTokens()
+      : singleToken(L1_TOKEN, "TEST"),
+  ),
 )
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -131,6 +149,9 @@ beforeEach(() => {
   capacity.globalLimitAtomic = undefined
   capacity.epoch += 1
   capacity.keys.length = 0
+  capacity.rowTokens = []
+  capacity.twoRows = false
+  capacity.mainnet = false
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -184,6 +205,70 @@ const maxSend = (scope: ParentNode) =>
 const maxCredit = (scope: ParentNode) =>
   scope.querySelector("[data-testid='address-limits-max-credit']")?.textContent
 
+describe("ExternalWalletPayModal on a two-row table", () => {
+  it("prices a USDC request's fee in USDC, on the USDC row's bucket, and names no DAI", async () => {
+    capacity.twoRows = true
+    const p = {
+      ...packet("0", false),
+      tokenSymbol: "USDC",
+      tokenDecimals: 6,
+    } as RequestInlinePacket
+    await act(async () => {
+      root.render(
+        <ExternalWalletPayModal
+          packet={p}
+          result={{
+            ...result(p, "active"),
+            token: ROW_USDC,
+            decimals: 6,
+            feeAtomic: 100_000n,
+            grossAtomic: 0n,
+          }}
+          onClose={() => {}}
+          onFeeChanged={() => {}}
+        />,
+      )
+    })
+    for (let i = 0; i < 5; i++) await act(async () => {})
+
+    expect(document.body.textContent).toContain("Send more than 0.10 USDC.")
+    expect(document.body.textContent).not.toContain("DAI")
+    expect(capacity.rowTokens).toEqual([ROW_USDC])
+  })
+})
+
+describe("ExternalWalletPayModal for a swapped token", () => {
+  it("reads the bucket of the row the request's token swaps into", async () => {
+    capacity.mainnet = true
+    const p = {
+      ...packet("0", false),
+      tokenSymbol: "USDC",
+      tokenDecimals: 6,
+    } as RequestInlinePacket
+    await act(async () => {
+      root.render(
+        <ExternalWalletPayModal
+          packet={p}
+          result={{
+            ...result(p, "active"),
+            token: MAINNET_USDC,
+            decimals: 6,
+            feeAtomic: 100_000n,
+            grossAtomic: 0n,
+          }}
+          onClose={() => {}}
+          onFeeChanged={() => {}}
+        />,
+      )
+    })
+    for (let i = 0; i < 5; i++) await act(async () => {})
+
+    const asked = capacity.rowTokens.map((t) => t?.toLowerCase())
+    expect(asked).toContain(MAINNET_DAI.toLowerCase())
+    expect(asked).not.toContain(MAINNET_USDC.toLowerCase())
+  })
+})
+
 describe("ExternalWalletPayModal limits", () => {
   it("shows the limits beside the address and in the QR sheet of a fixed request", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -218,7 +303,7 @@ describe("ExternalWalletPayModal limits", () => {
     expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
     expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe("$2,500.00")
     expect(document.querySelector("[data-testid='request-fee']")?.textContent).toBe(
-      "Includes a $0.25 deposit fee",
+      "Includes a 0.25 TEST deposit fee",
     )
   })
 

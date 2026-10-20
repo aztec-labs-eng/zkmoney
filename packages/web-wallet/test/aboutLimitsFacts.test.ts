@@ -42,10 +42,22 @@ describe("productLimitFacts", () => {
     const tokens = [option("DAI"), option("USDC", USDC), option("USDT", USDT), option("DAI", OTHER)]
     expect(
       productLimitFacts({ tokens, valuationOf: valuedOn([DAI, USDC, USDT]) }).valuation,
-    ).toEqual({ tokens: ["DAI", "USDC", "USDT"] })
+    ).toEqual({ tokens: ["DAI", "USDC", "USDT"], swaps: true })
     // Only the table's tokens are valued, whatever the other options are called.
-    expect(productLimitFacts({ tokens, valuationOf: valuedOn([OTHER]) }).valuation).toEqual({
+    expect(productLimitFacts({ tokens, valuationOf: valuedOn([OTHER]) }).valuation).toMatchObject({
       tokens: ["DAI"],
+    })
+  })
+
+  it("says no token is swapped when every row credits its own token", () => {
+    const own = (symbol: string, address: `0x${string}`) => ({
+      ...option(symbol, address),
+      settlesIn: address,
+      swapped: false,
+    })
+    const tokens = [own("DAI", DAI), own("USDC", USDC)]
+    expect(productLimitFacts({ tokens, valuationOf: valuedOn([DAI, USDC]) }).valuation).toEqual({
+      tokens: ["DAI", "USDC"],
     })
   })
 

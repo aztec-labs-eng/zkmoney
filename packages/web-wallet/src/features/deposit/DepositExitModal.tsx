@@ -64,8 +64,8 @@ import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
 import { heldDepositLine } from "./processingCopy"
 import { PendingLimitsLink } from "../limits/AboutLimitsSheet"
-import { settlementSymbol, useDepositTokens } from "./loadDepositFacts"
-import { useTxAmountCap } from "../token/useTxAmountCap"
+import { settlementSymbol, settlementToken, useDepositTokens } from "./loadDepositFacts"
+import { useRowTxAmountCap } from "../token/useTxAmountCap"
 
 /** Which exit the user is running. */
 type ExitAction = "sweep" | "recover"
@@ -135,9 +135,10 @@ export function DepositExitModal({
   stranded?: { token: SipaFundingToken; balance: string }
   onClose: () => void
 }) {
-  const txAmountCap = useTxAmountCap()
   const config = getConfig()
-  const settled = settlementSymbol(useDepositTokens(), record.tokenAddress, record.tokenSymbol)
+  const depositTokens = useDepositTokens()
+  const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
+  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { obsidionWallet } = useAztecContext()

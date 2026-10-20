@@ -123,10 +123,15 @@ vi.mock("../src/features/deposit/sipaProcessing", async () => {
 vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
 }))
-// The testnet table: one row, its token named TEST.
+// The testnet table: one row, its token named TEST. `usdcFee`: a table whose fee token is USDC.
+const table = vi.hoisted(() => ({ usdcFee: false }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
-  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
-  return mockLoadDepositFacts(importOriginal, () => singleToken(TOKEN, "TEST"))
+  const { mockLoadDepositFacts, singleToken, usdcFeeTokens } = await import(
+    "./support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
+    table.usdcFee ? usdcFeeTokens() : singleToken(TOKEN, "TEST"),
+  )
 })
 vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationSweep")>()),
@@ -736,6 +741,25 @@ describe("RegistrationDepositDetailModal", () => {
       recordDepositAdmission(standard, 15n * 10n ** 18n)
     })
     expect(container.textContent).not.toContain("Recover this deposit")
+  })
+
+  it("names no DAI when the fee token is USDC", () => {
+    table.usdcFee = true
+    try {
+      render(
+        <RegistrationDepositDetailModal
+          record={record()}
+          {...base}
+          amount="+10 USDC"
+          feeLabel="1 USDC"
+          pay={{ token: TOKEN, chainId: 11155111, total: 11n * 10n ** 6n, tokenSymbol: "USDC" }}
+        />,
+      )
+      expect(container.textContent).toContain("USDC")
+      expect(container.textContent).not.toContain("DAI")
+    } finally {
+      table.usdcFee = false
+    }
   })
 
   it("itemizes gross and registration fee against the credited headline", () => {

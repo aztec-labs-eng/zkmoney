@@ -169,6 +169,19 @@ export function useDepositTokens(intent: SipaIntentName = "deposit"): DepositTok
   return useDepositTokensRead(intent).tokens
 }
 
+/**
+ * What a deposit of `token` credits. A row's own token credits its L2 asset one to one, less the row fee; a token the
+ * SIPA swaps credits `settlement`, its row's token, at the market rate.
+ */
+export function depositCreditNote(
+  token: DepositTokenOption,
+  settlement: DepositTokenOption,
+): string {
+  return token.swapped
+    ? `${token.symbol} is swapped to ${settlement.symbol} at the market rate, so the ${settlement.symbol} credited can differ.`
+    : `Each ${token.symbol} you send is credited as 1 ${token.symbol}, less the fee.`
+}
+
 /** The tokens of `tokens`, `head` first. */
 export function fundingTokensFrom(
   tokens: Pick<DepositTokens, "options">,
@@ -276,4 +289,16 @@ export function settlementSymbol(
 ): string {
   const funded = token && tokens?.options.find((t) => sameAddress(t.address, token))
   return funded && tokens ? settlementOf(tokens, funded).symbol : fallback
+}
+
+/**
+ * The row token a funding in `token` settles on: the pinned bridge's for a record that predates token tracking.
+ * Undefined until read, or for a token the table omits.
+ */
+export function settlementToken(
+  tokens: DepositTokens | undefined,
+  token: string | undefined,
+): Address | undefined {
+  if (!token) return tokens?.settlement.settlesIn
+  return tokens?.options.find((t) => sameAddress(t.address, token))?.settlesIn
 }

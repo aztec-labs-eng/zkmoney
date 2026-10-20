@@ -782,7 +782,7 @@ describe("DepositScreen — an explicit target", () => {
     create.mockImplementation(() => root.render(screen(target({ creating: true }))))
     await render(target())
     expect(text()).toContain("Deposit to upgrade")
-    expect(row("deposit-fee")).toContain("$0.50")
+    expect(row("deposit-fee")).toContain("0.50 TEST")
     expect(row("deposit-minimum")).toContain("$1")
     await press("Continue")
     expect(create).toHaveBeenCalledOnce()
@@ -841,7 +841,7 @@ describe("DepositScreen — an explicit target", () => {
     await act(async () =>
       document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
     )
-    expect(row("deposit-fee")).toContain("$0.50")
+    expect(row("deposit-fee")).toContain("0.50 TEST")
   })
 
   it("spots funds only at the target's floor, and tells the target", async () => {

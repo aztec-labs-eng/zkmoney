@@ -18,7 +18,7 @@ const format = { time: (ms: number) => `time:${ms}` }
 const product: ProductLimitFacts = {
   deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
   withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
-  valuation: { tokens: ["DAI", "USDC", "USDT"] },
+  valuation: { tokens: ["DAI", "USDC", "USDT"], swaps: true },
 }
 
 const dai: CapacityObservation = {

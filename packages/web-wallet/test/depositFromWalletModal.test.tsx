@@ -26,7 +26,9 @@ import {
   MAINNET_USDC,
   mainnetTokens,
   mockLoadDepositFacts,
+  ROW_USDC,
   tokenOption,
+  twoRowTokens,
 } from "./support/depositTokens"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
@@ -50,7 +52,14 @@ const deposit = vi.fn(async (_params: DepositParams) => ({
 
 const useL1TokenBalance = vi.hoisted(() => vi.fn())
 const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
-vi.mock("../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => TX_AMOUNT_CAP }))
+const rowCap = vi.hoisted(() => ({ asked: [] as (string | undefined)[], twoRows: false }))
+vi.mock("../src/features/token/useTxAmountCap", () => ({
+  useTxAmountCap: () => TX_AMOUNT_CAP,
+  useRowTxAmountCap: (rowToken?: string) => {
+    rowCap.asked.push(rowToken)
+    return TX_AMOUNT_CAP
+  },
+}))
 vi.mock("../src/features/deposit/useL1TokenBalance", () => ({ useL1TokenBalance }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
@@ -84,9 +93,11 @@ const capacity = vi.hoisted(() => ({
   /** Reads asked for, answered or not. */
   attempts: 0,
   store: undefined as unknown,
+  rowTokens: [] as (string | undefined)[],
 }))
 vi.mock("../src/features/deposit/capacityStore", () => ({
-  activeCapacityKey: async () => {
+  activeCapacityKey: async (rowToken?: string) => {
+    capacity.rowTokens.push(rowToken)
     if (capacity.keyFails) throw new Error("manifest unavailable")
     return {
       chainId: 11155111,
@@ -116,7 +127,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: () => Promise.reject(new Error("no manifest in this suite")),
 }))
 vi.mock("../src/features/deposit/loadDepositFacts", (importOriginal) =>
-  mockLoadDepositFacts(importOriginal, () => mainnetTokens()),
+  mockLoadDepositFacts(importOriginal, () => (rowCap.twoRows ? twoRowTokens() : mainnetTokens())),
 )
 vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
@@ -270,6 +281,9 @@ beforeEach(() => {
   capacity.keyFails = false
   capacity.reads = 0
   capacity.attempts = 0
+  capacity.rowTokens = []
+  rowCap.asked = []
+  rowCap.twoRows = false
   capacity.store = createPortalCapacityStore(KEY, {
     read: () => {
       capacity.attempts++
@@ -385,7 +399,7 @@ describe("DepositFromWalletModal", () => {
     expect(container.textContent).toContain("Not enough funds")
     await type("9.5")
     expect(button("Deposit funds").disabled).toBe(false)
-    expect(container.textContent).toContain("$10")
+    expect(container.textContent).toContain("You send10 DAI")
   })
 
   it("stays enabled when the balance could not be read", async () => {
@@ -417,7 +431,7 @@ describe("DepositFromWalletModal", () => {
     await render("0.5")
     await type("2499.5")
     expect(button("Deposit funds").disabled).toBe(false)
-    expect(container.textContent).toContain("You send$2,500")
+    expect(container.textContent).toContain("You send2,500 DAI")
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
 
     await type("2499.51")
@@ -430,8 +444,8 @@ describe("DepositFromWalletModal", () => {
       /limit|maximum/i,
     )
     // Nothing lands, so nothing is quoted as sent or received either.
-    expect(container.textContent).toContain("You send$--")
-    expect(container.textContent).toContain("You receive$--")
+    expect(container.textContent).toContain("You send--")
+    expect(container.textContent).toContain("You receive--")
 
     // The correction is the user's choice, never applied on its own.
     expect(container.querySelector("input")!.value).toBe("2499.51")
@@ -481,8 +495,27 @@ describe("DepositFromWalletModal", () => {
     await type("2499.5")
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
     expect(container.textContent).toContain("USDC is swapped to DAI at the market rate")
+    // The row takes its fee in DAI, as the deposit screen states it.
+    expect(byTestId("fund-fee")?.textContent).toBe("0.50 DAI")
     await type("2499.51")
     expect(container.querySelector('[data-testid="limit-notice"]')).not.toBeNull()
+  })
+
+  it("says a USDC row credits USDC, in USDC, on its own row's cap and bucket", async () => {
+    rowCap.twoRows = true
+    const usdcRow = twoRowTokens().options[1]!
+    balance.current = undefined
+    await render("0.1", usdcRow)
+    await type("10")
+    await act(async () => button("Deposit funds").click())
+    expect(byTestId("fund-fee")?.textContent).toBe("0.10 USDC")
+    expect(byTestId("fund-credit-note")?.textContent).toBe(
+      "Each USDC you send is credited as 1 USDC, less the fee.",
+    )
+    expect(container.textContent).toContain("10.10 USDC")
+    expect(container.textContent).not.toContain("DAI")
+    expect(new Set(rowCap.asked)).toEqual(new Set([ROW_USDC]))
+    expect(new Set(capacity.rowTokens)).toEqual(new Set([ROW_USDC]))
   })
 
   it("is gated on the sender clearing screening", async () => {

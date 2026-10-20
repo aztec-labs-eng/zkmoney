@@ -14,13 +14,22 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
-const demo = vi.hoisted(() => ({ on: false }))
+const demo = vi.hoisted(() => ({
+  on: false,
+  /** A two-row table: DAI and USDC each settle on their own row. */
+  rows: false,
+  /** The accepted tokens are not read yet; `failed` once a read failed. */
+  unread: false,
+  failed: false,
+  retry: vi.fn(),
+}))
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
   readFails: false,
   epoch: 0,
+  rowTokens: [] as (string | undefined)[],
 }))
 vi.mock("../src/features/deposit/capacityStore", async () =>
   (await import("./fakeCapacity")).fakeCapacityStore(capacity),
@@ -44,15 +53,17 @@ const gateway = {
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 // The sandbox's one coin, or the mainnet coins (DAI settling) in the demo.
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
-  const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
+  const { mainnetTokens, mockLoadDepositFacts, singleToken, twoRowTokens } = await import(
     "./support/depositTokens"
   )
   const sandbox = singleToken(MANIFEST_TOKEN, "TEST")
   const mainnet = mainnetTokens(MANIFEST_TOKEN)
+  const twoRows = twoRowTokens()
   return mockLoadDepositFacts(
     importOriginal,
-    () => (demo.on ? mainnet : sandbox),
+    () => (demo.unread ? undefined : demo.rows ? twoRows : demo.on ? mainnet : sandbox),
     loadDepositDisplayFacts,
+    () => ({ failed: demo.failed, retry: demo.retry }),
   )
 })
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
@@ -112,6 +123,7 @@ const { MAX_SEND_UNAVAILABLE } = await import("../src/features/deposit/AddressLi
 const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 import { seedBootConfig } from "./seedBootConfig"
+import { ROW_USDC } from "./support/depositTokens"
 
 const FACTS = {
   fee: "0.25",
@@ -176,6 +188,10 @@ describe("DepositScreen limits in the address sheet", () => {
     capacity.epoch += 1
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     demo.on = false
+    demo.rows = false
+    demo.unread = false
+    demo.failed = false
+    capacity.rowTokens = []
     localStorage.clear()
     localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -262,7 +278,10 @@ describe("DepositScreen limits in the address sheet", () => {
     await openSheet("USDC")
     await openDrawer()
 
-    expect(byTestId("deposit-swap-note")?.textContent).toContain("Your balance is stored in DAI.")
+    expect(byTestId("deposit-swap-note")?.textContent).toBe(
+      "USDC is swapped to DAI at the market rate, so the DAI credited can differ.",
+    )
+    expect(byTestId("deposit-fee")?.textContent).toContain("0.25 DAI")
     const details = await openLimit()
     expect(maxSend(details)).toBe("2,500 USDC")
     // The swap sets the DAI credited, so no credit is stated.
@@ -373,6 +392,85 @@ describe("DepositScreen limits in the address sheet", () => {
       ).toBe(
         "Maximum send amount for current capacity unavailable: the DAI credited from USDC is set by the swap.",
       )
+    })
+  })
+
+  describe("a two-row table", () => {
+    const usdcFacts = {
+      fee: "0.1",
+      token: ROW_USDC,
+      sweepFeeAtomic: 100_000n,
+      txAmountCap: 2_583n * 10n ** 6n,
+    }
+    const sheet = () => document.querySelector("dialog[aria-label='Deposit address']")!
+
+    it("says the USDC row credits USDC, prices its fee in USDC and names no DAI", async () => {
+      demo.rows = true
+      loadDepositDisplayFacts.mockImplementation(async (token?: { settlesIn: string }) =>
+        token?.settlesIn === ROW_USDC ? usdcFacts : FACTS,
+      )
+      await render()
+      await openSheet("USDC")
+      await openDrawer()
+
+      expect(byTestId("deposit-fee")?.textContent).toContain("0.10 USDC")
+      expect(byTestId("deposit-credit-note")?.textContent).toBe(
+        "Each USDC you send is credited as 1 USDC, less the fee.",
+      )
+      expect(byTestId("deposit-swap-note")).toBeNull()
+      expect(sheet().textContent).not.toContain("DAI")
+      const details = await openLimit()
+      expect(maxCredit(details)).toBe("2,499.9 USDC")
+      // The valuation note lists every accepted token; nothing says a USDC deposit is converted.
+      expect(details.textContent).toContain("counts 1 DAI or USDC as $1")
+      expect(details.textContent).not.toContain("converted")
+      expect(details.textContent).not.toContain("swapped")
+      // The quote, the cap and the capacity bucket are the USDC row's.
+      expect(loadDepositDisplayFacts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ settlesIn: ROW_USDC }),
+      )
+      expect(capacity.rowTokens).toContain(ROW_USDC)
+    })
+  })
+
+  describe("before the accepted tokens are read", () => {
+    it("says it is loading and names no token", async () => {
+      demo.unread = true
+      await render()
+      expect(byTestId("deposit-tokens-loading")?.textContent).toContain(
+        "Loading the tokens you can deposit",
+      )
+      expect(byTestId("deposit-coin-TEST")).toBeNull()
+      expect(container.textContent).not.toContain("DAI")
+    })
+
+    it("says the read failed, and Retry reads again", async () => {
+      demo.unread = true
+      demo.failed = true
+      await render()
+      expect(byTestId("deposit-tokens-loading")).toBeNull()
+      expect(byTestId("deposit-tokens-failed")?.textContent).toContain(
+        "Couldn't load the tokens you can deposit",
+      )
+      await act(async () => byTestId("deposit-tokens-retry")!.click())
+      expect(demo.retry).toHaveBeenCalledOnce()
+    })
+
+    it("shows the same states over Home", async () => {
+      demo.unread = true
+      demo.failed = true
+      await act(async () => {
+        root.render(
+          <MemoryRouter>
+            <ScreeningProvider screener={passThroughScreener}>
+              <DepositScreen onClose={() => {}} />
+            </ScreeningProvider>
+          </MemoryRouter>,
+        )
+      })
+      const modal = document.querySelector("dialog[aria-label='Deposit funds']")!
+      expect(modal.querySelector("[data-testid='deposit-tokens-failed']")).not.toBeNull()
+      expect(modal.querySelector("[data-testid='deposit-coin-continue']")).toBeNull()
     })
   })
 })

@@ -16,6 +16,7 @@ import walletLineIcon from "../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import {
   settlementSymbol as settledSymbol,
+  settlementToken,
   useDepositTokens,
 } from "../../features/deposit/loadDepositFacts"
 import { getConfig } from "../../config/env"
@@ -26,7 +27,7 @@ import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
-import { usdFigure } from "../format"
+import { tokenFigure, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import {
   depositAttribution,
@@ -37,7 +38,7 @@ import {
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
-import { useTxAmountCap } from "../../features/token/useTxAmountCap"
+import { useRowTxAmountCap } from "../../features/token/useTxAmountCap"
 
 /** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
@@ -77,8 +78,8 @@ export function DepositDetailModal({
   onClose: () => void
 }) {
   const config = getConfig()
-  const txAmountCap = useTxAmountCap()
   const depositTokens = useDepositTokens()
+  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const amounts = depositAmounts(record)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
@@ -182,7 +183,9 @@ export function DepositDetailModal({
         </DepositFact>
         {showBreakdown && (
           <DepositFact label="Fee">
-            <b>{usdFigure(amounts.feeDisplay)}</b>
+            <b data-testid="deposit-detail-fee">
+              {tokenFigure(amounts.feeDisplay, settlementSymbol)}
+            </b>
           </DepositFact>
         )}
         <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
@@ -211,7 +214,9 @@ export function DepositDetailModal({
           <>
             <hr className="ww-divider" />
             <DepositFact label="Received">
-              <b>{usdFigure(amounts.netDisplay)}</b>
+              <b data-testid="deposit-detail-received">
+                {tokenFigure(amounts.netDisplay, settlementSymbol)}
+              </b>
             </DepositFact>
           </>
         )}
