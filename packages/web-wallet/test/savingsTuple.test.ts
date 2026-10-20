@@ -43,9 +43,15 @@ const sky = (roles: Record<string, string>) => ({
   },
 })
 
-const state = vi.hoisted(() => ({ manifest: undefined as unknown, url: 0 }))
+const state = vi.hoisted(() => ({ manifest: undefined as unknown, url: 0, hang: false }))
 vi.mock("../src/config/oxideTuple", () => ({
-  getOxideDeployment: async () => pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL }),
+  ASSET_TUPLE_TIMEOUT_MS: 20_000,
+  oxideProfileKey: (config: { oxideProfile: { manifestUrl: string; portal: string } }) =>
+    `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`,
+  getOxideDeployment: async () =>
+    state.hang
+      ? new Promise(() => {})
+      : pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL }),
   getOxideTuple: async () =>
     pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL }).pinned.tuple,
   l1PublicClient: () => ({
@@ -84,6 +90,24 @@ describe("getSavingsTuple", () => {
     await expect(getSavingsTuple(getConfig())).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("not the pinned portal"))
     warn.mockRestore()
+  })
+})
+
+describe("getSkySavings", () => {
+  it("gives up on a stalled read, and reads again on the next call", async () => {
+    vi.useFakeTimers()
+    try {
+      state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" }))
+      state.hang = true
+      const stalled = expect(getSavingsTuple(getConfig())).rejects.toThrow("timed out")
+      await vi.advanceTimersByTimeAsync(20_000)
+      await stalled
+      state.hang = false
+      await expect(getSavingsTuple(getConfig())).resolves.toMatchObject({ portal: SKY_PORTAL })
+    } finally {
+      state.hang = false
+      vi.useRealTimers()
+    }
   })
 })
 

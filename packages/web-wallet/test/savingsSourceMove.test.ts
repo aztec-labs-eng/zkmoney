@@ -73,6 +73,8 @@ vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => TUPLE,
   getOxideDeployment: async () => ({ deployment: {} }),
   getManifestDeployments: h.manifestDeployments,
+  oxideProfileKey: () => "profile",
+  ASSET_TUPLE_TIMEOUT_MS: 20_000,
   getPortalTuple: (_config: unknown, portal: string) => h.loadTuple({ portal }),
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
@@ -245,7 +247,7 @@ describe("createSavingsSource move", () => {
     const older = { ...TUPLE, portal: OLD, l2Token: `0x${"0c".repeat(32)}` }
     const listed = [{ label: "older" }]
     h.manifestDeployments.mockResolvedValue(listed)
-    h.bridges.mockImplementation((deployments: unknown, factory: string) =>
+    h.bridges.mockImplementation(async (_client: unknown, deployments: unknown, factory: string) =>
       deployments === listed && factory === "0xold" ? { main: TUPLE, savings: older } : undefined,
     )
     await source().settle()
