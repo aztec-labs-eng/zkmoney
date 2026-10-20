@@ -636,18 +636,23 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /**
    * Scoped to the forwarding table AND the account: every address commits to the table, and the same
    * @tag can be re-claimed by a different account. A repoint gives new addresses; an earlier table's
-   * stay owed to the ledger and recoverable from their records. Deliberately outside `WEB_STORAGE_PREFIX` — a published address cost a
-   * proof and survives a front-core state reset, so `WebStorageAdapter.clear()` must not take it.
+   * stay owed to the ledger and recoverable from their records. Deliberately outside
+   * `WEB_STORAGE_PREFIX` — a published address cost a proof and survives a front-core state reset,
+   * so `WebStorageAdapter.clear()` must not take it.
    */
   private addressCacheKey(tuple: OxideEnvTuple, tag: string): string {
     return `${this.addressCachePrefix(tuple)}${tag}`
   }
 
-  /** What every tag's slot for this account on this deployment starts with. */
+  /** What every tag's slot for this account on this table starts with. */
   private addressCachePrefix(tuple: OxideEnvTuple): string {
-    const account = loadWalletIdentity()?.address ?? "unknown"
     const table = requireTupleField(tuple, "forwardingTable").toLowerCase()
-    return `webwallet.sipa.address.${this.config.network}.${table}.${account}.`
+    return this.slotPrefix(table)
+  }
+
+  private slotPrefix(scope: string): string {
+    const account = loadWalletIdentity()?.address ?? "unknown"
+    return `webwallet.sipa.address.${this.config.network}.${scope}.${account}.`
   }
 
   async nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number> {
@@ -836,11 +841,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * The ledger replaced the slots' own retries. A slot an earlier version handed out unpublished,
-   * or sent without marking, is owed to the ledger once, so its broadcast still lands.
+   * or sent without marking, is owed to the ledger once, so its broadcast still lands. Earlier
+   * versions keyed slots by the pinned portal rather than the table.
    */
   private async seedLedger(tuple: OxideEnvTuple): Promise<void> {
     if (this.seeded) return
-    for (const { key, entry } of readUnpublishedSlots(this.addressCachePrefix(tuple))) {
+    const prefixes = [
+      this.addressCachePrefix(tuple),
+      this.slotPrefix(requireTupleField(tuple, "portal")),
+    ]
+    for (const { key, entry } of prefixes.flatMap((prefix) => readUnpublishedSlots(prefix))) {
       await this.oweSlot(key, entry, "deposit", Date.now())
     }
     this.seeded = true

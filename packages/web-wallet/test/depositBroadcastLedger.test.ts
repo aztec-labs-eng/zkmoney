@@ -326,6 +326,16 @@ describe("deposit addresses on the broadcast ledger", () => {
     expect(h.sent).toEqual([paid.address.toLowerCase(), unpaid.address.toLowerCase()])
   })
 
+  it("owes the ledger a slot an earlier version keyed by the pinned portal", async () => {
+    walletStorage.setItem(
+      `webwallet.sipa.address.sandbox.${TUPLE.portal}.${L2_ADDRESS}.alice`,
+      JSON.stringify({ address: address(7), day: 7, nonce: 7, published: false }),
+    )
+    const gw = gateway()
+    await refill(gw)
+    expect(getBroadcastLedger().get(address(7))).toMatchObject({ kind: "deposit", state: "queued" })
+  })
+
   it("owes the ledger a slot an earlier version left unpublished, and lets the chain decide a sent one", async () => {
     walletStorage.setItem(
       CACHE_KEY,
