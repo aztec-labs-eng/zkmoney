@@ -45,11 +45,7 @@ const SIMULATION_COMMITMENT = `0x00${keccak256(
 const SIMULATION_NONCE = keccak256(
   new TextEncoder().encode("obsidion.sky-savings.simulation-nonce"),
 )
-/**
- * What every Sky savings tip is paid and priced in: DAI, at one USD per whole token, as the relayer values an L1
- * operation's payout. A move out's release pays it after the Sky executor redeems the shares, so sUSDS's vault rate
- * never prices a tip.
- */
+/** Every Sky savings tip is paid in DAI, a move out's after the redeem, so sUSDS's vault rate never prices one. */
 export const SKY_TIP_TOKEN: TipTokenPrice = PAR_TIP_TOKEN
 
 /** Gas depends on whether the tip transfer writes a nonzero balance, not on the amount, so 1 wei prices any tip. */
