@@ -1,6 +1,6 @@
 /**
- * Resending an invitation, shared by the pot draft and the group roster because both ride the same
- * invite rail.
+ * Sending and resending an invitation, shared by the pot draft and the group roster because both
+ * ride the same invite rail.
  *
  * A delivery that reported "sent" can still not reach somebody, so the action is offered to anyone
  * still outstanding rather than only after a reported failure. A known failure keeps its own louder
@@ -12,17 +12,55 @@
  * announce is repeated.
  */
 import { useCallback, useEffect, useRef, useState } from "react"
+import type { AnnounceRequestInput, RequestBroadcaster } from "@obsidion/front-core"
+import { buildPaymentRequest } from "@obsidion/sdk"
+import type { sendOrQueue } from "../group/messageOutbox"
 
 /**
  * Why an announce did not land. `unreachable` is the stale-binding case: the member's tag publishes
  * no messaging address, so there is nowhere to send and resending will not help until they
- * republish.
+ * republish. `queued` waits in the outbox until this tab's messaging starts.
  */
-export type InviteFailure = "unreachable" | "failed"
+export type InviteFailure = "unreachable" | "failed" | "queued"
 
 export interface InviteDelivery {
   delivered: boolean
   reason?: InviteFailure
+}
+
+export interface InviteRail {
+  /** Null until this tab's messaging has started. */
+  broadcaster: Pick<RequestBroadcaster, "announce"> | null
+  resolveXmtpAddress(tag: string): Promise<string | null>
+  /** Holds a message made before messaging started, and sends it once it has. */
+  sendOrQueue: typeof sendOrQueue
+}
+
+/** Announce an invite, or the pot it led to, to one member. Never throws. */
+export async function announceToMember(
+  rail: InviteRail,
+  tag: string,
+  request: Omit<AnnounceRequestInput, "recipientXmtpAddress">,
+): Promise<InviteDelivery> {
+  try {
+    if (!rail.broadcaster) {
+      const [queued] = await rail.sendOrQueue(
+        request.requestId,
+        [tag],
+        buildPaymentRequest(request),
+      )
+      return queued?.delivered ? { delivered: true } : { delivered: false, reason: "queued" }
+    }
+    const xmtpAddress = await rail.resolveXmtpAddress(tag)
+    if (!xmtpAddress) return { delivered: false, reason: "unreachable" }
+    const result = await rail.broadcaster.announce({
+      recipientXmtpAddress: xmtpAddress,
+      ...request,
+    })
+    return result.status === "sent" ? { delivered: true } : { delivered: false, reason: "failed" }
+  } catch {
+    return { delivered: false, reason: "failed" }
+  }
 }
 
 /** How long the action stays disabled after a resend, so an impatient second tap cannot double it. */
@@ -46,6 +84,7 @@ function outstandingLabel(
   joinLabel: string,
 ): { label: string; tone?: "pink" } {
   if (delivery?.reason === "unreachable") return { label: "No messaging address", tone: "pink" }
+  if (delivery?.reason === "queued") return { label: "Sends when messaging starts" }
   if (delivery && !delivery.delivered) return { label: "Not delivered", tone: "pink" }
   return { label: joinLabel }
 }

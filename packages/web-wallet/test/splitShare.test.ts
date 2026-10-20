@@ -18,6 +18,7 @@ function makeDeps(announce?: Mock) {
   const addIfAbsent = vi.fn(async (_row: unknown) => ({ inserted: true }))
   const deps: PotInviteDeps = {
     broadcaster: { announce: announceMock } as unknown as PotInviteDeps["broadcaster"],
+    sendOrQueue: async (_ref, tags) => tags.map((tag) => ({ tag, delivered: false })),
     resolveXmtpAddress: async (tag: string) => `xmtp-${tag}`,
     requesterTag: "creator",
     networkId: "aztec-sandbox",

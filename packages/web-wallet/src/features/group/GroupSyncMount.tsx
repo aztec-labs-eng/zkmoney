@@ -31,7 +31,7 @@ import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
 import { announceOwedRosters, groupXmtpDeps, type GroupXmtpDeps } from "./groupInvites"
 import { attachDeliveredPots, attachGroupPots } from "./groupPot"
 import { ledgerStore } from "./groupActions"
-import { startOutboxFlusher } from "./messageOutbox"
+import { sendOrQueue, startOutboxFlusher } from "./messageOutbox"
 import { applyGroupJoins, syncGroupsFromRequests } from "./groupSync"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
@@ -51,6 +51,7 @@ export function GroupSyncMount(): null {
         networkId: getActiveNetworkId(),
         token: resolveAssetConstants(getConfig().network).DAI,
         broadcaster: getRequestBroadcaster(),
+        sendOrQueue,
         resolveXmtpAddress,
         store: RequestStorage.get(),
         origin: location.origin,
