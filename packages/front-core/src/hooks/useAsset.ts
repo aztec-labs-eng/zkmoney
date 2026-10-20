@@ -13,7 +13,6 @@ import {
   ContractService,
   ContractName,
   Network,
-  tokenDecimalsForNetwork,
   type RegisteredTeeSigner,
 } from "@obsidion/sdk"
 import { type TeeSignerSource } from "src/tee/teeSignerSource"
@@ -187,9 +186,6 @@ export const useAsset = (options?: UseAssetOptions) => {
           )
       setTokenService(newTokenService)
 
-      // Correct stale persisted decimals before the row is read by the projection above — see
-      // refreshStalePersistedTokenDecimals.
-      await refreshStalePersistedTokenDecimals()
       const tokenStorage = TokenStorage.get()
       const stored = await tokenStorage.getTokens()
       for (const symbol of options?.initialTokensToLoad ?? []) {
@@ -210,6 +206,9 @@ export const useAsset = (options?: UseAssetOptions) => {
           decimals: constEntry.decimals,
         })
       }
+      // Correct stale persisted decimals before the row is read by the projection above — see
+      // refreshStalePersistedTokenDecimals.
+      await refreshStalePersistedTokenDecimals(newTokenService)
       if (!cancelled) setTokenRowsVersion((v) => v + 1)
     }
 
@@ -335,7 +334,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         return {
           // Token's own decimals win, matching createAssetWithBalance so effective
           // decimals don't depend on which path built the asset. The active token's
-          // persisted decimals are refreshed to the live resolver value on init (see
+          // persisted decimals are refreshed to its immutables' decimals on init (see
           // refreshStalePersistedTokenDecimals); an old-address record keeps its real (possibly 6-dp) scale.
           ...constAssetParams,
           ...token,
@@ -361,14 +360,12 @@ export const useAsset = (options?: UseAssetOptions) => {
   // change into a silent migration of stored records. Decimals are different:
   // they are arithmetic, not presentation, and the row's value legitimately
   // wins downstream, so a wrong one has to be corrected at the source.
-  const refreshStalePersistedTokenDecimals = async () => {
-    const network = currentNetwork?.type
-    if (!network) return
+  const refreshStalePersistedTokenDecimals = async (service: TokenService) => {
     try {
       const activeAddress = await ContractService.getInstance().getContractAddress("oxideToken")
       if (!activeAddress) return
       const addressStr = activeAddress.toString()
-      const liveDecimals = tokenDecimalsForNetwork(network)
+      const liveDecimals = (await service.fetchTokenInformation()).decimals
       const persisted = (await TokenStorage.get().getTokens()).find((t) => t.address === addressStr)
       if (persisted && persisted.decimals !== liveDecimals) {
         await TokenStorage.get().addToken({ ...persisted, decimals: liveDecimals })
@@ -393,9 +390,9 @@ export const useAsset = (options?: UseAssetOptions) => {
     const balanceAtomic = balances[token.address] ?? 0n
     // A token's own decimals win over the network-derived constants, so each
     // token renders at its real scale. The active token's persisted decimals are
-    // refreshed to the live resolver value on init (see
-    // refreshStalePersistedTokenDecimals) before this runs, so an upgraded install's
-    // stale 6-dp row can't shadow the 18-dp source here.
+    // refreshed to its immutables' decimals on init (see
+    // refreshStalePersistedTokenDecimals) before this runs, so a stale row can't
+    // shadow them here.
     const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
     const balance = decimals > 0 ? Number(balanceAtomic) / 10 ** decimals : Number(balanceAtomic)
 

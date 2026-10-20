@@ -29,6 +29,7 @@ function makeRecord(overrides: OverrideableFields = {}): WithdrawalRecord {
     recipientProvenance: "saved-recipient",
     amount: "1.0",
     tokenSymbol: "DAI",
+    tokenDecimals: 18,
     phase: "submitting",
     startTime: 1_700_000_000_000,
     ...overrides,
@@ -273,6 +274,26 @@ describe("WithdrawalStorage", () => {
       await store.load()
 
       expect(store.get("local-1")?.relayerTip).toBe(TIP)
+    })
+  })
+
+  describe("token decimals on load", () => {
+    it("gives a record stored without them 18, and keeps a stored record's own", async () => {
+      resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
+      const adapter = new InMemoryStorageAdapter()
+      const { tokenDecimals: _, ...unstamped } = makeRecord({ localId: "old" })
+      await adapter.setItem(
+        "@obsidion/withdrawals/records",
+        JSON.stringify({
+          old: unstamped,
+          usdc: makeRecord({ localId: "usdc", tokenSymbol: "USDC", tokenDecimals: 6 }),
+        }),
+      )
+      const store = WithdrawalStorage.get(adapter)
+      await store.load()
+
+      expect(store.get("old")?.tokenDecimals).toBe(18)
+      expect(store.get("usdc")?.tokenDecimals).toBe(6)
     })
   })
 
