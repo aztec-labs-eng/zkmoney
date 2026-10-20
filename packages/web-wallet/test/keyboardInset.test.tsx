@@ -5,6 +5,8 @@ import {
   KEYBOARD_INSET_PROPERTY,
   VISIBLE_HEIGHT_PROPERTY,
   keyboardInset,
+  pageBottom,
+  revealAboveKeyboard,
   revealFocusedField,
   useKeyboardInset,
   viewportSettled,
@@ -140,6 +142,47 @@ describe("useKeyboardInset", () => {
     act(() => root.render(<Sheet />))
     expect(inset()).toBe("")
     expect(keyboardInset()).toBeUndefined()
+  })
+})
+
+describe("content in the page's flow", () => {
+  function PageForm() {
+    const root = useRef<HTMLDivElement>(null)
+    useKeyboardInset(root, true, pageBottom)
+    return (
+      <div ref={root} data-testid="sheet">
+        <input />
+      </div>
+    )
+  }
+
+  it("takes the keyboard's height against the page, wherever the form's box ends", () => {
+    sheetBottom = 1600
+    act(() => root.render(<PageForm />))
+    act(() => sheet().querySelector("input")!.focus())
+    viewport.height = 500
+    act(() => viewport.dispatchEvent(new Event("resize")))
+    expect(inset()).toBe("300px")
+  })
+
+  it("scrolls the page so a form ends above the keyboard once it settles", async () => {
+    vi.useFakeTimers()
+    const scrollBy = vi.fn()
+    window.scrollBy = scrollBy as typeof window.scrollBy
+    const form = document.createElement("div")
+    host.append(form)
+    sheetBottom = 700
+    const revealed = revealAboveKeyboard(form)
+    viewport.height = 500
+    viewport.dispatchEvent(new Event("resize"))
+    await vi.advanceTimersByTimeAsync(120)
+    await revealed
+    expect(scrollBy).toHaveBeenCalledWith({ top: 200 })
+
+    scrollBy.mockClear()
+    sheetBottom = 480
+    await Promise.all([revealAboveKeyboard(form), vi.advanceTimersByTimeAsync(600)])
+    expect(scrollBy).not.toHaveBeenCalled()
   })
 })
 

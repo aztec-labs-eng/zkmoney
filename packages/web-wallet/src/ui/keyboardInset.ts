@@ -36,8 +36,14 @@ const TYPED =
  * Keeps the keyboard inset and the visible height on `root` while `active` and a field inside it has
  * focus, following the viewport. Without a focused field there is no keyboard, and Safari's own toolbar
  * resizes, which it makes as a sheet opens, would otherwise lift the sheet and drop it again.
+ * `bottomOf` is where the box the keyboard covers ends: a fixed sheet's own box, or the page's height
+ * for content in the page's flow.
  */
-export function useKeyboardInset(root: RefObject<HTMLElement | null>, active = true): void {
+export function useKeyboardInset(
+  root: RefObject<HTMLElement | null>,
+  active = true,
+  bottomOf: (element: HTMLElement) => number = (element) => element.getBoundingClientRect().bottom,
+): void {
   useEffect(() => {
     const viewport = window.visualViewport
     const element = root.current
@@ -52,7 +58,7 @@ export function useKeyboardInset(root: RefObject<HTMLElement | null>, active = t
         focused &&
         element.contains(focused) &&
         focused.matches(TYPED) &&
-        keyboardInset(window, element.getBoundingClientRect().bottom)
+        keyboardInset(window, bottomOf(element))
       if (!measured) return clear()
       element.style.setProperty(KEYBOARD_INSET_PROPERTY, `${measured.inset}px`)
       element.style.setProperty(VISIBLE_HEIGHT_PROPERTY, `${measured.visible}px`)
@@ -75,8 +81,11 @@ export function useKeyboardInset(root: RefObject<HTMLElement | null>, active = t
       element.removeEventListener("focusout", apply)
       clear()
     }
-  }, [root, active])
+  }, [root, active, bottomOf])
 }
+
+/** The page's height, for `useKeyboardInset` on content in the page's flow. */
+export const pageBottom = () => window.innerHeight
 
 /** Resolves once the visual viewport has stopped resizing: `quietMs` without a resize, `maxMs` at most. */
 export function viewportSettled(quietMs = 120, maxMs = 600): Promise<void> {
@@ -98,6 +107,15 @@ export function viewportSettled(quietMs = 120, maxMs = 600): Promise<void> {
     viewport.addEventListener("resize", bump)
     bump()
   })
+}
+
+/** Scrolls the page so `element` ends above the keyboard, once the keyboard has settled. */
+export async function revealAboveKeyboard(element: HTMLElement): Promise<void> {
+  await viewportSettled()
+  const viewport = window.visualViewport
+  if (!viewport || !element.isConnected) return
+  const covered = element.getBoundingClientRect().bottom - viewport.offsetTop - viewport.height
+  if (covered > 0) window.scrollBy({ top: covered })
 }
 
 /** Scrolls a field the keyboard would cover into view within its sheet, once the keyboard has settled. */

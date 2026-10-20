@@ -1,5 +1,5 @@
 import { amountError, decimalInput, parseAmount } from "../../ui/format"
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
@@ -34,6 +34,7 @@ import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { useBack } from "../../ui/hooks"
+import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../ui/keyboardInset"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -131,6 +132,14 @@ export function ContactDetailScreen() {
   useEffect(() => {
     if (phone && requesting) chatFooter.current?.scrollIntoView({ block: "end" })
   }, [phone, requesting, requestAmountInvalid])
+  // The keyboard covers the page's foot, so the page needs room below the form to scroll it clear.
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null)
+  useKeyboardInset(
+    useMemo(() => ({ current: panel }), [panel]),
+    phone,
+    pageBottom,
+  )
+  const requestForm = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -448,7 +457,7 @@ export function ContactDetailScreen() {
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   const inlineCard = confirmingDelete || renaming || !!requestDraft
   return (
-    <div className="ww-panel">
+    <div className="ww-panel" ref={setPanel}>
       <div className="ww-chat__head">
         <GlassCircleButton ariaLabel="Back" onClick={back}>
           <Icon name="arrow-left" size={20} color="#fff" />
@@ -595,7 +604,13 @@ export function ContactDetailScreen() {
         )}
 
         {requestDraft && (
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div
+            ref={requestForm}
+            onFocus={() => {
+              if (phone && requestForm.current) void revealAboveKeyboard(requestForm.current)
+            }}
+            style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}
+          >
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <TwoPartyAmountCard
                 role="youRequest"
