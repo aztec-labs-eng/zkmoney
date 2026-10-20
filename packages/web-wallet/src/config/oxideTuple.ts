@@ -116,6 +116,21 @@ export function getDeploymentTable(
   return tableCached.table
 }
 
+/**
+ * The rows a SIPA committed to `forwardingTable` sweeps through: the pinned table's, or, after a repoint, those of the
+ * earlier table over the pinned deployment's bridges. An address handed out before the repoint still commits to it.
+ */
+export async function getSipaDeploymentTable(
+  config: WebWalletConfig,
+  forwardingTable: string,
+): Promise<OxideDeploymentTable> {
+  const { deployment } = await getOxideDeployment(config)
+  if (deployment.forwardingTable?.toLowerCase() === forwardingTable.toLowerCase()) {
+    return getDeploymentTable(config)
+  }
+  return readDeploymentTable(l1PublicClient(config), { ...deployment, forwardingTable })
+}
+
 let retiredCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
 
 const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
