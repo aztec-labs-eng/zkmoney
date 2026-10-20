@@ -10,3 +10,9 @@ The Aztec v5 source generation: wallet code built for Aztec 5.2.0 that the v6 we
 The build checks out the wallet commit in `source.json` at `.source/`, builds it with the v5 toolchain, and writes the bundle and its manifest to `dist/`. Set `GENERATION_V5_SOURCE` to build in another checkout of that commit, and `AZTEC_V5_HOME` to use a toolchain outside `~/.aztec/versions/5.2.0`.
 
 To move the pin, change `walletCommit` to a v5 commit and rebuild. The adapter in `adapter/` compiles against that commit's packages, and the build typechecks it there.
+
+## Discover retired resolver senders
+
+The host reads complete `ResolverOperatorUpdated` entries from the source metadata registry. It selects the source forwarding table and gateway, then applies the operator trust policy. It passes every distinct historical sender from that operator to the v5 bundle. The bundle registers those senders before it reads SIPA notifications. It does not read current operator storage or substitute the destination sender.
+
+Recovery requires RPC access to the complete source deployment window.

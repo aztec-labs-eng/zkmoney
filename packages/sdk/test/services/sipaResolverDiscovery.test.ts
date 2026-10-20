@@ -6,15 +6,21 @@
  * live dev.json) is env-gated behind LIVE_OXIDE=1 so default runs stay network-free.
  */
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { createPublicClient, http, type PublicClient } from "viem"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   fetchSipaResolverOperators,
+  fetchHistoricalSipaResolverOperators,
   readAccountResolution,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "../../src/services/sipaResolverDiscovery.js"
+
+const { readHistory } = vi.hoisted(() => ({ readHistory: vi.fn() }))
+vi.mock("@oxide/l1-contracts/resolver_operator_history.js", () => ({
+  readResolverOperatorHistory: readHistory,
+}))
 
 const LIVE_MANIFEST_URL =
   process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
@@ -328,5 +334,70 @@ describe("readAccountResolution", () => {
 
   it("is null for an account with no record", async () => {
     expect(await readAccountResolution(recordClient(false), METADATA_REGISTRY, ACCOUNT)).toBeNull()
+  })
+})
+
+describe("historical resolver senders", () => {
+  const record = (owner: string, sender: string, table = TABLE_LIVE) => ({
+    owner,
+    entry: {
+      l2Address: sender,
+      oxidePortal: table,
+      url: "https://gw.live/{sender}/{data}.json",
+      publicKey: RESOLVER_KEY,
+    },
+  })
+  const manifest = {
+    forwardingTable: TABLE_LIVE,
+    preferredOwner: OWNER_LIVE,
+    failOnAmbiguousMatch: true,
+  }
+
+  it("keeps old senders after the same operator replaces its entry for a new deployment", async () => {
+    readHistory.mockResolvedValue([
+      record(OWNER_LIVE, L2_LIVE),
+      record(OWNER_LIVE, L2_STALE, TABLE_STALE),
+    ])
+    const result = await fetchHistoricalSipaResolverOperators(
+      {} as PublicClient,
+      METADATA_REGISTRY,
+      RANGE,
+      manifest,
+    )
+    expect(result.map((r) => r.l2Address)).toEqual([L2_LIVE])
+  })
+
+  it("retains rotations, deduplicates senders, and excludes other owners", async () => {
+    readHistory.mockResolvedValue([
+      record(OWNER_STALE, L2_STALE),
+      record(OWNER_LIVE, L2_LIVE),
+      record(OWNER_LIVE, L2_STALE),
+      record(OWNER_LIVE, L2_LIVE),
+    ])
+    const result = await fetchHistoricalSipaResolverOperators(
+      {} as PublicClient,
+      METADATA_REGISTRY,
+      RANGE,
+      manifest,
+    )
+    expect(result.map((r) => r.l2Address)).toEqual([L2_LIVE, L2_STALE])
+    expect(result.every((r) => r.owner === OWNER_LIVE)).toBe(true)
+  })
+
+  it("rejects ambiguous owners but accepts multiple senders from one owner", async () => {
+    readHistory.mockResolvedValue([record(OWNER_STALE, L2_STALE), record(OWNER_LIVE, L2_LIVE)])
+    await expect(
+      fetchHistoricalSipaResolverOperators({} as PublicClient, METADATA_REGISTRY, RANGE, {
+        forwardingTable: TABLE_LIVE,
+        failOnAmbiguousMatch: true,
+      }),
+    ).rejects.toThrow(/anti-squatter/)
+  })
+
+  it("does not fall back to a new table when history contains no source match", async () => {
+    readHistory.mockResolvedValue([record(OWNER_LIVE, L2_STALE, TABLE_STALE)])
+    await expect(
+      fetchHistoricalSipaResolverOperators({} as PublicClient, METADATA_REGISTRY, RANGE, manifest),
+    ).rejects.toThrow(/no resolver-operator/)
   })
 })

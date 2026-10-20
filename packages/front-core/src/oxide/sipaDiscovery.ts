@@ -1,22 +1,4 @@
-/**
- * SIPA discovery setup — the one-time PXE wiring that lets a device discover
- * resolver-published SIPA deposits. The Labs resolver sends the token's `SIPA`
- * event from its L2 account, and the PXE only decodes events from registered
- * senders. So:
- *
- *   1. read the resolver records off the L1 `AccountMetadataRegistry` (sdk
- *      reads) and pick the one matching the live manifest portal,
- *   2. register the broadcast account as a discovery sender (v5:
- *      `registerTaggingSecretSource`; 4.3.0: `registerSender` — duck-typed),
- *   3. register the Broadcaster at the manifest's `l2Broadcaster` unless the PXE
- *      already holds it, artifact bundled via `@obsidion/contracts` (class-id
- *      parity pinned by the drift sentinel test there) — so the wallet can
- *      broadcast its own SIPAs' sweeps.
- *
- * Pure over injected collaborators (narrow PXE/node surfaces, viem client,
- * resolved tuple, network) so the sequence is testable without a PXE or RPC.
- * Shared by every wallet front end; the platform supplies the collaborators.
- */
+/** Registers resolver senders and the Broadcaster so a PXE can discover SIPA notifications. */
 
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -27,6 +9,7 @@ import {
   Network,
   ensureContractRegisteredInPXE,
   fetchSipaResolverOperators,
+  fetchHistoricalSipaResolverOperators,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
@@ -77,12 +60,8 @@ export async function setupSipaDiscovery(deps: {
   publicClient: PublicClient
   tuple: OxideEnvTuple
   network: Network
-  /**
-   * Deployment whose resolver record to use when none matches `tuple` — a same-rollup roll
-   * re-points the shared resolver at the new portal, but the sender identity discovery needs is
-   * unchanged. Pass the live tuple when `tuple` is a retired one.
-   */
-  resolverFallbackTuple?: OxideEnvTuple
+  /** Recovers all historical senders for the tuple's deployment. */
+  historical?: boolean
   /**
    * The ClaimFPC that sponsors this wallet's own broadcasts. Sponsored calls run with the FPC as
    * `msg_sender`, so the events they emit are tagged with it — a PXE that did not emit them locally
@@ -107,36 +86,30 @@ export async function setupSipaDiscovery(deps: {
     )
   }
 
-  // sdk's reads are typed against @aztec/viem; a plain-viem client is
-  // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
-  const records = await fetchSipaResolverOperators(
-    publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0],
-    accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
-    // The retired tuple's own window: it starts before the live deployment, so the fallback
-    // record is inside it too.
-    await deploymentScanRange(publicClient, tuple, deps.scanHead),
-  )
-  // updateResolverOperator is permissionless, so match the gateway URL too and apply the
-  // shared per-network anti-squatter policy — a squatter can copy every record
-  // field except the owner key (testnet prefers the known operator; mainnet
-  // fails closed on ambiguity).
-  const select = (t: OxideEnvTuple) => {
-    if (!t.forwardingTable)
-      throw new Error(`oxide manifest entry ${t.version} lacks forwardingTable`)
-    return selectManifestResolverOperator(records, {
-      forwardingTable: t.forwardingTable,
-      resolverGatewayUrl: t.resolverGatewayUrl,
-      ...resolverSelectionPolicy(network),
-    })
+  if (!tuple.forwardingTable)
+    throw new Error(`oxide manifest entry ${tuple.version} lacks forwardingTable`)
+  const range = await deploymentScanRange(publicClient, tuple, deps.scanHead)
+  const manifest = {
+    forwardingTable: tuple.forwardingTable,
+    resolverGatewayUrl: tuple.resolverGatewayUrl,
+    ...resolverSelectionPolicy(network),
   }
-  let resolver: SipaResolverOperatorRecord
-  try {
-    resolver = select(tuple)
-  } catch (error) {
-    if (!deps.resolverFallbackTuple) throw error
-    resolver = select(deps.resolverFallbackTuple)
-  }
-  await registerSender(pxe, AztecAddress.fromStringUnsafe(resolver.l2Address))
+  const records = deps.historical
+    ? await fetchHistoricalSipaResolverOperators(
+        publicClient,
+        accountMetadataRegistry as never,
+        range,
+        manifest,
+      )
+    : [
+        selectManifestResolverOperator(
+          await fetchSipaResolverOperators(publicClient, accountMetadataRegistry as never, range),
+          manifest,
+        ),
+      ]
+  const resolver = records[records.length - 1]!
+  for (const record of records)
+    await registerSender(pxe, AztecAddress.fromStringUnsafe(record.l2Address))
   if (deps.sponsorFpc) await registerSender(pxe, deps.sponsorFpc)
 
   const broadcaster = AztecAddress.fromStringUnsafe(l2Broadcaster)
