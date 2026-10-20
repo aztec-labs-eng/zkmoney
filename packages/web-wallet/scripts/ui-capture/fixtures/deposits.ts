@@ -29,7 +29,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
     deposit: async (params) => {
       if (desktopState()) {
         // The helper approved the send, then no hash arrived: the browser wallet may still send it.
-        const feeDisplay = await gateway!.depositFee()
+        const feeDisplay = formatUnits(DEMO_DEPOSIT_FEE, 18)
         await params.preflight({ feeDisplay })
         params.onStage?.("awaiting-browser")
         await pause()
@@ -49,7 +49,6 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       return { ...address, txHash: TX_HASH as `0x${string}` }
     },
     tokenMeta: async () => ({ address: DEMO_L1_TOKEN, symbol: "DAI", decimals: 18 }),
-    depositFee: async () => formatUnits(DEMO_DEPOSIT_FEE, 18),
     records: () => real.records(),
     subscribe: (listener) => real.subscribe(listener),
     warm: () => real.warm(),
