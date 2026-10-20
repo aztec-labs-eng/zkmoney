@@ -96,7 +96,9 @@ flowchart TD
   M["one Multicall3: balances + ETH"] --> A
   O --> A["attribute each deposit to the SIPA that sent tokens in its tx;<br/>outflows with no deposit are recoveries"]
   A --> Q["finish: resolve intent (upgrade swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
-  Q --> C{"sweep claimable?"}
+  Q --> N["one batched nullifier lookup<br/>for every unclaimed sweep"]
+  N -->|spent| WR
+  N --> C{"sweep claimable?"}
   C -->|yes| K["PXE store_deposit claim, one at a time"]
   C -->|not yet| PS["pendingSweeps keeps the claim inputs"]
   Q -->|balance, no sweep| FL["sweeping / recoverable by the deposit floor"]
@@ -116,12 +118,12 @@ Measured 2026-10-20, previous pipeline at `7da9b5f59`:
 
 | Scenario | Previous, archive | This, archive | Previous, capped | This, capped |
 | --- | --- | --- | --- | --- |
-| Fresh device (replays 25 sweeps) | 9.5 s, 18 HTTP, 235 RPC | 6.3 s, 4 HTTP, 60 RPC | 66.2 s, 251 HTTP, 1,519 RPC | 7.7 s, 11 HTTP, 211 RPC |
+| Fresh device (replays 25 spent deposits) | 9.5 s, 18 HTTP, 235 RPC, 77 L2 | 1.3 s, 4 HTTP, 60 RPC, 3 L2 | 66.2 s, 251 HTTP, 1,519 RPC, 77 L2 | 2.7 s, 11 HTTP, 211 RPC, 3 L2 |
 | Steady pass | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP |
 | Slow-lane turn (previous: every 5 min) | 1.0 s, 4 HTTP | 0.6 s, 3 HTTP | 17.0 s, 83 HTTP | 0.6 s, 3 HTTP |
 | First pass on previous storage | — | 0.6 s, 3 HTTP | — | 2.0 s, 10 HTTP |
 
-On previous storage nothing is claimed twice: every recorded sweep is ledgered, and the history read is one request per log query on the archive profile. What is left of a fresh device's time is L2: each replayed sweep's claim attempt goes through the PXE one at a time (25 × 200 ms here), and settles as already claimed. Checking each sweep's nullifier first, concurrently, would skip those attempts.
+On previous storage nothing is claimed twice: every recorded sweep is ledgered, and the history read is one request per log query on the archive profile. A fresh device checks every unclaimed sweep's nullifier before any claim, in batched `findLeavesIndexes` lookups (100 per request, all requests at once). A sweep whose deposit was spent is recorded claimed with no readiness read and no PXE claim, so 25 replayed spent deposits cost one L2 request instead of 75. A deposit stored on another device but unspent has no nullifier yet, and is claimed into this PXE as before.
 
 ## RPC budget
 

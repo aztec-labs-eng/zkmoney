@@ -24,6 +24,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { MAX_RPC_LEN } from "@aztec/stdlib/interfaces/api-limit"
+import { MerkleTreeId } from "@aztec/stdlib/trees"
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
@@ -65,6 +67,48 @@ export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" a
 /** Inner calls per Multicall3 `eth_call`: at ~8k gas each a batch stays far under node gas caps. */
 const BALANCE_CALLS_PER_MULTICALL = 1_000
 
+/** What every deposit of one recipient through one portal shares in its consumed check. */
+export interface SipaDepositClaimScope {
+  l1Portal: Address
+  l1ChainId: bigint
+  l2Token: AztecAddress
+  rollupVersion: bigint
+  recipient: AztecAddress
+  masterNullifierHidingKey: GrumpkinScalar
+}
+
+/** One swept deposit's claim inputs. */
+export interface SipaDepositClaim {
+  messageSecret: Fr
+  amount: bigint
+  inboxIndex: bigint
+}
+
+/** The siloed nullifier a deposit's claim emits, from its message and the recipient's NHK. */
+async function depositNullifier(scope: SipaDepositClaimScope, claim: SipaDepositClaim) {
+  // oxide-lib currently resolves its Aztec value classes through a second workspace pin. The
+  // values are wire-identical; keep the nominal-version bridge at this package boundary.
+  const messageHash = await computeDepositMessageHash(
+    {
+      l1Portal: EthAddress.fromString(scope.l1Portal),
+      l1ChainId: scope.l1ChainId,
+      l2Portal: scope.l2Token,
+      rollupVersion: scope.rollupVersion,
+    } as never,
+    {
+      sharedSecretSalt: claim.messageSecret,
+      recipient: scope.recipient,
+      amount: claim.amount,
+      messageLeafIndex: new Fr(claim.inboxIndex),
+    } as never,
+  )
+  return computeSiloedDepositMessageNullifier(
+    scope.l2Token as never,
+    messageHash,
+    scope.masterNullifierHidingKey as never,
+  )
+}
+
 /**
  * Chain-authoritative consumed check for one same-rollup SIPA sweep. The nullifier is derived from
  * the deposit message and the recipient's NHK, then looked up at the live rollup tip; no wallet
@@ -72,40 +116,32 @@ const BALANCE_CALLS_PER_MULTICALL = 1_000
  */
 export async function isSipaDepositClaimed(
   node: Pick<AztecNode, "getNullifierMembershipWitness">,
-  params: {
-    l1Portal: Address
-    l1ChainId: bigint
-    l2Token: AztecAddress
-    rollupVersion: bigint
-    recipient: AztecAddress
-    messageSecret: Fr
-    amount: bigint
-    inboxIndex: bigint
-    masterNullifierHidingKey: GrumpkinScalar
-  },
+  params: SipaDepositClaimScope & SipaDepositClaim,
 ): Promise<boolean> {
-  // oxide-lib currently resolves its Aztec value classes through a second workspace pin. The
-  // values are wire-identical; keep the nominal-version bridge at this package boundary.
-  const messageHash = await computeDepositMessageHash(
-    {
-      l1Portal: EthAddress.fromString(params.l1Portal),
-      l1ChainId: params.l1ChainId,
-      l2Portal: params.l2Token,
-      rollupVersion: params.rollupVersion,
-    } as never,
-    {
-      sharedSecretSalt: params.messageSecret,
-      recipient: params.recipient,
-      amount: params.amount,
-      messageLeafIndex: new Fr(params.inboxIndex),
-    } as never,
-  )
-  const nullifier = await computeSiloedDepositMessageNullifier(
-    params.l2Token as never,
-    messageHash,
-    params.masterNullifierHidingKey as never,
-  )
+  const nullifier = await depositNullifier(params, params)
   return (await node.getNullifierMembershipWitness("latest", nullifier as never)) !== undefined
+}
+
+/**
+ * Which of `claims` the chain has consumed, in order. The nullifiers go to the node in batched
+ * `findLeavesIndexes` lookups, as many as one request takes, every request at once.
+ */
+export async function readSipaDepositsClaimed(
+  node: Pick<AztecNode, "findLeavesIndexes">,
+  scope: SipaDepositClaimScope,
+  claims: readonly SipaDepositClaim[],
+): Promise<boolean[]> {
+  const nullifiers = await Promise.all(claims.map((claim) => depositNullifier(scope, claim)))
+  const batches: (typeof nullifiers)[] = []
+  for (let i = 0; i < nullifiers.length; i += MAX_RPC_LEN) {
+    batches.push(nullifiers.slice(i, i + MAX_RPC_LEN))
+  }
+  const found = await Promise.all(
+    batches.map((batch) =>
+      node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, batch as never),
+    ),
+  )
+  return found.flat().map((leaf) => leaf !== undefined)
 }
 
 /** Cap on the backward sweep scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */

@@ -38,6 +38,8 @@ import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import { Fr } from "@aztec/aztec.js/fields"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { canonicalGenerationStack } from "src/core"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
@@ -47,6 +49,7 @@ import {
   isAlreadyClaimedDepositError,
   readBlockTimeMs,
   readFpcFundingCut,
+  readSipaDepositsClaimed,
   type SipaEvent,
   type TokenService,
   type TokenTransfer,
@@ -90,6 +93,8 @@ import { globalEventEmitter } from "../core/services/GlobalEventEmitter"
  * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */
 export interface SipaClaimsNode {
   getL1ToL2MessageCheckpoint(messageHash: Fr): Promise<number | undefined>
+  /** The batched nullifier lookup the consumed check uses. */
+  findLeavesIndexes?: AztecNode["findLeavesIndexes"]
   getBlock?(tag: string): Promise<{ checkpointNumber: number } | undefined>
   getBlockData?(tag: string): Promise<unknown>
 }
@@ -176,6 +181,12 @@ export interface SipaDepositSyncDeps {
   recipient: AztecAddress
   /** The user's stealth public key (`deriveStealthKey(masterSecret).publicKey`). */
   stealthPublicKey: SipaK1Point
+  /**
+   * The recipient's nullifier hiding key. With it, sweeps whose deposits were already spent (their
+   * nullifiers are in the tree) are found in one batched lookup before any claim, and never sent to
+   * the PXE.
+   */
+  masterNullifierHidingKey?: GrumpkinScalar
   recoveryAccount?: Address
   /** L1 token the deposits are credited in (the fee's denomination; display metadata for the record). */
   token: SipaFundingToken
@@ -344,6 +355,7 @@ export async function syncSipaDeposits(
   let writesFailed = false
   const ready = new Map<string, Promise<boolean>>()
   const run: SyncRunContext = {
+    consumed: new Set(),
     head,
     now,
     feeFor,
@@ -477,6 +489,7 @@ export async function syncSipaDeposits(
       const scan = await attempt("event", () => finishEvent(plan, observed, window, result, run))
       if (scan) due.push(scan)
     }
+    await readConsumed(deps, run, due)
     await prefetchSweepReads(deps, run, due)
     for (const scan of due) {
       try {
@@ -687,6 +700,8 @@ interface SyncRunContext {
   record: (write: () => Promise<void>) => void
   /** `record`, for a write that marks a claim: the balance is read before the queue runs. */
   claimed: (write: () => Promise<void>) => void
+  /** Sweeps whose deposits were already spent, by `consumedKey`. */
+  consumed: Set<string>
   /** Whether the L1→L2 message `messageKey` is ready to claim, read at most once per run. */
   messageReady: (messageKey: Hex) => Promise<boolean>
 }
@@ -737,11 +752,64 @@ async function prefetchSweepReads(
           .filter((s) => !claimed.has(s.index.toString()))
           .flatMap((sweep) => [
             soft(() => readBlockTimeMs(deps.publicClient, sweep.blockNumber)),
-            soft(() => run.messageReady(sweep.messageKey)),
+            // A consumed sweep is recorded without a claim, so its readiness is never asked.
+            ...(run.consumed.has(consumedKey(scan.sipaAddress, sweep.index))
+              ? []
+              : [soft(() => run.messageReady(sweep.messageKey))]),
           ]),
       ]
     }),
   )
+}
+
+const consumedKey = (sipa: Address, index: bigint) => `${sipa.toLowerCase()}:${index}`
+
+/**
+ * Finds the unclaimed sweeps whose deposits were already spent, on this device or another: one
+ * batched nullifier lookup before any claim, so a replayed history of spent deposits costs no PXE
+ * claim attempts. A deposit stored elsewhere but unspent has no nullifier yet and is claimed, which
+ * stores it in this PXE. A failed lookup leaves every sweep to its claim.
+ */
+async function readConsumed(
+  deps: SipaDepositSyncDeps,
+  run: SyncRunContext,
+  due: readonly DueScan[],
+): Promise<void> {
+  const node = deps.node
+  if (!deps.masterNullifierHidingKey || !node.findLeavesIndexes) return
+  // The frozen v4 token derives its deposit nullifier differently.
+  if (canonicalGenerationStack() === "v4") return
+  const pending = due.flatMap((scan) => {
+    const claimed = new Set(scan.record?.claimedInboxIndexes ?? [])
+    return sweepsOf(scan)
+      .filter((sweep) => !claimed.has(sweep.index.toString()))
+      .map((sweep) => ({ scan, sweep }))
+  })
+  if (pending.length === 0) return
+  try {
+    const found = await readSipaDepositsClaimed(
+      node as Pick<AztecNode, "findLeavesIndexes">,
+      {
+        l1Portal: deps.tuple.portal as Address,
+        l1ChainId: BigInt(deps.l1ChainId),
+        l2Token: AztecAddress.fromStringUnsafe(deps.tuple.l2Token),
+        rollupVersion: BigInt(deps.tuple.rollupVersion),
+        recipient: deps.recipient,
+        masterNullifierHidingKey: deps.masterNullifierHidingKey,
+      },
+      pending.map(({ scan, sweep }) => ({
+        messageSecret: scan.sharedSecretSalt,
+        amount: sweep.amount,
+        inboxIndex: sweep.index,
+      })),
+    )
+    found.forEach((consumed, i) => {
+      if (consumed)
+        run.consumed.add(consumedKey(pending[i]!.scan.sipaAddress, pending[i]!.sweep.index))
+    })
+  } catch (err) {
+    logger.warn("[sipaClaims] consumed-sweep lookup failed, claiming each sweep:", err)
+  }
 }
 
 /** What the pass observed swept from a SIPA, plus the sweeps an earlier pass left unclaimed. */
@@ -1331,6 +1399,14 @@ async function scanOne(due: DueScan): Promise<void> {
           })
         }),
       )
+    }
+
+    // Spent already, here or on another device: record it claimed, with no readiness read or claim.
+    if (run.consumed.has(consumedKey(sipaAddress, sweep.index))) {
+      swept = await readSwept()
+      await markClaimed()
+      result.reconciled += 1
+      continue
     }
 
     try {

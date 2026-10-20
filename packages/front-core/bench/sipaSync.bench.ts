@@ -35,6 +35,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
+import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const LATENCY_MS = Number(process.env.SIPA_BENCH_LATENCY_MS ?? 200)
@@ -435,6 +436,12 @@ const node = {
     await sleep(LATENCY_MS)
     return { checkpointNumber: 9 }
   },
+  // Every replayed deposit's nullifier is in the tree: spent on another device.
+  findLeavesIndexes: async (_block: unknown, _tree: unknown, leaves: unknown[]) => {
+    l2.calls += 1
+    await sleep(LATENCY_MS)
+    return leaves.map(() => ({ data: 1n, l2BlockNumber: 1, l2BlockHash: "0x00" }))
+  },
 }
 
 /** The previous pipeline rescans a settled SIPA once its 5-minute slow-lane interval passes. */
@@ -478,6 +485,7 @@ async function pass(store: SIPADepositStore, layout: string, n: number) {
     tuple: TUPLE,
     recipient: RECIPIENT,
     stealthPublicKey: STEALTH,
+    masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(new Fr(7n)),
     token: { address: DAI, symbol: "DAI", decimals: 18 },
     l1ChainId: 1,
     historyStartBlock: async () => DEPLOYED,

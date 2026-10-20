@@ -37,6 +37,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
+import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
 import { DEFAULT_DECIMALS, quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -1546,6 +1547,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       tuple,
       recipient: keys.account.getAddress(),
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
+      masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(keys.msk),
       recoveryAccount: predictAccountAddressLocally(
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
