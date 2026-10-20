@@ -219,7 +219,7 @@ function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | und
     case "DIFFERENT_PASSKEY":
       return {
         name: DIFFERENT_PASSKEY,
-        message: `This isn't a passkey on @${tag}'s account. Go back and check the tag, or choose Show passkeys to pick the passkey you registered with.`,
+        message: `This isn't a passkey on @${tag}'s account. Go back and check the tag, or choose Show passkeys to pick one of @${tag}'s passkeys.`,
       }
     case "INCONCLUSIVE":
       return {

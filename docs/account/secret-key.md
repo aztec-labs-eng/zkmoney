@@ -39,6 +39,7 @@ engineers who don't need the full harness context.
 - [Missing PRF and the orphan-passkey gotcha](#missing-prf-and-the-orphan-passkey-gotcha)
 - [Recovery: verify-before-commit](#recovery-verify-before-commit)
 - [Where the MSK lives at rest](#where-the-msk-lives-at-rest)
+- [Backup passkey envelope](#backup-passkey-envelope)
 - [Open risks and caveats](#open-risks-and-caveats)
 - [Code map](#code-map)
 - [References](#references)
@@ -897,11 +898,12 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
 1. One PRF-reading assertion returns **both** slot candidates (`candidatesFrom`): each slot is
    judged on its own, a malformed slot is dropped and a valid sibling kept, and an answer with
    neither is a hard stop.
-2. The passkey's **public key is settled** — from the record, a hand-off's `pk`, the key installed
-   on a candidate's L1 account, or a second assertion ([above](#anchors-on-the-web)). The address depends on it, so this
-   happens before any candidate is judged.
+2. The passkey's **key set is settled** — from the record, a hand-off's `pk`, the keys the by-tag
+   read lists on the account, the key installed on a candidate's L1 account, or a second assertion
+   ([above](#anchors-on-the-web)). The address depends on it, so this happens before any candidate
+   is judged.
 3. The wallet derives the **account address** for each candidate (the pure, side-effect-free
-   `deriveAccountAddress(msk, [key])`, bound to the settled key). When this browser holds a record
+   `deriveAccountAddress(msk, passkeys)`, bound to the settled set). When this browser holds a record
    for the credential, the record's address is the anchor: the record's slot is tried first and the
    other slot on mismatch. Without a record, both candidates are probed together against each
    anchor tier ([above](#anchors-on-the-web)); the route's slot, else `first`, only orders the
@@ -910,6 +912,12 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
    neither is named — or no anchor can answer — recovery **fails closed** rather than bind a wrong
    key. This is the "store a verifier, self-test before trusting" pattern that PRF-as-solo-root
    demands.
+
+A **backup passkey** has no PRF-derived candidate to judge: its PRF opens the envelope its L1
+metadata carries ([below](#backup-passkey-envelope)), and the one MSK that comes out is verified the
+same way — address derived with the set, identity resolved on L1 — before the record is written
+with `isMskRoot: false` and the envelope beside it. An envelope that does not open is a hard stop;
+nothing is cached.
 
 For a third-party manager, which slot holds the account moves with the route (`second` on the phone,
 `first` over QR), which is why the wallet never picks a slot at recovery from the route alone: both
@@ -943,9 +951,10 @@ What bounds it:
   restore reads only saved values and stands down while a session write is in flight.
 - Before a cached key is handed out, `WebAlphaAuthService` proves it: the cache names the session
   this tab is bound to, the credential has a breadcrumb with an address, the key re-derives the
-  storage id, and, through a deriver and an account reader the wallet injects, the derived address
-  equals both the breadcrumb's and the stored account's, whose passkey key and credential must also
-  match the breadcrumb. A cache that fails a check is removed (with the pointers, when it named the
+  storage id, and, through a deriver and an account reader the wallet injects, the address derived
+  with the record's key set equals both the breadcrumb's and the stored account's, whose passkey
+  key and credential must also match the breadcrumb. A backup record is proved the same way and
+  installs its own key as the session's signer. A cache that fails a check is removed (with the pointers, when it named the
   active session) and the service stays locked, so front-core never registers a key for a cross-wired blob; a check the wallet
   cannot run yet (the deriver or the account store threw) leaves the cache for the next read.
 - Logout, the wizard's log-out, and a failed proof remove it. There is no browser-wide forget
@@ -960,6 +969,62 @@ What bounds it:
   and there is no verification case for it.
 - Anyone with the browser profile reads it, and it also derives the L1 bootstrap key. There is no
   encryption and no biometric gate on the web (owner decision, 2026-09-04).
+
+---
+
+## Backup passkey envelope
+
+A backup passkey opens the wallet on any device by decrypting the MSK, where the sign-up passkey
+derives it from its PRF. The MSK is sealed under the backup passkey's PRF output and stored on
+chain as that key's auth-key metadata on the account's L1 OxideAccount, so a fresh browser needs
+nothing but the passkey and the tag.
+
+Envelope v1, 62 bytes:
+
+```
+version(1) = 0x01 ‖ slot(1) ‖ nonce(12) ‖ ciphertext(32) ‖ tag(16)
+```
+
+The key is HKDF-SHA256 over the 32-byte PRF output with the info `zk.money/passkey-envelope/v1`;
+the cipher is AES-256-GCM; the AAD is the L1 account (20 bytes) ‖ the credential id's bytes, so an
+envelope opens only for the passkey and the account it was sealed for. The slot byte is the sealing
+slot (`first` = `0x00`, `second` = `0x01`): the opener's first try, not its only one, since a
+third-party manager hands the platform `second` output back as the cross-device `first`; every
+output the assertion returned is tried.
+
+On chain the envelope sits behind oxide's metadata prefix,
+`0x01 ‖ keccak256("oxide.passkey.credential-id.v1" ‖ credential id)`, the layout oxide's own passkey
+rotation writes. The sign-up passkey keeps its raw credential id as metadata, so the readers accept
+both: a key is classified by length and first byte only (`parseKeyMetadata`), and the credential
+that answers a prompt is matched by raw id first, then by hash (`answeringKey`).
+
+The opener refuses with `PasskeyEnvelopeError`: `version` for an unknown layout, `decrypt` for a
+wrong key, account or credential, `unverified` for an assertion without user verification. The
+wallet shows "This passkey can't open the wallet on this device. Use another one.", keeps no
+record, and reports the attempt with the reason `backup_envelope` on the passkey ceremony event and
+the failure code `backup_envelope_failed`.
+
+**The ciphertext is public and permanent.** Anyone can read every envelope on the account, and
+nothing removes one. Three things stay apart: removing a backup key from the L1 account (a later
+phase) stops it signing on L1 only, and its envelope still opens for whoever holds that passkey; the
+L2 set is immutable, so a different set is a different account, reached by a migration; and a
+compromised backup's PRF opens every copy of its envelope for as long as the MSK stands, so
+revoking one means a new MSK, which is a migration too.
+
+**The copied prefix.** The prefix is defined by a private helper of
+`oxide-client/src/passkey_rotation.ts`, a module the wallet cannot import at runtime: it pulls
+aztec.js, foundation and oxide-lib into the browser bundle. The repo rule forbids copying oxide
+logic across a boundary unless an upstream fix is impractical; the owner decided on 2026-10-21 that
+an oxide PR, its review and a repin were off this change's path, and the copy — the tag string, one
+keccak and one slice in
+[`passkeyEnvelope.ts`](../../packages/front-core/src/oxide/passkeyEnvelope.ts) — ships under the
+exception. The drift test in
+[`passkeyEnvelope.test.ts`](../../packages/front-core/test/oxide/passkeyEnvelope.test.ts) runs
+oxide's own `passkeyMetadata` (from the `@oxide/oxide-client` devDependency) through the wallet's
+reader and fails when the two diverge. The seam is asked for in
+[aztec-labs-eng/oxide#1293](https://github.com/aztec-labs-eng/oxide/issues/1293): a viem-only
+`oxide-lib/passkey_metadata.ts` subpath. ZKM-1565 tracks the removal: once oxide lands the subpath
+and the pin moves past it, `passkeyEnvelope.ts` imports it and the copy and its drift test go.
 
 ---
 
@@ -1025,6 +1090,7 @@ What bounds it:
 | WebAuthn wrapper (both salts, attachment, hints, transports)                                   | [`passkey-web/src/ceremony/passkeyCeremony.ts`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts)                                                                                                                                                                                                           |
 | Wallet: anchors, identity map, plain-text MSK cache, proved restore                             | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`WebPasskeyIdentityMap.ts`](../../packages/web-wallet/src/platform/auth/WebPasskeyIdentityMap.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
 | Verify-before-commit selection over two candidates                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |
+| Backup passkey envelope (seal, open, metadata readers); the account's keys by tag              | [`passkeyEnvelope.ts`](../../packages/front-core/src/oxide/passkeyEnvelope.ts), [`passkeyCredentialByTag.ts`](../../packages/front-core/src/oxide/passkeyCredentialByTag.ts)                                                                                                                                        |
 | `AlphaAuthService` contract, pure `deriveAccountAddress(msk, [key])`                           | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
 | Campaign: creation and slot-rule sign-in over the shared drivers, Aztec-free reduction         | [`campaignAccount.ts`](../../packages/launch-campaign-web/src/registration/campaignAccount.ts)                                                                                                                                                                                                                        |
 
