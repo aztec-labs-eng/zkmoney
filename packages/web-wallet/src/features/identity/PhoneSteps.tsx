@@ -6,6 +6,7 @@ import {
   SIGN_IN_SHEET_COPY,
   SIGN_UP_SHEET_COPY,
   type PhoneReach,
+  type SheetReopen,
   type SignUpChoice,
   type SignUpOptions,
   type SignUpSheetLine,
@@ -186,11 +187,11 @@ function KeyWarningLine({ warning }: { warning: KeyWarning }) {
   )
 }
 
-/** Over the picker: why the sheet opened where it did, or how to add 1Password. */
+/** Over the picker: why the sheet re-opened or opened where it did, or how to add 1Password. */
 function SheetLine({ line }: { line: SignUpSheetLine }) {
-  if (line.kind === "unfinished") {
+  if (line.kind === "unfinished" || line.kind === "blocked") {
     return (
-      <p className="ww-phone-steps__unfinished" role="alert" data-testid="phone-steps-unfinished">
+      <p className="ww-phone-steps__unfinished" role="alert" data-testid={`phone-steps-${line.kind}`}>
         {line.text}
       </p>
     )
@@ -246,7 +247,7 @@ export function PhoneSteps({
   reach,
   creation = PHONE_CREATION,
   openOn,
-  unfinished,
+  reopened,
   details,
   disabled,
   loading,
@@ -262,8 +263,8 @@ export function PhoneSteps({
   creation?: LaptopCreation
   /** The option to open on, where the probes still offer it. */
   openOn?: SignUpChoice
-  /** The sheet re-opens after the browser's prompt closed with nothing made. */
-  unfinished?: boolean
+  /** Why the sheet re-opens after a creation made nothing. */
+  reopened?: SheetReopen
   /** What the signup commits to, above the picker: a payment's split. */
   details?: ReactNode
   /** Nothing can start: what it would commit to is not priced yet, or cannot be afforded. */
@@ -280,7 +281,7 @@ export function PhoneSteps({
   const pickerLabel = useId()
   const sheet = useRef<SignUpOptions>(undefined)
   if (!loading && !busy && sheet.current === undefined) {
-    sheet.current = signUpSheetOptions({ creation, reach, preferred: openOn, unfinished })
+    sheet.current = signUpSheetOptions({ creation, reach, preferred: openOn, reopened })
   }
   const [picked, setPicked] = useState<SignUpChoice>()
   const tagPill = tag && (
@@ -507,7 +508,7 @@ export function GateStep({
       reach={state.reach}
       creation={state.creation}
       openOn={state.openOn}
-      unfinished={state.unfinished}
+      reopened={state.reopened}
       details={details}
       tag={tag}
     />

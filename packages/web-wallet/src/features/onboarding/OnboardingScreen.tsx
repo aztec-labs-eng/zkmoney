@@ -64,6 +64,7 @@ import {
   currentOpenInBrowserHref,
   passkeyExtensionFor,
   inAppBrowserRefusal,
+  isBlockedPromptError,
   isPasskeyCancelled,
   isPasskeyPolicyError,
   passkeyWritten,
@@ -73,6 +74,7 @@ import {
   type PasskeyAttemptHandle,
   type PasskeyRequestScope,
   type PhoneReach,
+  type SheetReopen,
   type SignUpChoice,
 } from "@obsidion/passkey-web"
 import { statusForAttempt } from "../../platform/auth/passkeyAttemptScope"
@@ -573,7 +575,10 @@ export function OnboardingScreen({
   // then holds no sheet of its own.
   const unheldGate = useRef<UnheldPick | undefined>(undefined)
   // How the next creation's sheet opens: a refusal's way back, or a closed prompt's.
-  const reopenRef = useRef<{ openOn: SignUpChoice; unfinished?: boolean } | undefined>(undefined)
+  const reopenRef = useRef<{ openOn: SignUpChoice; reopened?: SheetReopen } | undefined>(undefined)
+  // Creations in a row the browser refused before a prompt could open; the second says to try
+  // another browser. Anything else that ends an attempt, or the user leaving, ends the run.
+  const fastRefusalsRef = useRef(0)
   // What the running creation attempted, for the refusal card and the way back from it.
   const attemptedRef = useRef<CreateAttempt | undefined>(undefined)
   // A ticket attempt the browser's closed prompt left behind: the next pick restarts it first.
@@ -657,6 +662,7 @@ export function OnboardingScreen({
   const abandonOp = () => {
     opGen.current++
     opScope.current?.abort()
+    fastRefusalsRef.current = 0
   }
   // Leaving the screen ends whatever was running: the op's scope and the gate's attempt behind any
   // open prompt, so nothing commits for a screen that is gone.
@@ -1031,6 +1037,7 @@ export function OnboardingScreen({
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
+      fastRefusalsRef.current = 0
       const route =
         handle && (fromPaylink || drawn || ownTag)
           ? fromPaylink
@@ -1088,19 +1095,25 @@ export function OnboardingScreen({
         const leftover = passkeyWritten(err)
         const attempted = lastAttempt.current === CREATE_PASSKEY ? attemptedRef.current : undefined
         attemptedRef.current = undefined
+        const cancelled = !unusable && isPasskeyCancelled(err) && !leftover
+        const blocked = cancelled && isBlockedPromptError(err)
+        fastRefusalsRef.current = blocked ? fastRefusalsRef.current + 1 : 0
         if (unusable) {
           setModalRefusal({ ...unusable, cause: err, leftover })
           setStep("create")
-        } else if (isPasskeyCancelled(err) && !leftover) {
-          // The browser's prompt closed with nothing made: no error, just back to where it opened. A
-          // laptop's sheet re-opens on the option it ran (this computer's says so); a phone is left
-          // on its button. A ticket attempt begun for the closed prompt is restarted by the next
-          // pick, before its replacement begins.
+        } else if (cancelled) {
+          // Nothing was made: no error, just back to where it opened. A laptop's sheet re-opens on
+          // the option it ran, saying why; a phone is left on its button. A ticket attempt begun for
+          // the prompt is restarted by the next pick, before its replacement begins.
           if (attempted?.choice) {
             restartRef.current = attempted.ticketAttemptId
             reopenRef.current = {
               openOn: attempted.choice,
-              ...(attempted.route === "this-device" ? { unfinished: true } : {}),
+              reopened: blocked
+                ? fastRefusalsRef.current > 1
+                  ? "blocked-again"
+                  : "blocked"
+                : "unfinished",
             }
             retryRef.current?.()
           }
@@ -2519,6 +2532,7 @@ export function OnboardingScreen({
       } catch {
         /* Show the restart error. */
       }
+      fastRefusalsRef.current = 0
       setModalRefusal(undefined)
       setModalError(enterErrorMessage(err))
       setStep("create")
@@ -2738,6 +2752,7 @@ export function OnboardingScreen({
         } catch {
           /* Show the restart error. */
         }
+        fastRefusalsRef.current = 0
         setModalError(enterErrorMessage(err))
         setStep("create")
         return
@@ -3026,6 +3041,7 @@ export function OnboardingScreen({
                   onPick={setCreationWarning}
                   onCancel={() => {
                     markAttempts("userCancelled", true)
+                    fastRefusalsRef.current = 0
                     cancelGate()
                   }}
                 />

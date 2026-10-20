@@ -308,8 +308,9 @@ Caveats:
   before the handle carried it, by the iOS app, by a creation that wrote nothing, or by a laptop
   whose steer was suppressed (the e2e build). Every value names the device class, OS family and
   route the creating page asked for, never which authenticator answered, and nothing verifies it.
-  On a laptop that route is the one the sheet asked for, so `*_qr` from Safari or Firefox, whose one
-  "phone or a security key" option asks for another device, means phone or key, and `*_local` may
+  On a laptop that route is the one the sheet asked for, so `*_qr` from Safari, Firefox or any
+  browser on Windows, whose one "phone or a security key" option asks for another device, means
+  phone or key, and `*_local` may
   be a security key picked under This computer; a `create` row's `route` is the route the answer
   came back on. It rides the row's own channel: the wallet's enter and unlock rows carry it only
   with consent, while onboarding, hand-off and campaign rows carry it identifier-free. It is also

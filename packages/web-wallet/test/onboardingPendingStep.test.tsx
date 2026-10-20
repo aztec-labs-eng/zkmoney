@@ -528,7 +528,9 @@ const { NameTakenError, PasskeyMismatchError } = await import(
 const {
   PhoneRequiredError: ScreenPhoneRequiredError,
   LaptopPasskeyRefusedError: ScreenLaptopRefusedError,
+  PHONE_STEPS_COPY,
   markPasskeyWritten,
+  recordRequestHeld,
   routeForChoice,
 } = await import("@obsidion/passkey-web")
 const realOxideOnboarding = await vi.importActual<
@@ -5307,7 +5309,7 @@ describe("deposit terms step — before any passkey prompt", () => {
                 reach: "ok",
                 creation: atTap,
                 openOn: held.openOn,
-                unfinished: held.unfinished,
+                reopened: held.reopened,
                 proceed: (choice?: SignUpChoice) => proceedHeld(choice),
               }
             : { kind: "idle" },
@@ -5634,7 +5636,10 @@ describe("deposit terms step — before any passkey prompt", () => {
           // interrupted attempt stays saved until the next pick replaces it.
           expect(byId("create-refused")).toBeNull()
           expect(container.querySelector(".ww-invite-modal-error")).toBeNull()
-          expect(gate.mock.calls[1]?.[0]).toMatchObject({ openOn: "computer", unfinished: true })
+          expect(gate.mock.calls[1]?.[0]).toMatchObject({
+            openOn: "computer",
+            reopened: "unfinished",
+          })
           expect(byId("phone-steps-unfinished")).not.toBeNull()
           expect(isTicketSignupCreating(loadTicketSignupAttempt(...ATTEMPT))).toBe(true)
           if (picked) await pickOption(picked)
@@ -5645,6 +5650,35 @@ describe("deposit terms step — before any passkey prompt", () => {
           expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
         },
       )
+
+      it("a request refused before any prompt re-opens the sheet saying so, twice in a row saying to try another browser", async () => {
+        const refusedAtOnce = () => {
+          const refused = new DOMException("blocked", "NotAllowedError")
+          recordRequestHeld(refused, 200)
+          return refused
+        }
+        ticketStash({ amount: 20n * ONE })
+        h.createAccount.mockRejectedValueOnce(refusedAtOnce())
+        const gate = await toLocalSheet()
+        await clickId("phone-steps-continue")
+        await settleReads()
+        expect(byId("create-refused")).toBeNull()
+        expect(gate.mock.calls[1]?.[0]).toMatchObject({ openOn: "computer", reopened: "blocked" })
+        expect(byId("phone-steps-blocked")?.textContent).toBe(PHONE_STEPS_COPY.local.blocked)
+        expect(isTicketSignupCreating(loadTicketSignupAttempt(...ATTEMPT))).toBe(true)
+        h.createAccount.mockRejectedValueOnce(refusedAtOnce())
+        await clickId("phone-steps-continue")
+        await settleReads()
+        expect(gate.mock.calls[2]?.[0]).toMatchObject({
+          openOn: "computer",
+          reopened: "blocked-again",
+        })
+        expect(byId("phone-steps-blocked")?.textContent).toBe(PHONE_STEPS_COPY.local.blockedAgain)
+        await clickId("phone-steps-continue")
+        await settleReads()
+        expect(h.createAccount).toHaveBeenCalledTimes(3)
+        expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
+      })
 
       it("a pick after a closed prompt refuses to restart an attempt another tab replaced", async () => {
         ticketStash({ amount: 20n * ONE })
