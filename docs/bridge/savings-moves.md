@@ -14,7 +14,7 @@ The web wallet shows Savings when the pinned deployment lists the feature and it
 
 A deployment without the feature falls back to a `skyEscrowFactory` published beside its fields: the bridges are the rows of the tokens the factory's `DAI()` and `SUSDS()` name, and the Sky executor is the sUSDS bridge's `plainWithdrawalExecutor`. The fallback can go once no served manifest publishes `skyEscrowFactory` that way; the sandbox no longer does.
 
-An older move's escrow deposits into the bridges its own factory's feature binds. The settle pass finds them by the factory each move records, across every deployment of the manifest (`skyBridgesOfFactory`); oxide keeps a feature listed once a deployment has it.
+An older move's escrow deposits into the bridges its own factory moves between. The settle pass finds them by the factory each move records, across every deployment of the manifest (`skyBridgesOfFactory`): the Sky feature that lists the factory, else a deployment that publishes it beside its fields. Oxide keeps a feature listed once a deployment has it. On mainnet a deployment that fails the mainnet gate is not searched. A malformed feature is left out of its deployment rather than failing it, and a feature without a usable bridge or contract leaves Savings hidden.
 
 ## What a move pays
 
