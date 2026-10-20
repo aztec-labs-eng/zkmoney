@@ -79,6 +79,18 @@ function featureSkySavings(
   }
 }
 
+/** One of a Sky escrow factory's address immutables. */
+const readFactoryAddress = (
+  client: Pick<PublicClient, "readContract">,
+  factory: Address,
+  functionName: "DAI" | "SUSDS" | "DAI_PORTAL" | "SUSDS_PORTAL",
+): Promise<Address> =>
+  client.readContract({
+    address: factory,
+    abi: SkyEscrowFactoryAbi,
+    functionName,
+  }) as Promise<Address>
+
 /**
  * The Sky savings of a `skyEscrowFactory` published beside the deployment's fields: its bridges are the rows of the
  * tokens the factory moves, and the Sky executor is the sUSDS bridge's executor. Undefined, logged, where the factory
@@ -89,9 +101,10 @@ async function factorySkySavings(
   deployment: OxideDeployment,
   address: Address,
 ): Promise<SkySavings | undefined> {
-  const read = (functionName: "DAI" | "SUSDS") =>
-    client.readContract({ address, abi: SkyEscrowFactoryAbi, functionName }) as Promise<Address>
-  const [dai, sUsds] = await Promise.all([read("DAI"), read("SUSDS")])
+  const [dai, sUsds] = await Promise.all([
+    readFactoryAddress(client, address, "DAI"),
+    readFactoryAddress(client, address, "SUSDS"),
+  ])
   const main = bridgeByToken(deployment, dai)
   const savings = bridgeByToken(deployment, sUsds)
   if (!main || !savings) {
@@ -167,13 +180,10 @@ export async function readSkyFactoryPortals(
   client: Pick<PublicClient, "readContract">,
   factory: Address,
 ): Promise<SkyFactoryPortals> {
-  const read = (functionName: "DAI_PORTAL" | "SUSDS_PORTAL") =>
-    client.readContract({
-      address: factory,
-      abi: SkyEscrowFactoryAbi,
-      functionName,
-    }) as Promise<Address>
-  const [daiPortal, sUsdsPortal] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
+  const [daiPortal, sUsdsPortal] = await Promise.all([
+    readFactoryAddress(client, factory, "DAI_PORTAL"),
+    readFactoryAddress(client, factory, "SUSDS_PORTAL"),
+  ])
   return { daiPortal, sUsdsPortal }
 }
 
