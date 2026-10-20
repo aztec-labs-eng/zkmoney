@@ -965,7 +965,7 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
-        { fundRegistration: true },
+        { fundRegistration: true, origin: "tap" },
       )
     })
 
@@ -985,7 +985,7 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
-        { fundRegistration: true },
+        { fundRegistration: true, origin: "tap" },
       )
     })
 
@@ -1076,6 +1076,7 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
+        { origin: "tap" },
       )
     })
   })

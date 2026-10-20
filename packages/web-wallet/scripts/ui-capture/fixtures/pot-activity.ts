@@ -200,7 +200,6 @@ export async function seedPotActivity(input: {
       fundingFromAddress: DEMO_L1_FUNDER,
       sweepTxHash: hex("d3"),
       claimTxHash: hex("d4"),
-      lastScanAt: now,
       intent: "pot",
       potFragment: flights.fragment,
       potMember,
