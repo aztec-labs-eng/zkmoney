@@ -9,6 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 
 const requestRows: { rows: unknown[] } = { rows: [] }
+/** Contacts the picker offers, and the pot keys published beside names. */
+const picker = vi.hoisted(() => ({ rows: [] as { tag: string; name: string; address: string }[] }))
+const published = vi.hoisted(() => ({
+  keys: {} as Record<string, { l2Address: string; pubkey: string }>,
+}))
+const publishedPotKeys = vi.hoisted(() =>
+  vi.fn(async (tags: string[]) =>
+    Object.fromEntries(tags.filter((t) => published.keys[t]).map((t) => [t, published.keys[t]!])),
+  ),
+)
 const created = {
   url: "https://w/link#frag",
   fragment: "frag",
@@ -34,11 +44,14 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("@aztec/stdlib/aztec-address", () => ({ AztecAddress: { fromStringUnsafe: () => ({}) } }))
+vi.mock("@aztec/stdlib/aztec-address", () => ({
+  AztecAddress: { fromStringUnsafe: (v: string) => ({ address: v }) },
+}))
 // Stated rather than re-exported: the real module reaches @obsidion/sdk, which this suite mocks
 // down to a single export.
 vi.mock("@obsidion/front-core", () => ({
   getActiveNetworkId: () => "net",
+  money: (v: bigint) => String(v),
   POT_NAME_MAX_BYTES: 48,
   sanitizePotName: (v: unknown) =>
     typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
@@ -64,7 +77,7 @@ vi.mock("@obsidion/front-core", () => ({
   parsePotLinkRequestId: (id: string) =>
     id.startsWith("pot-link-") ? id.slice("pot-link-".length) || null : null,
 }))
-vi.mock("@obsidion/sdk", () => ({ decodePotPubkey: () => ({}) }))
+vi.mock("@obsidion/sdk", () => ({ decodePotPubkey: (v: string) => ({ key: v }) }))
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: string }) => (
     <div>
@@ -112,8 +125,21 @@ vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "creator" }),
 }))
-vi.mock("../src/features/contacts/ContactPicker", () => ({ ContactPicker: () => null }))
-vi.mock("../src/features/contacts/registryResolution", () => ({ verifyTag: vi.fn() }))
+vi.mock("../src/features/contacts/ContactPicker", () => ({
+  ContactPicker: ({ onPick }: { onPick: (row: unknown) => void }) => (
+    <>
+      {picker.rows.map((row) => (
+        <button key={row.tag} onClick={() => onPick(row)}>
+          Pick {row.tag}
+        </button>
+      ))}
+    </>
+  ),
+}))
+vi.mock("../src/features/contacts/registryResolution", () => ({
+  verifyTag: vi.fn(),
+  publishedPotKeys,
+}))
 vi.mock("../src/features/contacts/requestActions", () => ({
   ownPotSigningPubkey: vi.fn(),
   resolveXmtpAddress: vi.fn(),
@@ -125,14 +151,23 @@ vi.mock("../src/features/paylink/NewPotForm", () => ({
   potDateLabel: () => "1 Dec",
   NewPotForm: ({
     children,
+    roster,
+    submitLabel,
+    disabled,
     onSubmit,
   }: {
     children?: React.ReactNode
+    roster?: React.ReactNode
+    submitLabel?: string
+    disabled?: boolean
     onSubmit: (name: string | undefined, settings: Record<string, unknown>) => void
   }) => (
     <div>
+      {roster}
       {children}
+      <span data-submit-label>{submitLabel}</span>
       <button
+        disabled={disabled}
         onClick={() =>
           onSubmit("Ski trip", {
             mode: "multisig",
@@ -150,7 +185,7 @@ vi.mock("../src/features/paylink/NewPotForm", () => ({
 }))
 vi.mock("../src/features/paylink/splitShare", () => ({
   sendPotInvites,
-  sharePotWithMembers: vi.fn(),
+  sharePotWithMembers: vi.fn(async () => []),
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({
@@ -216,6 +251,9 @@ describe("NewSplitLinkScreen", () => {
     createSplitLink.mockClear()
     sendPotInvites.mockClear()
     inviteResults.byTag = {}
+    picker.rows = []
+    published.keys = {}
+    publishedPotKeys.mockClear()
   })
 
   afterEach(async () => {
@@ -378,6 +416,59 @@ describe("NewSplitLinkScreen", () => {
       const roster = createSplitLink.mock.calls[0]![1] as { memberTags: string[] }
       expect(roster.memberTags).toEqual(["creator", "bob", "carol"])
       expect(container.textContent).not.toContain("has not joined")
+    })
+  })
+
+  describe("published pot keys", () => {
+    const KEY = `0x${"d".repeat(128)}`
+    const submitLabel = () => container.querySelector("[data-submit-label]")?.textContent
+
+    it("starts at once for a picked member who published a key, inviting nobody", async () => {
+      picker.rows = [{ tag: "dave", name: "Dave", address: "0xdave-contact" }]
+      published.keys = { dave: { l2Address: "0xdave-registry", pubkey: KEY } }
+      await render()
+      await act(async () => button("Pick dave").click())
+      expect(publishedPotKeys).toHaveBeenCalledWith(["dave"])
+      expect(submitLabel()).toBe("Create pot")
+
+      await act(async () => button("Submit form").click())
+      expect(sendPotInvites).not.toHaveBeenCalled()
+      expect(createSplitLink).toHaveBeenCalledOnce()
+      const roster = createSplitLink.mock.calls[0]![1] as {
+        members: { address: string }[]
+        signerPubkeys: { key: string }[]
+        memberTags: string[]
+      }
+      expect(roster.memberTags).toEqual(["creator", "dave"])
+      expect(roster.members[1]).toEqual({ address: "0xdave-registry" })
+      expect(roster.signerPubkeys[1]).toEqual({ key: KEY })
+    })
+
+    it("still invites a picked member with no published key", async () => {
+      picker.rows = [{ tag: "erin", name: "Erin", address: "0xerin" }]
+      await render()
+      await act(async () => button("Pick erin").click())
+      expect(submitLabel()).toBe("Send invites")
+      await act(async () => button("Submit form").click())
+      expect(sendPotInvites).toHaveBeenCalledOnce()
+      expect(createSplitLink).not.toHaveBeenCalled()
+    })
+
+    it("seats a member added while invites are out without inviting them", async () => {
+      seedDraft({ members: [{ tag: "bob", name: "Bob", address: "0xb" }] })
+      requestRows.rows = [joinRow("bob", false)]
+      picker.rows = [{ tag: "dave", name: "Dave", address: "0xdave-contact" }]
+      published.keys = { dave: { l2Address: "0xdave-registry", pubkey: KEY } }
+      await render()
+      await act(async () => button("Pick dave").click())
+      expect(sendPotInvites).not.toHaveBeenCalled()
+      expect(rowFor("Dave")?.textContent).toContain("In ✓")
+      const draft = JSON.parse(walletStorage.getItem("obsidion.pot-draft")!)
+      expect(draft.members[1]).toMatchObject({
+        tag: "dave",
+        address: "0xdave-registry",
+        signingPubkey: KEY,
+      })
     })
   })
 

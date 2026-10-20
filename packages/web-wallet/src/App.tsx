@@ -90,6 +90,7 @@ import { MigrationDetectionMount } from "./features/migration/MigrationDetection
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
 import { BrowserNotificationsMount } from "./features/notifications/BrowserNotificationsMount"
 import { PotStatusMount } from "./features/paylink/PotStatusMount"
+import { PotKeyPublishMount } from "./features/contacts/PotKeyPublishMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
 import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
@@ -346,6 +347,7 @@ function WalletGate() {
       <BrowserNotificationsMount />
       {!isDemoMode() && <PaylinkClaimMount />}
       {!isDemoMode() && <PotStatusMount />}
+      {!isDemoMode() && <PotKeyPublishMount />}
       {/* Group rosters ride the invite rail; this keeps the local group index in step with it. */}
       {!isDemoMode() && <GroupSyncMount />}
       {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}

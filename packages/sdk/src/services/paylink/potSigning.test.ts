@@ -30,10 +30,13 @@ import {
   potProposalProblem,
   potProposalToWire,
   potTerminalNullifier,
+  computePotKeyBindingMessage,
   signPotJoin,
+  signPotKeyBinding,
   signPotProposal,
   verifyOver,
   verifyPotJoin,
+  verifyPotKeyBinding,
   verifyPayoutTicket,
   verifyPotSignature,
   POT_SHARE_CAP,
@@ -45,6 +48,9 @@ const fieldHex = (v: bigint) => `0x${v.toString(16).padStart(64, "0")}`
 // pnpm test src/services/paylink/potSigning.test.ts
 
 const CHAIN = { chainId: new Fr(31337n), version: new Fr(1n) }
+
+// sha256 over the length-prefixed parts, truncated to 31 bytes (computed independently in Python).
+const POT_KEY_BINDING_VECTOR = "0x0080ac347baf6bb0b762433ed04c20cc242f581429c7ef977fcb77326251fdfd"
 
 // Pinned in libs/split_link_note/src/test.nr, produced by packages/contracts/scripts/pot-vectors.ts.
 const VEC = {
@@ -501,6 +507,56 @@ describe("potSigning", () => {
     expect(
       await verifyPotJoin({ ...input, potAddress: await AztecAddress.random(), pubkey, signature }),
     ).toBe(false)
+  })
+
+  describe("published pot key binding", () => {
+    const BOOTSTRAP = "0x00000000000000000000000000000000000000Bb"
+
+    it("pins the binding message", () => {
+      expect(computePotKeyBindingMessage({ chainId: 31337, bootstrap: BOOTSTRAP }).toString()).toBe(
+        POT_KEY_BINDING_VECTOR,
+      )
+      // The bootstrap is read lowercased and the chain id as decimal, whatever form they arrive in.
+      expect(
+        computePotKeyBindingMessage({ chainId: 31337n, bootstrap: BOOTSTRAP.toLowerCase() }),
+      ).toEqual(computePotKeyBindingMessage({ chainId: "31337", bootstrap: BOOTSTRAP }))
+    })
+
+    it("verifies only for the same chain, bootstrap and key", async () => {
+      const master = Fr.random()
+      const pubkey = encodePotPubkey(await derivePotSigningPubkey(master))
+      const input = { chainId: 31337, bootstrap: BOOTSTRAP }
+      const signature = await signPotKeyBinding({ ...input, masterSecret: master })
+      expect(await verifyPotKeyBinding({ ...input, pubkey, signature })).toBe(true)
+      expect(await verifyPotKeyBinding({ ...input, chainId: 1, pubkey, signature })).toBe(false)
+      expect(
+        await verifyPotKeyBinding({
+          ...input,
+          bootstrap: `0x${"cc".repeat(20)}`,
+          pubkey,
+          signature,
+        }),
+      ).toBe(false)
+      const other = encodePotPubkey(await derivePotSigningPubkey(Fr.random()))
+      expect(await verifyPotKeyBinding({ ...input, pubkey: other, signature })).toBe(false)
+    })
+
+    it("refuses malformed signatures and keys off the curve", async () => {
+      const master = Fr.random()
+      const pubkey = encodePotPubkey(await derivePotSigningPubkey(master))
+      const input = { chainId: 31337, bootstrap: BOOTSTRAP }
+      const signature = await signPotKeyBinding({ ...input, masterSecret: master })
+      expect(await verifyPotKeyBinding({ ...input, pubkey, signature: "0x1234" })).toBe(false)
+      expect(
+        await verifyPotKeyBinding({ ...input, pubkey, signature: `0x${"00".repeat(64)}` }),
+      ).toBe(false)
+      expect(await verifyPotKeyBinding({ ...input, pubkey: "0xnotakey", signature })).toBe(false)
+      const offCurve = `0x${"00".repeat(31)}01${"00".repeat(31)}01`
+      expect(await verifyPotKeyBinding({ ...input, pubkey: offCurve, signature })).toBe(false)
+      expect(
+        await verifyPotKeyBinding({ ...input, pubkey: `0x${"00".repeat(64)}`, signature }),
+      ).toBe(false)
+    })
   })
 
   it("round-trips the signature encoding and lays limbs into the calldata", async () => {

@@ -178,6 +178,7 @@ ticket_msg = Poseidon2([4825, pot, chain_id, version, slot, l1_executor, user_pa
 
 - A wallet shows fund or sign only after checking `members[me]` is the connected account and `signerPubkeys[me]` is its own pot key ("This pot has the wrong key for you.").
 - Each member broadcasts a `pot-join` attestation: a Schnorr signature with its pot key over `Poseidon2([4822, pot, chain, version, slot, member, l1Account])`. "Add to the pot", Approve and Run stay locked until the wallet holds one from every slot for the same pot address ("Opens on its own when everyone has joined."). A creator who sent members different fragments produced different addresses, so the attestations never complete.
+- **Published pot keys.** A creator can seat a member who has joined nothing yet. Each wallet publishes `{ bootstrap, chainId, pubkey, signature, keySignature }` to account-service (`/domain/pot-key`) on its first tap of a session: a self-signed POST, never a tx or a passkey prompt. `signature` is the bootstrap key's personal_sign over `potKeyPreimage(chainId, pubkey)`; `keySignature` is the pot key's signature over `obsidion/pot-key:1`, `[chainId, bootstrap]`. A reader seats the member at their Registry `l2Address` only if the signer is the Registry `bootstrapOwner` for their tag (the anchor every messaging gate uses) and the pot key's signature holds, so account-service can withhold a key but never forge one. The join attestation above still gates the pot. Group entries from a member who has not joined could be verified against the same key, but that needs per-message resolution and its own consent field, so groups still wait for the join.
 - **The link is the pot's key.** The fragment gates every view key, nullifier and arrival salt: every member can read every slot, contribution and payout; outsiders without the link see nothing. Arrivals and payouts of a pot that saves leave a public L1 trail (amount, escrow, portal deposit) not linked to members. Share the link only with members.
 
 **Pot-key domains.** Every message the account pot key signs is a fixed-length Poseidon2 hash with a registered separator, or a `canonicalHash` with its own `obsidion/...:N` domain:
@@ -199,6 +200,7 @@ ticket_msg = Poseidon2([4825, pot, chain_id, version, slot, l1_executor, user_pa
 | `obsidion/pot-out-recovery:1` | an outsider payment's recovery salt (not signed) |
 | `obsidion/pot-settles-round:1` | memo binding for "Settle the group's tab in this payout" |
 | `obsidion/group-pot:1` | a group's pot entry |
+| `obsidion/pot-key:1` | a published pot key's signature over its chain and bootstrap |
 
 4811, 4812, 4813, 4815, 4816, 4817 and 4818 are retired, as is `obsidion/pot-savings-secret:1`; never reuse them. Signature rows dedupe by `(potAddress, proposalHash, memberIndex)`, never by signature bytes.
 

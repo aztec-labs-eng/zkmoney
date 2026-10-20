@@ -645,3 +645,65 @@ describe("AccountServiceClient invites", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe("AccountServiceClient pot keys", () => {
+  const BOOTSTRAP = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
+  const RECORD = {
+    bootstrap: BOOTSTRAP,
+    chainId: 31337,
+    pubkey: `0x${"11".repeat(64)}`,
+    signature: `0x${"ee".repeat(65)}` as Hex,
+    keySignature: `0x${"22".repeat(64)}`,
+  }
+  const fetchMock = vi.fn()
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock)
+    fetchMock.mockReset()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("reads a record from the open route, lowercasing the bootstrap", async () => {
+    fetchMock.mockResolvedValueOnce(json(RECORD))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+    expect(await client.potKey(BOOTSTRAP.toUpperCase().replace("0X", "0x"))).toEqual(RECORD)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`https://acct.test/domain/pot-key/${BOOTSTRAP}`)
+    expect(init.method).toBe("GET")
+  })
+
+  it("answers null for a bootstrap with nothing published", async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: "not_found" }, 404))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+    expect(await client.potKey(BOOTSTRAP)).toBeNull()
+  })
+
+  it("throws on a server failure, so it never reads as unpublished", async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: "internal error" }, 500))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+    await expect(client.potKey(BOOTSTRAP)).rejects.toMatchObject({ status: 500 })
+  })
+
+  it("publishes the self-signed record as the body, with no request credential", async () => {
+    fetchMock.mockResolvedValueOnce(json({ ok: true }))
+    const signClientDataHash = vi.fn(async () => `0x${"ff".repeat(65)}` as Hex)
+    const client = new AccountServiceClient("https://acct.test", {
+      bootstrapProvider: { subject: BOOTSTRAP, signClientDataHash },
+    })
+    await client.publishPotKey(RECORD)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://acct.test/domain/pot-key")
+    expect(init.method).toBe("POST")
+    expect(JSON.parse(init.body)).toEqual(RECORD)
+    expect(init.headers[BOOTSTRAP_SIGNATURE_HEADER]).toBeUndefined()
+    expect(signClientDataHash).not.toHaveBeenCalled()
+  })
+
+  it("refuses to publish on a read-only client", async () => {
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+    await expect(client.publishPotKey(RECORD)).rejects.toBeInstanceOf(ReadOnlyClientError)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

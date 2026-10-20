@@ -592,6 +592,46 @@ export async function verifyPotJoin(
   return verifyOver(args.pubkey, args.signature, () => computePotJoinMessage(args))
 }
 
+// ── Published pot key ────────────────────────────────────────────────────────
+// The pot key signs the bootstrap address it is published under, so nobody can publish a key they
+// do not hold.
+
+const POT_KEY_DOMAIN = "obsidion/pot-key:1"
+
+export interface PotKeyBindingInput {
+  chainId: number | bigint | string
+  /** The bootstrap EOA the record is published under. */
+  bootstrap: string
+}
+
+export function computePotKeyBindingMessage(input: PotKeyBindingInput): Fr {
+  return canonicalHash(POT_KEY_DOMAIN, [String(input.chainId), input.bootstrap.toLowerCase()])
+}
+
+export async function signPotKeyBinding(
+  args: PotKeyBindingInput & { masterSecret: Fr },
+): Promise<string> {
+  const signature = await new Schnorr().constructSignature(
+    computePotKeyBindingMessage(args),
+    derivePotSigningKey(args.masterSecret),
+  )
+  return encodePotSignature(signature)
+}
+
+/** False for any malformed input or a key off the curve; never throws. */
+export async function verifyPotKeyBinding(
+  args: PotKeyBindingInput & { pubkey: Point | string; signature: string },
+): Promise<boolean> {
+  let point: Point
+  try {
+    point = typeof args.pubkey === "string" ? decodePotPubkey(args.pubkey) : args.pubkey
+  } catch {
+    return false
+  }
+  if (point.isInfinite || !point.isOnCurve()) return false
+  return verifyOver(point, args.signature, () => computePotKeyBindingMessage(args))
+}
+
 // ── Group ledger (IOUs) ──────────────────────────────────────────────────────
 // A group's expenses are claims about the real world, not on-chain state, so they are signed but
 // never proved. The recorder signs a canonical byte encoding of the entry; the groupId is inside it,

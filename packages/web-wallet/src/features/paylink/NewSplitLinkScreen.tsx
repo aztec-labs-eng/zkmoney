@@ -33,7 +33,8 @@ import { getConfig } from "../../config/env"
 import { getRequestBroadcaster, getXmtpSenderAddress } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ContactPicker } from "../contacts/ContactPicker"
-import { verifyTag } from "../contacts/registryResolution"
+import { publishedPotKeys, verifyTag } from "../contacts/registryResolution"
+import { usePublishedPotKeys } from "../contacts/usePublishedPotKeys"
 import { ownPotSigningPubkey, resolveXmtpAddress } from "../contacts/requestActions"
 import type { CreateStage, PaymentLink } from "./types"
 import { rememberLink } from "./linkRecords"
@@ -136,8 +137,9 @@ type JoinState = { status: PaymentRequest["status"]; signingPubkey?: string }
 
 /**
  * Create a pot on a page of its own: name it, pick the payout policy and the members. The roster commits to each member's pot-signing key, so a member is seatable once that
- * key is known: contacts connected by handshake already carry it and are seated on pick, and a
- * roster of those starts the pot at once, with nothing on chain until the first contribution.
+ * key is known: contacts connected by handshake already carry it, anyone else may have published it
+ * beside their name, and a roster of those starts the pot at once, with nothing on chain until the
+ * first contribution.
  * Anyone without a key is invited (XMTP invitation or invite link) and seated when their join
  * delivers it; the pot starts itself the moment everyone is in, or the creator starts without the
  * stragglers, who are then simply not in the roster.
@@ -230,8 +232,16 @@ export function NewSplitLinkScreen() {
     : []
   const canCreate = !!draft && seatCount >= 2 && seatCount <= MAX_MEMBERS
   const everyoneIn = canCreate && leftOut.length === 0
+  const publishedKeys = usePublishedPotKeys(
+    phase === "details" ? selected.filter((m) => !m.signingPubkey).map((m) => m.tag) : [],
+  )
+  // A published key seats its member at their Registry address, like a key on the contact row.
+  const filled = selected.map((m) => {
+    const key = m.signingPubkey ? undefined : publishedKeys.keys[m.tag]
+    return key ? { ...m, signingPubkey: key.pubkey, address: key.l2Address } : m
+  })
   // Every picked member already carries a key: no invites, no draft — the pot starts on submit.
-  const allKeyed = selected.length > 0 && selected.every((m) => !!m.signingPubkey)
+  const allKeyed = filled.length > 0 && filled.every((m) => !!m.signingPubkey)
   const ready = !!deps
   const draftName = sanitizePotName(draft?.name)
   const inviteUrl =
@@ -283,7 +293,7 @@ export function NewSplitLinkScreen() {
     setBusy(true)
     const next: PotDraft = {
       draftId: newPotDraftId(),
-      members: selected,
+      members: filled,
       mode: settings.mode,
       threshold: settings.threshold,
       seedAmount: "",
@@ -335,11 +345,15 @@ export function NewSplitLinkScreen() {
 
   const inviteMore = async (row: ContactRow) => {
     if (!draft) return
-    const member: PotDraftMember = {
+    let member: PotDraftMember = {
       tag: row.tag,
       name: row.name,
       address: row.address,
       ...(row.potSigningPubkey ? { signingPubkey: row.potSigningPubkey } : {}),
+    }
+    if (!member.signingPubkey) {
+      const key = (await publishedPotKeys([row.tag]))[row.tag]
+      if (key) member = { ...member, signingPubkey: key.pubkey, address: key.l2Address }
     }
     const next = { ...draft, members: [...draft.members, member] }
     persistDraft(next)
@@ -668,7 +682,7 @@ export function NewSplitLinkScreen() {
         memberCount={memberCount}
         decimals={decimals}
         busy={busy}
-        disabled={!ready}
+        disabled={!ready || publishedKeys.pending}
         hideContext={!phone}
         who={memberCount === 1 ? "Pick members" : `${memberCount} members`}
         onDraft={setPreview}

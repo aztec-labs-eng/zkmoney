@@ -7,6 +7,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { useBack } from "../../ui/hooks"
 import { ownPotSigningPubkey } from "../contacts/requestActions"
+import { usePublishedPotKeys } from "../contacts/usePublishedPotKeys"
 import { rememberLink } from "../paylink/linkRecords"
 import { NewPotForm } from "../paylink/NewPotForm"
 import { createSplitLink, type PotSettings } from "../paylink/splitLink"
@@ -14,12 +15,14 @@ import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
 import { plural } from "./balanceRows"
 import { announceGroupPot } from "./groupActions"
 import { groupRoute } from "./groupManifest"
+import { groupPotSeats } from "./groupPotSeats"
 import { GroupShell } from "./GroupScreen"
 import { useGroup } from "./useGroup"
 
 /**
- * Start a pot inside a group. The roster is the group's, as it stands now, so nobody is invited:
- * every member already holds a pot key the group knows. The link then goes to the group.
+ * Start a pot inside a group. The roster is the group's, as it stands now, so nobody is invited: a
+ * member is seated from their join, else from the pot key published beside their name. The link
+ * then goes to the group.
  */
 export function GroupPotNewScreen() {
   const navigate = useNavigate()
@@ -27,6 +30,11 @@ export function GroupPotNewScreen() {
   const back = useBack(groupRoute(groupId))
   const deps = usePaylinkDeps()
   const [busy, setBusy] = useState(false)
+  const others = group?.members.filter((m) => m.tag !== myTag) ?? []
+  const { keys, pending } = usePublishedPotKeys(
+    others.filter((m) => !m.signerPubkey || !m.address).map((m) => m.tag),
+  )
+  const { seats, waiting } = groupPotSeats(others, keys)
 
   if (!group) {
     return (
@@ -38,9 +46,6 @@ export function GroupPotNewScreen() {
     )
   }
 
-  const others = group.members.filter((m) => m.tag !== myTag)
-  const waiting = others.filter((m) => !m.signerPubkey || !m.address)
-
   const start = async (name: string | undefined, settings: PotSettings) => {
     if (!deps) return
     setBusy(true)
@@ -48,7 +53,7 @@ export function GroupPotNewScreen() {
       const potName = sanitizePotName(name)
       const members = [
         deps.account.getAddress(),
-        ...others.map((m) => AztecAddress.fromStringUnsafe(m.address!)),
+        ...seats.map((m) => AztecAddress.fromStringUnsafe(m.address)),
       ]
       const link = await createSplitLink(
         deps,
@@ -56,9 +61,9 @@ export function GroupPotNewScreen() {
           members,
           signerPubkeys: [
             decodePotPubkey(await ownPotSigningPubkey()),
-            ...others.map((m) => decodePotPubkey(m.signerPubkey!)),
+            ...seats.map((m) => decodePotPubkey(m.signerPubkey)),
           ],
-          memberTags: [myTag, ...others.map((m) => m.tag)],
+          memberTags: [myTag, ...seats.map((m) => m.tag)],
           name: potName,
         },
         { ...settings, threshold: Math.min(settings.threshold, members.length), groupId },
@@ -95,10 +100,10 @@ export function GroupPotNewScreen() {
         }
         decimals={decimals}
         busy={busy}
-        disabled={!deps || waiting.length > 0}
+        disabled={!deps || pending || waiting.length > 0}
         onSubmit={(name, settings) => void start(name, settings)}
       >
-        {waiting.length > 0 && (
+        {!pending && waiting.length > 0 && (
           <span className="ww-pot-hint" data-tone="pink">
             Waiting on {waiting.map((m) => label(m.tag)).join(", ")} to join the group.
           </span>
