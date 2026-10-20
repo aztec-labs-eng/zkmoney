@@ -114,7 +114,22 @@ async function move(
   const confirm = sheet.getByRole("button", { name: "Confirm move" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
-  await expect(sheet).toBeHidden({ timeout: 300_000 })
+  // A fee that rises between review and send stops the move and shows the new fee; a person
+  // confirms again. The sandbox's L1 gas moves enough for that to happen.
+  const requoted = sheet.getByText(/^Fees went up since your review/)
+  const outcome = await Promise.race(
+    [
+      sheet.waitFor({ state: "hidden", timeout: 300_000 }).then(() => "sent" as const),
+      requoted.waitFor({ state: "visible", timeout: 300_000 }).then(() => "requoted" as const),
+    ].map((p) => p.catch(() => "timeout" as const)),
+  )
+  if (outcome === "requoted") {
+    await expect(confirm).toBeEnabled({ timeout: 120_000 })
+    await confirm.click()
+    await expect(sheet).toBeHidden({ timeout: 300_000 })
+  } else {
+    expect(outcome, "the move was neither sent nor re-quoted").toBe("sent")
+  }
 
   // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
   await page.getByRole("button", { name: "Select account" }).click()
