@@ -22,7 +22,10 @@ const bridge = vi.hoisted(() => ({
   isDesktopL1SubmitActive: vi.fn(() => false),
 }))
 
-const sdk = vi.hoisted(() => ({ buildWithdrawFinalizationCall: vi.fn() }))
+const sdk = vi.hoisted(() => ({
+  buildWithdrawFinalizationCall: vi.fn(),
+  portalDomain: vi.fn(async (portal: string) => ({ l1Portal: portal })),
+}))
 
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -31,7 +34,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../src/features/token/oxideToken", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/token/oxideToken")>()),
-  portalDomain: async () => ({ l1Portal: PORTAL }),
+  portalDomain: sdk.portalDomain,
 }))
 vi.mock("../src/platform/desktopBridge", () => bridge)
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -249,6 +252,30 @@ describe("selfFinalize", () => {
       expect(await executorOf({ deployment: { portal: PORTAL, l2Token: "0x2a" } })).toBe(LISTED)
       sdk.buildWithdrawFinalizationCall.mockClear()
       expect(await executorOf({})).toBe(LISTED)
+    })
+
+    it("releases a burn on a retired deployment on its own portal, through its own executor", async () => {
+      const retired = `0x${"0d".repeat(20)}` as Address
+      const burned = `0x${"e1".repeat(20)}` as Hex
+      expect(
+        await executorOf({ deployment: { portal: retired, l2Token: "0x2a", executor: burned } }),
+      ).toBe(burned)
+      expect(sdk.portalDomain).toHaveBeenCalledWith(retired)
+      expect(sdk.buildWithdrawFinalizationCall.mock.calls[0]![0].portal).toEqual({
+        l1Portal: retired,
+      })
+    })
+
+    it("refuses a record from before executor stamps made on another deployment", async () => {
+      const retired = `0x${"0d".repeat(20)}` as Address
+      await expect(
+        selfFinalize(
+          record({ withdrawalId: undefined, deployment: { portal: retired, l2Token: "0x2a" } }),
+          wallet,
+          { from: WALLET },
+        ),
+      ).rejects.toThrow("made on an earlier deployment")
+      expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
     })
   })
 })
