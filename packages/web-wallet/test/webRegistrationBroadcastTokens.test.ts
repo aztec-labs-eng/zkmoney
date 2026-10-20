@@ -151,8 +151,8 @@ async function broadcastCall(network: Network) {
   })
   await broadcast(PAYLOAD as never)
   expect(buildSipaSweepBroadcasts).toHaveBeenCalledTimes(1)
-  const [notifiers, , params] = buildSipaSweepBroadcasts.mock.calls[0]
-  return { notifiers, params }
+  const [notifier, , params] = buildSipaSweepBroadcasts.mock.calls[0]
+  return { notifier, params }
 }
 
 async function broadcastTokens(network: Network): Promise<string[]> {
@@ -247,13 +247,13 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
   })
 
   it.each([Network.MAINNET, Network.SANDBOX])(
-    "broadcasts the fee token's row alone on %s, notified on that row's L2 token",
+    "broadcasts the fee token's row alone on %s, notified on its bridge's L2 token",
     async (network) => {
-      const { notifiers, params } = await broadcastCall(network)
+      const { notifier, params } = await broadcastCall(network)
       expect(params.routes.map(({ token }: { token: string }) => token.toLowerCase())).toEqual([
         MANIFEST_TOKEN.toLowerCase(),
       ])
-      expect(notifiers).toEqual([{ l2Token: twoRows(MANIFEST_TOKEN).rows[0]!.bridge.l2Token }])
+      expect(notifier).toEqual({ l2Token: TUPLE.l2Token })
       expect(getSipaDeploymentTable).toHaveBeenCalledWith(expect.anything(), FORWARDING_TABLE)
       expect(sendTx).toHaveBeenCalledTimes(1)
     },

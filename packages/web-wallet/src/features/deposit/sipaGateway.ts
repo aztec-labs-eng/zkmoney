@@ -124,7 +124,7 @@ import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1Depos
 import { loadDepositDisplayFacts, tokenMetadata } from "./loadDepositFacts"
 import { l2TokenService } from "../token/l2TokenService"
 import { readSipaDeployed } from "./sipaSweep"
-import { getSipaSweepPlan } from "./sipaSweepPlan"
+import { getSipaSweepRoutes } from "./sipaSweepRoutes"
 import { predictSipaCandidate } from "./sipaPredict"
 
 /** How long one read of the resolver deployments serves the watcher. */
@@ -1217,13 +1217,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         : await this.recordedPublishInputs(entry.address, tuple)
     if (!inputs) throw new BroadcastAbandoned("The address no longer derives")
     const { address, user, messageSecret, intent, sipaArgs } = inputs
-    const [deployed, plan] = await Promise.all([
+    const [deployed, routes] = await Promise.all([
       readSipaDeployed(this.publicClient, address),
-      getSipaSweepPlan(this.config, tuple, sipaArgs, "deposit", requireTupleField(tuple, "token")),
+      getSipaSweepRoutes(
+        this.config,
+        tuple,
+        sipaArgs,
+        "deposit",
+        requireTupleField(tuple, "token"),
+      ),
     ])
     if (!deployed && !("recoveryAddress" in sipaArgs)) {
       await assertSubsidySweepsSipa(this.publicClient, {
-        routes: plan.routes,
+        routes,
         sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
         intent: OxideSipaIntent.Deposit,
         deployArgs: sipaArgs,
@@ -1243,11 +1249,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
     onStage?.("broadcasting")
-    const notifiers = await Promise.all(
-      plan.l2Tokens.map((l2Token) => getWebOxideToken(wallet, contractService, l2Token)),
+    // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
+    const token = await getWebOxideToken(
+      wallet,
+      contractService,
+      requireTupleField(tuple, "l2Token"),
     )
     const broadcaster = await this.broadcasterFor(wallet, tuple)
-    const interactions = buildSipaSweepBroadcasts(notifiers, broadcaster, {
+    const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
       recipient: user,
       sharedSecretSalt: messageSecret,
       resweepable: sipaArgs.resweepable,
@@ -1261,7 +1270,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       proofs: intent.proofs,
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       chainId: BigInt(this.config.l1ChainId),
-      routes: plan.routes,
+      routes,
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,

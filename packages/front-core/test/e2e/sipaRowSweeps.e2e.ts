@@ -6,9 +6,9 @@
  *
  * Requires `pnpm sandbox:up` from this branch (config service, oxide-relayer). Run:
  *   pnpm --dir packages/front-core test:e2e:sipa-rows
- * The two-row broadcast also rides a ClaimFPC open rail, as the wallet sends it, within the rail's batch caps and for
- * one subscription use. `SIPA_ROWS_PROFILE=1` proves the one-row and two-row batches on a proving PXE and logs gates,
- * proving time and gas.
+ * The two rows' sweeps ride one pair call beside one event. The broadcast also rides a ClaimFPC open rail, as the
+ * wallet sends it, within the rail's batch caps and for one subscription use. `SIPA_ROWS_PROFILE=1` proves the one-row
+ * and two-row batches on a proving PXE and logs gates, proving time and gas.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -65,6 +65,7 @@ import {
   readSweepEvents,
   sipaIntentOf,
   type SelfResolvedSipa,
+  type SipaSweepRoute,
 } from "@obsidion/sdk"
 import {
   setupAdditionalPXE,
@@ -82,7 +83,7 @@ import {
 } from "../../../sdk/test/utils/claimFpcFixture.js"
 import { getChainTimestamp } from "../../../sdk/test/utils/index.js"
 import { readOxideTokenImmutables } from "@oxide/oxide-client/token_registration.js"
-import { sipaBroadcastPlan, type SipaBroadcastPlan } from "../../src/oxide/sipaBroadcastPlan"
+import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
 import { sipaRows, type SipaRow } from "../../src/oxide/sipaRows"
 import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
@@ -276,27 +277,26 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     return token
   }
 
-  /** The calls the wallet's broadcast carries for `sipa` under `plan`, checked against every row's subsidy. */
+  /** The calls the wallet's broadcast carries for `sipa` over `routes`, checked against every row's subsidy. */
   async function broadcastCalls(
     sipa: SelfResolvedSipa,
-    plan: SipaBroadcastPlan,
+    routes: SipaSweepRoute[],
     wallet: TestWallet = setup.wallet,
     to = recipient,
   ): Promise<ContractFunctionInteraction[]> {
     if ("recoveryAddress" in sipa.sipaArgs) throw new Error("A legacy SIPA in a v6 sandbox")
     await assertSubsidySweepsSipa(l1, {
-      routes: plan.routes,
+      routes,
       sipaFactory: sipaFactory(),
       intent: SipaIntent.Deposit,
       deployArgs: sipa.sipaArgs,
       intentData: sipa.intent.intentData,
       sipa: sipa.sipaAddress,
     })
-    const notifiers = await Promise.all(
-      plan.rows.map((row) => notifier(wallet, row.bridge.l2Token)),
-    )
+    // The event rides the pinned bridge's token, as the wallet sends it.
+    const token = await notifier(wallet, deployment.bridges[0]!.l2Token)
     const { broadcaster } = await contractsOf(wallet)
-    return buildSipaSweepBroadcasts(notifiers, broadcaster, {
+    return buildSipaSweepBroadcasts(token, broadcaster, {
       recipient: to,
       sharedSecretSalt: sipa.resolution.messageSecret,
       resweepable: sipa.sipaArgs.resweepable,
@@ -310,7 +310,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       proofs: sipa.intent.proofs,
       operationExecutor: deployment.bridges[0]!.tuple.operationExecutor as Address,
       chainId: BigInt(CHAIN_ID),
-      routes: plan.routes,
+      routes,
     })
   }
 
@@ -321,13 +321,12 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     })
   }
 
-  /** One row against two, and the two rows' sweeps with one recipient event. */
-  const shapes = (): [string, SipaBroadcastPlan][] => {
-    const two = sipaBroadcastPlan(table, CHAIN_ID, "deposit")
+  /** One row against two; two rows' sweeps ride one pair call. */
+  const shapes = (): [string, SipaSweepRoute[]][] => {
+    const two = sipaSweepRoutes(table, CHAIN_ID, "deposit")
     return [
-      ["1 notify + 1 op", { routes: two.routes.slice(0, 1), rows: two.rows.slice(0, 1) }],
-      ["1 notify + 2 ops", { routes: two.routes, rows: two.rows.slice(0, 1) }],
-      ["2 notifies + 2 ops", two],
+      ["notify + 1 op", two.slice(0, 1)],
+      ["notify + pair of 2 ops", two],
     ]
   }
 
@@ -369,19 +368,19 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
   })
 
   it("the relayer sweeps both rows' tokens sent to a freshly published address", async () => {
-    const plan = sipaBroadcastPlan(table, CHAIN_ID, "deposit")
-    expect(plan.routes.map((route) => route.token.toLowerCase())).toEqual(
+    const routes = sipaSweepRoutes(table, CHAIN_ID, "deposit")
+    expect(routes.map((route) => route.token.toLowerCase())).toEqual(
       table.rows.map((row) => row.bridge.underlying.toLowerCase()),
     )
     const sipa = await resolve(deployment.forwardingTable!)
     const fromBlock = await l1.getBlockNumber()
-    await publish(await broadcastCalls(sipa, plan))
+    await publish(await broadcastCalls(sipa, routes))
 
     // Funded only after the broadcast mined: nothing but the pre-broadcast tells the relayer about the address.
-    for (const route of plan.routes) await fund(route.token, sipa.sipaAddress, 10n ** 18n)
+    for (const route of routes) await fund(route.token, sipa.sipaAddress, 10n ** 18n)
     const sweeps = await swept(
       sipa.sipaAddress,
-      plan.routes.map((route) => route.token),
+      routes.map((route) => route.token),
       fromBlock,
     )
     console.log(
@@ -389,7 +388,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
         .map((sweep) => `${sweep.amount}@${sweep.txHash}`)
         .join(", ")}`,
     )
-    expect(sweeps).toHaveLength(plan.routes.length)
+    expect(sweeps).toHaveLength(routes.length)
   })
 
   /** The wallet's deposit sync over `wallet`, claiming each sweep on its row's L2 token through that wallet. */
@@ -447,19 +446,19 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
   }
 
   it("claims each row's sweep on its own L2 token, and a fresh device rebuilds both", async () => {
-    const plan = sipaBroadcastPlan(table, CHAIN_ID, "deposit")
+    const routes = sipaSweepRoutes(table, CHAIN_ID, "deposit")
     const rows = await sipaRows(table, CHAIN_ID, async (token) => ({
       symbol: await l1.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
       decimals: await l1.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
     }))
     const sipa = await resolve(deployment.forwardingTable!)
     const fromBlock = await l1.getBlockNumber()
-    await publish(await broadcastCalls(sipa, plan))
+    await publish(await broadcastCalls(sipa, routes))
     const sent = 10n ** 18n
-    for (const route of plan.routes) await fund(route.token, sipa.sipaAddress, sent)
+    for (const route of routes) await fund(route.token, sipa.sipaAddress, sent)
     await swept(
       sipa.sipaAddress,
-      plan.routes.map((route) => route.token),
+      routes.map((route) => route.token),
       fromBlock,
     )
 
@@ -521,10 +520,10 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
   })
 
   it("a repointed table derives a new address, and the earlier table's address still sweeps", async () => {
-    const plan = sipaBroadcastPlan(table, CHAIN_ID, "deposit")
+    const routes = sipaSweepRoutes(table, CHAIN_ID, "deposit")
     const at = nonce()
     const before = await resolve(deployment.forwardingTable!, recipient, at)
-    await publish(await broadcastCalls(before, plan))
+    await publish(await broadcastCalls(before, routes))
 
     // The repoint: a new table with the same rows, approved on the factory.
     const owner = await l1.readContract({
@@ -563,12 +562,10 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       ...deployment,
       forwardingTable: repointed,
     })
-    await publish(
-      await broadcastCalls(after, sipaBroadcastPlan(repointedTable, CHAIN_ID, "deposit")),
-    )
+    await publish(await broadcastCalls(after, sipaSweepRoutes(repointedTable, CHAIN_ID, "deposit")))
 
     const fromBlock = await l1.getBlockNumber()
-    const [first] = plan.routes
+    const [first] = routes
     await fund(first!.token, before.sipaAddress, 10n ** 18n)
     await fund(first!.token, after.sipaAddress, 10n ** 18n)
     const [old, fresh] = await Promise.all([
@@ -608,13 +605,13 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       user,
       classWitnesses: [],
     }
-    const innerCalls = async (plan: SipaBroadcastPlan) =>
+    const innerCalls = async (routes: SipaSweepRoute[]) =>
       (
         await Promise.all(
           (
             await broadcastCalls(
               await resolve(deployment.forwardingTable!, user),
-              plan,
+              routes,
               wallet,
               user,
             )
@@ -638,7 +635,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       )
 
     // The first broadcast subscribes, as a first Receive does.
-    const [, , two] = shapes()
+    const [, two] = shapes()
     const first = await innerCalls(two[1])
     await wallet.sendTx(
       await buildClaimSubscribePayload({
@@ -650,8 +647,8 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     )
     expect(await uses()).toBe(maxTx - 1)
 
-    for (const [label, plan] of shapes()) {
-      const calls = await innerCalls(plan)
+    for (const [label, routes] of shapes()) {
+      const calls = await innerCalls(routes)
       const payload = await buildClaimSponsorPayload({ ...common, innerCalls: calls })
       const { gasUsed } = await wallet.simulateTx(payload, sendOptions(calls))
       console.log(
@@ -674,11 +671,11 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     async () => {
       const prover = await setupAdditionalPXE(setup.node, undefined, { proverEnabled: true })
       const from = prover.accounts[0]!.getAddress()
-      for (const [label, plan] of shapes()) {
+      for (const [label, routes] of shapes()) {
         const sipa = await resolve(deployment.forwardingTable!)
         const payload = await new BatchCall(
           prover.wallet as never,
-          await broadcastCalls(sipa, plan, prover.wallet),
+          await broadcastCalls(sipa, routes, prover.wallet),
         ).request()
         const { gasUsed } = await prover.wallet.simulateTx(payload, { from })
         const started = Date.now()

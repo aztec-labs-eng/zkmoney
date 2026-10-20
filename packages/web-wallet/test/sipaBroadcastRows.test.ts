@@ -1,7 +1,7 @@
 /**
  * A deposit address's broadcast sweeps every row of the table the address commits to: one operation per row's token,
- * each through that row's subsidy, and the `SIPA` event on each row's L2 token. Relayers never rewrite an operation,
- * so a row the broadcast leaves out is never swept.
+ * each through that row's subsidy, and the `SIPA` event on the pinned bridge's L2 token. Relayers never rewrite an
+ * operation, so a row the broadcast leaves out is never swept.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
@@ -126,8 +126,8 @@ async function broadcast(forwardingTable: string) {
     },
   )
   expect(m.buildSipaSweepBroadcasts).toHaveBeenCalledOnce()
-  const [notifiers, , params] = m.buildSipaSweepBroadcasts.mock.calls[0]!
-  return { notifiers, params }
+  const [notifier, , params] = m.buildSipaSweepBroadcasts.mock.calls[0]!
+  return { notifier, params }
 }
 
 describe("a deposit address's broadcast", () => {
@@ -139,15 +139,15 @@ describe("a deposit address's broadcast", () => {
     m.readSipaDeployed.mockReset().mockResolvedValue(false)
   })
 
-  it("sweeps each row's token through that row's subsidy, and notifies on each row's L2 token", async () => {
-    const { notifiers, params } = await broadcast(TABLE)
+  it("sweeps each row's token through that row's subsidy, notified on the pinned bridge's L2 token", async () => {
+    const { notifier, params } = await broadcast(TABLE)
     const routes = TUPLES.map((tuple) => ({
       token: tuple.underlying,
       portal: tuple.portal,
       depositSubsidy: tuple.depositSubsidy,
     }))
     expect(params.routes).toEqual(routes)
-    expect(notifiers).toEqual(TUPLES.map(({ l2Token }) => ({ l2Token })))
+    expect(notifier).toEqual({ l2Token: TUPLES[0].l2Token })
     expect(m.assertSubsidySweepsSipa).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ routes, sipa: SIPA }),

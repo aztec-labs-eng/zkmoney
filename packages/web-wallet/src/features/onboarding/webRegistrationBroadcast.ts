@@ -49,7 +49,7 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../deposit/sipaSweep"
-import { getSipaSweepPlan } from "../deposit/sipaSweepPlan"
+import { getSipaSweepRoutes } from "../deposit/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -131,18 +131,18 @@ export async function registrationBroadcastCalls(
   // A registration settles on the fee token's row, so it sweeps through that bridge.
   const tuple = await getFeeTokenBridgeTuple(config)
   const l1 = l1PublicClient(config)
-  const plan = await getSipaSweepPlan(
+  const routes = await getSipaSweepRoutes(
     config,
     tuple,
     payload.sipaArgs,
     "registration",
     bridgeUnderlying(tuple),
   )
-  const [deployed, broadcaster, notifiers] = await Promise.all([
+  const [deployed, broadcaster, token] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
       if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
         await assertSubsidySweepsSipa(l1, {
-          routes: plan.routes,
+          routes,
           sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
           intent: OxideSipaIntent.Registration,
           deployArgs: payload.sipaArgs,
@@ -153,9 +153,9 @@ export async function registrationBroadcastCalls(
       return deployed
     }),
     registeredBroadcaster(wallet, tuple),
-    Promise.all(plan.l2Tokens.map((l2Token) => getWebOxideToken(wallet, contractService, l2Token))),
+    getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
   ])
-  return buildSipaSweepBroadcasts(notifiers, broadcaster, {
+  return buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
     sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
     resweepable: payload.sipaArgs.resweepable,
@@ -177,7 +177,7 @@ export async function registrationBroadcastCalls(
     }),
     operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
     chainId: BigInt(config.l1ChainId),
-    routes: plan.routes,
+    routes,
   })
 }
 
