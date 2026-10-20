@@ -25,7 +25,7 @@ import {
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { usdBalance, usdFigure, shortL1Addr } from "../../ui/format"
+import { usdBalance, shortL1Addr, tokenFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
@@ -58,7 +58,7 @@ import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { useTxAmountCap } from "../token/useTxAmountCap"
+import { useRowTxAmountCap } from "../token/useTxAmountCap"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -85,7 +85,8 @@ export function ExternalWalletPayModal({
   /** The payment confirmed on Ethereum. */
   onPaid?: () => void
 }) {
-  const txAmountCap = useTxAmountCap()
+  // The request names the token its payee is paid in: its row's cap and bucket apply.
+  const txAmountCap = useRowTxAmountCap(result.token)
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
@@ -143,7 +144,7 @@ export function ExternalWalletPayModal({
   const maxSend = maximumSendAtomic(route, valuation)
   const expired = result.deployment === "expired"
   const target: CapacityTarget =
-    result.deployment === "active" ? { kind: "active" } : { kind: "unproven" }
+    result.deployment === "active" ? { kind: "active", token: result.token } : { kind: "unproven" }
   const capacity = useTargetCapacity(target)
   const required: RequiredCredit =
     fixed && capacity.store
@@ -254,7 +255,7 @@ export function ExternalWalletPayModal({
           </span>
           {total && (
             <span className="ww-paylink-summary__note" data-testid="request-fee">
-              Includes a {usdFigure(fee)} deposit fee
+              Includes a {tokenFigure(fee, token.symbol)} deposit fee
             </span>
           )}
           {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
@@ -306,7 +307,7 @@ export function ExternalWalletPayModal({
                     <hr className="ww-divider" />
                     <div className="ww-deposit__fact">
                       <span>Fee</span>
-                      <b>{usdFigure(fee)}</b>
+                      <b>{tokenFigure(fee, token.symbol)}</b>
                     </div>
                   </>
                 )}
@@ -359,8 +360,8 @@ export function ExternalWalletPayModal({
               </p>
             ) : !total ? (
               <p className="ww-deposit__note">
-                Send more than {usdFigure(fee)}. That much is kept as the deposit fee. Anything at
-                or below it is lost.
+                Send more than {tokenFigure(fee, token.symbol)}. That much is kept as the deposit
+                fee. Anything at or below it is lost.
               </p>
             ) : (
               result.feeAtomic >= packet.amountAtomic && (
@@ -453,6 +454,7 @@ export function ExternalWalletPayModal({
           topic={aboutLimits}
           details={limitsDetails}
           capacity={sourceFromTarget(capacity)}
+          settlementSymbol={token.symbol}
           // The request page sits outside the account context; a visitor may have no account.
           account={false}
           onClose={() => setAboutLimits(undefined)}

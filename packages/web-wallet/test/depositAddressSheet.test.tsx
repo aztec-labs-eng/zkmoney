@@ -268,7 +268,7 @@ describe("DepositScreen with the address sheet", () => {
     await act(async () => land({ address: ADDRESS, name: "alice.oxide.eth" }))
   })
 
-  it("opens the drawer with the four rows, and the DAI note only for a non-DAI token", async () => {
+  it("opens the drawer with the four rows, the swap note for a swap input and the credit note for the row", async () => {
     await render()
     await openCoin("USDC")
     await openDrawer()
@@ -276,20 +276,23 @@ describe("DepositScreen with the address sheet", () => {
     for (const row of [
       "Minimum deposit$1",
       "Limit right now$2,500 incl. feesCheck again",
-      "Fee$0.25",
+      "Fee0.25 DAI",
       "Deposit arrival time~5 minutes",
     ]) {
       expect(drawer.textContent).toContain(row)
     }
     expect(byTestId("deposit-swap-note")!.textContent).toBe(
-      "Your balance is stored in DAI. Sending another token will automatically convert it to DAI at the current market price, so your balance might differ.",
+      "USDC is swapped to DAI at the market rate, so the DAI credited can differ.",
     )
 
     await closeSheet()
     await openCoin("DAI")
     await openDrawer()
-    expect(byTestId("address-limits")!.textContent).toContain("Fee$0.25")
+    expect(byTestId("address-limits")!.textContent).toContain("Fee0.25 DAI")
     expect(byTestId("deposit-swap-note")).toBeNull()
+    expect(byTestId("deposit-credit-note")!.textContent).toBe(
+      "Each DAI you send is credited as 1 DAI, less the fee.",
+    )
   })
 
   it("copies, says the address was copied, and then waits for the funds", async () => {
@@ -368,7 +371,9 @@ describe("DepositScreen with the address sheet", () => {
 
     expect(sheet()!.textContent).toContain("50 DAI spotted")
     expect(sheet()!.textContent).toContain("should arrive in about 5 minutes")
-    expect(byTestId("deposit-arriving")!.textContent).toBe("50 DAI sent · $49.75 arriving · ~5 min")
+    expect(byTestId("deposit-arriving")!.textContent).toBe(
+      "50 DAI sent · 49.75 DAI arriving · ~5 min",
+    )
     expect(byTestId("deposit-swap-line")).toBeNull()
     expect(sheet()!.textContent).toContain("You can close this screen.")
     expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
@@ -471,7 +476,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("Waiting for capacity")
     expect(sheet()!.textContent).not.toContain("should arrive in about")
     expect(byTestId("deposit-arriving")!.textContent).toBe(
-      "50 DAI sent · $49.75 arriving · once capacity frees up",
+      "50 DAI sent · 49.75 DAI arriving · once capacity frees up",
     )
   })
 
@@ -566,7 +571,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("can take longer than 5 minutes")
     expect(sheet()!.textContent).toContain("Waiting for capacity")
     expect(byTestId("deposit-arriving")!.textContent).toBe(
-      "500 DAI sent · $499.75 arriving · once capacity frees up",
+      "500 DAI sent · 499.75 DAI arriving · once capacity frees up",
     )
     expect(button("Close")).toBeDefined()
     expect(button("Open Activity")).toBeUndefined()

@@ -326,6 +326,7 @@ function PayAtAddress({
 }) {
   const { network } = getConfig()
   const decimals = tokenDecimalsForNetwork(network)
+  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? pay.tokenSymbol
   const overLimit = registrationOverLimit({
     token: pay.token,
     chainId: pay.chainId,
@@ -357,6 +358,7 @@ function PayAtAddress({
           topic={aboutLimits}
           details={{ capacity: <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p> }}
           capacity={sourceFromTarget(capacity)}
+          settlementSymbol={feeSymbol}
           onClose={() => setAboutLimits(undefined)}
         />
       )}

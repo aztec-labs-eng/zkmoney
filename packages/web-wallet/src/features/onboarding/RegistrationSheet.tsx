@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
@@ -28,7 +27,7 @@ import {
 } from "./steps/DepositTermsRows"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { useDepositTokens } from "../deposit/loadDepositFacts"
-import { useTxAmountCap } from "../token/useTxAmountCap"
+import { useRowTxAmountCap } from "../token/useTxAmountCap"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
@@ -179,7 +178,8 @@ function RegistrationSheetPayment({
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining =
     seen !== undefined && total !== undefined && total > seen ? total - seen : undefined
-  const txAmountCap = useTxAmountCap()
+  // A registration settles on the fee token's row, whichever token funds it.
+  const txAmountCap = useRowTxAmountCap(fundingTokens?.settlement.address)
   const overLimit = registrationOverLimit({
     token,
     chainId,
@@ -224,7 +224,9 @@ function RegistrationSheetPayment({
     )
   }
 
-  const warning = tokenSymbol !== WALLET_TOKEN_SYMBOL && (
+  // A swapped token's arrival sets the opening balance at the market rate.
+  const swapped = fundingTokens?.options.find((t) => t.symbol === tokenSymbol)?.swapped
+  const warning = swapped && (
     <p className="ww-reg-sheet__warn">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
       <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
@@ -279,7 +281,8 @@ function RegistrationSheetPayment({
               on <img src={ethIcon} alt="" width={20} height={20} /> {chainLabel}
             </span>
             <span className="ww-reg-sheet__fund-note">
-              Other tokens or networks can&apos;t be recovered.
+              Other tokens need manual recovery from Settings. Other networks can&apos;t be
+              recovered.
             </span>
           </span>
         </span>
@@ -357,7 +360,12 @@ function RegistrationSheetPayment({
             capacity: address && <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
           }}
           // Before the claim: no account yet, and the address will come from the active deployment.
-          capacity={address ? sourceFromTarget(registration.capacity) : { kind: "active" }}
+          capacity={
+            address
+              ? sourceFromTarget(registration.capacity)
+              : { kind: "active", token: fundingTokens?.settlement.address }
+          }
+          settlementSymbol={fundingTokens?.settlement.symbol}
           account={!!address}
           onClose={() => setAboutLimits(undefined)}
         />

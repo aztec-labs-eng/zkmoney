@@ -26,7 +26,7 @@ import {
   lapTimer,
 } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
-import { usdFigure, shortL1Addr } from "../../ui/format"
+import { shortL1Addr, tokenFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
@@ -46,6 +46,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
+  depositCreditNote,
   loadDepositDisplayFacts,
   settlementOf,
   useDepositTokensRead,
@@ -490,7 +491,7 @@ function DepositScreenBody({ onClose, tokens }: { onClose?: () => void; tokens: 
   const valuation = depositValuation(token, tokens)
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
-  const capacity = useTargetCapacity({ kind: "active" })
+  const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
   const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node)
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
   const capacityView = fundingCapacityView({
@@ -552,7 +553,9 @@ function DepositScreenBody({ onClose, tokens }: { onClose?: () => void; tokens: 
       />
       <LimitsRow
         label="Fee"
-        value={quoteFailed ? "Unavailable" : fee ? usdFigure(fee) : QUOTE_PENDING}
+        value={
+          quoteFailed ? "Unavailable" : fee ? tokenFigure(fee, settlement.symbol) : QUOTE_PENDING
+        }
         testId="deposit-fee"
         info={<InfoButton label="About the deposit fee" onClick={() => setAboutLimits("limit")} />}
         action={
@@ -577,13 +580,12 @@ function DepositScreenBody({ onClose, tokens }: { onClose?: () => void; tokens: 
           {FEE_UNAVAILABLE_NOTE}
         </p>
       )}
-      {swap && (
-        <p className="ww-deposit-sheet__fine" data-testid="deposit-swap-note">
-          Your balance is stored in {settlement.symbol}. Sending another token will automatically
-          convert it to {settlement.symbol} at the current market price, so your balance might
-          differ.
-        </p>
-      )}
+      <p
+        className="ww-deposit-sheet__fine"
+        data-testid={swap ? "deposit-swap-note" : "deposit-credit-note"}
+      >
+        {depositCreditNote(token, settlement)}
+      </p>
     </>
   )
   const limitsDetails = {
@@ -802,8 +804,9 @@ function DepositScreenBody({ onClose, tokens }: { onClose?: () => void; tokens: 
     : formatDepositDue(askLeft, settlement.decimals).replace(/\.00$/, "")
   const arriving =
     !swap && funded != null && depositFee != null
-      ? usdFigureGrouped(
+      ? tokenFigure(
           String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(depositFee))),
+          token.symbol,
         )
       : undefined
   const tagLabel = handle ? `@${handle}` : "your @tag"
@@ -1068,7 +1071,7 @@ function DepositScreenBody({ onClose, tokens }: { onClose?: () => void; tokens: 
                   label="Fee"
                   value={
                     depositFee != null
-                      ? usdFigure(depositFee)
+                      ? tokenFigure(depositFee, settlement.symbol)
                       : quoteFailed
                       ? "Unavailable"
                       : QUOTE_PENDING

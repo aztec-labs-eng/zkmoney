@@ -92,7 +92,7 @@ const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
   "../src/features/deposit/DepositScreen"
 )
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
-const { usdFigure } = await import("../src/ui/format")
+const { tokenFigure } = await import("../src/ui/format")
 import { seedBootConfig } from "./seedBootConfig"
 
 const FACTS = {
@@ -164,7 +164,7 @@ describe("DepositScreen — deposit quote", () => {
 
     expect(loadDepositDisplayFacts).toHaveBeenCalledTimes(2)
     expect(retry()).toBeNull()
-    expect(feeValue()).toBe(usdFigure(FACTS.fee))
+    expect(feeValue()).toBe(tokenFigure(FACTS.fee, "TEST"))
     expect(copyButton()?.disabled).toBe(false)
   })
 

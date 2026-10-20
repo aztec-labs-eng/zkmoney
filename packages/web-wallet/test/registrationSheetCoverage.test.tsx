@@ -40,14 +40,20 @@ vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal
   ),
 }))
 
-// The mainnet table: DAI settles, USDC and USDT are swapped into it.
+// The mainnet table: DAI settles, USDC and USDT are swapped into it. `usdcFee`: a table whose fee token is USDC.
+const table = vi.hoisted(() => ({ usdcFee: false }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
-  const { mainnetTokens, mockLoadDepositFacts } = await import("./support/depositTokens")
-  return mockLoadDepositFacts(importOriginal, mainnetTokens)
+  const { mainnetTokens, mockLoadDepositFacts, usdcFeeTokens } = await import(
+    "./support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
+    table.usdcFee ? usdcFeeTokens() : mainnetTokens(),
+  )
 })
 
 vi.mock("../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 10_000n * 10n ** 18n,
+  useRowTxAmountCap: () => 10_000n * 10n ** 18n,
 }))
 
 // The sheet's own content is covered elsewhere; this suite checks which context the terms open it in.
@@ -131,6 +137,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  table.usdcFee = false
 })
 
 describe("the sheet asks the quoted deposit and settles on the floor", () => {
@@ -286,7 +293,7 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     const funding = container.querySelector('[data-testid="registration-sheet-funding"]')
     expect(funding?.textContent).toContain("DAI, USDC or USDT")
     expect(funding?.textContent).toMatch(/on\s+Sepolia/)
-    expect(funding?.textContent).toContain("Other tokens or networks can't be recovered.")
+    expect(funding?.textContent).toContain("Other tokens need manual recovery from Settings.")
     // One logo per funding token, plus the network's.
     expect(funding?.querySelectorAll("img").length).toBe(4)
   })
@@ -298,6 +305,17 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     await render({ tokenSymbol: "USDC" })
     expect(notes()).toBe(1)
     expect(container.textContent).toContain("USDC")
+  })
+})
+
+describe("a table whose fee token is USDC", () => {
+  it("asks for USDC, with no swap line and no DAI", async () => {
+    table.usdcFee = true
+    await render({ tokenSymbol: "USDC" })
+    const funding = container.querySelector('[data-testid="registration-sheet-funding"]')
+    expect(funding?.textContent).toContain("USDC")
+    expect(container.querySelectorAll(".ww-reg-sheet__warn").length).toBe(0)
+    expect(container.textContent).not.toContain("DAI")
   })
 })
 

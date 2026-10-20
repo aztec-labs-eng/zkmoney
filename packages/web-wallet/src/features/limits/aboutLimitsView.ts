@@ -26,6 +26,8 @@ export interface OperationLimitFact {
 /** The tokens the policy values at a fixed $1 each. It is not a market price. */
 export interface NominalValuationFact {
   tokens: string[]
+  /** Some listed token is swapped into another row's token, so its credit is not known up front. */
+  swaps?: boolean
 }
 
 export interface ProductLimitFacts {
@@ -168,10 +170,10 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
   const notes: string[] = []
   const tokens = product.valuation?.tokens ?? []
   if ((deposit || withdrawal) && tokens.length > 0) {
-    notes.push(
-      nominalValuationNote(orList(tokens)),
-      "It does not set what a converted deposit credits or how much capacity it uses.",
-    )
+    notes.push(nominalValuationNote(orList(tokens)))
+    if (product.valuation?.swaps) {
+      notes.push("It does not set what a converted deposit credits or how much capacity it uses.")
+    }
   }
   if (deposit || withdrawal) {
     notes.push(
