@@ -1244,6 +1244,7 @@ export function MigrationDetectionMount() {
             {offer && external && !waiting && !swept ? (
               <PrimaryGradientButton
                 title={depositToUpgradeCopy.button}
+                isDisabled={figurePending}
                 onClick={() => setDepositing(true)}
               />
             ) : offer ? (

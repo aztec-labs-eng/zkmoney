@@ -318,6 +318,40 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     expect(target().address).toMatchObject({ address: "0x" + "12".repeat(20), publishing: true })
   })
 
+  it("offers the deposit only once the figure its lock holds is known", async () => {
+    withTokenService()
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: {
+        needsMigration: async () => true,
+        fundingTerms: async () => ({
+          fee: 5n * 10n ** 17n,
+          minimumAmount: 5n * 10n ** 17n + 1n,
+          token: "0x" + "34".repeat(20),
+          symbol: "DAI",
+          decimals: 18,
+        }),
+      },
+    })
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [],
+      residuals: [],
+      pendingWithdrawals: 0,
+    })
+    h.balance = { walletBalance: "0.00", balanceKnown: false }
+    try {
+      await render()
+      expect(button("Deposit funds & upgrade")!.disabled).toBe(true)
+
+      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      await render()
+      expect(button("Deposit funds & upgrade")!.disabled).toBe(false)
+    } finally {
+      h.balance = { walletBalance: "0.00", balanceKnown: true }
+    }
+  })
+
   it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
     markOldHoldingsRead("0xabc")
