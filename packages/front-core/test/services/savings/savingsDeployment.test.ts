@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
+  SkyFactoryMismatchError,
+  assertSkyFactoryPortals,
+  readSkyFactoryPortals,
   resolveSkySavings,
   savingsSourceExecutor,
   skyBridgesOfFactory,
@@ -202,5 +205,44 @@ describe("skyBridgesOfFactory", () => {
 
     expect(bridges?.main.portal).toBe(MAIN_PORTAL)
     expect(bridges?.savings.portal).toBe(SAVINGS_PORTAL)
+  })
+})
+
+describe("the Sky escrow factory's portals", () => {
+  const portalsClient = (dai: string, sUsds: string) => ({
+    readContract: vi.fn(
+      async ({ address, functionName }: { address: string; functionName: string }) => {
+        expect(address).toBe(FACTORY)
+        if (functionName === "DAI_PORTAL") return dai
+        if (functionName === "SUSDS_PORTAL") return sUsds
+        throw new Error(`unexpected read ${functionName}`)
+      },
+    ),
+  })
+  const savingsOf = async () =>
+    (await resolveSkySavings(factoryClient(), deploymentOf(manifest({ features: SKY_FEATURE }))))!
+
+  it("pass when the factory moves between the feature's DAI and sUSDS bridges, in any case", async () => {
+    const sky = await savingsOf()
+    const portals = await readSkyFactoryPortals(
+      portalsClient(MAIN_PORTAL.toUpperCase().replace("0X", "0x"), SAVINGS_PORTAL),
+      FACTORY,
+    )
+
+    expect(() => assertSkyFactoryPortals(portals, sky.deployments, FACTORY)).not.toThrow()
+  })
+
+  it("refuse a move when the factory deposits into other portals, or into the two the wrong way round", async () => {
+    const sky = await savingsOf()
+
+    for (const [dai, sUsds] of [
+      [MAIN_PORTAL, l1("9e")],
+      [SAVINGS_PORTAL, MAIN_PORTAL],
+    ]) {
+      const portals = await readSkyFactoryPortals(portalsClient(dai, sUsds), FACTORY)
+      expect(() => assertSkyFactoryPortals(portals, sky.deployments, FACTORY)).toThrow(
+        SkyFactoryMismatchError,
+      )
+    }
   })
 })

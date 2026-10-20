@@ -156,6 +156,51 @@ export async function skyBridgesOfFactory(
   return undefined
 }
 
+/** The two portals a Sky escrow factory's escrows deposit into: DAI's for a move out, sUSDS's for a move in. */
+export interface SkyFactoryPortals {
+  daiPortal: Address
+  sUsdsPortal: Address
+}
+
+/** `factory`'s `DAI_PORTAL()` and `SUSDS_PORTAL()`. Immutables, so a front reads them once per session. */
+export async function readSkyFactoryPortals(
+  client: Pick<PublicClient, "readContract">,
+  factory: Address,
+): Promise<SkyFactoryPortals> {
+  const read = (functionName: "DAI_PORTAL" | "SUSDS_PORTAL") =>
+    client.readContract({
+      address: factory,
+      abi: SkyEscrowFactoryAbi,
+      functionName,
+    }) as Promise<Address>
+  const [daiPortal, sUsdsPortal] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
+  return { daiPortal, sUsdsPortal }
+}
+
+/** The factory's escrows would deposit into other portals than the bridges the manifest pairs. */
+export class SkyFactoryMismatchError extends Error {
+  constructor(readonly factory: Address, readonly portals: SkyFactoryPortals) {
+    super(
+      `Savings is misconfigured on this network: the escrow factory ${factory} moves between ` +
+        `${portals.daiPortal} and ${portals.sUsdsPortal}, not this wallet's Main and Savings. Nothing was sent.`,
+    )
+  }
+}
+
+/** Throws unless `portals`, the factory's own, are the portals of the Main and Savings bridges. */
+export function assertSkyFactoryPortals(
+  portals: SkyFactoryPortals,
+  deployments: Pick<SavingsDeployments, "main" | "savings">,
+  factory: Address,
+): void {
+  if (
+    !sameAddress(portals.daiPortal, deployments.main.portal) ||
+    !sameAddress(portals.sUsdsPortal, deployments.savings.portal)
+  ) {
+    throw new SkyFactoryMismatchError(factory, portals)
+  }
+}
+
 export const tupleField = (tuple: OxideEnvTuple, field: keyof OxideEnvTuple): Address => {
   const value = tuple[field]
   if (typeof value !== "string" || !value) throw new Error(`oxide manifest lacks ${field}`)
