@@ -47,6 +47,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { REGISTRATION_MESSAGE_SECRET } from "@obsidion/sdk"
+import { deriveBootstrapKey } from "@obsidion/front-core"
 import { claimSponsorContext } from "../src/features/onboarding/claimSponsorship"
 import { registrationGateWitness } from "../src/features/onboarding/registrationRail"
 import { RAIL_REGISTERED } from "../src/features/onboarding/rails"
@@ -195,7 +196,9 @@ describe("the registration message a sponsored subscribe rides on", () => {
 
     const target = findRegistrationMessage.mock.calls[0][2]
     expect(target.fpc.toString()).toBe(FPC.toString())
-    expect(target.owner.toString()).toBe(OXIDE_ACCOUNT)
+    expect(target.bootstrap.toString()).toBe(
+      deriveBootstrapKey(new Fr(0xb00751n)).address.toLowerCase(),
+    )
     expect(target.namePortal.toString()).toBe(NAME_PORTAL)
     expect(target.nameHash.toString("hex")).toBe(NAME_HASH.slice(2))
     // The wallet's pinned identity, not the node's answer.
@@ -267,6 +270,8 @@ describe("the registration message a sponsored subscribe rides on", () => {
       HISTORIC_TUPLE.namePortal,
     )
     expect(findRegistrationMessage.mock.calls[0][2].fpc.toString()).toBe(FPC.toString())
-    expect(findRegistrationMessage.mock.calls[0][2].owner.toString()).toBe(OXIDE_ACCOUNT)
+    expect(findRegistrationMessage.mock.calls[0][2].bootstrap.toString()).toBe(
+      deriveBootstrapKey(new Fr(0xb00751n)).address.toLowerCase(),
+    )
   })
 })
