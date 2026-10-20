@@ -47,15 +47,15 @@ export async function sourceSipaSources(o: SourceSipaScan) {
         )
       : undefined
   if (chain.kind === "generation") {
-    if (!tuple.accountMetadataRegistry || !tuple.forwardingTable)
-      throw new Error("The source deployment has no resolver registry or forwarding table")
+    if (!tuple.accountMetadataRegistry)
+      throw new Error("The source deployment has no resolver registry")
     const senders = (
       await fetchHistoricalSipaResolverOperators(
         publicClient,
         tuple.accountMetadataRegistry as Address,
         await deploymentScanRange(publicClient, tuple, o.scanHead),
         {
-          forwardingTable: tuple.forwardingTable,
+          forwardingTable: tuple.forwardingTable ?? tuple.portal,
           resolverGatewayUrl: tuple.resolverGatewayUrl,
           ...resolverSelectionPolicy(getConfig().network),
         },

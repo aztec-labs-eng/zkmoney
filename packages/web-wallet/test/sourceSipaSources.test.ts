@@ -28,30 +28,36 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) 
 const { sourceSipaSources } = await import("../src/features/migration/sourceSipaSources")
 
 describe("sourceSipaSources", () => {
-  it("passes every historical source sender to the v5 bundle", async () => {
-    h.history.mockResolvedValue([{ l2Address: h.sender }, { l2Address: "rotated" }])
-    const sipaSources = vi.fn(async () => [])
-    const tuple = {
-      portal: "0xabc",
-      accountMetadataRegistry: "registry",
-      forwardingTable: "table",
-    } as never
-    const publicClient = {} as never
-    await sourceSipaSources({
-      chain: { kind: "generation", session: { address: "account", sipaSources } as never },
-      tuple,
-      publicClient,
-      masterSecret: {} as never,
-      scanHead: 42n,
-    })
-    expect(sipaSources).toHaveBeenCalledWith(
-      expect.objectContaining({ resolverL2Addresses: [h.sender, "rotated"] }),
-    )
-    expect(h.history).toHaveBeenCalledWith(
-      publicClient,
-      "registry",
-      { fromBlock: 1n, toBlock: 42n },
-      expect.objectContaining({ forwardingTable: "table" }),
-    )
-  })
+  it.each([
+    { forwardingTable: "table", expectedTarget: "table" },
+    { forwardingTable: undefined, expectedTarget: "0xabc" },
+  ])(
+    "passes historical senders with resolver target $expectedTarget",
+    async ({ forwardingTable, expectedTarget }) => {
+      h.history.mockResolvedValue([{ l2Address: h.sender }, { l2Address: "rotated" }])
+      const sipaSources = vi.fn(async () => [])
+      const tuple = {
+        portal: "0xabc",
+        accountMetadataRegistry: "registry",
+        forwardingTable,
+      } as never
+      const publicClient = {} as never
+      await sourceSipaSources({
+        chain: { kind: "generation", session: { address: "account", sipaSources } as never },
+        tuple,
+        publicClient,
+        masterSecret: {} as never,
+        scanHead: 42n,
+      })
+      expect(sipaSources).toHaveBeenCalledWith(
+        expect.objectContaining({ resolverL2Addresses: [h.sender, "rotated"] }),
+      )
+      expect(h.history).toHaveBeenCalledWith(
+        publicClient,
+        "registry",
+        { fromBlock: 1n, toBlock: 42n },
+        expect.objectContaining({ forwardingTable: expectedTarget }),
+      )
+    },
+  )
 })
