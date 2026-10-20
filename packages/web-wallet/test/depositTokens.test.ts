@@ -43,13 +43,14 @@ const L1 = parseAbi([
 
 const bridge = (key: string, token: Address, portal: Address, byte: string) => ({
   key,
+  bridgeId: `brg-${key}`,
   token,
   underlying: token,
   portal,
   l2Token: `0x${byte.repeat(32)}`,
 })
 
-const manifest = (bridges: ReturnType<typeof bridge>[]) => ({
+const manifest = (bridges: ReturnType<typeof bridge>[], extra: Record<string, unknown> = {}) => ({
   schemaVersion: "5",
   deployments: [
     {
@@ -61,6 +62,7 @@ const manifest = (bridges: ReturnType<typeof bridge>[]) => ({
       enclaveUrl: "https://enclave.example/rpc",
       forwardingTable: TABLE,
       feeToken: TEST,
+      ...extra,
       bridges,
     },
   ],
@@ -147,9 +149,31 @@ describe("loadDepositTokens", () => {
       ["TEST", 18, TEST, false],
       ["USD2", 6, USD2, false],
     ])
+    expect(tokens.offered).toEqual(tokens.options)
     expect((await sipaFundingTokens(two, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
     // A registration settles on the fee token's row only.
     expect(symbols(await loadDepositTokens(two, "registration"))).toEqual(["TEST"])
+  })
+
+  it("offers a feature's product row on no deposit surface, but sweeps and recovers it", async () => {
+    const sky = serve(
+      manifest([bridge("usd2", USD2, USD2_PORTAL, "b2"), bridge("test", TEST, TEST_PORTAL, "a1")], {
+        features: {
+          "fea-sky": {
+            project: "sky",
+            bridges: { sUsds: "brg-usd2", dai: "brg-test" },
+            contracts: {},
+          },
+        },
+      }),
+    )
+    const tokens = await loadDepositTokens(sky)
+
+    expect(symbols(tokens)).toEqual(["USD2", "TEST"])
+    expect(tokens.offered.map((t) => t.symbol)).toEqual(["TEST"])
+    expect(tokens.settlement.symbol).toBe("TEST")
+    expect((await sipaFundingTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
+    expect((await recoveryProbeTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
   })
 
   it("probes a recovery for every row's token, the named one first", async () => {

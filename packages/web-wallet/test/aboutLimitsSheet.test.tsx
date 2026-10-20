@@ -7,6 +7,7 @@ import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
 const ACTIVE_KEY = { chainId: 1, portal: "0x1111111111111111111111111111111111111111", token: DAI }
 const freshState = {
   status: "fresh",
@@ -49,11 +50,24 @@ const DAI_OPTION: DepositTokenOption = {
   settlesIn: DAI,
   swapped: false,
 }
+const USDC_OPTION: DepositTokenOption = {
+  symbol: "USDC",
+  address: USDC,
+  decimals: 6,
+  icon: "",
+  settlesIn: DAI,
+  swapped: true,
+}
+/** sUSDS is Savings' row: accepted, but not Main's to offer. */
+const SUSDS_OPTION: DepositTokenOption = {
+  ...DAI_OPTION,
+  symbol: "sUSDS",
+  address: SUSDS,
+  settlesIn: SUSDS,
+}
 const ACCEPTED: DepositTokens = {
-  options: [
-    DAI_OPTION,
-    { symbol: "USDC", address: USDC, decimals: 6, icon: "", settlesIn: DAI, swapped: true },
-  ],
+  options: [DAI_OPTION, USDC_OPTION, SUSDS_OPTION],
+  offered: [DAI_OPTION, USDC_OPTION],
   settlement: DAI_OPTION,
 }
 const tokens = vi.hoisted(() => ({ read: undefined as unknown }))
@@ -157,7 +171,7 @@ describe("AboutLimitsSheet", () => {
 })
 
 describe("WalletAboutLimitsSheet", () => {
-  it("reads the allowance again on opening and shows the valuation matched by address", async () => {
+  it("reads the allowance again on opening and values Main's tokens matched by address", async () => {
     allowance.snapshot = {
       status: "ready",
       scope: "s",
@@ -174,6 +188,7 @@ describe("WalletAboutLimitsSheet", () => {
     expect(byTestId("about-limits-operation")?.textContent).toContain(
       "The limit counts 1 DAI or USDC as $1. This is a fixed rate, not a market price.",
     )
+    expect(byTestId("about-limits-operation")?.textContent).not.toContain("sUSDS")
     expect(byTestId("about-limits-sponsorship")?.dataset.state).toBe("not-subscribed")
     // Settings and new funding show the active bucket from the shared registry.
     expect(capacity.store).toHaveBeenCalledWith(ACTIVE_KEY)

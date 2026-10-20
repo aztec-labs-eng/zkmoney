@@ -43,12 +43,12 @@ export function formatDepositSeen(amount: bigint, decimals: number): string {
  * line rather than a price, since anything else sent to the address strands there. Empty until the table is read.
  */
 export function fundingAssetsLabel(tokens: DepositTokens | undefined): string {
-  return listLabel(tokens?.options.map((token) => token.symbol) ?? []) ?? ""
+  return listLabel(tokens?.offered.map((token) => token.symbol) ?? []) ?? ""
 }
 
 /** The tokens a registration may be funded with that are swapped into the fee token first. */
 export function swapAssetsLabel(tokens: DepositTokens | undefined): string | undefined {
-  return listLabel(tokens?.options.filter((t) => t.swapped).map((token) => token.symbol) ?? [])
+  return listLabel(tokens?.offered.filter((t) => t.swapped).map((token) => token.symbol) ?? [])
 }
 
 function listLabel(symbols: string[]): string | undefined {

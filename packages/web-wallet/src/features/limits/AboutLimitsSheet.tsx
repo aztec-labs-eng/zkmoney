@@ -81,7 +81,7 @@ function PolicyAndCapacitySheet({
 
   const facts: AboutLimitsFacts = {
     product: productLimitFacts({
-      tokens: depositTokens?.options ?? [],
+      tokens: depositTokens?.offered ?? [],
       valuationOf: depositTokens ? (token) => depositValuation(token, depositTokens) : undefined,
     }),
     capacity: shared.facts,

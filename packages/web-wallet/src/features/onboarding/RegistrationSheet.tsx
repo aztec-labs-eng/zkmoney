@@ -277,7 +277,7 @@ function RegistrationSheetPayment({
           <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">
             <span className="ww-reg-sheet__fund-row">
               <span className="ww-reg-sheet__fund-logos">
-                {fundingTokens?.options.map((t) => (
+                {fundingTokens?.offered.map((t) => (
                   <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
                 ))}
               </span>

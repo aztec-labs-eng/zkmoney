@@ -33,14 +33,12 @@ export function tokenOption(
 /** The DAI row and the mainnet stablecoins its SIPA swaps into DAI; `dai` stands in for its address. */
 export function mainnetTokens(dai: Address = MAINNET_DAI): DepositTokens {
   const settlement = tokenOption("DAI", dai)
-  return {
-    options: [
-      settlement,
-      tokenOption("USDC", MAINNET_USDC, 6, dai),
-      tokenOption("USDT", MAINNET_USDT, 6, dai),
-    ],
+  const options = [
     settlement,
-  }
+    tokenOption("USDC", MAINNET_USDC, 6, dai),
+    tokenOption("USDT", MAINNET_USDT, 6, dai),
+  ]
+  return { options, offered: options, settlement }
 }
 
 export const ROW_DAI = "0x00000000000000000000000000000000000000da" as Address
@@ -53,19 +51,27 @@ export const ROW_USDC = "0x00000000000000000000000000000000000000c6" as Address
 export function twoRowTokens(settles: "DAI" | "USDC" = "DAI"): DepositTokens {
   const dai = tokenOption("DAI", ROW_DAI)
   const usdc = tokenOption("USDC", ROW_USDC, 6)
-  return { options: [dai, usdc], settlement: settles === "DAI" ? dai : usdc }
+  return { options: [dai, usdc], offered: [dai, usdc], settlement: settles === "DAI" ? dai : usdc }
+}
+
+export const ROW_SUSDS = "0x000000000000000000000000000000000000005d" as Address
+
+/** A Sky table: Main's DAI row and the sUSDS row Savings binds, which a SIPA accepts but no deposit surface offers. */
+export function savingsRowTokens(): DepositTokens {
+  const dai = tokenOption("DAI", ROW_DAI)
+  return { options: [tokenOption("sUSDS", ROW_SUSDS), dai], offered: [dai], settlement: dai }
 }
 
 /** A registration on a two-row table whose fee token is USDC: only the fee token's row is listed. */
 export function usdcFeeTokens(): DepositTokens {
   const usdc = tokenOption("USDC", ROW_USDC, 6)
-  return { options: [usdc], settlement: usdc }
+  return { options: [usdc], offered: [usdc], settlement: usdc }
 }
 
 /** A one-row table of `token`. */
 export function singleToken(token: Address, symbol = "DAI", decimals = 18): DepositTokens {
   const settlement = tokenOption(symbol, token, decimals)
-  return { options: [settlement], settlement }
+  return { options: [settlement], offered: [settlement], settlement }
 }
 
 /**

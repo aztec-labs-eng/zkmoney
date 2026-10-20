@@ -65,7 +65,11 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const own = singleToken(MANIFEST_TOKEN, "TEST")
   return mockLoadDepositFacts(
     importOriginal,
-    () => ({ ...own, options: [...own.options, ...extraCoins] }),
+    () => ({
+      ...own,
+      options: [...own.options, ...extraCoins],
+      offered: [...own.offered, ...extraCoins],
+    }),
     async () => ({
       fee: "0.25",
       token: MANIFEST_TOKEN,
