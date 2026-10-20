@@ -138,3 +138,33 @@ it("stamps when each read landed, and keeps the last stamp through a failed one"
     warn.mockRestore()
   }
 })
+
+it("reads the accepted tokens again on the next poll after that read failed", async () => {
+  vi.useFakeTimers()
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  const el = document.createElement("div")
+  const root = createRoot(el)
+  const config = {} as WebWalletConfig
+  const token = "0x0000000000000000000000000000000000000001" as Address
+  const address = "0x0000000000000000000000000000000000000002" as Address
+  accepted.tokens = undefined
+  function View() {
+    const { balance } = useDepositWatch(config, { token, address })
+    return <span>{String(balance)}</span>
+  }
+  try {
+    readContract.mockReset()
+    readContract.mockResolvedValue(5n * 10n ** 18n)
+    await act(async () => root.render(<View />))
+    expect(el.textContent).toBe("0")
+    accepted.tokens = singleToken(token)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(el.textContent).toBe("5000000000000000000")
+  } finally {
+    await act(async () => root.unmount())
+    vi.useRealTimers()
+    warn.mockRestore()
+  }
+})
