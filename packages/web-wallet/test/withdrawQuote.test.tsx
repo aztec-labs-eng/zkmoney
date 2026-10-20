@@ -6,9 +6,10 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { formatUnits, parseGwei, parseUnits, type Address } from "viem"
+import { formatUnits, getAddress, parseGwei, parseUnits, type Address } from "viem"
 import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  ExecutorFeeNote,
   SWAP_QUOTE_REFRESH_MS,
   settledFloor,
   SwapFeeNote,
@@ -27,6 +28,7 @@ import type { WithdrawalReceiveAsset } from "../src/features/withdraw/withdrawAs
 const TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
 const FEE = 10n ** 17n
+const BENEFICIARY = getAddress(`0x${"fe".repeat(20)}`)
 const readFee = async () => FEE
 /** What every route takes before its own tips: the executor's fee and the release's relayer tip. */
 const RELEASE = FEE + WITHDRAW_RELAYER_TIP
@@ -52,6 +54,7 @@ function Harness({
   sourceKey,
   simulate,
   readExecutorFee = readFee,
+  beneficiary,
   proverTip,
   onState,
 }: {
@@ -61,10 +64,15 @@ function Harness({
   sourceKey?: string
   simulate: SimulateSwap
   readExecutorFee?: () => Promise<bigint>
+  beneficiary?: Address
   proverTip?: bigint
   /** Every render's status, so a one-frame flash the DOM no longer holds is still catchable. */
   onState?: (state: WithdrawalQuoteState) => void
 }) {
+  const readExecutor = React.useCallback(
+    async () => ({ fee: await readExecutorFee(), beneficiary }),
+    [readExecutorFee, beneficiary],
+  )
   const state = useSwapSimulation({
     receiveAsset,
     amountAtomic,
@@ -72,7 +80,7 @@ function Harness({
     network,
     sourceKey,
     simulate,
-    readFee: readExecutorFee,
+    readExecutor,
     proverTip,
     debounceMs: 300,
   })
@@ -81,6 +89,7 @@ function Harness({
     <>
       <WithdrawalEstimate receiveAsset={receiveAsset} state={state} />
       <SwapFeeNote state={state} />
+      <ExecutorFeeNote state={state} />
       <SwapGasWarning state={state} amountAtomic={amountAtomic} />
       <output data-testid="floor">{swapFloorAtomic(state).toString()}</output>
     </>
@@ -169,6 +178,16 @@ describe("useSwapSimulation", () => {
     expect(container.textContent).toContain("2 DAI")
     expect(floor()).toBe(RELEASE)
     expect(simulate).not.toHaveBeenCalled()
+  })
+
+  it("says what the executor's fee is and who receives it", async () => {
+    await render({ receiveAsset: "DAI", simulate: vi.fn(), beneficiary: BENEFICIARY })
+    expect(container.textContent).toContain("Includes a $0.10 protocol fee paid to 0xfefeF…efEfe.")
+    expect(container.querySelector(`[title="${BENEFICIARY}"]`)).not.toBeNull()
+
+    await render({ receiveAsset: "DAI", simulate: vi.fn(), readExecutorFee: async () => 0n })
+    await tick(0)
+    expect(container.textContent).not.toContain("protocol fee")
   })
 
   it("closes the direct route while the executor's fee cannot be read", async () => {

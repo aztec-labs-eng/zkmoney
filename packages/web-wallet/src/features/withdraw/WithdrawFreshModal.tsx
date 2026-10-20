@@ -42,6 +42,7 @@ import { Warning } from "../../ui/Warning"
 import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
+  ExecutorFeeNote,
   SwapFeeNote,
   settledFloor,
   useSwapSimulation,
@@ -432,6 +433,7 @@ export function WithdrawFreshModal({
               <DepositFact label="Withdrawal fee">
                 <b>{dollars(feeAtomic)}</b>
               </DepositFact>
+              <ExecutorFeeNote state={quote} />
               {/* An escrow's swap tip is the bulk of the fee: say what it was priced on, once the
                   whole fee above it is. */}
               {!direct && feeAtomic !== undefined && <SwapFeeNote state={quote} />}
