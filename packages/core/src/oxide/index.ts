@@ -13,7 +13,7 @@
 // supplies the enclave the migration burn is co-signed against.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
-import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
+import type { OxideEnvProfile, OxideEnvTuple, OxideFeature } from "../types/index.js"
 import {
   bridgeByToken,
   deploymentOfTuples,
@@ -309,6 +309,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     token: requirePattern(entry.token, L1_ADDRESS, "token"),
     underlying: requirePattern(entry.underlying ?? entry.token, L1_ADDRESS, "underlying"),
     bridgeKey: optionalString(entry.key),
+    bridgeId: optionalString(entry.bridgeId),
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
     enclaveUrl: requireHttpUrl(entry.enclaveUrl, "enclaveUrl"),
     pcr0: optionalString(entry.pcr0) ?? "",
@@ -346,12 +347,42 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactoryV2: optionalString(entry.swapEscrowFactoryV2),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
+    features: parseFeatures(entry.features),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+const isStringRecord = (value: unknown): value is Record<string, string> =>
+  isRecord(value) && Object.values(value).every((v) => typeof v === "string")
+
+/**
+ * The deployment's `features`, by ID. A feature serves only its own bridges, so a malformed one is left out rather
+ * than failing the deployment; its contracts and roles are checked where they are used.
+ */
+function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
+  if (!isRecord(value)) return undefined
+  return Object.freeze(
+    Object.entries(value).flatMap(([id, feature]) =>
+      isRecord(feature) &&
+      typeof feature.project === "string" &&
+      /\S/.test(feature.project) &&
+      isStringRecord(feature.bridges) &&
+      isStringRecord(feature.contracts)
+        ? [
+            Object.freeze({
+              id,
+              project: feature.project,
+              bridges: Object.freeze({ ...feature.bridges }),
+              contracts: Object.freeze({ ...feature.contracts }),
+            }),
+          ]
+        : [],
+    ),
+  )
 }
 
 function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
@@ -493,6 +524,32 @@ export function assertProdOxideDeployment(
       )
     }
   }
+}
+
+/**
+ * Every deployment of the manifest, each bridge parsed, in document order. With `opts`, each must pass the mainnet
+ * gate as {@link pinnedOxideDeployment} applies it. A deployment that is malformed or fails the gate is skipped.
+ */
+export function oxideManifestDeployments(
+  manifest: unknown,
+  opts?: ExtractOxideEnvTupleOptions,
+): OxideDeployment[] {
+  return oxideManifestGroups(manifest).flatMap((group) => {
+    try {
+      const tuples = group.map((entry) => parseDeployment(entry).tuple) as [
+        OxideEnvTuple,
+        ...OxideEnvTuple[],
+      ]
+      const deployment = deploymentOfTuples(tuples)
+      if (opts) {
+        for (const tuple of tuples) assertProdOxideTuple(tuple, opts)
+        assertProdOxideDeployment(deployment, opts)
+      }
+      return [deployment]
+    } catch {
+      return []
+    }
+  })
 }
 
 export interface LoadOxideManifestOpts {

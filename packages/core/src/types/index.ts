@@ -138,6 +138,21 @@ export interface ContractServiceConfig {
  * triple is ATOMIC and always comes from one manifest entry (the enclave's identity is verified
  * against the on-chain portal binding), so consumers must never mix it across entries.
  */
+/**
+ * Contracts that serve bridges beside their portals, such as an escrow factory that moves funds between two of them:
+ * one entry of an oxide deployment's `features`.
+ */
+export interface OxideFeature {
+  /** The feature's ID, e.g. `fea-sky-v6`. */
+  id: string
+  /** The Etherplan project that deployed it, e.g. `sky`. */
+  project: string
+  /** Role → the ID of the bridge it binds in that role. */
+  bridges: Readonly<Record<string, string>>
+  /** Name → L1 address. */
+  contracts: Readonly<Record<string, string>>
+}
+
 export interface OxideEnvTuple {
   /** The deployment's `label` (its SSM scope and fleet name). */
   version: string
@@ -167,6 +182,8 @@ export interface OxideEnvTuple {
   underlying?: string
   /** The bridge's forwarding-table row key, e.g. `dai`; absent on a bridge that serves no table. */
   bridgeKey?: string
+  /** The bridge's ID, e.g. `brg-dai-v6`: what a feature binds it by. */
+  bridgeId?: string
   /** L2 oxide-token address (32-byte hex). */
   l2Token: string
   /** Public TEE proxy /rpc endpoint for this version's enclave. */
@@ -231,8 +248,13 @@ export interface OxideEnvTuple {
    *  `swapEscrowFactory` key names a factory with another layout and is never read. Without this key the wallet offers
    *  no swap routes. */
   swapEscrowFactoryV2?: string
-  /** L1 SkyEscrowFactory that moves funds between this deployment and its Sky savings deployment. */
+  /**
+   * L1 SkyEscrowFactory published beside the deployment's fields, on a manifest that lists no Sky feature. A deployment
+   * that lists one names its factory in {@link OxideEnvTuple.features}.
+   */
   skyEscrowFactory?: string
+  /** The deployment's features, in manifest order. */
+  features?: readonly OxideFeature[]
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
    *  tip is priced by simulating the relayer's exact `execute` call against it. */
   operationExecutor?: string

@@ -9,7 +9,9 @@ import {
   extractPinnedOxideEnvTuple,
   feeTokenBridge,
   feeTokenRow,
+  featureBridge,
   loadOxideDeployment,
+  oxideManifestDeployments,
   pinnedEntryPolicy,
   pinnedOxideDeployment,
   rowSweepFee,
@@ -43,6 +45,7 @@ const shared = {
 
 const bridge = (key, token, portal, byte) => ({
   key,
+  bridgeId: `brg-${key}-v6`,
   token,
   underlying: token,
   portal,
@@ -232,5 +235,119 @@ test("the mainnet tuple read gates the pinned bridge's siblings too", async () =
       fetchImpl: async () => ({ ok: true, status: 200, json: async () => manifest }),
     }),
     /plainWithdrawalExecutor/,
+  )
+})
+
+const FACTORY = "0x00000000000000000000000000000000000000fa"
+const EXECUTOR = "0x00000000000000000000000000000000000000fe"
+
+const withFeature = (bridges = { usdc: "brg-usdc-v6", dai: "brg-dai-v6" }) => {
+  const manifest = twoBridges()
+  manifest.deployments[0].features = {
+    "fea-swap-v6": {
+      project: "swap",
+      bridges,
+      contracts: { escrowFactory: FACTORY, withdrawalExecutor: EXECUTOR },
+    },
+  }
+  return manifest
+}
+
+test("a deployment lists its features and each feature's bridges by role", () => {
+  const { deployment } = pinnedOxideDeployment(withFeature(), { portal: DAI_PORTAL })
+  const [feature] = deployment.features
+
+  assert.equal(feature.id, "fea-swap-v6")
+  assert.equal(feature.project, "swap")
+  assert.deepEqual(feature.contracts, { escrowFactory: FACTORY, withdrawalExecutor: EXECUTOR })
+  assert.equal(featureBridge(deployment, feature, "usdc")?.portal, USDC_PORTAL)
+  assert.equal(featureBridge(deployment, feature, "dai")?.id, "brg-dai-v6")
+  assert.equal(featureBridge(deployment, feature, "eur"), undefined)
+})
+
+test("a deployment without features lists none", () => {
+  const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
+
+  assert.equal(deployment.features, undefined)
+})
+
+test("a malformed feature is left out, and the deployment still loads", () => {
+  const manifest = withFeature()
+  manifest.deployments[0].features["fea-bad-v6"] = {
+    project: "bad",
+    bridges: ["brg-usdc-v6"],
+    contracts: {},
+  }
+
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+
+  assert.deepEqual(
+    deployment.features.map((f) => f.id),
+    ["fea-swap-v6"],
+  )
+})
+
+test("the mainnet gate holds no feature against its deployment; a feature's use checks it", () => {
+  const policy = pinnedEntryPolicy({ network: Network.MAINNET, expectedGitSha: GIT_SHA })
+  const manifest = withFeature({ usdc: "brg-usdc-v5" })
+  manifest.deployments[0].features["fea-swap-v6"].contracts.escrowFactory = `0x${"0".repeat(40)}`
+
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, policy)
+
+  assert.equal(featureBridge(deployment, deployment.features[0], "usdc"), undefined)
+})
+
+test("loadOxideDeployment keeps the features through the mainnet overlay", async () => {
+  const { deployment } = await loadOxideDeployment({
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: USDC_PORTAL,
+    network: Network.MAINNET,
+    expectedGitSha: GIT_SHA,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => withFeature() }),
+  })
+
+  assert.equal(featureBridge(deployment, deployment.features[0], "usdc")?.portal, USDC_PORTAL)
+})
+
+test("the manifest's deployments skip one with a malformed entry", () => {
+  const manifest = withFeature()
+  manifest.deployments.push({
+    ...shared,
+    label: "v6.0.1",
+    bridges: [{ ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), l2Token: "0x1" }],
+  })
+  manifest.deployments.push({
+    ...shared,
+    label: "v6.0.2",
+    bridges: [bridge("eur", USDC, `0x${"4e".repeat(20)}`, "d4")],
+  })
+
+  assert.deepEqual(
+    oxideManifestDeployments(manifest).map((d) => [d.label, d.features?.length ?? 0]),
+    [
+      ["v6.0.0", 1],
+      ["v6.0.2", 0],
+    ],
+  )
+})
+
+test("the manifest's deployments skip one that fails the mainnet gate when asked to hold them to it", () => {
+  const manifest = withFeature()
+  manifest.deployments.push({
+    ...shared,
+    label: "v6.0.1",
+    bridges: [
+      { ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), plainWithdrawalExecutor: undefined },
+    ],
+  })
+  const gate = { requireProdSchema: true }
+
+  assert.deepEqual(
+    oxideManifestDeployments(manifest).map((d) => d.label),
+    ["v6.0.0", "v6.0.1"],
+  )
+  assert.deepEqual(
+    oxideManifestDeployments(manifest, gate).map((d) => d.label),
+    ["v6.0.0"],
   )
 })
