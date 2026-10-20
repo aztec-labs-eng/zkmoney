@@ -36,15 +36,15 @@ export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): 
 }
 
 /**
- * The oxide manifest tuple for the active profile, fetched once per profile —
- * `loadOxideManifestTuple` is a bare HTTP fetch, and the SIPA sync loop reads
- * the tuple every tick. A failed fetch is not sticky; the next call retries.
+ * The pinned bridge's tuple for the active profile, read once per profile off the manifest fetch
+ * {@link getOxideDeployment} makes, so the tuple and the table always come from one republish. The SIPA sync loop
+ * reads the tuple every tick. A failed fetch is not sticky; the next call retries.
  */
 export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   const key = cacheKey(config)
   if (cached?.key !== key) {
-    const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network }).then(
-      (loaded) => withRegistryController(config, loaded),
+    const tuple = getOxideDeployment(config).then(({ pinned }) =>
+      withRegistryController(config, pinned.tuple),
     )
     cached = { key, tuple }
     tuple.catch(() => {
