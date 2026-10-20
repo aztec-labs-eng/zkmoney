@@ -62,6 +62,7 @@ import {
   selfSipaNonce,
   type SelfResolvedSipa,
   type SipaIntent,
+  type SipaSweepRoute,
   BroadcasterContract,
   SipaSelfResolver,
   type TokenService,
@@ -77,6 +78,7 @@ import {
   BroadcastAbandoned,
   BroadcastDeferred,
   setupSipaDiscovery,
+  sipaBroadcastPlan,
   syncSipaDeposits,
   SIPADepositStore,
   upsertDepositL1WalletContact,
@@ -94,7 +96,12 @@ import {
 } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  getSipaDeploymentTable,
+  l1PublicClient,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
@@ -1217,11 +1224,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         : await this.recordedPublishInputs(entry.address, tuple)
     if (!inputs) throw new BroadcastAbandoned("The address no longer derives")
     const { address, user, messageSecret, intent, sipaArgs } = inputs
-    const deployed = await readSipaDeployed(this.publicClient, address)
+    const [deployed, plan] = await Promise.all([
+      readSipaDeployed(this.publicClient, address),
+      this.broadcastPlan(tuple, sipaArgs),
+    ])
     if (!deployed && !("recoveryAddress" in sipaArgs)) {
       await assertSubsidySweepsSipa(this.publicClient, {
-        depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
-        portal: requireTupleField(tuple, "portal") as Address,
+        routes: plan.routes,
         sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
         intent: OxideSipaIntent.Deposit,
         deployArgs: sipaArgs,
@@ -1241,13 +1250,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
     onStage?.("broadcasting")
-    const token = await getWebOxideToken(
-      wallet,
-      contractService,
-      requireTupleField(tuple, "l2Token"),
+    const notifiers = await Promise.all(
+      plan.l2Tokens.map((l2Token) => getWebOxideToken(wallet, contractService, l2Token)),
     )
     const broadcaster = await this.broadcasterFor(wallet, tuple)
-    const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
+    const interactions = buildSipaSweepBroadcasts(notifiers, broadcaster, {
       recipient: user,
       sharedSecretSalt: messageSecret,
       resweepable: sipaArgs.resweepable,
@@ -1260,11 +1267,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       intentData: intent.intentData,
       proofs: intent.proofs,
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-      depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(this.config.l1ChainId),
-      // TODO(benesjan): the relayer copies this sweep for each other token it accepts.
-      // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-      tokens: [requireTupleField(tuple, "token") as Address],
+      routes: plan.routes,
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,
@@ -1301,6 +1305,31 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
     return txHash
+  }
+
+  /**
+   * What a broadcast of the SIPA sweeps: every deposit row of the table it commits to, each row's L2 token notified. A
+   * legacy SIPA commits to no table and sweeps the pinned bridge alone.
+   */
+  private async broadcastPlan(
+    tuple: OxideEnvTuple,
+    sipaArgs: SipaPublishInputs["sipaArgs"],
+  ): Promise<{ routes: SipaSweepRoute[]; l2Tokens: string[] }> {
+    if ("recoveryAddress" in sipaArgs) {
+      return {
+        routes: [
+          {
+            token: requireTupleField(tuple, "token") as Address,
+            portal: requireTupleField(tuple, "portal") as Address,
+            depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
+          },
+        ],
+        l2Tokens: [requireTupleField(tuple, "l2Token")],
+      }
+    }
+    const table = await getSipaDeploymentTable(this.config, sipaArgs.forwardingTable)
+    const { routes, rows } = sipaBroadcastPlan(table, this.config.l1ChainId, "deposit")
+    return { routes, l2Tokens: rows.map((row) => row.bridge.l2Token) }
   }
 
   async broadcastTxHashes(
