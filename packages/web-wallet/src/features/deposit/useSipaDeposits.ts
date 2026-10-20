@@ -263,7 +263,7 @@ export function SipaDepositsMount() {
  * the full loop claims once the wallet routes mount. Outside the asset layer, which signup stays out
  * of for the same reason.
  */
-export function SignupDepositsMount() {
+export function SignupDepositsMount({ recipient }: { recipient: string }) {
   const { obsidionWallet } = useAztecContext()
   const gateway = getSipaDepositGateway()
   useEffect(() => {
@@ -272,7 +272,7 @@ export function SignupDepositsMount() {
     let timer: ReturnType<typeof setTimeout>
     const runOnce = async () => {
       try {
-        await gateway.observe(obsidionWallet)
+        await gateway.observe(obsidionWallet, recipient)
       } catch (e) {
         console.warn("[sipaDeposits] signup observation failed (will retry):", e)
       } finally {
@@ -284,6 +284,6 @@ export function SignupDepositsMount() {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [gateway, obsidionWallet])
+  }, [gateway, obsidionWallet, recipient])
   return null
 }

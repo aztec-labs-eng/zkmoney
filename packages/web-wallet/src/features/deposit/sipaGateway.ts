@@ -492,7 +492,7 @@ export interface SipaDepositGateway {
     opts?: { onProgress?: (done: number, total: number) => void },
   ): Promise<SipaDepositSyncResult | null>
   /** An observe-only pass: L1 reads and record writes, no PXE work. Returns null while locked. */
-  observe(wallet: ObsidionWallet): Promise<SipaDepositSyncResult | null>
+  observe(wallet: ObsidionWallet, recipient: string): Promise<SipaDepositSyncResult | null>
   /**
    * Polls the addresses the resolver can hand out for this wallet's account and records a funded one
    * at once. `onFunded` runs after a tick recorded one.
@@ -1519,12 +1519,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * The observe-only pass signup runs while its registration holds custody: L1 reads and record
-   * writes, no PXE work. The recipient comes from the stored identity, so no account is built.
+   * writes, no PXE work. `recipient` is the registration's account, so none is built.
    */
-  async observe(wallet: ObsidionWallet): Promise<SipaDepositSyncResult | null> {
+  async observe(wallet: ObsidionWallet, recipient: string): Promise<SipaDepositSyncResult | null> {
     const msk = await getAuthService().getSecretKey()
-    const identity = loadWalletIdentity()
-    if (!msk || !identity) return null
+    if (!msk) return null
     const tuple = await getOxideTuple(this.config)
     const meta = await this.tokenMeta()
     const token = {
@@ -1533,7 +1532,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       decimals: meta.decimals,
     }
     return syncSipaDeposits({
-      ...this.syncDeps(wallet, tuple, token, msk, AztecAddress.fromStringUnsafe(identity.address)),
+      ...this.syncDeps(wallet, tuple, token, msk, AztecAddress.fromStringUnsafe(recipient)),
       observeOnly: true,
     })
   }

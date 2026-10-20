@@ -90,13 +90,16 @@ export function useNameClaimPending(): boolean {
 }
 
 /**
- * Whether the active wallet's registration still has funds to move: from the address it shows until
- * its deposit is credited. The deposit sync runs on signup for that long.
+ * The L2 account whose registration still has funds to move, from the address it shows until its
+ * deposit is credited. Read off the pending record alone, so a signup reloaded before it saved the
+ * wallet identity still has one. The deposit sync runs on signup for that long.
  */
-export function useRegistrationInCustody(): boolean {
+export function useRegistrationInCustody(): string | null {
   return useSyncExternalStore(subscribeRegistrationStage, () => {
-    const open = openRegistration()
-    return open !== null && open.stage !== "registered" && open.stage !== "failed"
+    const record = getPendingStore().current()
+    if (!record) return null
+    const stage = readRegistrationStage(record)
+    return stage !== "registered" && stage !== "failed" ? record.l2Address : null
   })
 }
 

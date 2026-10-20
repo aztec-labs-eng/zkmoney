@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   readDepositMessageKey: vi.fn(),
   readFundingTransfers: vi.fn(),
   readSipaFundingStatus: vi.fn(),
+  /** What the observation's balance read sees at a SIPA in the fee token; zero when unset. */
+  observedTokenBalance: vi.fn<(sipa: string) => bigint | undefined>(),
   readDepositFee: vi.fn(),
   readFpcFundingCut: vi.fn(),
   readDepositSIPAImplementation: vi.fn(),
@@ -33,16 +35,23 @@ vi.mock("@obsidion/sdk", async () => ({
     .isAlreadyClaimedDepositError,
   fetchSipaEvents: mocks.fetchSipaEvents,
   readSipaDepositsConsumed: mocks.readSipaDepositsConsumed,
-  // Token balances are left to the mocked funding read; ETH comes off the client's getBalance.
+  // ETH comes off the client's getBalance; the fee token's balance off `observedTokenBalance`.
   readSipaBalancesMany: vi.fn(
-    async (client: { getBalance: (p: { address: string }) => Promise<bigint> }, sipas: string[]) =>
+    async (
+      client: { getBalance: (p: { address: string }) => Promise<bigint> },
+      sipas: string[],
+      tokens: string[],
+    ) =>
       new Map(
         await Promise.all(
           sipas.map(
             async (sipa) =>
               [
                 sipa.toLowerCase(),
-                new Map([[ZERO, await client.getBalance({ address: sipa })]]),
+                new Map([
+                  [ZERO, await client.getBalance({ address: sipa })],
+                  [tokens[0]!.toLowerCase(), mocks.observedTokenBalance(sipa) ?? 0n],
+                ]),
               ] as const,
           ),
         ),
@@ -2367,26 +2376,26 @@ describe("syncSipaDeposits observation windows", () => {
     expect(onSweepOverdue).not.toHaveBeenCalled()
   })
 
-  it("records the balance it observed, in fee-token units, and an emptied one as zero", async () => {
+  it("records the balance it observed, swept or not, and an emptied one as zero", async () => {
     const store = makeStore()
     store.cursor = HEAD - 1n
     store.records.set(SIPA_A, observedRecord())
     const { deps } = makeDeps(store)
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
-    mocks.readSipaFundingStatus.mockResolvedValueOnce({
-      ...empty,
-      balance: 1_000_000n,
-      scaledBalance: 1_000_000n,
-      sweepable: true,
-    })
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+    mocks.observedTokenBalance.mockReturnValue(1_000_000n)
 
     await syncSipaDeposits(deps)
     expect(store.records.get(SIPA_A)?.heldBalance).toBe("1000000")
 
-    mocks.readSipaFundingStatus.mockResolvedValue(empty)
-    await syncSipaDeposits(deps)
-    expect(store.records.get(SIPA_A)?.heldBalance).toBe("0")
+    // A pass that sees the sweep reads the emptied address too.
+    mocks.observedTokenBalance.mockReturnValue(0n)
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: HEAD - 5n, txHash: TX_HASH },
+    ])
+    await syncSipaDeposits({ ...deps, tokenService: undefined, observeOnly: true })
+    expect(store.records.get(SIPA_A)).toMatchObject({ heldBalance: "0", sweepTxHash: TX_HASH })
   })
 
   it("observe-only: reads no events or readiness and claims nothing, keeping the sweep's claim inputs", async () => {

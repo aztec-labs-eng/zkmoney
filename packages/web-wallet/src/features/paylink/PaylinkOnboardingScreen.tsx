@@ -30,10 +30,10 @@ export function ClaimRoute({
   const [ticketFunded] = useState(pendingTicketRegistration)
   // The registration address's record stays current while its funds move, so the detection tick
   // reads it rather than the chain.
-  const inCustody = useRegistrationInCustody()
+  const custody = useRegistrationInCustody()
   return (
     <>
-      {inCustody && <SignupDepositsMount />}
+      {custody && <SignupDepositsMount recipient={custody} />}
       {ticketFunded ? (
         <AssetProvider assetOptions={assetOptions}>
           <PaylinkOnboardingScreen />

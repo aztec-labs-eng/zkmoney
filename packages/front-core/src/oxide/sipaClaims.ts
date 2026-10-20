@@ -71,6 +71,7 @@ import {
 import {
   firstFunding,
   NATIVE_ETH,
+  largestBalance,
   readSipaFunding,
   sweptFunding,
   type SipaFundingToken,
@@ -1221,6 +1222,18 @@ async function scanOne(due: DueScan): Promise<void> {
     await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
   }
 
+  // What the address holds now, swept or not: what the registration tick and the screens read.
+  if (observed.balances) {
+    const held = largestBalance(observed.balances, deps.token, run.fundingTokens).toString()
+    const current = deps.store.get(sipaAddress)
+    if (current?.heldBalance !== held)
+      await deps.store.upsert(
+        sipaAddress,
+        { phase: current?.phase ?? phase, heldBalance: held },
+        fallback,
+      )
+  }
+
   if (sweeps.length === 0) {
     // An event means the resolver broadcast, so a sweep should follow within
     // moments — a persistent zero here is the derivation-mismatch signature
@@ -1278,7 +1291,6 @@ async function scanOne(due: DueScan): Promise<void> {
     // the gross until a later pass reads the fee.
     const funded = {
       amount: formatUnits(funding.balance, fundedWith.decimals),
-      heldBalance: funding.scaledBalance.toString(),
       ...(priced ? { fee: (fee + cut).toString(), fpcFundingCut: cut.toString() } : {}),
       tokenAddress: fundedWith.address,
       tokenSymbol: fundedWith.symbol,
@@ -1343,7 +1355,6 @@ async function scanOne(due: DueScan): Promise<void> {
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
       // read throws: falling through would heal a `recoverable` ETH record to `recovered`.
       const stored = deps.store.get(sipaAddress) ?? record
-      const emptied = stored?.heldBalance === "0" ? {} : { heldBalance: "0" }
       const swept =
         !!stored?.sweepTxHash || !!stored?.inboxIndex || !!stored?.claimedInboxIndexes?.length
       const eth = swept
@@ -1363,7 +1374,6 @@ async function scanOne(due: DueScan): Promise<void> {
             tokenAddress: NATIVE_ETH.address,
             tokenSymbol: NATIVE_ETH.symbol,
             tokenDecimals: NATIVE_ETH.decimals,
-            ...emptied,
             ...scanned,
           },
           fallback,
@@ -1375,7 +1385,7 @@ async function scanOne(due: DueScan): Promise<void> {
       if (recovery) {
         await deps.store.upsert(
           sipaAddress,
-          { phase: "recovered", recoveryTxHash: recovery.txHash, ...emptied, ...scanned },
+          { phase: "recovered", recoveryTxHash: recovery.txHash, ...scanned },
           fallback,
         )
         return
@@ -1389,7 +1399,7 @@ async function scanOne(due: DueScan): Promise<void> {
       // now at zero was recovered — including by a submission whose receipt wait never returned.
       // The hash stamped at submission survives the merge; none is invented here.
       const healed = current === "recoverable" && !latest?.claimedInboxIndexes?.length
-      const patch = { ...emptied, ...scanned }
+      const patch = { ...scanned }
       if (healed || Object.keys(patch).length > 0 || !latest)
         await deps.store.upsert(
           sipaAddress,
