@@ -5,15 +5,25 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   TokenService: { create: h.create },
 }))
-vi.mock("../src/config/oxideTuple", () => ({
-  getAssetTuple: async () => ({ portal: `0x${"bb".repeat(20)}`, l2Token: `0x${"2b".repeat(32)}` }),
+const SAVINGS = { portal: `0x${"bb".repeat(20)}`, l2Token: `0x${"2b".repeat(32)}` }
+const MAIN = { portal: `0x${"aa".repeat(20)}` }
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  resolveSkySavings: async () => ({ deployments: { main: MAIN, savings: SAVINGS }, factory: {} }),
 }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ assets: [] }) }))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideDeployment: async () => ({ deployment: {} }),
+  getOxideTuple: async () => MAIN,
+  l1PublicClient: () => ({}),
+}))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ oxideProfile: { manifestUrl: "http://manifest.test", portal: MAIN.portal } }),
+}))
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { savingsRescanToken } from "../src/features/savings/savingsGateway"
 
 const account = (address: string) =>
-  ({ getAddress: () => ({ toString: () => address }) }) as unknown as ObsidionAccount
+  ({ getAddress: () => ({ toString: () => address }) } as unknown as ObsidionAccount)
 
 describe("the Savings token service", () => {
   it("is created once per wallet and account, and again after a failed create", async () => {

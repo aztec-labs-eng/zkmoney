@@ -1,7 +1,8 @@
 /**
- * Savings for the browser: the profile's sUSDS asset composed over the rails a withdrawal uses. A
- * move burns into a Sky escrow through `runBurn`; Main's relayer releases and runs the escrow; the
- * settle pass claims its deposit on the destination token. Nothing here calls a contract itself.
+ * Savings for the browser: the pinned deployment's Sky savings composed over the rails a withdrawal
+ * uses. A move burns into a Sky escrow through `runBurn`; Main's relayer releases and runs the
+ * escrow; the settle pass claims its deposit on the destination token. Nothing here calls a
+ * contract itself.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -18,13 +19,14 @@ import {
   balanceScope,
   buildSavingsMove,
   quoteSavingsMove,
-  readSkyFactoryPortals,
   readSavingsApy,
   readSavingsPrice,
   readSavingsVault,
-  resolveSkyFactory,
+  resolveSkySavings,
+  savingsSourceExecutor,
   savingsValue,
   settleSavingsMoves,
+  skyBridgesOfFactory,
   tupleField,
   WalletSyncCoordinator,
   type SavingsDeployments,
@@ -35,7 +37,7 @@ import {
   type SavingsPrice,
   type SavingsQuote,
   type SavingsSource,
-  type SkyFactory,
+  type SkySavings,
   type WithdrawalRecord,
   type WithdrawalStorage,
 } from "@obsidion/front-core"
@@ -44,8 +46,8 @@ import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import {
-  ASSET_TUPLE_TIMEOUT_MS,
-  getAssetTuple,
+  getManifestDeployments,
+  getOxideDeployment,
   getOxideTuple,
   getPortalTuple,
   l1PublicClient,
@@ -73,13 +75,46 @@ import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 
-const SAVINGS_ASSET = "sUSDS"
-
 const savingsAvailable = createExternalState(false)
 
-/** The sUSDS deployment the profile lists; undefined where it lists none, and nothing then shows. */
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+let skySavingsCached: { key: string; sky: Promise<SkySavings | undefined> } | undefined
+
+/**
+ * Sky savings on the pinned deployment, its Main the pinned bridge itself; undefined where the
+ * deployment names none, or pairs Savings with another bridge than the one Main holds. Read once
+ * per profile; a failed read is not sticky.
+ */
+export function getSkySavings(config: WebWalletConfig): Promise<SkySavings | undefined> {
+  const key = `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
+  if (skySavingsCached?.key !== key) {
+    const sky = (async () => {
+      const [{ deployment }, pinned] = await Promise.all([
+        getOxideDeployment(config),
+        getOxideTuple(config),
+      ])
+      const found = await resolveSkySavings(l1PublicClient(config), deployment)
+      if (!found) return undefined
+      if (!sameAddress(found.deployments.main.portal, pinned.portal)) {
+        console.warn(
+          `[savingsGateway] Sky savings pairs ${found.deployments.main.portal}, not the pinned portal ${pinned.portal}`,
+        )
+        return undefined
+      }
+      return { ...found, deployments: { ...found.deployments, main: pinned } }
+    })()
+    skySavingsCached = { key, sky }
+    sky.catch(() => {
+      if (skySavingsCached?.sky === sky) skySavingsCached = undefined
+    })
+  }
+  return skySavingsCached.sky
+}
+
+/** The Savings bridge; undefined where the pinned deployment has none, and nothing then shows. */
 export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple | undefined> {
-  const tuple = getAssetTuple(config, SAVINGS_ASSET) ?? Promise.resolve(undefined)
+  const tuple = getSkySavings(config).then((sky) => sky?.deployments.savings)
   tuple.then(
     (found) => savingsAvailable.set(!!found),
     () => {},
@@ -124,7 +159,8 @@ export function useLiveSavingsApy(): LiveApy {
 /**
  * The Savings token for the withdrawal rescan and the wallet's sync, with its deployment: a fresh
  * device rebuilds its moves back to Main from this token's burns, and the sync reads its shares.
- * Undefined where the profile has no sUSDS deployment.
+ * A burn through the bridge's own executor is a plain withdrawal; any other is a move out through a
+ * Sky executor. Undefined where the pinned deployment has no Savings.
  */
 export async function savingsRescanToken(
   wallet: ObsidionWallet,
@@ -133,10 +169,15 @@ export async function savingsRescanToken(
   const tuple = await getSavingsTuple(getConfig())
   if (!tuple) return undefined
   const tokenService = await savingsTokenService(wallet, account, tuple.l2Token)
-  return { tokenService, tuple, label: SAVINGS_ASSET, executorKind: "sky" }
+  const plain = tuple.plainWithdrawalExecutor
+  return {
+    tokenService,
+    tuple,
+    executorKind: (executor) => (plain && sameAddress(executor, plain) ? "plain" : "sky"),
+  }
 }
 
-/** Whether a sUSDS deployment has been found for this profile: what shows the Savings surfaces. */
+/** Whether Sky savings has been found for this profile: what shows the Savings surfaces. */
 export const useSavingsAvailable = (): boolean =>
   useSyncExternalStore(savingsAvailable.subscribe, savingsAvailable.get)
 
@@ -248,11 +289,15 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
   const config = getConfig()
   const client = l1PublicClient(config)
   const moves = getSavingsMoveStore()
-  const deployments = once<SavingsDeployments>(async () => ({
-    main: await getOxideTuple(config),
-    savings,
-  }))
-  const factory = once<SkyFactory>(async () => resolveSkyFactory(client, await deployments()))
+  const sky = once<SkySavings>(async () => {
+    const found = await getSkySavings(config)
+    if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
+      throw new Error("Savings isn't available on this network.")
+    }
+    return found
+  })
+  const deployments = once<SavingsDeployments>(async () => (await sky()).deployments)
+  const factory = async () => (await sky()).factory
   const savingsToken = once<TokenService>(async () => {
     const { savings } = await deployments()
     return savingsTokenService(deps.wallet, deps.account, savings.l2Token)
@@ -303,7 +348,8 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     onStage: (stage: SavingsMoveStage) => void,
   ): Promise<SavingsMoveRecord> => {
     onStage("building")
-    const { main, savings } = await deployments()
+    const deployed = await deployments()
+    const { main, savings } = deployed
     const source = direction === "in" ? main : savings
     const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
     if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
@@ -325,7 +371,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const build = await buildSavingsMove(
       {
         broadcaster,
-        deployments: { main, savings },
+        deployments: deployed,
         factory: await factory(),
         masterSecret: recoverer.secret,
         recipient: deps.account.getAddress(),
@@ -372,7 +418,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         deployment: {
           portal: source.portal as Hex,
           l2Token: source.l2Token,
-          executor: tupleField(source, "plainWithdrawalExecutor"),
+          executor: savingsSourceExecutor(deployed, direction),
         },
         skyMove: { ...build.skyMove, depositScanFrom, value: priced.value.toString() },
       },
@@ -425,9 +471,8 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     )
   }
 
-  // An older move's escrow deposits into the portals its factory was built with: those are read
-  // once per factory, and an older portal's token service is made once per token.
-  const factoryPortals = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()
+  // An older move's escrow deposits into the bridges its factory's Sky feature binds, which the
+  // manifest still lists; an older portal's token service is made once per token.
   const olderTokens = new Map<string, Promise<TokenService>>()
   const cachedOnce = <T>(cache: Map<string, Promise<T>>, key: string, make: () => Promise<T>) => {
     let value = cache.get(key)
@@ -479,13 +524,13 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
             move.direction === "in"
               ? destination(savings, savingsToken)
               : destination(main, async () => deps.tokenService)
-          // A read that stalls fails this move's search; the pass settles the others.
-          const portals = await cachedOnce(factoryPortals, move.factory.toLowerCase(), () =>
-            withTimeout(readSkyFactoryPortals(client, move.factory), ASSET_TUPLE_TIMEOUT_MS),
-          )
-          const portal = move.direction === "in" ? portals.sUsdsPortal : portals.daiPortal
-          if (portal.toLowerCase() === current.portal.toLowerCase()) return current
-          const tuple = await getPortalTuple(config, portal)
+          if (sameAddress(move.factory, (await factory()).address)) return current
+          // A read that fails or stalls fails this move's search; the pass settles the others.
+          const bridges = skyBridgesOfFactory(await getManifestDeployments(config), move.factory)
+          if (!bridges)
+            throw new Error(`No deployment lists the Sky escrow factory ${move.factory}`)
+          const tuple = move.direction === "in" ? bridges.savings : bridges.main
+          if (sameAddress(tuple.portal, current.portal)) return current
           return destination(tuple, () =>
             cachedOnce(olderTokens, tuple.l2Token.toLowerCase(), () =>
               TokenService.create(
