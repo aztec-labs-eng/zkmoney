@@ -26,7 +26,6 @@ import {
 import {
   DEFAULT_CONTRACTS,
   tokenDecimalsForNetwork,
-  WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import {
@@ -60,7 +59,7 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
-import { txAmountCap } from "../token/oxideToken"
+import { oxideTokenImmutablesOf, txAmountCap } from "../token/oxideToken"
 
 /** Wallet + contracts + the enclave signer: everything a bearer exit needs, and no account. */
 export interface PaylinkExitDeps {
@@ -215,7 +214,10 @@ async function cashOutLinkFlow(
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   const tokenAddress = note.tokenAddress
-  const signer = await historicTeeSigner(tuple)
+  const [signer, token] = await Promise.all([
+    historicTeeSigner(tuple),
+    oxideTokenImmutablesOf(tuple.l2Token),
+  ])
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
   const swap =
@@ -246,12 +248,12 @@ async function cashOutLinkFlow(
       recipientProvenance: "saved-recipient",
       source: "paylink",
       paylinkId,
-      amount: net,
+      amount: formatUnits(cashOutNet(amount, withdrawalFee), token.decimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
-      tokenSymbol: WALLET_TOKEN_SYMBOL,
-      tokenDecimals: decimals,
+      tokenSymbol: token.symbol,
+      tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple),

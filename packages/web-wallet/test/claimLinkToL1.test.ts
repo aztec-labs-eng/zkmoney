@@ -121,7 +121,7 @@ const deps = () =>
     wallet: { node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI" }) },
+    tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }) },
     teeSigner: {},
     rollupAddress: {},
   } as unknown as Parameters<typeof claimLinkToL1>[0])
