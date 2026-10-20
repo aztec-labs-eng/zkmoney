@@ -71,6 +71,14 @@ export function WebStakingProvider({ children }: { children: ReactNode }) {
     [source, tuple, obsidionWallet, obsidionAccount, tokenService, contractService],
   )
   const [unstakes, setUnstakes] = useState<UnstakeView[]>([])
+  const [waitDays, setWaitDays] = useState<number>()
+  useEffect(() => {
+    let cancelled = false
+    unstaking?.waitDays().then((days) => !cancelled && setWaitDays(days))
+    return () => {
+      cancelled = true
+    }
+  }, [unstaking])
   const { records } = useCachedRecords(useMemo(getWithdrawalStore, []))
   const stakes = stakeRecords(records)
   const pending = stakes.filter((record) => !settled(record))
@@ -113,7 +121,9 @@ export function WebStakingProvider({ children }: { children: ReactNode }) {
   }, [unstaking, tick])
 
   return (
-    <StakingContext.Provider value={{ source, unstaking, unstakes, position, pending, refresh }}>
+    <StakingContext.Provider
+      value={{ source, unstaking, unstakes, waitDays, position, pending, refresh }}
+    >
       {children}
     </StakingContext.Provider>
   )

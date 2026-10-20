@@ -28,6 +28,8 @@ export interface StakingState {
   unstaking: UnstakeSource | null
   /** Unstakes this wallet started or found, newest first. */
   unstakes: UnstakeView[]
+  /** The least days a queued unstake waits; undefined until read. */
+  waitDays?: number
   /** Null until the first read answers. */
   position: StakingPosition | null
   /** Stakes still on their way into the vault. */

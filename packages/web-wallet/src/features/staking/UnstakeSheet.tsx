@@ -37,7 +37,7 @@ import { useUserFlowActive } from "../provingGate"
 import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
 import { formatAztec } from "./stakingFormat"
 import { useStaking } from "./stakingState"
-import { UNSTAKE_WAIT_DAYS } from "./unstakeCopy"
+import { waitCopy } from "./unstakeCopy"
 import { UnstakeQuoteChangedError, type UnstakeStage } from "./unstakeGateway"
 
 const QUOTE_DEBOUNCE_MS = 400
@@ -57,7 +57,7 @@ type Choice = "25" | "50" | "max" | undefined
  * holds free is paid now; the rest joins the exit queue and arrives on its own once validators exit.
  */
 export function UnstakeSheet({ onClose }: { onClose: () => void }) {
-  const { unstaking, refresh } = useStaking()
+  const { unstaking, refresh, waitDays } = useStaking()
   const { walletAsset } = useBalance()
   const [context, setContext] = useState<{ shares: bigint; daiPerShare: bigint } | null>(null)
   const [amount, setAmount] = useState("")
@@ -219,8 +219,8 @@ export function UnstakeSheet({ onClose }: { onClose: () => void }) {
       {parts > 0 && (
         <DepositFact label="Later">
           <b>
-            {formatAztec(laterAssets)} (≈ {money(quoted.laterDaiToday)} today) · at least{" "}
-            {UNSTAKE_WAIT_DAYS} days
+            {formatAztec(laterAssets)} (≈ {money(quoted.laterDaiToday)} today) ·{" "}
+            {waitCopy(waitDays)}
             {parts > 1 ? ` · in ${parts} parts` : ""}
           </b>
         </DepositFact>

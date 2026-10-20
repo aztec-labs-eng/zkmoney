@@ -14,7 +14,7 @@ export function StakingCard({
   onUnstake?: () => void
   hidden?: boolean
 }) {
-  const { source, position, pending, unstaking, unstakes, refresh } = useStaking()
+  const { source, position, pending, unstaking, unstakes, waitDays, refresh } = useStaking()
   if (!source) return null
   const held = position && position.shares > 0n
   const earned =
@@ -59,35 +59,37 @@ export function StakingCard({
           Unstake
         </button>
       )}
-      {unstakes.flatMap(unstakeLines).map((line) => (
-        <p
-          key={line.key}
-          className={`ww-sheet__note ww-staking__line${
-            line.tone === "warning" ? " ww-staking__line--warning" : ""
-          }`}
-          data-testid="unstake-line"
-        >
-          {line.text}
-          {line.retry && unstaking && (
-            <>
-              {" "}
-              <button
-                type="button"
-                className="zkm-btn-reset"
-                onClick={() => {
-                  const id = line.key.split(":")[0]!
-                  unstaking
-                    .retry(id)
-                    .then(refresh, (err) => console.warn("[staking] retry failed:", err))
-                }}
-              >
-                Try again
-              </button>
-              <small> Only one attempt can go through.</small>
-            </>
-          )}
-        </p>
-      ))}
+      {unstakes
+        .flatMap((view) => unstakeLines(view, Date.now(), waitDays))
+        .map((line) => (
+          <p
+            key={line.key}
+            className={`ww-sheet__note ww-staking__line${
+              line.tone === "warning" ? " ww-staking__line--warning" : ""
+            }`}
+            data-testid="unstake-line"
+          >
+            {line.text}
+            {line.retry && unstaking && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="zkm-btn-reset"
+                  onClick={() => {
+                    const id = line.key.split(":")[0]!
+                    unstaking
+                      .retry(id)
+                      .then(refresh, (err) => console.warn("[staking] retry failed:", err))
+                  }}
+                >
+                  Try again
+                </button>
+                <small> Only one attempt can go through.</small>
+              </>
+            )}
+          </p>
+        ))}
       {pending.map((record) => (
         <p key={record.localId} className="ww-sheet__note" data-testid="staking-pending">
           {record.phase === "recoverable"

@@ -550,3 +550,51 @@ export async function immediateL1OperationCalls(
   })
   return (await interaction.request()).calls
 }
+
+const exitDelayAbi = parseAbi([
+  "function getExitDelay() view returns (uint256)",
+  "function getGSE() view returns (address)",
+  "function getGovernance() view returns (address)",
+  "function getConfiguration() view returns (((uint256 lockDelay, uint256 lockAmount) proposeConfig, uint256 votingDelay, uint256 votingDuration, uint256 executionDelay, uint256 gracePeriod, uint256 quorum, uint256 requiredYeaMargin, uint256 minimumVotes))",
+])
+
+/** A validator's exit delay, in seconds, read from chain. */
+export interface ExitDelays {
+  rollup: bigint
+  /** Governance's withdrawal delay: `votingDelay / 5 + votingDuration + executionDelay`. */
+  governance: bigint
+  /** The one that applies: the longer of the two. */
+  effective: bigint
+}
+
+/** The exit delay of the vault's rollup: the longer of the rollup's own and its governance's withdrawal delay. */
+export async function readExitDelays(
+  client: Pick<PublicClient, "readContract">,
+  ruleAllocator: Address,
+): Promise<ExitDelays> {
+  const rollup = await client.readContract({
+    address: ruleAllocator,
+    abi: ruleAllocatorAbi,
+    functionName: "rollup",
+  })
+  const [rollupDelay, gse] = await Promise.all([
+    client.readContract({ address: rollup, abi: exitDelayAbi, functionName: "getExitDelay" }),
+    client.readContract({ address: rollup, abi: exitDelayAbi, functionName: "getGSE" }),
+  ])
+  const governance = await client.readContract({
+    address: gse,
+    abi: exitDelayAbi,
+    functionName: "getGovernance",
+  })
+  const config = await client.readContract({
+    address: governance,
+    abi: exitDelayAbi,
+    functionName: "getConfiguration",
+  })
+  const governanceDelay = config.votingDelay / 5n + config.votingDuration + config.executionDelay
+  return {
+    rollup: rollupDelay,
+    governance: governanceDelay,
+    effective: rollupDelay > governanceDelay ? rollupDelay : governanceDelay,
+  }
+}

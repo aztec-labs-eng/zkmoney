@@ -37,14 +37,17 @@ import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import { withdrawalLimitProblem, withdrawalMaxAtomic } from "../limits/withdrawalLimit"
 import { STAKE_MIN_ATOMIC, formatAztec, minimumAssets } from "./stakingFormat"
-import { UNSTAKE_WAIT_DAYS } from "./unstakeCopy"
+import { waitCopy } from "./unstakeCopy"
 import { StakeQuoteChangedError, type StakeStage, useStaking } from "./stakingState"
 
 const QUOTE_DEBOUNCE_MS = 400
 
 const slippagePercent = `${Number(STAKE_SLIPPAGE_BPS) / 100}%`
 
-export const STAKE_EXIT_TERMS = `Unstaking takes under an hour when the vault has free funds. Otherwise it takes at least ${UNSTAKE_WAIT_DAYS} days.`
+export const stakeExitTerms = (waitDays: number | undefined) =>
+  `Unstaking takes under an hour when the vault has free funds. Otherwise it takes ${waitCopy(
+    waitDays,
+  )}.`
 
 /** What "Max" leaves in the balance, so an unstake can always pay its small fees. */
 export const STAKE_MAX_RESERVE_ATOMIC = 10n * 10n ** 18n
@@ -55,7 +58,7 @@ export const STAKE_MAX_RESERVE_ATOMIC = 10n * 10n ** 18n
  * passkey ceremony is done, while the proof and the send carry on under the bell.
  */
 export function StakeSheet({ onClose }: { onClose: () => void }) {
-  const { source, refresh } = useStaking()
+  const { source, refresh, waitDays } = useStaking()
   const { walletAsset, assetsLoaded } = useBalance()
   const [amount, setAmount] = useState("")
   const [maxed, setMaxed] = useState(false)
@@ -268,7 +271,7 @@ export function StakeSheet({ onClose }: { onClose: () => void }) {
                 <Spinner size={12} color="currentColor" /> Getting fee…
               </p>
             )}
-            <p className="ww-sheet__note">{STAKE_EXIT_TERMS}</p>
+            <p className="ww-sheet__note">{stakeExitTerms(waitDays)}</p>
             {maxed && (
               <p className="ww-sheet__note">
                 We keep {usdAtomic(STAKE_MAX_RESERVE_ATOMIC)} in your balance so you can unstake
@@ -308,7 +311,7 @@ export function StakeSheet({ onClose }: { onClose: () => void }) {
             </div>
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
-            <p className="ww-sheet__note">{STAKE_EXIT_TERMS}</p>
+            <p className="ww-sheet__note">{stakeExitTerms(waitDays)}</p>
             <p className="ww-sheet__note">
               If the price moves more than {slippagePercent} before your stake runs, it doesn't go
               through and your funds stay recoverable.

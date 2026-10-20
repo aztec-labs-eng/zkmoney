@@ -16,6 +16,7 @@ import {
   encodeUnstakeRun,
   immediateL1OperationCalls,
   nextOperationId,
+  readExitDelays,
   readReleasableExits,
   readStakeEscrowSettings,
   registerBroadcaster,
@@ -54,6 +55,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import { noteSponsoredMine, runBurn, withdrawalOptions } from "../withdraw/withdrawGateway"
 import { usdAtomicFloor } from "../../ui/format"
+import { unstakeWaitDays } from "./unstakeCopy"
 
 /** A finish this wallet posts again only after this long, if the bot has not run it. */
 const BACKUP_FINISH_EVERY_MS = 6 * 60 * 60_000
@@ -95,6 +97,8 @@ export interface UnstakeSource {
   retry(id: string): Promise<UnstakeRecord>
   /** Settles every open unstake and reads where its queued parts stand. */
   sync(): Promise<UnstakeView[]>
+  /** The least days a queued part waits, from the vault's rollup and governance. */
+  waitDays(): Promise<number | undefined>
 }
 
 let storage: UnstakeStorage | undefined
@@ -388,5 +392,19 @@ export function createUnstakeSource(
     await broadcast(encodeFinishRun(releases, escrows), finisher, nextOperationId("withdraw"))
   }
 
-  return { context, quote, unstake, retry, sync }
+  let wait: Promise<number | undefined> | undefined
+  const waitDays: UnstakeSource["waitDays"] = () => {
+    const rules = tuple.stakeRuleAllocator as Address | undefined
+    if (!rules) return Promise.resolve(undefined)
+    wait ??= readExitDelays(client, rules).then(
+      (delays) => unstakeWaitDays(delays.effective),
+      () => {
+        wait = undefined
+        return undefined
+      },
+    )
+    return wait
+  }
+
+  return { context, quote, unstake, retry, sync, waitDays }
 }

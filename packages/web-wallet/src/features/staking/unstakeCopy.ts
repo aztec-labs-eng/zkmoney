@@ -8,8 +8,13 @@ export const UNSTAKE_SLOW_MS = 60 * 60_000
 /** A finished line stays on the card this long. */
 const DONE_SHOWN_MS = 24 * 60 * 60_000
 
-/** The least days a queued part waits: the rollup's exit delay plus a day. Mainnet sets its own delay. */
-export const UNSTAKE_WAIT_DAYS = 3
+/** The least days a queued part waits: the exit delay read from chain, rounded up, plus a day. */
+export const unstakeWaitDays = (exitDelaySeconds: bigint): number =>
+  Math.ceil(Number(exitDelaySeconds) / 86_400) + 1
+
+/** "at least 3 days", or a vaguer form until the delay is read. */
+export const waitCopy = (days: number | undefined): string =>
+  days === undefined ? "a few days" : `at least ${days} days`
 
 export interface UnstakeLine {
   key: string
@@ -22,7 +27,11 @@ export interface UnstakeLine {
 const deposited = (leg: UnstakeLeg) => leg.deposits.reduce((sum, d) => sum + BigInt(d.amount), 0n)
 
 /** One line for each part of an unstake that the user should see now. */
-export function unstakeLines(view: UnstakeView, now = Date.now()): UnstakeLine[] {
+export function unstakeLines(
+  view: UnstakeView,
+  now = Date.now(),
+  waitDays?: number,
+): UnstakeLine[] {
   const { record, tranches } = view
   const lines: UnstakeLine[] = []
   const [runner, ...queued] = record.legs
@@ -92,7 +101,7 @@ export function unstakeLines(view: UnstakeView, now = Date.now()): UnstakeLine[]
         state?.state === "waiting" && state.ahead > 0 ? ` · ${state.ahead} ahead of you` : ""
       lines.push({
         key: key(`q${index}`),
-        text: `Waiting for a validator to exit · at least ${UNSTAKE_WAIT_DAYS} days${ahead}${part}`,
+        text: `Waiting for a validator to exit · ${waitCopy(waitDays)}${ahead}${part}`,
       })
     }
   })
