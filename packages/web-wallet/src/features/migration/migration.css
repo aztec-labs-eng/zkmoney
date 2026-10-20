@@ -47,30 +47,37 @@
   height: 110px;
   margin-bottom: -8px;
 }
-/* Home's upgrade offer: the badge bleeds off the card's left edge. */
-.ww-shell .ww-banner--upgrade {
+/* Home's upgrade offer (Figma 12709:35478): the badge bleeds off the card's left edge, and the text
+   sits at the right, kept clear of it on a narrow card. */
+.ww-shell .ww-banner.ww-banner--upgrade {
+  justify-content: flex-end;
   min-height: 86px;
-  padding-left: 96px;
+  padding: 16px 24px 16px 96px;
   border: 1px solid rgba(253, 253, 253, 0.12);
-  background: linear-gradient(90deg, rgba(154, 5, 255, 0.55), rgba(4, 150, 255, 0.55));
+  border-radius: var(--radius-12);
+  background: linear-gradient(
+    154.086deg,
+    rgb(84, 24, 180) 11.111%,
+    rgb(38, 20, 96) 48.148%,
+    rgb(12, 36, 110) 85.185%
+  );
+  box-shadow: 0 4px 26.6px 5px rgba(153, 7, 255, 0.1);
 }
+/* Figma crops the image to 141% of a 119×122 box at left -30px, so the star fills it. */
 .ww-shell .ww-banner--upgrade img {
   position: absolute;
-  left: -29px;
-  top: -19px;
-  width: 119px;
+  left: -56px;
+  top: calc(50% - 81.5px);
+  width: 168.5px;
+  filter: drop-shadow(-3px 6px 6.2px rgba(0, 0, 0, 0.25));
   pointer-events: none;
 }
 .ww-banner--upgrade .ww-banner__text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex: 0 1 auto;
 }
 .ww-banner--upgrade .ww-banner__title {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 18px;
 }
 .ww-banner--upgrade .ww-banner__body {
-  font-size: 12px;
-  color: var(--text-secondary);
+  max-width: 206px;
 }

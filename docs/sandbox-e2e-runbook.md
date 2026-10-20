@@ -220,7 +220,7 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The upgrade dialog opens, with the Home banner behind it.
+8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the **Faster zk.money available** banner, and nothing opens by itself. Press the banner to open the upgrade.
 9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
 10. Browser: reload. There is no migration prompt, and activity lists each batch leaving the old version beside its arrival.
 

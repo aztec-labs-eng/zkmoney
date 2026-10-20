@@ -28,9 +28,11 @@ const sponsoredRailReadiness = await vi.importActual<
 >("../src/features/onboarding/sponsoredRailReadiness")
 
 const { NameGate, SponsoredRailGate } = await import("../src/App")
-const { setRegistrationMigrationNeeded, useMigrationDialogRequest } = await import(
+const { setUpgradeStatus, useMigrationDialogRequest } = await import(
   "../src/features/migration/migrationDialog"
 )
+// The one owner of the readiness poll, which WalletGate mounts beside the routes.
+const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
 
 /**
  * Two gates front the wallet's flows. NameGate sends a nameless account to register one. Behind
@@ -72,6 +74,7 @@ describe("gates on the wallet's flows", () => {
     act(() => {
       root.render(
         <MemoryRouter initialEntries={[`/${path}`]}>
+          <Readiness />
           <Routes>
             <Route element={<Gate />}>
               <Route path={path} element={<div>{path} screen</div>} />
@@ -126,7 +129,7 @@ describe("gates on the wallet's flows", () => {
     it("offers the upgrade when the account must upgrade to register here", () => {
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockReturnValue(true)
-      setRegistrationMigrationNeeded(true)
+      setUpgradeStatus({ state: "offered", registration: true })
       let requests = 0
       function Requests() {
         requests = useMigrationDialogRequest()
@@ -154,7 +157,7 @@ describe("gates on the wallet's flows", () => {
         act(() => update.click())
         expect(requests).toBe(before + 1)
       } finally {
-        act(() => setRegistrationMigrationNeeded(false))
+        act(() => setUpgradeStatus({ state: "none", registration: false }))
       }
     })
 
@@ -193,6 +196,7 @@ describe("gates on the wallet's flows", () => {
       act(() => {
         root.render(
           <MemoryRouter initialEntries={["/withdraw"]}>
+            <Readiness />
             <Routes>
               <Route element={<SponsoredRailGate />}>
                 <Route path="withdraw" element={<WithdrawIntroduction />} />
@@ -219,6 +223,33 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).toContain("Withdraw to L1")
     })
 
+    it("tells a failed read from a registration still on its way, until a read answers", async () => {
+      vi.useFakeTimers()
+      claimSponsorContext.mockRejectedValueOnce(new Error("L1 unreachable"))
+      claimSponsorContext.mockResolvedValueOnce({})
+      const seen: [boolean | undefined, boolean][] = []
+      function Probe() {
+        seen.push([
+          sponsoredRailReadiness.useSponsoredRailPending(),
+          sponsoredRailReadiness.useSponsoredRailReadFailed(),
+        ])
+        return null
+      }
+      await act(async () => {
+        root.render(
+          <>
+            <Readiness />
+            <Probe />
+          </>,
+        )
+      })
+      expect(seen.at(-1)).toEqual([true, true])
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000)
+      })
+      expect(seen.at(-1)).toEqual([false, false])
+    })
+
     it("opens a registered account's flow after the initial check succeeds", async () => {
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
@@ -234,6 +265,33 @@ describe("gates on the wallet's flows", () => {
         resolveCheck({})
       })
       expect(host.textContent).toContain("send screen")
+    })
+
+    it("asks once for every gate that reads the answer", async () => {
+      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
+      claimSponsorContext.mockResolvedValue({})
+      const gate = (path: string) => (
+        <MemoryRouter initialEntries={[`/${path}`]}>
+          <Routes>
+            <Route element={<SponsoredRailGate />}>
+              <Route path={path} element={<div>{path} screen</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      )
+      await act(async () => {
+        root.render(
+          <>
+            <Readiness />
+            {gate("send")}
+            {gate("withdraw")}
+          </>,
+        )
+      })
+      expect(host.textContent).toContain("send screen")
+      expect(host.textContent).toContain("withdraw screen")
+      expect(claimSponsorContext).toHaveBeenCalledTimes(1)
     })
 
     it.each(["send", "withdraw"])("opens the demo %s route without wallet services", (path) => {

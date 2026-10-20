@@ -22,6 +22,9 @@ const h = vi.hoisted(() => ({
   contracts: { contractService: {} },
   migrate: vi.fn(),
   fee: vi.fn(),
+  railPending: undefined as boolean | undefined,
+  railReadFailed: false,
+  registrations: [] as { l2Address: string }[],
 }))
 
 // A real notification store on memory, so a dismiss and the next scan's upsert meet as they would.
@@ -91,6 +94,14 @@ vi.mock("../src/features/migration/createWebMetadataMigration", () => ({
   createWebMetadataMigration: h.metadataSession,
   webMetadataMigrationKey: () => "migration-test",
 }))
+vi.mock("../src/features/onboarding/sponsoredRailReadiness", () => ({
+  useSponsoredRailPending: () => h.railPending,
+  useSponsoredRailReadFailed: () => h.railReadFailed,
+}))
+vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
+  getPendingStore: () => ({ load: async () => {}, list: () => h.registrations }),
+}))
 vi.mock("../src/features/migration/runIntraRollupMigration", () => ({
   runIntraRollupMigration: h.migrate,
 }))
@@ -101,15 +112,21 @@ vi.mock("../src/features/migration/migrationFee", async (importOriginal) => ({
 
 const { showReportableError } = await import("../src/errors/errorModal")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+const { walletStorage } = await import("../src/platform/storage/walletStorage")
 const { getOperationStore, runOperation } = await import("../src/features/operations/operations")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
 const residualsRow = () => notes.store.get("migration:residuals")
+/** Every write to the residuals row, so other rows' writes don't count. */
+const residualsWrites = () =>
+  [...upsert.mock.calls.map(([row]) => row.id), ...remove.mock.calls.map(([id]) => id)].filter(
+    (id) => id === "migration:residuals",
+  )
 const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
   "../src/features/migration/MigrationDetectionMount"
 )
-const { openMigrationDialog, useRegistrationMigrationNeeded, useUpgradeOffered } = await import(
+const { openMigrationDialog, useRegistrationMigrationNeeded, useUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
 
@@ -136,6 +153,9 @@ let client: QueryClient
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
+  h.railPending = undefined
+  h.railReadFailed = false
+  h.registrations = []
   h.probe.mockResolvedValue(null)
   // 0.1 tip, 0.05 old-portal cut, 0.3 arrival fee.
   h.fee.mockResolvedValue({
@@ -159,14 +179,24 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function render() {
+let upgradeStatus = () => ({}) as ReturnType<typeof useUpgradeStatus>
+function Status() {
+  const status = useUpgradeStatus()
+  upgradeStatus = () => status
+  return null
+}
+
+/** Mounts, then asks for the dialog as Home's banner does, unless `request` is false. */
+async function render({ request = true } = {}) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
         <MigrationDetectionMount />
+        <Status />
       </QueryClientProvider>,
     )
   })
+  if (request) await act(async () => openMigrationDialog())
 }
 
 async function poll() {
@@ -494,7 +524,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
 
   it("lists what is left only on request, with why it can't move and a retry", async () => {
     probe({ waitingDeposits: 1, inTransitDeposits: 2 })
-    await render()
+    await render({ request: false })
     expect(detectedModal()).toBeNull()
     expect(listModal()).toBeNull()
     await act(async () => openMigrationDialog())
@@ -607,6 +637,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
         </QueryClientProvider>,
       )
     })
+    await act(async () => openMigrationDialog())
   }
 
   it("asks for the registration update when the retired version holds nothing", async () => {
@@ -838,7 +869,7 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
 
   it("is followed at boot without a prompt or a send, and opens no dialog", async () => {
     h.runMetadata.mockImplementation(() => new Promise(() => {}))
-    await render()
+    await render({ request: false })
     expect(h.runMetadata).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ observeOnly: true }),
@@ -851,16 +882,43 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
     h.runMetadata
       .mockImplementationOnce(() => new Promise((resolve) => (endFirst = resolve)))
       .mockImplementation(() => new Promise(() => {}))
-    await render()
+    await render({ request: false })
     // A new token service restarts the boot's follower; the first one ends only after.
     h.asset.current = { tokenService: {}, loadAssets: async () => {} }
-    await render()
+    await render({ request: false })
     await act(async () => endFirst({ ...record, phase: "arriving" }))
     expect(h.runMetadata.mock.calls.length).toBeGreaterThan(1)
     expect(detectedModal()).toBeNull()
   })
 
-  it("opens the dialog once the run needs the user", async () => {
+  it("lists what is left when the residuals row asks, while the run is followed", async () => {
+    h.runMetadata.mockImplementation(() => new Promise(() => {}))
+    await render({ request: false })
+    await act(async () => openMigrationDialog("residuals"))
+    expect(upgradeStatus().state).toBe("running")
+    expect(document.querySelector('[data-testid="migration-residuals-modal"]')).not.toBeNull()
+  })
+
+  it("says on the banner, not in a dialog, when the followed run needs the user", async () => {
+    h.runMetadata.mockResolvedValue({ ...record, phase: "needsApproval" })
+    await render({ request: false })
+    expect(detectedModal()).toBeNull()
+    expect(upgradeStatus()).toMatchObject({ state: "stopped", phase: "needsApproval" })
+  })
+
+  it("reads a follower that fails as failed, and offers no new upgrade over it", async () => {
+    h.runMetadata.mockImplementation(() => new Promise(() => {}))
+    h.metadataSession.mockRejectedValue(new Error("source node down"))
+    await render()
+    expect(upgradeStatus().state).toBe("failed")
+    expect(notes.store.get("migration:run")?.description).toBe(
+      "We couldn't check your old funds. Open it to try again.",
+    )
+    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    expect(button("Upgrade now")).toBeUndefined()
+  })
+
+  it("asks, once opened, to continue a run that needs the user", async () => {
     h.runMetadata.mockResolvedValue({ ...record, phase: "recovering" })
     await render()
     expect(button("Continue upgrade")).toBeDefined()
@@ -1103,7 +1161,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   it("offers the upgrade on Home only while no run is going", async () => {
     let offered = () => false
     function Offer() {
-      const shown = useUpgradeOffered()
+      const shown = useUpgradeStatus().state === "offered"
       offered = () => shown
       return null
     }
@@ -1121,6 +1179,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
         </QueryClientProvider>,
       )
     })
+    await act(async () => openMigrationDialog())
     expect(offered()).toBe(true)
     await act(async () => button("Upgrade now")!.click())
     expect(offered()).toBe(false)
@@ -1163,6 +1222,238 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await move()
     expect(detectedModal()).not.toBeNull()
     expect(operation()).toBeUndefined()
+  })
+})
+
+describe("MigrationDetectionMount — the dialog opens only on request", () => {
+  const current = {
+    ...incomplete.tuple,
+    portal: "0x" + "02".repeat(20),
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const source: HistoricResidualSummary = {
+    ...incomplete,
+    frozen: true,
+    incomplete: false,
+    sweptDeposits: 2,
+  }
+  const needsMigration = vi.fn(async () => false)
+  const runRow = () => notes.store.get("migration:run")
+  beforeEach(async () => {
+    withTokenService()
+    needsMigration.mockReset().mockResolvedValue(false)
+    await notes.store.remove("migration:run")
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: {
+        quote: async () => ({ movable: 20n * 10n ** 18n, stranded: 0n, waiting: 0n }),
+        needsMigration,
+      },
+    })
+  })
+  const probe = (...residuals: HistoricResidualSummary[]) =>
+    h.probe.mockResolvedValue({
+      current,
+      historic: residuals.map((r) => r.tuple),
+      residuals,
+      pendingWithdrawals: 0,
+    })
+
+  it("offers a movable source on the banner, and opens it only when asked", async () => {
+    probe(source)
+    await render({ request: false })
+    expect(detectedModal()).toBeNull()
+    expect(upgradeStatus()).toEqual({ state: "offered", registration: true })
+    await act(async () => openMigrationDialog())
+    expect(button("Upgrade now")).toBeDefined()
+  })
+
+  it("offers a registration update with nothing to move, and opens it only when asked", async () => {
+    needsMigration.mockResolvedValue(true)
+    probe()
+    await render({ request: false })
+    expect(detectedModal()).toBeNull()
+    expect(upgradeStatus().state).toBe("offered")
+  })
+
+  it("keeps a saved run that waits for the user on the banner and the bell, not in a dialog", async () => {
+    const read = webStorage.getItem.bind(webStorage)
+    const saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-test"
+          ? JSON.stringify({ phase: "needsApproval", plan: "p", allowance: "unknown" })
+          : read(key),
+      )
+    try {
+      probe(source)
+      await render({ request: false })
+      expect(detectedModal()).toBeNull()
+      expect(upgradeStatus()).toEqual({
+        state: "stopped",
+        phase: "needsApproval",
+        registration: true,
+      })
+      expect(runRow()?.title).toBe("Your upgrade needs you")
+    } finally {
+      saved.mockRestore()
+    }
+  })
+
+  it("reads a failed scan as failed, with a retry on the bell, and opens nothing", async () => {
+    h.probe.mockResolvedValue({
+      current,
+      historic: [incomplete.tuple],
+      residuals: [incomplete],
+      pendingWithdrawals: 0,
+    })
+    await render({ request: false })
+    expect(detectedModal()).toBeNull()
+    expect(upgradeStatus().state).toBe("failed")
+    expect(runRow()?.description).toBe("We couldn't check your old funds. Open it to try again.")
+  })
+
+  it("reads a failed boot check as failed, and trying again checks once more", async () => {
+    h.probe.mockRejectedValueOnce(new Error("node unreachable"))
+    await render({ request: false })
+    expect(upgradeStatus().state).toBe("failed")
+    expect(runRow()?.description).toBe("We couldn't check your old funds. Open it to try again.")
+    await act(async () => openMigrationDialog())
+    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    probe(source)
+    await act(async () => retryButton()!.click())
+    expect(h.probe).toHaveBeenCalledTimes(2)
+    expect(upgradeStatus().state).toBe("offered")
+    expect(runRow()).toBeNull()
+  })
+
+  it("holds every Try again while a retry's checks run", async () => {
+    h.probe.mockRejectedValueOnce(new Error("node unreachable"))
+    await render()
+    let finish!: () => void
+    h.probe.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              current,
+              historic: [source.tuple],
+              residuals: [source],
+              pendingWithdrawals: 0,
+            })
+        }),
+    )
+    await act(async () => retryButton()!.click())
+    expect(retryButton()?.disabled ?? true).toBe(true)
+    await act(async () => retryButton()?.click())
+    expect(h.probe).toHaveBeenCalledTimes(2)
+    await act(async () => finish())
+    expect(upgradeStatus().state).toBe("offered")
+  })
+
+  it("reads a failed registration check as failed", async () => {
+    needsMigration.mockRejectedValue(new Error("L1 unreachable"))
+    probe()
+    await render({ request: false })
+    expect(upgradeStatus().state).toBe("failed")
+  })
+
+  it("offers nothing until the saved runs are read", async () => {
+    const read = webStorage.getItem.bind(webStorage)
+    const saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation((key) =>
+        key === "migration-test" ? new Promise<string | null>(() => {}) : read(key),
+      )
+    try {
+      probe(source)
+      await render()
+      expect(upgradeStatus().state).toBe("checking")
+      expect(button("Upgrade now")).toBeUndefined()
+    } finally {
+      saved.mockRestore()
+    }
+  })
+
+  it("runs each check once more on a retry", async () => {
+    needsMigration.mockRejectedValueOnce(new Error("L1 unreachable"))
+    h.probe.mockImplementation(async () => ({
+      current: { ...current },
+      historic: [],
+      residuals: [],
+      pendingWithdrawals: 0,
+    }))
+    await render()
+    expect(upgradeStatus().state).toBe("failed")
+    expect(needsMigration).toHaveBeenCalledTimes(1)
+    await act(async () => retryButton()!.click())
+    expect(h.probe).toHaveBeenCalledTimes(2)
+    expect(needsMigration).toHaveBeenCalledTimes(2)
+  })
+
+  it("is never finishing for an account with no name", async () => {
+    h.railPending = true
+    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    try {
+      probe()
+      await render({ request: false })
+      expect(upgradeStatus()).toEqual({ state: "none", registration: false })
+    } finally {
+      h.account.obsidionAccount = {}
+    }
+  })
+
+  it("is finishing while the current registration waits to reach the rollup", async () => {
+    h.railPending = true
+    walletStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
+    )
+    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
+    try {
+      probe()
+      await render()
+      expect(upgradeStatus()).toEqual({ state: "finishing", registration: true })
+      expect(detectedModal()?.textContent).toContain("Finish your upgrade")
+      expect(button("Upgrade now")).toBeUndefined()
+    } finally {
+      h.account.obsidionAccount = {}
+    }
+  })
+
+  it("keeps checking, not finishing, while the readiness read fails", async () => {
+    h.railPending = true
+    h.railReadFailed = true
+    walletStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
+    )
+    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
+    try {
+      probe()
+      await render({ request: false })
+      expect(upgradeStatus()).toEqual({ state: "checking", registration: false })
+    } finally {
+      h.account.obsidionAccount = {}
+    }
+  })
+
+  it("is nothing to do for an account this browser registered on this version", async () => {
+    h.railPending = true
+    walletStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
+    )
+    h.registrations = [{ l2Address: "0xABC" }]
+    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
+    try {
+      probe()
+      await render({ request: false })
+      expect(upgradeStatus()).toEqual({ state: "none", registration: false })
+    } finally {
+      h.account.obsidionAccount = {}
+    }
   })
 })
 
@@ -1459,8 +1750,7 @@ describe("MigrationDetectionMount — moving funds", () => {
       pendingWithdrawals: 0,
     })
     await render()
-    expect(remove).not.toHaveBeenCalled()
-    expect(upsert).not.toHaveBeenCalled()
+    expect(residualsWrites()).toEqual([])
   })
 })
 
