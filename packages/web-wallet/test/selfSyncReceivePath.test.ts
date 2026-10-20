@@ -212,6 +212,7 @@ describe("a wallet's own messages on its second device", () => {
     await sendGroupInvites(group, {
       broadcaster,
       resolveXmtpAddress: async () => BOB_XMTP,
+      sendOrQueue: vi.fn(),
       requesterTag: "alice",
       networkId: "aztec-testnet",
       token: TOKEN,
@@ -288,6 +289,7 @@ describe("a wallet's own messages on its second device", () => {
       {
         broadcaster,
         resolveXmtpAddress: async () => BOB_XMTP,
+        sendOrQueue: vi.fn(),
         requesterTag: "alice",
         networkId: "aztec-testnet",
         token: TOKEN,

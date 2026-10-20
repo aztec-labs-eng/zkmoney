@@ -58,6 +58,7 @@ import {
 import { ownPotSigningPubkey } from "../src/features/contacts/ownPotKey"
 import { resolveXmtpAddress } from "../src/features/contacts/requestActions"
 import { addExpense } from "../src/features/group/groupActions"
+import { sendOrQueue } from "../src/features/group/messageOutbox"
 import { sendGroupInvites, type GroupXmtpDeps } from "../src/features/group/groupInvites"
 import { groupManifestUrl } from "../src/features/group/groupManifest"
 import { listGroups, loadGroup, rememberGroup } from "../src/features/group/groupStore"
@@ -291,6 +292,7 @@ describe("self-sync through the wallet over the XMTP dev network", () => {
     const xmtp: GroupXmtpDeps = {
       broadcaster: new RequestBroadcaster(nodeSender(a1, sentByA1)),
       resolveXmtpAddress,
+      sendOrQueue,
       requesterTag: TAG_A,
       networkId: NETWORK_ID,
       token: TOKEN,

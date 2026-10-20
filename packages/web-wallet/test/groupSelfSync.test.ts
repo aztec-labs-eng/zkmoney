@@ -60,6 +60,7 @@ async function sent(send: typeof sendGroupInvites | typeof announceGroupRoster, 
   await send(g, {
     broadcaster: { announce },
     resolveXmtpAddress: async (tag) => `0x${tag}`,
+    sendOrQueue: vi.fn(),
     requesterTag: "me",
     networkId: "net",
     token: { address: "0xtoken", symbol: "zkUSD", decimals: 6 },
