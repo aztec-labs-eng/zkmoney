@@ -775,8 +775,11 @@ export function useClaimLinkFlow(
       fundTip.current = { tip, speed }
     },
   })
+  // The review is chosen, and priced, only once the voucher, the offer and the sweep fee answered:
+  // before then neither the waiver nor the link's claim batch is known.
+  const fundAnswered = voucher.uses !== undefined && offer !== undefined && sweepFee !== undefined
   const fundQuote =
-    fundSchedule && fundCuts && fundSpeed.proverTip !== undefined && offer !== undefined
+    fundAnswered && fundSchedule && fundCuts && fundSpeed.proverTip !== undefined
       ? paylinkSignupQuote({
           ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
           schedule: fundSchedule,
@@ -883,7 +886,7 @@ export function useClaimLinkFlow(
     }
   }
   const fundAndClaim = () => {
-    if (!unfunded || !fragment || fundQuote?.covers !== true) return
+    if (!unfunded || !fragment || fundQuote?.covers !== true || !voucher.uses) return
     fundSpeed.settle()
     const committed = fundTip.current ?? { tip: 0n, speed: "standard" as const }
     if (waiver) return void waiveAndClaim(committed, waiver)

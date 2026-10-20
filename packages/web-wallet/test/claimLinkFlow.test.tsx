@@ -149,6 +149,8 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   // The link's voucher read, which a registration it funds needs for the claim batch.
   useLinkVoucher: (link: unknown) => ({ uses: voucherPending.value ? undefined : link ? 1 : 0 }),
 }))
+/** The live sweep fee; undefined while it is read. */
+const skim: { value: bigint | undefined } = { value: 5n }
 /** This browser's registrations, as Home loads them. */
 const registrationsLoad: { value: Promise<void> } = { value: Promise.resolve() }
 /** The voucher read has not answered. */
@@ -239,7 +241,7 @@ vi.mock("../src/features/onboarding/registrationTerms", async () => ({
   saveRegistrationTerms: (terms: object) => saveTerms(terms),
   ...(await vi.importActual<object>("../src/features/onboarding/registrationAsk")),
   PAYLINK_TICKET_REFUSED_MESSAGE: "the ticket did not waive the tag price",
-  useDepositSkim: () => 5n,
+  useDepositSkim: () => skim.value,
   useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
   commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
     commitTip(account, tag, tip),
@@ -454,6 +456,7 @@ describe("useClaimLinkFlow", () => {
     ticketMarker.value = null
     voucherPending.value = false
     registrationsLoad.value = Promise.resolve()
+    skim.value = 5n
     speedActive.value = false
     setLinkFunding(null)
     fireEvent.mockClear()
@@ -1127,6 +1130,30 @@ describe("useClaimLinkFlow", () => {
       await settle()
       expect(offerRead).toHaveBeenCalled()
       expect(speedActive.value).toBe(true)
+    })
+
+    it("chooses no review, and binds nothing, before the voucher answers", async () => {
+      opened()
+      voucherPending.value = true
+      await render()
+      await settle()
+      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      expect(button("Claim")).toBeUndefined()
+      expect(funding()).toBe("checking")
+      expect(bindLinkDeposit).not.toHaveBeenCalled()
+    })
+
+    it("waits for the sweep fee before choosing between the waiver and the full price", async () => {
+      opened()
+      skim.value = undefined
+      await render()
+      await settle()
+      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      expect(funding()).toBe("checking")
+      skim.value = 5n
+      await render()
+      await settle()
+      expect(container.textContent).toContain("Free with ticket")
     })
 
     it("closes the review without dropping the link, and the hero still leads back to it", async () => {
