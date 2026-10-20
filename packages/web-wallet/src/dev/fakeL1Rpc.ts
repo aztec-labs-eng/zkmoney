@@ -22,7 +22,11 @@ export const DEMO_DEPOSIT_FEE = 250_000_000_000_000_000n
 /** The plain withdrawal executor's `FEE()`, at the deployed figure. */
 export const DEMO_WITHDRAWAL_FEE = 100_000_000_000_000_000n
 
-/** The portal every forwarding-table row names. */
+/** Who the plain withdrawal executor pays its fee to. */
+export const DEMO_WITHDRAWAL_FEE_BENEFICIARY =
+  "0xfee0000000000000000000000000000000000fee" as Address
+
+/** The portal every forwarding-table row names, and the one the withdrawal executor serves. */
 export const DEMO_PORTAL = "0xde1100000000000000000000000000000000da01" as Address
 
 /** The portal's `TX_AMOUNT_CAP()`: the most one sweep may deposit. */
@@ -61,6 +65,8 @@ const BLOCK_TIME_MS = 2_000
 const SELECTOR = {
   rowFor: toFunctionSelector("rowFor(address,uint8)"),
   withdrawalFee: toFunctionSelector("FEE()"),
+  feeBeneficiary: toFunctionSelector("BENEFICIARY()"),
+  executorPortal: toFunctionSelector("PORTAL()"),
   txAmountCap: toFunctionSelector("TX_AMOUNT_CAP()"),
   underlying: toFunctionSelector("UNDERLYING()"),
   teeRegistry: toFunctionSelector("TEE_REGISTRY()"),
@@ -144,6 +150,12 @@ function contractRead(data?: Hex, to?: string): Hex {
     )
   }
   if (selector === SELECTOR.withdrawalFee) return word(DEMO_WITHDRAWAL_FEE)
+  if (selector === SELECTOR.feeBeneficiary) {
+    return encodeAbiParameters([{ type: "address" }], [DEMO_WITHDRAWAL_FEE_BENEFICIARY])
+  }
+  if (selector === SELECTOR.executorPortal) {
+    return encodeAbiParameters([{ type: "address" }], [DEMO_PORTAL])
+  }
   if (selector === SELECTOR.txAmountCap) return word(DEMO_TX_AMOUNT_CAP)
   // The token immutables read the portal's underlying and TEE registry, and the underlying's name.
   if (selector === SELECTOR.underlying) {
