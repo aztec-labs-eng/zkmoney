@@ -201,11 +201,16 @@ export function PaylinkVisitorScreen({
   const accountChecking =
     !accountRetry && (offer === undefined || voucherUnread || eligibility === "unknown")
 
-  /** `paid`: no ticket applies, and the link pays the name's own price when its note covers it. */
-  const startSignup = (paid = false) => {
-    if (offer === undefined || voucherUnread) return
+  /**
+   * `paid`: no ticket applies, and the link pays the name's own price when its note covers it.
+   * False when the signup cannot start yet.
+   */
+  const startSignup = (paid = false): boolean => {
+    if (offer === undefined || voucherUnread) return false
     const ticket = canCashOut && (paid || !!offer)
-    if (!paid && eligibility !== undefined && eligibility !== "eligible") return
+    if (!paid && eligibility !== undefined && eligibility !== "eligible") return false
+    // The link pays the name only with its amount in the marker: a later read never reaches it.
+    if (ticket && paid && amount === undefined) return false
     fireEvent("paylink_visitor_chose", { choice: "account", ticket: !paid && ticketOffered })
     if (ticket) {
       stashTicketSignup({
@@ -226,6 +231,7 @@ export function PaylinkVisitorScreen({
     setTicketSignup(ticket)
     setCashOut(false)
     setSignup(true)
+    return true
   }
 
   // A link whose ticket signup already holds a passkey or a registration goes straight back into
@@ -246,8 +252,7 @@ export function PaylinkVisitorScreen({
       resumed.current = true
       startSignup()
     } else if (sentHere && eligibility !== "unknown") {
-      resumed.current = true
-      startSignup(true)
+      resumed.current = startSignup(true)
     }
   })
 

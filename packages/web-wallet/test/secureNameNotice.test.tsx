@@ -141,9 +141,7 @@ const { SecureNameNoticeCard } = await import("../src/features/onboarding/Secure
 const { formatRemaining, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
-const { archiveReplacedRegistration, getPendingStore } = await import(
-  "../src/features/onboarding/webRegistration"
-)
+const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { recordDepositAdmission } = await import("../src/features/identity/admission")
 const { loadRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
@@ -715,63 +713,6 @@ describe("ActivationHome", () => {
     const lede = container.querySelector(".ww-activation__lede")?.textContent
     expect(lede).toContain("Your own tag, free as a past zk.money user.")
     expect(lede).toContain("Verified 0x")
-  })
-
-  it.each([
-    ["offers a paid tag the past-user pass", false],
-    ["offers no pass for a paid tag a golden ticket waived", true],
-  ])("%s", async (_, waived) => {
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms({
-      ...registrationTerms({ deadline: Math.floor((Date.now() + 3 * DAY) / 1000) }),
-      ...(waived ? { paylinkFunded: true, paylinkId: "id:paylink-frag" } : {}),
-    })
-    rememberRegistrationRoute("taga", "paid")
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record({ broadcast: false }))
-    })
-    await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <ActivationHome />
-        </MemoryRouter>,
-      )
-    })
-    await settleReads()
-    expect(container.querySelector('[data-testid="past-user-verify"]') !== null).toBe(!waived)
-  })
-})
-
-describe("ActivationHome after a reload", () => {
-  it("puts back the registration a failed waiver replaced with an address it can never publish", async () => {
-    const OLD = "0x00000000000000000000000000000000000000b7"
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    await archiveReplacedRegistration(record({ sipaAddress: OLD, broadcast: true }))
-    saveRegistrationTerms({
-      ...registrationTerms({ deadline: Math.floor((Date.now() + 3 * DAY) / 1000) }),
-      paylinkFunded: true,
-      paylinkId: "id:paylink-frag",
-    })
-    await act(async () => {
-      await getPendingStore().upsert(
-        ACCOUNT,
-        {},
-        record({
-          broadcast: false,
-          replaced: { sipaAddress: OLD, refunded: false, broadcastSpent: true },
-        }),
-      )
-    })
-    await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <ActivationHome />
-        </MemoryRouter>,
-      )
-    })
-    await settleReads()
-    expect(getPendingStore().current(L2_ADDRESS)?.sipaAddress).toBe(OLD)
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkId")
   })
 })
 

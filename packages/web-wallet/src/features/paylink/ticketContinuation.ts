@@ -1,7 +1,5 @@
-import type { Address } from "viem"
 import {
   PendingRegistrationStore,
-  SIPADepositStore,
   fundsIn,
   isTerminalRegistrationPhase,
   type PendingRegistrationRecord,
@@ -22,7 +20,6 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
-import { getBroadcastLedger } from "../broadcasts/broadcasts"
 
 /** `linkIdentity` for a fragment that may not decode: null names nothing. */
 function identityOf(fragment: string): string | null {
@@ -132,11 +129,7 @@ export function unfundedRegistration(
   l2Address: string,
   withdrawals: readonly { recipient: string; phase: string }[],
   nowMs: number = Date.now(),
-): {
-  record: PendingRegistrationRecord
-  schedule: RegistrationSchedule
-  waiverTried: boolean
-} | null {
+): { record: PendingRegistrationRecord; schedule: RegistrationSchedule } | null {
   const record = PendingRegistrationStore.get(webStorage).current(l2Address)
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
   if (readRegistrationStage(record, withdrawals) !== "reserved" || unpublishable(record))
@@ -145,7 +138,7 @@ export function unfundedRegistration(
   const schedule = signedSchedule(terms)
   if (!schedule || quoteExpired(terms, nowMs) || registrationOffer(terms).funding === "paylink")
     return null
-  return { record, schedule, waiverTried: terms?.waiverTried === true }
+  return { record, schedule }
 }
 
 /** The link pays the registration's deposit, with the tip its review committed: Home's claim of it
@@ -168,20 +161,6 @@ export function bindLinkDeposit(
     proverTip: proverTip.toString(),
     speed,
   })
-}
-
-/** A deposit reached the address: every registration seeds its address's record at zero. */
-export const depositSeen = (sipaAddress: string): boolean =>
-  Number(SIPADepositStore.get(webStorage).get(sipaAddress as Address)?.amount) > 0
-
-/**
- * The registration's address has not used the account's one registration broadcast, nor has one on
- * its way: a replacement address can still be published, so a relayer sweeps it.
- */
-export function broadcastUnspent(record: PendingRegistrationRecord): boolean {
-  if (record.broadcast || record.replaced?.broadcastSpent) return false
-  const job = getBroadcastLedger().get(record.sipaAddress.toLowerCase())
-  return !job || job.state === "queued"
 }
 
 /** An address a replacement derived after the account's one broadcast was spent: unpublished, and

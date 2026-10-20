@@ -2,12 +2,8 @@
  * Which stashed link Home claims with the registration burn: only the one whose ticket paid for
  * this account's still-unfunded signup.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  PendingRegistrationStore,
-  WithdrawalStorage,
-  type PendingRegistrationRecord,
-} from "@obsidion/front-core"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import {
   DAI as ONE,
@@ -31,7 +27,6 @@ import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claim
 import {
   bindLinkDeposit,
   boundTicketSignup,
-  broadcastUnspent,
   fundingRefusalCopy,
   releaseLinkDeposit,
   ticketActivation,
@@ -41,14 +36,6 @@ import {
   unfundedRegistration,
 } from "../src/features/paylink/ticketContinuation"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
-import {
-  archiveReplacedRegistration,
-  healFailedWaiver,
-  registrationRecordForSipa,
-  undoWaiver,
-  waiverRunning,
-} from "../src/features/onboarding/webRegistration"
-import { getBroadcastLedger, resetBroadcastsForTests } from "../src/features/broadcasts/broadcasts"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -397,6 +384,10 @@ describe("an entered account's registration a link funds", () => {
   it.each([
     ["funded already", { fundedAt: 1 }],
     ["past its deposit", { phase: "confirmed" as const }],
+    [
+      "whose address can never be published",
+      { broadcast: false, replaced: { sipaAddress: SIPA, refunded: false, broadcastSpent: true } },
+    ],
   ])("offers nothing for a registration %s", async (_, over) => {
     await waiting(over)
     expect(unfundedRegistration(L2_ADDRESS, [])).toBeNull()
@@ -428,35 +419,7 @@ describe("an entered account's registration a link funds", () => {
   })
 })
 
-describe("a replacement whose account spent its one broadcast", () => {
-  it("names an address that took the broadcast, or replaced one that did, as spent", () => {
-    expect(broadcastUnspent(record({ broadcast: false }))).toBe(true)
-    expect(broadcastUnspent(record({ broadcast: true }))).toBe(false)
-    expect(
-      broadcastUnspent(
-        record({
-          broadcast: false,
-          replaced: { sipaAddress: SIPA, refunded: false, broadcastSpent: true },
-        }),
-      ),
-    ).toBe(false)
-  })
-
-  it("names an address whose broadcast is already being built as spent", async () => {
-    resetBroadcastsForTests()
-    const rec = record({ broadcast: false })
-    const ledger = getBroadcastLedger()
-    await ledger.enqueue({
-      address: rec.sipaAddress,
-      kind: "registration",
-      scope: null,
-      source: { type: "registration", account: ACCOUNT },
-    })
-    expect(broadcastUnspent(rec)).toBe(true)
-    await ledger.markProving(rec.sipaAddress)
-    expect(broadcastUnspent(rec)).toBe(false)
-  })
-
+describe("fundingRefusalCopy", () => {
   it("puts a funding refusal in words, and leaves other errors alone", () => {
     const refusal = (reason: string) =>
       Object.assign(new Error("raw"), { name: "RegistrationFundingError", reason })
@@ -467,127 +430,5 @@ describe("a replacement whose account spent its one broadcast", () => {
       "This payment cannot cover the account deposit.",
     )
     expect(fundingRefusalCopy(new Error("boom"))).toBeUndefined()
-  })
-})
-
-describe("a golden ticket waiver that failed", () => {
-  const OLD = "0x00000000000000000000000000000000000000b7"
-  const store = () => PendingRegistrationStore.get(webStorage)
-  /** The waiver's replacement, written over the registration at `OLD`, which is archived. */
-  const replaced = async (over: {
-    broadcastSpent: boolean
-    old?: Partial<PendingRegistrationRecord>
-  }) => {
-    resetBroadcastsForTests()
-    stashClaimLink("paylink-frag")
-    const old = record({ sipaAddress: OLD, broadcast: over.broadcastSpent, ...over.old })
-    await archiveReplacedRegistration(old)
-    const fresh = record({
-      broadcast: false,
-      replaced: { sipaAddress: OLD, refunded: false, broadcastSpent: over.broadcastSpent },
-    })
-    await store().upsert(ACCOUNT, {}, fresh)
-    return { old, fresh }
-  }
-
-  it("heals a replacement that can never be published back to the registration it replaced", async () => {
-    const { fresh } = await replaced({ broadcastSpent: true })
-    terms()
-    expect(await healFailedWaiver(fresh)).toBe(true)
-    const live = store().current(L2_ADDRESS)
-    expect(live).toMatchObject({ sipaAddress: OLD, broadcast: true, phase: "awaiting_deposit" })
-    expect(live?.replaced).toBeUndefined()
-    expect(live?.endTime).toBeUndefined()
-    // No terms survive to price the old address, so none name the ticket's.
-    const healed = loadRegistrationTerms(ACCOUNT, "taga")
-    expect(healed).toMatchObject({ waiverTried: true })
-    expect(healed).not.toHaveProperty("paylinkId")
-    expect(healed).not.toHaveProperty("fee")
-    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
-    expect(registrationRecordForSipa(SIPA)?.phase).toBe("failed_terminal")
-  })
-
-  it("undoes the replacement a failed claim left, with its terms and owed broadcast", async () => {
-    const { old } = await replaced({ broadcastSpent: false })
-    await getBroadcastLedger().enqueue({
-      address: SIPA,
-      kind: "registration",
-      scope: null,
-      source: { type: "registration", account: ACCOUNT },
-    })
-    const prior = { account: ACCOUNT, tag: "taga", deadline: 5, fee: "9", minDeposit: "1" }
-    terms({ waiverTried: true, waiverPrior: prior })
-    expect(await undoWaiver(old)).toBe(true)
-    expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(OLD)
-    expect(getBroadcastLedger().get(SIPA)).toBeNull()
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({ ...prior, waiverTried: true })
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).not.toHaveProperty("paylinkId")
-  })
-
-  afterEach(async () => {
-    const withdrawals = WithdrawalStorage.get(webStorage)
-    await withdrawals.load()
-    for (const w of withdrawals.list()) await withdrawals.remove(w.localId)
-  })
-
-  /** A burn to the replacement, saved by a page before this reload. */
-  const burnSaved = async () => {
-    await WithdrawalStorage.get(webStorage).create({
-      localId: "wdraw_test",
-      recipient: SIPA,
-      recipientProvenance: "saved-recipient",
-      amount: "0.61",
-      tokenSymbol: "DAI",
-      phase: "submitting",
-      startTime: Date.now(),
-    } as never)
-    // The reloaded page's store, not read yet.
-    Reflect.set(WithdrawalStorage, "instance", null)
-  }
-
-  it("keeps a replacement whose burn is on its way", async () => {
-    const { old } = await replaced({ broadcastSpent: false })
-    terms({ waiverTried: true })
-    await burnSaved()
-    expect(await undoWaiver(old)).toBe(false)
-    expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(SIPA)
-  })
-
-  it("reads a burn saved before a reload before it heals: the replacement stays", async () => {
-    const { fresh } = await replaced({ broadcastSpent: true })
-    terms({ waiverTried: true })
-    await burnSaved()
-    expect(await healFailedWaiver(fresh)).toBe(false)
-    expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(SIPA)
-  })
-
-  it("heals a waiver a reload interrupted, but never one this page is running", async () => {
-    const { fresh } = await replaced({ broadcastSpent: false })
-    terms({ waiverTried: true })
-    waiverRunning(ACCOUNT, true)
-    expect(await healFailedWaiver(fresh)).toBe(false)
-    waiverRunning(ACCOUNT, false)
-    expect(await healFailedWaiver(fresh)).toBe(true)
-    expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(OLD)
-  })
-
-  it("keeps the waiver's mark and prior terms through the replacement's own terms", () => {
-    const prior = { account: ACCOUNT, tag: "taga", deadline: 5, fee: "9" }
-    saveRegistrationTerms({ ...prior, waiverTried: true, waiverPrior: prior })
-    terms()
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
-      waiverTried: true,
-      waiverPrior: prior,
-    })
-  })
-
-  it("leaves a published replacement, and one no ticket bought, alone", async () => {
-    const { fresh } = await replaced({ broadcastSpent: false })
-    saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 0, waiverTried: true })
-    expect(await healFailedWaiver(fresh)).toBe(false)
-    terms({ waiverTried: true })
-    await store().upsert(ACCOUNT, { broadcast: true })
-    expect(await healFailedWaiver(fresh)).toBe(false)
-    expect(store().current(L2_ADDRESS)?.sipaAddress).toBe(SIPA)
   })
 })

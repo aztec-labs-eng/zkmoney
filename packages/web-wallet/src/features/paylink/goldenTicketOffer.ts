@@ -49,18 +49,6 @@ export function prefetchGoldenTicketOffer(): void {
   )
 }
 
-let sessionOffer: Promise<GoldenTicketOffer | null> | undefined
-
-/** One read for the page session: the offer changes rarely. A failed read is read again. */
-export function sessionGoldenTicketOffer(): Promise<GoldenTicketOffer | null> {
-  const landed = prefetchedOffer.get()
-  if (landed) return Promise.resolve(landed.offer)
-  return (sessionOffer ??= fetchGoldenTicketOffer().catch((err: unknown) => {
-    sessionOffer = undefined
-    throw err
-  }))
-}
-
 /** The prefetched offer once it has landed. */
 export function usePrefetchedGoldenTicketOffer(): GoldenTicketOffer | null | undefined {
   return useSyncExternalStore(prefetchedOffer.subscribe, prefetchedOffer.get)?.offer

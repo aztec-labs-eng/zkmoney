@@ -13,16 +13,8 @@ import { getConfig } from "../../config/env"
 import { TimeoutError } from "../../lib/withTimeout"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import {
-  PAYLINK_TICKET_REFUSED_MESSAGE,
-  ticketTagCharge,
-  useDepositSkim,
-  useSweepDeductions,
-  wireTermsFundTicket,
-} from "../onboarding/registrationTerms"
+import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { sessionGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
-import { ticketEligibility } from "./ticketThreshold"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
@@ -78,8 +70,6 @@ import {
 } from "./sponsoredPaylink"
 import {
   bindLinkDeposit,
-  broadcastUnspent,
-  depositSeen,
   fundingRefusalCopy,
   loadRegistrations,
   onTicketRegistrationsChanged,
@@ -89,7 +79,6 @@ import {
   ticketSignupContinuation,
   unfundedRegistration,
 } from "./ticketContinuation"
-import { ticketKnownSpent } from "./ticketSpent"
 import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 
@@ -419,12 +408,7 @@ export function useClaimLinkFlow(
    * Starts the claim; false when nothing could start. `auto`: Home's own try, retried, which may
    * start off this tab's earlier read.
    */
-  /** `onFailed`: runs once a claim that started ends without reaching the node. */
-  const claim = (
-    auto = false,
-    fundRegistration = continuation !== null,
-    onFailed?: () => Promise<unknown>,
-  ): boolean => {
+  const claim = (auto = false, fundRegistration = continuation !== null): boolean => {
     if (
       !fragment ||
       !link ||
@@ -483,22 +467,14 @@ export function useClaimLinkFlow(
             setTimeout(() => attempt(tries + 1), AUTO_CLAIM_BACKOFF_MS * 2 ** tries)
             return
           }
+          endClaim(owned)
+          signInAbort.current = null
           // The claim reached the node and the bell follows it; offering Accept again would burn
           // the note twice.
           if (e instanceof TxInFlightError) {
-            endClaim(owned)
-            signInAbort.current = null
             if (live()) handOff()
             return
           }
-          // Held as running until undone, so Home's own try never runs the failed claim again.
-          if (onFailed)
-            void onFailed().finally(() => {
-              endClaim(owned)
-              rerender()
-            })
-          else endClaim(owned)
-          signInAbort.current = null
           // Home's own claim ended: the review, with its Claim, is the retry, so Home is asked to
           // show it again; the error sheet, when there is one, opens over it.
           const autoRan = autoRun.current === owned
@@ -726,40 +702,7 @@ export function useClaimLinkFlow(
   // The registration this link may fund: its split, shown before the claim, with the speed choice
   // that commits the tip. A link with no voucher, or a note short of the split, claims as any other.
   const voucher = useLinkVoucher(unfunded ? link : null)
-  // A paid tag the link's golden ticket waives: Claim redeems the ticket and replaces the
-  // registration at the ticket's schedule before the burn. Undefined while the offer is read.
-  const [offer, setOffer] = useState<GoldenTicketOffer | null>()
-  // Each failed check names its link, so it never decides another's.
-  const [offerFailedFor, setOfferFailedFor] = useState<string>()
-  // Read beside the voucher, not after it.
-  const offerWanted = !!unfunded
-  useEffect(() => {
-    if (!offerWanted || !fragment) return
-    let live = true
-    sessionGoldenTicketOffer().then(
-      (read) => live && setOffer(read),
-      () => live && setOfferFailedFor(fragment),
-    )
-    return () => {
-      live = false
-    }
-  }, [offerWanted, fragment])
-  const waiver =
-    unfunded &&
-    offer &&
-    !!fragment &&
-    !ticketKnownSpent(fragment) &&
-    paylinkAmount !== undefined &&
-    ticketEligibility(paylinkAmount.toString(), offer.threshold) === "eligible" &&
-    !!ticketTagCharge(unfunded.schedule, sweepFee) &&
-    !unfunded.waiverTried &&
-    !depositSeen(unfunded.record.sipaAddress) &&
-    broadcastUnspent(unfunded.record)
-      ? offer
-      : undefined
-  const fundSchedule = waiver
-    ? { fee: BigInt(waiver.schedule.fee), min: BigInt(waiver.schedule.minDeposit) }
-    : unfunded?.schedule
+  const fundSchedule = unfunded?.schedule
   const fundCuts = deductions && {
     withdrawalCut: deductions.fpcCut,
     depositCut: deductions.fpcCut,
@@ -775,9 +718,8 @@ export function useClaimLinkFlow(
       fundTip.current = { tip, speed }
     },
   })
-  // The review is chosen, and priced, only once the voucher, the offer and the sweep fee answered:
-  // before then neither the waiver nor the link's claim batch is known.
-  const fundAnswered = voucher.uses !== undefined && offer !== undefined && sweepFee !== undefined
+  // The review is chosen, and priced, only once the voucher and the sweep fee answered.
+  const fundAnswered = voucher.uses !== undefined && sweepFee !== undefined
   const fundQuote =
     fundAnswered && fundSchedule && fundCuts && fundSpeed.proverTip !== undefined
       ? paylinkSignupQuote({
@@ -786,19 +728,16 @@ export function useClaimLinkFlow(
           cuts: fundCuts,
           sweepFee,
           proverTip: fundSpeed.proverTip,
-          ticket: !!waiver,
         })
       : undefined
   // Which modal applies is decided before any shows: the plain prompt never flashes ahead of the
   // review. A read that fails, or a decision past its time, falls back to the plain prompt.
   const [detectExpiredFor, setDetectExpiredFor] = useState<string>()
-  const offerFailed = !!fragment && offerFailedFor === fragment
   const detectExpired = !!fragment && detectExpiredFor === fragment
   const fundRefused =
     !unfunded ||
     voucher.uses === 0 ||
     voucher.error !== undefined ||
-    offerFailed ||
     detectExpired ||
     link?.status !== "unclaimed" ||
     fundQuote?.covers === false
@@ -826,70 +765,10 @@ export function useClaimLinkFlow(
     if (!fragment) return
     setLinkFunding(linkFunding ? { fragment, state: linkFunding, amount: paylinkAmount } : null)
   }, [fragment, linkFunding, paylinkAmount])
-  const [waiving, setWaiving] = useState(false)
-  /** Redeems the link's ticket and re-signs the registration at its schedule, replacing it; a
-   *  failure before the new registration is saved leaves the old one and the link as they were. */
-  const waiveAndClaim = async (
-    committed: { tip: bigint; speed: "standard" | "faster" },
-    ticket: GoldenTicketOffer,
-  ) => {
-    if (!claimDeps || !unfunded || !fragment) return
-    setWaiving(true)
-    // The registration session, loaded only for the claim that needs it.
-    const [{ claimTag, collectOnboardingKeys }, { claimErrorMessage }, registration, terms] =
-      await Promise.all([
-        import("../onboarding/oxideOnboarding"),
-        import("../onboarding/onboardingErrorCopy"),
-        import("../onboarding/webRegistration"),
-        import("../onboarding/registrationTerms"),
-      ])
-    const prior = unfunded.record
-    // Tried once: marked before anything spends, so neither a reload nor a retry tries again.
-    const priorTerms = terms.loadRegistrationTerms(prior.account, prior.tag)
-    if (priorTerms)
-      await terms.saveRegistrationTerms({
-        ...priorTerms,
-        waiverTried: true,
-        waiverPrior: priorTerms,
-      })
-    registration.waiverRunning(prior.account, true)
-    const undo = () =>
-      registration.undoWaiver(prior).finally(() => registration.waiverRunning(prior.account, false))
-    try {
-      const outcome = await claimTag(
-        unfunded.record.tag,
-        await collectOnboardingKeys(claimDeps.account),
-        config,
-        obsidionWallet,
-        undefined,
-        false,
-        undefined,
-        unfunded.record,
-        {
-          fragment,
-          threshold: ticket.threshold,
-          schedule: ticket.schedule,
-          ...(paylinkAmount !== undefined ? { amount: paylinkAmount.toString() } : {}),
-          ...(link?.senderTag ? { senderTag: link.senderTag } : {}),
-          proverTip: committed.tip.toString(),
-          speed: committed.speed,
-        },
-      )
-      if (outcome.kind !== "pending" || !wireTermsFundTicket(outcome.claim.terms))
-        throw new Error(PAYLINK_TICKET_REFUSED_MESSAGE)
-      if (!claim(false, true, undo)) await undo()
-    } catch (err) {
-      await undo()
-      claimFailed(fragment, claimErrorMessage(err, { tag: unfunded.record.tag }))
-    } finally {
-      setWaiving(false)
-    }
-  }
   const fundAndClaim = () => {
     if (!unfunded || !fragment || fundQuote?.covers !== true || !voucher.uses) return
     fundSpeed.settle()
     const committed = fundTip.current ?? { tip: 0n, speed: "standard" as const }
-    if (waiver) return void waiveAndClaim(committed, waiver)
     // The terms read back at once: the claim's slice is priced off this binding.
     void bindLinkDeposit(
       unfunded.record,
@@ -1024,16 +903,14 @@ export function useClaimLinkFlow(
         busy={claiming}
         onHandOff={handOff}
         status={
-          waiving
-            ? "Proving your ticket…"
-            : offeredWait === undefined
+          offeredWait === undefined
             ? "Checking when this link can be claimed…"
             : offeredWait
             ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
             : LINK_STATUS_LABEL[link.status]
         }
         error={failure}
-        claimable={fundQuote?.covers === true && offeredWait === 0 && !running && !waiving}
+        claimable={fundQuote?.covers === true && offeredWait === 0 && !running}
         onClaim={fundAndClaim}
         // Close keeps the link: the hero leads back to this review.
         onClose={onDone}

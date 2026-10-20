@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "./steps/TagAvailabilityNotes"
 import { formatUnits } from "viem"
 import { depositOwed, useAccountContext, useAztecContext } from "@obsidion/front-core"
@@ -38,7 +38,6 @@ import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 import { saveTagDraft } from "./tagPick"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
 import { DepositScreen } from "../deposit/DepositScreen"
-import { healFailedWaiver } from "./webRegistration"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
@@ -331,24 +330,18 @@ export function ActivationHome() {
   const { obsidionWallet } = useAztecContext()
   const [own, setOwn] = useState(false)
   const [depositing, setDepositing] = useState(false)
-  const openRecord = open?.record
-  // A waiver a reload interrupted, or one whose address can never be published, is undone.
-  useEffect(() => {
-    if (openRecord) void healFailedWaiver(openRecord)
-  }, [openRecord])
   if (!open || open.stage === "failed") return null
   const { record } = open
   const route = registrationRouteFor(record.tag)
   const pastUser = route === "past_user"
   const verifiedAccount = verified?.tag === record.tag ? verified.account : undefined
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  const linkFunded = registrationOffer(terms).funding === "paylink"
-  // A paid tag waiting on activation: a past-user pass makes it free. A ticket already did.
-  const paidPending = route === "paid" && !confirmed && !(linkFunded && !terms?.paylinkDeposit)
+  // A paid tag waiting on activation: a past-user pass makes it free.
+  const paidPending = route === "paid" && !confirmed
   const steps = activationSteps({
     account: true,
     deposited: !depositOwed(open.stage),
-    ticket: linkFunded,
+    ticket: registrationOffer(terms).funding === "paylink",
   })
   // Whole dollars read as "$5", as the deposit screen's ask does.
   const total =

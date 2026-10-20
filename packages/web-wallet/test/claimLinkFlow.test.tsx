@@ -80,22 +80,6 @@ vi.mock("@obsidion/front-core", async () => {
   }
 })
 
-/** Deposits seen at a registration's address, by address. */
-const depositAt = new Map<string, unknown>()
-/** The golden ticket the network offers; null for none. */
-const ticketOffer: { value: unknown } = { value: null }
-const offerRead = vi.fn(async () => ticketOffer.value)
-vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
-  sessionGoldenTicketOffer: () => offerRead(),
-}))
-const claimTag = vi.fn()
-vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
-  claimTag: (...a: unknown[]) => claimTag(...a),
-  collectOnboardingKeys: async () => ({ keys: true }),
-}))
-vi.mock("../src/features/onboarding/onboardingErrorCopy", () => ({
-  claimErrorMessage: (err: Error) => `couldn't: ${err.message}`,
-}))
 // Status deps: set by the tests that need the note read; empty means viewLink never runs.
 const aztec: { obsidionWallet?: unknown } = {}
 const contracts: { contractService?: unknown } = {}
@@ -174,25 +158,15 @@ const ticketSignupContinuation = vi.fn(
 /** Listeners on the open registrations; a test fires them as the store would. */
 const registrationListeners = new Set<() => void>()
 const releaseLinkDeposit = vi.fn()
-/** Whether the registration's address can still take the account's one broadcast. */
-const broadcastUnspent = { value: true }
 /** This account's registration still waiting for its deposit, or null. */
 const unfunded: { value: unknown } = { value: null }
 const bindLinkDeposit = vi.fn()
-const ticketSpent = { value: false }
-vi.mock("../src/features/paylink/ticketSpent", () => ({
-  ticketKnownSpent: () => ticketSpent.value,
-}))
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   releaseLinkDeposit: (record: unknown) => releaseLinkDeposit(record),
   unfundedRegistration: () => unfunded.value,
   loadRegistrations: () => registrationsLoad.value,
-  broadcastUnspent: () => broadcastUnspent.value,
   fundingRefusalCopy: (e: Error) =>
     e.name === "RegistrationFundingError" ? "the funding's copy" : undefined,
-  depositSeen: (address: string) =>
-    Number((depositAt.get(address) as { amount?: string } | undefined)?.amount) > 0,
-
   bindLinkDeposit: (...a: unknown[]) => bindLinkDeposit(...a),
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
@@ -228,19 +202,7 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
-/** The registration's stored terms, as the waiver marks them before it runs. */
-const storedTerms = { value: { account: "0xacct", tag: "maple-paid", deadline: 0 } as object }
-const saveTerms = vi.fn(async (_terms: object) => {})
-const undoWaiver = vi.fn(async (_prior: unknown) => true)
-vi.mock("../src/features/onboarding/webRegistration", () => ({
-  undoWaiver: (prior: unknown) => undoWaiver(prior),
-  waiverRunning: () => {},
-}))
-vi.mock("../src/features/onboarding/registrationTerms", async () => ({
-  loadRegistrationTerms: () => storedTerms.value,
-  saveRegistrationTerms: (terms: object) => saveTerms(terms),
-  ...(await vi.importActual<object>("../src/features/onboarding/registrationAsk")),
-  PAYLINK_TICKET_REFUSED_MESSAGE: "the ticket did not waive the tag price",
+vi.mock("../src/features/onboarding/registrationTerms", () => ({
   useDepositSkim: () => skim.value,
   useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
   commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
@@ -449,10 +411,6 @@ describe("useClaimLinkFlow", () => {
     isWindowRevert.mockReturnValue(false)
     continuation.value = null
     unfunded.value = null
-    broadcastUnspent.value = true
-    ticketOffer.value = null
-    depositAt.clear()
-    claimTag.mockReset()
     ticketMarker.value = null
     voucherPending.value = false
     registrationsLoad.value = Promise.resolve()
@@ -1007,6 +965,99 @@ describe("useClaimLinkFlow", () => {
       )
     })
 
+    it("prices a paid tag at its own signed fee: a golden ticket waives nothing for an entered account", async () => {
+      opened()
+      unfunded.value = {
+        record: { ...record, tag: "maple-paid" },
+        schedule: { fee: 10n * ONE, min: ONE },
+      }
+      await render()
+      await settle()
+      expect(container.textContent).not.toContain("Free with ticket")
+      await act(async () => button("Claim")!.click())
+      expect(bindLinkDeposit).toHaveBeenCalled()
+      expect(claimSponsoredLink).toHaveBeenCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+        { fundRegistration: true },
+      )
+    })
+
+    it("tells the hero it is checking until the voucher answers, then that the link pays", async () => {
+      opened()
+      voucherPending.value = true
+      await render()
+      await settle()
+      expect(funding()).toBe("checking")
+      expect(button("Accept")).toBeUndefined()
+      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      // The tip is priced beside the voucher read, not after it.
+      expect(speedActive.value).toBe(true)
+      expect(bindLinkDeposit).not.toHaveBeenCalled()
+      voucherPending.value = false
+      await render()
+      await settle()
+      expect(funding()).toBe("review")
+      expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
+    })
+
+    it("chooses nothing before the sweep fee is read", async () => {
+      opened()
+      skim.value = undefined
+      await render()
+      await settle()
+      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      expect(funding()).toBe("checking")
+      skim.value = 5n
+      await render()
+      await settle()
+      expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
+    })
+
+    it("a decision past its time decides only its own link", async () => {
+      vi.useFakeTimers()
+      try {
+        opened()
+        skim.value = undefined
+        await render()
+        await act(async () => vi.advanceTimersByTimeAsync(15_000))
+        expect(button("Accept")).toBeDefined()
+        await render("frag-b")
+        await act(async () => vi.advanceTimersByTimeAsync(0))
+        expect(button("Accept")).toBeUndefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("closes the review without dropping the link, and the hero still leads back to it", async () => {
+      opened()
+      await render()
+      await settle()
+      await act(async () => button("Close")!.click())
+      expect(onDone).toHaveBeenCalled()
+      expect(clearClaimStash).not.toHaveBeenCalled()
+      await render(null)
+      expect(funding()).toBe("review")
+    })
+
+    it("says why a funding claim was refused in its own words, never the raw refusal", async () => {
+      opened()
+      claimSponsoredLink.mockRejectedValueOnce(
+        Object.assign(new Error("the registration's deposit address cannot be published yet: x"), {
+          name: "RegistrationFundingError",
+          reason: "unpublished",
+        }),
+      )
+      await render()
+      await settle()
+      await act(async () => button("Claim")!.click())
+      await settle()
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe("the funding's copy")
+    })
+
     it("claims as an ordinary payment when the note cannot cover the deposit and the tip", async () => {
       opened({ ...directLink, amount: "1" })
       await render()
@@ -1021,287 +1072,6 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
-      )
-    })
-  })
-
-  describe("a paid tag the link's golden ticket waives", () => {
-    const ONE = 10n ** 18n
-    const record = {
-      phase: "awaiting_deposit",
-      account: "0xacct",
-      tag: "maple-paid",
-      sipaAddress: "0xsipa",
-    }
-    /** A paid tag's signed price, and the ticket's schedule: the sweep fee alone. */
-    const TICKET = { threshold: String(2n * ONE), schedule: { fee: "5", minDeposit: "0" } }
-    const opened = () => {
-      paylinkDeps = { account: { getAddress: () => "0xme" } }
-      aztec.obsidionWallet = {}
-      contracts.contractService = {}
-      chainNowRef.now = 1_800_000_000
-      viewLink.mockResolvedValue(directLink)
-      unfunded.value = { record, schedule: { fee: 10n * ONE, min: ONE } }
-      ticketOffer.value = TICKET
-      // The record every registration seeds for its address, before any deposit.
-      depositAt.set("0xsipa", { amount: "0" })
-    }
-    const settle = () => act(async () => new Promise((r) => setTimeout(r)))
-    const tap = async () => {
-      await render()
-      await settle()
-      await act(async () => button("Claim")!.click())
-      await settle()
-    }
-
-    it("shows the tag free, then redeems the ticket, replaces the registration at its fee and funds it", async () => {
-      opened()
-      claimTag.mockResolvedValue({
-        kind: "pending",
-        oxideAccount: "0xacct",
-        claim: { terms: { ticket: true, reduced: true, fee: "5", minDeposit: "0" } },
-      })
-      await render()
-      await settle()
-      expect(container.textContent).toContain("Free with ticket")
-      await act(async () => button("Claim")!.click())
-      await settle()
-      expect(claimTag).toHaveBeenCalledWith(
-        "maple-paid",
-        { keys: true },
-        expect.anything(),
-        expect.anything(),
-        undefined,
-        false,
-        undefined,
-        record,
-        expect.objectContaining({
-          fragment: "frag",
-          schedule: TICKET.schedule,
-          proverTip: String(ONE),
-        }),
-      )
-      expect(bindLinkDeposit).not.toHaveBeenCalled()
-      expect(claimSponsoredLink).toHaveBeenCalledWith(
-        paylinkDeps,
-        "frag",
-        expect.any(Function),
-        undefined,
-        { fundRegistration: true },
-      )
-    })
-
-    it("shows the tag free when the ticket's fee is above the live sweep fee", async () => {
-      opened()
-      ticketOffer.value = { ...TICKET, schedule: { fee: "7", minDeposit: "0" } }
-      await render()
-      await settle()
-      expect(container.textContent).toContain("Free with ticket")
-    })
-
-    it("offers no waiver for a ticket this browser saw refused as spent", async () => {
-      opened()
-      ticketSpent.value = true
-      try {
-        await tap()
-        expect(container.textContent).not.toContain("Free with ticket")
-        expect(claimTag).not.toHaveBeenCalled()
-      } finally {
-        ticketSpent.value = false
-      }
-    })
-
-    it("tells the hero it is checking while the offer is read, then that the link pays", async () => {
-      opened()
-      let answer!: (offer: unknown) => void
-      offerRead.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
-      await render()
-      await settle()
-      expect(funding()).toBe("checking")
-      await act(async () => answer(TICKET))
-      await settle()
-      expect(funding()).toBe("review")
-    })
-
-    it("reads the offer beside a voucher read still in flight", async () => {
-      opened()
-      voucherPending.value = true
-      await render()
-      await settle()
-      expect(offerRead).toHaveBeenCalled()
-      expect(speedActive.value).toBe(true)
-    })
-
-    it("chooses no review, and binds nothing, before the voucher answers", async () => {
-      opened()
-      voucherPending.value = true
-      await render()
-      await settle()
-      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
-      expect(button("Claim")).toBeUndefined()
-      expect(funding()).toBe("checking")
-      expect(bindLinkDeposit).not.toHaveBeenCalled()
-    })
-
-    it("waits for the sweep fee before choosing between the waiver and the full price", async () => {
-      opened()
-      skim.value = undefined
-      await render()
-      await settle()
-      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
-      expect(funding()).toBe("checking")
-      skim.value = 5n
-      await render()
-      await settle()
-      expect(container.textContent).toContain("Free with ticket")
-    })
-
-    it("closes the review without dropping the link, and the hero still leads back to it", async () => {
-      opened()
-      await render()
-      await settle()
-      await act(async () => button("Close")!.click())
-      expect(onDone).toHaveBeenCalled()
-      expect(clearClaimStash).not.toHaveBeenCalled()
-      await render(null)
-      expect(funding()).toBe("review")
-    })
-
-    it("shows no modal while it learns whether the ticket applies, then the review", async () => {
-      opened()
-      let answer!: (offer: unknown) => void
-      offerRead.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
-      await render()
-      await settle()
-      expect(button("Accept")).toBeUndefined()
-      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
-      await act(async () => answer(TICKET))
-      await settle()
-      expect(container.textContent).toContain("Free with ticket")
-    })
-
-    it("falls back to the plain prompt when the ticket offer cannot be read", async () => {
-      opened()
-      offerRead.mockRejectedValueOnce(new Error("account service down"))
-      await render()
-      await settle()
-      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
-      expect(button("Accept")).toBeDefined()
-    })
-
-    it("a failed offer read decides only its own link: the next link reads it again", async () => {
-      opened()
-      offerRead.mockRejectedValueOnce(new Error("account service down"))
-      await render()
-      await settle()
-      expect(button("Accept")).toBeDefined()
-      await render("frag-b")
-      await settle()
-      expect(container.textContent).toContain("Free with ticket")
-    })
-
-    it("a decision past its time decides only its own link", async () => {
-      vi.useFakeTimers()
-      try {
-        opened()
-        offerRead.mockImplementationOnce(() => new Promise(() => {}))
-        await render()
-        await act(async () => vi.advanceTimersByTimeAsync(15_000))
-        expect(button("Accept")).toBeDefined()
-        await render("frag-b")
-        await act(async () => vi.advanceTimersByTimeAsync(0))
-        expect(container.textContent).toContain("Free with ticket")
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-
-    it("offers no waiver once the registration's broadcast is spent: the replacement could not be published", async () => {
-      opened()
-      broadcastUnspent.value = false
-      await tap()
-      expect(container.textContent).not.toContain("Free with ticket")
-      expect(claimTag).not.toHaveBeenCalled()
-      expect(bindLinkDeposit).toHaveBeenCalled()
-    })
-
-    it("says why a funding claim was refused in its own words, never the raw refusal", async () => {
-      opened()
-      ticketOffer.value = null
-      claimSponsoredLink.mockRejectedValueOnce(
-        Object.assign(new Error("the registration's deposit address cannot be published yet: x"), {
-          name: "RegistrationFundingError",
-          reason: "unpublished",
-        }),
-      )
-      await tap()
-      expect(container.querySelector('[role="alert"]')?.textContent).toBe("the funding's copy")
-    })
-
-    it("claims nothing when the redeem or re-sign fails, says why, and puts the old registration back", async () => {
-      opened()
-      claimTag.mockRejectedValue(new Error("ticket_invalid"))
-      await tap()
-      expect(claimSponsoredLink).not.toHaveBeenCalled()
-      expect(bindLinkDeposit).not.toHaveBeenCalled()
-      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-        "couldn't: ticket_invalid",
-      )
-      // Marked before the redeem, so no reload tries it again.
-      expect(saveTerms).toHaveBeenCalledWith(
-        expect.objectContaining({ waiverTried: true, waiverPrior: storedTerms.value }),
-      )
-      expect(saveTerms.mock.invocationCallOrder[0]).toBeLessThan(
-        claimTag.mock.invocationCallOrder[0],
-      )
-      expect(undoWaiver).toHaveBeenCalledWith(record)
-    })
-
-    it("puts the old registration back when the claim fails after the replace, and Home claims nothing by itself", async () => {
-      opened()
-      claimTag.mockResolvedValue({
-        kind: "pending",
-        oxideAccount: "0xacct",
-        claim: { terms: { ticket: true, reduced: true, fee: "5", minDeposit: "0" } },
-      })
-      claimSponsoredLink.mockRejectedValueOnce(new Error("publish refused"))
-      undoWaiver.mockReturnValueOnce(new Promise(() => {}))
-      await tap()
-      expect(claimSponsoredLink).toHaveBeenCalledOnce()
-      expect(undoWaiver).toHaveBeenCalledWith(record)
-      // The replacement reads as the link's signup until it is undone: Home does not claim it.
-      continuation.value = {
-        stash: { fragment: "frag", schedule: TICKET.schedule },
-        record,
-        activation: { state: "ready", schedule: { fee: 5n, min: 0n } },
-      }
-      await render()
-      await settle()
-      expect(claimSponsoredLink).toHaveBeenCalledOnce()
-    })
-
-    it("never offers the waiver again once it was tried: the full price is reviewed", async () => {
-      opened()
-      unfunded.value = { ...(unfunded.value as object), waiverTried: true }
-      await tap()
-      expect(container.textContent).not.toContain("Free with ticket")
-      expect(claimTag).not.toHaveBeenCalled()
-      expect(bindLinkDeposit).toHaveBeenCalled()
-    })
-
-    it("pays the full price as before when a deposit already reached the old address", async () => {
-      opened()
-      depositAt.set("0xsipa", { amount: "1" })
-      await tap()
-      expect(container.textContent).not.toContain("Free with ticket")
-      expect(claimTag).not.toHaveBeenCalled()
-      expect(bindLinkDeposit).toHaveBeenCalled()
-      expect(claimSponsoredLink).toHaveBeenCalledWith(
-        paylinkDeps,
-        "frag",
-        expect.any(Function),
-        undefined,
-        { fundRegistration: true },
       )
     })
   })

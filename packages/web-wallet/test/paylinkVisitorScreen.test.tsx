@@ -796,6 +796,18 @@ describe("PaylinkVisitorScreen", () => {
       expect(testId("signup")).toBeNull()
     })
 
+    it("a link sent here with no ticket on offer waits for its amount before the paid signup", () => {
+      voucher.uses = 1
+      offer.value = null
+      route.state = { receive: "account" }
+      render({ link: link({ amount: undefined }), statusSettled: false })
+      nothingStarted()
+      render({ link: link() })
+      expect(stashTicketSignup).toHaveBeenCalledWith(
+        expect.objectContaining({ paid: true, amount: (25n * ONE).toString() }),
+      )
+    })
+
     it("without tickets on offer the ordinary signup needs no amount", () => {
       voucher.uses = 1
       offer.value = null
