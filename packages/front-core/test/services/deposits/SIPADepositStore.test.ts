@@ -307,7 +307,6 @@ describe("SIPADepositStore version 2 migration", () => {
       version: SIPA_DEPOSIT_RECORD_VERSION,
       tokenAddress: PINNED.token.address,
       tokenSymbol: "DAI",
-      tokenDecimals: 18,
       sweeps: [
         {
           inboxIndex: "7",
@@ -369,6 +368,38 @@ describe("SIPADepositStore version 2 migration", () => {
 
     expect(store.get(SIPA_ADDR)!.sweeps).toEqual([own])
     expect(store.get(OTHER)!.version).toBeUndefined()
+  })
+
+  it("keeps the token of a record whose latest sweep already names its row", async () => {
+    const SUSDS = "0x5875eee11cf8398102fdad704c9e96607675467a" as Address
+    const store = await storeWith([
+      v1({
+        netAmount: "4990000000000000000",
+        inboxIndex: "8",
+        tokenAddress: SUSDS,
+        tokenSymbol: "sUSDS",
+        tokenDecimals: 18,
+        sweeps: [
+          { inboxIndex: "7", sweepTxHash: "0xsweep7" as Hash, netAmount: "1" },
+          {
+            inboxIndex: "8",
+            sweepTxHash: "0xsweep8" as Hash,
+            netAmount: "4990000000000000000",
+            portal: SUSDS,
+            l2Token: "0x02",
+            tokenAddress: SUSDS,
+            tokenSymbol: "sUSDS",
+            tokenDecimals: 18,
+          },
+        ],
+      }),
+    ])
+
+    await store.migrateSweepRows(NETWORK, PINNED)
+
+    const record = store.get(SIPA_ADDR)!
+    expect(record).toMatchObject({ tokenAddress: SUSDS, tokenSymbol: "sUSDS" })
+    expect(record.sweeps!.map((s) => s.tokenSymbol)).toEqual(["DAI", "sUSDS"])
   })
 
   it("writes new records at the current version", async () => {

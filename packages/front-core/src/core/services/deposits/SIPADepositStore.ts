@@ -235,18 +235,10 @@ function withSweepRows(record: SIPADepositRecord, pinned: SipaSweepRow): SIPADep
     tokenSymbol: pinned.token.symbol,
     tokenDecimals: pinned.token.decimals,
   }
-  const swept = !!record.sweepTxHash || !!record.inboxIndex || !!record.sweeps?.length
   return {
     ...record,
     version: SIPA_DEPOSIT_RECORD_VERSION,
     ...(record.sweeps ? { sweeps: record.sweeps.map((sweep) => ({ ...row, ...sweep })) } : {}),
-    ...(swept && record.netAmount != null
-      ? {
-          tokenAddress: row.tokenAddress,
-          tokenSymbol: row.tokenSymbol,
-          tokenDecimals: row.tokenDecimals,
-        }
-      : {}),
   }
 }
 
@@ -386,9 +378,9 @@ export class SIPADepositStore {
 
   /**
    * Migrate records written before {@link SIPA_DEPOSIT_RECORD_VERSION} 2. A version 1 record of
-   * `networkId` was claimed through one bridge, `pinned`, so each of its sweeps is stamped with that
-   * row, and the record's credited token too once swept. Records of another network stay at version
-   * 1. Returns the records migrated.
+   * `networkId` was claimed through one bridge, `pinned`, so each sweep with no row of its own is
+   * stamped with that row. The record's own fields already name what it holds. Records of another
+   * network stay at version 1. Returns the records migrated.
    */
   async migrateSweepRows(networkId: string, pinned: SipaSweepRow): Promise<SIPADepositRecord[]> {
     await this.load()
