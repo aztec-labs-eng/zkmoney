@@ -107,7 +107,6 @@ export async function quoteSkyEscrowTip(
     executor: deployment.operationExecutor,
     sender: args.sender,
     eth: { feed: ethUsdFeed },
-    token: SKY_TIP_TOKEN,
     payout: SIMULATION_TIP,
     operation: {
       target: deployment.skyEscrowFactory,

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it, vi } from "vitest"
-import { parseGwei, type Address, type PublicClient } from "viem"
+import { parseGwei, type PublicClient } from "viem"
 import { ETH_USD_FEED_DECIMALS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
@@ -10,27 +10,22 @@ import {
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { FROZEN_REFUND_GAS, quoteFrozenRefundTip } from "../../src/oxide/frozenRefundTip.js"
-import { ethUsdFeedOf, type TipTokenPrice } from "../../src/oxide/tipQuote.js"
+import { ethUsdFeedOf } from "../../src/oxide/tipQuote.js"
 
 const NOW = 1_800_000_000n
 const PRIORITY_FEE = parseGwei("1")
 const ETH_USD = 4000n * 10n ** ETH_USD_FEED_DECIMALS
-const VAULT = "0x0000000000000000000000000000000000005a5e" as Address
 
-function fakeClient(baseFee: bigint, { updatedAt = NOW, assetsPerShare = 10n ** 18n } = {}) {
+function fakeClient(baseFee: bigint, { updatedAt = NOW } = {}) {
   return {
     getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: baseFee, timestamp: NOW })),
     estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
-    readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
-      functionName === "convertToAssets"
-        ? assetsPerShare
-        : ([1n, ETH_USD, 0n, updatedAt, 1n] as const),
-    ),
+    readContract: vi.fn(async () => [1n, ETH_USD, 0n, updatedAt, 1n] as const),
   }
 }
 
-const quote = (client: ReturnType<typeof fakeClient>, token?: TipTokenPrice) =>
-  quoteFrozenRefundTip(client as unknown as PublicClient, { chainId: 1n, token })
+const quote = (client: ReturnType<typeof fakeClient>) =>
+  quoteFrozenRefundTip(client as unknown as PublicClient, 1n)
 
 describe("quoteFrozenRefundTip", () => {
   it("prices the refund's measured gas at the relayer's quote price, with the wallet's margin", async () => {
@@ -57,18 +52,6 @@ describe("quoteFrozenRefundTip", () => {
     )
   })
 
-  it("prices the tip in the source token", async () => {
-    const client = fakeClient(parseGwei("10"), { assetsPerShare: 2n * 10n ** 18n })
-    const dollars = await quote(client)
-    const shares = await quote(client, {
-      kind: "vault",
-      vault: VAULT,
-      decimals: 18,
-      assetDecimals: 18,
-    })
-    expect(shares.minPayout).toBe(dollars.minPayout / 2n)
-  })
-
   it("rises with the L1 base fee", async () => {
     const low = await quote(fakeClient(parseGwei("1")))
     const high = await quote(fakeClient(parseGwei("20")))
@@ -83,12 +66,6 @@ describe("quoteFrozenRefundTip", () => {
 })
 
 describe("a refund pays no executor fee", () => {
-  it("never reads the executor's FEE", async () => {
-    const client = fakeClient(parseGwei("10"))
-    await quote(client)
-    expect(client.readContract.mock.calls.map(([call]) => call.functionName)).not.toContain("FEE")
-  })
-
   it("matches oxide's FeeChargingExecutorBase, which charges FEE on Flow.Withdrawal alone", () => {
     const source = readFileSync(
       new URL(

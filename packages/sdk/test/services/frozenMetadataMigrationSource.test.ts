@@ -337,7 +337,7 @@ describe("frozen migration batch selection and restart", () => {
     const f = fixture()
     quoteTip.mockResolvedValue({ relayerTip: 2n * TIP, minPayout: TIP })
     const prepared = await f.make().prepare(f.recipient, 15n * TIP)
-    expect(quoteTip).toHaveBeenCalledWith(f.client, { chainId: 1n })
+    expect(quoteTip).toHaveBeenCalledWith(f.client, 1n)
     expect(prepared.netAmount).toBe(19n * TIP)
     expect(f.runtime.build).toHaveBeenCalledWith(
       { kind: "note", ids: ["large", "small"] },

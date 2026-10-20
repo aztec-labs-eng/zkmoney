@@ -15,7 +15,6 @@ import {
   StalePlanError,
 } from "./metadataMigration.js"
 import { quoteFrozenRefundTip } from "../oxide/frozenRefundTip.js"
-import type { TipTokenPrice } from "../oxide/tipQuote.js"
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
@@ -170,8 +169,6 @@ type Options = Pick<
 > & {
   runtime: FrozenMigrationRuntime
   destinationAsset: Address
-  /** How the relayer values the source token. An 18-dec dollar token by default. */
-  tipToken?: TipTokenPrice
 }
 
 /** Frozen funds are released only by broadcasts on the destination; no old-L2 transaction. */
@@ -207,10 +204,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   }
 
   private quoteTip() {
-    return quoteFrozenRefundTip(this.o.client, {
-      chainId: this.o.destination.chainId,
-      token: this.o.tipToken,
-    })
+    return quoteFrozenRefundTip(this.o.client, this.o.destination.chainId)
   }
 
   /** Whether one batch nets more than `minimumNetAmount` after the relayer tip. */

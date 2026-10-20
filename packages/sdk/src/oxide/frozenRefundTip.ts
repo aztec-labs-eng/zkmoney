@@ -10,13 +10,13 @@ import {
   estimateL1OperationFeeValues,
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import type { PublicClient } from "viem"
-import { readTipPrices, tipQuote, withTipMargin, type TipTokenPrice } from "./tipQuote.js"
+import { readTipPrices, tipQuote, withTipMargin } from "./tipQuote.js"
 
 /** L1 gas the relayer spends on one frozen refund through its `OperationExecutor` (OX-1913). */
 export const FROZEN_REFUND_GAS = 2_300_000n
 
 export interface FrozenRefundTipQuote {
-  /** The tip to commit: `minPayout` with `L1_OPERATION_TIP_MARGIN_BPS`. Source token units. */
+  /** The tip to commit: `minPayout` with `L1_OPERATION_TIP_MARGIN_BPS`. Source token units, valued at par. */
   relayerTip: bigint
   /** The relayer's floor for the refund now. */
   minPayout: bigint
@@ -25,16 +25,12 @@ export interface FrozenRefundTipQuote {
 /** Quotes on the L1 that runs the refund. Errors propagate: no fixed tip replaces a failed quote. */
 export async function quoteFrozenRefundTip(
   client: Pick<PublicClient, "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract">,
-  args: {
-    chainId: bigint
-    /** The source token, as the relayer values the refund's payout. An 18-dec dollar token by default. */
-    token?: TipTokenPrice
-  },
+  chainId: bigint,
 ): Promise<FrozenRefundTipQuote> {
   const [block, feeValues, prices] = await Promise.all([
     client.getBlock({ blockTag: "latest" }),
     estimateL1OperationFeeValues(client),
-    readTipPrices(client, { eth: { chainId: args.chainId }, token: args.token }),
+    readTipPrices(client, { eth: { chainId } }),
   ])
   // The relayer covers the two gas-cost words of the executor call, as oxide's quote does.
   const minPayout = tipQuote(prices, {

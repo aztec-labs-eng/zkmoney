@@ -1,14 +1,6 @@
 import { quoteL1Operation } from "@oxide/oxide-client/l1_operation_quote.js"
 import type { PublicClient } from "viem"
-import {
-  PAR_TIP_TOKEN,
-  ethUsdFeedOf,
-  readTokenPrice,
-  usdToToken,
-  withTipMargin,
-  type EthUsdSource,
-  type TipTokenPrice,
-} from "./tipQuote.js"
+import { ethUsdFeedOf, withTipMargin, type EthUsdSource } from "./tipQuote.js"
 
 type QuoteArgs = Parameters<typeof quoteL1Operation>[1]
 type QuoteClient = Parameters<typeof quoteL1Operation>[0]
@@ -54,22 +46,17 @@ export interface RelayerTipEstimate {
   priorityFee: bigint
 }
 
-/** Simulates the operation as the relayer will send it and prices its gas in the payout token. */
+/**
+ * Simulates the operation as the relayer will send it. Oxide's `minPayout` is 18-dec USD, which the relayer takes as
+ * payout-token units, so it is the tip's floor in the payout token.
+ */
 export async function quoteL1OperationTip(
   client: QuoteClient,
-  args: Omit<QuoteArgs, "executorVersion" | "ethUsdFeed"> & {
-    eth: EthUsdSource
-    /** The payout token. An 18-dec dollar token by default. */
-    token?: TipTokenPrice
-  },
+  args: Omit<QuoteArgs, "executorVersion" | "ethUsdFeed"> & { eth: EthUsdSource },
 ): Promise<RelayerTipEstimate> {
-  const { eth, token = PAR_TIP_TOKEN, ...simulation } = args
-  const [quote, price] = await Promise.all([
-    quoteEitherExecutor(client, { ...simulation, ethUsdFeed: ethUsdFeedOf(eth) }),
-    readTokenPrice(client, token),
-  ])
-  // Oxide quotes `minPayout` in 18-dec USD.
-  const minPayout = usdToToken(quote.minPayout, price)
+  const { eth, ...simulation } = args
+  const quote = await quoteEitherExecutor(client, { ...simulation, ethUsdFeed: ethUsdFeedOf(eth) })
+  const minPayout = quote.minPayout
   return {
     relayerTip: withTipMargin(minPayout),
     minPayout,
