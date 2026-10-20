@@ -193,7 +193,13 @@ export async function savingsRescanToken(
 async function knownSkyExecutors(config: WebWalletConfig): Promise<Set<string>> {
   const [sky, deployments] = await Promise.all([
     getSkySavings(config),
-    getManifestDeployments(config).catch(() => []),
+    getManifestDeployments(config).catch((err: unknown) => {
+      console.warn(
+        "[savingsGateway] manifest read failed; the rescan knows today's Sky executor only",
+        err,
+      )
+      return []
+    }),
   ])
   const listed = deployments.flatMap((deployment) =>
     (deployment.features ?? []).flatMap((feature) =>

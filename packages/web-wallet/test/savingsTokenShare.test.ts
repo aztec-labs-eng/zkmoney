@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
-const h = vi.hoisted(() => ({ create: vi.fn() }))
+const h = vi.hoisted(() => ({ create: vi.fn(), manifestDown: false }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   TokenService: { create: h.create },
@@ -19,18 +19,25 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideDeployment: async () => ({ deployment: {} }),
   getOxideTuple: async () => MAIN,
-  getManifestDeployments: async () => [
-    {
-      features: [
-        { project: "sky", bridges: {}, contracts: { skyWithdrawalExecutor: OLDER_SKY_EXECUTOR } },
-        {
-          project: "swap",
-          bridges: {},
-          contracts: { skyWithdrawalExecutor: `0x${"77".repeat(20)}` },
-        },
-      ],
-    },
-  ],
+  getManifestDeployments: async () =>
+    h.manifestDown
+      ? Promise.reject(new Error("manifest down"))
+      : [
+          {
+            features: [
+              {
+                project: "sky",
+                bridges: {},
+                contracts: { skyWithdrawalExecutor: OLDER_SKY_EXECUTOR },
+              },
+              {
+                project: "swap",
+                bridges: {},
+                contracts: { skyWithdrawalExecutor: `0x${"77".repeat(20)}` },
+              },
+            ],
+          },
+        ],
   l1PublicClient: () => ({}),
   oxideProfileKey: () => "profile",
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
@@ -74,5 +81,26 @@ describe("the Savings rescan", () => {
     expect(token?.executorKind?.(OLDER_SKY_EXECUTOR as never)).toBe("sky")
     expect(token?.executorKind?.(`0x${"77".repeat(20)}` as never)).toBe("plain")
     expect(token?.executorKind?.(`0x${"e2".repeat(20)}` as never)).toBe("plain")
+  })
+})
+
+describe("the Savings rescan with no manifest", () => {
+  it("says the manifest read failed, and knows today's Sky executor alone", async () => {
+    h.create.mockResolvedValue({ id: "susds" })
+    h.manifestDown = true
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const token = await savingsRescanToken({} as ObsidionWallet, account("0xd"))
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("manifest read failed"),
+        expect.objectContaining({ message: "manifest down" }),
+      )
+      expect(token?.executorKind?.(SKY_EXECUTOR as never)).toBe("sky")
+      expect(token?.executorKind?.(OLDER_SKY_EXECUTOR as never)).toBe("plain")
+    } finally {
+      h.manifestDown = false
+      warn.mockRestore()
+    }
   })
 })
