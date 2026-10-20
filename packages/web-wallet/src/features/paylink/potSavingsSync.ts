@@ -360,15 +360,46 @@ export async function potOutProblem(
   })
 }
 
+type PotPayee = { slot: number } | { recipient: AztecAddress; tag: string }
+
 /** A burn to `to` (a roster slot, or an outsider and their tag) of enough shares that `dai` lands. */
 export async function buildPotPayment(
   params: PaylinkParams,
   pot: AztecAddress,
-  to: { slot: number } | { recipient: AztecAddress; tag: string },
+  to: PotPayee,
   dai: bigint,
 ): Promise<{ out: PotOutLeg; fee: bigint }> {
-  const sky = await requireSky()
-  const [{ shares, fee }, quoted] = await Promise.all([potGrossUp(dai), potOutQuote()])
+  const { shares, fee } = await potGrossUp(dai)
+  return { out: await potPaymentOut(params, pot, to, shares), fee }
+}
+
+/** `out` again at fresh fees: the same payee and shares. */
+export async function repricePotPayment(
+  params: PaylinkParams,
+  pot: AztecAddress,
+  out: PotOutLeg,
+): Promise<PotOutLeg> {
+  const build = out.build
+  const to: PotPayee | undefined =
+    build?.kind === "member" && build.member
+      ? { slot: build.member.memberIndex }
+      : build?.outsider
+      ? {
+          recipient: AztecAddress.fromStringUnsafe(build.outsider.recipient),
+          tag: build.outsider.recipientTag,
+        }
+      : undefined
+  if (!to) throw new Error("This payment can't be proposed again.")
+  return potPaymentOut(params, pot, to, out.amount)
+}
+
+async function potPaymentOut(
+  params: PaylinkParams,
+  pot: AztecAddress,
+  to: PotPayee,
+  shares: bigint,
+): Promise<PotOutLeg> {
+  const [sky, quoted] = await Promise.all([requireSky(), potOutQuote()])
   const inDai = (v: bigint) => wholeDai(savingsValue(v, quoted.sharePrice))
   if (shares > POT_SHARE_CAP) throw new Error(`Pay at most ${inDai(POT_SHARE_CAP)} DAI at a time.`)
   if ("slot" in to) {
@@ -376,16 +407,13 @@ export async function buildPotPayment(
     const ticket = tickets(to.slot)
     if (!ticket) throw new Error("They need to open the pot once before they can be paid.")
     if (shares < ticket.minOut) throw new Error(`Pay at least ${inDai(ticket.minOut)} DAI.`)
-    return {
-      out: buildPotMemberOut({
-        ticket,
-        memberIndex: to.slot,
-        amount: shares,
-        dai: sky.dai,
-        fpcCut: quoted.withdrawalCutShares,
-      }),
-      fee,
-    }
+    return buildPotMemberOut({
+      ticket,
+      memberIndex: to.slot,
+      amount: shares,
+      dai: sky.dai,
+      fpcCut: quoted.withdrawalCutShares,
+    })
   }
   const resolved = await resolveTagViaRegistry(to.tag)
   if (
@@ -394,7 +422,7 @@ export async function buildPotPayment(
   ) {
     throw new Error("No one found with that tag")
   }
-  const out = await buildPotOutsiderOut({
+  return buildPotOutsiderOut({
     linkSecret: params.secret,
     recipient: to.recipient,
     recipientTag: to.tag,
@@ -406,7 +434,6 @@ export async function buildPotPayment(
     amount: shares,
     fpcCut: quoted.withdrawalCutShares,
   })
-  return { out, fee }
 }
 
 /** Tells someone outside the pot how to claim a payment it made them, once it has run. */

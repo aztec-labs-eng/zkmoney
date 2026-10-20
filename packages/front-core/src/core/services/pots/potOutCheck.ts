@@ -37,11 +37,24 @@ export interface PotOutCheckContext {
   /** The Sky deployment's withdrawal executor. */
   l1Executor: EthAddress
   dai: EthAddress
-  /** Fresh quotes, in DAI. A tip over one plus 10% is refused. */
+  /** Fresh quotes, in DAI. An outsider payout may tip as if quoted up to {@link POT_QUOTE_DRIFT} times these. */
   quote: { escrowTip: bigint; releaseTip: bigint }
   resolveTag: (tag: string) => Promise<RegistryTagResolution>
   /** Unix seconds. */
   now: bigint
+}
+
+/** How far fees may fall between proposing and approving: the proposer's quote may be this many times the approver's. */
+export const POT_QUOTE_DRIFT = 2n
+
+/** A refusal that proposing again at fresh fees fixes. */
+export const POT_OUT_STALE = "the fee is out of date"
+
+/** A burn this wallet's own check refuses. */
+export class PotOutRefusedError extends Error {
+  constructor(readonly problem: string) {
+    super(`This payment can't be approved: ${problem}.`)
+  }
 }
 
 const withMargin = (quoted: bigint) => (quoted * 11n + 9n) / 10n
@@ -55,12 +68,6 @@ export async function checkPotOut(out: PotOutLeg, ctx: PotOutCheckContext): Prom
   if (!out.l1Executor.equals(ctx.l1Executor)) return "the payout uses another executor"
   if (build.escrowArgs.route !== SkyRoute.Unstake) return "the payout does not unstake"
   if (out.amount <= 0n || out.amount > POT_SHARE_CAP) return "the payout is over the share cap"
-  if (BigInt(build.escrowArgs.relayerTip) > withMargin(ctx.quote.escrowTip)) {
-    return "the escrow tip is over a fresh quote"
-  }
-  if (BigInt(build.releaseTip) > withMargin(ctx.quote.releaseTip)) {
-    return "the release tip is over a fresh quote"
-  }
   const nonce = build.escrowArgs.nonce as Hex
 
   let recipientCommitment: string
@@ -69,7 +76,9 @@ export async function checkPotOut(out: PotOutLeg, ctx: PotOutCheckContext): Prom
     const { memberIndex } = build.member
     const pubkey = ctx.signerPubkeys[memberIndex]
     if (!pubkey) return "the payout names a slot outside the roster"
+    // The member's ticket fixes its tips, and its minimum keeps fees under a tenth of the payout.
     const ticket = payoutTicketFromWire(build.member.ticket)
+    if (ticket.validUntil <= ctx.now) return POT_OUT_STALE
     const problem = await payoutTicketProblem(ticket, {
       potAddress: ctx.potAddress,
       chainId: ctx.chainId,
@@ -98,6 +107,13 @@ export async function checkPotOut(out: PotOutLeg, ctx: PotOutCheckContext): Prom
     recipientCommitment = named.escrowArgs.recipientCommitment
   } else {
     if (!build.outsider) return "the payout names no recipient"
+    const tipCap = (quoted: bigint) => withMargin(quoted * POT_QUOTE_DRIFT)
+    if (
+      BigInt(build.escrowArgs.relayerTip) > tipCap(ctx.quote.escrowTip) ||
+      BigInt(build.releaseTip) > tipCap(ctx.quote.releaseTip)
+    ) {
+      return POT_OUT_STALE
+    }
     let resolution: RegistryTagResolution
     try {
       resolution = await ctx.resolveTag(build.outsider.recipientTag)

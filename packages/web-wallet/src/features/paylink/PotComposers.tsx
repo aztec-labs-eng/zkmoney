@@ -981,6 +981,7 @@ export function PotProposalView({
   onRun,
   onDecline,
   onNudge,
+  onRepropose,
 }: {
   view: PotView
   group: PotProposalGroup
@@ -992,6 +993,8 @@ export function PotProposalView({
   onRun: () => void
   onDecline: () => void
   onNudge: () => void
+  /** The proposer's way past a stale fee: the same payment at fresh fees. */
+  onRepropose?: () => void
 }) {
   const [comment, setComment] = useState("")
   const p = group.proposal
@@ -1093,7 +1096,13 @@ export function PotProposalView({
             Your approval makes it {after} of {view.need}.{effect}
           </span>
         )}
-        {approved ? (
+        {onRepropose ? (
+          <PrimaryGradientButton
+            title={view.busy === "sign" ? "Proposing…" : "Propose again"}
+            isDisabled={!!view.busy}
+            onClick={onRepropose}
+          />
+        ) : approved ? (
           <PrimaryGradientButton
             title={view.busy === "execute" ? "Running…" : "Run it now"}
             isDisabled={!!view.busy || !!checkProblem}

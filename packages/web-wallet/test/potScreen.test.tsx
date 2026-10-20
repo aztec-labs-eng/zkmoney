@@ -10,7 +10,7 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { newPotProposal, potProposalToWire, type PotOutLeg, type PotProposal } from "@obsidion/sdk"
 import type { SplitLinkStatus } from "@obsidion/core/types"
-import type { PotSignatureRow } from "@obsidion/front-core"
+import { POT_OUT_STALE, PotOutRefusedError, type PotSignatureRow } from "@obsidion/front-core"
 
 const POT = vi.hoisted(() => "0x" + "09".repeat(32))
 const M = (n: number) => AztecAddress.fromStringUnsafe("0x" + n.toString(16).padStart(64, "0"))
@@ -38,6 +38,7 @@ const calls = vi.hoisted(() => ({
   add: vi.fn(async () => {}),
   fund: vi.fn(async () => ({ txHash: "0x2", human: 1 })),
   buildPayment: vi.fn(),
+  reprice: vi.fn(),
 }))
 
 const params: Record<string, unknown> = {
@@ -122,6 +123,7 @@ vi.mock("../src/features/paylink/potSavingsSync", () => ({
   potAddQuote: async () => ({ fee: usd(3) }),
   potGrossUp: async () => ({ shares: 0n, fee: usd(2) }),
   buildPotPayment: calls.buildPayment,
+  repricePotPayment: calls.reprice,
   potOutProblem: async () => s.outProblem,
   potSkyDepositAddress: async () => ({
     address: "0x" + "cd".repeat(20),
@@ -225,6 +227,7 @@ vi.mock("@obsidion/web-ds", () => {
 })
 
 const { SplitLinkScreen } = await import("../src/features/paylink/SplitLinkScreen")
+const { showReportableError } = await import("../src/errors/errorModal")
 type GroupTab = NonNullable<React.ComponentProps<typeof SplitLinkScreen>["groupTab"]>
 
 let container: HTMLDivElement
@@ -616,6 +619,79 @@ describe("pot that saves", () => {
     await click(button("Approve"))
     expect(calls.sign).not.toHaveBeenCalled()
     expect(calls.run).not.toHaveBeenCalled()
+  })
+
+  describe("a payment whose fee is out of date", () => {
+    const pay = () =>
+      newPotProposal("pay", 3, {
+        out: burn(shares(10)),
+        debits: [shares(10), 0n, 0n],
+        memo: "Flights",
+      })
+    const openPay = () =>
+      click(container.querySelector<HTMLButtonElement>('button[aria-label^="Pay @maya"]'))
+    beforeEach(() => vi.mocked(showReportableError).mockClear())
+
+    it("asks the approver to have the proposer propose it again, with no error report", async () => {
+      s.rows = [signed(pay(), 1, "0xpay")]
+      s.outProblem = POT_OUT_STALE
+      await render()
+      await openPay()
+      expect(container.textContent).toContain(
+        "The fee on this payment is out of date. Ask @maya to propose it again.",
+      )
+      expect(button("Approve")!.disabled).toBe(true)
+      expect(button("Propose again")).toBeNull()
+      expect(showReportableError).not.toHaveBeenCalled()
+    })
+
+    it("shows a refusal at approval inline, not as an error report", async () => {
+      s.rows = [signed(pay(), 1, "0xpay")]
+      await render()
+      await openPay()
+      s.outProblem = POT_OUT_STALE
+      await click(button("Approve"))
+      expect(container.textContent).toContain("The fee on this payment is out of date.")
+      expect(calls.sign).not.toHaveBeenCalled()
+      expect(showReportableError).not.toHaveBeenCalled()
+    })
+
+    it("shows a refusal at run inline, not as an error report", async () => {
+      const p = pay()
+      s.rows = [signed(p, 1, "0xpay"), signed(p, 2, "0xpay")]
+      calls.run.mockRejectedValueOnce(new PotOutRefusedError(POT_OUT_STALE))
+      await render()
+      await openPay()
+      await click(button("Run it now"))
+      expect(container.textContent).toContain(
+        "The fee on this payment is out of date. Ask @maya to propose it again.",
+      )
+      expect(button("Run it now")!.disabled).toBe(true)
+      expect(showReportableError).not.toHaveBeenCalled()
+    })
+
+    it("lets the proposer propose the same payment again at fresh fees", async () => {
+      const old = pay()
+      s.rows = [signed(old, 0, "0xpay")]
+      s.outProblem = POT_OUT_STALE
+      const fresh = burn(shares(10))
+      calls.reprice.mockResolvedValue(fresh)
+      await render()
+      await openPay()
+      expect(container.textContent).toContain(
+        "The fee on this payment is out of date. Propose it again.",
+      )
+      s.outProblem = null
+      await click(button("Propose again"))
+
+      expect(calls.reprice).toHaveBeenCalledWith(expect.anything(), expect.anything(), old.out)
+      const [, , proposals] = calls.sign.mock.calls[0] as [unknown, unknown, PotProposal[]]
+      expect(proposals[0]!.out).toBe(fresh)
+      expect(proposals[0]!.debits).toEqual(old.debits)
+      expect(proposals[0]!.memo).toBe("Flights")
+      expect(proposals[0]!.salt.equals(old.salt)).toBe(false)
+      expect(showReportableError).not.toHaveBeenCalled()
+    })
   })
 
   it("lands a closed pot as paid out, with payouts still on their way to members", async () => {

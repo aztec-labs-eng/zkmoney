@@ -18,6 +18,7 @@ import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import type { Address, Hex } from "viem"
 import {
   POT_OTHER_VERSION,
+  POT_OUT_STALE,
   buildPotMemberOut,
   buildPotOutsiderOut,
   buildPotPayoutTicket,
@@ -178,7 +179,7 @@ describe("checkPotOut", () => {
 
   it("refuses an expired or forged ticket, and a payout under its minimum", async () => {
     const { out, ctx, ticket } = await memberCase()
-    expect(await checkPotOut(out, { ...ctx, now: ticket.validUntil })).toMatch(/expired/)
+    expect(await checkPotOut(out, { ...ctx, now: ticket.validUntil })).toBe(POT_OUT_STALE)
     const forged = { ...ctx, signerPubkeys: [ctx.signerPubkeys[0]!, ctx.signerPubkeys[0]!] }
     expect(await checkPotOut(out, forged)).toMatch(/signature/)
     expect(await checkPotOut({ ...out, amount: ticket.minOut - 1n }, ctx)).toMatch(/minimum/)
@@ -224,15 +225,66 @@ describe("checkPotOut", () => {
     ).toMatch(/not that name/)
   })
 
-  it("refuses tips over a fresh quote plus 10% and an amount over the share cap", async () => {
+  it("refuses an amount over the share cap", async () => {
     const { out, ctx } = await outsiderCase()
-    expect(
-      await checkPotOut(out, { ...ctx, quote: { escrowTip: 1n, releaseTip: QUOTE.releaseTip } }),
-    ).toMatch(/escrow tip/)
-    expect(
-      await checkPotOut(out, { ...ctx, quote: { escrowTip: QUOTE.escrowTip, releaseTip: 1n } }),
-    ).toMatch(/release tip/)
     expect(await checkPotOut({ ...out, amount: 10n ** 30n }, ctx)).toMatch(/share cap/)
+  })
+})
+
+describe("checkPotOut against fees that moved", () => {
+  const scaled = (num: bigint, den: bigint) => ({
+    ...QUOTE,
+    escrowTip: (QUOTE.escrowTip * num) / den,
+    releaseTip: (QUOTE.releaseTip * num) / den,
+  })
+  async function proposedAt(quote: typeof QUOTE) {
+    const { ctx, resolved } = await outsiderCase()
+    const out = await buildPotOutsiderOut({
+      linkSecret: ctx.linkSecret,
+      recipient: AztecAddress.fromStringUnsafe((resolved as { l2Address: string }).l2Address),
+      recipientTag: "carol",
+      recipientAccount: EthAddress.fromString((resolved as { account: string }).account),
+      factory: FACTORY,
+      l1Executor: EXECUTOR,
+      dai: DAI,
+      quote,
+      amount: 10n ** 18n,
+      fpcCut: 0n,
+    })
+    return { out, ctx }
+  }
+
+  it("approves an outsider payout quoted at q while the approver's quote is anywhere from q/2 to 2q", async () => {
+    const { out, ctx } = await proposedAt(QUOTE)
+    for (const [num, den] of [
+      [1n, 2n],
+      [3n, 4n],
+      [1n, 1n],
+      [3n, 2n],
+      [2n, 1n],
+    ] as const) {
+      expect(await checkPotOut(out, { ...ctx, quote: scaled(num, den) })).toBeNull()
+    }
+  })
+
+  it("refuses a tip over twice the approver's quote plus 10%, either tip", async () => {
+    const { out, ctx } = await proposedAt(QUOTE)
+    const justUnder = { ...QUOTE, escrowTip: QUOTE.escrowTip / 2n - 1n }
+    expect(await checkPotOut(out, { ...ctx, quote: justUnder })).toBe(POT_OUT_STALE)
+    const release = { ...QUOTE, releaseTip: QUOTE.releaseTip / 2n - 1n }
+    expect(await checkPotOut(out, { ...ctx, quote: release })).toBe(POT_OUT_STALE)
+  })
+
+  it("refuses an inflated tip", async () => {
+    const { out, ctx } = await proposedAt(scaled(5n, 1n))
+    expect(await checkPotOut(out, ctx)).toBe(POT_OUT_STALE)
+  })
+
+  it("takes a member's own ticket whatever the approver's quote, and still holds it to its minimum", async () => {
+    const { out, ctx, ticket } = await memberCase()
+    expect(await checkPotOut(out, { ...ctx, quote: scaled(1n, 10n) })).toBeNull()
+    expect(await checkPotOut(out, { ...ctx, quote: scaled(10n, 1n) })).toBeNull()
+    expect(await checkPotOut({ ...out, amount: ticket.minOut - 1n }, ctx)).toMatch(/minimum/)
   })
 })
 

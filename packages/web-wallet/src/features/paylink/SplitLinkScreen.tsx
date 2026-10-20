@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { type PaylinkParams, type PotMemberSignature, type PotProposal } from "@obsidion/sdk"
+import {
+  newPotProposal,
+  type PaylinkParams,
+  type PotMemberSignature,
+  type PotOutLeg,
+  type PotProposal,
+} from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
   isSavingsMovePending,
   money,
   parseEscrowAmount,
+  POT_OUT_STALE,
+  PotOutRefusedError,
   PotSignatureStore,
   sanitizePotName,
   useCachedRecords,
@@ -91,6 +99,7 @@ import {
   potSkyDepositAddress,
   potValue,
   potVersionGate,
+  repricePotPayment,
   usePotPendingArrivals,
 } from "./potSavingsSync"
 import {
@@ -425,6 +434,23 @@ export function SplitLinkScreen({
       .catch((e) => console.warn("[pots] payout push failed", e))
   }, [deps, params, status, busy, fragment, refresh, saves, price, depositRecords, decimals])
 
+  // A burn is checked as its proposal opens, so a refusal shows before anyone approves.
+  const openHash = typeof screen === "object" ? screen.proposal : undefined
+  const [outCheck, setOutCheck] = useState<{ hash: string; problem: string | null }>()
+  useEffect(() => {
+    if (!deps || !params || !potAddress || !openHash || outCheck?.hash === openHash) return
+    const out = groupPotProposals(signatureRows, memberCount).find((g) => g.hash === openHash)
+      ?.proposal.out
+    if (!out) return
+    let live = true
+    potOutProblem(deps.wallet, params, AztecAddress.fromStringUnsafe(potAddress), out)
+      .then((problem) => live && setOutCheck({ hash: openHash, problem }))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [deps, params, potAddress, openHash, outCheck, signatureRows, memberCount])
+
   if (!getConfig().splitLinksEnabled) {
     return (
       <Shell host={host} title={title} onBack={leave}>
@@ -590,8 +616,16 @@ export function SplitLinkScreen({
     earned,
     ...(saves && potAddress
       ? {
-          buildPayment: async (to, dai) =>
-            await buildPotPayment(params, AztecAddress.fromStringUnsafe(potAddress), to, dai),
+          buildPayment: async (to, dai) => {
+            const built = await buildPotPayment(
+              params,
+              AztecAddress.fromStringUnsafe(potAddress),
+              to,
+              dai,
+            )
+            await assertOutOk(built.out)
+            return built
+          },
           paymentFee,
         }
       : {}),
@@ -605,7 +639,9 @@ export function SplitLinkScreen({
       await refresh()
       return true
     } catch (e) {
-      showReportableError(e, REPORT_CONTEXT[kind])
+      if (e instanceof PotOutRefusedError && openHash) {
+        setOutCheck({ hash: openHash, problem: e.problem })
+      } else showReportableError(e, REPORT_CONTEXT[kind])
       return false
     } finally {
       setBusy(undefined)
@@ -631,38 +667,64 @@ export function SplitLinkScreen({
   }
 
   /** A burn is checked against the profile, the link and the member's ticket before it is signed. */
-  const assertOutOk = async (proposal: PotProposal) => {
-    if (!proposal.out || !potAddress) return
+  const assertOutOk = async (out: PotOutLeg | undefined) => {
+    if (!out || !potAddress) return
     const problem = await potOutProblem(
       deps.wallet,
       params,
       AztecAddress.fromStringUnsafe(potAddress),
-      proposal.out,
+      out,
     )
-    if (problem) throw new Error(`This payment can't be approved: ${problem}.`)
+    if (problem) throw new PotOutRefusedError(problem)
   }
 
-  const propose = (proposals: PotProposal[]) =>
-    act("sign", async () => {
-      for (const proposal of proposals) await assertOutOk(proposal)
-      const { signed } = await signPotProposals(deps, fragment, proposals)
-      setScreen("home")
-      for (const row of signed) {
-        const group: PotProposalGroup = {
-          hash: row.proposalHash.toLowerCase(),
-          proposal: proposals[signed.indexOf(row)]!,
-          signers: [meIdx],
-          rows: [row],
-          proposer: meIdx,
-          proposedAt: row.receivedAt,
-        }
-        await runIfApproved(group)
+  const outProblemCopy = (group: PotProposalGroup, problem: string) =>
+    problem !== POT_OUT_STALE
+      ? `This payment can't be approved: ${problem}.`
+      : group.proposer === meIdx
+      ? "The fee on this payment is out of date. Propose it again."
+      : `The fee on this payment is out of date. Ask ${who(group.proposer)} to propose it again.`
+
+  const propose = (proposals: PotProposal[]) => act("sign", () => signAndRun(proposals))
+
+  const signAndRun = async (proposals: PotProposal[]) => {
+    for (const proposal of proposals) await assertOutOk(proposal.out)
+    const { signed } = await signPotProposals(deps, fragment, proposals)
+    setScreen("home")
+    for (const row of signed) {
+      const group: PotProposalGroup = {
+        hash: row.proposalHash.toLowerCase(),
+        proposal: proposals[signed.indexOf(row)]!,
+        signers: [meIdx],
+        rows: [row],
+        proposer: meIdx,
+        proposedAt: row.receivedAt,
       }
+      await runIfApproved(group)
+    }
+  }
+
+  /** The proposer's own stale payment, again at fresh fees; the old one is hidden here. */
+  const repropose = (group: PotProposalGroup) =>
+    act("sign", async () => {
+      const old = group.proposal
+      const out = await repricePotPayment(
+        params,
+        AztecAddress.fromStringUnsafe(potAddress!),
+        old.out!,
+      )
+      const fresh = newPotProposal("pay", members.length, {
+        debits: old.debits,
+        out,
+        ...(old.memo ? { memo: old.memo } : {}),
+      })
+      await signAndRun([fresh])
+      decline(group)
     })
 
   const approve = (group: PotProposalGroup) =>
     act("sign", async () => {
-      await assertOutOk(group.proposal)
+      await assertOutOk(group.proposal.out)
       const { signed } = await signPotProposals(deps, fragment, [group.proposal])
       await runIfApproved(group, signed[0])
       setScreen("home")
@@ -764,6 +826,14 @@ export function SplitLinkScreen({
             group={group}
             approved={isApproved(group.signers, status.mode, status.threshold)}
             canNudge={Date.now() - nudgedAt(group.hash) > NUDGE_EVERY_MS}
+            {...(outCheck?.hash === group.hash && outCheck.problem
+              ? { checkProblem: outProblemCopy(group, outCheck.problem) }
+              : {})}
+            {...(outCheck?.hash === group.hash &&
+            outCheck.problem === POT_OUT_STALE &&
+            group.proposer === meIdx
+              ? { onRepropose: () => void repropose(group) }
+              : {})}
             onApprove={() => void approve(group)}
             onRun={() =>
               void act("execute", () => run(group.proposal, signaturesOf(group))).then(

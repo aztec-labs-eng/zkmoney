@@ -31,6 +31,7 @@ import {
   getActiveNetworkId,
   parseEscrowAmount,
   PotJoinStore,
+  PotOutRefusedError,
   PotSignatureStore,
   PotTicketStore,
   sanitizePotName,
@@ -362,7 +363,7 @@ export async function runPotProposal(
   const pot = await paylinkEscrowAddress(fragment, params)
   if (proposal.out) {
     const problem = await sync.potOutProblem(deps.wallet, params, pot, proposal.out)
-    if (problem) throw new Error(`This payment can't run: ${problem}.`)
+    if (problem) throw new PotOutRefusedError(problem)
   }
   const result = await sync.withPotRun(pot.toString(), async () =>
     run(await savingsOptions(deps, params, pot.toString())),
