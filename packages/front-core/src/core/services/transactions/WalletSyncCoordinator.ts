@@ -9,8 +9,8 @@
  * the static `refresh()`, a send or withdrawal terminalising through the store watches below. The
  * watches diff terminal keys so pending-row progress writes never trigger a sync, and skip receive
  * rows because those are written by the tick itself. A write that moves the balance but no
- * `Transfer` event (a claimed deposit) uses `refreshBalance()` instead, which waits only for a pass
- * already in flight, never for a new one.
+ * `Transfer` event (a claimed deposit) uses `refreshBalance()` instead, which never waits behind a
+ * scan pass.
  *
  * Its first published balance settles `bootPriority`'s notes stage; its first pass to reach head,
  * the history stage.
@@ -91,13 +91,23 @@ export class WalletSyncCoordinator {
     return WalletSyncCoordinator.pending.promise
   }
 
+  /** The balance alone at a fresh anchor; without a running coordinator, same as `refresh()`. */
+  static refreshBalance(): Promise<void> {
+    const active = WalletSyncCoordinator.active
+    if (!active) return WalletSyncCoordinator.refresh()
+    return active.readBalanceCoalesced().then(
+      () => {},
+      () => active.tickNow(),
+    )
+  }
+
   /**
    * The balance alone, read after every pass already in flight has published, so a deposit imported
    * before the call is in it. True only once that read is stored durably: failed reads fall back to
    * a full pass, which refreshes the view but confirms nothing, and with no running coordinator
    * nothing is read.
    */
-  static async refreshBalance(): Promise<boolean> {
+  static async confirmBalance(): Promise<boolean> {
     const active = WalletSyncCoordinator.active
     if (!active) return false
     await active.scanner.drained()
