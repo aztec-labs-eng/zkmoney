@@ -22,7 +22,6 @@ import { walletStorage } from "../../platform/storage/walletStorage"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationAddressDeps } from "./oxideOnboarding"
-import { getPendingStore } from "./webRegistration"
 
 export type RegistrationAddress = Awaited<ReturnType<typeof deriveRegistrationAddress>>
 
@@ -81,10 +80,11 @@ const DISCOVERED_KEY = "webwallet.registration.rederived"
 const runs = new Map<string, Promise<number>>()
 
 /**
- * On a device that never saw this wallet's registration, seeds the registration addresses that hold
- * funds or were swept, so the deposit sync and recovery track them. A broadcast note covers an address that was
- * published; this covers one that never was. No claim is asked for: that would reserve the name.
- * Runs once per wallet and name, after the boot's deposit replay.
+ * Seeds every registration address of this wallet and name that holds funds or was swept, so the
+ * deposit sync and recovery track it. A broadcast note covers an address that was published; this
+ * covers one that never was. No claim is asked for: that would reserve the name. Runs after the
+ * boot's deposit replay, once per page load until it finds an address: one handed out but not yet
+ * paid is found when the payment lands.
  */
 export async function discoverRegistrationDeposits(config: WebWalletConfig): Promise<number> {
   const identity = loadWalletIdentity()
@@ -108,36 +108,31 @@ async function discover(
   key: string,
 ): Promise<number> {
   await bootPriority.whenReady("registrationDiscovery")
-  // This device's own registration of this name already tracks its address.
-  const l2 = l2Address.toLowerCase()
-  const known = getPendingStore()
-    .list()
-    .some((r) => r.l2Address.toLowerCase() === l2 && r.tag.toLowerCase() === handle.toLowerCase())
-  let seeded = 0
-  if (!known) {
-    const { env, publicClient } = await oxideEnvFor(config)
-    const tokens = sipaFundingTokens(config.network, env.feeToken as Address).map((t) => t.address)
-    seeded = await seedRederivedRegistrations(config, secret, handle, l2Address, {
-      keep: async (found) => {
-        const sipas = found.map((f) => f.derivation.sipaAddress)
-        const [balances, deployed] = await Promise.all([
-          readSipaBalancesMany(publicClient, sipas, tokens),
-          readSipaDeployedMany(publicClient, sipas),
-        ])
-        return found.filter((f) => {
-          const sipa = f.derivation.sipaAddress.toLowerCase()
-          const held = balances.get(sipa)
-          // A failed read is missing from the map; it must not pass for an empty address.
-          if (tokens.some((t) => held?.get(t.toLowerCase()) === undefined)) {
-            throw new Error(`couldn't read the balance of ${f.derivation.sipaAddress}`)
-          }
-          // A swept address holds nothing, but its bridged funds wait for a claim only its seed can make.
-          return deployed.has(sipa) || tokens.some((t) => held!.get(t.toLowerCase())! > 0n)
-        })
-      },
-    })
-    if (seeded > 0) console.info(`[registrationRederive] found ${seeded} registration deposit(s)`)
+  const { env, publicClient } = await oxideEnvFor(config)
+  const tokens = sipaFundingTokens(config.network, env.feeToken as Address).map((t) => t.address)
+  // The seeder leaves an address already tracked as it is, so every candidate is checked.
+  const seeded = await seedRederivedRegistrations(config, secret, handle, l2Address, {
+    keep: async (found) => {
+      const sipas = found.map((f) => f.derivation.sipaAddress)
+      const [balances, deployed] = await Promise.all([
+        readSipaBalancesMany(publicClient, sipas, tokens),
+        readSipaDeployedMany(publicClient, sipas),
+      ])
+      return found.filter((f) => {
+        const sipa = f.derivation.sipaAddress.toLowerCase()
+        const held = balances.get(sipa)
+        // A failed read is missing from the map; it must not pass for an empty address.
+        if (tokens.some((t) => held?.get(t.toLowerCase()) === undefined)) {
+          throw new Error(`couldn't read the balance of ${f.derivation.sipaAddress}`)
+        }
+        // A swept address holds nothing, but its bridged funds wait for a claim only its seed can make.
+        return deployed.has(sipa) || tokens.some((t) => held!.get(t.toLowerCase())! > 0n)
+      })
+    },
+  })
+  if (seeded > 0) {
+    console.info(`[registrationRederive] found ${seeded} registration deposit(s)`)
+    walletStorage.setItem(key, "1")
   }
-  walletStorage.setItem(key, "1")
   return seeded
 }

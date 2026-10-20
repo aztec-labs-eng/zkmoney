@@ -19,7 +19,6 @@ const h = vi.hoisted(() => ({
   legacySalt: vi.fn(() => "0x5a17"),
   depsClient: vi.fn(),
   deployed: vi.fn(),
-  pending: [] as { l2Address: string; tag: string }[],
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -37,7 +36,6 @@ vi.mock("@obsidion/front-core", () => ({
     seed: { sipaAddress: sipaAt(fee, salt), registrationFee: fee },
   }),
   legacyRegistrationSalt: h.legacySalt,
-  SIPADepositStore: { get: () => ({ load: async () => {}, list: () => [] }) },
 }))
 vi.mock("@obsidion/sdk", () => ({
   readSipaBalancesMany: h.balances,
@@ -79,9 +77,6 @@ vi.mock("../src/platform/storage/walletStorage", () => ({
   },
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../src/features/onboarding/webRegistration", () => ({
-  getPendingStore: () => ({ list: () => h.pending }),
-}))
 
 const held = (funded: Record<string, bigint>) => async (_client: unknown, sipas: string[]) =>
   new Map(sipas.map((s) => [s.toLowerCase(), new Map([[TOKEN, funded[s] ?? 0n]])]))
@@ -98,7 +93,6 @@ beforeEach(async () => {
   h.legacySalt.mockClear()
   h.depsClient.mockClear()
   h.deployed.mockReset().mockResolvedValue(new Set())
-  h.pending = []
   discover = (await import("../src/features/onboarding/registrationRederive"))
     .discoverRegistrationDeposits
 })
@@ -137,17 +131,17 @@ describe("discoverRegistrationDeposits", () => {
     )
   })
 
-  it("skips a name this device registered, and searches for another name of the same wallet", async () => {
-    h.pending = [{ l2Address: L2, tag: "alice" }]
+  it("searches again on the next page load until it finds an address", async () => {
     await expect(discover(CONFIG)).resolves.toBe(0)
-    expect(h.balances).not.toHaveBeenCalled()
+    expect([...h.storage.keys()]).toEqual([])
     vi.resetModules()
-    h.storage.clear()
-    h.pending = [{ l2Address: L2, tag: "bob" }]
+    h.balances.mockImplementation(held({ [sipaAt(5n)]: 1n }))
     discover = (await import("../src/features/onboarding/registrationRederive"))
       .discoverRegistrationDeposits
+    await expect(discover(CONFIG)).resolves.toBe(1)
+    expect([...h.storage.keys()]).toHaveLength(1)
     await expect(discover(CONFIG)).resolves.toBe(0)
-    expect(h.balances).toHaveBeenCalledOnce()
+    expect(h.balances).toHaveBeenCalledTimes(2)
   })
 
   it("takes a failed balance read as a failed run, retried on the next page load only", async () => {
