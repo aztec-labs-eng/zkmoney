@@ -31,7 +31,7 @@ import {
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
-import { requireNonZeroL1Address } from "@obsidion/core/oxide"
+import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
 import { deploymentScanRange } from "./deploymentScanRange"
 import { readFirstFunding, readSipaBalance, type SipaFundingToken } from "./sipaFunding"
 import {
@@ -146,10 +146,12 @@ export function oxideEnvFromTuple(
     namePortalRecipient: Hex
   },
 ): OxideRegistrationEnv {
-  const { registry, entryPoint, ensDomain, token } = tuple
-  if (!registry || !opts.accountFactory || !ensDomain || !token) {
+  const { registry, entryPoint, ensDomain } = tuple
+  // Registrations settle on the fee token's row.
+  const feeToken = sipaIntentToken(tuple, "registration", tuple.token)
+  if (!registry || !opts.accountFactory || !ensDomain || !feeToken) {
     throw new Error(
-      "oxide manifest lacks the registration shared block (registry / accountFactory / ensDomain / token) — " +
+      "oxide manifest lacks the registration shared block (registry / accountFactory / ensDomain / feeToken) — " +
         "deposit registration requires a dev.json-shaped deployment",
     )
   }
@@ -170,7 +172,7 @@ export function oxideEnvFromTuple(
     resolverOperator: opts.resolverOperator,
     rollupVersion: BigInt(tuple.rollupVersion),
     l1ChainId: opts.l1ChainId,
-    feeToken: token as Address,
+    feeToken: feeToken as Address,
     namePortalRecipient: opts.namePortalRecipient,
   }
 }

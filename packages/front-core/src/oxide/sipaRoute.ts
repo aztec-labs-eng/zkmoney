@@ -1,22 +1,44 @@
 import { SipaIntent } from "@oxide/l1-contracts"
 import type { SipaRoute } from "@obsidion/sdk"
-import { requireNonZeroL1Address } from "@obsidion/core/oxide"
+import {
+  bridgeUnderlying,
+  requireNonZeroL1Address,
+  sipaIntentToken,
+  type SipaIntentName,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
 
+const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
+  [SipaIntent.None]: undefined,
+  [SipaIntent.Deposit]: "deposit",
+  [SipaIntent.Registration]: "registration",
+  [SipaIntent.UpdateMetadata]: "metadata",
+}
+
+/** The row intent of a factory intent. */
+export function sipaIntentName(intent: SipaIntent): SipaIntentName {
+  const name = INTENT_NAMES[intent]
+  if (!name) throw new Error(`SIPA intent ${intent} has no forwarding-table row`)
+  return name
+}
+
 /**
- * The deployment table's row for `intent`. A deposit settles in the deployment's token; a registration
- * or metadata update in its fee token.
+ * The deployment table's row for `intent` and `token`, by the one fee-token rule: a deposit settles on the row of the
+ * token it funds, the bridge's own by default; a registration or metadata update on the fee token's row.
  */
 export function deploymentSipaRoute(
-  tuple: Pick<OxideEnvTuple, "forwardingTable" | "token" | "feeToken">,
+  tuple: Pick<OxideEnvTuple, "forwardingTable" | "token" | "underlying" | "feeToken">,
   intent: SipaIntent = SipaIntent.Deposit,
+  token: string = bridgeUnderlying(tuple),
 ): SipaRoute {
-  const token = intent === SipaIntent.Deposit ? tuple.token : tuple.feeToken ?? tuple.token
   return {
     forwardingTable: requireNonZeroL1Address(tuple.forwardingTable, "forwardingTable") as Address,
-    token: requireNonZeroL1Address(token, "token") as Address,
+    token: requireNonZeroL1Address(
+      sipaIntentToken(tuple, sipaIntentName(intent), token),
+      "token",
+    ) as Address,
     intent,
   }
 }
