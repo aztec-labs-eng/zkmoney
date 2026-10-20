@@ -1329,14 +1329,19 @@ async function scanOne(due: DueScan): Promise<void> {
     const intentRows = deps.rows.filter((row) =>
       row.intents.includes(sipaIntentName(factoryIntent)),
     )
-    const rows = intentRows.length ? intentRows : deps.rows
-    const terms = await Promise.allSettled(
-      rows.map(async (row) => {
-        if (!intentRows.includes(row)) throw new Error(`No row prices a ${intent ?? "deposit"}`)
-        const [fee, cap] = await Promise.all([run.feeFor(factoryIntent, row), run.txAmountCap(row)])
-        return { row, fee, cap }
-      }),
-    )
+    const priceable = intentRows.length > 0
+    const rows = priceable ? intentRows : deps.rows
+    const terms = priceable
+      ? await Promise.allSettled(
+          rows.map(async (row) => {
+            const [fee, cap] = await Promise.all([
+              run.feeFor(factoryIntent, row),
+              run.txAmountCap(row),
+            ])
+            return { row, fee, cap }
+          }),
+        )
+      : []
     const pricedRows = new Set(rows.filter((_, i) => terms[i]?.status === "fulfilled"))
     const answer =
       intent === "registration" ? deps.registrationScheduleFor?.(sipaAddress) : undefined
