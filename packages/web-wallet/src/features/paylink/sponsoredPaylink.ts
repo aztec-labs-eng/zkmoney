@@ -52,6 +52,8 @@ import {
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  dollars,
+  money,
   parseEscrowAmount,
   PaylinkWindowClosedError,
   TransactionStorage,
@@ -303,9 +305,9 @@ export async function startPaylinkRow(
   return { queueId, operationId }
 }
 
-/** The operation's one-line name, e.g. "$25 paylink". */
-function linkSummary(amount: string | number | null | undefined): string {
-  return amount == null ? "Paylink" : `$${amount} paylink`
+/** The operation's one-line name, e.g. "$25 paylink". `figure` is a `money` label. */
+function linkSummary(figure: string | null | undefined): string {
+  return figure == null ? "Paylink" : `${figure} paylink`
 }
 
 /** Writes the submitted hash onto the row, so the chain settles it even if this tab closes. */
@@ -609,7 +611,7 @@ export function createSponsoredLink(
     return Promise.reject(new EmailPaylinkUnsupportedError())
   }
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
+  const summary = linkSummary(money(parseEscrowAmount(amountDisplay, decimals).atomic, decimals))
   return runOperation(
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
@@ -830,7 +832,7 @@ async function claimSponsoredLinkFlow(
   )
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
+  op.describe(linkSummary(note && money(note.amount, decimals)))
   const { queueId, operationId } = await startPaylinkRow(
     deps,
     svc,
@@ -1430,7 +1432,7 @@ async function claimLinkToL1Flow(
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = await withdrawalOptions(tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
-  op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
+  op.describe(`${money(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   await owePaylinkClaim(webStorage, paylinkId, {
     rollupAddress: deps.rollupAddress,
@@ -1590,7 +1592,7 @@ async function recoverSponsoredLinkFlow(
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   // The link carries no amount; the create row does.
   const rowAmount = row?.token?.amount
-  op.describe(linkSummary(rowAmount))
+  op.describe(linkSummary(rowAmount == null ? null : dollars(rowAmount)))
   const { queueId, operationId } = await startPaylinkRow(
     deps,
     svc,

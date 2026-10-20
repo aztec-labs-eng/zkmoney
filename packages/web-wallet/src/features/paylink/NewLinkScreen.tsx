@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
+import { dollars, useBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -181,7 +181,7 @@ export function NewLinkScreen() {
         fragment: created.fragment,
         flavor: created.flavor,
         role: "created",
-        detail: `$${created.amount}`,
+        detail: created.amount ? dollars(Number(created.amount)) : "",
       })
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {

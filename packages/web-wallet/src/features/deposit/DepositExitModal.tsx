@@ -12,8 +12,11 @@ import { shortL1Addr } from "../../ui/format"
  */
 import { useEffect, useRef, useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   depositAmounts,
+  isNativeEth,
+  money,
   sipaSweepAllowed,
   useAztecContext,
   type SIPADepositRecord,
@@ -194,10 +197,12 @@ export function DepositExitModal({
   // The paid address — the connected account or the typed destination — is screened like the
   // deposit source and withdrawal recipient are.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
-  const gross = depositAmounts(record).grossDisplay
+  const { grossAtomic, grossDisplay } = depositAmounts(record)
   const amount = stranded
     ? `${stranded.balance} ${stranded.token.symbol}`
-    : `${gross} ${record.tokenSymbol}`
+    : isNativeEth(record.tokenAddress)
+    ? `${grossDisplay} ${record.tokenSymbol}`
+    : money(grossAtomic, DEFAULT_DECIMALS, { unit: record.tokenSymbol })
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   // Held only for the wallet: the exits look disabled but a click says what to do first.
   const needsWallet = !bridgeMode && (!l1.account || l1.wrongChain)

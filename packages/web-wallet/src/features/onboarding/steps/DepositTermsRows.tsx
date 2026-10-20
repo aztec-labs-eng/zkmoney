@@ -1,14 +1,15 @@
 import type { ReactNode } from "react"
 import { formatUnits } from "viem"
 import type { Network, RegistrationKind } from "@obsidion/core/types"
+import { money } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { depositTokensFor } from "../../deposit/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
 import { LimitLine } from "../../limits/publicLimit"
 
-/** Amount in the token's display units, trimmed. */
+/** `25.50 DAI`: a dollar stablecoin amount to the cent. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
-  return `${formatUnits(amount, decimals)} ${symbol}`
+  return money(amount, decimals, { unit: symbol })
 }
 
 /**

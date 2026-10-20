@@ -36,7 +36,8 @@ vi.mock("react-router-dom", async (original) => ({
   useNavigate: () => state.navigate,
 }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async () => ({
+  ...(await import("../../front-core/src/utils/money")),
   useBalance: () => ({ walletBalance: "0", balanceKnown: true }),
   useSavings: () => state.savings,
   useSavingsPosition: () => ({

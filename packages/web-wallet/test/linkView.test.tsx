@@ -7,6 +7,7 @@ import { CLAIM_STASH_KEY } from "../src/features/paylink/claimStash"
 const FRAGMENT = "abc123"
 const BAD_FRAGMENT = "not-a-link"
 const EMAIL_FRAGMENT = "email-link"
+const CENTS_FRAGMENT = "cents-link"
 const { Unsupported } = vi.hoisted(() => ({ Unsupported: class extends Error {} }))
 
 const navigate = vi.fn()
@@ -72,6 +73,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   decodeLink: (fragment: string) => {
     if (fragment === BAD_FRAGMENT) throw new Error("Invalid paylink link")
     if (fragment === EMAIL_FRAGMENT) throw new Unsupported()
+    if (fragment === CENTS_FRAGMENT) return { ...linkShape(fragment), amount: "5.125001" }
     return linkShape(fragment)
   },
   EmailPaylinkUnsupportedError: Unsupported,
@@ -79,6 +81,8 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   emitLinkOpened: (...args: unknown[]) => emitLinkOpened(...args),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError }))
+const rememberLink = vi.fn()
+vi.mock("../src/features/paylink/linkRecords", () => ({ rememberLink }))
 const warmNoirWasm = vi.fn(async () => {})
 const getHardcodedArtifact = vi.fn(async (_name: string) => ({}))
 vi.mock("../src/platform/noirProver", () => ({ warmNoirWasm }))
@@ -131,6 +135,14 @@ describe("LinkViewScreen", () => {
     resolveViewLink?.(linkShape(FRAGMENT))
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  it("lists an opened link under its amount to the cent", async () => {
+    await render(CENTS_FRAGMENT)
+    expect(rememberLink).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ fragment: CENTS_FRAGMENT, role: "opened", detail: "$5.13" }),
+    )
   })
 
   // Every onboarded browser claims on Home — the link's creator included; there is no

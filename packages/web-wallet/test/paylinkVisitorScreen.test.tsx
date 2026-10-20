@@ -239,6 +239,17 @@ describe("PaylinkVisitorScreen", () => {
     expect(container.querySelector(".ww-paylink-summary__label")?.textContent).toBe(line)
   })
 
+  it.each([
+    ["25", "$25"],
+    ["24.5", "$24.50"],
+    ["24.123456789", "$24.12"],
+    ["1234.567", "$1,234.57"],
+  ])("shows a %s link as %s", (amount, figure) => {
+    voucher.uses = 1
+    render({ link: link({ amount }) })
+    expect(container.querySelector(".ww-paylink-summary__amount")?.textContent).toBe(figure)
+  })
+
   it("opens on signup for a link that carries no voucher", () => {
     voucher.uses = 0
     render({ link: link() })

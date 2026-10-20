@@ -7,6 +7,7 @@
  * watcher and the exit handoff.
  */
 import {
+  money,
   swapWithdrawalAmounts,
   WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
@@ -276,9 +277,7 @@ export function WithdrawalDetailModal({
           <>
             <hr className="ww-divider" />
             <DepositFact label="Recipient receives">
-              <b>
-                {tokenAmount(amounts.netDisplay)} {record.tokenSymbol}
-              </b>
+              <b>{money(amounts.netAtomic, DEFAULT_DECIMALS, { unit: record.tokenSymbol })}</b>
             </DepositFact>
           </>
         )}

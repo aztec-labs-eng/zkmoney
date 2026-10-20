@@ -7,7 +7,6 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { Point } from "@aztec/foundation/curves/grumpkin"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { formatUnits } from "viem"
 import {
   PaylinkService,
   derivePotSigningPubkey,
@@ -495,10 +494,6 @@ export async function splitLinkStatus(
   const params = decodeSplitFragment(fragment)
   const status = await service(deps).getSplitLinkStatus(params)
   return { params, status }
-}
-
-export function formatSplitAmount(atomic: bigint): string {
-  return formatUnits(atomic, decimals())
 }
 
 // ── Join attestations ────────────────────────────────────────────────────────

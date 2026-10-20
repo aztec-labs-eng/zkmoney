@@ -48,6 +48,7 @@ vi.mock("@obsidion/front-core", async () => {
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
     })
   return {
+    ...(await import("../../front-core/src/utils/money")),
     goldenTicketBurn,
     goldenTicketCoverage: (
       noteAmount: bigint,

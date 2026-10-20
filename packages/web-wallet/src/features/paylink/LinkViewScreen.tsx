@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import { dollars, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
 import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
@@ -76,7 +76,7 @@ function DirectOrEmailLinkView() {
       fragment,
       flavor: decoded.flavor,
       role: "opened",
-      detail: `$${decoded.amount}`,
+      detail: decoded.amount ? dollars(Number(decoded.amount)) : "",
     })
   }, [decoded, fragment])
 

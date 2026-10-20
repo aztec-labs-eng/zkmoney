@@ -225,6 +225,21 @@ describe("claimLinkToL1", () => {
     expect(recordBurnDuration.mock.calls[0]![0]).toBeGreaterThanOrEqual(0)
   })
 
+  it("names the operation by the net to the cent while the record keeps it exact", async () => {
+    escrowAmount = parseUnits("25.123456", 18)
+    const record = await claimLinkToL1(
+      deps(),
+      "frag-cents",
+      RECIPIENT,
+      screener,
+      vi.fn(),
+      "Savings",
+    )
+    // 25.123456 less the 0.1 tip and the 0.25 cut.
+    expect(record.amount).toBe("24.773456")
+    expect(getOperationStore().get(record.operationId!)?.summary).toBe("$24.77 to Savings")
+  })
+
   it("refuses a link the fee and the tip would consume, before any record exists", async () => {
     const tip = parseUnits("0.5", 18)
     escrowAmount = WITHDRAW_RELAYER_TIP + CUT + tip

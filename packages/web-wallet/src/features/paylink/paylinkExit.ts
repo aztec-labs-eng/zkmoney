@@ -30,6 +30,7 @@ import {
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import {
+  money,
   withdrawalRecipients,
   paylinkIdentity,
   type AddressScreener,
@@ -218,8 +219,9 @@ async function cashOutLinkFlow(
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = await withdrawalOptions(tuple, swap)
 
-  const net = formatUnits(cashOutNet(amount, cut), decimals)
-  op.describe(`$${net} to Ethereum`)
+  const netAtomic = cashOutNet(amount, cut)
+  const net = formatUnits(netAtomic, decimals)
+  op.describe(`${money(netAtomic, decimals)} to Ethereum`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
     await owePaylinkClaim(webStorage, paylinkId, {

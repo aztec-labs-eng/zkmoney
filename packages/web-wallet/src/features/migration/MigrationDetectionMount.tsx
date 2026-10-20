@@ -23,6 +23,7 @@ import {
   AppNotificationStore,
   bootPriority,
   checkSpentViaPaylinkService,
+  money,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -854,11 +855,15 @@ export function MigrationDetectionMount() {
             )}
             {funding?.external && metadataRecord?.phase !== "done" && (
               <p className="ww-migration__note">
-                Send at least {formatUnits(funding.minimumAmount, funding.decimals)}{" "}
-                {funding.symbol} (token <code>{funding.token}</code>) on Ethereum to your upgrade
-                address <code>{funding.address}</code>.{" "}
-                {formatUnits(funding.fee, funding.decimals)} {funding.symbol} pays for the upgrade;
-                the rest reaches your balance.
+                Send at least{" "}
+                {money(funding.minimumAmount, funding.decimals, {
+                  unit: funding.symbol,
+                  round: "up",
+                })}{" "}
+                (token <code>{funding.token}</code>) on Ethereum to your upgrade address{" "}
+                <code>{funding.address}</code>.{" "}
+                {money(funding.fee, funding.decimals, { unit: funding.symbol })} pays for the
+                upgrade; the rest reaches your balance.
               </p>
             )}
             {migratable && notes.length > 0 && (
@@ -940,7 +945,7 @@ type ResidualItem =
 
 const dollars = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS))
 // Dust under a cent still counts: never show it as nothing.
-const money = (amount: number) => (amount > 0 && amount < 0.005 ? "<$0.01" : usd(amount))
+const sumLabel = (amount: number) => (amount > 0 && amount < 0.005 ? "<$0.01" : usd(amount))
 
 /** A payment link's amount is its row's; one without a known amount leaves the total unknown. */
 function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): number | undefined {
@@ -998,7 +1003,7 @@ function residualItems(
 
 /** A few words each, for the bell and "Also there". */
 function itemNote(item: ResidualItem): string {
-  const sum = item.amount === undefined ? undefined : money(item.amount)
+  const sum = item.amount === undefined ? undefined : sumLabel(item.amount)
   switch (item.kind) {
     case "balance":
       return item.stranded === "small" ? `${sum} too small to move` : `${sum} on a frozen version`
@@ -1025,7 +1030,7 @@ const links = (n: number) => (n === 1 ? "a payment link" : `${n} payment links`)
 /** Why each kind is still there, for the dialog's list. */
 function itemLine(item: ResidualItem): string {
   const one = "count" in item && item.count === 1
-  const sum = item.amount === undefined ? undefined : money(item.amount)
+  const sum = item.amount === undefined ? undefined : sumLabel(item.amount)
   switch (item.kind) {
     case "balance":
       return `${sum} can't be moved now`

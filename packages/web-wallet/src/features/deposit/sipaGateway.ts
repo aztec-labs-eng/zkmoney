@@ -95,6 +95,7 @@ import {
   isUnfundedSipaDeposit,
   readResolverDeployments,
   ResolverPaymentWatcher,
+  money,
   type ResolverDeployment,
   type ResolverDeploymentSource,
 } from "@obsidion/front-core"
@@ -415,7 +416,7 @@ export function depositWindowError(
   symbol: string,
 ): string | undefined {
   if (amount <= fee)
-    return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
+    return `Amount must exceed the deposit fee (${money(fee, decimals, { unit: symbol })})`
   const capDisplay = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
   if (amount - fee > parseUnits(capDisplay, decimals)) {
     return "This amount is over the network's maximum per deposit"
@@ -1658,7 +1659,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         display: {
           title: "Fund your zk.money deposit",
           lines: [
-            ["Amount", `${params.amountDisplay} ${params.tokenSymbol ?? meta.symbol}`],
+            [
+              "Amount",
+              money(amount, decimals, { unit: params.tokenSymbol ?? meta.symbol, round: "up" }),
+            ],
             ["Deposit address", address],
             ["Token contract", token],
             ["Network", l1ChainFor(this.config.l1ChainId).name],

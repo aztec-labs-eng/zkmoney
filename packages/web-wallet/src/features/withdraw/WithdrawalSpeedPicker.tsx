@@ -1,8 +1,7 @@
 import { useId, useRef, useState } from "react"
-import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { money } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
-import { tokenAmount } from "../../ui/format"
 import type { FasterWithdrawal } from "./useFasterWithdrawal"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
 
@@ -53,7 +52,7 @@ export function WithdrawalSpeedPicker({
   const listboxId = useId()
   const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const tip = `${tokenAmount(formatUnits(faster.proverTip, DEFAULT_DECIMALS))} DAI`
+  const tip = money(faster.proverTip, DEFAULT_DECIMALS, { unit: "DAI" })
   // Both ETAs run from the burn's landing: the confirmation ahead of it is this device's proving.
   const options: { id: WithdrawalSpeed; name: string; detail: string; disabled?: boolean }[] = [
     {

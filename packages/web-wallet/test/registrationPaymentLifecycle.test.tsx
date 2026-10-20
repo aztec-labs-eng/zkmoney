@@ -393,7 +393,7 @@ it("rechecks a sent payment without a capacity read, even once capacity is uncon
 it("sends nothing to a wallet short of the amount, says what it holds, and reports nothing", async () => {
   h.balance.mockResolvedValueOnce({
     raw: 10n,
-    display: "0.00000000000000001 DAI",
+    display: "<0.01 DAI",
     symbol: "DAI",
     decimals: 18,
   })
@@ -402,7 +402,7 @@ it("sends nothing to a wallet short of the amount, says what it holds, and repor
   expect(h.writeContract).not.toHaveBeenCalled()
   expect(h.report).not.toHaveBeenCalled()
   expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
-    "This wallet holds 0.00000000000000001 DAI, and this payment needs 0.000000000000000011 DAI. Add DAI to it, or send from another wallet to the address above.",
+    "This wallet holds <0.01 DAI, and this payment needs 0.01 DAI. Add DAI to it, or send from another wallet to the address above.",
   )
   expect(button().disabled).toBe(false)
   await pay()

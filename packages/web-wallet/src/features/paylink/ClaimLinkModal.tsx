@@ -5,6 +5,7 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
+import { dollars } from "@obsidion/front-core"
 import googleLogo from "../../assets/paylink/google-logo.png"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
@@ -83,7 +84,9 @@ export function ClaimLinkModal({
           {loading ? (
             <BalanceSkeleton />
           ) : (
-            link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>
+            link.amount && (
+              <span className="ww-claim-modal__amount">{dollars(Number(link.amount))}</span>
+            )
           )}
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">Claim your payment</span>

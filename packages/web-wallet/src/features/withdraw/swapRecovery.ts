@@ -10,6 +10,7 @@
 import { isAddress, type Address, type Hex } from "viem"
 import { decodePaylinkInline, L1SwapEscrowReader } from "@obsidion/sdk"
 import {
+  dollars,
   canRecoverSwap,
   canSelfExecuteSwap,
   createOxideL1Reader,
@@ -85,7 +86,7 @@ async function swapExitChannel(
     display: {
       title,
       lines: [
-        ["Amount", `${record.amount} ${record.tokenSymbol}`],
+        ["Amount", dollars(Number(record.amount), { unit: record.tokenSymbol })],
         [paid.label, paid.address],
       ],
     },

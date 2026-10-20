@@ -24,6 +24,7 @@ import {
   type WithdrawFinalizationCall,
 } from "@obsidion/sdk"
 import {
+  dollars,
   resolveWithdrawalWiring,
   withdrawalRecipients,
   type WithdrawalRecord,
@@ -197,7 +198,7 @@ export async function finalizeChannel(params: {
     display: {
       title: "Finalize your zk.money withdrawal",
       lines: [
-        ["Amount", `${record.amount} ${record.tokenSymbol}`],
+        ["Amount", dollars(Number(record.amount), { unit: record.tokenSymbol })],
         viaEscrow ? ["Released to", `Swap escrow for ${final}`] : ["Recipient", final],
       ],
     },

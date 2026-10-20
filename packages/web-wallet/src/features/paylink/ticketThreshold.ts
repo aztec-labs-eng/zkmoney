@@ -1,4 +1,5 @@
-import { formatUnits, parseUnits } from "viem"
+import { parseUnits } from "viem"
+import { money } from "@obsidion/front-core"
 
 /**
  * Whether a link's note may start a new ticket signup. `unknown` is an amount or threshold not read
@@ -42,7 +43,7 @@ export function linkTicketEligibility(
 
 /** The threshold in dollars: the fee token is a dollar stablecoin. */
 export const ticketThresholdLabel = (threshold: string, decimals: number) =>
-  `$${formatUnits(BigInt(threshold), decimals)}`
+  money(BigInt(threshold), decimals)
 
 /** `minimum` is `ticketThresholdLabel`'s figure. */
 export const belowTicketThresholdCopy = (minimum: string) =>

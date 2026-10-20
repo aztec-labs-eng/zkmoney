@@ -309,7 +309,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
     expect(sheet()!.textContent).toContain("Send USDC on Ethereum to the address below.")
     expect(sheet()!.textContent).toContain("Waiting for deposit")
-    expect(byTestId("deposit-balance")!.textContent).toBe("Balance at this address: $0 USDC")
+    expect(byTestId("deposit-balance")!.textContent).toBe("Balance at this address: 0 USDC")
     expect(byTestId("address-limits")).toBeNull()
     expect(byTestId("deposit-address")!.title).toBe(ADDRESS)
 
@@ -349,7 +349,7 @@ describe("DepositScreen with the address sheet", () => {
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(readL1TokenBalance).toHaveBeenCalledWith(USDC, ADDRESS)
     expect(byTestId("deposit-balance")!.textContent).toBe(
-      "Balance at this address: $0 USDC · Last checked 0s ago",
+      "Balance at this address: 0 USDC · Last checked 0s ago",
     )
     await tick(3000)
     expect(byTestId("deposit-balance")!.textContent).toContain("Last checked 3s ago")
@@ -530,7 +530,7 @@ describe("DepositScreen with the address sheet", () => {
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(readL1TokenBalance).toHaveBeenCalledTimes(2)
     expect(byTestId("deposit-balance")!.textContent).toBe(
-      "Balance at this address: $0 USDC · Last checked 0s ago",
+      "Balance at this address: 0 USDC · Last checked 0s ago",
     )
   })
 

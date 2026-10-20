@@ -1,10 +1,11 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
+import { erc20Abi, type Address, type Hex } from "viem"
 import {
   addressShareDecision,
   depositTokenValuation,
   fixedAmountLimits,
   isCapacityAffirmative,
+  money,
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
@@ -365,12 +366,11 @@ function ConnectedWalletPay({
         if (balance.raw < amount) {
           setPayment(key, undefined)
           setRefusal(
-            `This wallet holds ${balance.display}, and this payment needs ${formatUnits(
+            `This wallet holds ${balance.display}, and this payment needs ${money(
               amount,
               balance.decimals,
-            )} ${balance.symbol}. Add ${
-              balance.symbol
-            } to it, or send from another wallet to the address above.`,
+              { unit: balance.symbol, round: "up" },
+            )}. Add ${balance.symbol} to it, or send from another wallet to the address above.`,
           )
           return
         }
@@ -692,7 +692,7 @@ function PayConfirmModal({
           <div className="ww-deposit__fact">
             <span>You send</span>
             <b data-testid="registration-pay-amount">
-              {formatUnits(amount, pick.decimals)} {pick.symbol}
+              {money(amount, pick.decimals, { unit: pick.symbol, round: "up" })}
             </b>
           </div>
           {split && (

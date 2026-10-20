@@ -38,6 +38,19 @@ describe("money", () => {
     expect(money(at("12.3"), 18, { cents: true })).toBe("$12.30")
   })
 
+  it("names a token in place of the dollar sign", () => {
+    expect(money(at("2499.654321", 6), 6, { unit: "DAI" })).toBe("2,499.65 DAI")
+    expect(money(at("0.5"), 18, { unit: "DAI", cents: true })).toBe("0.50 DAI")
+    expect(money(at("0.000001"), 18, { unit: "DAI" })).toBe("<0.01 DAI")
+  })
+
+  it("rounds a figure to send up and a figure held down", () => {
+    expect(money(at("4.991"), 18, { round: "up" })).toBe("$5")
+    expect(money(at("0.000001"), 18, { round: "up" })).toBe("$0.01")
+    expect(money(at("4.999"), 18, { round: "down" })).toBe("$4.99")
+    expect(money(at("4.99"), 18, { round: "up" })).toBe("$4.99")
+  })
+
   it("handles any decimals", () => {
     expect(money(4650n, 2)).toBe("$46.50")
     expect(money(465n, 1)).toBe("$46.50")

@@ -233,8 +233,9 @@ describe("MigrationDetectionMount — metadata external funding", () => {
         .find((button) => button.textContent === "Upgrade now")!
         .click()
     })
-    expect(container.textContent).toContain("0.500000000000000001 DAI")
-    expect(container.textContent).toContain("0.5 DAI pays for the upgrade")
+    // The minimum is one base unit over the fee: rounded up, so sending it covers it.
+    expect(container.textContent).toContain("Send at least 0.51 DAI")
+    expect(container.textContent).toContain("0.50 DAI pays for the upgrade")
     expect(container.textContent).toContain("0x" + "12".repeat(20))
     expect(container.textContent).toContain("0x" + "34".repeat(20))
     expect(h.runMetadata).toHaveBeenCalledTimes(1)

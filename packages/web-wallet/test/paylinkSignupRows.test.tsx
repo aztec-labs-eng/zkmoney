@@ -65,7 +65,7 @@ describe("PaylinkSignupRows", () => {
     await act(async () => root.unmount())
   })
 
-  it("pads amounts to cents without rounding away a fee's smaller digits", async () => {
+  it("shows every amount to the cent and no further", async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const container = document.createElement("div")
     const root = createRoot(container)
@@ -87,7 +87,7 @@ describe("PaylinkSignupRows", () => {
     )
     const value = (id: string) =>
       container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent
-    expect(value("network-fee")).toBe("0.613 DAI")
+    expect(value("network-fee")).toBe("0.61 DAI")
     expect(value("balance-after")).toBe("24.00 DAI")
     await act(async () => root.unmount())
   })

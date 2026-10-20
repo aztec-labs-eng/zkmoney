@@ -1,13 +1,10 @@
-import { formatUnits } from "viem"
+import { money } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
 import { DEPOSIT_TERMS_PENDING } from "./DepositTermsRows"
 
-/** `0.50 DAI`: at least cents, and every digit a fee carries beyond them. */
-function centsAmount(amount: bigint, decimals: number, symbol: string): string {
-  const [whole, fraction = ""] = formatUnits(amount, decimals).split(".")
-  return `${whole}.${fraction.padEnd(2, "0")} ${symbol}`
-}
+const centsAmount = (amount: bigint, decimals: number, symbol: string) =>
+  money(amount, decimals, { unit: symbol, cents: true })
 
 /**
  * Where a paylink-funded signup's funds go: the tag price (free when the signed fee is the sweep

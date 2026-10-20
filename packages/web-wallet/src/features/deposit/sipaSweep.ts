@@ -42,6 +42,7 @@ import {
   computeSIPAAddress,
   computeAccountSIPAAddress,
   depositAmounts,
+  money,
   SIPADepositStore,
   sipaSweepAllowed,
   type SIPADepositRecord,
@@ -379,7 +380,10 @@ export async function sweepChannel(params: {
     display: {
       title: "Finish your zk.money deposit",
       lines: [
-        ["Amount", `${depositAmounts(record).grossDisplay} ${record.tokenSymbol}`],
+        [
+          "Amount",
+          money(depositAmounts(record).grossAtomic, DEFAULT_DECIMALS, { unit: record.tokenSymbol }),
+        ],
         ["Deposit address", record.sipaAddress],
         ["Network tip to", destination],
       ],
