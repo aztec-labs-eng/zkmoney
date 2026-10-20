@@ -30,6 +30,8 @@ function Sheet() {
 let host: HTMLDivElement
 let root: Root
 let viewport: FakeViewport
+/** Where the sheet's box ends; the full page height unless the browser ends it above the keyboard. */
+let sheetBottom: number
 const install = (value: FakeViewport | undefined) =>
   Object.defineProperty(window, "visualViewport", { value, configurable: true })
 
@@ -37,6 +39,10 @@ beforeEach(() => {
   viewport = new FakeViewport()
   install(viewport)
   Object.defineProperty(window, "innerHeight", { value: 800, configurable: true })
+  sheetBottom = 800
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    () => ({ bottom: sheetBottom }) as DOMRect,
+  )
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
@@ -46,6 +52,7 @@ afterEach(() => {
   host.remove()
   install(undefined)
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 const sheet = () => host.querySelector<HTMLElement>("[data-testid=sheet]")!
@@ -69,6 +76,16 @@ describe("useKeyboardInset", () => {
     viewport.offsetTop = 0
     act(() => viewport.dispatchEvent(new Event("resize")))
     expect(inset()).toBe("0px")
+  })
+
+  it("lifts nothing where the browser already ends the sheet's box above the keyboard", () => {
+    act(() => root.render(<Sheet />))
+    act(() => sheet().querySelector("input")!.focus())
+    viewport.height = 500
+    sheetBottom = 500
+    act(() => viewport.dispatchEvent(new Event("resize")))
+    expect(inset()).toBe("0px")
+    expect(visible()).toBe("500px")
   })
 
   it("sets nothing while no field that raises a keyboard has focus", () => {

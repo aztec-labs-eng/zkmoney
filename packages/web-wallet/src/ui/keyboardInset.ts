@@ -10,15 +10,20 @@ import { useEffect, type RefObject } from "react"
 export const KEYBOARD_INSET_PROPERTY = "--ww-keyboard-inset"
 export const VISIBLE_HEIGHT_PROPERTY = "--ww-visible-height"
 
-/** The keyboard's overlay height and the visible height; undefined where the viewport is not exposed. */
+/**
+ * How far the keyboard overlays a box ending at `bottom`, and the visible height; undefined where the
+ * viewport is not exposed. Some iOS browsers already end fixed boxes above the keyboard, so measuring
+ * the box itself keeps a sheet from being lifted twice.
+ */
 export function keyboardInset(
   win: Window = window,
+  bottom = win.innerHeight,
 ): { inset: number; visible: number } | undefined {
   const viewport = win.visualViewport
   if (!viewport) return undefined
   const visible = Math.round(viewport.height)
   return {
-    inset: Math.max(0, Math.round(win.innerHeight - viewport.height - viewport.offsetTop)),
+    inset: Math.max(0, Math.round(bottom - viewport.height - viewport.offsetTop)),
     visible,
   }
 }
@@ -44,7 +49,10 @@ export function useKeyboardInset(root: RefObject<HTMLElement | null>, active = t
     const apply = () => {
       const focused = document.activeElement
       const measured =
-        focused && element.contains(focused) && focused.matches(TYPED) && keyboardInset()
+        focused &&
+        element.contains(focused) &&
+        focused.matches(TYPED) &&
+        keyboardInset(window, element.getBoundingClientRect().bottom)
       if (!measured) return clear()
       element.style.setProperty(KEYBOARD_INSET_PROPERTY, `${measured.inset}px`)
       element.style.setProperty(VISIBLE_HEIGHT_PROPERTY, `${measured.visible}px`)
@@ -89,6 +97,7 @@ export function viewportSettled(quietMs = 120, maxMs = 600): Promise<void> {
 /** Scrolls a field the keyboard would cover into view within its sheet, once the keyboard has settled. */
 export async function revealFocusedField(field: HTMLElement): Promise<void> {
   await viewportSettled()
-  if ((keyboardInset()?.inset ?? 0) === 0 || document.activeElement !== field) return
+  const bottom = field.closest("dialog")?.getBoundingClientRect().bottom
+  if ((keyboardInset(window, bottom)?.inset ?? 0) === 0 || document.activeElement !== field) return
   field.scrollIntoView?.({ block: "nearest" })
 }

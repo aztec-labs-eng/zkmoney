@@ -424,13 +424,18 @@ describe("Modal", () => {
       offsetTop = 0
     }
     let viewport: FakeViewport
+    let box: { mockRestore(): void }
     beforeEach(() => {
       viewport = new FakeViewport()
       Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true })
       Object.defineProperty(window, "innerHeight", { value: 800, configurable: true })
+      box = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(() => ({ bottom: 800 }) as DOMRect)
     })
     afterEach(() => {
       Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true })
+      box.mockRestore()
       vi.useRealTimers()
     })
 
