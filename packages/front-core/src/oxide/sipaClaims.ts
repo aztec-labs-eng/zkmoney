@@ -1148,27 +1148,28 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
         )}… has no sweeps on L1 yet (sweep in flight, or derived address mismatch)`,
       )
     }
-    // Each row's floor and ceiling at once, and settled: an RPC failure on any must not cost the
-    // event its funding and sweep reads.
+    // Each row's floor and ceiling at once, and settled: an RPC failure on one row must not cost the
+    // event its funding and sweep reads, nor price a balance on another row. A table with no row
+    // for the intent prices nothing, and the balance is still read.
     const factoryIntent = sipaRecordIntent(intent)
-    const rows = deps.rows.filter((row) => row.intents.includes(sipaIntentName(factoryIntent)))
+    const intentRows = deps.rows.filter((row) =>
+      row.intents.includes(sipaIntentName(factoryIntent)),
+    )
+    const rows = intentRows.length ? intentRows : deps.rows
     const terms = await Promise.allSettled(
       rows.map(async (row) => {
+        if (!intentRows.includes(row)) throw new Error(`No row prices a ${intent ?? "deposit"}`)
         const [fee, cap] = await Promise.all([run.feeFor(factoryIntent, row), run.txAmountCap(row)])
         return { row, fee, cap }
       }),
     )
-    const priced = rows.length > 0 && terms.every((t) => t.status === "fulfilled")
+    const pricedRows = new Set(rows.filter((_, i) => terms[i]?.status === "fulfilled"))
     const answer =
       intent === "registration" ? deps.registrationScheduleFor?.(sipaAddress) : undefined
     // No schedule can sweep this address, so its balance is the user's to recover whatever the
     // floor reads say.
     const unsweepable = answer === "unsweepable"
     const schedule = answer === "unsweepable" ? undefined : answer
-    // The floor cannot be priced: an unread immutable would floor it at zero and make dust look
-    // sweepable, or the registration's schedule is not in hand. The balance is recorded and the
-    // phase held for a pass that can price it.
-    const undecided = !priced || schedule === null
     const accepted = (balance: bigint) =>
       !unsweepable && (!schedule || balance >= registrationFloor(schedule))
     // A registration SIPA routes the schedule fee, which is at least the implementation's own.
@@ -1186,21 +1187,34 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     })
     // `sweepable` covers the per-transaction window alone. The portal meters a global rate-limited
     // cap besides, which this sync does not read (`createSipaProcessingObserver` explains it), so a
-    // balance inside the window can still be refused.
+    // balance inside the window can still be refused. An unpriced row's routes have no window.
     const { token: fundedWith, status: funding } = await readSipaFunding(deps.publicClient, {
       sipa: sipaAddress,
       routes,
       accepted,
-      decided: !undecided,
+      decided: schedule !== null,
       balances: reads.balances?.get(sipaKey),
     })
+    const fundedRow = sipaRowByFunding(rows, fundedWith.address)
+    const priced = !!fundedRow && pricedRows.has(fundedRow)
+    // The floor cannot be priced: an unread immutable would floor it at zero and make dust look
+    // sweepable, or the registration's schedule is not in hand. The balance is recorded and the
+    // phase held for a pass that can price it.
+    const undecided = !priced || schedule === null
+    const stored = deps.store.get(sipaAddress) ?? record
+    // A fee priced on another row is not this balance's: it goes until this row is priced.
+    const repriced = stored?.fee != null && pricedRow(stored) !== fundedRow
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
     // sweep overwrites `amount` with the net. An unpriced pass writes neither, and the UI shows
     // the gross until a later pass reads the fee.
     const funded = {
       amount: formatUnits(funding.balance, fundedWith.decimals),
-      ...(priced ? { fee: routes.find((r) => r.token === fundedWith)!.fee.toString() } : {}),
+      ...(priced
+        ? { fee: routes.find((r) => r.token === fundedWith)!.fee.toString() }
+        : repriced
+        ? { fee: undefined }
+        : {}),
       tokenAddress: fundedWith.address,
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
@@ -1402,8 +1416,12 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
       return stored?.fee != null && pricedRow(stored) === row ? stored.fee : undefined
     }
     const rowFee = async (row: SipaRow) => pricedHere(row) ?? (await sweepFee(row))
-    const recordFee = (row: SipaRow, fee: string | undefined): Partial<SIPADepositRecord> =>
-      pricedHere(row) !== undefined || fee === undefined ? {} : { fee }
+    const recordFee = (row: SipaRow, fee: string | undefined): Partial<SIPADepositRecord> => {
+      if (pricedHere(row) !== undefined) return {}
+      if (fee !== undefined) return { fee }
+      // The stored fee was priced on another row; a later pass prices this one.
+      return (deps.store.get(sipaAddress) ?? record)?.fee != null ? { fee: undefined } : {}
+    }
 
     // A sweep claimed before the ledger existed gets its entry from the reads a claim makes.
     // Isolated: the ledger only reports, and a failed read leaves it to the next scan from the start.
@@ -1569,7 +1587,10 @@ function claimedBefore(
   )
 }
 
-/** The row a SIPA's record is shown in before any sweep names one: the pinned bridge's for a deposit, the fee token's otherwise. */
+/**
+ * The row a SIPA's record is shown in before any sweep names one: the pinned bridge's for a deposit,
+ * else the first row that settles the intent.
+ */
 function defaultRow(deps: SipaDepositSyncDeps, intent: SIPADepositRecord["intent"]): SipaRow {
   const name = sipaIntentName(sipaRecordIntent(intent))
   const rows = deps.rows.filter((row) => row.intents.includes(name))
