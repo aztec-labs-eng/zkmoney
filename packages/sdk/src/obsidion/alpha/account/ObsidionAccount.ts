@@ -12,6 +12,7 @@ import {
 import { TxExecutionRequest } from "@aztec-labs/stdlib/tx"
 import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
+import type { AlphaPasskeySet } from "./alphaPasskeySet.js"
 import {
   CallIntent,
   computeAuthWitMessageHash,
@@ -23,7 +24,9 @@ import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
 /**
  * Alpha account implementation.
  * Non-modular: no module dispatch, no recovery, no delegation.
- * Signature verification is inline in the contract, against the key committed into the address.
+ * Signature verification is inline in the contract, against the passkey set committed into the
+ * address: any member of the set signs. The wallet keeps one instance per address and installs the
+ * provider of its newest request as the signer (`setAuthProvider`).
  */
 export class ObsidionAccount implements Account {
   private entrypoint: ObsidionAccountEntrypoint
@@ -136,6 +139,16 @@ export class ObsidionAccount implements Account {
 
   public getAuthProvider(): AlphaAuthProvider {
     return this.currentAuthProvider
+  }
+
+  /** The passkey set committed into this account's address. */
+  public async getPasskeySet(): Promise<AlphaPasskeySet> {
+    return this.manager.getPasskeySet()
+  }
+
+  /** Registers the account in the PXE once; a failed attempt is retried by the next call. */
+  public register(): Promise<void> {
+    return this.manager.register()
   }
 
   public async getContractInstance(): Promise<ContractInstanceWithAddress> {

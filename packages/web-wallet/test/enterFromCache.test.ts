@@ -103,7 +103,7 @@ const account = {
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
 /** The address exists only under the held key's master key AND signing key. */
-const deriveAccountAddress = vi.fn(async (candidate: Fr, pubkeyHex: string) => ({
+const deriveAccountAddress = vi.fn(async (candidate: Fr, [pubkeyHex]: readonly string[]) => ({
   toString: () =>
     candidate.toString() === msk.toString() && pubkeyHex === PUBKEY ? ADDR : "0xother",
 }))
@@ -154,7 +154,7 @@ describe("enterWithPasskey from the session's key", () => {
     )
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
     // The record's address is checked under the record's own signing key.
-    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, PUBKEY)
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [PUBKEY])
   })
 
   it("a ceremony's reuse runs under the caller's cancel past the prompt: closed, nothing is written", async () => {
@@ -201,7 +201,7 @@ describe("enterWithPasskey from the session's key", () => {
         tiers: [],
       }),
     ).rejects.toThrow(/does not match/)
-    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, "cd".repeat(64))
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, ["cd".repeat(64)])
     expect(h.commitSecret).not.toHaveBeenCalled()
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })

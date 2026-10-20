@@ -12,7 +12,6 @@ import type {
 } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { assertRefundOwner } from "@oxide/oxide-client/refund_signature.js"
-import { alphaPasskeySlots } from "../obsidion/alpha/account/alphaKeyCommitment.js"
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
@@ -92,7 +91,7 @@ export async function passkeyRefundOwner(
     },
     authorizer: {
       kind: "passkey",
-      passkeySet: await alphaPasskeySlots(Buffer.concat([x, y]).toString("hex")),
+      passkeySet: [...(await auth.getPasskeySet()).slots],
       signer: {
         publicKey: { x, y },
         sign: async (message) => {

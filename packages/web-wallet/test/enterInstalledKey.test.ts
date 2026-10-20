@@ -119,7 +119,7 @@ async function freshBrowserWithPasskey(manager: "icloud" | "gpm" = "icloud") {
   ceremony.asserts.length = 0
   const createObsidionAccount = vi.fn(async () => account)
   // Only the passkey's own master key AND its own signing key derive the account.
-  const deriveAccountAddress = vi.fn(async (msk: Fr, pubkeyHex: string) => ({
+  const deriveAccountAddress = vi.fn(async (msk: Fr, [pubkeyHex]: readonly string[]) => ({
     toString: () =>
       msk.equals(created.secretKey) && pubkeyHex === created.pubkey ? ADDR : `0x${"bb".repeat(32)}`,
   }))
@@ -182,7 +182,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(h.readAuthKeys).toHaveBeenCalled()
     expect(ceremony.asserts).toHaveLength(1)
     expect(gate).toHaveBeenCalledTimes(1)
-    expect(new Set(deriveAccountAddress.mock.calls.map(([, key]) => key))).toEqual(
+    expect(new Set(deriveAccountAddress.mock.calls.map(([, [key]]) => key))).toEqual(
       new Set([created.pubkey]),
     )
     expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
@@ -209,7 +209,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(h.readAuthKeys).not.toHaveBeenCalled()
     expect(ceremony.asserts).toHaveLength(2)
     expect(gate).toHaveBeenCalledTimes(2)
-    expect(new Set(deriveAccountAddress.mock.calls.map(([, key]) => key))).toEqual(
+    expect(new Set(deriveAccountAddress.mock.calls.map(([, [key]]) => key))).toEqual(
       new Set([created.pubkey]),
     )
     expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
@@ -275,7 +275,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
     expect(ceremony.asserts).toHaveLength(2)
     expect(gate).toHaveBeenCalledTimes(2)
-    expect(new Set(deriveAccountAddress.mock.calls.map(([, key]) => key))).toEqual(
+    expect(new Set(deriveAccountAddress.mock.calls.map(([, [key]]) => key))).toEqual(
       new Set([created.pubkey]),
     )
     expect(h.addWebauthnAccount).toHaveBeenCalledWith(
