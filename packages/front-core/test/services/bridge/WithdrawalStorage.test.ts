@@ -556,9 +556,10 @@ describe("failInterruptedSubmissions", () => {
 
 describe("WithdrawalStorage executor migration", () => {
   const PORTAL = ("0x" + "70".repeat(20)) as Hex
-  const OTHER_PORTAL = ("0x" + "71".repeat(20)) as Hex
   const EXECUTOR = ("0x" + "ec".repeat(20)) as Hex
   const SWAPPED = ("0x" + "ed".repeat(20)) as Hex
+  const TX_A = ("0x" + "a1".repeat(32)) as Hash
+  const TX_C = ("0x" + "c1".repeat(32)) as Hash
 
   /** A store whose blob holds `records` as version 1 wrote them: no version, no executor. */
   async function legacyStore(records: WithdrawalRecord[]) {
@@ -573,66 +574,77 @@ describe("WithdrawalStorage executor migration", () => {
     return { store, adapter }
   }
 
+  /** The burns' recovery data, by burn tx hash. */
+  const burns =
+    (paid: Record<string, { executor: Hex; withdrawalFee: bigint }>) =>
+    (record: WithdrawalRecord) =>
+      record.l2TxHash ? paid[record.l2TxHash] : undefined
+
   it("writes new records at the current version", async () => {
     const store = await newStore()
     await store.create(makeRecord())
     expect(store.get("local-1")?.version).toBe(WITHDRAWAL_RECORD_VERSION)
   })
 
-  it("stamps a version 1 record with its portal's executor, and persists it", async () => {
+  it("stamps a version 1 record with the executor and fee its burn paid, and persists it", async () => {
     const { store, adapter } = await legacyStore([
       makeRecord({
         localId: "a",
+        l2TxHash: TX_A,
         phase: "awaiting_proven",
         deployment: { portal: PORTAL, l2Token: "0xl2" },
       }),
       makeRecord({ localId: "b", phase: "done" }),
     ])
-    const executorOf = vi.fn(async (portal: Hex) => (portal === PORTAL ? EXECUTOR : undefined))
 
-    const migrated = await store.migrateExecutors(executorOf)
+    const migrated = await store.migrateExecutors(
+      burns({ [TX_A]: { executor: SWAPPED, withdrawalFee: 7n } }),
+    )
 
     expect(migrated.map((r) => r.localId).sort()).toEqual(["a", "b"])
     expect(store.get("a")).toMatchObject({
       version: WITHDRAWAL_RECORD_VERSION,
       phase: "awaiting_proven",
-      deployment: { portal: PORTAL, l2Token: "0xl2", executor: EXECUTOR },
+      deployment: { portal: PORTAL, l2Token: "0xl2", executor: SWAPPED },
+      withdrawalFee: "7",
     })
-    // A record from before deployments were stamped has no portal to resolve.
+    // A record from before deployments were stamped has nowhere to keep an executor.
     expect(store.get("b")).toMatchObject({ version: WITHDRAWAL_RECORD_VERSION })
     expect(store.get("b")?.deployment).toBeUndefined()
     const persisted = JSON.parse((await adapter.getItem("@obsidion/withdrawals/records"))!)
-    expect(persisted.a.deployment.executor).toBe(EXECUTOR)
+    expect(persisted.a.deployment.executor).toBe(SWAPPED)
   })
 
-  it("never restamps a migrated record once its bridge lists another executor", async () => {
+  it("keeps the fee a version 1 record already names", async () => {
     const { store } = await legacyStore([
-      makeRecord({ localId: "a", deployment: { portal: PORTAL, l2Token: "0xl2" } }),
+      makeRecord({
+        localId: "a",
+        l2TxHash: TX_A,
+        withdrawalFee: "5",
+        deployment: { portal: PORTAL, l2Token: "0xl2" },
+      }),
     ])
-    await store.migrateExecutors(async () => EXECUTOR)
-    const swapped = vi.fn(async () => SWAPPED)
-
-    expect(await store.migrateExecutors(swapped)).toEqual([])
-    expect(swapped).not.toHaveBeenCalled()
-    expect(store.get("a")?.deployment?.executor).toBe(EXECUTOR)
+    await store.migrateExecutors(burns({ [TX_A]: { executor: EXECUTOR, withdrawalFee: 7n } }))
+    expect(store.get("a")?.withdrawalFee).toBe("5")
   })
 
-  it("leaves a record at version 1 while its portal's executor cannot be resolved", async () => {
+  it("leaves a record whose burn is not known yet at version 1, and never restamps a migrated one", async () => {
     const { store } = await legacyStore([
-      makeRecord({ localId: "a", deployment: { portal: OTHER_PORTAL, l2Token: "0xl2" } }),
-      makeRecord({ localId: "c", deployment: { portal: PORTAL, l2Token: "0xl2" } }),
+      makeRecord({ localId: "a", l2TxHash: TX_A, deployment: { portal: PORTAL, l2Token: "0xl2" } }),
+      makeRecord({ localId: "c", l2TxHash: TX_C, deployment: { portal: PORTAL, l2Token: "0xl2" } }),
     ])
-    const executorOf = async (portal: Hex) => {
-      if (portal === OTHER_PORTAL) throw new Error("manifest unreachable")
-      return EXECUTOR
-    }
 
-    expect((await store.migrateExecutors(executorOf)).map((r) => r.localId)).toEqual(["c"])
+    const first = await store.migrateExecutors(
+      burns({ [TX_C]: { executor: EXECUTOR, withdrawalFee: 0n } }),
+    )
+    expect(first.map((r) => r.localId)).toEqual(["c"])
     expect(store.get("a")?.version).toBeUndefined()
 
-    await store.migrateExecutors(async () => SWAPPED)
+    const swapped = vi.fn(burns({ [TX_A]: { executor: SWAPPED, withdrawalFee: 0n } }))
+    await store.migrateExecutors(swapped)
     expect(store.get("a")?.deployment?.executor).toBe(SWAPPED)
     expect(store.get("c")?.deployment?.executor).toBe(EXECUTOR)
+    expect(swapped).toHaveBeenCalledTimes(1)
   })
 
   it("keeps an executor a version 1 record already names, and fences no reorged record", async () => {
@@ -644,11 +656,11 @@ describe("WithdrawalStorage executor migration", () => {
         deployment: { portal: PORTAL, l2Token: "0xl2", executor: SWAPPED },
       }),
     ])
-    const executorOf = vi.fn(async () => EXECUTOR)
+    const burnOf = vi.fn(() => ({ executor: EXECUTOR, withdrawalFee: 0n }))
 
-    await store.migrateExecutors(executorOf)
+    await store.migrateExecutors(burnOf)
 
-    expect(executorOf).not.toHaveBeenCalled()
+    expect(burnOf).not.toHaveBeenCalled()
     expect(store.get("a")).toMatchObject({
       version: WITHDRAWAL_RECORD_VERSION,
       reorgEpoch: 2,
