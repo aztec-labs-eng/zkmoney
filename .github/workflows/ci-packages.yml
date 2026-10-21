@@ -152,6 +152,9 @@ jobs:
       - name: Seed-envelope tests
         run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
 
+      - name: CI timing report tests
+        run: node --test .github/scripts/ci-timings.test.mjs
+
       - name: Dist-cache key tests
         run: node --test .github/scripts/dist-cache-keys.test.mjs
 

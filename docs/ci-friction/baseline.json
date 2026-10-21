@@ -1,0 +1,482 @@
+{
+  "version": 1,
+  "observedAt": "2026-10-21T14:19:00Z",
+  "base": "df8e856144d1c7a949e2d487a46fcf991f9a041f",
+  "selection": "Latest 100 CI runs, then first 20 success/failure runs. Includes pushes, dispatches, repeated branches and failures. Not a failure-rate estimate.",
+  "runs": [
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T13:39:01Z",
+      "databaseId": 39609835749,
+      "event": "pull_request",
+      "headBranch": "db/v5-v6-e2e",
+      "headSha": "93543106f97dcd032d2fa18991ecdace77ac063e",
+      "status": "completed",
+      "updatedAt": "2026-10-21T13:58:40Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39609835749"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T13:38:53Z",
+      "databaseId": 39609815996,
+      "event": "push",
+      "headBranch": "v6",
+      "headSha": "629cedcb6bed0c34fcd4993d464185cd77bb0ce8",
+      "status": "completed",
+      "updatedAt": "2026-10-21T14:18:01Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39609815996"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T13:24:35Z",
+      "databaseId": 39607735566,
+      "event": "pull_request",
+      "headBranch": "lw/key-rotation",
+      "headSha": "c247ce18ba856bb3547630796f9fcbf6ed12a2ba",
+      "status": "completed",
+      "updatedAt": "2026-10-21T14:03:34Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39607735566"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T12:58:19Z",
+      "databaseId": 39603923732,
+      "event": "pull_request",
+      "headBranch": "db/oxide-susds-metadata-repin",
+      "headSha": "c8aca818f2c2057068777f1b17f8a929eb2e5482",
+      "status": "completed",
+      "updatedAt": "2026-10-21T13:35:44Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39603923732"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T12:55:46Z",
+      "databaseId": 39603580867,
+      "event": "pull_request",
+      "headBranch": "joe/short-links",
+      "headSha": "3594ce386086ad9f34cd473e6c877c21caab4310",
+      "status": "completed",
+      "updatedAt": "2026-10-21T13:24:40Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39603580867"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T12:50:47Z",
+      "databaseId": 39602889198,
+      "event": "push",
+      "headBranch": "v6",
+      "headSha": "ceafa139b418dca0b1bdcb3f55e750dee68b592c",
+      "status": "completed",
+      "updatedAt": "2026-10-21T13:22:36Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39602889198"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T12:48:41Z",
+      "databaseId": 39602599526,
+      "event": "pull_request",
+      "headBranch": "gj/staging-wallet-applinks",
+      "headSha": "1676b3fe2d0595b88799ed72b9d76025739fcf63",
+      "status": "completed",
+      "updatedAt": "2026-10-21T12:50:28Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39602599526"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T12:42:43Z",
+      "databaseId": 39601783073,
+      "event": "pull_request",
+      "headBranch": "split-paylinks",
+      "headSha": "4f230b3370c276fc4bdec1a41f494e84d56d3f52",
+      "status": "completed",
+      "updatedAt": "2026-10-21T13:25:26Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39601783073"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T11:35:13Z",
+      "databaseId": 39593046510,
+      "event": "workflow_dispatch",
+      "headBranch": "feat/backup-passkey-admission",
+      "headSha": "659de849d6356db928c722cbfb6347af4fddb813",
+      "status": "completed",
+      "updatedAt": "2026-10-21T12:13:46Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39593046510"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T11:31:55Z",
+      "databaseId": 39592638243,
+      "event": "pull_request",
+      "headBranch": "feat/backup-passkey-admission",
+      "headSha": "659de849d6356db928c722cbfb6347af4fddb813",
+      "status": "completed",
+      "updatedAt": "2026-10-21T12:10:36Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39592638243"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T11:13:23Z",
+      "databaseId": 39590339105,
+      "event": "pull_request",
+      "headBranch": "gj/v6-private-rail-admission",
+      "headSha": "592e069a6165c8fb544f4a509f92d37461e78d6a",
+      "status": "completed",
+      "updatedAt": "2026-10-21T12:17:19Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39590339105"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T10:51:58Z",
+      "databaseId": 39587700495,
+      "event": "pull_request",
+      "headBranch": "db/oxide-susds-metadata-repin",
+      "headSha": "a57f66d00aa96ad9ff092d4a1a2adbda248605c6",
+      "status": "completed",
+      "updatedAt": "2026-10-21T11:34:00Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39587700495"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T10:42:37Z",
+      "databaseId": 39586560984,
+      "event": "pull_request",
+      "headBranch": "split-paylinks",
+      "headSha": "a7c2adf4acfee95bce61675e8a326fd7cd1eb8ac",
+      "status": "completed",
+      "updatedAt": "2026-10-21T11:44:11Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39586560984"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T10:27:34Z",
+      "databaseId": 39584731642,
+      "event": "pull_request",
+      "headBranch": "jan/sandbox-mock-stable-decimals",
+      "headSha": "f52b0051c7b2ed9915f334023d7517d6cc8a55ea",
+      "status": "completed",
+      "updatedAt": "2026-10-21T13:37:33Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39584731642"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T10:00:33Z",
+      "databaseId": 39581350891,
+      "event": "pull_request",
+      "headBranch": "split-paylinks",
+      "headSha": "17d80bb715f69d54760ed26b089ef779bac836e7",
+      "status": "completed",
+      "updatedAt": "2026-10-21T10:36:30Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39581350891"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T09:49:18Z",
+      "databaseId": 39579910038,
+      "event": "workflow_dispatch",
+      "headBranch": "jan/sandbox-mock-stable-decimals",
+      "headSha": "f52b0051c7b2ed9915f334023d7517d6cc8a55ea",
+      "status": "completed",
+      "updatedAt": "2026-10-21T10:26:45Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39579910038"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T09:43:28Z",
+      "databaseId": 39579164391,
+      "event": "push",
+      "headBranch": "v6",
+      "headSha": "a5d2b57f80fc3cee691f76906ce0beae01e45f2c",
+      "status": "completed",
+      "updatedAt": "2026-10-21T10:21:40Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39579164391"
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-10-21T09:43:14Z",
+      "databaseId": 39579134169,
+      "event": "pull_request",
+      "headBranch": "jan/merge-next-into-v6",
+      "headSha": "1313aa5ce998af82eea7c3a513974b256f9d009e",
+      "status": "completed",
+      "updatedAt": "2026-10-21T10:11:00Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39579134169"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T09:35:54Z",
+      "databaseId": 39578199749,
+      "event": "pull_request",
+      "headBranch": "claude/simplify-about-limits",
+      "headSha": "16da9b286bd5a901d71a1d8510609aa70647a17b",
+      "status": "completed",
+      "updatedAt": "2026-10-21T10:59:16Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39578199749"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-21T09:26:13Z",
+      "databaseId": 39576939321,
+      "event": "push",
+      "headBranch": "next",
+      "headSha": "df8e856144d1c7a949e2d487a46fcf991f9a041f",
+      "status": "completed",
+      "updatedAt": "2026-10-21T09:28:11Z",
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39576939321"
+    }
+  ],
+  "jobs": [
+    {
+      "name": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "samples": 17,
+      "failures": 9,
+      "cancellations": 0,
+      "medianQueueSeconds": 40,
+      "medianExecutionSeconds": 1678,
+      "maxExecutionSeconds": 1834
+    },
+    {
+      "name": "Sandbox Tests / Web Wallet E2E (expiry)",
+      "samples": 17,
+      "failures": 1,
+      "cancellations": 0,
+      "medianQueueSeconds": 38,
+      "medianExecutionSeconds": 1343,
+      "maxExecutionSeconds": 1615
+    },
+    {
+      "name": "Sandbox Tests / Web Wallet E2E (migration)",
+      "samples": 17,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 43,
+      "medianExecutionSeconds": 1033,
+      "maxExecutionSeconds": 1297
+    },
+    {
+      "name": "Sandbox Tests / Metadata Migration (frozen-source)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 55.5,
+      "medianExecutionSeconds": 891,
+      "maxExecutionSeconds": 1018
+    },
+    {
+      "name": "Package Tasks / Declared package tasks",
+      "samples": 18,
+      "failures": 1,
+      "cancellations": 0,
+      "medianQueueSeconds": 9,
+      "medianExecutionSeconds": 814.5,
+      "maxExecutionSeconds": 1114
+    },
+    {
+      "name": "Sandbox Tests / Metadata Migration (two-rollup-frozen)",
+      "samples": 16,
+      "failures": 1,
+      "cancellations": 0,
+      "medianQueueSeconds": 125,
+      "medianExecutionSeconds": 696,
+      "maxExecutionSeconds": 791
+    },
+    {
+      "name": "Sandbox Tests / SDK Integration Tests (4/4)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 66,
+      "medianExecutionSeconds": 687.5,
+      "maxExecutionSeconds": 706
+    },
+    {
+      "name": "Sandbox Tests / SDK Integration Tests (3/4)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 49.5,
+      "medianExecutionSeconds": 662,
+      "maxExecutionSeconds": 779
+    },
+    {
+      "name": "Sandbox Tests / SDK Integration Tests (2/4)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 41.5,
+      "medianExecutionSeconds": 657.5,
+      "maxExecutionSeconds": 788
+    },
+    {
+      "name": "Sandbox Tests / Metadata Migration (settlement)",
+      "samples": 16,
+      "failures": 1,
+      "cancellations": 0,
+      "medianQueueSeconds": 127.5,
+      "medianExecutionSeconds": 657,
+      "maxExecutionSeconds": 780
+    },
+    {
+      "name": "Sandbox Tests / SDK Integration Tests (1/4)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 100,
+      "medianExecutionSeconds": 643,
+      "maxExecutionSeconds": 662
+    },
+    {
+      "name": "Sandbox Tests / Metadata Migration (live-source)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 97,
+      "medianExecutionSeconds": 617,
+      "maxExecutionSeconds": 704
+    },
+    {
+      "name": "Sandbox Tests / FPC (tee + refuel)",
+      "samples": 16,
+      "failures": 1,
+      "cancellations": 0,
+      "medianQueueSeconds": 125.5,
+      "medianExecutionSeconds": 549,
+      "maxExecutionSeconds": 781
+    },
+    {
+      "name": "Sandbox Tests / Metadata Migration (bootstrap)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 137.5,
+      "medianExecutionSeconds": 523.5,
+      "maxExecutionSeconds": 594
+    },
+    {
+      "name": "Sandbox Tests / FPC (helpers + bench)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 1,
+      "medianQueueSeconds": 33,
+      "medianExecutionSeconds": 459.5,
+      "maxExecutionSeconds": 1141
+    },
+    {
+      "name": "Sandbox Tests / Build Contracts",
+      "samples": 18,
+      "failures": 1,
+      "cancellations": 0,
+      "medianQueueSeconds": 33,
+      "medianExecutionSeconds": 444,
+      "maxExecutionSeconds": 961
+    },
+    {
+      "name": "Sandbox Tests / FPC (claim)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 1,
+      "medianQueueSeconds": 98.5,
+      "medianExecutionSeconds": 391,
+      "maxExecutionSeconds": 1142
+    },
+    {
+      "name": "Postgres Tests / account-service (Postgres stores + routes)",
+      "samples": 18,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 234,
+      "maxExecutionSeconds": 274
+    },
+    {
+      "name": "Sandbox Tests / front-core (anvil)",
+      "samples": 16,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 221,
+      "maxExecutionSeconds": 242
+    },
+    {
+      "name": "Postgres Tests / zkmoney-api (Postgres views)",
+      "samples": 18,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 126,
+      "maxExecutionSeconds": 146
+    },
+    {
+      "name": "Postgres Tests / Report submission (web wallet)",
+      "samples": 18,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 106.5,
+      "maxExecutionSeconds": 129
+    },
+    {
+      "name": "Package Tasks / Repository invariants",
+      "samples": 20,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 84,
+      "maxExecutionSeconds": 99
+    },
+    {
+      "name": "Infra Checks / Plan — Staging App",
+      "samples": 7,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 81,
+      "maxExecutionSeconds": 89
+    },
+    {
+      "name": "Infra Checks / Check",
+      "samples": 7,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 46,
+      "maxExecutionSeconds": 49
+    },
+    {
+      "name": "Desktop Launcher Checks",
+      "samples": 8,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 20,
+      "maxExecutionSeconds": 23
+    },
+    {
+      "name": "Plan package tasks",
+      "samples": 20,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 13,
+      "maxExecutionSeconds": 19
+    },
+    {
+      "name": "Sandbox Tests / E2E Suite Map",
+      "samples": 18,
+      "failures": 0,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 7,
+      "maxExecutionSeconds": 9
+    },
+    {
+      "name": "gate",
+      "samples": 20,
+      "failures": 10,
+      "cancellations": 0,
+      "medianQueueSeconds": 2,
+      "medianExecutionSeconds": 5.5,
+      "maxExecutionSeconds": 7
+    }
+  ]
+}
