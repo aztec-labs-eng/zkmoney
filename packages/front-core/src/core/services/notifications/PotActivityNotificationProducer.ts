@@ -36,6 +36,8 @@ export interface PotActivityNotificationProducerOptions {
   ) => Promise<string | undefined> | string | undefined
   /** Whether this device ran anything on the pot since `sinceMs`. */
   ranHere?: (potAddress: string, sinceMs: number) => boolean
+  /** Whether a payment pays the viewer, whose bell names it as it lands instead. */
+  paysMe?: (snapshot: PotStatusSnapshot, proposal: PotProposalWire) => boolean
 }
 
 const ENDING_ACTIONS = new Set(["close", "refund"])
@@ -157,6 +159,7 @@ export class PotActivityNotificationProducer implements NotificationProducer {
         const pays = runs.filter((r) => r.action === "pay")
         const fallback = BigInt(next.potTotal) < BigInt(previous.potTotal)
         for (const pay of pays) {
+          if (this.opts.paysMe?.(next, pay)) continue
           const what = await this.opts.describe?.(next, pay)
           await store.createIfAbsent({
             ...base,

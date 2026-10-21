@@ -268,6 +268,17 @@ describe("PotActivityNotificationProducer runs", () => {
     ])
   })
 
+  it("leaves a payment to the viewer to the bell entry made as it lands", async () => {
+    const { notifications, statuses, producer } = build({
+      proposals: async () => [pay("0xpay", "600000000")],
+      paysMe: () => true,
+    })
+    await statuses.put(POT, before)
+    await statuses.put(POT, after)
+    await producer.flush()
+    expect(notifications.list().filter((r) => r.title === "Payment sent")).toEqual([])
+  })
+
   it("says it in the pot's words when it can", async () => {
     const { notifications, statuses, producer } = build({
       proposals: async () => [pay("0xpay", "600000000")],

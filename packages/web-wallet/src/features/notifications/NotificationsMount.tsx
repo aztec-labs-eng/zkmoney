@@ -41,7 +41,11 @@ import { listGroups } from "../group/groupStore"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { money } from "../group/balanceRows"
 import { knownPotContexts } from "../paylink/potRoster"
-import { describePotProposal, type PotProposalForm } from "../paylink/potProposals"
+import {
+  describePotProposal,
+  potPaymentRecipients,
+  type PotProposalForm,
+} from "../paylink/potProposals"
 import { decodeSplitFragment, potActivityStore, splitMemberIndex } from "../paylink/splitLink"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
@@ -170,6 +174,14 @@ export function NotificationsMount(): null {
           money: (snapshot) => potMoney(snapshot.fragment),
           proposals: (potAddress) => PotSignatureStore.get(webStorage).list(potAddress),
           describe: (snapshot, proposal) => potProposalWords(snapshot.fragment, proposal, "past"),
+          paysMe: (snapshot, proposal) => {
+            const me = loadWalletIdentity()?.address?.toLowerCase()
+            if (!me) return false
+            const members = (decodeSplitFragment(snapshot.fragment).members ?? []).map(String)
+            return potPaymentRecipients(potProposalFromWire(proposal), members).some(
+              (r) => r.toLowerCase() === me,
+            )
+          },
           ranHere: potRanHere,
         }),
       )
