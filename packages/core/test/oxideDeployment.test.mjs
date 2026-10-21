@@ -331,6 +331,17 @@ test("the manifest's deployments skip one with a malformed entry", () => {
   )
 })
 
+test("the manifest's deployments reject a manifest whose deployment lists no bridges", () => {
+  const manifest = withFeature()
+  manifest.deployments.push({ ...shared, label: "v6.0.1", bridges: [] })
+
+  assert.throws(() => oxideManifestDeployments(manifest), OxideManifestValidationError)
+  assert.throws(
+    () => pinnedOxideDeployment(manifest, { portal: USDC_PORTAL }),
+    OxideManifestValidationError,
+  )
+})
+
 test("the manifest's deployments skip one that fails the mainnet gate when asked to hold them to it", () => {
   const manifest = withFeature()
   manifest.deployments.push({

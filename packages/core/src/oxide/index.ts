@@ -528,7 +528,8 @@ export function assertProdOxideDeployment(
 
 /**
  * Every deployment of the manifest, each bridge parsed, in document order. With `opts`, each must pass the mainnet
- * gate as {@link pinnedOxideDeployment} applies it. A deployment that is malformed or fails the gate is skipped.
+ * gate as {@link pinnedOxideDeployment} applies it. A deployment with a malformed bridge or one failing the gate is
+ * skipped; a manifest {@link oxideManifestGroups} rejects throws, as it does for the pinned read.
  */
 export function oxideManifestDeployments(
   manifest: unknown,
