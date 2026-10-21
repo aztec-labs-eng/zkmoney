@@ -38,7 +38,13 @@ export type WithdrawalProvenance =
 export interface WithdrawalDeployment {
   portal: Hex
   l2Token: string
+  /** The withdrawal executor the burn pays. A self-finalize releases through it even after the
+   *  bridge's executor is replaced. Absent where the record predates it and no migration found it. */
+  executor?: Hex
 }
+
+/** The record schema {@link WithdrawalStorage} writes: version 2 stamps `deployment.executor`. */
+export const WITHDRAWAL_RECORD_VERSION = 2
 
 export interface WithdrawalRecord {
   /**
@@ -67,6 +73,9 @@ export interface WithdrawalRecord {
    * a descriptive `error`.
    */
   cancelReason?: WithdrawalCancelReason
+
+  /** The {@link WITHDRAWAL_RECORD_VERSION} the record was written or migrated at; absent is 1. */
+  version?: number
 
   /** L2 burn hash, persisted at broadcast when available; receipt recovery may still be pending. */
   l2TxHash?: Hash
@@ -242,13 +251,15 @@ export interface WithdrawalRecord {
   relayerTip?: string
 
   /**
-   * The fee the withdrawal executor took (raw token units), ahead of the relayer tip. Absent for an
-   * executor that takes none.
+   * The fee the burn's executor (`deployment.executor`) takes (raw token units), ahead of the relayer
+   * tip. Absent for an executor that takes none.
    */
   withdrawalFee?: string
 
   /** Token ticker for display. */
   tokenSymbol: string
+  /** Decimals of the burned token; every amount on the record is in its units. */
+  tokenDecimals: number
 
   /**
    * Finalization key: `sha256(burnTxHash ‖ withdrawMessageHash)` (a 0x-hex

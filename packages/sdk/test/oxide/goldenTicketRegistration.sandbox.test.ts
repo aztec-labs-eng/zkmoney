@@ -87,6 +87,7 @@ import {
   voucherRailSpec,
 } from "../utils/claimFpcFixture.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
 import { createApp } from "../../../backend/account-service/app.js"
 import { createPool } from "../../../backend/account-service/src/db/pool.js"
@@ -543,11 +544,11 @@ describe.skipIf(!dockerAvailable())(
 
         // The burn funds the whole round trip: the withdrawal's tips, then the SIPA target the
         // sweep needs, which is the fee and the remainder that bridges back. Priced exactly as the
-        // wallet prices it; the harness executor takes no fee.
+        // wallet prices it.
         const quote = goldenTicketQuote(
           { fee: BigInt(claim.terms.fee), min: BigInt(claim.terms.minDeposit) },
           {
-            withdrawalFee: 0n,
+            withdrawalFee: HARNESS_WITHDRAWAL_FEE,
             relayerTip: WITHDRAW_RELAYER_TIP,
             proverTip: PROVER_TIP,
             bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,

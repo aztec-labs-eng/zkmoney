@@ -12,6 +12,7 @@ import { getPendingStore } from "../src/features/onboarding/webRegistration"
 import { hasDepositAdmission, recordDepositAdmission } from "../src/features/identity/admission"
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 import { RANDOM_ASK } from "./support/registrationPrices"
+import { MAINNET_DAI } from "./support/depositTokens"
 import {
   assertRegistrationRefunded,
   assertRegistrationUnfunded,
@@ -27,6 +28,11 @@ const h = vi.hoisted(() => ({
   receipt: vi.fn(),
   heal: vi.fn(),
   config: { l1ChainId: 11155111 } as { l1ChainId: number; network?: string },
+  // The DAI row and the stables that swap into it, in place of the registration token's one row.
+  mainnetTable: false,
+  // The accepted tokens cannot be read.
+  tableDown: false,
+  token: `0x${"33".repeat(20)}` as const,
 }))
 vi.mock("../src/config/env", async (original) => ({
   ...(await original<object>()),
@@ -39,9 +45,17 @@ vi.mock("../src/config/oxideTuple", async (original) => ({
 vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   healRegistrationDeposits: h.heal,
 }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
+    "./support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
+    h.tableDown ? undefined : h.mainnetTable ? mainnetTokens() : singleToken(h.token),
+  )
+})
 const account = `0x${"11".repeat(20)}` as Address
 const sipa = `0x${"22".repeat(20)}` as Address
-const token = `0x${"33".repeat(20)}` as Address
+const token = h.token as Address
 const target = `0x${"44".repeat(20)}` as Address
 const l2 = `0x${"55".repeat(32)}` as Hex
 const hash = `0x${"66".repeat(32)}` as Hex
@@ -97,6 +111,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   localStorage.clear()
   h.config = { l1ChainId: 11155111 }
+  h.mainnetTable = false
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
   await getPendingStore().load()
@@ -268,6 +283,19 @@ describe("earned registration refund", () => {
       amount: String(5n * dai),
     })
     expect(registrationRefunded(record)).toBe(true)
+  })
+  it("sizes and settles a confirmed refund while the accepted tokens cannot be read", async () => {
+    await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5, fundingTxHash: hash })
+    h.tableDown = true
+    try {
+      await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
+    } finally {
+      h.tableDown = false
+    }
+    expect(getPendingStore().get(account)).toMatchObject({
+      phase: "awaiting_deposit",
+      refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(5n * dai) },
+    })
   })
   it("takes the deposit receipt with the refund it settles, entry staying on the record", async () => {
     const earned = {
@@ -725,19 +753,26 @@ describe("replacing an address nothing reached", () => {
 
 describe("a mainnet address funded in a swapped stable", () => {
   const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
-  const mainnet = { ...config, network: "mainnet" } as WebWalletConfig
+  const mainnet = { ...config, l1ChainId: 1, network: "mainnet" } as WebWalletConfig
+  const daiRecord = { ...record, depositToken: MAINNET_DAI, l1ChainId: 1 }
+  const daiTransfer = { ...transfer, address: MAINNET_DAI }
   const usdcTransfer = {
-    ...transfer,
+    ...daiTransfer,
     address: USDC,
     data: encodeAbiParameters([{ type: "uint256" }], [5_000_000n]),
   }
   // Each part alone is short of the earned ask that buys entry; together they clear it.
   const part = (RANDOM_ASK * 3n) / 5n
   const usdcUnits = (amount: bigint) => amount / 10n ** 12n
-  it("pools a deposit refunded one token at a time toward the entry it earned", async () => {
+  beforeEach(async () => {
+    h.mainnetTable = true
     h.config = mainnet
+    await getPendingStore().upsert(account, { depositToken: MAINNET_DAI, l1ChainId: 1 })
+    await rail().upsert(sipa, { phase: "broadcast", tokenAddress: MAINNET_DAI, l1ChainId: 1 })
+  })
+  it("pools a deposit refunded one token at a time toward the entry it earned", async () => {
     const second = `0x${"99".repeat(32)}` as Hex
-    const daiPart = { ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [part]) }
+    const daiPart = { ...daiTransfer, data: encodeAbiParameters([{ type: "uint256" }], [part]) }
     const usdcPart = {
       ...usdcTransfer,
       data: encodeAbiParameters([{ type: "uint256" }], [usdcUnits(part)]),
@@ -745,8 +780,8 @@ describe("a mainnet address funded in a swapped stable", () => {
     await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
     await registrationRefundConfirmed(
       sipa,
-      token,
-      11155111,
+      MAINNET_DAI,
+      1,
       hash,
       async () => ({ status: "success", logs: [daiPart] } as never),
     )
@@ -755,7 +790,7 @@ describe("a mainnet address funded in a swapped stable", () => {
     await registrationRefundConfirmed(
       sipa,
       USDC,
-      11155111,
+      1,
       second,
       async () => ({ status: "success", logs: [usdcPart] } as never),
     )
@@ -768,7 +803,7 @@ describe("a mainnet address funded in a swapped stable", () => {
       status: "success",
       logs: [wanted === second ? usdcPart : daiPart],
     }))
-    await expect(assertRegistrationRefunded(record, mainnet)).resolves.toEqual({
+    await expect(assertRegistrationRefunded(daiRecord, mainnet)).resolves.toEqual({
       amount: 2n * part,
       txHash: second,
     })
@@ -780,10 +815,10 @@ describe("a mainnet address funded in a swapped stable", () => {
       logs: [
         wanted === second
           ? usdcPart
-          : { ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [part / 3n]) },
+          : { ...daiTransfer, data: encodeAbiParameters([{ type: "uint256" }], [part / 3n]) },
       ],
     }))
-    await expect(assertRegistrationRefunded(record, mainnet)).resolves.toEqual({
+    await expect(assertRegistrationRefunded(daiRecord, mainnet)).resolves.toEqual({
       amount: part + part / 3n,
       txHash: second,
     })
@@ -792,7 +827,7 @@ describe("a mainnet address funded in a swapped stable", () => {
         ? { status: "success", logs: [usdcPart] }
         : { status: "reverted", logs: [] },
     )
-    await expect(assertRegistrationRefunded(record, mainnet)).resolves.toEqual({
+    await expect(assertRegistrationRefunded(daiRecord, mainnet)).resolves.toEqual({
       amount: part,
       txHash: second,
     })
@@ -800,12 +835,13 @@ describe("a mainnet address funded in a swapped stable", () => {
       if (wanted === second) return { status: "success", logs: [usdcPart] }
       throw new Error("not served")
     })
-    await expect(assertRegistrationRefunded(record, mainnet)).rejects.toThrow("could not be read")
+    await expect(assertRegistrationRefunded(daiRecord, mainnet)).rejects.toThrow(
+      "could not be read",
+    )
   })
   it("sizes a refund remembered without an amount, so it pools with the next", async () => {
-    h.config = mainnet
     const second = `0x${"99".repeat(32)}` as Hex
-    const daiPart = { ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [part]) }
+    const daiPart = { ...daiTransfer, data: encodeAbiParameters([{ type: "uint256" }], [part]) }
     const usdcPart = {
       ...usdcTransfer,
       data: encodeAbiParameters([{ type: "uint256" }], [usdcUnits(part)]),
@@ -813,16 +849,16 @@ describe("a mainnet address funded in a swapped stable", () => {
     await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
     walletStorage.setItem(
       "webwallet.registration.refunds",
-      JSON.stringify({ [sipa]: { token, l1ChainId: 11155111, txHashes: [hash] } }),
+      JSON.stringify({ [sipa]: { token: MAINNET_DAI, l1ChainId: 1, txHashes: [hash] } }),
     )
     await rail().upsert(sipa, { phase: "recoverable", recoveryTxHash: hash })
     h.receipt.mockImplementation(async () => ({ status: "success", logs: [daiPart] }))
-    await reconcileRegistrationRefund(record, mainnet)
+    await reconcileRegistrationRefund(daiRecord, mainnet)
     expect(getPendingStore().get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
     await registrationRefundConfirmed(
       sipa,
       USDC,
-      11155111,
+      1,
       second,
       async () => ({ status: "success", logs: [usdcPart] } as never),
     )
@@ -832,11 +868,10 @@ describe("a mainnet address funded in a swapped stable", () => {
     })
   })
   it("refunds the stable that holds the funds and counts it in registration-token units", async () => {
-    h.config = mainnet
     h.balance.mockImplementation(async ({ address }: { address: string }) =>
       address.toLowerCase() === USDC.toLowerCase() ? 5_000_000n : 0n,
     )
-    expect(await prepareRegistrationRefund(record, mainnet)).toMatchObject({
+    expect(await prepareRegistrationRefund(daiRecord, mainnet)).toMatchObject({
       tokenAddress: USDC,
       tokenSymbol: "USDC",
       tokenDecimals: 6,
@@ -845,14 +880,14 @@ describe("a mainnet address funded in a swapped stable", () => {
     await registrationRefundConfirmed(
       sipa,
       USDC,
-      11155111,
+      1,
       hash,
       async () => ({ status: "success", logs: [usdcTransfer] } as never),
     )
-    expect(registrationRefunded(record)).toBe(true)
+    expect(registrationRefunded(daiRecord)).toBe(true)
     h.balance.mockResolvedValue(0n)
     h.receipt.mockResolvedValue({ status: "success", logs: [usdcTransfer] })
-    await expect(assertRegistrationRefunded(record, mainnet)).resolves.toEqual({
+    await expect(assertRegistrationRefunded(daiRecord, mainnet)).resolves.toEqual({
       amount: 5n * dai,
       txHash: hash,
     })

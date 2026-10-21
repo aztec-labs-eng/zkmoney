@@ -119,6 +119,8 @@ export interface MigrationSourceQuote {
   waiting: bigint
   /** How many refund batches move it. */
   batches?: number
+  /** Each batch's relayer tip, when the source quotes it; otherwise `WITHDRAW_RELAYER_TIP`. */
+  tip?: bigint
   /** Approvals a run asks for: the consent until the first refund settles, and one per batch. */
   approvals?: number
   /** What the batches pay: each one's relayer tip and its deposit's fee. */
@@ -510,7 +512,9 @@ export class MetadataMigrationService {
       ...quote,
       approvals: quote.batches + (opts.firstBatchSettled ? 0 : await this.consentApprovals()),
       // The first deposit pays the fee its minimum covers; every later one the ordinary fee.
-      fees: batches && batches * WITHDRAW_RELAYER_TIP + first - 1n + (batches - 1n) * ordinary,
+      fees:
+        batches &&
+        batches * (quote.tip ?? WITHDRAW_RELAYER_TIP) + first - 1n + (batches - 1n) * ordinary,
     }
   }
 

@@ -785,6 +785,7 @@ export function MigrationDetectionMount() {
       ? migrationAmounts({
           amount: formatUnits(migratable.balance, DEFAULT_DECIMALS),
           rawAmount: migratable.balance.toString(),
+          tokenDecimals: DEFAULT_DECIMALS,
           ...fee.data,
         })
       : undefined

@@ -11,7 +11,7 @@ import type { DepositDisplayFacts } from "./loadDepositFacts"
 
 /**
  * Display-only stand-in for the record event discovery has not created yet. It carries the quoted
- * fee, so `depositAmounts` reproduces what the user was charged.
+ * fee in its row token's base units, the units a record's amounts are in, so it reproduces the charge.
  */
 export function pendingDepositRecord(
   sent: SentDeposit,
@@ -24,6 +24,8 @@ export function pendingDepositRecord(
     amount: sent.amount,
     fee: facts.sweepFeeAtomic.toString(),
     tokenSymbol: sent.tokenSymbol,
+    tokenAddress: sent.tokenAddress,
+    tokenDecimals: sent.tokenDecimals,
     l1ChainId,
     startTime: Date.now(),
     fundingTxHash: sent.txHash,

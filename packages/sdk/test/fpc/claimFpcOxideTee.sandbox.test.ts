@@ -85,6 +85,7 @@ import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -135,10 +136,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   const PAYLINK_AMOUNT = 10n ** 18n
   const L1_RECIPIENT = EthAddress.fromString(`0x${"ab".repeat(20)}`)
 
-  // The harness executor takes no fee.
   const plainWithdrawal = (): PlainWithdrawalContext => ({
     executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
-    fee: 0n,
+    fee: HARNESS_WITHDRAWAL_FEE,
   })
 
   beforeAll(async () => {

@@ -8,16 +8,12 @@ import {
   nextSandboxLabel,
   sandboxManifestDocument,
   readSandboxManifest,
-  sandboxDeployment,
+  sandboxDeployment as sandboxBridges,
   sandboxManifest,
   sandboxPortal,
   sandboxTuple,
-  skyDeployment,
-  reusableSky,
   upsertDeployment,
-  withSkyDeployment,
   type OxideSandboxOutputs,
-  type SkySandboxOutputs,
 } from "../scripts/sandboxManifest.js"
 
 const L1 = (n: string) => "0x" + n.repeat(40)
@@ -72,6 +68,7 @@ const REQUIRED_ENTRY_FIELDS = [
 ]
 
 const outputs = (n: string): OxideSandboxOutputs => ({
+  bridgeKey: "dai",
   token: L1("2"),
   registry: L1("3"),
   accountMetadataRegistry: L1("f"),
@@ -94,6 +91,13 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   l2Broadcaster: L2("b"),
   rollupVersion: "7",
 })
+
+/** The one bridge of a deployment without other rows. */
+const sandboxDeployment = (...args: Parameters<typeof sandboxBridges>) => {
+  const [entry, ...rest] = sandboxBridges(...args)
+  if (!entry || rest.length) throw new Error("expected one bridge")
+  return entry
+}
 
 const META = {
   enclaveUrl: "http://localhost:5071/rpc",
@@ -230,8 +234,8 @@ describe("upsertDeployment", () => {
       enclaveUrl: "http://x/rpc",
     }
     const doc = upsertDeployment(sandboxManifest([a, b]), again)
-    expect(doc.deployments.map((d) => d.enclaveUrl)).toEqual([META.enclaveUrl, "http://x/rpc"])
-    expect(doc.deployments.at(-1)?.portal).toBe(again.portal)
+    expect(doc.deployments.map((d) => d.enclaveUrl)).toEqual(["http://x/rpc", META.enclaveUrl])
+    expect(doc.deployments[0]?.portal).toBe(again.portal)
   })
 
   it("names the newest portal", () => {
@@ -306,64 +310,159 @@ describe("sandboxPortal", () => {
   })
 })
 
-describe("withSkyDeployment", () => {
+describe("a deployment with two bridges", () => {
   const A = (n: string) => "0x" + n.repeat(20)
-  const SKY: SkySandboxOutputs = {
-    portal: A("5c"),
-    underlying: A("5d"),
-    deployedAtBlock: "42",
-    l2Token: L2("5"),
-    l2Broadcaster: L2("6"),
-    plainWithdrawalExecutor: A("5e"),
-    withdrawalSubsidy: A("5f"),
-    proverSubsidy: A("60"),
-    skyEscrowFactory: A("61"),
-  }
-  const withSky = (manifest = sandboxManifest([sandboxDeployment(outputs("1"), META)])) => {
-    const dai = manifest.deployments.find((d) => d.portal === L1("1"))!
-    const sky = skyDeployment(dai, SKY, "http://localhost:5072/rpc")
-    return withSkyDeployment(manifest, L1("1"), sky, SKY.skyEscrowFactory)
-  }
+  const SKY_FACTORY = A("61")
+  const twoRows = (n = "1"): OxideSandboxOutputs => ({
+    ...outputs(n),
+    bridges: [
+      {
+        key: "susds",
+        token: A("5d"),
+        portal: A(`5${n}`),
+        l2Token: L2("5"),
+        deployedAtBlock: "42",
+        depositSubsidy: A("62"),
+        withdrawalSubsidy: A("5f"),
+        proverSubsidy: A("60"),
+        plainWithdrawalExecutor: A("5a"),
+      },
+    ],
+    features: {
+      sky: {
+        project: "sky",
+        bridges: { sUsds: "susds", dai: "dai" },
+        contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
+      },
+    },
+  })
 
-  it("puts Sky ahead of DAI, which stays the newest, and names the factory on DAI's entry", () => {
-    const manifest = withSky()
-    expect(manifest.deployments.map((d) => d.label)).toEqual(["sky", "sandbox"])
-    expect(newestPortal(manifest)).toBe(L1("1"))
-    const dai = sandboxTuple(manifest, L1("1"))
-    expect(dai.skyEscrowFactory).toBe(SKY.skyEscrowFactory)
-    expect(sandboxTuple(manifest, SKY.portal)).toMatchObject({
-      version: "sky",
-      token: dai.token,
-      rollupVersion: dai.rollupVersion,
-      pcr0: dai.pcr0,
-      operationExecutor: dai.operationExecutor,
-      plainWithdrawalExecutor: SKY.plainWithdrawalExecutor,
-      withdrawalSubsidy: SKY.withdrawalSubsidy,
-      enclaveUrl: "http://localhost:5072/rpc",
-      deployedAtBlock: "42",
+  it("serves one schema 5 deployment whose bridges are the table's rows, the fee token's last", () => {
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(twoRows(), META)))
+    expect(doc.deployments).toHaveLength(1)
+    const [deployment] = doc.deployments
+    expect(deployment).toMatchObject({
+      label: "sandbox",
+      forwardingTable: "0x" + "fb".repeat(20),
+      feeToken: L1("2"),
+      l2Broadcaster: L2("b"),
+      enclaveUrl: META.enclaveUrl,
+      features: {
+        "fea-sky-sandbox": {
+          project: "sky",
+          bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
+          contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
+        },
+      },
     })
+    expect(deployment!.bridges).toEqual([
+      expect.objectContaining({
+        bridgeId: "brg-susds-sandbox",
+        portal: A("51"),
+        token: A("5d"),
+        underlying: A("5d"),
+        deployedAtBlock: "42",
+        depositSubsidy: A("62"),
+        plainWithdrawalExecutor: A("5a"),
+      }),
+      expect.objectContaining({
+        bridgeId: "brg-dai-sandbox",
+        portal: L1("1"),
+        token: L1("2"),
+        depositSubsidy: L1("9"),
+      }),
+    ])
+    expect(newestPortal(doc)).toBe(L1("1"))
   })
 
-  it("replaces an earlier Sky entry, and needs the DAI deployment", () => {
-    expect(withSky(withSky()).deployments.filter((d) => d.label === "sky")).toHaveLength(1)
-    const sky = skyDeployment(
-      sandboxDeployment(outputs("1"), META),
-      SKY,
-      "http://localhost:5072/rpc",
+  it("parses every bridge with the wallet reader, each with the deployment's fields", () => {
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(twoRows(), META)))
+    const dai = extractPinnedOxideEnvTuple(doc, { portal: L1("1") }).tuple
+    const sky = extractPinnedOxideEnvTuple(doc, { portal: A("51") }).tuple
+    expect(sky).toMatchObject({
+      version: dai.version,
+      token: A("5d"),
+      feeToken: dai.token,
+      forwardingTable: dai.forwardingTable,
+      enclaveUrl: dai.enclaveUrl,
+      l2Broadcaster: dai.l2Broadcaster,
+      plainWithdrawalExecutor: A("5a"),
+      bridgeId: "brg-susds-sandbox",
+      features: dai.features,
+    })
+    expect(sky.skyEscrowFactory).toBeUndefined()
+    expect(sky.features).toEqual([
+      {
+        id: "fea-sky-sandbox",
+        project: "sky",
+        bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
+        contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
+      },
+    ])
+    expect(migrationSources(doc, dai).map((t) => t.portal)).toEqual([A("51")])
+  })
+
+  it("reads its own edit document as the document it serves", () => {
+    const live = sandboxManifest(sandboxBridges(twoRows(), META))
+    expect(sandboxTuple(live, A("51")).token).toBe(A("5d"))
+    expect(newestPortal(live)).toBe(L1("1"))
+  })
+
+  it("names the fee token's bridge by its underlying, past a Sky bridge paid in the fee token", () => {
+    const [sky, dai] = sandboxBridges(twoRows(), META)
+    const live = sandboxManifest([{ ...sky!, token: dai!.token }, dai!])
+    expect(newestPortal(live)).toBe(L1("1"))
+  })
+
+  it("round-trips through the file it writes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sandbox-manifest-"))
+    const path = join(dir, "sandbox.json")
+    const live = sandboxManifest(sandboxBridges(twoRows(), META))
+    writeFileSync(path, JSON.stringify(sandboxManifestDocument(live)))
+    expect(readSandboxManifest(path)).toEqual(live)
+  })
+
+  it("refuses bridges of one label that disagree on a deployment field", () => {
+    const [sky, dai] = sandboxBridges(twoRows(), META)
+    const live = sandboxManifest([{ ...sky!, forwardingTable: A("ff") }, dai!])
+    expect(() => sandboxManifestDocument(live)).toThrow(/disagrees.*forwardingTable/)
+  })
+
+  it("refuses a feature that binds no bridge of the deployment, and a row listed twice", () => {
+    const stray = twoRows()
+    stray.features!.sky!.bridges.sUsds = "usdc"
+    expect(() => sandboxBridges(stray, META)).toThrow(/binds usdc/)
+    const twice = twoRows()
+    twice.bridges![0]!.key = "dai"
+    expect(() => sandboxBridges(twice, META)).toThrow(/row twice/)
+  })
+
+  it("keeps a sibling bridge on republish and takes the next label for a roll", () => {
+    const live = sandboxManifest(sandboxBridges(twoRows(), META))
+    const [sky] = sandboxBridges(twoRows(), { ...META, enclaveUrl: "http://x/rpc" })
+    const republished = upsertDeployment(live, sky!)
+    expect(republished.deployments.map((d) => d.portal)).toEqual([A("51"), L1("1")])
+    expect(republished.deployments.map((d) => d.enclaveUrl)).toEqual([
+      "http://x/rpc",
+      "http://x/rpc",
+    ])
+    expect(republished.deployments.map((d) => d.deployedAt)).toEqual(
+      live.deployments.map((d) => d.deployedAt),
     )
-    expect(() =>
-      withSkyDeployment(sandboxManifest([]), L1("1"), sky, SKY.skyEscrowFactory),
-    ).toThrow(/no deployment/)
-  })
-
-  it("keeps Sky only while the current DAI portal names its factory, so a rolled portal rebuilds it", () => {
-    const manifest = withSky()
-    expect(reusableSky(manifest, L1("1"))?.portal).toBe(SKY.portal)
+    expect(sandboxManifestDocument(republished).deployments[0]).toMatchObject({
+      enclaveUrl: "http://x/rpc",
+    })
+    expect(nextSandboxLabel(live)).toBe("sandbox-1")
     const rolled = upsertDeployment(
-      manifest,
-      sandboxDeployment(outputs("2"), { ...META, label: "sandbox-2" }),
+      live,
+      sandboxDeployment(outputs("2"), { ...META, label: nextSandboxLabel(live) }),
     )
-    expect(reusableSky(rolled, L1("2"))).toBeUndefined()
-    expect(reusableSky(rolled, L1("1"))?.portal).toBe(SKY.portal)
+    expect(newestPortal(sandboxManifestDocument(rolled))).toBe(L1("2"))
+    expect(() =>
+      upsertDeployment(
+        live,
+        sandboxDeployment({ ...outputs("3"), forwardingTable: A("fc") }, META),
+      ),
+    ).toThrow(/takes label sandbox/)
   })
 })

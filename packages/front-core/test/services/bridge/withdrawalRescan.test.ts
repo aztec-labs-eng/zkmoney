@@ -25,11 +25,15 @@ const DEPLOYMENT = {
   portal: `0x${"70".repeat(20)}` as Hex,
   l2Token: "0xl2",
 }
+const EXECUTOR = getAddress(`0x${"ec".repeat(20)}`)
+const SWAPPED_EXECUTOR = getAddress(`0x${"ed".repeat(20)}`)
 
 const EVENTS: ScannedWithdrawEvent[] = [
   {
     txHash: ESCROW_TX,
     blockNumber: 20,
+    executor: EXECUTOR,
+    withdrawalFee: 0n,
     l1Recipient: ESCROW,
     amount: 100n * 10n ** 18n,
     relayerTip: TIP,
@@ -37,6 +41,8 @@ const EVENTS: ScannedWithdrawEvent[] = [
   {
     txHash: DIRECT_TX,
     blockNumber: 10,
+    executor: EXECUTOR,
+    withdrawalFee: 0n,
     l1Recipient: RECIPIENT,
     amount: 25n * 10n ** 17n,
     relayerTip: TIP,
@@ -44,6 +50,8 @@ const EVENTS: ScannedWithdrawEvent[] = [
   {
     txHash: KNOWN_TX,
     blockNumber: 30,
+    executor: EXECUTOR,
+    withdrawalFee: 0n,
     l1Recipient: RECIPIENT,
     amount: 10n ** 18n,
     relayerTip: TIP,
@@ -76,7 +84,7 @@ describe("rebuildWithdrawals", () => {
     const source = makeSource()
     source.blockTimestampMs.mockImplementation(() => gate)
     const endScan = globalEventEmitter.beginSyncCatchUp()
-    const rebuild = rebuildWithdrawals({ source, store, tokenSymbol: "DAI" })
+    const rebuild = rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 })
     await vi.waitFor(() => expect(source.blockTimestampMs).toHaveBeenCalled())
     endScan()
     expect(globalEventEmitter.isSyncCatchingUp()).toBe(true) // the rescan still holds it
@@ -85,7 +93,12 @@ describe("rebuildWithdrawals", () => {
     expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
 
     // Without a catch-up in progress the rescan never starts one.
-    await rebuildWithdrawals({ source: makeSource(), store: await newStore(), tokenSymbol: "DAI" })
+    await rebuildWithdrawals({
+      source: makeSource(),
+      store: await newStore(),
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+    })
     expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
   })
 
@@ -102,6 +115,7 @@ describe("rebuildWithdrawals", () => {
       recipientProvenance: "saved-recipient",
       amount: "1",
       tokenSymbol: "DAI",
+      tokenDecimals: 18,
       phase: "done",
       startTime: 5,
     })
@@ -111,6 +125,7 @@ describe("rebuildWithdrawals", () => {
       source,
       store,
       tokenSymbol: "DAI",
+      tokenDecimals: 18,
       deployment: DEPLOYMENT,
       now: () => 9_999,
     })
@@ -129,24 +144,71 @@ describe("rebuildWithdrawals", () => {
       rawAmount: "2500000000000000000",
       relayerTip: TIP.toString(),
       tokenSymbol: "DAI",
+      tokenDecimals: 18,
       startTime: 1_000,
-      deployment: DEPLOYMENT,
+      deployment: { ...DEPLOYMENT, executor: EXECUTOR },
       rebuilt: true,
       recipientProvenance: "saved-recipient",
     })
     expect(direct.swapOutput).toBeUndefined()
-    // A rescan told no executor fee records none.
+    // A burn through an executor that takes no fee records none.
     expect(direct.withdrawalFee).toBeUndefined()
     expect(withdrawalRecipients(direct).viaEscrow).toBe(false)
   })
 
-  it("stamps every rebuilt record with the fee its deployment's executor took", async () => {
+  it("stamps each rebuilt record with its own burn's executor and fee, over two executors on one portal", async () => {
     const store = await newStore()
+    const [escrow, direct] = EVENTS
+    const source = makeSource([
+      { ...direct!, executor: EXECUTOR, withdrawalFee: TIP },
+      { ...escrow!, executor: SWAPPED_EXECUTOR, withdrawalFee: 3n * TIP },
+    ])
 
-    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", withdrawalFee: TIP })
+    await rebuildWithdrawals({
+      source,
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      deployment: DEPLOYMENT,
+    })
 
-    expect(store.getByL2TxHash(DIRECT_TX)?.withdrawalFee).toBe(TIP.toString())
-    expect(store.getByL2TxHash(ESCROW_TX)?.withdrawalFee).toBe(TIP.toString())
+    expect(store.getByL2TxHash(DIRECT_TX)).toMatchObject({
+      deployment: { ...DEPLOYMENT, executor: EXECUTOR },
+      withdrawalFee: TIP.toString(),
+    })
+    expect(store.getByL2TxHash(ESCROW_TX)).toMatchObject({
+      deployment: { ...DEPLOYMENT, executor: SWAPPED_EXECUTOR },
+      withdrawalFee: (3n * TIP).toString(),
+    })
+  })
+
+  it("stamps a stored record from before executor stamps with the executor its burn paid", async () => {
+    const store = await newStore()
+    await store.create({
+      localId: "known",
+      version: 1,
+      l2TxHash: KNOWN_TX,
+      recipient: RECIPIENT,
+      recipientProvenance: "saved-recipient",
+      amount: "1",
+      tokenSymbol: "DAI",
+      phase: "awaiting_proven",
+      startTime: 5,
+      deployment: DEPLOYMENT,
+    })
+    const known = EVENTS.find((event) => event.txHash === KNOWN_TX)!
+    const source = makeSource([{ ...known, executor: SWAPPED_EXECUTOR, withdrawalFee: TIP }])
+
+    expect(
+      await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 }),
+    ).toEqual([])
+
+    expect(store.get("known")).toMatchObject({
+      version: 2,
+      phase: "awaiting_proven",
+      deployment: { ...DEPLOYMENT, executor: SWAPPED_EXECUTOR },
+      withdrawalFee: TIP.toString(),
+    })
   })
 
   it("rebuilds a swap record from the escrow args of the burn's memo", async () => {
@@ -178,7 +240,7 @@ describe("rebuildWithdrawals", () => {
       { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: plan.escrow, proverTip: 0n, swap },
     ])
 
-    await rebuildWithdrawals({ source, store, tokenSymbol: "DAI" })
+    await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 })
 
     const record = store.getByL2TxHash(SWAP_TX)!
     expect(record).toMatchObject({
@@ -222,7 +284,7 @@ describe("rebuildWithdrawals", () => {
     ])
     const report = vi.fn()
 
-    await rebuildWithdrawals({ source, store, tokenSymbol: "sUSDS", report })
+    await rebuildWithdrawals({ source, store, tokenSymbol: "sUSDS", tokenDecimals: 18, report })
 
     const record = store.getByL2TxHash(SKY_TX)!
     expect(record.skyMove).toEqual({
@@ -247,7 +309,7 @@ describe("rebuildWithdrawals", () => {
 
   it("rebuilds an escrow burn without escrow args as a direct record naming the escrow", async () => {
     const store = await newStore()
-    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI" })
+    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", tokenDecimals: 18 })
 
     const record = store.getByL2TxHash(ESCROW_TX)!
     expect(record).toMatchObject({ phase: "l2_mined", recipient: ESCROW, startTime: 2_000 })
@@ -263,7 +325,7 @@ describe("rebuildWithdrawals", () => {
 
   it("rebuilds no move from a plain burn", async () => {
     const store = await newStore()
-    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI" })
+    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", tokenDecimals: 18 })
     expect(savingsMoveOfWithdrawal(store.getByL2TxHash(DIRECT_TX)!)).toBeUndefined()
   })
 
@@ -275,6 +337,7 @@ describe("rebuildWithdrawals", () => {
       source,
       store,
       tokenSymbol: "DAI",
+      tokenDecimals: 18,
       now: () => 4_242,
       report,
     })
@@ -283,7 +346,13 @@ describe("rebuildWithdrawals", () => {
       expect.objectContaining({ tokenSymbol: "DAI", unknown: first.length, created: first }),
     )
 
-    const again = await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", now: () => 4_242 })
+    const again = await rebuildWithdrawals({
+      source,
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      now: () => 4_242,
+    })
     expect(again).toEqual([])
     expect(store.list()).toHaveLength(3)
   })

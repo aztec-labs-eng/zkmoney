@@ -39,12 +39,6 @@ function backendProxies(fileEnv: Record<string, string>) {
       changeOrigin: true,
       rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
     },
-    // Listed before /svc/enclave, which it would otherwise match as a prefix.
-    "/svc/enclave-sky": {
-      target: target("SKY_ENCLAVE_TARGET", "http://localhost:5072"),
-      changeOrigin: true,
-      rewrite: (path: string) => path.replace(/^\/svc\/enclave-sky/, "") || "/",
-    },
     "/svc/enclave": {
       target: target("ENCLAVE_TARGET", "http://localhost:5071"),
       changeOrigin: true,

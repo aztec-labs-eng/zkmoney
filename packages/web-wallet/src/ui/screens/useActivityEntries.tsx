@@ -9,8 +9,14 @@ import {
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useActionGuard } from "../../features/actionGate"
+import { isDemoMode } from "../../dev/demoFlag"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import {
+  DEFAULT_DECIMALS,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+  WALLET_TOKEN_SYMBOL,
+} from "@obsidion/core/constants"
+import type { TokenService } from "@obsidion/sdk"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -54,6 +60,7 @@ import {
   worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityCsvSources,
+  type ActivityCsvToken,
   type SavingsCsvSources,
   type ActivityItem,
   type BridgeActivityItem,
@@ -89,6 +96,7 @@ import {
   type RecoveryReason,
 } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
+import { settlementDecimals, useDepositTokens } from "../../features/deposit/loadDepositFacts"
 import { bridgeActivityFeed } from "../../features/deposit/sipaProcessing"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -303,6 +311,7 @@ function DepositRow({
   processing,
   arriving,
   time,
+  decimals,
   onOpen,
   onExit,
 }: {
@@ -315,6 +324,8 @@ function DepositRow({
   arriving?: { net?: string }
   /** When the row is dated; the record's own time where unset. */
   time?: number
+  /** The decimals of the row the deposit settles on: the units of its record's amounts. */
+  decimals?: number
   /** The deposit projected onto its intent: a plain DepositIntent, or a RegistrationIntent that
    *  keeps the `@name` identity. */
   row: SipaDepositIntentRow
@@ -342,7 +353,7 @@ function DepositRow({
           ? arriving.net
             ? `+${usdFigure(arriving.net)}`
             : ""
-          : depositRowAmount(record, !!offer)
+          : depositRowAmount(record, !!offer, decimals)
       }
       statusLabel={arriving ? "Pending" : depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
@@ -360,6 +371,39 @@ function DepositRow({
 function bridgeItemTime(item: BridgeActivityItem): number {
   if (item.kind === "bridge.sipaDeposit") return item.record.startTime
   return item.record.endTime ?? item.record.startTime
+}
+
+type SipaDepositItem = Extract<BridgeActivityItem, { kind: "bridge.sipaDeposit" }>
+
+/** A deposit row's ID: its address, plus the token when the row is another token the address credited. */
+function depositRowId(item: SipaDepositItem): string {
+  return item.credit
+    ? `${item.record.sipaAddress}:${item.credit.toLowerCase()}`
+    : item.record.sipaAddress
+}
+
+/** The token a deposit row shows: the one it splits out, else the record's own. */
+function depositRowToken(item: SipaDepositItem): string | undefined {
+  return (item.credit ?? item.record.rowToken ?? item.record.tokenAddress)?.toLowerCase()
+}
+
+/**
+ * The row an open deposit detail shows: `address:token` picks that token's row, whether it is split out or the
+ * address's own by now; an address alone, or a token it no longer shows, picks the address's own row.
+ */
+function depositDetailRow(
+  items: readonly ActivityItem[],
+  id: string | null,
+): SipaDepositItem | undefined {
+  const [address, token] = id?.toLowerCase().split(":") ?? []
+  const rows = items.filter(
+    (item): item is SipaDepositItem =>
+      item.kind === "bridge.sipaDeposit" && item.record.sipaAddress.toLowerCase() === address,
+  )
+  return (
+    (token ? rows.find((item) => depositRowToken(item) === token) : undefined) ??
+    rows.find((item) => !item.credit)
+  )
 }
 
 /** What each recovery calls itself, in the words the detail sheet's button uses. */
@@ -503,10 +547,10 @@ export interface ActivityEntriesState {
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
   requestsUnavailable: boolean
   detailModals: ReactNode
-  /** The stored records behind the feed, for the accounting export. */
-  csvSources: ActivityCsvSources
-  /** The Savings feed's moves and their burns, for its export. */
-  savingsCsvSources: SavingsCsvSources
+  /** The stored records behind the feed, for the accounting export; undefined until the Main token's metadata is read. */
+  csvSources?: ActivityCsvSources
+  /** The Savings feed's moves and their burns, for its export; undefined like `csvSources`. */
+  savingsCsvSources?: SavingsCsvSources
 }
 
 /**
@@ -557,6 +601,7 @@ export function findBridgeItem(
         (item.record.localId === openWithdrawalId ||
           (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
       (item.kind === "bridge.sipaDeposit" &&
+        !item.credit &&
         (item.record.sipaAddress.toLowerCase() === deposit ||
           (!!txHash && item.record.claimTxHash?.toLowerCase() === txHash))),
   )
@@ -594,11 +639,51 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
   return fee > sweepFee ? fee - sweepFee : 0n
 }
 
+/** Demo mode boots no token service; its fixtures are in the wallet token. */
+const DEMO_WALLET_TOKEN: ActivityCsvToken = {
+  symbol: WALLET_TOKEN_SYMBOL,
+  decimals: DEFAULT_DECIMALS,
+}
+
+/** How long a failed read of the Main token's metadata waits before reading again. */
+const WALLET_TOKEN_RETRY_MS = 10_000
+
+/** The Main token's symbol and decimals, which the exports report in. A failed read is retried. */
+function useWalletToken(
+  tokenService: Pick<TokenService, "fetchTokenInformation"> | null | undefined,
+): ActivityCsvToken | undefined {
+  const [token, setToken] = useState<ActivityCsvToken>()
+  useEffect(() => {
+    setToken(undefined)
+    if (!tokenService) return
+    let live = true
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const read = () =>
+      tokenService.fetchTokenInformation().then(
+        ({ symbol, decimals }) => live && setToken({ symbol, decimals }),
+        (err: unknown) => {
+          console.warn("[activity] token metadata unavailable:", err)
+          if (live) retry = setTimeout(read, WALLET_TOKEN_RETRY_MS)
+        },
+      )
+    void read()
+    return () => {
+      live = false
+      clearTimeout(retry)
+    }
+  }, [tokenService])
+  return token
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService, activeTokenAddress, balanceReadAt } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
+  const walletToken =
+    useWalletToken(tokenService) ??
+    (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
+  const depositTokens = useDepositTokens()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
@@ -803,7 +888,10 @@ export function useActivityEntries(): ActivityEntriesState {
     navigate,
   ])
   const sipaRecords = useMemo(
-    () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
+    () =>
+      items.flatMap((item) =>
+        item.kind === "bridge.sipaDeposit" && !item.credit ? [item.record] : [],
+      ),
     [items],
   )
   // Requests from non-contacts are listed on their own page (NonContactRequestsScreen). Without a
@@ -956,15 +1044,12 @@ export function useActivityEntries(): ActivityEntriesState {
       .map((r) => r.recipient.toLowerCase()),
   )
 
-  const depositDetailItem = items.find(
-    (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
-      item.kind === "bridge.sipaDeposit" &&
-      item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
-  )
+  const depositDetailItem = depositDetailRow(items, depositDetailId)
   const depositDetail = depositDetailItem?.record ?? null
   const tagDetail = items.find(
     (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
       item.kind === "bridge.sipaDeposit" &&
+      !item.credit &&
       item.record.sipaAddress.toLowerCase() === tagDetailId?.toLowerCase(),
   )?.record
   const tagDetailTag = tagDetail && registrationTagForDeposit(tagDetail.sipaAddress)
@@ -1221,15 +1306,19 @@ export function useActivityEntries(): ActivityEntriesState {
           exitTime !== undefined
             ? Math.max(pending ? 0 : bridgeItemTime(item), exitTime + 1)
             : bridgeItemTime(item)
+        const rowId = depositRowId(item)
+        const token = depositRowToken(item)
         const openDetail = () => {
           setNotice(undefined)
-          setDepositDetailId(item.record.sipaAddress)
+          setDepositDetailId(
+            token ? `${item.record.sipaAddress}:${token}` : item.record.sipaAddress,
+          )
         }
         const tag = registrationTagForDeposit(item.record.sipaAddress)
         // The tag's price came out of the deposit before it reached L2; its own row says where it went.
         const tagPrice = tagPriceOf(item.record)
         const tagPurchase =
-          tag && tagPrice && item.record.phase === "claimed"
+          tag && tagPrice && item.record.phase === "claimed" && !item.credit
             ? [
                 {
                   id: `${item.record.sipaAddress}:tag`,
@@ -1257,13 +1346,13 @@ export function useActivityEntries(): ActivityEntriesState {
         return [
           ...tagPurchase,
           {
-            id: item.record.sipaAddress,
+            id: rowId,
             ts,
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
             node: (
               <DepositRow
-                key={item.record.sipaAddress}
+                key={rowId}
                 row={sipaDepositIntentRow(item.record, tag, !!burn)}
                 processing={item.processing}
                 arriving={
@@ -1272,6 +1361,7 @@ export function useActivityEntries(): ActivityEntriesState {
                     : undefined
                 }
                 time={exitTime !== undefined ? ts : undefined}
+                decimals={settlementDecimals(depositTokens, item.record.tokenAddress)}
                 onOpen={openDetail}
                 onExit={() => openDepositExit(item.record, item.processing)}
               />
@@ -1374,8 +1464,8 @@ export function useActivityEntries(): ActivityEntriesState {
       (directory.hydrated || directory.failed) &&
       !catchingUp,
     requestsUnavailable: directory.failed,
-    csvSources: { transactions, items, requests },
-    savingsCsvSources: { moves: savingsMoves, burns },
+    csvSources: walletToken && { walletToken, transactions, items, requests },
+    savingsCsvSources: walletToken && { walletToken, moves: savingsMoves, burns },
     detailModals: (
       <>
         {registrationDeposit?.modal}

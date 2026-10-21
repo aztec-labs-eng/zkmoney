@@ -2,7 +2,6 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { isContractDeployed } from "@oxide/l1-contracts"
-import type { L1OperationBroadcaster } from "@oxide/oxide-client/broadcaster_calls.js"
 import type { SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
 import type { Address, PublicClient } from "viem"
 import type { MetadataDestination } from "./metadataMigration.js"
@@ -10,6 +9,7 @@ import {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
+  type SipaOperationBroadcaster,
 } from "./sipaIntents.js"
 import type { SelfResolvedSipa, SipaSelfResolver } from "./sipaSelfResolve.js"
 import { MAX_NONCE } from "./sipaStealth.js"
@@ -22,7 +22,7 @@ export interface MigrationDestinationContext {
   selfResolver: SipaSelfResolver
   /** The destination token; it emits the SIPA event and stores the swept deposits. */
   token: SipaNotifier
-  broadcaster: L1OperationBroadcaster
+  broadcaster: SipaOperationBroadcaster
   recipient: AztecAddress
   /** The OxideAccount that may recover a SIPA's balance. */
   recoveryAccount: Address
@@ -71,11 +71,16 @@ export async function migrationDepositCalls(
   if ("recoveryAddress" in sipaArgs) {
     throw new Error("A migration deposit commits to the account's recovery commitment")
   }
+  // The source withdraws the destination's own asset, so the SIPA is only ever funded with that token.
+  const route = {
+    token: c.destination.token,
+    portal: c.destination.portal,
+    depositSubsidy: c.destination.depositSubsidy,
+  }
   const deployed = await isContractDeployed(c.client, sipa)
   if (!deployed) {
     await assertSubsidySweepsSipa(c.client, {
-      depositSubsidy: c.destination.depositSubsidy,
-      portal: c.destination.portal,
+      routes: [route],
       sipaFactory: c.destination.factory,
       intent: OxideSipaIntent.Deposit,
       deployArgs: sipaArgs,
@@ -96,9 +101,8 @@ export async function migrationDepositCalls(
     intentData: intent.intentData,
     proofs: intent.proofs,
     operationExecutor: c.destination.operationExecutor,
-    depositSubsidy: c.destination.depositSubsidy,
     chainId: c.destination.chainId,
-    tokens: [c.destination.token],
+    routes: [route],
   })
   return (await Promise.all(interactions.map((call) => call.request()))).flatMap(
     (payload) => payload.calls,

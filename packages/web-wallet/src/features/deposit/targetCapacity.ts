@@ -4,11 +4,12 @@
  * session; a recorded SIPA is keyed by its own forwarding-table row's portal; anything else is unknown.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
-import { formatUnits, type Address } from "viem"
+import { formatUnits } from "viem"
 import { readSipaPortalTerms, type SipaPortalTerms } from "@obsidion/sdk"
 import {
   evaluateCapacityEligibility,
   portalCapacityKey,
+  sipaIntentName,
   sipaRecordRoute,
   sipaRequiredCredit,
   sipaRouteKey,
@@ -23,13 +24,14 @@ import {
   type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
+import { loadDepositTokens, settlementToken } from "./loadDepositFacts"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 
 export type CapacityTarget =
-  /** An address derived from the active deployment in this session. */
-  | { kind: "active" }
+  /** An address derived from the active deployment in this session, funded with `token`'s row when named. */
+  | { kind: "active"; token?: string }
   /** A SIPA this wallet recorded; its origin names the forwarding table, and so the portal. */
   | { kind: "recorded"; sipaAddress: string }
   /** An address whose portal nothing proves. */
@@ -62,16 +64,27 @@ const UNPROVEN: CapacityEligibility = {
 
 const terms = new Map<string, Promise<SipaPortalTerms>>()
 
-/** One read per row serves every surface for the session; a failed read is dropped. */
-function sipaPortalTerms(route: SipaRecordRoute): Promise<SipaPortalTerms> {
-  const id = sipaRouteKey(route)
+/** A recorded SIPA's row: its route, and the token its funds are in, which names the row they settle on. */
+const recordedRowKey = (route: SipaRecordRoute, token: string | undefined) =>
+  `${sipaRouteKey(route)}|${token?.toLowerCase() ?? ""}`
+
+/**
+ * The terms of the row a recorded SIPA's funds settle on: the row of the token they are in, or the intent's
+ * settlement row while no token is recorded. One read per row serves every surface for the session; a failed read is
+ * dropped.
+ */
+function sipaPortalTerms(
+  route: SipaRecordRoute,
+  token: string | undefined,
+): Promise<SipaPortalTerms> {
+  const id = recordedRowKey(route, token)
   let read = terms.get(id)
   if (!read) {
     const config = getConfig()
-    read = getOxideTuple(config).then((tuple) =>
+    read = loadDepositTokens(config, sipaIntentName(route.intent)).then((tokens) =>
       readSipaPortalTerms(l1PublicClient(config), {
         ...route,
-        token: requireTupleField(tuple, "token") as Address,
+        token: settlementToken(tokens, token) ?? tokens.settlement.address,
       }),
     )
     read.catch(() => terms.delete(id))
@@ -95,25 +108,29 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   const route = useMemo(() => (record ? sipaRecordRoute(record) : undefined), [record])
   // A record from another L1 names a bucket this client cannot read.
   const otherChain = !!record && record.l1ChainId !== getConfig().l1ChainId
+  const activeToken = target.kind === "active" ? target.token?.toLowerCase() : undefined
   const id =
-    target.kind === "active" ? "active" : route && !otherChain ? sipaRouteKey(route) : undefined
+    target.kind === "active"
+      ? `active|${activeToken ?? ""}`
+      : route && !otherChain
+      ? recordedRowKey(route, record?.tokenAddress)
+      : undefined
 
   const [resolved, setResolved] = useState<Resolved>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!id) return
     let stale = false
-    const load: Promise<Omit<Resolved, "id">> =
-      id === "active"
-        ? activeCapacityKey().then((key) => ({ key }))
-        : sipaPortalTerms(route!).then((read) => ({
-            terms: read,
-            key: portalCapacityKey({
-              chainId: getConfig().l1ChainId,
-              portal: read.portal,
-              token: read.token,
-            }),
-          }))
+    const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
+      ? activeCapacityKey(activeToken).then((key) => ({ key }))
+      : sipaPortalTerms(route!, record?.tokenAddress).then((read) => ({
+          terms: read,
+          key: portalCapacityKey({
+            chainId: getConfig().l1ChainId,
+            portal: read.portal,
+            token: read.token,
+          }),
+        }))
     load.then(
       (next) => {
         if (!stale) setResolved({ id, ...next })
@@ -126,7 +143,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     return () => {
       stale = true
     }
-  }, [id, route, attempt])
+  }, [id, route, activeToken, attempt])
 
   const current = resolved?.id === id ? resolved : undefined
   const key = current?.key

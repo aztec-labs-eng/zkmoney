@@ -1,5 +1,6 @@
 // Dependency-free validation, extraction and acquisition for oxide's hosted deployment-env
-// manifest (schema v4 and v5, read as one self-contained entry per portal). Lives in the leaf
+// manifest (schema v4 and v5, read as one self-contained entry per portal, or as the pinned deployment's bridges in
+// `./deployment.ts`). Lives in the leaf
 // package so every consumer shares one canonical path with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
 //   - front-core's compatibility export (wallet-side fetch seam)
@@ -8,13 +9,20 @@
 // The pinned entry carries the ATOMIC attestation triple `enclaveUrl` ↔ `portal` ↔ `pcr0`
 // (the enclave is verified against the on-chain portal binding), so consumers never mix that
 // triple across entries. Every other entry on the same rollup and underlying (migrationSources
-// plus the caller's UNDERLYING read) identifies a deployment a user may still hold funds on AND
+// plus the caller's `underlying` match) identifies a deployment a user may still hold funds on AND
 // supplies the enclave the migration burn is co-signed against.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
-import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
+import type { OxideEnvProfile, OxideEnvTuple, OxideFeature } from "../types/index.js"
+import {
+  bridgeByToken,
+  deploymentOfTuples,
+  type OxideBridge,
+  type OxideDeployment,
+} from "./deployment.js"
 
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
+export * from "./deployment.js"
 
 // L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -187,6 +195,14 @@ export function assertProdOxideTuple(
  * deployment lists its bridges, and each bridge reads as the deployment's fields plus its own.
  */
 export function oxideManifestEntries(manifest: unknown): Record<string, unknown>[] {
+  return oxideManifestGroups(manifest).flat()
+}
+
+/**
+ * The manifest's deployments, each as its bridges' per-portal entries, in document order. A schema v4 entry is a
+ * deployment of one bridge.
+ */
+export function oxideManifestGroups(manifest: unknown): Record<string, unknown>[][] {
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
   }
@@ -209,9 +225,12 @@ export function oxideManifestEntries(manifest: unknown): Record<string, unknown>
     return entry
   })
   requireUnique(deployments, "label")
-  const entries = manifest.schemaVersion === "4" ? deployments : deployments.flatMap(bridgeEntries)
-  requireUnique(entries, "portal")
-  return entries
+  const groups =
+    manifest.schemaVersion === "4"
+      ? deployments.map((entry) => [entry])
+      : deployments.map(bridgeEntries)
+  requireUnique(groups.flat(), "portal")
+  return groups
 }
 
 function bridgeEntries(deployment: Record<string, unknown>, i: number): Record<string, unknown>[] {
@@ -256,14 +275,19 @@ export function selectDeployment(
 ): Record<string, unknown> {
   const deployments = oxideManifestEntries(manifest)
   const hit = deployments.find((entry) => samePortal(entry, pin.portal))
-  if (!hit) {
-    const available = deployments.map((entry) => String(entry.portal)).join(", ") || "none"
-    throw new OxideManifestValidationError(
-      `oxide env registry: no deployment for pinned portal ${pin.portal} (available: ${available}) ` +
-        "— profile fix or app update may be required",
-    )
-  }
+  if (!hit) throw missingPin(deployments, pin.portal)
   return hit
+}
+
+function missingPin(
+  entries: Record<string, unknown>[],
+  portal: string,
+): OxideManifestValidationError {
+  const available = entries.map((entry) => String(entry.portal)).join(", ") || "none"
+  return new OxideManifestValidationError(
+    `oxide env registry: no deployment for pinned portal ${portal} (available: ${available}) ` +
+      "— profile fix or app update may be required",
+  )
 }
 
 /**
@@ -283,6 +307,9 @@ export function parseDeployment(entry: Record<string, unknown>): {
     deployedAtBlock: optionalDecimal(entry.deployedAtBlock),
     portal: requirePattern(entry.portal, L1_ADDRESS, "portal"),
     token: requirePattern(entry.token, L1_ADDRESS, "token"),
+    underlying: requirePattern(entry.underlying ?? entry.token, L1_ADDRESS, "underlying"),
+    bridgeKey: optionalString(entry.key),
+    bridgeId: optionalString(entry.bridgeId),
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
     enclaveUrl: requireHttpUrl(entry.enclaveUrl, "enclaveUrl"),
     pcr0: optionalString(entry.pcr0) ?? "",
@@ -320,12 +347,42 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactoryV2: optionalString(entry.swapEscrowFactoryV2),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
+    features: parseFeatures(entry.features),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+const isStringRecord = (value: unknown): value is Record<string, string> =>
+  isRecord(value) && Object.values(value).every((v) => typeof v === "string")
+
+/**
+ * The deployment's `features`, by ID. A feature serves only its own bridges, so a malformed one is left out rather
+ * than failing the deployment; its contracts and roles are checked where they are used.
+ */
+function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
+  if (!isRecord(value)) return undefined
+  return Object.freeze(
+    Object.entries(value).flatMap(([id, feature]) =>
+      isRecord(feature) &&
+      typeof feature.project === "string" &&
+      /\S/.test(feature.project) &&
+      isStringRecord(feature.bridges) &&
+      isStringRecord(feature.contracts)
+        ? [
+            Object.freeze({
+              id,
+              project: feature.project,
+              bridges: Object.freeze({ ...feature.bridges }),
+              contracts: Object.freeze({ ...feature.contracts }),
+            }),
+          ]
+        : [],
+    ),
+  )
 }
 
 function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
@@ -344,9 +401,8 @@ function isCurrentProtocol(entry: Record<string, unknown>): boolean {
 
 /**
  * Every other current-protocol entry on the pinned deployment's rollup, plus each entry on another rollup whose
- * lowercase portal is in `reachable` (the caller has a node for it). Entries share the manifest's `token` even when
- * their portal escrows another asset, so the caller must still drop portals whose UNDERLYING differs from the pin's.
- * A malformed entry throws.
+ * lowercase portal is in `reachable` (the caller has a node for it). An entry can hold another asset than the pin's;
+ * the caller compares `underlying`. A malformed entry throws.
  */
 export function migrationSources(
   manifest: unknown,
@@ -396,15 +452,105 @@ function sameLineage(entry: Record<string, unknown>, pinned: OxideEnvTuple): boo
   )
 }
 
-/** The pinned entry as a tuple, with the mainnet gate applied when `opts` says so. */
+/** The pinned entry as a tuple. With `opts`, the mainnet gate holds its whole deployment, every bridge and the table. */
 export function extractPinnedOxideEnvTuple(
   manifest: unknown,
   profile: Pick<OxideEnvProfile, "portal">,
   opts?: ExtractOxideEnvTupleOptions,
 ): { tuple: OxideEnvTuple; timestampMs: number } {
-  const parsed = parseDeployment(selectDeployment(manifest, { portal: profile.portal }))
-  if (opts) assertProdOxideTuple(parsed.tuple, opts)
-  return parsed
+  if (!opts) return parseDeployment(selectDeployment(manifest, { portal: profile.portal }))
+  const { pinned, timestampMs } = pinnedOxideDeployment(manifest, profile, opts)
+  return { tuple: pinned.tuple, timestampMs }
+}
+
+/** The pinned deployment, its pinned bridge, and the pinned entry's `updatedAt`. */
+export interface PinnedOxideDeployment {
+  deployment: OxideDeployment
+  pinned: OxideBridge
+  timestampMs: number
+}
+
+/**
+ * The deployment that lists the pinned portal, every bridge parsed. With `opts`, each bridge passes the mainnet gate
+ * and the deployment passes {@link assertProdOxideDeployment}.
+ */
+export function pinnedOxideDeployment(
+  manifest: unknown,
+  profile: Pick<OxideEnvProfile, "portal">,
+  opts?: ExtractOxideEnvTupleOptions,
+): PinnedOxideDeployment {
+  const groups = oxideManifestGroups(manifest)
+  const group = groups.find((entries) => entries.some((entry) => samePortal(entry, profile.portal)))
+  if (!group) throw missingPin(groups.flat(), profile.portal)
+  const parsed = group.map(parseDeployment)
+  const tuples = parsed.map(({ tuple }) => tuple) as [OxideEnvTuple, ...OxideEnvTuple[]]
+  const deployment = deploymentOfTuples(tuples)
+  if (opts) {
+    for (const tuple of tuples) assertProdOxideTuple(tuple, opts)
+    assertProdOxideDeployment(deployment, opts)
+  }
+  const index = group.findIndex((entry) => samePortal(entry, profile.portal))
+  return { deployment, pinned: deployment.bridges[index]!, timestampMs: parsed[index]!.timestampMs }
+}
+
+/**
+ * The table checks a deployment needs before its rows go live on mainnet: one bridge per token, a non-zero table and
+ * fee token where published, and a bridge for the fee token. Each bridge's own fields are
+ * {@link assertProdOxideTuple}'s.
+ */
+export function assertProdOxideDeployment(
+  deployment: OxideDeployment,
+  opts: ExtractOxideEnvTupleOptions,
+): void {
+  if (!opts.requireProdSchema) return
+  const tokens = new Set<string>()
+  for (const bridge of deployment.bridges) {
+    const underlying = requireNonZeroL1Address(bridge.underlying, "underlying").toLowerCase()
+    if (tokens.has(underlying)) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: deployment ${deployment.label} lists two bridges for token ${bridge.underlying}`,
+      )
+    }
+    tokens.add(underlying)
+  }
+  if (deployment.forwardingTable !== undefined) {
+    requireNonZeroL1Address(deployment.forwardingTable, "forwardingTable")
+  }
+  if (deployment.feeToken !== undefined) {
+    requireNonZeroL1Address(deployment.feeToken, "feeToken")
+    if (!bridgeByToken(deployment, deployment.feeToken)) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: deployment ${deployment.label} has no bridge for its fee token ${deployment.feeToken}`,
+      )
+    }
+  }
+}
+
+/**
+ * Every deployment of the manifest, each bridge parsed, in document order. With `opts`, each must pass the mainnet
+ * gate as {@link pinnedOxideDeployment} applies it. A deployment with a malformed bridge or one failing the gate is
+ * skipped; a manifest {@link oxideManifestGroups} rejects throws, as it does for the pinned read.
+ */
+export function oxideManifestDeployments(
+  manifest: unknown,
+  opts?: ExtractOxideEnvTupleOptions,
+): OxideDeployment[] {
+  return oxideManifestGroups(manifest).flatMap((group) => {
+    try {
+      const tuples = group.map((entry) => parseDeployment(entry).tuple) as [
+        OxideEnvTuple,
+        ...OxideEnvTuple[],
+      ]
+      const deployment = deploymentOfTuples(tuples)
+      if (opts) {
+        for (const tuple of tuples) assertProdOxideTuple(tuple, opts)
+        assertProdOxideDeployment(deployment, opts)
+      }
+      return [deployment]
+    } catch {
+      return []
+    }
+  })
 }
 
 export interface LoadOxideManifestOpts {
@@ -434,6 +580,24 @@ export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promi
     })
   }
   return tuple
+}
+
+/** Fetch and validate a pinned Oxide manifest into the pinned deployment, with the same overlay and gate. */
+export async function loadOxideDeployment(
+  opts: LoadOxideManifestOpts,
+): Promise<PinnedOxideDeployment> {
+  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
+  if (!response.ok) {
+    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+  }
+  const pinned = pinnedOxideDeployment(await response.json(), opts, pinnedEntryPolicy(opts))
+  if (opts.network !== Network.MAINNET) return pinned
+  const tuples = pinned.deployment.bridges.map(({ tuple }) =>
+    Object.freeze({ ...tuple, entryPoint: MAINNET_ENTRY_POINT, ensDomain: MAINNET_ENS_DOMAIN }),
+  ) as [OxideEnvTuple, ...OxideEnvTuple[]]
+  const deployment = deploymentOfTuples(tuples)
+  const index = pinned.deployment.bridges.indexOf(pinned.pinned)
+  return { ...pinned, deployment, pinned: deployment.bridges[index]! }
 }
 
 /**

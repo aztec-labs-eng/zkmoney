@@ -31,6 +31,7 @@ import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   settledFloor,
+  ExecutorFeeNote,
   SwapFeeNote,
   SwapGasWarning,
   useSwapSimulation,
@@ -262,7 +263,7 @@ export function WithdrawToWalletModal({
       if (mined) void recordBurnDuration(durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
-        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+        amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
@@ -382,6 +383,7 @@ export function WithdrawToWalletModal({
               <span>Withdrawal fee</span>
               <b style={{ fontSize: 14 }}>{feeFigure}</b>
             </div>
+            <ExecutorFeeNote state={quote} />
             {receiveOption.direct ? (
               quote.status === "unavailable" && <Warning title={FEE_UNAVAILABLE_COPY} />
             ) : (

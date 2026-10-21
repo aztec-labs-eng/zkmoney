@@ -38,7 +38,6 @@ import {
   type PublicClient,
 } from "viem"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertSubsidySweepsSipa,
@@ -62,7 +61,6 @@ import {
   selfSipaNonce,
   type SelfResolvedSipa,
   type SipaIntent,
-  readDepositFee,
   BroadcasterContract,
   SipaSelfResolver,
   type TokenService,
@@ -93,10 +91,19 @@ import {
   ResolverPaymentWatcher,
   type ResolverDeployment,
   type ResolverDeploymentSource,
+  sipaRowFundingTokens,
+  sipaRows,
+  getActiveNetworkId,
+  type SipaRow,
 } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import {
+  getDeploymentTable,
+  getOxideTuple,
+  l1PublicClient,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import { txAmountCap } from "../token/oxideToken"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -117,8 +124,10 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
-import { sipaFundingTokens } from "./loadDepositFacts"
+import { loadDepositDisplayFacts, tokenMetadata } from "./loadDepositFacts"
+import { l2TokenService } from "../token/l2TokenService"
 import { readSipaDeployed } from "./sipaSweep"
+import { getSipaSweepRoutes } from "./sipaSweepRoutes"
 import { predictSipaCandidate } from "./sipaPredict"
 
 /** How long one read of the resolver deployments serves the watcher. */
@@ -402,7 +411,7 @@ export function publishInputsFromRecord(
  * Why a send cannot be swept, or undefined when it can. Below the quoted fee nothing is left to
  * credit and the sweep itself hard-reverts, stranding the funds; above the cap the portal refuses
  * what it would take in. `amount` and `fee` must be in the same token's
- * units, which `decimals` and `symbol` name; `txAmountCap` is the portal's, in settlement-token units.
+ * units, which `decimals` and `symbol` name; `txAmountCap` is the row portal's, in `capDecimals`, the row token's.
  */
 export function depositWindowError(
   amount: bigint,
@@ -410,10 +419,11 @@ export function depositWindowError(
   decimals: number,
   symbol: string,
   txAmountCap: bigint,
+  capDecimals: number,
 ): string | undefined {
   if (amount <= fee)
     return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
-  const capDisplay = formatUnits(txAmountCap, DEFAULT_DECIMALS)
+  const capDisplay = formatUnits(txAmountCap, capDecimals)
   if (amount - fee > parseUnits(capDisplay, decimals)) {
     return "This amount is over the network's maximum per deposit"
   }
@@ -457,8 +467,8 @@ export interface SipaDepositGateway {
     walletName?: string
     /** Symbol of the token the user sent (the record otherwise carries the bridged token's). */
     tokenSymbol?: string
-    /** ERC-20 to transfer instead of the manifest token (mainnet USDC/USDT, swapped by the sweep). */
-    token?: { address: Address; decimals: number }
+    /** ERC-20 to transfer instead of the pinned bridge's token, and the row token its sweep settles in. */
+    token?: { address: Address; decimals: number; settlesIn?: Address }
     mint?: boolean
     /** False: a payer funding someone else's address. Nothing is recorded on this device. */
     record?: boolean
@@ -497,8 +507,6 @@ export interface SipaDepositGateway {
   resolverPayments(onFunded: () => void): Pick<ResolverPaymentWatcher, "tick">
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
-  /** The quoted deposit fee in display units of the manifest token (e.g. "0.5"). */
-  depositFee(): Promise<string>
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
@@ -572,9 +580,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * The unlocked account + MSK (re-derived from the session keys), or null
-   * while locked. The account is cached — `createObsidionAccount` re-registers
-   * it in the PXE each call, so the 12s sync loop would otherwise spam
-   * `registerUserAccount`.
+   * while locked. The account is cached: `createObsidionAccount` re-derives it
+   * each call, which the 12s sync loop would otherwise repeat every tick.
    */
   private async unlockedKeys(
     wallet: ObsidionWallet,
@@ -599,18 +606,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return this.meta
   }
 
-  async depositFee(): Promise<string> {
-    const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    return formatUnits(await this.quotedFee(tuple), meta.decimals)
-  }
-
-  /** What a deposit costs: the fee of the deployment table's deposit row. */
-  private async quotedFee(tuple: OxideEnvTuple): Promise<bigint> {
-    return readDepositFee(this.publicClient, {
-      forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
-      token: requireTupleField(tuple, "token") as Address,
-      intent: OxideSipaIntent.Deposit,
-    })
+  /** The pinned table's rows the sync claims through, each token's metadata read off L1. */
+  private async rows(): Promise<SipaRow[]> {
+    const table = await getDeploymentTable(this.config)
+    return sipaRows(table, this.config.l1ChainId, (token) => tokenMetadata(this.config, token))
   }
 
   /**
@@ -637,20 +636,25 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Scoped to the deployment AND the account: the portal rolls with every redeploy, and the same
-   * @tag can be re-claimed by a different account. A hit from either would hand out an address this
-   * wallet cannot sweep. Deliberately outside `WEB_STORAGE_PREFIX` — a published address cost a
-   * proof and survives a front-core state reset, so `WebStorageAdapter.clear()` must not take it.
+   * Scoped to the forwarding table AND the account: every address commits to the table, and the same
+   * @tag can be re-claimed by a different account. A repoint gives new addresses; an earlier table's
+   * stay owed to the ledger and recoverable from their records. Deliberately outside
+   * `WEB_STORAGE_PREFIX` — a published address cost a proof and survives a front-core state reset,
+   * so `WebStorageAdapter.clear()` must not take it.
    */
   private addressCacheKey(tuple: OxideEnvTuple, tag: string): string {
     return `${this.addressCachePrefix(tuple)}${tag}`
   }
 
-  /** What every tag's slot for this account on this deployment starts with. */
+  /** What every tag's slot for this account on this table starts with. */
   private addressCachePrefix(tuple: OxideEnvTuple): string {
+    const table = requireTupleField(tuple, "forwardingTable").toLowerCase()
+    return this.slotPrefix(table)
+  }
+
+  private slotPrefix(scope: string): string {
     const account = loadWalletIdentity()?.address ?? "unknown"
-    const portal = requireTupleField(tuple, "portal")
-    return `webwallet.sipa.address.${this.config.network}.${portal}.${account}.`
+    return `webwallet.sipa.address.${this.config.network}.${scope}.${account}.`
   }
 
   async nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number> {
@@ -836,11 +840,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * The ledger replaced the slots' own retries. A slot an earlier version handed out unpublished,
-   * or sent without marking, is owed to the ledger once, so its broadcast still lands.
+   * or sent without marking, is owed to the ledger once, so its broadcast still lands. Earlier
+   * versions keyed slots by the pinned portal rather than the table.
    */
   private async seedLedger(tuple: OxideEnvTuple): Promise<void> {
     if (this.seeded) return
-    for (const { key, entry } of readUnpublishedSlots(this.addressCachePrefix(tuple))) {
+    const prefixes = [
+      this.addressCachePrefix(tuple),
+      this.slotPrefix(requireTupleField(tuple, "portal")),
+    ]
+    for (const { key, entry } of prefixes.flatMap((prefix) => readUnpublishedSlots(prefix))) {
       await this.oweSlot(key, entry, "deposit", Date.now())
     }
     this.seeded = true
@@ -1216,11 +1225,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         : await this.recordedPublishInputs(entry.address, tuple)
     if (!inputs) throw new BroadcastAbandoned("The address no longer derives")
     const { address, user, messageSecret, intent, sipaArgs } = inputs
-    const deployed = await readSipaDeployed(this.publicClient, address)
+    const [deployed, routes] = await Promise.all([
+      readSipaDeployed(this.publicClient, address),
+      getSipaSweepRoutes(
+        this.config,
+        tuple,
+        sipaArgs,
+        "deposit",
+        requireTupleField(tuple, "token"),
+      ),
+    ])
     if (!deployed && !("recoveryAddress" in sipaArgs)) {
       await assertSubsidySweepsSipa(this.publicClient, {
-        depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
-        portal: requireTupleField(tuple, "portal") as Address,
+        routes,
         sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
         intent: OxideSipaIntent.Deposit,
         deployArgs: sipaArgs,
@@ -1240,6 +1257,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
     onStage?.("broadcasting")
+    // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
     const token = await getWebOxideToken(
       wallet,
       contractService,
@@ -1259,11 +1277,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       intentData: intent.intentData,
       proofs: intent.proofs,
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-      depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(this.config.l1ChainId),
-      // TODO(benesjan): the relayer copies this sweep for each other token it accepts.
-      // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-      tokens: [requireTupleField(tuple, "token") as Address],
+      routes,
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,
@@ -1350,18 +1365,22 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const decimals = params.token?.decimals ?? meta.decimals
     const amount = parseUnits(params.amountDisplay, decimals)
 
-    const [fee, cap] = await Promise.all([
-      this.quotedFee(tuple),
-      txAmountCap(this.publicClient, requireTupleField(tuple, "portal") as Address),
-    ])
-    // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
-    const feeDisplay = formatUnits(fee, meta.decimals)
+    // The fee and the cap are the row the token settles on, in the row token's units; every picker token is a dollar
+    // stable, so compare 1:1.
+    const {
+      fee: feeDisplay,
+      txAmountCap: cap,
+      token: rowToken,
+    } = await loadDepositDisplayFacts(
+      params.token?.settlesIn ? { settlesIn: params.token.settlesIn } : undefined,
+    )
     const outside = depositWindowError(
       amount,
       parseUnits(feeDisplay, decimals),
       decimals,
       params.tokenSymbol ?? meta.symbol,
       cap,
+      (await tokenMetadata(this.config, rowToken)).decimals,
     )
     if (outside) throw new Error(outside)
 
@@ -1512,15 +1531,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const msk = await getAuthService().getSecretKey()
     if (!msk) return null
     const tuple = await getOxideTuple(this.config)
-    const meta = await this.tokenMeta()
-    const token = {
-      address: requireTupleField(tuple, "token") as Address,
-      symbol: meta.symbol,
-      decimals: meta.decimals,
-    }
-    return this.serial(() =>
+    const rows = await this.syncRows(tuple)
+    return this.serial(async () =>
       syncSipaDeposits({
-        ...this.syncDeps(wallet, tuple, token, msk, AztecAddress.fromStringUnsafe(recipient)),
+        ...this.syncDeps(wallet, tuple, rows, msk, AztecAddress.fromStringUnsafe(recipient)),
         observeOnly: true,
       }),
     )
@@ -1534,11 +1548,25 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return next
   }
 
+  /** The rows a pass claims through. Every sweep recorded before rows was claimed through the pinned bridge. */
+  private async syncRows(tuple: OxideEnvTuple): Promise<SipaRow[]> {
+    const [meta, rows] = await Promise.all([this.tokenMeta(), this.rows()])
+    const network = getActiveNetworkId()
+    if (network) {
+      await this.store.migrateSweepRows(network, {
+        portal: requireTupleField(tuple, "portal") as Address,
+        l2Token: requireTupleField(tuple, "l2Token"),
+        token: meta,
+      })
+    }
+    return rows
+  }
+
   /** What every pass shares, full or observe-only. */
   private syncDeps(
     wallet: ObsidionWallet,
     tuple: OxideEnvTuple,
-    token: { address: Address; symbol: string; decimals: number },
+    rows: SipaRow[],
     msk: Fr,
     recipient: AztecAddress,
   ) {
@@ -1555,8 +1583,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(msk).address,
       ),
-      token,
-      fundingTokens: sipaFundingTokens(this.config.network, token),
+      rows,
       l1ChainId: this.config.l1ChainId,
       registrationScheduleFor: registrationScheduleForSipa,
       onFundingWalletDetected: upsertDepositL1WalletContact,
@@ -1573,8 +1600,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(this.publicClient, tuple, head)).fromBlock,
-      txAmountCap: () =>
-        txAmountCap(this.publicClient, requireTupleField(tuple, "portal") as Address),
+      txAmountCap: (row: SipaRow) => txAmountCap(this.publicClient, row.portal),
     }
   }
 
@@ -1592,17 +1618,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     await this.ensureDiscovery(wallet, tuple)
 
-    const meta = await this.tokenMeta()
-    const token = {
-      address: requireTupleField(tuple, "token") as Address,
-      symbol: meta.symbol,
-      decimals: meta.decimals,
-    }
+    const rows = await this.syncRows(tuple)
+    const pinnedL2Token = requireTupleField(tuple, "l2Token").toLowerCase()
 
-    const result = await this.serial(() =>
+    const result = await this.serial(async () =>
       syncSipaDeposits({
-        ...this.syncDeps(wallet, tuple, token, keys.msk, keys.account.getAddress()),
-        tokenService,
+        ...this.syncDeps(wallet, tuple, rows, keys.msk, keys.account.getAddress()),
+        tokenServiceFor: (l2Token) =>
+          l2Token.toLowerCase() === pinnedL2Token
+            ? Promise.resolve(tokenService)
+            : l2TokenService(wallet, keys.account, l2Token),
         refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         onProgress: opts.onProgress,
       }),
@@ -1658,22 +1683,26 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * The primary deployment with the tokens its SIPAs take. Only its portal: the sync pass claims
-   * there alone, so a payment watched on another portal could never be claimed.
+   * The pinned deployment with every token its SIPAs take: an address commits to the table, and the
+   * sync pass claims each sweep on the row it settled on.
    */
   private async resolverDeployments(): Promise<ResolverDeployment[]> {
     const keys = await resolverPaymentKeys()
     if (!keys) throw new Error("locked")
-    const tuple = await getOxideTuple(this.config)
-    const meta = await this.tokenMeta()
+    const [tuple, meta, rows] = await Promise.all([
+      getOxideTuple(this.config),
+      this.tokenMeta(),
+      this.rows(),
+    ])
     const sources: ResolverDeploymentSource[] = [
       {
         tuple,
-        tokens: sipaFundingTokens(this.config.network, {
-          address: requireTupleField(tuple, "token") as Address,
-          symbol: meta.symbol,
-          decimals: meta.decimals,
-        }),
+        tokens: [
+          meta,
+          ...sipaRowFundingTokens(rows).filter(
+            (t) => t.address.toLowerCase() !== meta.address.toLowerCase(),
+          ),
+        ],
       },
     ]
     return readResolverDeployments({

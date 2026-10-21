@@ -40,6 +40,9 @@ const BURN = parseUnits("120", 18) + GAS + QUOTE.floorAtomic
 vi.mock("../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => 0n,
   activeWithdrawalFee: async () => 0n,
+  activeWithdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutorAt: async () => ({ fee: 0n }),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -100,7 +103,7 @@ const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
     contractService: {},
     screener: { screen: vi.fn(screen) },
     tokenService: {
-      fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI" })),
+      fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI", decimals: 18 })),
       exitToL1PrivateSponsored: exitMock(),
     },
   } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0])

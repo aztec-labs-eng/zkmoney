@@ -143,6 +143,9 @@ importers:
       typescript:
         specifier: 5.7.3
         version: 5.7.3
+      viem:
+        specifier: 2.57.1
+        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       zod:
         specifier: ^4.4.3
         version: 4.4.3
@@ -980,6 +983,9 @@ importers:
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../oxide-build
+      '@oxide/oxide-lib-tee':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-lib-tee
       '@oxide/tee-enclave':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/tee-enclave

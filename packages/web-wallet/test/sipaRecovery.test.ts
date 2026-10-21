@@ -31,6 +31,11 @@ vi.mock("../src/config/env", async (original) => ({
   ...(await original<object>()),
   getConfig: () => ({ l1ChainId: 11155111 }),
 }))
+// The registration's table lists only its own token.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () => singleToken(RECORD_TOKEN))
+})
 vi.mock("../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => false,
   ...bridge,

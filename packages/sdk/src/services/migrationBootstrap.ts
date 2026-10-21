@@ -14,10 +14,7 @@ import {
   depositPayoutTokenFor,
   SipaIntent,
 } from "@oxide/l1-contracts"
-import {
-  broadcastL1Operation,
-  type L1OperationBroadcaster,
-} from "@oxide/oxide-client/broadcaster_calls.js"
+import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import type { SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
 import {
   encodeL1OperationCalldata,
@@ -31,7 +28,11 @@ import {
 } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
 import { assertMetadataUpdateFresh, type PreparedMetadataUpdate } from "./metadataMigration.js"
-import { assertSubsidySweepsSipa, buildSipaBroadcast } from "./sipaIntents.js"
+import {
+  assertSubsidySweepsSipa,
+  buildSipaBroadcast,
+  type SipaOperationBroadcaster,
+} from "./sipaIntents.js"
 import { computeStealthRecipientHash } from "./sipaStealth.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { hasClaimFpcSubscription } from "./claimSponsor.js"
@@ -63,7 +64,7 @@ export interface MigrationBootstrapOptions {
   /** The destination token; it emits the SIPA event to the recipient. */
   token: SipaNotifier
   /** The destination L2 broadcaster the relayer reads L1 operations from. */
-  broadcaster: L1OperationBroadcaster
+  broadcaster: SipaOperationBroadcaster
   messageSecret: Fr
   refund?: BroadcastL1Operation
   setupCalls?: FunctionCall[]
@@ -138,8 +139,7 @@ export async function prepareMigrationBootstrap(
   }
   const { destination } = metadata
   await assertSubsidySweepsSipa(args.client, {
-    depositSubsidy: destination.depositSubsidy,
-    portal: destination.portal,
+    routes: [destination],
     sipaFactory: destination.factory,
     intent: SipaIntent.UpdateMetadata,
     deployArgs: metadata.deployArgs,

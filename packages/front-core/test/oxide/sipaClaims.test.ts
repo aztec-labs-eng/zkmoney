@@ -79,7 +79,7 @@ vi.mock("../../src/oxide/sipaObservation", async () => {
           getTransactionReceipt?: (p: { hash: string }) => Promise<{ logs: never[] }>
         },
         params: {
-          portal: string
+          portals: string[]
           tokens: string[]
           head: bigint
           subjects: { address: string; fromBlock: bigint; inflows: boolean }[]
@@ -97,17 +97,19 @@ vi.mock("../../src/oxide/sipaObservation", async () => {
                 amount: bigint
                 blockNumber: bigint
                 txHash: string
-              }) => ({
-                ...sweep,
-                messageKey: String(
-                  await mocks.readDepositMessageKey(
+              }) => {
+                // The portal whose `Deposit` the sweep made, as the observation reads each portal's.
+                for (const portal of params.portals) {
+                  const key = await mocks.readDepositMessageKey(
                     client,
-                    params.portal,
+                    portal,
                     sweep.txHash,
                     sweep.index,
-                  ),
-                ),
-              }),
+                  )
+                  if (key) return { ...sweep, portal, messageKey: String(key) }
+                }
+                return { ...sweep, portal: params.portals[0], messageKey: "undefined" }
+              },
             ),
           )
           const outflows = []
@@ -222,6 +224,8 @@ vi.mock("@aztec-labs/foundation/eth-address", () => ({
 import * as sdk from "@obsidion/sdk"
 import { observeSipas } from "../../src/oxide/sipaObservation"
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
+import type { SipaFundingToken } from "../../src/oxide/sipaFunding"
+import type { SipaRow } from "../../src/oxide/sipaRows"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import {
@@ -325,6 +329,24 @@ function makeStore() {
   }
 }
 
+const DAI = {
+  address: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
+  symbol: "DAI",
+  decimals: 6,
+}
+
+/** A row of the pinned table: the tuple's bridge unless overridden, accepting every intent. */
+function row(token: SipaFundingToken, over: Partial<SipaRow> = {}): SipaRow {
+  return {
+    portal: TUPLE.portal as Address,
+    l2Token: TUPLE.l2Token,
+    token,
+    swapped: [],
+    intents: ["deposit", "registration", "metadata"],
+    ...over,
+  }
+}
+
 function makeDeps(store = makeStore()) {
   const tokenService = { claimSweptDeposit: vi.fn(async () => undefined) }
   const deps = {
@@ -338,19 +360,15 @@ function makeDeps(store = makeStore()) {
     } as never,
     node: {} as never,
     wallet: { getPrivateEvents: vi.fn() } as never,
-    tokenService,
+    tokenServiceFor: vi.fn(async () => tokenService),
     store,
     tuple: TUPLE,
     recipient: { toString: () => RECIPIENT_HEX } as never,
     stealthPublicKey: { x: 1n, y: 2n },
-    token: {
-      address: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
-      symbol: "DAI",
-      decimals: 6,
-    },
+    rows: [row(DAI)],
     l1ChainId: 11155111,
   } satisfies SipaDepositSyncDeps
-  return { deps, store, tokenService }
+  return { deps, store, tokenService, token: DAI }
 }
 
 const SECRET_A = fr(`0x${"11".repeat(32)}`)
@@ -426,6 +444,476 @@ describe("syncSipaDeposits", () => {
     })
   })
 
+  describe("across two rows", () => {
+    const SUSDS = {
+      address: "0x5875eee11cf8398102fdad704c9e96607675467a" as Address,
+      symbol: "sUSDS",
+      decimals: 18,
+    }
+    const SUSDS_PORTAL = "0x5b0d0000000000000000000000000000000005d5" as Address
+    const SUSDS_L2 = "0x1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff001"
+    const twoRows = () => {
+      const { deps, store, tokenService } = makeDeps()
+      const susdsService = { claimSweptDeposit: vi.fn(async () => undefined) }
+      const rows = [
+        row(DAI),
+        row(SUSDS, { portal: SUSDS_PORTAL, l2Token: SUSDS_L2, intents: ["deposit"] }),
+      ]
+      const tokenServiceFor = vi.fn(async (l2Token: string) =>
+        l2Token === SUSDS_L2 ? susdsService : tokenService,
+      )
+      return {
+        deps: { ...deps, rows, tokenServiceFor },
+        store,
+        daiService: tokenService,
+        susdsService,
+      }
+    }
+    // One relayer tx sweeps both rows: the DAI sweep is inbox index 7, the sUSDS one 8.
+    const bothSwept = () => {
+      mocks.readSweepEvents.mockResolvedValue([
+        { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+        { index: 8n, amount: 4_990_000_000_000_000_000n, blockNumber: 1n, txHash: TX_HASH },
+      ])
+      mocks.readDepositMessageKey.mockImplementation(
+        async (_client: unknown, portal: string, _tx: string, index: bigint) => {
+          const own = index === 7n ? TUPLE.portal : SUSDS_PORTAL
+          return portal.toLowerCase() === own.toLowerCase() ? fr(`0x${index}`) : null
+        },
+      )
+      mocks.readDepositFee.mockImplementation(async (_client: unknown, route: { token: string }) =>
+        route.token === SUSDS.address ? 10_000_000_000_000_000n : 100n,
+      )
+    }
+
+    it("looks up each row's spent sweeps on that row's L2 token", async () => {
+      const { deps, daiService, susdsService } = twoRows()
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      bothSwept()
+      mocks.readSipaDepositsConsumed.mockImplementation(
+        async (_node: unknown, scope: { l2Token: { toString(): string } }) => [
+          scope.l2Token.toString().toLowerCase() === SUSDS_L2.toLowerCase(),
+        ],
+      )
+
+      const result = await syncSipaDeposits({
+        ...deps,
+        node: { findLeavesIndexes: vi.fn() } as never,
+        masterNullifierHidingKey: { secret: "nhk" } as never,
+      })
+
+      expect(mocks.readSipaDepositsConsumed).toHaveBeenCalledTimes(2)
+      expect(result).toMatchObject({ claimed: 1, reconciled: 1, failed: 0 })
+      expect(daiService.claimSweptDeposit).toHaveBeenCalledOnce()
+      expect(susdsService.claimSweptDeposit).not.toHaveBeenCalled()
+    })
+
+    it("reads a row's history afresh while its portal has no cursor, and then moves every row's", async () => {
+      const { deps, store } = twoRows()
+      const cursors = new Map<string, bigint>([[TUPLE.portal.toLowerCase(), HEAD - 10n]])
+      const perPortal = {
+        ...store,
+        observedThrough: vi.fn(async (portal: string) => cursors.get(portal.toLowerCase())),
+        setObservedThrough: vi.fn(async (portal: string, block: bigint) => {
+          cursors.set(portal.toLowerCase(), block)
+        }),
+      }
+      store.records.set(SIPA_A, {
+        phase: "resolved",
+        messageSecret: SECRET_A.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        startTime: 1,
+        amount: "0",
+        observedFrom: (HEAD - 1_000n).toString(),
+      } as never)
+      const historyStartBlock = vi.fn(async () => 5n)
+      mocks.fetchSipaEvents.mockResolvedValue([])
+      mocks.readSweepEvents.mockResolvedValue([])
+
+      await syncSipaDeposits({ ...deps, store: perPortal as never, historyStartBlock })
+
+      expect(historyStartBlock).toHaveBeenCalled()
+      expect(cursors.get(TUPLE.portal.toLowerCase())).toBe(HEAD)
+      expect(cursors.get(SUSDS_PORTAL.toLowerCase())).toBe(HEAD)
+    })
+
+    it("gives a new row's portal no cursor while its history start fails, so the next pass reads it again", async () => {
+      const { deps, store } = twoRows()
+      const cursors = new Map<string, bigint>([[TUPLE.portal.toLowerCase(), HEAD - 10n]])
+      const perPortal = {
+        ...store,
+        observedThrough: vi.fn(async (portal: string) => cursors.get(portal.toLowerCase())),
+        setObservedThrough: vi.fn(async (portal: string, block: bigint) => {
+          cursors.set(portal.toLowerCase(), block)
+        }),
+      }
+      store.records.set(SIPA_A, {
+        phase: "resolved",
+        messageSecret: SECRET_A.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        startTime: 1,
+        amount: "0",
+        observedFrom: (HEAD - 1_000n).toString(),
+      } as never)
+      mocks.fetchSipaEvents.mockResolvedValue([])
+      mocks.readSweepEvents.mockResolvedValue([])
+
+      await syncSipaDeposits({
+        ...deps,
+        store: perPortal as never,
+        historyStartBlock: async () => {
+          throw new Error("rpc down")
+        },
+      })
+
+      expect(cursors.get(TUPLE.portal.toLowerCase())).toBe(HEAD)
+      expect(cursors.has(SUSDS_PORTAL.toLowerCase())).toBe(false)
+
+      const historyStartBlock = vi.fn(async () => 5n)
+      await syncSipaDeposits({ ...deps, store: perPortal as never, historyStartBlock })
+
+      expect(historyStartBlock).toHaveBeenCalled()
+      expect(cursors.get(SUSDS_PORTAL.toLowerCase())).toBe(HEAD)
+    })
+
+    it("claims each sweep of one address through its own row's token, and ledgers both", async () => {
+      const { deps, store, daiService, susdsService } = twoRows()
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      bothSwept()
+
+      const result = await syncSipaDeposits(deps)
+
+      expect(result).toMatchObject({ discovered: 1, claimed: 2, failed: 0 })
+      expect(daiService.claimSweptDeposit).toHaveBeenCalledOnce()
+      expect(daiService.claimSweptDeposit).toHaveBeenCalledWith(
+        expect.objectContaining({ inboxIndex: 7n, amount: 990_000n }),
+      )
+      expect(susdsService.claimSweptDeposit).toHaveBeenCalledOnce()
+      expect(susdsService.claimSweptDeposit).toHaveBeenCalledWith(
+        expect.objectContaining({ inboxIndex: 8n, amount: 4_990_000_000_000_000_000n }),
+      )
+      const record = store.records.get(SIPA_A)!
+      expect(record.sweeps).toEqual([
+        expect.objectContaining({
+          inboxIndex: "7",
+          portal: TUPLE.portal,
+          l2Token: TUPLE.l2Token,
+          tokenAddress: DAI.address,
+          tokenSymbol: "DAI",
+          tokenDecimals: 6,
+          fee: "100",
+          netAmount: "990000",
+        }),
+        expect.objectContaining({
+          inboxIndex: "8",
+          portal: SUSDS_PORTAL,
+          l2Token: SUSDS_L2,
+          tokenAddress: SUSDS.address,
+          tokenSymbol: "sUSDS",
+          tokenDecimals: 18,
+          fee: "10000000000000000",
+          netAmount: "4990000000000000000",
+        }),
+      ])
+      // The record reads as its latest sweep, in that row's token and units.
+      expect(record).toMatchObject({
+        phase: "claimed",
+        claimedInboxIndexes: ["7", "8"],
+        tokenSymbol: "sUSDS",
+        tokenDecimals: 18,
+        amount: "4.99",
+        fee: "10000000000000000",
+      })
+    })
+
+    it("rebuilds both credited deposits on a fresh device from the event on either row's token", async () => {
+      const { deps, store, daiService, susdsService } = twoRows()
+      // A resolver broadcast notifies each row's L2 token, so both carry the one event.
+      mocks.fetchSipaEvents.mockImplementation(
+        async (_wallet: unknown, token: { toString(): string }) =>
+          [TUPLE.l2Token, SUSDS_L2].includes(token.toString()) ? [sipaEvent(SECRET_A)] : [],
+      )
+      bothSwept()
+
+      const result = await syncSipaDeposits(deps)
+
+      expect(mocks.fetchSipaEvents.mock.calls.map(([, token]) => token.toString()).sort()).toEqual(
+        [TUPLE.l2Token, SUSDS_L2].map((t) => t.toLowerCase()).sort(),
+      )
+      expect(result).toMatchObject({ discovered: 1, claimed: 2 })
+      expect(daiService.claimSweptDeposit).toHaveBeenCalledOnce()
+      expect(susdsService.claimSweptDeposit).toHaveBeenCalledOnce()
+      expect(store.records.get(SIPA_A)!.sweeps!.map((s) => s.tokenSymbol)).toEqual(["DAI", "sUSDS"])
+    })
+
+    /** The sUSDS portal's cap read fails; every other read answers. */
+    const susdsCapDown = (deps: SipaDepositSyncDeps) => {
+      ;(deps.publicClient as { readContract: unknown }).readContract = vi.fn(
+        async ({ address }: { address: string }) => {
+          if (address === SUSDS_PORTAL) throw new Error("cap read down")
+          return CAP
+        },
+      )
+    }
+    /** `balance` of `token` at the SIPA, nothing of the other; sweepable when it clears its fee. */
+    const holds = (token: Address, balance: bigint) =>
+      mocks.readSipaFundingStatus.mockImplementation(
+        async (_client: unknown, p: { token: string; fee: bigint; txAmountCap: bigint }) => {
+          const own = p.token === token ? balance : 0n
+          return {
+            balance: own,
+            scaledBalance: own,
+            fee: p.fee,
+            sweepable: own > p.fee && own - p.fee <= p.txAmountCap,
+          }
+        },
+      )
+
+    it("prices a balance on its own row though another row cannot be priced", async () => {
+      const { deps, store } = twoRows()
+      susdsCapDown(deps)
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([])
+      holds(DAI.address, 500n)
+
+      await syncSipaDeposits(deps)
+
+      expect(store.records.get(SIPA_A)).toMatchObject({
+        phase: "sweeping",
+        tokenSymbol: "DAI",
+        fee: "100",
+      })
+    })
+
+    it("drops a fee priced on another row when new funds sit on an unpriced row", async () => {
+      const store = makeStore()
+      store.records.set(SIPA_A, {
+        phase: "claimed",
+        messageSecret: SECRET_A.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        recipientHash: "0xset",
+        recoveryAddress: "0xset",
+        tokenAddress: DAI.address,
+        tokenSymbol: "DAI",
+        fee: "100",
+        netAmount: "900",
+        inboxIndex: "7",
+        claimedInboxIndexes: ["7"],
+        endTime: 1,
+        lastScanAt: 0,
+      })
+      const { deps } = twoRows()
+      susdsCapDown(deps)
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([])
+      holds(SUSDS.address, 2n * 10n ** 18n)
+
+      await syncSipaDeposits({ ...deps, store: store as never })
+
+      const record = store.records.get(SIPA_A)!
+      expect(record).toMatchObject({ tokenSymbol: "sUSDS", tokenDecimals: 18 })
+      expect(record.fee).toBeUndefined()
+    })
+
+    it("drops a fee priced on another row when the sweep lands on a row it cannot price", async () => {
+      const store = makeStore()
+      store.records.set(SIPA_A, {
+        phase: "sweeping",
+        messageSecret: SECRET_A.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        recipientHash: "0xset",
+        recoveryAddress: "0xset",
+        tokenAddress: DAI.address,
+        tokenSymbol: "DAI",
+        fee: "100",
+        amount: "1",
+        lastScanAt: 0,
+      })
+      const { deps, susdsService } = twoRows()
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([
+        { index: 8n, amount: 4_990_000_000_000_000_000n, blockNumber: 1n, txHash: TX_HASH },
+      ])
+      mocks.readDepositMessageKey.mockImplementation(async (_c: unknown, portal: string) =>
+        portal === SUSDS_PORTAL ? fr("0x8") : null,
+      )
+      mocks.readDepositFee.mockImplementation(async (_c: unknown, route: { token: string }) => {
+        if (route.token === SUSDS.address) throw new Error("fee read down")
+        return 100n
+      })
+
+      await syncSipaDeposits({ ...deps, store: store as never })
+
+      expect(susdsService.claimSweptDeposit).toHaveBeenCalledOnce()
+      const record = store.records.get(SIPA_A)!
+      expect(record).toMatchObject({ phase: "claimed", tokenSymbol: "sUSDS" })
+      expect(record.fee).toBeUndefined()
+      expect(record.sweeps![0]!.fee).toBeUndefined()
+    })
+
+    it("reads a SIPA whose intent no row prices, holding it unpriced", async () => {
+      const store = makeStore()
+      store.records.set(SIPA_A, {
+        phase: "broadcast",
+        intent: "registration",
+        messageSecret: SECRET_A.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        recipientHash: "0xset",
+        recoveryAddress: "0xset",
+      })
+      const { deps } = makeDeps(store)
+      mocks.fetchSipaEvents.mockResolvedValue([])
+      mocks.readSweepEvents.mockResolvedValue([])
+      holds(DAI.address, 500n)
+
+      const result = await syncSipaDeposits({
+        ...deps,
+        rows: [row(DAI, { intents: ["deposit"] })],
+      })
+
+      expect(result.failed).toBe(0)
+      const record = store.records.get(SIPA_A)!
+      expect(record).toMatchObject({ phase: "broadcast", tokenSymbol: "DAI" })
+      expect(record.fee).toBeUndefined()
+    })
+
+    it("names the row a swapped balance settles in", async () => {
+      const usdc = {
+        address: "0x00000000000000000000000000000000000000c6" as Address,
+        symbol: "USDC",
+        decimals: 6,
+      }
+      const { deps, store } = makeDeps()
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([])
+      holds(usdc.address, 5_000_000n)
+
+      await syncSipaDeposits({ ...deps, rows: [row(DAI, { swapped: [usdc] })] })
+
+      expect(store.records.get(SIPA_A)).toMatchObject({
+        tokenAddress: usdc.address,
+        rowToken: DAI.address,
+      })
+    })
+
+    it("holds a registration's balance to the rows it settles on, so sUSDS alone does not fund it", async () => {
+      const store = makeStore()
+      store.records.set(SIPA_A, {
+        phase: "broadcast",
+        intent: "registration",
+        messageSecret: SECRET_A.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        recipientHash: "0xset",
+        recoveryAddress: "0xset",
+      })
+      const { deps } = twoRows()
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([])
+      holds(SUSDS.address, 2n * 10n ** 18n)
+      const balances = vi.mocked(sdk.readSipaBalancesMany)
+      const original = balances.getMockImplementation()!
+      balances.mockImplementation(
+        async () => new Map([[SIPA_A, new Map([[SUSDS.address, 2n * 10n ** 18n]])]]),
+      )
+
+      try {
+        await syncSipaDeposits({ ...deps, store: store as never })
+      } finally {
+        balances.mockImplementation(original)
+      }
+
+      expect(store.records.get(SIPA_A)?.heldBalance).toBe("0")
+    })
+
+    it.each([
+      ["DAI first", () => [DAI.address, SUSDS.address]],
+      ["sUSDS first", () => [SUSDS.address, DAI.address]],
+    ])(
+      "prices each sweep on its own row whichever funding is seen first (%s)",
+      async (_, order) => {
+        const { deps, store } = twoRows()
+        const [first, second] = order()
+        mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+        mocks.readDepositFee.mockImplementation(async (_c: unknown, route: { token: string }) =>
+          route.token === SUSDS.address ? 260n : 250n,
+        )
+        // Pass 1: only the first token has arrived; the probe prices it on its row.
+        mocks.readSweepEvents.mockResolvedValue([])
+        holds(first!, 1000n)
+        await syncSipaDeposits(deps)
+        expect(store.records.get(SIPA_A)).toMatchObject({
+          tokenAddress: first,
+          fee: first === SUSDS.address ? "260" : "250",
+        })
+        // Pass 2: both swept in one tx, in either log order, while attribution names the other
+        // token's transfer as the first funding.
+        mocks.readFundingTransfers.mockImplementation(async (_c: unknown, token: string) =>
+          token === second
+            ? [
+                {
+                  from: "0x00000000000000000000000000000000000000f1",
+                  amount: 1000n,
+                  txHash: "0xf2",
+                  blockNumber: 1n,
+                },
+              ]
+            : [],
+        )
+        store.records.get(SIPA_A)!.fundingFromAddress = undefined
+        store.records.get(SIPA_A)!.lastScanAt = 0
+        const sweeps = [
+          { index: 7n, amount: 750n, blockNumber: 2n, txHash: TX_HASH },
+          { index: 8n, amount: 740n, blockNumber: 2n, txHash: TX_HASH },
+        ]
+        mocks.readSweepEvents.mockResolvedValue(first === DAI.address ? sweeps : sweeps.reverse())
+        mocks.readDepositMessageKey.mockImplementation(
+          async (_c: unknown, portal: string, _tx: string, index: bigint) =>
+            (index === 7n) === (portal.toLowerCase() === TUPLE.portal.toLowerCase())
+              ? fr(`0x${index}`)
+              : null,
+        )
+        await syncSipaDeposits(deps)
+
+        const record = store.records.get(SIPA_A)!
+        const fees = Object.fromEntries(record.sweeps!.map((s) => [s.tokenSymbol, s.fee]))
+        expect(fees).toEqual({ DAI: "250", sUSDS: "260" })
+        const latest = record.sweeps!.find((s) => s.inboxIndex === record.inboxIndex)!
+        expect(record.fee).toBe(latest.fee)
+      },
+    )
+
+    it("prices an unswept SIPA on the row of the token it holds", async () => {
+      const { deps, store } = twoRows()
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([])
+      mocks.readDepositFee.mockImplementation(async (_client: unknown, route: { token: string }) =>
+        route.token === SUSDS.address ? 10_000_000_000_000_000n : 100n,
+      )
+      mocks.readSipaFundingStatus.mockImplementation(
+        async (_client: unknown, p: { token: string; fee: bigint }) => {
+          const balance = p.token === SUSDS.address ? 2n * 10n ** 18n : 0n
+          return { balance, scaledBalance: balance, fee: p.fee, sweepable: balance > p.fee }
+        },
+      )
+
+      await syncSipaDeposits(deps)
+
+      expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ token: SUSDS.address, fee: 10_000_000_000_000_000n }),
+      )
+      expect(store.records.get(SIPA_A)).toMatchObject({
+        phase: "sweeping",
+        tokenSymbol: "sUSDS",
+        tokenDecimals: 18,
+        amount: "2",
+        fee: "10000000000000000",
+      })
+      // Each row's portal cap is read once.
+      expect(mocks.readTxAmountCap).toHaveBeenCalledTimes(2)
+    })
+  })
+
   /** A receipt in which the sweep moved `value` of `token` off the SIPA. */
   const sweepReceipt = (token: Address, value: bigint) => ({
     logs: [
@@ -444,7 +932,7 @@ describe("syncSipaDeposits", () => {
   it("ledgers a claimed sweep with what its receipt took off the SIPA, dated at its block", async () => {
     const { deps, store } = makeDeps()
     ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt = vi.fn(
-      async () => sweepReceipt(deps.token.address, 1_000_140n),
+      async () => sweepReceipt(DAI.address, 1_000_140n),
     )
     mocks.readBlockTimeMs.mockResolvedValue(1_700_000_000_000)
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
@@ -505,7 +993,7 @@ describe("syncSipaDeposits", () => {
     const { deps, tokenService } = makeDeps(store)
     ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt = vi.fn(
       async ({ hash }: { hash: string }) =>
-        sweepReceipt(deps.token.address, hash === "0xsweep7" ? 1_000_140n : 4_000_140n),
+        sweepReceipt(DAI.address, hash === "0xsweep7" ? 1_000_140n : 4_000_140n),
     )
     mocks.readBlockTimeMs.mockImplementation(async (_client: unknown, block: bigint) =>
       block === START + 5n ? 1_700_000_000_000 : 1_700_000_500_000,
@@ -751,8 +1239,7 @@ describe("syncSipaDeposits", () => {
 
       const result = await syncSipaDeposits({
         ...deps,
-        token: { ...deps.token, decimals: 18 },
-        fundingTokens: [deps.token, usdc],
+        rows: [row({ ...DAI, decimals: 18 }, { swapped: [usdc] })],
       })
 
       expect(result).toMatchObject({ discovered: 1, active: 1 })
@@ -787,18 +1274,17 @@ describe("syncSipaDeposits", () => {
       sweepable: false,
     })
     vi.mocked(sdk.readSipaBalancesMany).mockResolvedValueOnce(
-      new Map([[SIPA_A, new Map([[deps.token.address, 700n]])]]),
+      new Map([[SIPA_A, new Map([[DAI.address, 700n]])]]),
     )
 
     await syncSipaDeposits({
       ...deps,
-      token: { ...deps.token, decimals: 18 },
-      fundingTokens: [deps.token, usdc],
+      rows: [row({ ...DAI, decimals: 18 }, { swapped: [usdc] })],
     })
 
     expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ token: deps.token.address, balance: 700n }),
+      expect.objectContaining({ token: DAI.address, balance: 700n }),
     )
     expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
       expect.anything(),
@@ -852,8 +1338,7 @@ describe("syncSipaDeposits", () => {
 
     await syncSipaDeposits({
       ...deps,
-      token: { ...deps.token, decimals: 18 },
-      fundingTokens: [deps.token, usdc],
+      rows: [row({ ...DAI, decimals: 18 }, { swapped: [usdc] })],
     })
 
     expect(store.records.get(SIPA_A)).toMatchObject({
@@ -875,8 +1360,7 @@ describe("syncSipaDeposits", () => {
       }
       const syncDeps = {
         ...deps,
-        token: { ...deps.token, decimals: 18 },
-        fundingTokens: [deps.token, usdc],
+        rows: [row({ ...DAI, decimals: 18 }, { swapped: [usdc] })],
       }
       ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt = vi.fn(
         async () => ({
@@ -912,7 +1396,7 @@ describe("syncSipaDeposits", () => {
       expect(store.records.get(SIPA_A)).toMatchObject({
         phase: settled ? "claimed" : "pendingClaim",
         amount: "4",
-        tokenAddress: deps.token.address,
+        tokenAddress: DAI.address,
         tokenSymbol: "DAI",
         tokenDecimals: 18,
         fundingTxHash: "0xfund",
@@ -946,7 +1430,7 @@ describe("syncSipaDeposits", () => {
     const getTransactionReceipt = vi.fn(async () => ({
       logs: [
         {
-          address: deps.token.address,
+          address: DAI.address,
           topics: encodeEventTopics({
             abi: erc20Abi,
             eventName: "Transfer",
@@ -964,8 +1448,7 @@ describe("syncSipaDeposits", () => {
     ])
     const syncDeps = {
       ...deps,
-      token: { ...deps.token, decimals: 18 },
-      fundingTokens: [deps.token, usdc],
+      rows: [row({ ...DAI, decimals: 18 }, { swapped: [usdc] })],
     }
 
     await syncSipaDeposits(syncDeps)
@@ -981,7 +1464,7 @@ describe("syncSipaDeposits", () => {
 
     // A batched tx that moved two accepted tokens out of the SIPA names neither.
     getTransactionReceipt.mockResolvedValueOnce({
-      logs: [usdc.address, deps.token.address].map((address) => ({
+      logs: [usdc.address, DAI.address].map((address) => ({
         address,
         topics: encodeEventTopics({
           abi: erc20Abi,
@@ -1479,7 +1962,7 @@ describe("syncSipaDeposits", () => {
   })
 
   it("reports progress over the pass's unique items, failed ones included", async () => {
-    const { deps } = makeDeps()
+    const { deps, tokenService } = makeDeps()
     mocks.fetchSipaEvents.mockResolvedValue([
       sipaEvent(SECRET_A),
       sipaEvent(SECRET_A),
@@ -1488,7 +1971,7 @@ describe("syncSipaDeposits", () => {
     mocks.readSweepEvents.mockResolvedValue([
       { index: 3n, amount: 100_000n, blockNumber: 1n, txHash: TX_HASH },
     ])
-    deps.tokenService.claimSweptDeposit.mockRejectedValueOnce(new Error("pxe hiccup"))
+    tokenService.claimSweptDeposit.mockRejectedValueOnce(new Error("pxe hiccup"))
     const progress: [number, number][] = []
     await syncSipaDeposits({ ...deps, onProgress: (done, total) => progress.push([done, total]) })
     expect(progress).toEqual([
@@ -2099,6 +2582,28 @@ describe("syncSipaDeposits observation windows", () => {
     expect(store.records.get(SIPA_A)?.pendingSweeps).toBeUndefined()
   })
 
+  it("claims a pending sweep at the fee saved for it, though the row was repriced since", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValueOnce([
+      { index: 7n, amount: 990_000n, blockNumber: HEAD - 5_000n, txHash: TX_HASH },
+    ])
+    mocks.isL1ToL2MessageReady.mockResolvedValueOnce(false)
+
+    await syncSipaDeposits(deps)
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "pendingClaim", fee: "100" })
+
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readDepositFee.mockResolvedValue(250n)
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      fee: "100",
+      sweeps: [expect.objectContaining({ inboxIndex: "7", fee: "100" })],
+    })
+  })
+
   it("processes a sweep that is both observed and pending once", async () => {
     const store = makeStore()
     store.cursor = HEAD - 1n
@@ -2292,8 +2797,7 @@ describe("syncSipaDeposits observation windows", () => {
     )
     const syncDeps = {
       ...deps,
-      token: { ...deps.token, decimals: 18 },
-      fundingTokens: [deps.token, usdc],
+      rows: [row({ ...DAI, decimals: 18 }, { swapped: [usdc] })],
     }
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValueOnce([
@@ -2433,7 +2937,7 @@ describe("syncSipaDeposits observation windows", () => {
       { index: 7n, amount: 990_000n, blockNumber: HEAD - 5n, txHash: TX_HASH },
     ])
 
-    await syncSipaDeposits({ ...deps, tokenService: undefined, observeOnly: true })
+    await syncSipaDeposits({ ...deps, tokenServiceFor: undefined, observeOnly: true })
 
     expect(store.records.get(SIPA_A)).toMatchObject({ heldBalance: "0", sweepTxHash: TX_HASH })
   })
@@ -2446,7 +2950,7 @@ describe("syncSipaDeposits observation windows", () => {
       { index: 7n, amount: 990_000n, blockNumber: HEAD - 5n, txHash: TX_HASH },
     ])
 
-    await syncSipaDeposits({ ...deps, tokenService: undefined, observeOnly: true })
+    await syncSipaDeposits({ ...deps, tokenServiceFor: undefined, observeOnly: true })
 
     expect(mocks.fetchSipaEvents).not.toHaveBeenCalled()
     expect(mocks.isL1ToL2MessageReady).not.toHaveBeenCalled()
@@ -2472,10 +2976,10 @@ describe("syncSipaDeposits observation windows", () => {
       sweepable: true,
     })
 
-    await syncSipaDeposits({ ...deps, tokenService: undefined, observeOnly: true })
+    await syncSipaDeposits({ ...deps, tokenServiceFor: undefined, observeOnly: true })
 
     const record = store.records.get(SIPA_A)!
-    expect(record).toMatchObject({ heldBalance: "1000000", tokenAddress: deps.token.address })
+    expect(record).toMatchObject({ heldBalance: "1000000", tokenAddress: DAI.address })
     expect(isUnfundedSipaDeposit(record as never)).toBe(false)
     // Its clock starts at the funds, not at the hand-out.
     expect(record.startTime).toBeGreaterThan(1)
@@ -2499,7 +3003,7 @@ describe("syncSipaDeposits observation windows", () => {
       sweepable: true,
     })
 
-    await syncSipaDeposits({ ...deps, tokenService: undefined, observeOnly: true })
+    await syncSipaDeposits({ ...deps, tokenServiceFor: undefined, observeOnly: true })
 
     expect(store.records.get(SIPA_A)?.startTime).toBe(5_000)
   })
@@ -2510,11 +3014,11 @@ describe("syncSipaDeposits observation windows", () => {
     store.records.set(SIPA_A, observedRecord())
     const { deps } = makeDeps(store)
 
-    await syncSipaDeposits({ ...deps, tokenService: undefined, observeOnly: true })
+    await syncSipaDeposits({ ...deps, tokenServiceFor: undefined, observeOnly: true })
     expect(mocks.readSipaFundingStatus).not.toHaveBeenCalled()
 
     store.records.set(SIPA_A, observedRecord({ rescanFrom: (HEAD - 50n).toString() }))
-    await syncSipaDeposits({ ...deps, tokenService: undefined, observeOnly: true })
+    await syncSipaDeposits({ ...deps, tokenServiceFor: undefined, observeOnly: true })
     expect(mocks.readSipaFundingStatus).toHaveBeenCalled()
   })
 
@@ -2587,19 +3091,21 @@ describe("syncSipaDeposits observation windows", () => {
     })
   })
 
-  it("spends no floor read when the swept record already carries its fee", async () => {
+  it("prices a claimed sweep off its own row once per pass, and reads no cap", async () => {
     const store = makeStore()
     store.records.set(SIPA_A, { phase: "claimed", startTime: 1, amount: "0.99", fee: "100" })
     const { deps } = makeDeps(store)
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([
       { index: 7n, amount: 990_000n, blockNumber: 11_000_000n, txHash: TX_HASH },
+      { index: 8n, amount: 500_000n, blockNumber: 11_000_001n, txHash: TX_HASH },
     ])
 
     await syncSipaDeposits(deps)
 
-    expect(mocks.readDepositFee).not.toHaveBeenCalled()
+    expect(mocks.readDepositFee).toHaveBeenCalledTimes(1)
     expect(mocks.readTxAmountCap).not.toHaveBeenCalled()
+    expect(store.records.get(SIPA_A)!.sweeps!.map((s) => s.fee)).toEqual(["100", "100"])
   })
 
   it("stamps the fee on a deposit swept before the wallet's first scan", async () => {
@@ -2943,7 +3449,7 @@ describe("syncSipaDeposits funding attribution", () => {
       return [{ from: FUNDER, amount: 1n, blockNumber: 9n, txHash: "0xdai" }]
     })
 
-    await syncSipaDeposits({ ...deps, fundingTokens: [deps.token, usdc] })
+    await syncSipaDeposits({ ...deps, rows: [row(DAI, { swapped: [usdc] })] })
 
     expect(store.records.get(SIPA_A)).toMatchObject({
       fundingTxHash: "0xusdc",
@@ -2974,12 +3480,12 @@ describe("syncSipaDeposits funding attribution", () => {
         : [{ from: FUNDER, amount: 1n, blockNumber: 4n, txHash: "0xdai" }],
     )
 
-    await syncSipaDeposits({ ...deps, fundingTokens: [deps.token, usdc] })
+    await syncSipaDeposits({ ...deps, rows: [row(DAI, { swapped: [usdc] })] })
 
     expect(store.records.get(SIPA_A)).toMatchObject({
       fundingTxHash: "0xdai",
       fundingFromAddress: FUNDER,
-      tokenAddress: deps.token.address,
+      tokenAddress: DAI.address,
       tokenSymbol: "DAI",
     })
   })

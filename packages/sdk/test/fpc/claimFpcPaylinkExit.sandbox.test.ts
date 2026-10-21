@@ -556,9 +556,10 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
             },
           }),
           operationExecutor,
-          depositSubsidy,
           chainId: 31337n,
-          tokens: [l1Deployment.testToken],
+          routes: [
+            { token: l1Deployment.testToken, portal: l1Deployment.tokenPortal, depositSubsidy },
+          ],
         })
       const SLICE = 5n * 10n ** 17n + WITHDRAW_RELAYER_TIP
       const burnTo = (sipa: RegistrationSipa) => ({

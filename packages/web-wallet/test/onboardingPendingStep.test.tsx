@@ -166,6 +166,9 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => 0n,
   activeWithdrawalFee: async () => 0n,
+  activeWithdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutorAt: async () => ({ fee: 0n }),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("react-router-dom", async (importOriginal) => {
@@ -478,6 +481,13 @@ vi.mock("../src/features/paylink/registrationProverTip", async () => {
       }
     },
   }
+})
+// The registration's table lists only the fixtures' deposit token.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () =>
+    singleToken("0x00000000000000000000000000000000000000d4"),
+  )
 })
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
 // no L1. The tuple carries portal/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
@@ -6380,6 +6390,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         recipientProvenance: "saved-recipient",
         amount: "0.61",
         tokenSymbol: "DAI",
+        tokenDecimals: 18,
         phase: "submitting",
         startTime: Date.now(),
       })
@@ -6412,6 +6423,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         recipientProvenance: "saved-recipient",
         amount: "1.7",
         tokenSymbol: "DAI",
+        tokenDecimals: 18,
         phase: "submitting",
         startTime: Date.now(),
       })
@@ -6935,6 +6947,7 @@ describe("deposit terms step — before any passkey prompt", () => {
           paylinkId: "id:paylink-frag",
           amount: "19.65",
           tokenSymbol: "DAI",
+          tokenDecimals: 18,
           phase: "l2_mined",
           l2TxHash: BURN_HASH,
           startTime: Date.now(),

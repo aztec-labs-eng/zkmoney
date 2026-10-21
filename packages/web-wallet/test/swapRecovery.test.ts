@@ -139,6 +139,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   recipientProvenance: "saved-recipient",
   amount: "210",
   tokenSymbol: "DAI",
+  tokenDecimals: 18,
   phase: "swapping",
   startTime: NOW - SWAP_STUCK_THRESHOLD_MS,
   phaseEnteredAt: NOW - SWAP_STUCK_THRESHOLD_MS,

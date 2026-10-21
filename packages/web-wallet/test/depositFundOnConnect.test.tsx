@@ -12,7 +12,8 @@ import type { Hex } from "viem"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
+const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
+const quotedIntents = vi.hoisted(() => [] as unknown[])
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
@@ -32,15 +33,23 @@ const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
-vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts: vi.fn(async () => ({
-    fee: "0.25",
-    token: MANIFEST_TOKEN,
-    sweepFeeAtomic: 250_000_000_000_000_000n,
-    txAmountCap: 5166n * 10n ** 18n,
-  })),
-}))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  const tokens = singleToken(MANIFEST_TOKEN, "TEST")
+  return mockLoadDepositFacts(
+    importOriginal,
+    () => tokens,
+    async (_token?: unknown, intent?: unknown) => {
+      quotedIntents.push(intent)
+      return {
+        fee: "0.25",
+        token: MANIFEST_TOKEN,
+        sweepFeeAtomic: 250_000_000_000_000_000n,
+        txAmountCap: 5166n * 10n ** 18n,
+      }
+    },
+  )
+})
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -251,6 +260,8 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     )
     walletLands()
     await render(upgrade())
+    // An upgrade is quoted on its own row.
+    expect(quotedIntents.at(-1)).toBe("metadata")
     await act(async () => buttonContaining("Deposit from")!.click())
     expect(create).toHaveBeenCalled()
     expect(sheets()).toBe(0)

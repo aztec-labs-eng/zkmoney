@@ -16,7 +16,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, formatUnits, parseUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   ContractService,
   createWithdrawEventSource,
@@ -32,6 +32,7 @@ import {
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type TokenService,
+  type WithdrawalExecutorKind,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
@@ -56,7 +57,7 @@ import {
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { currentTxAmountCap, portalDomain } from "../token/oxideToken"
+import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -67,7 +68,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import { withdrawalExecutorFee } from "./withdrawalFee"
+import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -88,14 +89,16 @@ function l1Client() {
   return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
 }
 
-/** The live deployment's withdrawal coordinates, stamped on every new record. */
+/** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
 export async function currentDeployment(
   source?: OxideEnvTuple,
 ): Promise<WithdrawalDeployment | undefined> {
   const config = getConfig()
   const tuple = source ?? (await getOxideTuple(config))
   const wiring = resolveWithdrawalWiring(tuple)
-  return wiring ? { portal: wiring.portal, l2Token: wiring.l2Token } : undefined
+  return wiring
+    ? { portal: wiring.portal, l2Token: wiring.l2Token, executor: wiring.plainWithdrawalExecutor }
+    : undefined
 }
 
 /**
@@ -150,11 +153,18 @@ export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
+  /** The kind of each executor the token's burns name; plain when absent. */
+  executorKind?: (executor: Address) => WithdrawalExecutorKind
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
+  /** `executorKind` may not know every executor: the pass runs, then fails, so a later call scans again. */
+  partial?: boolean
 }
 
-/** Each token's pass, kept for the page load; a failed one is dropped so a later mount tries again. */
+/**
+ * Each token's pass, kept for the page load. A failed one, or one that skipped a burn whose
+ * executor it could not read, is dropped so a later call tries again.
+ */
 const rescans = new Map<string, Promise<WithdrawalRecord[]>>()
 
 /**
@@ -173,11 +183,16 @@ export async function rescanWithdrawals(
     const key = token.tuple?.l2Token ?? "main"
     let pass = rescans.get(key)
     if (!pass) {
-      const made = rescanToken(wallet, token)
-      rescans.set(key, made)
-      made.catch(() => {
+      const forget = () => {
         if (rescans.get(key) === made) rescans.delete(key)
+      }
+      const made = rescanToken(wallet, token, forget).then((records) => {
+        if (token.partial)
+          throw new Error(`rescan ${token.label ?? key} ran without every executor`)
+        return records
       })
+      rescans.set(key, made)
+      made.catch(forget)
       pass = made
     }
     rebuilt.push(...(await pass))
@@ -187,7 +202,8 @@ export async function rescanWithdrawals(
 
 async function rescanToken(
   wallet: ObsidionWallet,
-  { tokenService, tuple, label }: RescanToken,
+  { tokenService, tuple, label, executorKind = () => "plain" }: RescanToken,
+  forget: () => void,
 ): Promise<WithdrawalRecord[]> {
   const identity = loadWalletIdentity()
   if (!identity) return []
@@ -200,17 +216,19 @@ async function rescanToken(
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
-      portal: await portalDomain(deployment.portal as Address),
+      portal: await portalDomainOfToken(deployment.l2Token),
       accountAddress: identity.address,
-      plainWithdrawalExecutor: wiring.plainWithdrawalExecutor,
+      // Every executor the account's burns name, not only the one the bridge lists today.
+      readExecutor: (address) =>
+        withdrawalExecutorAt(address, executorKind(address)).catch((err) => {
+          forget()
+          throw err
+        }),
     }),
     store: getWithdrawalStore(),
     tokenSymbol: token.symbol,
-    // A Savings burn releases through the Sky withdrawal executor, which takes no fee.
-    ...(tuple ? {} : { withdrawalFee: await withdrawalExecutorFee(deployment) }),
-    deployment: tuple
-      ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
-      : await currentDeployment(),
+    tokenDecimals: token.decimals,
+    deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
         `[withdrawGateway] rescan ${
@@ -504,7 +522,8 @@ async function submitSponsoredWithdrawalFlow(
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   onStage("building")
-  const amount = parseUnits(amountDisplay, DEFAULT_DECIMALS)
+  const { decimals } = await deps.tokenService.fetchTokenInformation()
+  const amount = parseUnits(amountDisplay, decimals)
   assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
   const ctx = await burnContext(deps, recipient)
   const swap = await planSwapLeg(
@@ -537,7 +556,13 @@ export async function burnContext(deps: WithdrawDeps, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const tuple = await getOxideTuple(getConfig())
-  return { tokenSymbol: token.symbol, sponsor, tuple, deployment: await currentDeployment(tuple) }
+  return {
+    tokenSymbol: token.symbol,
+    tokenDecimals: token.decimals,
+    sponsor,
+    tuple,
+    deployment: await currentDeployment(tuple),
+  }
 }
 
 export type BurnContext = Awaited<ReturnType<typeof burnContext>>
@@ -576,7 +601,7 @@ async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
 export async function runSponsoredBurn(
   op: OperationHandle,
   deps: WithdrawDeps,
-  { tokenSymbol, sponsor, tuple, deployment }: BurnContext,
+  { tokenSymbol, tokenDecimals, sponsor, tuple, deployment }: BurnContext,
   input: SponsoredBurnInput,
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
@@ -593,12 +618,13 @@ export async function runSponsoredBurn(
       recipient,
       recipientProvenance: "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
-      amount: formatUnits(amount, DEFAULT_DECIMALS),
+      amount: formatUnits(amount, tokenDecimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(exit.proverTip ? { proverTip: exit.proverTip.toString() } : {}),
       tokenSymbol,
+      tokenDecimals,
       phase: "submitting",
       startTime: Date.now(),
       deployment,

@@ -109,7 +109,7 @@ export const useAuthenticator: UseAuthenticator = () => {
   const service = getAuthService()
   if (obsidionWallet) {
     service.setAddressDeriver(async (msk, pubkeyHex) =>
-      (await obsidionWallet.deriveAccountAddress(msk, pubkeyHex)).toString(),
+      (await obsidionWallet.deriveAccountAddress(msk, [pubkeyHex])).toString(),
     )
     service.setAccountReader(readStoredAccount)
   }

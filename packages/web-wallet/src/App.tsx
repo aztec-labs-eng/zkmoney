@@ -32,6 +32,7 @@ import {
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { proveTxPerfLogsEnabled } from "./config/features"
+import { fleetUrl } from "./config/oxideTuple"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
@@ -120,7 +121,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
 import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
-import { oxideTokenImmutablesOf } from "./features/token/oxideToken"
+import { connectFleetSigner, oxideTokenImmutablesOf } from "./features/token/oxideToken"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
@@ -163,8 +164,7 @@ function createAppServices(node: AztecNode) {
     screener: config.predicate
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
-    // TEE co-signer for oxide-token operations. Portal comes from the oxide
-    // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
+    // The Main token's co-signer, following the manifest tuple; it shares every token's fleet signers.
     assetOptions: {
       // Without this seed TokenStorage stays empty and
       // every loadAssets short-circuits to an empty asset list — no balance.
@@ -172,7 +172,8 @@ function createAppServices(node: AztecNode) {
       teeSignerSource: createOxideTeeSignerSource({
         l1RpcUrl: config.l1RpcUrl,
         l1Chain: config.l1Chain,
-        transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
+        transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
+        connect: connectFleetSigner,
       }),
     },
     node,

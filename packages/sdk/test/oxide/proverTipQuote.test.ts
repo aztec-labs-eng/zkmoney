@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import { ProverSubsidyAbi } from "@oxide/l1-contracts"
-import { priceFeedForChainId } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import { quoteProverTip } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
 import type { PublicClient } from "viem"
 
 import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../src/oxide/proverTipQuote.js"
+import { ethUsdFeedOf } from "../../src/oxide/tipQuote.js"
 
 const SUBSIDY = `0x${"22".repeat(20)}` as const
 const NOW = 1_800_000_000n
@@ -71,7 +71,7 @@ describe("quoteWithdrawalProverTip", () => {
     await quote(c)
 
     expect(c.readContract.mock.calls[0]![0]).toMatchObject({
-      address: priceFeedForChainId(1n).toString(),
+      address: ethUsdFeedOf({ chainId: 1n }),
       functionName: "latestRoundData",
     })
   })
@@ -89,6 +89,26 @@ describe("quoteWithdrawalProverTip", () => {
     })
     expect(result.subsidy).toBe(subsidy)
     expect(result.proverTip).toBe(toCents(upstreamTip(100n * GWEI, { subsidy })))
+  })
+
+  it("prices the tip in the portal token's units, net of its subsidy, rounded up to a hundredth", async () => {
+    // A $2, 6-dec token: a hundredth of it is 10,000 units.
+    const tokenPrice = { usdPerToken: 2n * 10n ** 18n, decimals: 6 }
+    const subsidy = 1_234_567n
+    const result = await quoteWithdrawalProverTip(
+      client({ gasPrice: 100n * GWEI, subsidy }) as unknown as PublicClient,
+      { chainId: 1n, proverSubsidy: SUBSIDY, token: { kind: "fixed", price: tokenPrice } },
+    )
+    const tip = quoteProverTip({
+      gasPriceWei: (100n * GWEI * 15_000n) / 10_000n,
+      usdPerEth: USD_PER_ETH,
+      tokenPrice,
+      subsidyForOneClaim: subsidy,
+      checkpointCount: 1n,
+    })
+
+    expect(tip % 10_000n).not.toBe(0n)
+    expect(result.proverTip).toBe(((tip + 9_999n) / 10_000n) * 10_000n)
   })
 
   it("quotes zero when the subsidy covers the proof", async () => {

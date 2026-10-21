@@ -65,19 +65,6 @@ describe("loadConfig", () => {
       expect(loadConfig(sandboxEnv).enclaveUrl).toBe("/svc/enclave")
     })
 
-    it("gives Savings its own enclave: its sandbox proxy, or the manifest's URL off sandbox", () => {
-      expect(loadConfig(sandboxEnv).savingsEnclaveUrl).toBe("/svc/enclave-sky")
-      expect(loadConfig(testnetEnv).savingsEnclaveUrl).toBe("")
-      expect(
-        loadConfig({ ...testnetEnv, VITE_SAVINGS_ENCLAVE_URL: "/svc/enclave-sky" })
-          .savingsEnclaveUrl,
-      ).toBe("/svc/enclave-sky")
-      // Main's override does not move Savings.
-      expect(loadConfig({ ...sandboxEnv, VITE_ENCLAVE_URL: "/x" }).savingsEnclaveUrl).toBe(
-        "/svc/enclave-sky",
-      )
-    })
-
     it("honors an explicit proxy override for a CORS-free tier", () => {
       expect(loadConfig({ ...testnetEnv, VITE_ENCLAVE_URL: "/svc/enclave" }).enclaveUrl).toBe(
         "/svc/enclave",

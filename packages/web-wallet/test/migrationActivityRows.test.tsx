@@ -56,6 +56,11 @@ vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
   useRegistrationDepositEntry: () => registrationEntry.value,
 }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))
+// No deposit row is read here, so each deposit shows at the default decimals.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () => undefined)
+})
 
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
 const { STUCK_SUBLINE } = await import("../src/ui/screens/activityView")
@@ -79,6 +84,7 @@ function burn(phase: WithdrawalPhase, endTime?: number): WithdrawalRecord {
     relayerTip: (10n ** 17n).toString(),
     arrivalFee: (3n * 10n ** 17n).toString(),
     tokenSymbol: "DAI",
+    tokenDecimals: 18,
     phase,
     startTime: 1_000,
     endTime,

@@ -1,9 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
-import { Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
 import type { PublicClient } from "viem"
-import { depositTokensFor } from "../src/features/deposit/loadDepositFacts"
 import {
   linkDeployment,
   RequestDecimalsMismatchError,
@@ -17,7 +15,7 @@ import {
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
 const L2 = `0x${"cc".repeat(32)}`
-const TOKEN = `0x${"22".repeat(20)}`
+const TOKEN = `0x${"22".repeat(20)}` as const
 const IMPLEMENTATION = `0x${"77".repeat(20)}`
 const PORTAL = `0x${"88".repeat(20)}`
 const FEE = 250_000n
@@ -101,7 +99,7 @@ function deps(resolveRequester: () => Promise<RegistryTagResolution> = async () 
     publicClient: l1(),
     resolveRequester,
     chainId: 11155111,
-    network: Network.SANDBOX,
+    acceptedTokens: [TOKEN],
   }
 }
 
@@ -173,10 +171,10 @@ describe("resolveAccountlessRequest", () => {
   })
 
   it("asks the resolver when the embedded SIPA holds another accepted token", async () => {
-    const usdc = depositTokensFor(Network.MAINNET)[1].address!
+    const usdc = `0x${"c0".repeat(20)}` as const
     const result = await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), {
       ...deps(),
-      network: Network.MAINNET,
+      acceptedTokens: [TOKEN, usdc],
       publicClient: l1(6, { [SIPA]: { tokens: { [usdc]: 1n } } }),
     })
     expect(result.sipaAddress).toBe(CCIP_SIPA)

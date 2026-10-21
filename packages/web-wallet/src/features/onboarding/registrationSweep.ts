@@ -34,7 +34,7 @@ import {
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig, l1Transport } from "../../config/env"
-import { oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import { getFeeTokenBridgeTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import {
   AlreadySweptError,
   assertSweepCapacity,
@@ -168,21 +168,24 @@ export async function manualRegistrationSweep(
     : controllerSchedule
   const priced = schedule !== undefined && schedule.fee === BigInt(record.fee)
   const floor = priced ? registrationFloor(schedule) : undefined
-  // The pre-flight checks the same cap the sweep enforces, so an unread cap signs nothing.
-  const cap = await txAmountCap(publicClient, requireTupleField(tuple, "portal") as Address).catch(
-    () => undefined,
-  )
+  // The pre-flight checks the same cap the sweep enforces, the fee token row's, so an unread cap signs nothing.
+  const cap = await getFeeTokenBridgeTuple(config)
+    .then((fee) => txAmountCap(publicClient, requireTupleField(fee, "portal") as Address))
+    .catch(() => undefined)
   // The SIPA swaps whichever accepted token it holds into the fee token at sweep time, and the
   // controller floors what lands, so a swapped deposit is judged on the least the swap may settle.
-  const tokens = sipaFundingTokens(config.network, record.depositToken as Address)
+  const tokens = await sipaFundingTokens(config, record.depositToken as Address, "registration")
   const covers = (balance: bigint, sent: SipaFundingToken) =>
     floor !== undefined && settledBalance(tokens[0], sent, balance) >= floor
+  const fee = BigInt(record.fee)
   const { token, status } = await readSipaFunding(publicClient, {
     sipa: record.sipaAddress as Address,
-    feeToken: tokens[0],
-    fundingTokens: tokens,
-    fee: BigInt(record.fee),
-    txAmountCap: cap ?? 0n,
+    routes: tokens.map((sent) => ({
+      token: sent,
+      settlesIn: tokens[0],
+      fee,
+      txAmountCap: cap ?? 0n,
+    })),
     accepted: floor === undefined ? undefined : covers,
     decided: floor !== undefined && cap !== undefined,
   })

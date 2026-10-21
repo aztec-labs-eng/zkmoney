@@ -23,6 +23,8 @@ export interface FakeCapacity {
   keyFails?: boolean
   /** Keys whose stores were asked for, by key id. */
   keys?: string[]
+  /** The rows the active key was asked for; undefined for the pinned bridge's. */
+  rowTokens?: (string | undefined)[]
   /** Bump between tests so each starts from a new store and a new read. */
   epoch?: number
 }
@@ -30,7 +32,8 @@ export interface FakeCapacity {
 export function fakeCapacityStore(capacity: FakeCapacity) {
   const stores = new Map<string, PortalCapacityStore>()
   return {
-    activeCapacityKey: async () => {
+    activeCapacityKey: async (rowToken?: string) => {
+      capacity.rowTokens?.push(rowToken)
       if (capacity.keyFails) throw new Error("manifest unavailable")
       return FAKE_ACTIVE_KEY
     },

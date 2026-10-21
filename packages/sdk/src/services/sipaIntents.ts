@@ -35,10 +35,13 @@ import {
 } from "@oxide/l1-contracts"
 import {
   broadcastL1Operation,
+  broadcastL1OperationPair,
   type L1OperationBroadcaster,
+  type L1OperationPairBroadcaster,
 } from "@oxide/oxide-client/broadcaster_calls.js"
 import { notifySipaRecipient, type SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
 import {
+  encodeL1OperationCalldata,
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
@@ -159,21 +162,33 @@ export interface SipaNotification {
   intentHash: Hex
 }
 
+/** The Broadcaster calls a SIPA broadcast makes: one operation per call, or two in the pair tier. */
+export type SipaOperationBroadcaster = L1OperationBroadcaster & L1OperationPairBroadcaster
+
+const fitsPairTier = (operation: BroadcastL1Operation) =>
+  encodeL1OperationCalldata(operation.calldata).tier.method === "broadcast_l1_operation_2k"
+
 /**
- * Publish a SIPA: the token's `SIPA` event to its recipient, then the L1 operations that sweep it.
- * The calls must ride one L2 tx.
+ * Publish a SIPA: the token's `SIPA` event to its recipient, then the L1 operations that sweep it. The calls must ride
+ * one L2 tx, and a sponsored tx carries at most `MAX_SPONSORED_CALLS`, so operations that fit the 2k tier ride two per
+ * call.
  */
 export function buildSipaBroadcast(
   token: SipaNotifier,
-  broadcaster: L1OperationBroadcaster,
+  broadcaster: SipaOperationBroadcaster,
   notification: SipaNotification,
   operations: BroadcastL1Operation[],
 ): ContractFunctionInteraction[] {
   const { recipient, ...event } = notification
-  return [
-    notifySipaRecipient(token, recipient, event),
-    ...operations.map((operation) => broadcastL1Operation(broadcaster, operation)),
-  ]
+  const pairable = operations.filter(fitsPairTier)
+  const pairs = Array.from({ length: Math.floor(pairable.length / 2) }, (_, i) =>
+    broadcastL1OperationPair(broadcaster, [pairable[2 * i]!, pairable[2 * i + 1]!]),
+  )
+  const singles = [
+    ...operations.filter((operation) => !fitsPairTier(operation)),
+    ...pairable.slice(pairs.length * 2),
+  ].map((operation) => broadcastL1Operation(broadcaster, operation))
+  return [notifySipaRecipient(token, recipient, event), ...pairs, ...singles]
 }
 
 /** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
@@ -196,23 +211,60 @@ export { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** One token a SIPA broadcast sweeps, through the deposit subsidy of the row the sweep settles on. */
+export interface SipaSweepRoute {
+  /** The token the SIPA is funded with: the swept token and the balance the relayer waits for. */
+  token: Address
+  /** The settling row's portal. */
+  portal: Address
+  /** The settling row's subsidy. It pays the sweep and must serve `portal`. */
+  depositSubsidy: Address
+}
+
+/** The SIPA a deploy-and-sweep must deploy, and the routes whose subsidies deploy it. */
+export interface SubsidySweepTarget {
+  routes: readonly Pick<SipaSweepRoute, "portal" | "depositSubsidy">[]
+  sipaFactory: Address
+  intent: OxideSipaIntent
+  deployArgs: SipaDeployArgs
+  intentData: Hex
+  sipa: Address
+}
+
 /**
- * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from its own factory and
- * rollup version and the broadcast's table, and sweeps only into its own portal. Refuse to publish
- * unless that SIPA is `sipa` and `portal` is the subsidy's: otherwise a funded address is never
- * swept. A SIPA that has code is swept as is.
+ * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from its own factory and rollup version and
+ * the broadcast's table, and sweeps only into its own portal. Refuse to publish unless every route's subsidy deploys
+ * `sipa` and serves the route's portal: otherwise a funded address is never swept. A SIPA that has code is swept as is.
  */
 export async function assertSubsidySweepsSipa(
   publicClient: PublicClient,
-  params: {
-    depositSubsidy: Address
-    portal: Address
-    sipaFactory: Address
-    intent: OxideSipaIntent
-    deployArgs: SipaDeployArgs
-    intentData: Hex
-    sipa: Address
-  },
+  params: SubsidySweepTarget,
+): Promise<void> {
+  const portals = new Map<string, Address>()
+  for (const { depositSubsidy, portal } of params.routes) {
+    const known = portals.get(depositSubsidy.toLowerCase())
+    if (known && !sameAddress(known, portal)) {
+      throw new Error(
+        `Deposit subsidy ${depositSubsidy} is routed for portals ${known} and ${portal}`,
+      )
+    }
+    portals.set(depositSubsidy.toLowerCase(), portal)
+  }
+  if (!portals.size) throw new Error("A SIPA broadcast needs at least one sweep route")
+  await Promise.all(
+    [...portals].map(([depositSubsidy, portal]) =>
+      assertOneSubsidySweepsSipa(publicClient, {
+        ...params,
+        depositSubsidy: depositSubsidy as Address,
+        portal,
+      }),
+    ),
+  )
+}
+
+async function assertOneSubsidySweepsSipa(
+  publicClient: PublicClient,
+  params: Omit<SubsidySweepTarget, "routes"> & { depositSubsidy: Address; portal: Address },
 ): Promise<void> {
   const { depositSubsidy, deployArgs } = params
   const [portal, sipaFactory, rollupVersion] = await Promise.all([
@@ -237,7 +289,8 @@ export async function assertSubsidySweepsSipa(
       `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`,
     )
   }
-  if (!sameAddress(portal, params.portal)) refuse(`it serves portal ${portal}`)
+  if (!sameAddress(portal, params.portal))
+    refuse(`it serves portal ${portal}, not ${params.portal}`)
   if (!sameAddress(sipaFactory, params.sipaFactory)) refuse(`it deploys through ${sipaFactory}`)
   const intentHash = keccak256(params.intentData)
   if (intentHash.toLowerCase() !== deployArgs.intentHash.toLowerCase()) {
@@ -260,10 +313,13 @@ export async function assertSubsidySweepsSipa(
   if (!sameAddress(predicted, params.sipa)) refuse(`it would deploy ${predicted}`)
 }
 
-/** Publish a SIPA with one sweep operation per funding token, deploying it first when it has no code. */
+/**
+ * Publish a SIPA with one sweep operation per route, deploying it first when it has no code. A relayer never rewrites
+ * an operation, so a token without a route is never swept.
+ */
 export function buildSipaSweepBroadcasts(
-  token: SipaNotifier,
-  broadcaster: L1OperationBroadcaster,
+  notifier: SipaNotifier,
+  broadcaster: SipaOperationBroadcaster,
   params: SipaNotification & {
     sipa: Address
     deployed: boolean
@@ -273,18 +329,29 @@ export function buildSipaSweepBroadcasts(
     intentData: Hex
     proofs: Hex
     operationExecutor: Address
-    depositSubsidy: Address
     chainId: bigint
-    tokens: Address[]
+    routes: readonly SipaSweepRoute[]
   },
 ): ContractFunctionInteraction[] {
-  const tokens = [...new Set(params.tokens.map((token) => token.toLowerCase() as Address))]
-  if (!tokens.length) throw new Error("A SIPA broadcast needs at least one funding token")
+  const byToken = new Map<string, SipaSweepRoute>()
+  for (const route of params.routes) {
+    const known = byToken.get(route.token.toLowerCase())
+    if (
+      known &&
+      (!sameAddress(known.depositSubsidy, route.depositSubsidy) ||
+        !sameAddress(known.portal, route.portal))
+    ) {
+      throw new Error(`Token ${route.token} is routed through two rows`)
+    }
+    byToken.set(route.token.toLowerCase(), known ?? route)
+  }
+  const routes = [...byToken.values()]
+  if (!routes.length) throw new Error("A SIPA broadcast needs at least one sweep route")
   return buildSipaBroadcast(
-    token,
+    notifier,
     broadcaster,
     params,
-    tokens.map((token) => {
+    routes.map(({ token, depositSubsidy }) => {
       const sweep = {
         sipa: params.sipa,
         sweepArgs: {
@@ -293,7 +360,7 @@ export function buildSipaSweepBroadcasts(
           intentData: params.intentData,
           proofs: params.proofs,
         },
-        depositSubsidy: params.depositSubsidy,
+        depositSubsidy,
         payoutToken: depositPayoutTokenFor(
           params.chainId,
           EthAddress.fromString(token),

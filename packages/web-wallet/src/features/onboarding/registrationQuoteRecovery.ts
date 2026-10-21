@@ -10,9 +10,10 @@ import {
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
-  feeScale,
+  inRowUnits,
   readSipaBalance,
   readSipaHolding,
+  sweepsInto,
   type PendingRegistrationRecord,
   type SIPADepositRecord,
   type SipaFundingToken,
@@ -22,7 +23,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { admissionFloor, forgetDepositAdmission, refundedEntry } from "../identity/admission"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { loadDepositTokens, sipaFundingTokens, tokenMetadata } from "../deposit/loadDepositFacts"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
 import { getPendingStore, registrationRecordForSipa } from "./webRegistration"
@@ -123,31 +124,34 @@ function depositMatches(record: PendingRegistrationRecord, deposit: SIPADepositR
 /** Every token the address accepts, the registration token first. */
 function fundingTokens(
   record: PendingRegistrationRecord,
-  network = getConfig().network,
-): [SipaFundingToken, ...SipaFundingToken[]] {
-  return sipaFundingTokens(network, {
-    address: record.depositToken as Address,
-    symbol: WALLET_TOKEN_SYMBOL,
-    decimals: DEFAULT_DECIMALS,
-  })
+  config: WebWalletConfig = getConfig(),
+): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
+  return sipaFundingTokens(config, registrationToken(record), "registration")
 }
 
-function acceptedToken(
-  record: PendingRegistrationRecord,
-  token: string | undefined,
-): SipaFundingToken | undefined {
-  if (token === undefined) return undefined
-  return fundingTokens(record).find((t) => t.address.toLowerCase() === token.toLowerCase())
+/** Whether the registration accepts `token`: its sweep settles on the registration token's row. */
+function acceptedToken(record: PendingRegistrationRecord, token: string | undefined): boolean {
+  return token !== undefined && sweepsInto(record.l1ChainId, token, record.depositToken)
 }
 
 /** What the transaction moved out of the address, in registration-token units. */
-function refundedAmount(receipt: TransactionReceipt, record: PendingRegistrationRecord): bigint {
+async function refundedAmount(
+  receipt: TransactionReceipt,
+  record: PendingRegistrationRecord,
+  config: WebWalletConfig = getConfig(),
+): Promise<bigint> {
   let refunded = 0n
   if (receipt.status !== "success") return refunded
-  const tokens = fundingTokens(record)
+  const fee = registrationToken(record)
+  // The listed decimals when the table reads, the token's own otherwise: a failed table read must not leave a
+  // confirmed refund unsized.
+  const listed = await loadDepositTokens(config, "registration").catch(() => undefined)
+  const decimalsOf = async (token: Address) =>
+    listed?.options.find((t) => sameToken(t, token))?.decimals ??
+    (await tokenMetadata(config, token)).decimals
   for (const log of receipt.logs) {
-    const sent = tokens.find((t) => t.address.toLowerCase() === log.address.toLowerCase())
-    if (!sent) continue
+    if (!acceptedToken(record, log.address)) continue
+    let value: bigint
     try {
       const event = decodeEventLog({
         abi: erc20Abi,
@@ -155,14 +159,30 @@ function refundedAmount(receipt: TransactionReceipt, record: PendingRegistration
         data: log.data,
         topics: log.topics,
       })
-      if (event.args.from.toLowerCase() === record.sipaAddress.toLowerCase())
-        refunded += event.args.value * feeScale(tokens[0], sent)
+      if (event.args.from.toLowerCase() !== record.sipaAddress.toLowerCase()) continue
+      value = event.args.value
     } catch {
-      /* Not a Transfer. */
+      continue /* Not a Transfer. */
     }
+    const sent = sameToken(fee, log.address)
+      ? fee
+      : { ...fee, address: log.address, decimals: await decimalsOf(log.address) }
+    refunded += inRowUnits(value, sent, fee)
   }
   return refunded
 }
+
+/** The registration token, at the decimals the registration is priced in. */
+function registrationToken(record: PendingRegistrationRecord): SipaFundingToken {
+  return {
+    address: record.depositToken as Address,
+    symbol: WALLET_TOKEN_SYMBOL,
+    decimals: DEFAULT_DECIMALS,
+  }
+}
+
+const sameToken = (token: SipaFundingToken, address: string) =>
+  token.address.toLowerCase() === address.toLowerCase()
 
 interface RefundEvidence {
   token: string
@@ -297,7 +317,7 @@ function railRecord(record: PendingRegistrationRecord): SIPADepositRecord | null
   const deposit = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
   return deposit !== null &&
     depositMatches(record, deposit) &&
-    acceptedToken(record, deposit.tokenAddress) !== undefined
+    acceptedToken(record, deposit.tokenAddress)
     ? deposit
     : null
 }
@@ -336,7 +356,7 @@ export async function registrationRefundConfirmed(
   rememberRefund(record, txHash)
   const receipt = await readReceipt(txHash).catch(() => undefined)
   if (!receipt) return
-  const amount = refundedAmount(receipt, record)
+  const amount = await refundedAmount(receipt, record)
   if (amount > 0n) await settleRefundedRegistration(record, txHash, amount)
   rememberRefund(record, txHash, amount)
 }
@@ -363,7 +383,7 @@ export function reconcileRegistrationRefund(
   const hash = deposit.recoveryTxHash
   const unsized = unsizedRefunds(record)
   const settled = deposit.phase === "recovered"
-  const named = acceptedToken(record, deposit.tokenAddress) !== undefined
+  const named = acceptedToken(record, deposit.tokenAddress)
   const remembered = hash !== undefined && refundEvidence(record).includes(hash)
   // A settled record in an accepted token vouches for its hash without a receipt.
   const unread = hash !== undefined && !remembered && !(settled && named)
@@ -377,7 +397,7 @@ export function reconcileRegistrationRefund(
       for (const owed of unsized) {
         const receipt = await client.getTransactionReceipt({ hash: owed }).catch(() => undefined)
         if (!receipt) continue
-        const amount = refundedAmount(receipt, record)
+        const amount = await refundedAmount(receipt, record)
         if (amount > 0n) await settleRefundedRegistration(record, owed, amount)
         rememberRefund(record, owed, amount)
       }
@@ -391,7 +411,7 @@ export function reconcileRegistrationRefund(
             })
           return
         }
-        const amount = refundedAmount(receipt, record)
+        const amount = await refundedAmount(receipt, record)
         if (amount > 0n) {
           await settleRefundedRegistration(record, hash, amount)
           rememberRefund(record, hash, amount)
@@ -401,7 +421,7 @@ export function reconcileRegistrationRefund(
       const balance = await readSipaBalance(
         client,
         record.sipaAddress as Address,
-        fundingTokens(record, config.network),
+        await fundingTokens(record, config),
       )
       const latest = store.get(deposit.sipaAddress)
       if (balance === 0n && latest && recovering(latest) && latest.recoveryTxHash === hash)
@@ -475,7 +495,7 @@ export async function assertRegistrationUnfunded(
   const balance = await readSipaBalance(
     l1PublicClient(config),
     record.sipaAddress as Address,
-    fundingTokens(record, config.network),
+    await fundingTokens(record, config),
   )
   if (balance !== 0n) throw new Error(reached)
   assertCurrent(record, config)
@@ -495,7 +515,7 @@ export async function prepareRegistrationRefund(
   const { token, status } = await readSipaHolding(
     l1PublicClient(config),
     record.sipaAddress as Address,
-    fundingTokens(record, config.network),
+    await fundingTokens(record, config),
   )
   if (status.balance === 0n)
     throw new Error("No funds remain at this address. Check its recovery or registration status.")
@@ -534,10 +554,12 @@ export async function assertRegistrationRefunded(
   // others still do.
   const [receipts, balance] = await Promise.all([
     Promise.allSettled(hashes.map((hash) => client.getTransactionReceipt({ hash }))),
-    readSipaBalance(client, record.sipaAddress as Address, fundingTokens(record, config.network)),
+    readSipaBalance(client, record.sipaAddress as Address, await fundingTokens(record, config)),
   ])
-  const sizes = receipts.map((receipt) =>
-    receipt.status === "fulfilled" ? refundedAmount(receipt.value, record) : undefined,
+  const sizes = await Promise.all(
+    receipts.map((receipt) =>
+      receipt.status === "fulfilled" ? refundedAmount(receipt.value, record) : undefined,
+    ),
   )
   let largest: RegistrationRefund | undefined
   let unread = false

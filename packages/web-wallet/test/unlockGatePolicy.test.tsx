@@ -24,11 +24,11 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.setConfig({ testTimeout: 30_000 })
 
-/** A wallet whose derivation depends on `this` and takes the signing key, like the real one. */
+/** A wallet whose derivation depends on `this` and takes the passkey set, like the real one. */
 class FakeWallet {
   readonly tag = "wallet"
-  async deriveAccountAddress(msk: { toString(): string }, pubkeyHex: string) {
-    return { toString: () => `${this.tag}:${msk.toString()}:${pubkeyHex}` }
+  async deriveAccountAddress(msk: { toString(): string }, passkeys: readonly string[]) {
+    return { toString: () => `${this.tag}:${msk.toString()}:${passkeys.join(",")}` }
   }
 }
 

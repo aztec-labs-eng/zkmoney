@@ -1,11 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react"
-import type { Address } from "viem"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
-import { getConfig } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
 import { depositValuation } from "../deposit/depositValuation"
-import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useDepositTokens } from "../deposit/loadDepositFacts"
 import type { SipaCapacityKey } from "@obsidion/front-core"
 import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
@@ -75,34 +73,16 @@ function PolicyAndCapacitySheet({
   sponsorship,
   onRetrySponsorship,
 }: WalletSheetProps & { sponsorship: SponsorshipFacts; onRetrySponsorship?: () => void }) {
-  const config = getConfig()
-  const tokens = depositTokensFor(config.network)
-  const [manifestToken, setManifestToken] = useState<Address>()
-  const shared = useAboutLimitsCapacity(capacity, settlementSymbol ?? tokens[0].symbol)
-
-  useEffect(() => {
-    let live = true
-    // A profile that cannot name its manifest throws here; the sheet then shows no valuation.
-    Promise.resolve()
-      .then(() => getOxideTuple(config))
-      .then(
-        (tuple) => {
-          if (live && tuple.token) setManifestToken(tuple.token as Address)
-        },
-        (error: unknown) => console.warn("[limits] deposit token read failed:", error),
-      )
-    return () => {
-      live = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per opening
-  }, [])
+  const depositTokens = useDepositTokens()
+  const shared = useAboutLimitsCapacity(
+    capacity,
+    settlementSymbol ?? depositTokens?.settlement.symbol ?? WALLET_TOKEN_SYMBOL,
+  )
 
   const facts: AboutLimitsFacts = {
     product: productLimitFacts({
-      tokens,
-      valuationOf: manifestToken
-        ? (token) => depositValuation(token, manifestToken, config.l1ChainId)
-        : undefined,
+      tokens: depositTokens?.offered ?? [],
+      valuationOf: depositTokens ? (token) => depositValuation(token, depositTokens) : undefined,
     }),
     capacity: shared.facts,
     sponsorship,

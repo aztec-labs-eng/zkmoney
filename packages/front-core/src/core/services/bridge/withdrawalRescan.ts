@@ -1,15 +1,16 @@
 /**
  * Rebuild the withdrawal records a store lost from the account's own recovery events. Every burn
- * the account made delivered its finalization data to it, which names the L1 address the burn pays,
- * the amount and the relayer tip, and a swap's or a Sky move's memo also carries the escrow args, so
- * a fresh device gets its history back — and with it a stuck escrow's exits — from chain alone.
- * Records the store already holds (by burn tx hash) are left as they are; the rest are created at
- * `l2_mined` for the tracker to walk forward like any mined burn. Pure over injected collaborators.
+ * the account made delivered its finalization data to it, which names the executor and the L1
+ * address the burn pays, the amount and the relayer tip, and a swap's or a Sky move's memo also
+ * carries the escrow args, so a fresh device gets its history back — and with it a stuck escrow's
+ * exits — from chain alone.
+ * Records the store already holds (by burn tx hash) keep their state, and one written before
+ * executor stamps gets its burn's executor; the rest are created at `l2_mined` for the tracker to
+ * walk forward like any mined burn. Pure over injected collaborators.
  */
 
-import { formatUnits, type Hash } from "viem"
+import { formatUnits, type Hash, type Hex } from "viem"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent, WithdrawEventSource } from "@obsidion/sdk"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { newWithdrawalLocalId, type WithdrawalStorage } from "./WithdrawalStorage"
@@ -17,12 +18,11 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 export interface WithdrawalRescanDeps {
   source: WithdrawEventSource
-  store: Pick<WithdrawalStorage, "load" | "getByL2TxHash" | "create">
+  store: Pick<WithdrawalStorage, "load" | "getByL2TxHash" | "create" | "migrateExecutors">
   tokenSymbol: string
-  /** Stamped on every rebuilt record: the deployment whose token the events came from. */
-  deployment?: WithdrawalDeployment
-  /** The fee that deployment's withdrawal executor takes from each burn. */
-  withdrawalFee?: bigint
+  tokenDecimals: number
+  /** The events' deployment, stamped on each rebuilt record with its burn's executor. */
+  deployment?: Omit<WithdrawalDeployment, "executor">
   /** First block to scan. Default 1, the lowest PXE accepts. */
   fromBlock?: number
   /** Stands in for a burn whose block time cannot be read. Defaults to Date.now. */
@@ -47,6 +47,13 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   await deps.store.load()
   const head = await deps.source.headBlock()
   const events = await deps.source.listWithdrawals(deps.fromBlock ?? 1, head + 1)
+  const byTxHash = new Map(events.map((event) => [event.txHash.toLowerCase(), event]))
+  await deps.store.migrateExecutors((record) => {
+    const event = record.l2TxHash && byTxHash.get(record.l2TxHash.toLowerCase())
+    return event
+      ? { executor: event.executor as Hex, withdrawalFee: event.withdrawalFee }
+      : undefined
+  })
   const missing = events
     .filter((event) => !deps.store.getByL2TxHash(event.txHash))
     .sort((a, b) => a.blockNumber - b.blockNumber)
@@ -90,15 +97,18 @@ function rebuiltRecord(
     blockNumber: event.blockNumber,
     recipient: swap?.recipient ?? event.l1Recipient,
     recipientProvenance: "saved-recipient",
-    amount: formatUnits(event.amount, DEFAULT_DECIMALS),
+    amount: formatUnits(event.amount, deps.tokenDecimals),
     rawAmount: event.amount.toString(),
     relayerTip: event.relayerTip.toString(),
-    ...(deps.withdrawalFee ? { withdrawalFee: deps.withdrawalFee.toString() } : {}),
+    ...(event.withdrawalFee > 0n ? { withdrawalFee: event.withdrawalFee.toString() } : {}),
     ...(event.proverTip > 0n ? { proverTip: event.proverTip.toString() } : {}),
     tokenSymbol: deps.tokenSymbol,
+    tokenDecimals: deps.tokenDecimals,
     phase: "l2_mined",
     startTime,
-    deployment: deps.deployment,
+    ...(deps.deployment
+      ? { deployment: { ...deps.deployment, executor: event.executor as Hex } }
+      : {}),
     rebuilt: true,
     ...(startTimeEstimated ? { startTimeEstimated: true } : {}),
     ...(swap

@@ -144,6 +144,34 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it("names a deposit in its own row token's units", async () => {
+    producer.start()
+
+    feed.emit([
+      sipaDeposit({ tokenSymbol: "USDC", tokenDecimals: 6, netAmount: "1000000", fee: "100000" }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$1 arrived" })])
+  })
+
+  it("names a swapped deposit in the row token it settled in, not the funded token", async () => {
+    producer.start()
+
+    feed.emit([
+      sipaDeposit({
+        tokenSymbol: "USDC",
+        tokenDecimals: 6,
+        rowToken: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+        netAmount: "2000000000000000000",
+        fee: "0",
+      }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$2 arrived" })])
+  })
+
   it("creates a recovered notification with its own title", async () => {
     producer.start()
 
@@ -468,6 +496,22 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
             target: { type: "upgrade.run", run: RUN },
           },
         ])
+      })
+
+      it("waits on the arrival's own record, not another token its address credited", async () => {
+        producer.start()
+        const credit: ActivityItem = {
+          ...sipaDeposit({ phase: "claimed", endTime: 1_100, inboxIndex: 6 as never }),
+          credit: "0x5875eee11cf8398102fdad704c9e96607675467a",
+        } as ActivityItem
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ phase: "pendingClaim", endTime: undefined }),
+          credit,
+        ])
+        await producer.flush()
+        expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
+        expect(shown()).toMatchObject([{ id: `migration-run:${RUN}`, pending: true }])
       })
 
       it("reports no completion for a run whose deposit was recovered to Ethereum", async () => {

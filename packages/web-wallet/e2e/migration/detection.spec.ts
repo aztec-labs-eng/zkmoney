@@ -382,11 +382,11 @@ async function servedManifest(page: import("@playwright/test").Page) {
   return (await page.request.get(MANIFEST_URL)).json()
 }
 
-/** The DAI deployments, oldest first: the sandbox lists Sky savings beside them. */
+/** The DAI deployments, oldest first: each deployment's fee-token bridge, beside which the sandbox lists Sky savings. */
 function daiDeployments(manifest: unknown) {
-  return (oxideManifestEntries(manifest) as { label: string; portal: string; token: string }[]).filter(
-    (d) => d.label !== "sky",
-  )
+  return (
+    oxideManifestEntries(manifest) as { portal: string; token: string; feeToken?: string }[]
+  ).filter((d) => d.token.toLowerCase() === d.feeToken?.toLowerCase())
 }
 
 /** Home balance formatting: two decimals, truncated. */

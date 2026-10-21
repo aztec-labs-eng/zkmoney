@@ -92,6 +92,7 @@
     "@obsidion/account-service": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
+    "@oxide/oxide-lib-tee": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",

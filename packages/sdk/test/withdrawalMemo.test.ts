@@ -25,6 +25,7 @@ import {
   swapMemoForEscrow,
 } from "../src/services/withdrawEventSource.js"
 import type { ObsidionWallet } from "../src/obsidion/ObsidionWallet.js"
+import type { WithdrawalExecutor } from "../src/oxide/withdrawalExecutor.js"
 
 const RECOVERY = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n) }
 
@@ -222,32 +223,45 @@ describe("skyMemoForEscrow", () => {
 })
 
 describe("createWithdrawEventSource", () => {
-  const EXECUTOR = `0x${"44".repeat(20)}`
+  const EXECUTOR = getAddress(`0x${"44".repeat(20)}`)
+  const PORTAL = getAddress(`0x${"55".repeat(20)}`)
   const TX = TxHash.fromString(`0x${"0a".repeat(32)}`)
+  const terms = (address: Address, fee: bigint, portal = PORTAL): WithdrawalExecutor => ({
+    address,
+    kind: "plain",
+    portal,
+    fee,
+  })
 
-  function listed(payee: Address, memo: Buffer) {
-    recovered.withdrawals = [
-      {
-        txHash: TX,
-        memo,
-        finalizationData: {
-          executor: EthAddress.fromString(EXECUTOR),
-          amount: 42n,
-          proverTip: 1n,
-          userPayload: encodePlainWithdrawalPayload({
-            recipient: EthAddress.fromString(payee),
-            relayerTip: 2n,
-          }),
-        },
+  function burn(payee: Address, memo: Buffer, executor: Address = EXECUTOR, txHash = TX) {
+    return {
+      txHash,
+      memo,
+      finalizationData: {
+        executor: EthAddress.fromString(executor),
+        amount: 42n,
+        proverTip: 1n,
+        userPayload: encodePlainWithdrawalPayload({
+          recipient: EthAddress.fromString(payee),
+          relayerTip: 2n,
+        }),
       },
-    ]
+    }
+  }
+
+  function source(readExecutor = async (address: Address) => terms(address, 0n)) {
     const wallet = { node: { getTxReceipt: async () => ({ blockNumber: 7 }) } }
     return createWithdrawEventSource({
       wallet: wallet as unknown as ObsidionWallet,
-      portal: {} as never,
+      portal: { l1Portal: EthAddress.fromString(PORTAL) } as never,
       accountAddress: `0x${"0b".repeat(32)}`,
-      plainWithdrawalExecutor: EXECUTOR,
-    }).listWithdrawals(0, 10)
+      readExecutor,
+    })
+  }
+
+  function listed(payee: Address, memo: Buffer) {
+    recovered.withdrawals = [burn(payee, memo)]
+    return source().listWithdrawals(0, 10)
   }
 
   it("reads the payee and the tips off the finalization data", async () => {
@@ -255,6 +269,8 @@ describe("createWithdrawEventSource", () => {
       {
         txHash: TX.toString(),
         blockNumber: 7,
+        executor: EXECUTOR,
+        withdrawalFee: 0n,
         l1Recipient: SWAP.recipient,
         amount: 42n,
         proverTip: 1n,
@@ -279,5 +295,47 @@ describe("createWithdrawEventSource", () => {
     expect(sky).toMatchObject({ l1Recipient: SKY_ESCROW, sky: SKY })
     const [other] = await listed(PLAN.escrow, memo)
     expect(other).toMatchObject({ sky: undefined })
+  })
+
+  it("keeps every executor of the portal, each with its own fee, and reads each once", async () => {
+    const swapped = getAddress(`0x${"66".repeat(20)}`)
+    const foreign = getAddress(`0x${"77".repeat(20)}`)
+    const tx = (byte: string) => TxHash.fromString(`0x${byte.repeat(32)}`)
+    recovered.withdrawals = [
+      burn(SWAP.recipient, Buffer.alloc(0), EXECUTOR, tx("01")),
+      burn(SWAP.recipient, Buffer.alloc(0), swapped, tx("02")),
+      burn(SWAP.recipient, Buffer.alloc(0), EXECUTOR, tx("03")),
+      burn(SWAP.recipient, Buffer.alloc(0), foreign, tx("04")),
+    ]
+    const reads: Address[] = []
+    const fees: Record<Address, bigint> = { [EXECUTOR]: 5n, [swapped]: 9n }
+    const listed = await source(async (address) => {
+      reads.push(address)
+      return address === foreign
+        ? terms(address, 0n, getAddress(`0x${"88".repeat(20)}`))
+        : terms(address, fees[address]!)
+    }).listWithdrawals(0, 10)
+    expect(
+      listed.map(({ txHash, executor, withdrawalFee }) => [txHash, executor, withdrawalFee]),
+    ).toEqual([
+      [tx("01").toString(), EXECUTOR, 5n],
+      [tx("02").toString(), swapped, 9n],
+      [tx("03").toString(), EXECUTOR, 5n],
+    ])
+    expect(reads).toEqual([EXECUTOR, swapped, foreign])
+  })
+
+  it("skips the burns through an executor whose terms cannot be read, and keeps the rest", async () => {
+    const unreadable = getAddress(`0x${"99".repeat(20)}`)
+    const tx = (byte: string) => TxHash.fromString(`0x${byte.repeat(32)}`)
+    recovered.withdrawals = [
+      burn(SWAP.recipient, Buffer.alloc(0), unreadable, tx("01")),
+      burn(SWAP.recipient, Buffer.alloc(0), EXECUTOR, tx("02")),
+    ]
+    const listed = await source(async (address) => {
+      if (address === unreadable) throw new Error("execution reverted: FEE")
+      return terms(address, 5n)
+    }).listWithdrawals(0, 10)
+    expect(listed.map(({ txHash }) => txHash)).toEqual([tx("02").toString()])
   })
 })

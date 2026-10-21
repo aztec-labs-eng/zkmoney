@@ -314,14 +314,22 @@ export function sandboxDepositRail(
       publicClient: publicClient as never,
       node: o.wallet.node as never,
       wallet: o.wallet as never,
-      tokenService: sandbox.tokenService,
+      tokenServiceFor: async () => sandbox.tokenService,
       store,
       tuple,
       recipient: o.recipient,
       stealthPublicKey: deriveStealthKey(o.stealthSecret).publicKey,
       masterNullifierHidingKey: o.masterNullifierHidingKey,
       recoveryAccount: o.recoveryAccount,
-      token: { address: d.testToken as Address, symbol: "TST", decimals: sandbox.tokenDecimals },
+      rows: [
+        {
+          portal: d.tokenPortal as Address,
+          l2Token: tuple.l2Token,
+          token: { address: d.testToken as Address, symbol: "TST", decimals: sandbox.tokenDecimals },
+          swapped: [],
+          intents: ["deposit", "registration", "metadata"],
+        },
+      ],
       l1ChainId: foundry.id,
     })
     return sipaSweepsReceived(store.get(sipa))

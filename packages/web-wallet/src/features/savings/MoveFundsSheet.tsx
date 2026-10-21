@@ -42,7 +42,7 @@ import { SavingsTermsAccept } from "./SavingsTerms"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { useUserFlowActive } from "../provingGate"
-import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
+import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
@@ -424,6 +424,10 @@ export function MoveFundsSheet({
               <span>L1 fee</span>
               <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
             </div>
+            <ProtocolFeeNote
+              fee={quoting ? undefined : quoted?.withdrawalFee}
+              beneficiary={quoted?.feeBeneficiary}
+            />
             <div className="ww-deposit__input ww-sheet__fact">
               {feeOnTop ? (
                 <>
@@ -485,6 +489,10 @@ export function MoveFundsSheet({
               <DepositFact label="L1 fee">
                 <b>{exact(quoted?.fee)}</b>
               </DepositFact>
+              <ProtocolFeeNote
+                fee={quoting ? undefined : quoted?.withdrawalFee}
+                beneficiary={quoted?.feeBeneficiary}
+              />
               <hr className="ww-divider" />
               {feeOnTop ? (
                 <DepositFact label={`${from} pays`}>

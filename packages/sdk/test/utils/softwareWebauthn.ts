@@ -9,6 +9,7 @@ import {
   WebAuthnAlphaAuthProvider,
   type WebAuthnSignResult,
 } from "../../src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
+import type { AlphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySet.js"
 
 const RP_ID = "test.zk.money"
 const ORIGIN = `https://${RP_ID}`
@@ -56,7 +57,23 @@ export class SoftwareWebauthnKey {
     return { signature, authenticatorData: authData, clientDataJSON }
   }
 
-  provider(): WebAuthnAlphaAuthProvider {
-    return new WebAuthnAlphaAuthProvider(this.pubkeyX, this.pubkeyY, (c) => this.sign(c))
+  /** A provider for this key over `passkeys` (default: this key alone). */
+  provider(passkeys?: readonly string[]): WebAuthnAlphaAuthProvider {
+    return new WebAuthnAlphaAuthProvider(this.pubkeyX, this.pubkeyY, (c) => this.sign(c), passkeys)
+  }
+}
+
+/**
+ * Signs with a key outside an account's set while carrying the account's real slots, so only the
+ * contract's membership check can refuse the witness. Test-only: a real provider's
+ * `getPasskeySet()` refuses a set its key is not in.
+ */
+export class ForeignKeyAlphaAuthProvider extends WebAuthnAlphaAuthProvider {
+  constructor(key: SoftwareWebauthnKey, private readonly accountSet: AlphaPasskeySet) {
+    super(key.pubkeyX, key.pubkeyY, (c) => key.sign(c))
+  }
+
+  override getPasskeySet(): Promise<AlphaPasskeySet> {
+    return Promise.resolve(this.accountSet)
   }
 }

@@ -66,6 +66,12 @@ const tokenServiceStub = {
   setAccount: setAccountMock,
   setTeeSigner: setTeeSignerMock,
   tokenAddress: undefined as { toString(): string } | undefined,
+  fetchTokenInformation: vi.fn(async () => ({
+    address: "0xtok",
+    name: "Dai",
+    symbol: "DAI",
+    decimals: 18,
+  })),
 }
 
 vi.mock("@obsidion/sdk", async () => {
