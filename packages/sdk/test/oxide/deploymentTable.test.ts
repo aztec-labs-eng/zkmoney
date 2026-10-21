@@ -127,6 +127,28 @@ describe("readDeploymentTable", () => {
     warn.mockRestore()
   })
 
+  it("reads a token's row once and keeps the bridge whose portal the row names", async () => {
+    const replaced = { ...twoBridges.bridges[1]!, key: "usdc-old", portal: `0x${"b0".repeat(20)}` }
+    const reads = vi.fn()
+    const base = client({
+      [DAI]: { [SipaIntent.Deposit]: [DAI_PORTAL, 0n, 2n] },
+      [USDC]: { [SipaIntent.Deposit]: [replaced.portal, 0n, 7n] },
+    })
+    const counting = {
+      readContract: (args: { functionName: string }) => {
+        reads(args.functionName)
+        return base.readContract(args as never)
+      },
+    } as unknown as PublicClient
+    const table = await readDeploymentTable(counting, {
+      ...twoBridges,
+      bridges: [...twoBridges.bridges, replaced],
+    })
+
+    expect(table.rows.map((row) => row.bridge.key)).toEqual(["dai", "usdc-old"])
+    expect(reads.mock.calls.filter(([name]) => name === "rowFor")).toHaveLength(6)
+  })
+
   it("refuses a deployment without a table", async () => {
     await expect(
       readDeploymentTable(client({}), { ...twoBridges, forwardingTable: undefined }),
