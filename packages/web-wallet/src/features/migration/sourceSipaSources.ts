@@ -52,8 +52,7 @@ export async function sourceSipaSources(o: SourceSipaScan) {
       await fetchHistoricalSipaResolverOperators(
         publicClient,
         tuple.accountMetadataRegistry as Address,
-        // The registry is shared. Its operator can register before this bridge deploys.
-        { fromBlock: 0n, toBlock: o.scanHead },
+        await deploymentScanRange(publicClient, tuple, o.scanHead),
         {
           forwardingTable: tuple.forwardingTable ?? tuple.portal,
           resolverGatewayUrl: tuple.resolverGatewayUrl,

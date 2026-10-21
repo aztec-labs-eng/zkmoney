@@ -13,6 +13,7 @@ import {
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
+import { deploymentScanRange } from "./deploymentScanRange"
 import { readResolverOperatorRecords } from "./resolverOperatorRecords"
 import { getGenerationBroadcasterArtifact } from "./generationBroadcasterArtifact"
 
@@ -96,10 +97,7 @@ export async function setupSipaDiscovery(deps: {
     ? await fetchHistoricalSipaResolverOperators(
         publicClient,
         accountMetadataRegistry as Address,
-        {
-          fromBlock: 0n,
-          toBlock: deps.scanHead ?? (await publicClient.getBlockNumber({ cacheTime: 0 })),
-        },
+        await deploymentScanRange(publicClient, tuple, deps.scanHead),
         manifest,
       )
     : [
