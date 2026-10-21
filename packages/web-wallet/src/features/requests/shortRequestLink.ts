@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react"
+import { useCallback, useMemo, useReducer, useRef } from "react"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { useAccountContext, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
@@ -76,8 +76,9 @@ export function useShortRequestLink(code: ReceiveCode | undefined) {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const seeds = useRef(new Map<string, Uint8Array>())
-  const published = useRef(new Set<string>())
+  // One record per request, so the link a tap shares is always the one it publishes.
+  const links = useRef(new Map<string, { seed: Uint8Array; published: boolean }>())
+  const [, rerender] = useReducer((n: number) => n + 1, 0)
 
   const deps = useMemo((): ClaimSponsorDeps | undefined => {
     if (!obsidionWallet || !obsidionAccount || !contractService) return undefined
@@ -85,26 +86,28 @@ export function useShortRequestLink(code: ReceiveCode | undefined) {
   }, [obsidionWallet, obsidionAccount, contractService])
 
   const bytes = useMemo(() => (code ? codePayload(code) : undefined), [code])
-  let seed: Uint8Array | undefined
+  let link: { seed: Uint8Array; published: boolean } | undefined
   if (code && bytes && deps) {
-    seed = seeds.current.get(code.requestId) ?? randomLinkSeed()
-    seeds.current.set(code.requestId, seed)
+    link = links.current.get(code.requestId) ?? { seed: randomLinkSeed(), published: false }
+    links.current.set(code.requestId, link)
   }
-  const url = seed ? shortRequestUrl(seed) : code?.url
+  const url = link ? shortRequestUrl(link.seed) : code?.url
 
   const publish = useCallback(() => {
-    if (!code || !bytes || !deps || !seed || published.current.has(code.requestId)) return
+    if (!code || !bytes || !deps) return
     const requestId = code.requestId
-    published.current.add(requestId)
-    void announceCode(deps, seed, bytes).catch((e: unknown) => {
-      // The next hand-out mints a fresh link rather than repeating one that never resolves.
-      published.current.delete(requestId)
-      seeds.current.delete(requestId)
+    const current = links.current.get(requestId)
+    if (!current || current.published) return
+    current.published = true
+    void announceCode(deps, current.seed, bytes).catch((e: unknown) => {
+      // The next hand-out shares and publishes a fresh link rather than one that never resolves.
+      links.current.set(requestId, { seed: randomLinkSeed(), published: false })
+      rerender()
       showReportableError(e, "request:short-link", {
         message: "Your link couldn't be published, so it won't open. Share it again for a new one.",
       })
     })
-  }, [code, bytes, deps, seed])
+  }, [code, bytes, deps])
 
   return { url, publish }
 }
