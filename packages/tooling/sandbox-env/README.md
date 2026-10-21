@@ -85,6 +85,8 @@ The node's L1 deploy gives anvil a block timestamp interval of one Ethereum slot
 
 When the source still accepts signups or deposits, set `OXIDE_SANDBOX_DEFER_CUTOVER=1` for the destination deployment. Set `OXIDE_SANDBOX_ADOPT_SHARED_FROM` to the source manifest. The destination deployment preserves the source resolver, registration controller, and resolver operator record.
 
+For frozen-source migration tests, also set `OXIDE_SANDBOX_METADATA_MIGRATION=1` during destination deployment. This publishes the deployed metadata-update implementation in the destination manifest. Without that field, the wallet selects the intra-rollup flow and does not offer frozen-source upgrades.
+
 Finish source funding before cutover. Freeze the source portals. Start the destination services. Then activate the destination:
 
 ```sh
