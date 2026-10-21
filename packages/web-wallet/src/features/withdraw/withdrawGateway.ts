@@ -147,7 +147,7 @@ export function ensureWithdrawalTracker(
 
 /** A token whose recovery events the rescan rebuilds burns from. */
 export interface RescanToken {
-  tokenService: Pick<TokenService, "fetchTokenInformation">
+  tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
   /** What the console calls this scan; the token's own symbol when absent. */
@@ -195,6 +195,8 @@ async function rescanToken(
   const deployment = tuple ?? (await getOxideTuple(getConfig()))
   const wiring = resolveWithdrawalWiring(deployment)
   if (!wiring) return []
+  // Reading the token's events runs its sync, which needs its immutables stored in this PXE.
+  await tokenService.getTokenContract()
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
