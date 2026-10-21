@@ -13,6 +13,7 @@ import {
   useCachedRecords,
   useContractServiceContext,
 } from "@obsidion/front-core"
+import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
@@ -152,7 +153,7 @@ export function DepositScreen(
   const intent =
     props.target?.kind === "upgrade" ? "metadata" : owed || props.target ? "registration" : "deposit"
   const { tokens, failed, retry } = useDepositTokensRead(intent)
-  if (tokens?.offered.length) return <DepositScreenBody {...props} tokens={tokens} />
+  if (tokens?.offered.length) return <DepositScreenBody {...props} tokens={tokens} intent={intent} />
   const title = props.title ?? (owed ? "Deposit to activate your account" : "Deposit funds")
   // A table that offers Main no token has nothing to deposit, as when it cannot be read.
   const status = <DepositTokensStatus failed={failed || !!tokens} onRetry={retry} />
@@ -176,11 +177,13 @@ function DepositScreenBody({
   target: explicitTarget,
   title,
   tokens,
+  intent,
 }: {
   onClose?: () => void
   target?: DepositTarget
   title?: string
   tokens: DepositTokens
+  intent: SipaIntentName
 }) {
   const navigate = useNavigate()
   const handle = loadWalletIdentity()?.handle
@@ -321,12 +324,13 @@ function DepositScreenBody({
     fireOnboardingEvent("registration_deposit_opened")
   }, [owed])
 
-  // The quote is the picked token's row, read again on Retry and when the row or deployment changes.
+  // The quote is the picked token's row for the screen's intent, read again on Retry and when the row, the intent or
+  // the deployment changes.
   useEffect(() => {
     let stale = false
     setFacts(undefined)
     setFactsFailed(false)
-    void loadDepositDisplayFacts(token)
+    void loadDepositDisplayFacts(token, intent)
       .then((next) => {
         if (!stale) setFacts(next)
       })
@@ -339,7 +343,7 @@ function DepositScreenBody({
     return () => {
       stale = true
     }
-  }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl, token.settlesIn])
+  }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl, token.settlesIn, intent])
 
   // Dev demo: the fixture address stands in for a derived one. `import.meta.env.DEV` is a
   // build-time literal, so a production build drops this body and the dynamic import with it.

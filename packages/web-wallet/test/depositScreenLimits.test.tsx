@@ -463,6 +463,7 @@ describe("DepositScreen limits in the address sheet", () => {
       // The quote, the cap and the capacity bucket are the USDC row's.
       expect(loadDepositDisplayFacts).toHaveBeenLastCalledWith(
         expect.objectContaining({ settlesIn: ROW_USDC }),
+        "deposit",
       )
       expect(capacity.rowTokens).toContain(ROW_USDC)
     })
