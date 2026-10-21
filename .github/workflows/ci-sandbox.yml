@@ -49,8 +49,9 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    # Noir compilation is CPU-bound and the test jobs wait on it.
-    runs-on: gantry-aztec-8cpu
+    # Noir compilation is CPU-bound and the test jobs wait on it. On-Demand, not Spot: a reclaim
+    # here fails every sandbox job behind it.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -206,7 +207,8 @@ jobs:
   metadata-migration:
     name: Metadata Migration (${{ matrix.mode }})
     needs: [build-contracts]
-    runs-on: gantry-aztec-8cpu
+    # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     timeout-minutes: 30
     if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
     strategy:
