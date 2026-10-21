@@ -28,6 +28,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
+import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSipaSources } from "./sourceSipaSources"
 import {
   awaitingFreezeResidual,
@@ -163,9 +164,28 @@ export async function probeAccountResiduals(
     nowSec: chainSec,
     frozenSource: async (tuple, depositDescriptors) => {
       const chain = await chainFor(tuple)
+      const allDescriptors = async () => [
+        ...(await depositDescriptors()),
+        ...(await sourceSavingsDeposits({
+          chain,
+          tuple,
+          sourceTuples: listed,
+          publicClient,
+          masterSecret: msk,
+          scanHead,
+        })),
+      ]
       if (chain.kind === "pxe")
-        return frozenSourceSummary({ client: publicClient, ...chain, tuple, depositDescriptors })
-      const summary = await chain.session.frozenSummary({ tuple, depositDescriptors })
+        return frozenSourceSummary({
+          client: publicClient,
+          ...chain,
+          tuple,
+          depositDescriptors: allDescriptors,
+        })
+      const summary = await chain.session.frozenSummary({
+        tuple,
+        depositDescriptors: allDescriptors,
+      })
       return (
         summary && {
           ...summary,
