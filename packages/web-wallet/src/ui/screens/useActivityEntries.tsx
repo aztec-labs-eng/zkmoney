@@ -96,6 +96,7 @@ import {
   type RecoveryReason,
 } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
+import { settlementDecimals, useDepositTokens } from "../../features/deposit/loadDepositFacts"
 import { bridgeActivityFeed } from "../../features/deposit/sipaProcessing"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -310,6 +311,7 @@ function DepositRow({
   processing,
   arriving,
   time,
+  decimals,
   onOpen,
   onExit,
 }: {
@@ -322,6 +324,8 @@ function DepositRow({
   arriving?: { net?: string }
   /** When the row is dated; the record's own time where unset. */
   time?: number
+  /** The decimals of the row the deposit settles on: the units of its record's amounts. */
+  decimals?: number
   /** The deposit projected onto its intent: a plain DepositIntent, or a RegistrationIntent that
    *  keeps the `@name` identity. */
   row: SipaDepositIntentRow
@@ -349,7 +353,7 @@ function DepositRow({
           ? arriving.net
             ? `+${usdFigure(arriving.net)}`
             : ""
-          : depositRowAmount(record, !!offer)
+          : depositRowAmount(record, !!offer, decimals)
       }
       statusLabel={arriving ? "Pending" : depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
@@ -645,6 +649,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const walletToken =
     useWalletToken(tokenService) ??
     (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
+  const depositTokens = useDepositTokens()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
@@ -1318,6 +1323,7 @@ export function useActivityEntries(): ActivityEntriesState {
                     : undefined
                 }
                 time={exitTime !== undefined ? ts : undefined}
+                decimals={settlementDecimals(depositTokens, item.record.tokenAddress)}
                 onOpen={openDetail}
                 onExit={() => openDepositExit(item.record, item.processing)}
               />

@@ -28,8 +28,8 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 
 export type CapacityTarget =
-  /** An address derived from the active deployment in this session. */
-  | { kind: "active" }
+  /** An address derived from the active deployment in this session, funded with `token`'s row when named. */
+  | { kind: "active"; token?: string }
   /** A SIPA this wallet recorded; its origin names the forwarding table, and so the portal. */
   | { kind: "recorded"; sipaAddress: string }
   /** An address whose portal nothing proves. */
@@ -95,25 +95,29 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   const route = useMemo(() => (record ? sipaRecordRoute(record) : undefined), [record])
   // A record from another L1 names a bucket this client cannot read.
   const otherChain = !!record && record.l1ChainId !== getConfig().l1ChainId
+  const activeToken = target.kind === "active" ? target.token?.toLowerCase() : undefined
   const id =
-    target.kind === "active" ? "active" : route && !otherChain ? sipaRouteKey(route) : undefined
+    target.kind === "active"
+      ? `active|${activeToken ?? ""}`
+      : route && !otherChain
+      ? sipaRouteKey(route)
+      : undefined
 
   const [resolved, setResolved] = useState<Resolved>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!id) return
     let stale = false
-    const load: Promise<Omit<Resolved, "id">> =
-      id === "active"
-        ? activeCapacityKey().then((key) => ({ key }))
-        : sipaPortalTerms(route!).then((read) => ({
-            terms: read,
-            key: portalCapacityKey({
-              chainId: getConfig().l1ChainId,
-              portal: read.portal,
-              token: read.token,
-            }),
-          }))
+    const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
+      ? activeCapacityKey(activeToken).then((key) => ({ key }))
+      : sipaPortalTerms(route!).then((read) => ({
+          terms: read,
+          key: portalCapacityKey({
+            chainId: getConfig().l1ChainId,
+            portal: read.portal,
+            token: read.token,
+          }),
+        }))
     load.then(
       (next) => {
         if (!stale) setResolved({ id, ...next })
@@ -126,7 +130,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     return () => {
       stale = true
     }
-  }, [id, route, attempt])
+  }, [id, route, activeToken, attempt])
 
   const current = resolved?.id === id ? resolved : undefined
   const key = current?.key

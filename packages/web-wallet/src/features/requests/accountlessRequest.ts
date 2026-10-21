@@ -23,14 +23,12 @@ import {
   type SipaLinkPreimage,
 } from "@obsidion/front-core"
 import {
-  Network,
   readDepositFee,
   readDepositSIPAImplementation,
   resolveSipaAddress,
   SELF_BROADCAST_RESWEEPABLE,
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
 
@@ -116,8 +114,8 @@ export async function resolveAccountlessRequest(
     publicClient: PublicClient
     resolveRequester(tag: string): Promise<RegistryTagResolution>
     chainId: number
-    /** Picks the tokens a SIPA accepts, so a payment in any of them marks its address used. */
-    network: Network
+    /** Every token a SIPA of the table accepts, so a payment in any of them marks its address used. */
+    acceptedTokens: readonly Address[]
     timeoutMs?: number
   },
 ): Promise<AccountlessResolveResult> {
@@ -161,7 +159,7 @@ export async function resolveAccountlessRequest(
     deployment !== "expired" &&
     !(await isUnpaid(
       deps.publicClient,
-      sipaFundingTokens(deps.network, token).map((t) => t.address),
+      [token, ...deps.acceptedTokens.filter((t) => t.toLowerCase() !== token.toLowerCase())],
       sipaAddress,
     ))
   )

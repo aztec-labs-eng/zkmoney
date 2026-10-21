@@ -174,7 +174,7 @@ export async function manualRegistrationSweep(
   )
   // The SIPA swaps whichever accepted token it holds into the fee token at sweep time, and the
   // controller floors what lands, so a swapped deposit is judged on the least the swap may settle.
-  const tokens = sipaFundingTokens(config.network, record.depositToken as Address)
+  const tokens = await sipaFundingTokens(config, record.depositToken as Address, "registration")
   const covers = (balance: bigint, sent: SipaFundingToken) =>
     floor !== undefined && settledBalance(tokens[0], sent, balance) >= floor
   const { token, status } = await readSipaFunding(publicClient, {

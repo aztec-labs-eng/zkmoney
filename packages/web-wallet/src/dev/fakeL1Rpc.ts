@@ -35,8 +35,11 @@ export const DEMO_TX_AMOUNT_CAP = 5166n * 10n ** 18n
 /** What `SIPAFactory.implementationFor` answers for every intent; only its shape matters here. */
 const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
 
-/** The deposit token: the portal's underlying. */
-export const DEMO_L1_TOKEN = "0xb0de1000000000000000000000000000000b01d0" as Address
+/**
+ * The deposit token: the portal's underlying. The mainnet DAI address, so the demo's one row takes the mainnet swap
+ * inputs the demo shows.
+ */
+export const DEMO_L1_TOKEN = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 
 /** The TEE registry the portal states; a placeholder nothing dials. */
 const DEMO_TEE_REGISTRY = "0x7ee0000000000000000000000000000000007ee0" as Address

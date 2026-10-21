@@ -2,11 +2,12 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AllowanceSnapshot, PortalCapacityKey } from "@obsidion/front-core"
-import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
+import type { DepositTokenOption, DepositTokens } from "../src/features/deposit/loadDepositFacts"
 import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
 const ACTIVE_KEY = { chainId: 1, portal: "0x1111111111111111111111111111111111111111", token: DAI }
 const freshState = {
   status: "fresh",
@@ -41,13 +42,37 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "mainnet", l1ChainId: 1 }) }))
-const tuple = vi.hoisted(() => ({ read: vi.fn() }))
-vi.mock("../src/config/oxideTuple", () => ({ getOxideTuple: tuple.read }))
+const DAI_OPTION: DepositTokenOption = {
+  symbol: "DAI",
+  address: DAI,
+  decimals: 18,
+  icon: "",
+  settlesIn: DAI,
+  swapped: false,
+}
+const USDC_OPTION: DepositTokenOption = {
+  symbol: "USDC",
+  address: USDC,
+  decimals: 6,
+  icon: "",
+  settlesIn: DAI,
+  swapped: true,
+}
+/** sUSDS is Savings' row: accepted, but not Main's to offer. */
+const SUSDS_OPTION: DepositTokenOption = {
+  ...DAI_OPTION,
+  symbol: "sUSDS",
+  address: SUSDS,
+  settlesIn: SUSDS,
+}
+const ACCEPTED: DepositTokens = {
+  options: [DAI_OPTION, USDC_OPTION, SUSDS_OPTION],
+  offered: [DAI_OPTION, USDC_OPTION],
+  settlement: DAI_OPTION,
+}
+const tokens = vi.hoisted(() => ({ read: undefined as unknown }))
 vi.mock("../src/features/deposit/loadDepositFacts", () => ({
-  depositTokensFor: (): DepositTokenOption[] => [
-    { symbol: "DAI", decimals: 18, icon: "" },
-    { symbol: "USDC", address: USDC, decimals: 6, icon: "" },
-  ],
+  useDepositTokens: () => tokens.read,
 }))
 const allowance = vi.hoisted(() => ({
   snapshot: { status: "loading", scope: "s" } as unknown,
@@ -79,7 +104,7 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  tuple.read.mockReset().mockResolvedValue({ token: DAI })
+  tokens.read = ACCEPTED
   allowance.refresh.mockReset()
   capacity.activeKey.mockReset().mockResolvedValue(ACTIVE_KEY)
   capacity.store.mockReset().mockReturnValue(freshStore)
@@ -146,8 +171,7 @@ describe("AboutLimitsSheet", () => {
 })
 
 describe("WalletAboutLimitsSheet", () => {
-  it("reads the allowance again on opening and shows the valuation matched by address", async () => {
-    tuple.read.mockResolvedValue({ token: DAI })
+  it("reads the allowance again on opening and values Main's tokens matched by address", async () => {
     allowance.snapshot = {
       status: "ready",
       scope: "s",
@@ -164,6 +188,7 @@ describe("WalletAboutLimitsSheet", () => {
     expect(byTestId("about-limits-operation")?.textContent).toContain(
       "The limit counts 1 DAI or USDC as $1. This is a fixed rate, not a market price.",
     )
+    expect(byTestId("about-limits-operation")?.textContent).not.toContain("sUSDS")
     expect(byTestId("about-limits-sponsorship")?.dataset.state).toBe("not-subscribed")
     // Settings and new funding show the active bucket from the shared registry.
     expect(capacity.store).toHaveBeenCalledWith(ACTIVE_KEY)
@@ -171,18 +196,15 @@ describe("WalletAboutLimitsSheet", () => {
     expect(byTestId("about-limits-capacity")?.textContent).toContain("12,400.5 DAI")
   })
 
-  it("leaves the valuation out when the deposit token cannot be read", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    tuple.read.mockRejectedValue(new Error("manifest down"))
+  it("leaves the valuation out until the accepted tokens are read", async () => {
+    tokens.read = undefined
     await act(async () => root.render(<WalletAboutLimitsSheet onClose={vi.fn()} />))
     const operation = byTestId("about-limits-operation")!
     expect(operation.textContent).toContain("$2,500")
     expect(operation.textContent).not.toContain("as $1")
-    expect(warn).toHaveBeenCalled()
   })
 
   it("retries a failed allowance read from the sheet", async () => {
-    tuple.read.mockResolvedValue({ token: DAI })
     allowance.snapshot = { status: "unavailable", scope: "s", error: new Error("pxe") }
     await act(async () => root.render(<WalletAboutLimitsSheet onClose={vi.fn()} />))
     await act(async () => byTestId("about-limits-sponsorship-retry")!.click())

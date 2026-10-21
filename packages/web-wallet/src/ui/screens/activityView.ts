@@ -143,8 +143,10 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
 export function depositGrossFigure(
   record: SIPADepositRecord,
   precision: "full" | "row" = "full",
+  /** The row token's, which the record's amounts are in. */
+  decimals?: number,
 ): string {
-  const { grossDisplay } = depositAmounts(record)
+  const { grossDisplay } = depositAmounts(record, decimals)
   if (!isNativeEth(record.tokenAddress)) return usdFigure(grossDisplay)
   return `${precision === "row" ? tokenAmount(grossDisplay) : grossDisplay} ETH`
 }
@@ -155,9 +157,14 @@ export function depositGrossFigure(
  * sum that sits at (or left) the deposit address, unsigned. `exitable` records show that gross for
  * want of a net.
  */
-export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): string {
-  const amounts = depositAmounts(record)
-  const gross = depositGrossFigure(record, "row")
+export function depositRowAmount(
+  record: SIPADepositRecord,
+  exitable: boolean,
+  /** The row token's, which the record's amounts are in. */
+  decimals?: number,
+): string {
+  const amounts = depositAmounts(record, decimals)
+  const gross = depositGrossFigure(record, "row", decimals)
   if (neverCreditsL2(record.phase)) return gross
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
@@ -256,7 +263,11 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${Math.abs(amount * price).toFixed(2)}`
 }
 
-function sendLabel(to: string | undefined, contact: ContactRow | undefined, toTag?: string): string {
+function sendLabel(
+  to: string | undefined,
+  contact: ContactRow | undefined,
+  toTag?: string,
+): string {
   if (contact) return contactDisplayName(contact)
   if (toTag) return `@${toTag}`
   if (!to) return "Unknown"
@@ -350,7 +361,8 @@ export function buildActivityRows(
         contact =
           from || senderL2 ? resolveContactForTx(from ?? "", senderL2, directory) : undefined
         counterparty = receiveLabel(from, contact)
-        counterpartyTag = from && !validateAddress(from) ? (normalizeTag(from) ?? undefined) : undefined
+        counterpartyTag =
+          from && !validateAddress(from) ? normalizeTag(from) ?? undefined : undefined
       }
 
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY

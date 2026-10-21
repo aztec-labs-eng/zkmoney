@@ -529,6 +529,11 @@ describe("depositRowAmount", () => {
     expect(depositRowAmount(record, false)).toBe("+$249")
   })
 
+  it("credits a six-decimal row's net in that row's units", () => {
+    const record = deposit({ phase: "claimed", amount: "100", netAmount: "99900000" })
+    expect(depositRowAmount(record, false, 6)).toBe("+$99.90")
+  })
+
   it("credits a record that carries its own net without a fee", () => {
     const record = deposit({ phase: "claimed", amount: "249", netAmount: "249000000000000000000" })
     expect(depositRowAmount(record, false)).toBe("+$249")

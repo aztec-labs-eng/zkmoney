@@ -23,7 +23,7 @@ const facts = (overrides: Partial<AboutLimitsFacts> = {}): AboutLimitsFacts => (
   product: {
     deposit: { maximumUsd: "2500", basis: "sent-including-fees" },
     withdrawal: { maximumUsd: "2500", basis: "debited-including-fees" },
-    valuation: { tokens: ["DAI", "USDC", "USDT"] },
+    valuation: { tokens: ["DAI", "USDC", "USDT"], swaps: true },
   },
   capacity: { state: "fresh", observation },
   sponsorship: { state: "renewal-unknown", maxTx: 100, refillPeriodSeconds: 86_400 },

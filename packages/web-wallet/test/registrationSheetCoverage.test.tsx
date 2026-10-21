@@ -7,6 +7,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RegistrationKind } from "@obsidion/core/types"
+import { MAINNET_DAI, mainnetTokens, singleToken } from "./support/depositTokens"
 
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
@@ -39,8 +40,20 @@ vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal
   ),
 }))
 
+// The mainnet table: DAI settles, USDC and USDT are swapped into it. `usdcFee`: a table whose fee token is USDC.
+const table = vi.hoisted(() => ({ usdcFee: false }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts, usdcFeeTokens } = await import(
+    "./support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
+    table.usdcFee ? usdcFeeTokens() : mainnetTokens(),
+  )
+})
+
 vi.mock("../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 10_000n * 10n ** 18n,
+  useRowTxAmountCap: () => 10_000n * 10n ** 18n,
 }))
 
 // The sheet's own content is covered elsewhere; this suite checks which context the terms open it in.
@@ -71,7 +84,6 @@ const {
   formatDepositSeen,
   swapAssetsLabel,
 } = await import("../src/features/onboarding/steps/DepositTermsRows")
-const { Network } = await import("@obsidion/core/types")
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
@@ -91,7 +103,6 @@ const payment = {
   floor: dai(14.5) as bigint | undefined,
   kind: "standard" as RegistrationKind,
   tokenSymbol: "DAI",
-  network: Network.MAINNET,
   tokenDecimals: 18,
 }
 
@@ -126,6 +137,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  table.usdcFee = false
 })
 
 describe("the sheet asks the quoted deposit and settles on the floor", () => {
@@ -281,7 +293,7 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     const funding = container.querySelector('[data-testid="registration-sheet-funding"]')
     expect(funding?.textContent).toContain("DAI, USDC or USDT")
     expect(funding?.textContent).toMatch(/on\s+Sepolia/)
-    expect(funding?.textContent).toContain("Other tokens or networks can't be recovered.")
+    expect(funding?.textContent).toContain("Other tokens need manual recovery from Settings.")
     // One logo per funding token, plus the network's.
     expect(funding?.querySelectorAll("img").length).toBe(4)
   })
@@ -293,6 +305,17 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     await render({ tokenSymbol: "USDC" })
     expect(notes()).toBe(1)
     expect(container.textContent).toContain("USDC")
+  })
+})
+
+describe("a table whose fee token is USDC", () => {
+  it("asks for USDC, with no swap line and no DAI", async () => {
+    table.usdcFee = true
+    await render({ tokenSymbol: "USDC" })
+    const funding = container.querySelector('[data-testid="registration-sheet-funding"]')
+    expect(funding?.textContent).toContain("USDC")
+    expect(container.querySelectorAll(".ww-reg-sheet__warn").length).toBe(0)
+    expect(container.textContent).not.toContain("DAI")
   })
 })
 
@@ -356,8 +379,8 @@ describe("an opening balance for a deposit that may be swapped", () => {
     container.querySelector('[data-testid="deposit-terms-swap-note"]')?.textContent ?? undefined
 
   it("names the swapped tokens on mainnet and none elsewhere", () => {
-    expect(swapAssetsLabel(Network.MAINNET)).toBe("USDC or USDT")
-    expect(swapAssetsLabel(Network.TESTNET)).toBeUndefined()
+    expect(swapAssetsLabel(mainnetTokens())).toBe("USDC or USDT")
+    expect(swapAssetsLabel(singleToken(MAINNET_DAI))).toBeUndefined()
   })
 
   it("states the balance only for the settlement token, never 1:1 for a swapped one", async () => {

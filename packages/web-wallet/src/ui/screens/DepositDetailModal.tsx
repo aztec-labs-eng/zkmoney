@@ -14,7 +14,12 @@ import {
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { depositTokensFor } from "../../features/deposit/loadDepositFacts"
+import {
+  settlementDecimals,
+  settlementSymbol as settledSymbol,
+  settlementToken,
+  useDepositTokens,
+} from "../../features/deposit/loadDepositFacts"
 import { getConfig } from "../../config/env"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
@@ -23,7 +28,7 @@ import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
-import { usdFigure } from "../format"
+import { tokenFigure, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import {
   depositAttribution,
@@ -34,7 +39,7 @@ import {
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
-import { useTxAmountCap } from "../../features/token/useTxAmountCap"
+import { useRowTxAmountCap } from "../../features/token/useTxAmountCap"
 
 /** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
@@ -74,14 +79,17 @@ export function DepositDetailModal({
   onClose: () => void
 }) {
   const config = getConfig()
-  const txAmountCap = useTxAmountCap()
-  const amounts = depositAmounts(record)
+  const depositTokens = useDepositTokens()
+  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
+  const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
+  const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
   const status = depositStatus(record)
   const { fundingTxHash } = depositAttribution(record)
   const { title, address } = depositHeadline(record)
-  const sentFigure = amounts.grossAtomic > 0n ? depositGrossFigure(record) : "--"
+  const sentFigure =
+    amounts.grossAtomic > 0n ? depositGrossFigure(record, "full", rowDecimals) : "--"
   // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
   // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
   const headline =
@@ -90,12 +98,11 @@ export function DepositDetailModal({
       : sentFigure
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
-  const depositTokens = depositTokensFor(config.network)
   // What the funder sent; a swept record's `tokenSymbol` is the credited token.
   const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
-  const tokenIcon = depositTokens.find((t) => t.symbol === fundingSymbol)?.icon
+  const tokenIcon = depositTokens?.options.find((t) => t.symbol === fundingSymbol)?.icon
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
-  const settlementSymbol = depositTokens[0]?.symbol ?? record.tokenSymbol
+  const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
 
   return (
     <Modal
@@ -179,7 +186,9 @@ export function DepositDetailModal({
         </DepositFact>
         {showBreakdown && (
           <DepositFact label="Fee">
-            <b>{usdFigure(amounts.feeDisplay)}</b>
+            <b data-testid="deposit-detail-fee">
+              {tokenFigure(amounts.feeDisplay, settlementSymbol)}
+            </b>
           </DepositFact>
         )}
         <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
@@ -208,14 +217,16 @@ export function DepositDetailModal({
           <>
             <hr className="ww-divider" />
             <DepositFact label="Received">
-              <b>{usdFigure(amounts.netDisplay)}</b>
+              <b data-testid="deposit-detail-received">
+                {tokenFigure(amounts.netDisplay, settlementSymbol)}
+              </b>
             </DepositFact>
           </>
         )}
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record, txAmountCap)}</p>
+        <p className="ww-sheet__note">{unsweepableCopy(record, txAmountCap, rowDecimals)}</p>
       )}
       {exit && (
         <PrimaryGradientButton

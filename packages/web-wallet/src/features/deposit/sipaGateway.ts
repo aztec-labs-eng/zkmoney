@@ -38,7 +38,6 @@ import {
   type PublicClient,
 } from "viem"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertSubsidySweepsSipa,
@@ -117,7 +116,7 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
-import { sipaFundingTokens } from "./loadDepositFacts"
+import { loadDepositDisplayFacts, sipaFundingTokens, tokenMetadata } from "./loadDepositFacts"
 import { readSipaDeployed } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
 
@@ -402,7 +401,7 @@ export function publishInputsFromRecord(
  * Why a send cannot be swept, or undefined when it can. Below the quoted fee nothing is left to
  * credit and the sweep itself hard-reverts, stranding the funds; above the cap the portal refuses
  * what it would take in. `amount` and `fee` must be in the same token's
- * units, which `decimals` and `symbol` name; `txAmountCap` is the portal's, in settlement-token units.
+ * units, which `decimals` and `symbol` name; `txAmountCap` is the row portal's, in `capDecimals`, the row token's.
  */
 export function depositWindowError(
   amount: bigint,
@@ -410,10 +409,11 @@ export function depositWindowError(
   decimals: number,
   symbol: string,
   txAmountCap: bigint,
+  capDecimals: number,
 ): string | undefined {
   if (amount <= fee)
     return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
-  const capDisplay = formatUnits(txAmountCap, DEFAULT_DECIMALS)
+  const capDisplay = formatUnits(txAmountCap, capDecimals)
   if (amount - fee > parseUnits(capDisplay, decimals)) {
     return "This amount is over the network's maximum per deposit"
   }
@@ -457,8 +457,8 @@ export interface SipaDepositGateway {
     walletName?: string
     /** Symbol of the token the user sent (the record otherwise carries the bridged token's). */
     tokenSymbol?: string
-    /** ERC-20 to transfer instead of the manifest token (mainnet USDC/USDT, swapped by the sweep). */
-    token?: { address: Address; decimals: number }
+    /** ERC-20 to transfer instead of the pinned bridge's token, and the row token its sweep settles in. */
+    token?: { address: Address; decimals: number; settlesIn?: Address }
     mint?: boolean
     /** False: a payer funding someone else's address. Nothing is recorded on this device. */
     record?: boolean
@@ -1349,18 +1349,22 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const decimals = params.token?.decimals ?? meta.decimals
     const amount = parseUnits(params.amountDisplay, decimals)
 
-    const [fee, cap] = await Promise.all([
-      this.quotedFee(tuple),
-      txAmountCap(this.publicClient, requireTupleField(tuple, "portal") as Address),
-    ])
-    // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
-    const feeDisplay = formatUnits(fee, meta.decimals)
+    // The fee and the cap are the row the token settles on, in the row token's units; every picker token is a dollar
+    // stable, so compare 1:1.
+    const {
+      fee: feeDisplay,
+      txAmountCap: cap,
+      token: rowToken,
+    } = await loadDepositDisplayFacts(
+      params.token?.settlesIn ? { settlesIn: params.token.settlesIn } : undefined,
+    )
     const outside = depositWindowError(
       amount,
       parseUnits(feeDisplay, decimals),
       decimals,
       params.tokenSymbol ?? meta.symbol,
       cap,
+      (await tokenMetadata(this.config, rowToken)).decimals,
     )
     if (outside) throw new Error(outside)
 
@@ -1517,9 +1521,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       symbol: meta.symbol,
       decimals: meta.decimals,
     }
-    return this.serial(() =>
+    return this.serial(async () =>
       syncSipaDeposits({
-        ...this.syncDeps(wallet, tuple, token, msk, AztecAddress.fromStringUnsafe(recipient)),
+        ...(await this.syncDeps(wallet, tuple, token, msk, AztecAddress.fromStringUnsafe(recipient))),
         observeOnly: true,
       }),
     )
@@ -1534,7 +1538,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /** What every pass shares, full or observe-only. */
-  private syncDeps(
+  private async syncDeps(
     wallet: ObsidionWallet,
     tuple: OxideEnvTuple,
     token: { address: Address; symbol: string; decimals: number },
@@ -1555,7 +1559,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         deriveBootstrapKey(msk).address,
       ),
       token,
-      fundingTokens: sipaFundingTokens(this.config.network, token),
+      fundingTokens: await sipaFundingTokens(this.config, token),
       l1ChainId: this.config.l1ChainId,
       registrationScheduleFor: registrationScheduleForSipa,
       onFundingWalletDetected: upsertDepositL1WalletContact,
@@ -1598,9 +1602,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       decimals: meta.decimals,
     }
 
-    const result = await this.serial(() =>
+    const result = await this.serial(async () =>
       syncSipaDeposits({
-        ...this.syncDeps(wallet, tuple, token, keys.msk, keys.account.getAddress()),
+        ...(await this.syncDeps(wallet, tuple, token, keys.msk, keys.account.getAddress())),
         tokenService,
         refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         onProgress: opts.onProgress,
@@ -1668,7 +1672,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const sources: ResolverDeploymentSource[] = [
       {
         tuple,
-        tokens: sipaFundingTokens(this.config.network, {
+        tokens: await sipaFundingTokens(this.config, {
           address: requireTupleField(tuple, "token") as Address,
           symbol: meta.symbol,
           decimals: meta.decimals,

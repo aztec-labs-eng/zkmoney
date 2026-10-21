@@ -17,8 +17,13 @@ import { DEPOSIT_LIMIT_BASIS, formatPublicLimit, nominalValuationNote } from "..
 type UnsweepableRecord = Pick<SIPADepositRecord, "amount" | "netAmount" | "fee" | "messageSecret"> &
   Partial<Pick<SIPADepositRecord, "tokenSymbol" | "tokenAddress">>
 
-export function unsweepableCopy(record: UnsweepableRecord, txAmountCap?: bigint): string {
-  const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = depositAmounts(record)
+/** `decimals`: the row token's, which the record's amounts and `txAmountCap` are in. */
+export function unsweepableCopy(
+  record: UnsweepableRecord,
+  txAmountCap?: bigint,
+  decimals?: number,
+): string {
+  const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = depositAmounts(record, decimals)
   const symbol = record.tokenSymbol || WALLET_TOKEN_SYMBOL
   // The fee is met by the token sent, scaled by its decimals alone.
   const feeLabel = `${feeDisplay} ${symbol}`

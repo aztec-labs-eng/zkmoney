@@ -129,7 +129,8 @@ describe("DepositDetailModal", () => {
     )
 
     expect(valueOf("Token")).toBe("USDC")
-    expect(container.textContent).not.toContain("DAI")
+    // The sweep swapped it: the fee and the credit are in the DAI it settled in.
+    expect(valueOf("Received")).toBe("114.25 DAI")
   })
 
   it("shows dollar amounts and Completed once the deposit has credited", async () => {
@@ -137,8 +138,8 @@ describe("DepositDetailModal", () => {
 
     expect(valueOf("Sent")).toBe("$115")
     // The whole deduction; gross and net are its two sides.
-    expect(valueOf("Fee")).toBe("$0.75")
-    expect(valueOf("Received")).toBe("$114.25")
+    expect(valueOf("Fee")).toBe("0.75 DAI")
+    expect(valueOf("Received")).toBe("114.25 DAI")
     expect(valueOf("Status")).toContain("Completed")
     expect(container.querySelector<HTMLAnchorElement>("a[href*='tx']")?.href).toContain(FUNDING_TX)
   })
@@ -190,8 +191,8 @@ describe("DepositDetailModal", () => {
 
     expect(headline()).toBe("$10")
     expect(valueOf("Sent")).toBe("$10.50")
-    expect(valueOf("Fee")).toBe("$0.50")
-    expect(valueOf("Received")).toBe("$10")
+    expect(valueOf("Fee")).toBe("0.50 DAI")
+    expect(valueOf("Received")).toBe("10 DAI")
   })
 
   it("leads with the gross for a deposit that will never credit L2", async () => {

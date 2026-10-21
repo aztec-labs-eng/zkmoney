@@ -1,6 +1,4 @@
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
-import { depositTokensFor } from "@oxide/l1-contracts"
 import { AMOUNT_MAX_DECIMALS } from "../../../utils/validate"
 
 /**
@@ -17,8 +15,8 @@ export interface UsdValuation {
 }
 
 /**
- * Product policy values DAI, USDC and USDT at a fixed $1 per token for the published limit. It is a
- * stated basis, not a market price, and says nothing about what a swap credits.
+ * Product policy values every token the deployment accepts as a deposit at a fixed $1 per token for the published
+ * limit. It is a stated basis, not a market price, and says nothing about what a swap credits.
  */
 export const NOMINAL_USD_VALUATION: UsdValuation = {
   source: "nominal-1-usd-per-token",
@@ -26,25 +24,18 @@ export const NOMINAL_USD_VALUATION: UsdValuation = {
 }
 
 /**
- * The nominal rate for a token this deployment accepts as a deposit, matched by address through
- * Oxide's deposit-token list (DAI, USDC and USDT on mainnet, the portal's token elsewhere).
+ * The nominal rate for a token Main's rows of the pinned table accept as a deposit (`mainDepositTokenRoutes`), matched
+ * by address.
  * Undefined for any other token.
  */
 export function depositTokenValuation(input: {
-  chainId: number
-  portalToken: string
+  accepted: readonly string[]
   token: string
 }): UsdValuation | undefined {
-  try {
-    const token = EthAddress.fromString(input.token)
-    const accepted = depositTokensFor(
-      BigInt(input.chainId),
-      EthAddress.fromString(input.portalToken),
-    )
-    return accepted.some((t) => t.equals(token)) ? NOMINAL_USD_VALUATION : undefined
-  } catch {
-    return undefined
-  }
+  const token = input.token.toLowerCase()
+  return input.accepted.some((accepted) => accepted.toLowerCase() === token)
+    ? NOMINAL_USD_VALUATION
+    : undefined
 }
 
 /** `valuation-unavailable`: no USD price, so the published limit cannot be checked either way. */

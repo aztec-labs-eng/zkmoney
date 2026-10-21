@@ -54,6 +54,10 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({}))
 vi.mock("../src/features/deposit/sipaSweep", () => ({ readSipaDeployed: h.readDeployed }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () => singleToken(h.tuple.token as Address))
+})
 
 const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
 const sipa = `0x${"33".repeat(20)}` as Address

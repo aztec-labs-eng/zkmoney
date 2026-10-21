@@ -42,9 +42,15 @@ import {
 
 import { claimSponsorContext } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import {
+  getFeeTokenBridgeTuple,
+  getOxideTuple,
+  l1PublicClient,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import { readSipaDeployed } from "../deposit/sipaSweep"
 import type { WebWalletConfig } from "../../config/env"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface WebRegistrationBroadcasterDeps {
@@ -121,7 +127,8 @@ export async function registrationBroadcastCalls(
   payload: RegistrationBroadcastPayload,
 ): Promise<ContractFunctionInteraction[]> {
   const { wallet, contractService, config } = deps
-  const tuple = await getOxideTuple(config)
+  // A registration settles on the fee token's row, so it sweeps through that bridge.
+  const tuple = await getFeeTokenBridgeTuple(config)
   const l1 = l1PublicClient(config)
   const [deployed, broadcaster, token] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
@@ -166,7 +173,7 @@ export async function registrationBroadcastCalls(
     chainId: BigInt(config.l1ChainId),
     // TODO(benesjan): the relayer copies this sweep for each other token it accepts.
     // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-    tokens: [requireTupleField(tuple, "token") as Address],
+    tokens: [bridgeUnderlying(tuple) as Address],
   })
 }
 

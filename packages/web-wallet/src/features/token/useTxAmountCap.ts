@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { tableRowByToken } from "@obsidion/core/oxide"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { getDeploymentTable, l1PublicClient } from "../../config/oxideTuple"
 import { currentTxAmountCap, txAmountCap } from "./oxideToken"
 
 /**
@@ -29,4 +30,27 @@ export function useTxAmountCap(
     }
   }, [deployment])
   return cap
+}
+
+/**
+ * The cap of the pinned table's row for `rowToken`. Undefined until the table is read, while no row is named, and
+ * for a token the table has no row for.
+ */
+export function useRowTxAmountCap(rowToken: string | undefined): bigint | undefined {
+  const [cap, setCap] = useState<{ token: string; cap?: bigint }>()
+  const token = rowToken?.toLowerCase()
+  useEffect(() => {
+    if (!token) return
+    let live = true
+    Promise.resolve()
+      .then(() => getDeploymentTable(getConfig()))
+      .then(
+        (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
+        () => {},
+      )
+    return () => {
+      live = false
+    }
+  }, [token])
+  return cap?.token === token ? cap?.cap : undefined
 }
