@@ -150,10 +150,14 @@ The wallet bucket is versioned and old hashed assets are never deleted, so resto
 
 ## Show the maintenance page
 
-Swaps the wallet's live HTML for the static under-load page, and back. Do not run it while a wallet publish is running.
+Swaps the wallet's live HTML for a static notice page, and back: `under-load` (the default) or `maintenance` (planned downtime). Pages that are open reload every 60 seconds, so they come back by themselves after `off`.
+
+Run it from Actions as **Web Wallet Maintenance** (target, `on`/`off`, page), dispatched from `next`. A prod run waits for a reviewer on the `maintenance-production` environment, then uses the prod admin role; staging runs straight away. It shares the wallet publish mutex, so it queues behind a publish instead of racing it.
+
+Or by hand, with that tier's AWS credentials. Do not run it by hand while a wallet publish is running:
 
 ```sh
-.github/scripts/web-wallet-maintenance.sh $ENV on
+.github/scripts/web-wallet-maintenance.sh $ENV on maintenance
 .github/scripts/web-wallet-maintenance.sh $ENV off
 ```
 
