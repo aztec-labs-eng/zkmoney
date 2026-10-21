@@ -144,6 +144,34 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it("names a deposit in its own row token's units", async () => {
+    producer.start()
+
+    feed.emit([
+      sipaDeposit({ tokenSymbol: "USDC", tokenDecimals: 6, netAmount: "1000000", fee: "100000" }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$1 arrived" })])
+  })
+
+  it("names a swapped deposit in the row token it settled in, not the funded token", async () => {
+    producer.start()
+
+    feed.emit([
+      sipaDeposit({
+        tokenSymbol: "USDC",
+        tokenDecimals: 6,
+        rowToken: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+        netAmount: "2000000000000000000",
+        fee: "0",
+      }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$2 arrived" })])
+  })
+
   it("creates a recovered notification with its own title", async () => {
     producer.start()
 

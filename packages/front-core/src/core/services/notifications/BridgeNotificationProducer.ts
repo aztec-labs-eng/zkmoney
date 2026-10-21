@@ -265,10 +265,10 @@ function amountLabel(item: BridgeActivityItem): string {
 
 /**
  * Net, except for a recovery: `recoverERC20` returns the whole balance with no fee taken, so its
- * gross is the figure.
+ * gross is the figure. A swapped deposit's amounts are in its row token's units, not the funded token's.
  */
 function depositFigure(record: SIPADepositRecord): string {
-  const amounts = depositAmounts(record)
+  const amounts = depositAmounts(record, record.rowToken ? undefined : record.tokenDecimals)
   return record.phase === "recovered" ? amounts.grossDisplay : amounts.netDisplay
 }
 
