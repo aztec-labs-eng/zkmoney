@@ -40,7 +40,7 @@ runs:
         GIT_CONFIG_COUNT: "2"
         GIT_CONFIG_KEY_0: url.https://github.com/aztec-labs-eng/.insteadOf
         GIT_CONFIG_VALUE_0: git@github.com:aztec-labs-eng/
-        GIT_CONFIG_KEY_1: http.https://github.com/aztec-labs-eng/.extraheader
+        GIT_CONFIG_KEY_1: http.https://github.com/aztec-labs-eng/oxide.git.extraheader
       run: |
         auth=$(printf 'x-access-token:%s' "${OXIDE_PAT}" | base64 | tr -d '\n')
         echo "::add-mask::${auth}"
