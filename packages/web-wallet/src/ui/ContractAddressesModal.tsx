@@ -33,10 +33,14 @@ type TupleNonAddress =
   | "frozenDepositRefundVkSha256"
   | "fpcBeneficiarySalt"
   | "sipaRecoveryProtocol"
+  | "bridgeKey"
+  | "bridgeId"
+  | "features"
 
 const OXIDE_CHAIN = {
   portal: "L1",
   token: "L1",
+  underlying: "L1",
   l2Token: "L2",
   registry: "L1",
   accountMetadataRegistry: "L1",
