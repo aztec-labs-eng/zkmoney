@@ -679,7 +679,7 @@ export function ClaimToL1Modal({
               className="zkm-btn-reset ww-claim-l1__alt"
               onClick={onClaimInstead}
             >
-              Claim to zk.money instead. No fee.
+              Claim privately to zk.money instead.
             </button>
           )}
         </>

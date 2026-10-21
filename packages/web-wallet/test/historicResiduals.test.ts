@@ -84,7 +84,13 @@ describe("probeHistoricResiduals", () => {
     createMock.mockClear()
     const [summary] = await probeHistoricResiduals(
       deps({
-        frozenSource: async () => ({ notes: 7n, deposits: 0, waiting: 0, waitingAmount: 0n }),
+        frozenSource: async () => ({
+          notes: 7n,
+          links: 0n,
+          deposits: 0,
+          waiting: 0,
+          waitingAmount: 0n,
+        }),
       }),
     )
     expect(summary).toMatchObject({
@@ -100,6 +106,48 @@ describe("probeHistoricResiduals", () => {
     createMock.mockResolvedValueOnce({ getBalance: async () => 5n })
     const [summary] = await probeHistoricResiduals(deps({ frozenSource: async () => undefined }))
     expect(summary).toMatchObject({ balance: 5n, frozen: false })
+  })
+
+  it("finds a frozen source holding only an open link, and starts no reclaim for its rows", async () => {
+    createMock.mockClear()
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        frozenSource: async () => ({
+          notes: 0n,
+          links: 20n,
+          deposits: 0,
+          waiting: 0,
+          waitingAmount: 0n,
+        }),
+        rows: [
+          payRow({ txHash: "0xa", tokenAddress: HISTORIC_L2_TOKEN }),
+          // Legacy, pre-roll: attributed by its timestamp.
+          payRow({ txHash: "0xb", untilClaimable: 2e9 }),
+          payRow({ txHash: "0xc", tokenAddress: "0x" + "02".repeat(32) }),
+        ],
+      }),
+    )
+    expect(summary).toMatchObject({
+      balance: 20n,
+      frozen: true,
+      paylinkEscrows: 0,
+      lockedPaylinks: [],
+      paylinkCandidates: [],
+      hasResiduals: true,
+    })
+    expect(summary!.frozenLinks.map((row) => row.txHash)).toEqual(["0xa", "0xb"])
+  })
+
+  it("holds back the reclaims of a source whose frozen read failed", async () => {
+    createMock.mockClear()
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        frozenSource: async () => Promise.reject(new Error("database held")),
+        rows: [payRow({ txHash: "0xa", tokenAddress: HISTORIC_L2_TOKEN })],
+      }),
+    )
+    expect(summary).toMatchObject({ incomplete: true, paylinkEscrows: 0, paylinkCandidates: [] })
+    expect(summary!.frozenLinks.map((row) => row.txHash)).toEqual(["0xa"])
   })
 
   it("marks a failed frozen-source read incomplete instead of empty", async () => {
@@ -172,6 +220,7 @@ describe("probeHistoricResiduals", () => {
     const consumed = vi.fn(async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => true))
     const frozenSource = vi.fn(async (_tuple: unknown, descriptors: () => Promise<unknown[]>) => ({
       notes: 0n,
+      links: 0n,
       deposits: (await descriptors()).length + 2,
       waiting: 1,
       waitingAmount: 9n,
@@ -210,7 +259,13 @@ describe("probeHistoricResiduals", () => {
   it("keeps a source whose only funds wait on L1 finality as a residual", async () => {
     const [summary] = await probeHistoricResiduals(
       deps({
-        frozenSource: async () => ({ notes: 0n, deposits: 0, waiting: 1, waitingAmount: 9n }),
+        frozenSource: async () => ({
+          notes: 0n,
+          links: 0n,
+          deposits: 0,
+          waiting: 1,
+          waitingAmount: 9n,
+        }),
       }),
     )
     expect(summary).toMatchObject({ frozen: true, waitingDeposits: 1, hasResiduals: true })

@@ -177,6 +177,7 @@ const incomplete: HistoricResidualSummary = {
   paylinkEscrows: 0,
   lockedPaylinks: [],
   paylinkCandidates: [],
+  frozenLinks: [],
   incomplete: true,
   hasResiduals: true,
   awaitingFreeze: false,
