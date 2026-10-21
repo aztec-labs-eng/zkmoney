@@ -14,6 +14,8 @@ export const SIPA_TOPICS_PER_FILTER = 500
 
 /** A portal `Deposit`: one sweep of a SIPA whose intent routes to `recipientCommitment`. */
 export interface PortalDeposit {
+  /** The portal that emitted it: it names the forwarding-table row the sweep settled on. */
+  portal: Address
   recipientCommitment: Hex
   /** The amount credited on L2: the claim's `amount`. */
   amount: bigint
@@ -59,10 +61,10 @@ type RawLog = {
   logIndex: number
 }
 
-/** Every portal `Deposit` to one of `commitments` in `[fromBlock, toBlock]`, in chain order. */
+/** Every `Deposit` of `portals` to one of `commitments` in `[fromBlock, toBlock]`, in chain order. */
 export async function readPortalDeposits(
   publicClient: PublicClient,
-  portal: Address,
+  portals: readonly Address[],
   commitments: readonly Hex[],
   fromBlock: bigint,
   toBlock: bigint,
@@ -73,7 +75,7 @@ export async function readPortalDeposits(
       chunkedContractEvents(
         publicClient,
         {
-          address: portal,
+          address: [...portals],
           abi: OxidePortalEventsAbi,
           eventName: "Deposit",
           args: { recipientCommitment },
@@ -85,6 +87,7 @@ export async function readPortalDeposits(
   )
   return (logs.flat() as RawLog[])
     .map((log) => ({
+      portal: log.address,
       recipientCommitment: (log.args.recipientCommitment as Hex).toLowerCase() as Hex,
       amount: log.args.amount as bigint,
       key: log.args.key as Hex,

@@ -498,7 +498,8 @@ export async function syncSipaDeposits(
     }
 
     // Every row's portal is observed in one pass, so the pass is read through the earliest of their
-    // cursors. A portal with none, such as a row the table added, reads its history afresh.
+    // cursors. A portal with none, such as a row the table added, has unread history on every SIPA,
+    // so the pass backfills them all, and the portal gets a cursor only once that backfill is whole.
     const portals = [...new Set(deps.rows.map((row) => row.portal.toLowerCase()))] as Address[]
     const cursors = await Promise.all(portals.map((portal) => deps.store.observedThrough?.(portal)))
     const cursor = cursors.some((c) => c === undefined)
@@ -592,7 +593,11 @@ export async function syncSipaDeposits(
     // Every SIPA read this pass is now covered through `head`, or holds its own place to re-read
     // from: the cursor moves only once those writes landed.
     if (!writesFailed)
-      await Promise.all(portals.map((portal) => deps.store.setObservedThrough?.(portal, head)))
+      await Promise.all(
+        portals
+          .filter((_, i) => cursors[i] !== undefined || !historyFailed)
+          .map((portal) => deps.store.setObservedThrough?.(portal, head)),
+      )
   } finally {
     end?.()
   }

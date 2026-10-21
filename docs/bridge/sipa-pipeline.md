@@ -6,7 +6,7 @@ title: SIPA chain pipeline
 
 Status: `proposal`. Phases 1 to 3 are implemented: `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts`, read by `syncSipaDeposits`, the registration tick and the screens. Phase 4 is designed below and not implemented.
 
-This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
+This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs or forwarding-table rows. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
 
 ## Why
 
@@ -41,23 +41,23 @@ Each tick reads, at one head and concurrently:
 
 | Read | Filter | Gives |
 | --- | --- | --- |
-| Portal deposits | `address = portal`, `topic0 = Deposit`, `topic1 ∈ commitments` | Every sweep of every subject: inbox index, credited amount, message key, block, transaction. |
+| Portal deposits | `address ∈ row portals`, `topic0 = Deposit`, `topic1 ∈ commitments` | Every sweep of every subject: inbox index, credited amount, message key, block, transaction, and the portal, which names the row the sweep settled on. |
 | Outflows | `address ∈ funding tokens`, `topic0 = Transfer`, `topic1 ∈ subjects` | Which address each sweep came from, what it took, and every recovery. |
 | Inflows | `address ∈ funding tokens`, `topic0 = Transfer`, `topic2 ∈ unattributed subjects` | Funder, funding transaction and funding block. Skipped when every subject is attributed. |
 | Holdings | One Multicall3 `aggregate3` | Each subject's balance of each funding token, and its ETH. |
 
-SIPAs go in indexed topic lists, split into chunks of `SIPA_TOPICS_PER_FILTER`; the address lists hold at most the funding tokens (three on mainnet).
+SIPAs go in indexed topic lists, split into chunks of `SIPA_TOPICS_PER_FILTER`; the address lists hold the row portals and the funding tokens of every row. A row adds addresses to a filter, never a request.
 
 A tick costs three `getLogs` and one `eth_call`, plus one `getBlock` per new block that dates a record. Message readiness and the claim itself stay L2 work.
 
 ### One cursor, two windows
 
-The pipeline keeps one cursor per deployment (`observedThrough`), not one per SIPA.
+The pipeline keeps one cursor per deployment, not one per SIPA. It is stored per row portal (`observedThrough`), and a pass reads through the earliest of them; every pass moves them together.
 
 - **Steady window:** `[observedThrough − SCAN_REORG_OVERLAP_BLOCKS, head]`, for every subject. At a 12 s tick it is a handful of blocks.
 - **Backfill window:** `[deployment start, observedThrough]`, only for subjects added since the last tick, read once. A new subject is one with no `observedFrom` stamp. Every subject backfills from the deployment start: one filter covers every new subject, so a narrower start per subject saves nothing.
 
-A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
+A row portal with no cursor, such as a row the table added, has unread history on every subject, so the pass backfills every subject, as on the first pass after an upgrade. The portal gets its cursor only once that backfill read the whole history; after a look-back it stays without one and the next pass backfills again. A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
 
 ### What each record becomes
 
@@ -75,7 +75,7 @@ Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and th
 ```mermaid
 flowchart TD
   subgraph sources [Where SIPAs come from]
-    E["L2 SIPA events<br/>(fetchSipaEvents: resolver and self broadcasts)"]
+    E["L2 SIPA events on every row's L2 token<br/>(fetchSipaEvents: resolver and self broadcasts)"]
     R["SIPADepositStore records<br/>(self-resolved addresses, registration seeds,<br/>resolver payments, every settled record)"]
   end
   E --> P
@@ -96,7 +96,7 @@ flowchart TD
   M["one Multicall3: balances + ETH"] --> A
   O --> A["attribute each deposit to the SIPA that sent tokens in its tx;<br/>outflows with no deposit are recoveries"]
   A --> Q["finish: resolve intent (upgrade swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
-  Q --> N["one batched nullifier lookup<br/>for every unclaimed sweep"]
+  Q --> N["one batched nullifier lookup per row L2 token<br/>for every unclaimed sweep"]
   N -->|spent| WR
   N --> C{"sweep claimable?"}
   C -->|yes| K["PXE store_deposit claim, one at a time"]
@@ -133,8 +133,9 @@ On previous storage nothing is claimed twice: every recorded sweep is ledgered, 
 | Situation | Before | After |
 | --- | --- | --- |
 | Steady tick | 1 + T + 2 `getLogs`, 1 multicall, and a full rescan of every settled SIPA every 5 minutes | 3 `getLogs`, 1 multicall |
-| Fresh device, N replayed | Two rounds of R-chunk scans one after another, a receipt per sweep, and a PXE claim attempt per sweep | 3 `getLogs` (one request each), no receipts, one batched nullifier lookup |
+| Fresh device, N replayed | Two rounds of R-chunk scans one after another, a receipt per sweep, and a PXE claim attempt per sweep | 3 `getLogs` (one request each), no receipts, one batched nullifier lookup per row L2 token |
 | Registration or upgrade event | `getCode` and an R-chunk `Sweep` scan each | Nothing extra |
+| A row added to the table | — | One backfill of every subject: 3 `getLogs` (one request each) |
 | A screen watching an address | 1 balance read per screen every 5–10 s, beside the rail's own tick | 1 `eth_blockNumber` per 4 s; a steady-tick observation once per block |
 
 ## Stranded funds
@@ -179,7 +180,7 @@ The migration advances only while the rail runs, which it does on every wallet r
 
 ### Retired deployments: one observation per portal
 
-A retired deployment has its own portal, token and L2, so it does not become a rail subject; the live rail never plans it. What carries over is the observation itself, since `observeSipas` already takes `{ portal, tokens, subjects, head }`:
+A retired deployment has its own portal, token and L2, so it does not become a rail subject; the live rail never plans it. What carries over is the observation itself, since `observeSipas` already takes `{ portals, tokens, subjects, head }`:
 
 - **Subjects.** The probe builds one subject per derived SIPA: its address, its commitment (which `deriveRefundableSipaSources` computes today and drops), and the deployment's start as `fromBlock`. It then runs one observation per retired portal, with `tokens = [tuple.token]`.
 - **Cost per deployment.** That is 3 `getLogs` and 1 multicall, instead of N `getLogs`, N `balanceOf` and S receipts.

@@ -9,12 +9,13 @@ import {
 } from "../../src/services/sipaChain.js"
 
 const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334" as Address
+const OTHER_PORTAL = "0x00000000000000000000000000000000000000a2" as Address
 const DAI = "0x00000000000000000000000000000000000000d1" as Address
 const USDC = "0x00000000000000000000000000000000000000d2" as Address
 const hex = (n: number, size: number) => `0x${n.toString(16).padStart(size * 2, "0")}` as Hex
 
 describe("readPortalDeposits", () => {
-  it("filters the portal by commitment topic, one filter per chunk, and returns logs in chain order", async () => {
+  it("filters every portal by commitment topic, one filter per chunk, and returns logs in chain order", async () => {
     const commitments = Array.from({ length: SIPA_TOPICS_PER_FILTER + 1 }, (_, i) => hex(i + 1, 32))
     const getContractEvents = vi.fn(async (request: { args: { recipientCommitment: Hex[] } }) =>
       request.args.recipientCommitment.length === 1
@@ -34,7 +35,7 @@ describe("readPortalDeposits", () => {
           ]
         : [
             {
-              address: PORTAL,
+              address: OTHER_PORTAL,
               args: { recipientCommitment: commitments[0], amount: 5n, key: hex(8, 32), index: 2n },
               blockNumber: 10n,
               transactionHash: hex(2, 32),
@@ -44,12 +45,12 @@ describe("readPortalDeposits", () => {
     )
     const client = { getContractEvents } as unknown as PublicClient
 
-    const deposits = await readPortalDeposits(client, PORTAL, commitments, 1n, 20n)
+    const deposits = await readPortalDeposits(client, [PORTAL, OTHER_PORTAL], commitments, 1n, 20n)
 
     expect(getContractEvents).toHaveBeenCalledTimes(2)
     for (const [request] of getContractEvents.mock.calls) {
       expect(request).toMatchObject({
-        address: PORTAL,
+        address: [PORTAL, OTHER_PORTAL],
         eventName: "Deposit",
         fromBlock: 1n,
         toBlock: 20n,
@@ -59,9 +60,9 @@ describe("readPortalDeposits", () => {
       SIPA_TOPICS_PER_FILTER,
       1,
     ])
-    expect(deposits.map((d) => [d.index, d.amount, d.key])).toEqual([
-      [2n, 5n, hex(8, 32)],
-      [3n, 9n, hex(7, 32)],
+    expect(deposits.map((d) => [d.portal, d.index, d.amount, d.key])).toEqual([
+      [OTHER_PORTAL, 2n, 5n, hex(8, 32)],
+      [PORTAL, 3n, 9n, hex(7, 32)],
     ])
   })
 })

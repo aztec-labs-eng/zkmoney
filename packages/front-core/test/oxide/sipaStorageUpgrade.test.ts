@@ -42,7 +42,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
     readDepositFee: vi.fn(async () => 10n),
     readBlockTimeMs: vi.fn(async (_c: unknown, block: bigint) => Number(block) * 1000),
     readPortalDeposits: vi.fn(
-      async (_c: unknown, _portal: unknown, commitments: Hex[], from: bigint, to: bigint) => {
+      async (_c: unknown, portals: Hex[], commitments: Hex[], from: bigint, to: bigint) => {
         if (chain.failHistoryBelow !== undefined && from < chain.failHistoryBelow)
           throw new Error("pruned history unavailable")
         const wanted = new Set(commitments.map((c) => c.toLowerCase()))
@@ -50,6 +50,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
           .filter((d) => wanted.has(d.commitment.toLowerCase()))
           .filter((d) => d.blockNumber >= from && d.blockNumber <= to)
           .map((d) => ({
+            portal: portals[0],
             recipientCommitment: d.commitment.toLowerCase(),
             amount: d.amount,
             key: `0x${d.index.toString(16).padStart(64, "0")}`,

@@ -88,19 +88,13 @@ export async function observeSipas(
       [...windows].map(async ([from, group]) => {
         const addresses = group.map((s) => s.address)
         const [deposits, outflows, inflows] = await Promise.all([
-          Promise.all(
-            portals.map(async (portal) =>
-              (
-                await readPortalDeposits(
-                  publicClient,
-                  portal,
-                  group.map((s) => s.commitment),
-                  from,
-                  head,
-                )
-              ).map((deposit) => ({ ...deposit, portal })),
-            ),
-          ).then((perPortal) => perPortal.flat()),
+          readPortalDeposits(
+            publicClient,
+            portals,
+            group.map((s) => s.commitment),
+            from,
+            head,
+          ),
           readTokenTransfers(publicClient, tokens, "from", addresses, from, head),
           readTokenTransfers(
             publicClient,
@@ -140,7 +134,7 @@ export async function observeSipas(
       balances: balances?.get(key),
     })
   }
-  const deposits = new Map<string, PortalDeposit & { portal: Address }>()
+  const deposits = new Map<string, PortalDeposit>()
   for (const read of reads) {
     for (const deposit of read.deposits)
       deposits.set(`${deposit.txHash}:${deposit.logIndex}`, deposit)

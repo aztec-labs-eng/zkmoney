@@ -24,7 +24,14 @@ const COMMIT_A = `0x${"0a".repeat(32)}` as Hex
 const COMMIT_B = `0x${"0b".repeat(32)}` as Hex
 const HEAD = 1_000n
 
-const deposit = (commitment: Hex, index: bigint, txHash: Hex, blockNumber = 900n) => ({
+const deposit = (
+  commitment: Hex,
+  index: bigint,
+  txHash: Hex,
+  blockNumber = 900n,
+  portal: Address = PORTAL,
+) => ({
+  portal,
   recipientCommitment: commitment,
   amount: 10n * index,
   key: `0x${index.toString(16).padStart(64, "0")}` as Hex,
@@ -70,7 +77,13 @@ describe("observeSipas", () => {
     })
 
     expect(h.readPortalDeposits).toHaveBeenCalledOnce()
-    expect(h.readPortalDeposits).toHaveBeenCalledWith({}, PORTAL, [COMMIT_A, COMMIT_B], 800n, HEAD)
+    expect(h.readPortalDeposits).toHaveBeenCalledWith(
+      {},
+      [PORTAL],
+      [COMMIT_A, COMMIT_B],
+      800n,
+      HEAD,
+    )
     expect(observed.get(SIPA_A)!.sweeps).toEqual([
       {
         portal: PORTAL,
@@ -84,11 +97,12 @@ describe("observeSipas", () => {
     expect(observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([8n])
   })
 
-  it("reads every portal and names the portal each sweep deposited to", async () => {
+  it("reads every portal in one read per window and names the portal each sweep deposited to", async () => {
     const OTHER = "0x00000000000000000000000000000000000000a2" as Address
-    h.readPortalDeposits.mockImplementation(async (_c: unknown, portal: Address) =>
-      portal === OTHER ? [deposit(COMMIT_A, 9n, "0x02")] : [deposit(COMMIT_A, 7n, "0x01")],
-    )
+    h.readPortalDeposits.mockResolvedValue([
+      deposit(COMMIT_A, 7n, "0x01"),
+      deposit(COMMIT_A, 9n, "0x02", 900n, OTHER),
+    ])
     h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
       side === "from" ? [transfer(SIPA_A, RELAYER, "0x01"), transfer(SIPA_A, RELAYER, "0x02")] : [],
     )
@@ -100,7 +114,8 @@ describe("observeSipas", () => {
       subjects: [{ address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false }],
     })
 
-    expect(h.readPortalDeposits).toHaveBeenCalledTimes(2)
+    expect(h.readPortalDeposits).toHaveBeenCalledOnce()
+    expect(h.readPortalDeposits).toHaveBeenCalledWith({}, [PORTAL, OTHER], [COMMIT_A], 800n, HEAD)
     expect(observed.get(SIPA_A)!.sweeps.map((s) => [s.portal, s.index])).toEqual([
       [PORTAL, 7n],
       [OTHER, 9n],

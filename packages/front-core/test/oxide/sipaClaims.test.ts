@@ -537,6 +537,45 @@ describe("syncSipaDeposits", () => {
       expect(cursors.get(SUSDS_PORTAL.toLowerCase())).toBe(HEAD)
     })
 
+    it("gives a new row's portal no cursor while its history start fails, so the next pass reads it again", async () => {
+      const { deps, store } = twoRows()
+      const cursors = new Map<string, bigint>([[TUPLE.portal.toLowerCase(), HEAD - 10n]])
+      const perPortal = {
+        ...store,
+        observedThrough: vi.fn(async (portal: string) => cursors.get(portal.toLowerCase())),
+        setObservedThrough: vi.fn(async (portal: string, block: bigint) => {
+          cursors.set(portal.toLowerCase(), block)
+        }),
+      }
+      store.records.set(SIPA_A, {
+        phase: "resolved",
+        messageSecret: SECRET_A.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        startTime: 1,
+        amount: "0",
+        observedFrom: (HEAD - 1_000n).toString(),
+      } as never)
+      mocks.fetchSipaEvents.mockResolvedValue([])
+      mocks.readSweepEvents.mockResolvedValue([])
+
+      await syncSipaDeposits({
+        ...deps,
+        store: perPortal as never,
+        historyStartBlock: async () => {
+          throw new Error("rpc down")
+        },
+      })
+
+      expect(cursors.get(TUPLE.portal.toLowerCase())).toBe(HEAD)
+      expect(cursors.has(SUSDS_PORTAL.toLowerCase())).toBe(false)
+
+      const historyStartBlock = vi.fn(async () => 5n)
+      await syncSipaDeposits({ ...deps, store: perPortal as never, historyStartBlock })
+
+      expect(historyStartBlock).toHaveBeenCalled()
+      expect(cursors.get(SUSDS_PORTAL.toLowerCase())).toBe(HEAD)
+    })
+
     it("claims each sweep of one address through its own row's token, and ledgers both", async () => {
       const { deps, store, daiService, susdsService } = twoRows()
       mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
