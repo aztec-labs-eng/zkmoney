@@ -23,13 +23,20 @@ export function useL1TokenBalance(opts: {
     setBalance(undefined)
     if (!account || wrongChain) return
     let live = true
-    const read = () =>
-      readL1DepositTokenBalance(account, token)
-        .then((next) => {
-          if (live) setBalance((prev) => (prev?.raw === next.raw ? prev : next))
-        })
-        // A failed refresh keeps the last balance read.
-        .catch(() => {})
+    // Only the newest read lands, so a slow older one cannot undo it.
+    let latest = 0
+    const read = () => {
+      const id = ++latest
+      return (
+        readL1DepositTokenBalance(account, token)
+          .then((next) => {
+            // A new object on every read, so it clears any shortfall a rejected transfer reported.
+            if (live && id === latest) setBalance(next)
+          })
+          // A failed refresh keeps the last balance read.
+          .catch(() => {})
+      )
+    }
     const onVisible = () => {
       if (document.visibilityState === "visible") void read()
     }

@@ -29,7 +29,7 @@ function Probe() {
 let root: Root
 beforeEach(() => {
   vi.useFakeTimers()
-  readL1DepositTokenBalance.mockReset().mockResolvedValue(holds(0n))
+  readL1DepositTokenBalance.mockReset().mockImplementation(async () => holds(0n))
   root = createRoot(document.createElement("div"))
 })
 afterEach(() => {
@@ -53,4 +53,23 @@ it("reads it again when the page regains focus, and keeps it through a failed re
   readL1DepositTokenBalance.mockRejectedValue(new Error("rpc down"))
   await act(async () => window.dispatchEvent(new Event("focus")))
   expect(balance?.raw).toBe(5n)
+})
+
+it("keeps the newest read when an older one finishes after it", async () => {
+  let slow!: (b: L1TokenBalance) => void
+  readL1DepositTokenBalance.mockReturnValueOnce(new Promise((resolve) => (slow = resolve)))
+  await act(async () => root.render(<Probe />))
+  readL1DepositTokenBalance.mockResolvedValue(holds(1000n))
+  await act(async () => window.dispatchEvent(new Event("focus")))
+  expect(balance?.raw).toBe(1000n)
+  await act(async () => slow(holds(0n)))
+  expect(balance?.raw).toBe(1000n)
+})
+
+it("hands back a new balance on every read, so an unchanged one still counts as fresh", async () => {
+  await act(async () => root.render(<Probe />))
+  const first = balance
+  await act(async () => window.dispatchEvent(new Event("focus")))
+  expect(balance?.raw).toBe(first?.raw)
+  expect(balance).not.toBe(first)
 })
