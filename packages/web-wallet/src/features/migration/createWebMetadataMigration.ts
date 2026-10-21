@@ -2,6 +2,9 @@ import {
   BalanceStorage,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
+  readSavingsPrice,
+  readSavingsVault,
+  savingsValue,
   SIPADepositStore,
   UpgradeActivity,
   WalletSyncCoordinator,
@@ -94,10 +97,23 @@ export async function createWebMetadataMigration(params: {
     confirmBalance: () => WalletSyncCoordinator.confirmBalance(),
     holdings: async (amount, anchor) => {
       checkSession()
+      const value =
+        params.current.portal.toLowerCase() === config.oxideProfile.portal.toLowerCase()
+          ? amount
+          : savingsValue(
+              amount,
+              (
+                await readSavingsPrice(
+                  client,
+                  await readSavingsVault(client, params.current.portal as Address),
+                )
+              ).sharePrice,
+            )
+      checkSession()
       await BalanceStorage.get(webStorage).updateBalance(
         oldVersionScope(params.historic.portal, params.account.getAddress().toString()),
         params.historic.l2Token,
-        amount,
+        value,
         anchor,
         { strict: true },
       )

@@ -762,7 +762,7 @@ export function MigrationDetectionMount() {
   // and the deposits still waiting on the old network.
   const lost = residuals.reduce((sum, r) => {
     const q = quoteOf(r)
-    return q ? sum + (q.fees ?? 0n) + q.stranded + q.waiting : sum
+    return q ? sum + valueOf(r, (q.fees ?? 0n) + q.stranded + q.waiting) : sum
   }, 0n)
   const landing =
     balanceKnown && !oldHoldings.pending
