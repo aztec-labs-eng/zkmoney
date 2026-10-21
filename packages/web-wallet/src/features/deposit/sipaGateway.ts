@@ -38,7 +38,6 @@ import {
   type PublicClient,
 } from "viem"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertSubsidySweepsSipa,
@@ -117,7 +116,7 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
-import { loadDepositDisplayFacts, sipaFundingTokens } from "./loadDepositFacts"
+import { loadDepositDisplayFacts, sipaFundingTokens, tokenMetadata } from "./loadDepositFacts"
 import { readSipaDeployed } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
 
@@ -402,7 +401,7 @@ export function publishInputsFromRecord(
  * Why a send cannot be swept, or undefined when it can. Below the quoted fee nothing is left to
  * credit and the sweep itself hard-reverts, stranding the funds; above the cap the portal refuses
  * what it would take in. `amount` and `fee` must be in the same token's
- * units, which `decimals` and `symbol` name; `txAmountCap` is the portal's, in settlement-token units.
+ * units, which `decimals` and `symbol` name; `txAmountCap` is the row portal's, in `capDecimals`, the row token's.
  */
 export function depositWindowError(
   amount: bigint,
@@ -410,10 +409,11 @@ export function depositWindowError(
   decimals: number,
   symbol: string,
   txAmountCap: bigint,
+  capDecimals: number,
 ): string | undefined {
   if (amount <= fee)
     return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
-  const capDisplay = formatUnits(txAmountCap, DEFAULT_DECIMALS)
+  const capDisplay = formatUnits(txAmountCap, capDecimals)
   if (amount - fee > parseUnits(capDisplay, decimals)) {
     return "This amount is over the network's maximum per deposit"
   }
@@ -1352,7 +1352,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     // The fee and the cap are the row the token settles on, in the row token's units; every picker token is a dollar
     // stable, so compare 1:1.
-    const { fee: feeDisplay, txAmountCap: cap } = await loadDepositDisplayFacts(
+    const {
+      fee: feeDisplay,
+      txAmountCap: cap,
+      token: rowToken,
+    } = await loadDepositDisplayFacts(
       params.token?.settlesIn ? { settlesIn: params.token.settlesIn } : undefined,
     )
     const outside = depositWindowError(
@@ -1361,6 +1365,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       decimals,
       params.tokenSymbol ?? meta.symbol,
       cap,
+      (await tokenMetadata(this.config, rowToken)).decimals,
     )
     if (outside) throw new Error(outside)
 

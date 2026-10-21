@@ -124,6 +124,10 @@ export async function mockLoadDepositFacts(
         decimals: listed?.decimals ?? 18,
       })
     },
+    tokenMetadata: async (_config: unknown, token: Address) => {
+      const listed = tokens()?.options.find((t) => t.address.toLowerCase() === token.toLowerCase())
+      return { symbol: listed?.symbol ?? "", decimals: listed?.decimals ?? 18 }
+    },
     ...(facts ? { loadDepositDisplayFacts: facts } : {}),
   }
 }
