@@ -1,6 +1,6 @@
 # accounts/dev
 
-Account-level setup for the dev AWS account: the `dev.zk.money` zone and the CI admin role. The dev app tier and dev campaign look the zone up by name and add their own records.
+Account-level setup for the dev AWS account: the `dev.zk.money` zone, the account-wide GitHub OIDC provider and the CI admin role. The dev app tier looks the zone up by name and adds its own records.
 
 ## At a glance
 
@@ -9,6 +9,7 @@ Account-level setup for the dev AWS account: the `dev.zk.money` zone and the CI 
 | Account | `537528034684` |
 | Region | `eu-west-2` |
 | Hosted zone | `dev.zk.money` (`prevent_destroy`, no DNSSEC) |
+| GitHub OIDC provider | `token.actions.githubusercontent.com` (`prevent_destroy`) |
 | State | `zkmoney-tfstate-dev` / `iac/envs/dev/accounts/terraform.tfstate` |
 | Applied by | A workstation only. CI runs `fmt` and `validate` |
 
@@ -18,7 +19,7 @@ Account-level setup for the dev AWS account: the `dev.zk.money` zone and the CI 
 
 ## Apply
 
-This root reads the account's GitHub OIDC provider but does not create it; no Terraform manages it. On a brand-new account, create it by hand, then apply this root's zone alone with `-target=aws_route53_zone.service`.
+This root owns the account's GitHub OIDC provider. The provider retains its `component=launch-campaign` tag so state adoption does not change AWS resources. The import block adopts the existing provider at its account ARN; the live provider is already tracked in this root's state.
 
 ```sh
 cd iac/accounts/dev

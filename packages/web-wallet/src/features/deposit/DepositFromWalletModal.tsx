@@ -25,6 +25,7 @@ import {
 import { isWalletRejection, type useL1Wallet } from "./l1Wallet"
 import { depositTokensFor, type DepositTokenOption } from "./loadDepositFacts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import type { DepositTarget } from "./depositTarget"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 import { FundingCapacityPanel } from "./FundingCapacityPanel"
@@ -89,7 +90,7 @@ export function DepositFromWalletModal({
   deposit,
   token,
   fee,
-  registration = false,
+  target,
   minimum: minimumToReceive,
   valuation,
   onClose,
@@ -109,10 +110,10 @@ export function DepositFromWalletModal({
   token: DepositTokenOption
   /** Protocol fee in display units; the modal cannot submit until it is known. */
   fee?: string
-  /** A registration address: `fee` is the registration's own, fixed by its record, not re-read. */
-  registration?: boolean
+  /** A target's address, such as a registration's: `fee` is the target's own, fixed, not re-read. */
+  target?: DepositTarget["kind"]
   /** The least to receive, in display units, when the address needs more than the usual $1: a
-   * registration's floor less what it already holds. */
+   * target's floor less its fee and what it already holds. */
   minimum?: string
   /** Prices `token` for the published limit; nothing can be sent without it. */
   valuation?: UsdValuation
@@ -266,7 +267,7 @@ export function DepositFromWalletModal({
             required,
             unknownCapacity: UNKNOWN_CAPACITY,
             shownFee: fee,
-            freshFee: registration ? fee : fresh.feeDisplay,
+            freshFee: target ? fee : fresh.feeDisplay,
           }),
         onSubmitted: (txHash) => {
           submitted = true
@@ -286,7 +287,7 @@ export function DepositFromWalletModal({
         duration_ms: elapsed(),
         funding: "wallet",
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-        ...(registration && { registration: true }),
+        ...(target === "registration" && { registration: true }),
       })
     } catch (e) {
       if (e instanceof WalletPromptOpenError) {

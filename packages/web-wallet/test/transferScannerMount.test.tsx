@@ -105,21 +105,20 @@ describe("TransferScannerMount", () => {
     })
   })
 
-  it("rescans Main on its own, and Savings after it once Savings' deployment resolves", async () => {
-    let resolveSavings!: (token: unknown) => void
-    h.savingsToken.mockReturnValueOnce(new Promise((resolve) => (resolveSavings = resolve)))
+  it("rescans Main's withdrawals only; Savings' burns are rebuilt with its moves", async () => {
+    h.savingsToken.mockResolvedValue(savingsOf(0n))
     await act(async () => {
       root.render(<TransferScannerMount />)
     })
-    await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(h.refreshBalance).toHaveBeenCalledTimes(1))
+    expect(h.rescan).toHaveBeenCalledTimes(1)
     expect(h.rescan.mock.calls[0][1]).toHaveLength(1)
-    const savings = savingsOf(0n)
-    await act(async () => resolveSavings(savings))
-    await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(2))
-    expect(h.rescan.mock.calls[1][1]).toEqual([savings])
+    expect(h.rescan.mock.calls[0][1]).not.toContainEqual(
+      expect.objectContaining({ label: "sUSDS" }),
+    )
   })
 
-  it("looks Savings up at its boot stage and reads its shares, rescanning only once the balance settles", async () => {
+  it("looks Savings up at its boot stage and reads its shares, rescanning Main at its own stage", async () => {
     const gates = new Map<string, () => void>()
     h.whenReady.mockImplementation(
       (reader: string) => new Promise<void>((resolve) => gates.set(reader, resolve)),
@@ -137,7 +136,7 @@ describe("TransferScannerMount", () => {
     const { readBalances } = h.syncSource as { readBalances: () => Promise<unknown> }
     expect(await readBalances()).toEqual({ "0xtoken": 0n, "0xsav": 7n })
     await act(async () => gates.get("withdrawalRescan")!())
-    await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(1))
     expect(h.savingsToken).toHaveBeenCalledTimes(1)
   })
 
@@ -160,7 +159,7 @@ describe("TransferScannerMount", () => {
     vi.mocked(console.warn).mockRestore()
   })
 
-  it("tries the Savings lookup again while it fails, then scans and reads Savings, Main's untouched", async () => {
+  it("tries the Savings lookup again while it fails, then reads Savings, Main's untouched", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -177,9 +176,9 @@ describe("TransferScannerMount", () => {
       expect(h.refreshBalance).not.toHaveBeenCalled()
       up = true
       await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)))
-      await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(2))
-      expect(h.rescan.mock.calls[1][1]).toEqual([savings])
       await vi.waitFor(() => expect(h.refreshBalance).toHaveBeenCalledTimes(1))
+      expect(h.rescan).toHaveBeenCalledTimes(1)
+      expect(h.savingsToken).toHaveBeenCalledTimes(2)
     } finally {
       vi.mocked(console.warn).mockRestore()
       vi.useRealTimers()

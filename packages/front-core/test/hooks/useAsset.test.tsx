@@ -51,6 +51,7 @@ const {
       /** Seeded rows read as cache-hydrated (no `updatedAt`); `updateBalance` writes stamp one. */
       balances: {} as Record<string, bigint>,
       liveKeys: new Set<string>(),
+      writtenAt: new Map<string, number>(),
       listeners: new Set<(records: unknown[]) => void>(),
       contractAddress: undefined as { toString(): string } | undefined,
     },
@@ -107,7 +108,9 @@ vi.mock("src/core", async () => {
           scope: key.slice(0, sep),
           tokenAddress: key.slice(sep + 1),
           balance: balance.toString(),
-          updatedAt: mockStorageState.liveKeys.has(key) ? Date.now() : undefined,
+          updatedAt: mockStorageState.liveKeys.has(key)
+            ? (mockStorageState.writtenAt.get(key) ?? Date.now())
+            : undefined,
         }
       }),
     ),
@@ -119,6 +122,7 @@ vi.mock("src/core", async () => {
       const key = `${scope}:${addr}`
       mockStorageState.balances[key] = balance
       mockStorageState.liveKeys.add(key)
+      mockStorageState.writtenAt.set(key, Date.now())
       const records = balanceStorageStub.list()
       mockStorageState.listeners.forEach((l) => l(records))
     }),
@@ -227,6 +231,7 @@ describe("useAsset background-connect", () => {
     mockStorageState.tokens = []
     mockStorageState.balances = {}
     mockStorageState.liveKeys.clear()
+    mockStorageState.writtenAt.clear()
     mockStorageState.listeners.clear()
     mockStorageState.contractAddress = undefined
     tokenServiceStub.tokenAddress = undefined

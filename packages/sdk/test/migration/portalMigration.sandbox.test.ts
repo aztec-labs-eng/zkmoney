@@ -62,14 +62,12 @@ import {
   getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
   type IntraRollupMigrationResult,
-  isSipaDepositClaimed,
-  readDepositMessageKey,
-  readSweepEvents,
   SIPABroadcasterContract,
   type SelfResolvedSipa,
   selfSipaNonce,
   SipaSelfResolver,
   TokenService,
+  readSipaDepositsConsumed,
 } from "../../src/index.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -82,6 +80,7 @@ import {
 } from "../utils/oxideTokenSandbox.js"
 import { HARNESS_DEPOSIT_FEE, mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import { deployHarnessTeePortalStack, erc20BalanceOf } from "./oxideStackHarness.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
 
 /** Portal deploys + TEE registrations + several proving runs; the sandbox is the slow part. */
 const STEP_TIMEOUT = 3_600_000
@@ -145,7 +144,7 @@ describe("same-rollup portal migration: A → B → C", () => {
   let broadcaster: SIPABroadcasterContract
 
   /** Claim inputs for the swept-unclaimed portal-A SIPA, pinned by the discovery test. */
-  let refundableClaim: { sharedSecretSalt: Fr; amount: bigint; inboxIndex: bigint }
+  let refundableClaim: { sharedSecretSalt: Fr; amount: bigint; inboxIndex: bigint; messageKey: Hex }
 
   /** Funded on token A in `beforeAll`. */
   let initialBalance: bigint
@@ -544,32 +543,29 @@ describe("same-rollup portal migration: A → B → C", () => {
     expect(sweeps).toHaveLength(1)
     const sweep = sweeps[0]!
     expect(sweep.amount).toBe(REFUNDABLE_DEPOSIT_AMOUNT - DEPOSIT_FEE)
-    expect(
-      await readDepositMessageKey(
-        A.stack.publicClient,
-        A.stack.l1Deployment.tokenPortal,
-        sweep.txHash,
-        sweep.index,
-      ),
-    ).not.toBeNull()
+    const messageKey = await readDepositMessageKey(
+      A.stack.publicClient,
+      A.stack.l1Deployment.tokenPortal,
+      sweep.txHash,
+      sweep.index,
+    )
+    expect(messageKey).not.toBeNull()
     const depositMetadata = await resolveDepositSpendMetadata(holder.getAddress())
     expect(
-      await isSipaDepositClaimed(node, {
-        l1Portal: A.stack.l1Deployment.tokenPortal as Address,
-        l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-        l2Token: A.token.address,
-        rollupVersion,
-        recipient: holder.getAddress(),
-        messageSecret: refundableNote!.sharedSecretSalt,
-        amount: sweep.amount,
-        inboxIndex: sweep.index,
-        masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey,
-      }),
-    ).toBe(false)
+      await readSipaDepositsConsumed(
+        node,
+        {
+          l2Token: A.token.address,
+          masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey,
+        },
+        [messageKey!.toString() as Hex],
+      ),
+    ).toEqual([false])
     refundableClaim = {
       sharedSecretSalt: refundableNote!.sharedSecretSalt,
       amount: sweep.amount,
       inboxIndex: sweep.index,
+      messageKey: messageKey!.toString() as Hex,
     }
   })
 
@@ -616,18 +612,15 @@ describe("same-rollup portal migration: A → B → C", () => {
       // The drain spent the claimed SIPA deposit, so its nullifier is now live on L2.
       const depositMetadata = await resolveDepositSpendMetadata(holder.getAddress())
       expect(
-        await isSipaDepositClaimed(node, {
-          l1Portal: A.stack.l1Deployment.tokenPortal as Address,
-          l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-          l2Token: A.token.address,
-          rollupVersion,
-          recipient: holder.getAddress(),
-          messageSecret: refundableClaim.sharedSecretSalt,
-          amount: refundableClaim.amount,
-          inboxIndex: refundableClaim.inboxIndex,
-          masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey,
-        }),
-      ).toBe(true)
+        await readSipaDepositsConsumed(
+          node,
+          {
+            l2Token: A.token.address,
+            masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey,
+          },
+          [refundableClaim.messageKey],
+        ),
+      ).toEqual([true])
       expect(await A.tokenService.getBalance(holder)).toBe(0n)
       expect(await B.tokenService.getBalance(holder)).toBe(0n)
       expect(await C.tokenService.getBalance(holder)).toBe(

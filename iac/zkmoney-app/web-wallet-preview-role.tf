@@ -1,4 +1,4 @@
-# Publish identity for prod-backed previews: previews/* and campaign/previews/* in the prod-preview bucket
+# Publish identity for prod-backed wallet previews: previews/* in the prod-preview bucket
 # plus its facts. Trusts the publish-only `web-wallet-preview-prod` environment (default-branch policy), never
 # a PR build's.
 
@@ -24,7 +24,6 @@ data "aws_iam_policy_document" "web_wallet_prod_preview_publish" {
     actions = ["s3:PutObject", "s3:DeleteObject"]
     resources = [
       "${local.web_wallet_prod_preview_bucket_arn}/previews/*",
-      "${local.web_wallet_prod_preview_bucket_arn}/campaign/previews/*",
     ]
   }
 
@@ -35,14 +34,13 @@ data "aws_iam_policy_document" "web_wallet_prod_preview_publish" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["previews/", "previews/*", "campaign/previews/", "campaign/previews/*"]
+      values   = ["previews/", "previews/*"]
     }
   }
 
-  # GetParameters (plural) is what the campaign publisher calls.
   statement {
     sid       = "ProdPreviewFacts"
-    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    actions   = ["ssm:GetParameter"]
     resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/${var.environment}/facts/web-wallet/prod-preview/*"]
   }
 }

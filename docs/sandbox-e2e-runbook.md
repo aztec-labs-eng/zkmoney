@@ -220,9 +220,9 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. The upgrade dialog opens, with the Home banner behind it.
+8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes and deposits, with the **Faster zk.money available** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its network fee and its approvals, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
 9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
-10. Browser: reload. There is no migration prompt, and activity lists each batch leaving the old version beside its arrival.
+10. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches. Once that row is complete and the banner is gone, **Send** opens the Send screen.
 
 Expect steps 3–5 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
 
@@ -231,6 +231,7 @@ Manual acceptance, in a real Chrome with a real passkey (the automated run's vir
 - Close the dialog during the last proof: nothing is published. The Home banner reopens it, and **Continue upgrade** asks for nothing.
 - Once every batch is sent, the bell's running row ends and the tab may close; a reload finishes the upgrade on its own.
 - Activity shows one Upgrade row listing every batch, the first included, complete once each has arrived.
+- Until the upgrade is done, Deposit, Receive, Send, Withdraw, a payment link and a Savings move each open the sheet titled for the action. Right after a reload they hold on the loading screen for a moment while the check runs.
 
 Verify the payout: §6b's **Verify the payout independently**, unchanged — A and B's L1 state lives on the one anvil both rollups share.
 

@@ -164,6 +164,12 @@ describe("frozen migration batch selection and restart", () => {
     })
   })
 
+  it("records what the batch's deposit pays on the destination", async () => {
+    const f = fixture()
+    const prepared = await f.make().prepare(f.recipient, 15n * TIP, undefined, 14n * TIP)
+    expect(f.saved.get(prepared.id)).toMatchObject({ depositFee: String(14n * TIP) })
+  })
+
   it("takes a remainder too small to refund alone, and fills free slots with the smallest notes", async () => {
     const f = fixture()
     const notes = (...ids: Array<"small" | "medium" | "large">) =>
