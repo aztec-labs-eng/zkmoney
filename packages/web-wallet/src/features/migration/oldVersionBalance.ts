@@ -80,7 +80,6 @@ export function releaseOldHoldingsWait(release: boolean): void {
  */
 export function useOldVersionHoldings(): {
   total: bigint
-  recordedTotal: bigint
   main: bigint
   savings: bigint
   recordedMain: bigint
@@ -105,7 +104,6 @@ export function useOldVersionHoldings(): {
     const recordedTotal = recordedMain + recordedSavings
     return {
       total: lock === "pending" ? recordedTotal : 0n,
-      recordedTotal,
       main: lock === "pending" ? recordedMain : 0n,
       savings: lock === "pending" ? recordedSavings : 0n,
       recordedMain,
