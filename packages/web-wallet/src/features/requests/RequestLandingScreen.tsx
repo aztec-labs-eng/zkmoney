@@ -88,9 +88,8 @@ async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<P
   return (await payee).status === "resolved" ? null : "unknownPayee"
 }
 
-/** How often a short request link that isn't on chain yet is looked up again, and when to say so. */
+/** How often a short request link that isn't on chain yet is looked up again. */
 const SHORT_LINK_RETRY_MS = 5_000
-const SHORT_LINK_PATIENCE_MS = 60_000
 
 /** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
 export function RequestLandingScreen(props: { node: AztecNode; chainIdentity?: ChainIdentity }) {
@@ -110,10 +109,8 @@ export function RequestLandingScreen(props: { node: AztecNode; chainIdentity?: C
 function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const [waiting, setWaiting] = useState(false)
 
   useEffect(() => {
-    const started = Date.now()
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
     const attempt = async () => {
@@ -129,7 +126,6 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
         console.warn("[request] short link lookup failed:", e)
       }
       // The requester's announce tx may not have landed yet.
-      setWaiting(Date.now() - started > SHORT_LINK_PATIENCE_MS)
       timer = setTimeout(() => void attempt(), SHORT_LINK_RETRY_MS)
     }
     void attempt()
@@ -139,29 +135,7 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
     }
   }, [node, seed, navigate, location.pathname, location.state])
 
-  return (
-    <div className="ww-flow">
-      <ScreenNavBar title="Payment request" />
-      <Card style={{ marginTop: 24 }}>
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: 12,
-            padding: "18px 8px",
-            color: "var(--text-secondary)",
-            textAlign: "center",
-          }}
-        >
-          <Spinner size={20} />
-          {waiting
-            ? "This request isn't on the network yet. If it was just sent, it will open here in a minute."
-            : "Opening request"}
-        </div>
-      </Card>
-    </div>
-  )
+  return <BootSplash />
 }
 
 function FullRequestLanding({

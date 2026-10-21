@@ -16,7 +16,7 @@ import { REQUESTS_PATH } from "../requests/nonContactView"
 import { requestFromContact } from "../contacts/contactPay"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
-import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
+import { codeLogo, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
 import { parseRequestAmount } from "./receiveView"
 import { RequestContactPicker } from "./RequestContactPicker"
 import { useCodeForm } from "./useCodeForm"
@@ -36,6 +36,7 @@ export function ReceiveScreen() {
     !awaitingActivation,
   )
   const shortLink = useShortRequestLink(code)
+  const logo = codeLogo(shortLink.status === "publishing")
   const { copied, copy, share } = useLinkSharing(
     shortLink.url,
     "Pay me",
@@ -214,7 +215,12 @@ export function ReceiveScreen() {
               onClick={enterFull}
             >
               {code && (
-                <StyledQr value={code.url} icon={CODE_LOGO} label="Your pay code" size={128} />
+                <StyledQr
+                  value={shortLink.qrUrl ?? code.url}
+                  icon={logo}
+                  label="Your pay code"
+                  size={128}
+                />
               )}
             </button>
             <span className="ww-request-anyone__text">
@@ -254,6 +260,11 @@ export function ReceiveScreen() {
               void (phone ? share() : copy())
             }}
           />
+          {shortLink.status === "failed" && (
+            <span className="ww-receive__error">
+              Your link didn't publish. Share again for a new one.
+            </span>
+          )}
         </section>
       )}
     </>
@@ -284,7 +295,7 @@ export function ReceiveScreen() {
               <BrandLockup />
               <TopNavIconButton icon="x" ariaLabel="Close full screen" onClick={exitFull} />
             </div>
-            <ReceiveCodeCard tag={tag} code={code} />
+            <ReceiveCodeCard tag={tag} code={code} url={shortLink.qrUrl} icon={logo} />
             <div className="ww-receive-full__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton

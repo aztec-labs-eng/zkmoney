@@ -212,13 +212,15 @@ above, with the seed as an extra key, stays the wallet's internal form and the c
   `getPrivateLogsByTags` query on the locator's siloed tags, unseal, then accept the payload only
   if its escrow's initialization nullifier is among the announcing tx's nullifiers. The screen then
   replaces the fragment with the full one, so every later step is unchanged. Until the create tx
-  lands the link shows "Opening link" and retries.
+  lands the link shows the boot splash and retries.
 - **Requests** use the same locator with their own kind byte. The first Share or Copy of a Receive
   code publishes the code's own fragment under a fresh seed, in a sponsored tx with no passkey;
   the pay page resolves `/request#<seed>` (`zk.money/r#<seed>` on the apex) back to that
   fragment. The short link names no payee: a path reaches the host and link-preview bots, and the
-  payload carries the tag. The on-screen QR code stays the compact code, which scans with no
-  transaction.
+  payload carries the tag. The publish runs as a `request-link` operation, so the bell shows it
+  publishing, ready or not published. The Receive QR keeps the compact code, which scans with no
+  transaction, until the publish lands, then encodes the short link; while it publishes, the QR's
+  logo spot spins.
 - **Gas** — `announce` is a fixed private shape (the tag's nullifier and one full log), priced
   exactly by `linkAnnounceEffects` (`claimFpcGasModel.ts`) and pinned to the measured
   `sponsor[link_locator.announce]` row. Every sponsored create shape in the ClaimFPC gas table

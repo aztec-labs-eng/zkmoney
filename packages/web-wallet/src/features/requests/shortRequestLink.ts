@@ -1,7 +1,13 @@
 import { useCallback, useMemo, useReducer, useRef } from "react"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { useAccountContext, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import {
+  trackSubmission,
+  TxInFlightError,
+  useAccountContext,
+  useAztecContext,
+  useContractServiceContext,
+} from "@obsidion/front-core"
 import {
   base64UrlToBytes,
   buildClaimSponsorPayload,
@@ -17,6 +23,8 @@ import {
   registerSponsorFpc,
 } from "@obsidion/sdk"
 import { showReportableError } from "../../errors/errorModal"
+import { requestAmountLabel } from "../../ui/format"
+import { getOperationStore, runOperation } from "../operations/operations"
 import {
   claimSponsorContext,
   noteSubscribed,
@@ -37,7 +45,12 @@ function codePayload(code: ReceiveCode): Uint8Array | undefined {
  * Publish a code under its short link's seed: one sponsored call, no passkey. The FPC subscription
  * pays, folded into this tx when the account has none yet.
  */
-async function announceCode(deps: ClaimSponsorDeps, seed: Uint8Array, bytes: Uint8Array) {
+async function announceCode(
+  deps: ClaimSponsorDeps,
+  seed: Uint8Array,
+  bytes: Uint8Array,
+  operationId: string,
+) {
   const { wallet, account } = deps
   const user = account.getAddress()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
@@ -57,27 +70,84 @@ async function announceCode(deps: ClaimSponsorDeps, seed: Uint8Array, bytes: Uin
   const payload = sponsor.subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: sponsor.subscribe.gate })
     : await buildClaimSponsorPayload(common)
-  // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
-  await wallet.sendTx(payload, {
-    from: NO_FROM,
-    sendMessagesAs: user,
-    additionalScopes: [user],
-    fee: claimFpcSponsoredFee(sponsor.policy, innerCalls),
-  })
+  // The operation is this tx's only record, and holds its hash once sent.
+  const submission = trackSubmission(operationId, () => {})
+  try {
+    // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
+    await wallet.sendTx(payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [user],
+      fee: claimFpcSponsoredFee(sponsor.policy, innerCalls),
+      operationId,
+    })
+  } catch (e) {
+    const inFlight = await submission.survived(wallet.node)
+    if (inFlight) throw new TxInFlightError(inFlight, e)
+    throw e
+  } finally {
+    await submission.stop()
+  }
   if (sponsor.subscribe) noteSubscribed(account, sponsor.fpcAddress, sponsor.railId)
+}
+
+/** Resolves once the chain settles a sent operation; rejects once it fails. */
+function chainOutcome(operationId: string): Promise<void> {
+  const store = getOperationStore()
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const record = store.get(operationId)
+      if (record?.state === "settled") resolve()
+      else if (!record || record.state === "failed") reject(new Error(record?.error ?? "dropped"))
+      else return
+      off()
+    }
+    const off = store.onListChanged(check)
+    check()
+  })
+}
+
+/** Publish a code as an operation the bell lists; resolves once the chain includes it. */
+async function publishCode(
+  deps: ClaimSponsorDeps,
+  seed: Uint8Array,
+  bytes: Uint8Array,
+  amount: number,
+): Promise<void> {
+  const operationId = `request-link_${crypto.randomUUID()}`
+  const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
+  try {
+    await runOperation({ operationId, flow: "request-link", summary }, async () => {
+      // No screen waits on it, so the bell reports how it ends.
+      await getOperationStore().markHandedOff(operationId)
+      await announceCode(deps, seed, bytes, operationId)
+    })
+  } catch (e) {
+    if (!(e instanceof TxInFlightError)) throw e
+    await chainOutcome(operationId)
+  }
+}
+
+/** `idle` until handed out; `failed` already holds the fresh seed the next hand-out publishes. */
+export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"
+
+interface ShortLink {
+  seed: Uint8Array
+  status: ShortLinkStatus
 }
 
 /**
  * The short link to share for a Receive code, and the hand-out that publishes it. Each request gets
  * one seed, and its announce tx goes out once, on the first hand-out: codes re-mint unseen, so only
- * a tap may send it. The code's own link stands in while the wallet can't publish.
+ * a tap may send it. The code's own link stands in while the wallet can't publish, and in the QR
+ * until the short one resolves.
  */
 export function useShortRequestLink(code: ReceiveCode | undefined) {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
   // One record per request, so the link a tap shares is always the one it publishes.
-  const links = useRef(new Map<string, { seed: Uint8Array; published: boolean }>())
+  const links = useRef(new Map<string, ShortLink>())
   const [, rerender] = useReducer((n: number) => n + 1, 0)
 
   const deps = useMemo((): ClaimSponsorDeps | undefined => {
@@ -86,30 +156,40 @@ export function useShortRequestLink(code: ReceiveCode | undefined) {
   }, [obsidionWallet, obsidionAccount, contractService])
 
   const bytes = useMemo(() => (code ? codePayload(code) : undefined), [code])
-  let link: { seed: Uint8Array; published: boolean } | undefined
+  let link: ShortLink | undefined
   if (code && bytes && deps) {
-    link = links.current.get(code.requestId) ?? { seed: randomLinkSeed(), published: false }
+    link = links.current.get(code.requestId) ?? { seed: randomLinkSeed(), status: "idle" }
     links.current.set(code.requestId, link)
   }
   const url = link ? shortRequestUrl(link.seed) : code?.url
+  const status = link?.status ?? "idle"
+  const qrUrl = status === "ready" ? url : code?.url
 
   const publish = useCallback(() => {
     if (!code || !bytes || !deps) return
     const requestId = code.requestId
     const current = links.current.get(requestId)
-    if (!current || current.published) return
-    current.published = true
-    void announceCode(deps, current.seed, bytes).catch((e: unknown) => {
-      // The next hand-out shares and publishes a fresh link rather than one that never resolves.
-      links.current.set(requestId, { seed: randomLinkSeed(), published: false })
-      rerender()
-      showReportableError(e, "request:short-link", {
-        message: "Your link couldn't be published, so it won't open. Share it again for a new one.",
-      })
-    })
+    if (!current || current.status === "publishing" || current.status === "ready") return
+    current.status = "publishing"
+    rerender()
+    void publishCode(deps, current.seed, bytes, code.amount).then(
+      () => {
+        current.status = "ready"
+        rerender()
+      },
+      (e: unknown) => {
+        // The next hand-out shares and publishes a fresh link rather than one that never resolves.
+        links.current.set(requestId, { seed: randomLinkSeed(), status: "failed" })
+        rerender()
+        showReportableError(e, "request:short-link", {
+          message:
+            "Your link couldn't be published, so it won't open. Share it again for a new one.",
+        })
+      },
+    )
   }, [code, bytes, deps])
 
-  return { url, publish }
+  return { url, qrUrl, status, publish }
 }
 
 /** The fragment a short request link stands for, or undefined until its announce tx lands. */

@@ -14,6 +14,7 @@ import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
+import { BootSplash } from "../../ui/PxeBoot"
 import { warmNoirWasm } from "../../platform/noirProver"
 import { stashClaimLink } from "./claimStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
@@ -23,9 +24,8 @@ import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 
-/** How often a short link that isn't on chain yet is looked up again, and when to say so. */
+/** How often a short link that isn't on chain yet is looked up again. */
 const SHORT_LINK_RETRY_MS = 5_000
-const SHORT_LINK_PATIENCE_MS = 60_000
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -45,13 +45,11 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
-  const [waiting, setWaiting] = useState(false)
   const [refused, setRefused] = useState<string>()
 
   useEffect(() => {
     const node = obsidionWallet?.node
     if (!node || !contractService) return
-    const started = Date.now()
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
     const attempt = async () => {
@@ -68,7 +66,6 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
         console.warn("[paylink] short link lookup failed:", e)
       }
       // The create tx may not have landed yet.
-      setWaiting(Date.now() - started > SHORT_LINK_PATIENCE_MS)
       timer = setTimeout(() => void attempt(), SHORT_LINK_RETRY_MS)
     }
     void attempt()
@@ -78,6 +75,7 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
     }
   }, [obsidionWallet, contractService, seed, navigate])
 
+  if (!refused) return <BootSplash />
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
@@ -94,14 +92,7 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
               textAlign: "center",
             }}
           >
-            {refused ?? (
-              <>
-                <Spinner size={20} />
-                {waiting
-                  ? "This link isn't on the network yet. If it was just made, it will open here in a minute."
-                  : "Opening link"}
-              </>
-            )}
+            {refused}
           </div>
         </Card>
       </div>

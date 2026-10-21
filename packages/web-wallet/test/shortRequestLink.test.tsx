@@ -10,7 +10,8 @@ const h = vi.hoisted(() => ({
 const wallet = { sendTx: h.sendTx }
 const account = { getAddress: () => "0xuser" }
 
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: wallet }),
   useAccountContext: () => ({ obsidionAccount: account }),
   useContractServiceContext: () => ({ contractService: {} }),
@@ -39,6 +40,15 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "mainnet" }) 
 
 const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { useShortRequestLink } = await import("../src/features/requests/shortRequestLink")
+const { getOperationStore } = await import("../src/features/operations/operations")
+const { operationEntry } = await import("../src/features/operations/operationEntries")
+
+/** The bell's record of the latest publish. */
+const lastPublish = () =>
+  getOperationStore()
+    .list()
+    .filter((r) => r.flow === "request-link")
+    .sort((a, b) => b.startedAt - a.startedAt)[0]
 
 const CODE = {
   requestId: "0xr1",
@@ -88,5 +98,39 @@ describe("useShortRequestLink", () => {
     expect(second).not.toBe(first)
     await act(async () => hook().publish())
     expect(h.announced).toEqual([seedOf(first), seedOf(second)])
+  })
+
+  it("puts the short link in the QR only once its tx landed, and the bell says so", async () => {
+    let land!: () => void
+    h.sendTx.mockReturnValue(new Promise((resolve) => (land = () => resolve({}))))
+    const hook = await mount()
+    expect(hook().status).toBe("idle")
+    expect(hook().qrUrl).toBe(CODE.url)
+    await act(async () => hook().publish())
+    expect(hook().status).toBe("publishing")
+    expect(hook().qrUrl).toBe(CODE.url)
+    expect(lastPublish()).toMatchObject({ state: "local", summary: "Request for any amount" })
+    await act(async () => land())
+    expect(hook().status).toBe("ready")
+    expect(hook().qrUrl).toBe(hook().url)
+    expect(hook().qrUrl).not.toBe(CODE.url)
+    expect(operationEntry(lastPublish())).toMatchObject({
+      title: "Request link ready",
+      description: "Request for any amount",
+      severity: "success",
+    })
+  })
+
+  it("a failed publish keeps the code's link in the QR, and the bell reports it", async () => {
+    h.sendTx.mockRejectedValue(new Error("rejected"))
+    const hook = await mount()
+    await act(async () => hook().publish())
+    expect(hook().status).toBe("failed")
+    expect(hook().qrUrl).toBe(CODE.url)
+    expect(operationEntry(lastPublish())).toMatchObject({
+      title: "Request link not published",
+      description: "Request for any amount. It didn't go through. Share again for a new link.",
+      severity: "error",
+    })
   })
 })
