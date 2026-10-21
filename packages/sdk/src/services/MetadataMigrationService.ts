@@ -150,6 +150,8 @@ export interface MetadataMigrationServiceOptions
   fromBlock?: bigint
   /** Whether a balance read begun now is stored. Absent: an import is enough. */
   confirmBalance?(): Promise<boolean>
+  /** A funding address is shown for the first time: seed it on the rail, as a registration address is. */
+  seedFunding?(sipa: Address, resolution: { messageSecret: Fr; recipientHash: Fr }): Promise<void>
 }
 
 /** What a preparation saves before it signs, so resuming it asks for the same approvals. */
@@ -195,8 +197,8 @@ export class MetadataMigrationService {
     )
   }
 
-  async funding(raw: string) {
-    const { sipa, plan } = await this.restore(raw)
+  /** What funding the update takes, before any plan: its sweep's fee and the least it sweeps. */
+  async fundingTerms() {
     const o = this.options
     const token = o.destination.token
     const [fee, decimals, symbol] = await Promise.all([
@@ -204,13 +206,15 @@ export class MetadataMigrationService {
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
     ])
+    return { fee, minimumAmount: fee + 1n, token, decimals, symbol }
+  }
+
+  async funding(raw: string) {
+    const { sipa, plan, resolution } = await this.restore(raw)
+    await this.options.seedFunding?.(sipa, resolution)
     return {
       address: sipa,
-      fee,
-      minimumAmount: fee + 1n,
-      token,
-      decimals,
-      symbol,
+      ...(await this.fundingTerms()),
       external: plan.sourceState === "empty",
     }
   }
@@ -676,6 +680,7 @@ export class MetadataMigrationService {
         depositReceived &&
         (message?.status === "consumable" || recurringSponsorship),
       recurringSponsorship,
+      swept: await o.swept(sipa),
       sent: (await o.source.remainingSent?.()) ?? false,
       // The rail's claim of every sweep establishes the receipt. A destination record that was
       // already current published no bootstrap, so no first deposit.

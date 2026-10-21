@@ -73,6 +73,7 @@ import { PayWorking } from "../contacts/PayWorking"
 import { UpgradeIntro } from "./UpgradeIntro"
 import {
   continueLabel,
+  depositToUpgradeCopy,
   finishingCopy,
   followingLead,
   keepTabOpen,
@@ -91,6 +92,9 @@ import {
   type UpgradeState,
 } from "./migrationDialog"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { DepositScreen } from "../deposit/DepositScreen"
+import type { DepositTarget, ShownAddress } from "../deposit/depositTarget"
+import { formatDepositDue } from "../onboarding/steps/DepositTermsRows"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
@@ -177,6 +181,11 @@ export function MigrationDetectionMount() {
   // This browser registered the account on this version, so it is not finishing an upgrade.
   const [registeredHere, setRegisteredHere] = useState<boolean>()
   const [funding, setFunding] = useState<Awaited<ReturnType<MetadataMigrationService["funding"]>>>()
+  // What a deposit that funds the upgrade takes, before there is a run to read it from.
+  const [terms, setTerms] =
+    useState<Awaited<ReturnType<MetadataMigrationService["fundingTerms"]>>>()
+  // The deposit screen funds the upgrade in place of the dialog.
+  const [depositing, setDepositing] = useState(false)
   // Followers of each arriving upgrade's source: its funds already move, so it is not offered.
   const [following, setFollowing] = useState<ReadonlyMap<string, number>>(new Map())
   const migrationRun = useRef<AbortController | undefined>(undefined)
@@ -568,6 +577,12 @@ export function MigrationDetectionMount() {
       })
       const needed = await session.service.needsMigration()
       if (!cancelled) setRegistrationAnswer({ ask, needed })
+      // Display only: a failed read leaves the sheet unpriced and never fails the check.
+      if (needed)
+        void (async () => {
+          const next = await session.service.fundingTerms()
+          if (!cancelled) setTerms(next)
+        })().catch((error) => console.warn("[migration] funding terms read failed:", error))
     })().catch((error) => {
       console.warn("[migration] registration check failed:", error)
       if (!cancelled) setCheckFailed(true)
@@ -768,8 +783,9 @@ export function MigrationDetectionMount() {
   // The metadata flow is what registers the account on this version.
   const registration = metadataFlow && (!!source || finishing)
   useEffect(
-    () => setUpgradeStatus({ state, phase: runPhase, registration }),
-    [state, runPhase, registration],
+    () =>
+      setUpgradeStatus({ state, phase: runPhase, registration, external: external || undefined }),
+    [state, runPhase, registration, external],
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
   // Fully upgraded here: Home shows the live balance again.
@@ -956,6 +972,62 @@ export function MigrationDetectionMount() {
     }
   }
 
+  // Read when the deposit screen asks for the address, so it starts the current run.
+  const onMigrateRef = useRef(onMigrate)
+  onMigrateRef.current = onMigrate
+  // Where an externally funded run's deposit goes, once its bootstrap is sent and until it is swept:
+  // nothing would publish the address before, and anything sent after strands there.
+  const swept = !!metadataRecord?.swept
+  const upgradeAddress = useMemo<ShownAddress | undefined>(
+    () =>
+      external && funding?.external && metadataRecord?.bootstrapTx && !swept
+        ? {
+            address: funding.address,
+            name: loadWalletIdentity()?.handle ?? "",
+            publishing: metadataRecord.bootstrapStatus !== "included",
+          }
+        : undefined,
+    [
+      external,
+      funding?.external,
+      funding?.address,
+      metadataRecord?.bootstrapTx,
+      metadataRecord?.bootstrapStatus,
+      swept,
+    ],
+  )
+  // Once the deposit is in, or the run waits for the user, the dialog says where it stands.
+  useEffect(() => {
+    if (swept || waiting) setDepositing(false)
+  }, [swept, waiting])
+  const depositTerms = funding ?? terms
+  // The deposit screen's target: the run makes the address, and its sweep takes the update's fee.
+  // Nothing under the general $1 minimum is asked for.
+  const upgradeTarget = useMemo<DepositTarget | undefined>(() => {
+    if (!external) return undefined
+    const floor = depositTerms?.minimumAmount
+    const dollar = depositTerms && 10n ** BigInt(depositTerms.decimals)
+    return {
+      kind: "upgrade",
+      address: upgradeAddress,
+      create: () => void onMigrateRef.current(),
+      creating: runActive && !upgradeAddress,
+      creatingNote: depositToUpgradeCopy.creating,
+      fee: depositTerms?.fee,
+      floor,
+      ask:
+        floor !== undefined && dollar !== undefined ? (floor > dollar ? floor : dollar) : undefined,
+      // Seeded on the rail the same as a registration address (createWebMetadataMigration.ts's
+      // seedFunding); the rail's own cadence picks funding up from there.
+      onFunded: () => {},
+      onShown: () => {},
+    }
+  }, [external, upgradeAddress, runActive, depositTerms])
+  const depositMinimum =
+    upgradeTarget?.ask !== undefined && depositTerms
+      ? formatDepositDue(upgradeTarget.ask, depositTerms.decimals).replace(/\.00$/, "")
+      : undefined
+
   if (repointed && !repointDismissed && !losesTransaction) {
     return (
       <Modal
@@ -998,7 +1070,16 @@ export function MigrationDetectionMount() {
     if (!left.current) migrationRun.current?.abort()
     setRequested(false)
     setResidualsAsked(false)
+    setDepositing(false)
   }
+  if (depositing && upgradeTarget)
+    return (
+      <DepositScreen
+        onClose={close}
+        target={upgradeTarget}
+        title={depositToUpgradeCopy.depositTitle}
+      />
+    )
   if (listing) {
     return (
       <Modal
@@ -1073,16 +1154,20 @@ export function MigrationDetectionMount() {
             <div className="ww-modal__close">
               <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
             </div>
-            {offer ? (
+            {offer && external ? (
+              <>
+                <UpgradeIntro
+                  title={depositToUpgradeCopy.title}
+                  lead={depositToUpgradeCopy.lead(depositMinimum)}
+                />
+                <UpgradeFee label={depositToUpgradeCopy.fees}>
+                  {depositToUpgradeCopy.tip}
+                </UpgradeFee>
+              </>
+            ) : offer ? (
               <UpgradeIntro
                 title={offerCopy.title}
-                lead={
-                  external
-                    ? offerCopy.externalLead
-                    : metadataFlow
-                      ? offerCopy.lead
-                      : offerCopy.liveLead
-                }
+                lead={metadataFlow ? offerCopy.lead : offerCopy.liveLead}
               />
             ) : state === "finishing" ? (
               <UpgradeIntro title={finishingCopy.title} lead={finishingCopy.lead} />
@@ -1105,22 +1190,9 @@ export function MigrationDetectionMount() {
             )}
             {offer && metadataFlow && summary && (
               <>
-                <TipRow
-                  className="ww-migration__fee"
-                  testId="upgrade-fee"
-                  mark={
-                    <img
-                      className="ww-migration__fee-mark"
-                      src={questionMark}
-                      alt=""
-                      width={12}
-                      height={12}
-                    />
-                  }
-                  label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}
-                >
+                <UpgradeFee label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}>
                   {upgradeFeeTip}
-                </TipRow>
+                </UpgradeFee>
                 {/* Each batch the frozen portal refunds asks its own passkey approval. */}
                 <div className="ww-pay__summary">
                   <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
@@ -1161,15 +1233,6 @@ export function MigrationDetectionMount() {
                 {upgradeStopText(metadataRecord)}
               </p>
             )}
-            {funding?.external && metadataRecord?.phase !== "done" && (
-              <p className="ww-migration__note">
-                Send at least {formatUnits(funding.minimumAmount, funding.decimals)}{" "}
-                {funding.symbol} (token <code>{funding.token}</code>) on Ethereum to your upgrade
-                address <code>{funding.address}</code>.{" "}
-                {formatUnits(funding.fee, funding.decimals)} {funding.symbol} pays for the upgrade;
-                the rest reaches your balance.
-              </p>
-            )}
             {offer && migratable && notes.length > 0 && (
               <p className="ww-migration__note">Also there: {notes.join(" · ")}.</p>
             )}
@@ -1178,7 +1241,13 @@ export function MigrationDetectionMount() {
                 {pendingWithdrawals} withdrawal(s) in progress are unaffected.
               </p>
             )}
-            {offer ? (
+            {offer && external && !waiting && !swept ? (
+              <PrimaryGradientButton
+                title={depositToUpgradeCopy.button}
+                isDisabled={figurePending}
+                onClick={() => setDepositing(true)}
+              />
+            ) : offer ? (
               <PrimaryGradientButton
                 title={
                   runActive || sourceFollowed
@@ -1208,6 +1277,22 @@ export function MigrationDetectionMount() {
         )}
       </div>
     </Modal>
+  )
+}
+
+/** The upgrade's fee as a pill, and why it is charged behind a press (Figma 12725:37307). */
+function UpgradeFee({ label, children }: { label: string; children: string }) {
+  return (
+    <TipRow
+      className="ww-migration__fee"
+      testId="upgrade-fee"
+      mark={
+        <img className="ww-migration__fee-mark" src={questionMark} alt="" width={12} height={12} />
+      }
+      label={label}
+    >
+      {children}
+    </TipRow>
   )
 }
 

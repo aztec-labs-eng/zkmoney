@@ -398,6 +398,16 @@ describe("shared metadata migration", () => {
     expect(exclusive).not.toHaveBeenCalled()
   })
 
+  it("keeps that the plan's address was swept", async () => {
+    const { drive, observed, stored } = fixture()
+    await drive({ start: true })
+    observed.bootstrapStatus = "included"
+    observed.bootstrapSpent = true
+    observed.swept = true
+    await drive({ promptless: true })
+    expect(stored().swept).toBe(true)
+  })
+
   it("starts no step that was cancelled while it waited its turn", async () => {
     const { drive, steps, observed } = fixture()
     await drive({ start: true })
