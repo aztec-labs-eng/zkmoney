@@ -29,10 +29,9 @@ import {
   type PublicClient,
   type StateOverride,
 } from "viem"
-import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import type { SwapEscrowOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
-import { quoteEitherExecutor } from "./l1OperationQuote.js"
+import { quoteL1OperationTip, type RelayerTipEstimate } from "./l1OperationQuote.js"
 import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
 
 const MULTICALL3_ETH_BALANCE_ABI = [
@@ -75,23 +74,7 @@ const SIMULATION_SENDER = slice(
   12,
 ) as Address
 
-/** The relayer's quote for the swap, and the tip that clears it. DAI figures are 18-dec. */
-export interface RelayerTipEstimate {
-  /** DAI the escrow will commit to paying whoever runs the swap. */
-  relayerTip: bigint
-  /** DAI the relayer's `minPayout` demands for this exact transaction now. */
-  minPayout: bigint
-  /** Gas the transaction used in the simulation, after refunds. */
-  gasUsed: bigint
-  /** The max fee per gas the relayer would send with, wei. */
-  maxFeePerGas: bigint
-  /** The ETH/USD feed answer, 8 decimals. */
-  usdPerEth: bigint
-  /** The base fee the quote was simulated at, wei. */
-  baseFee: bigint
-  /** The priority fee the relayer would sign, wei. */
-  priorityFee: bigint
-}
+export type { RelayerTipEstimate }
 
 export interface SwapSimulation extends RelayerTipEstimate {
   /** What the recipient receives, in the output asset's smallest unit. */
@@ -193,10 +176,11 @@ export class SwapOnWithdrawSimulator {
       this.readBalanceOfSlot(),
     ])
     const simulatedArgs = this.escrowArgs(args, SIMULATION_TIP)
-    const quote = await quoteEitherExecutor(this.client, {
+    // The escrow pays its tip in DAI.
+    const tip = await quoteL1OperationTip(this.client, {
       executor: this.tuple.operationExecutor,
       sender: SIMULATION_SENDER,
-      ethUsdFeed: deployment.ethUsdFeed,
+      eth: { feed: deployment.ethUsdFeed },
       payout: SIMULATION_TIP,
       operation: {
         target: this.tuple.swapEscrowFactoryV2,
@@ -205,15 +189,6 @@ export class SwapOnWithdrawSimulator {
       },
       stateOverrides: this.fundingOverride(simulatedArgs, escrowFunding, balanceOfSlot),
     })
-    const tip: RelayerTipEstimate = {
-      relayerTip: (quote.minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n,
-      minPayout: quote.minPayout,
-      gasUsed: quote.gasUsed,
-      maxFeePerGas: quote.maxFeePerGas,
-      usdPerEth: quote.usdPerEth,
-      baseFee: quote.baseFeePerGas,
-      priorityFee: quote.maxPriorityFeePerGas,
-    }
     if (escrowFunding - tip.relayerTip <= daiForGas) {
       throw new SwapTipExceedsInputError(tip, escrowFunding)
     }
