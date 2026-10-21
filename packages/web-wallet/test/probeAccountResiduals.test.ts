@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
+  assetTuple: vi.fn(),
+  assets: [] as { symbol: string }[],
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
@@ -45,11 +47,12 @@ vi.mock("@obsidion/sdk", () => ({
   readSipaDepositsConsumed: h.readSipaDepositsConsumed,
 }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1 }),
+  getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: h.assets }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
   getOtherManifestSources: h.otherSources,
+  getAssetTuple: h.assetTuple,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),
@@ -111,7 +114,7 @@ beforeEach(() => {
 describe("probeAccountResiduals — frozen sources", () => {
   it("keeps an incomplete scan so an empty result never reads as drained", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     const incomplete = {
       ...lockedSummary,
       lockedPaylinks: [],
@@ -126,7 +129,7 @@ describe("probeAccountResiduals — frozen sources", () => {
 
   it("reads a frozen source's refundable notes and deposits through the account", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.probe.mockResolvedValue([])
     h.frozenSourceSummary.mockResolvedValue({ notes: 9n, deposits: 1 })
     await probeAccountResiduals(wallet, account)
@@ -143,7 +146,7 @@ describe("probeAccountResiduals — frozen sources", () => {
     const source = { wallet: { node: {}, pxe: {} }, account }
     h.sourceChain.mockResolvedValue({ kind: "pxe", ...source })
     h.latestChainSeconds.mockResolvedValue(1234)
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.probe.mockResolvedValue([])
     await probeAccountResiduals(wallet, account)
     const { sipaDiscovery } = h.probe.mock.calls[0]![0]
@@ -172,16 +175,34 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     h.sourceChain.mockResolvedValue({ kind: "generation", session })
   })
 
+  it("moves a source into the product of its asset, named by the profile", async () => {
+    const savings = { ...current, portal: "0xsavings" }
+    h.assets.splice(0, h.assets.length, { symbol: "DAI" }, { symbol: "sUSDS" })
+    h.assetTuple.mockImplementation(async (_config: unknown, symbol: string) =>
+      symbol === "sUSDS" ? savings : current,
+    )
+    const v5 = { ...tuple, portal: "0xv5susds" }
+    h.detect.mockResolvedValue({
+      current,
+      historic: [],
+      destinations: new Map([["0xv5susds", savings]]),
+    })
+    const found = await probeAccountResiduals(wallet, account)
+    expect(h.detect.mock.calls[0]![0].products).toEqual([current, savings])
+    expect(found!.destinations.get(v5.portal)).toEqual({ tuple: savings, symbol: "sUSDS" })
+    h.assets.splice(0)
+  })
+
   it("detects the deployments another generation's manifest publishes", async () => {
     const other = { ...tuple, portal: "0xv5portal" }
     h.otherSources.mockResolvedValue([other])
-    h.detect.mockResolvedValue({ current, historic: [] })
+    h.detect.mockResolvedValue({ current, historic: [], destinations: new Map() })
     await probeAccountResiduals(wallet, account)
     expect(h.detect.mock.calls[0]![0].otherSources).toEqual([other])
   })
 
   it("reports a live source of another generation as awaiting its freeze, with its balance", async () => {
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.isReadableSource.mockResolvedValue(false)
     const balance = vi.fn(async () => "7")
     h.sourceChain.mockResolvedValue({ kind: "generation", session: { ...session, balance } })
@@ -194,7 +215,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
   })
 
   it("keeps a live source whose balance cannot be read, as incomplete", async () => {
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.isReadableSource.mockResolvedValue(false)
     const balance = vi.fn(async () => {
       throw new Error("node down")
@@ -207,7 +228,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
   })
 
   it("reads a frozen source's refundable funds through the generation's session", async () => {
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     session.frozenSummary.mockResolvedValue({
       notes: "9",
       deposits: 1,
@@ -224,7 +245,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
   })
 
   it("takes the source's SIPAs from the generation, which derives them by its own rules", async () => {
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     const source = { sipaAddress: "0xsipa", recipientL2Address: "0xv5acct", messageSecret: "0x05" }
     session.sipaSources.mockResolvedValue([source])
     await probeAccountResiduals(wallet, account)
@@ -246,10 +267,11 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 describe("probeAccountResiduals — pending paylinks", () => {
   it("retains the current deployment for metadata-only detection without probing absent sources", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
-    h.detect.mockResolvedValue({ current, historic: [] })
+    h.detect.mockResolvedValue({ current, historic: [], destinations: new Map() })
     await expect(probeAccountResiduals(wallet, account)).resolves.toEqual({
       current,
       historic: [],
+      destinations: new Map(),
       residuals: [],
       pendingWithdrawals: 0,
       chainTimeUnknown: false,
@@ -262,7 +284,7 @@ describe("probeAccountResiduals — pending paylinks", () => {
 
   it("hands a null clock to the probe when the tip is unreadable", async () => {
     h.latestChainSeconds.mockRejectedValue(new Error("node down"))
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.probe.mockResolvedValue([lockedSummary])
     const result = await probeAccountResiduals(wallet, account)
     expect(h.probe.mock.calls[0]![0].nowSec).toBeNull()
@@ -272,7 +294,7 @@ describe("probeAccountResiduals — pending paylinks", () => {
 
   it("hands chain time to the probe and records its locked rows without reconciling", async () => {
     h.latestChainSeconds.mockResolvedValue(1_700_000_000)
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.probe.mockResolvedValue([lockedSummary])
     await probeAccountResiduals(wallet, account)
     expect(h.probe.mock.calls[0]![0].nowSec).toBe(1_700_000_000)
@@ -301,7 +323,7 @@ describe("probeAccountResiduals — pending paylinks", () => {
 describe("probeAccountResiduals — historic SIPA derivation", () => {
   it("derives each retired deployment from its own tuple, never from a chain pointer", async () => {
     h.latestChainSeconds.mockResolvedValue(1_700_000_000)
-    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.probe.mockResolvedValue([lockedSummary])
     await probeAccountResiduals(wallet, account)
 
@@ -326,7 +348,11 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
   it("registers the deployment's ClaimFPC, which tags the broadcasts it sponsored", async () => {
     const fpc = `0x${"0f".repeat(32)}`
     h.latestChainSeconds.mockResolvedValue(1234)
-    h.detect.mockResolvedValue({ current, historic: [{ ...tuple, fpcBeneficiary: fpc }] })
+    h.detect.mockResolvedValue({
+      current,
+      historic: [{ ...tuple, fpcBeneficiary: fpc }],
+      destinations: new Map(),
+    })
     h.probe.mockResolvedValue([])
     await probeAccountResiduals(wallet, account)
     await h.probe.mock.calls[0]![0].sipaDiscovery.sources({ ...tuple, fpcBeneficiary: fpc })

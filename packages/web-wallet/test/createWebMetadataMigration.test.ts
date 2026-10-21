@@ -8,6 +8,10 @@ const h = vi.hoisted(() => ({
   localSource: vi.fn(),
   fromGeneration: vi.fn((runtime: unknown) => ({ converted: runtime })),
   sweptDeposits: vi.fn(),
+  updateBalance: vi.fn(),
+  readSavingsPrice: vi.fn(),
+  readSavingsVault: vi.fn(),
+  savingsValue: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -15,7 +19,10 @@ vi.mock("@obsidion/front-core", () => ({
   pubkeyToR1KeyArg: () => "r1",
   UpgradeActivity: { get: () => ({}) },
   SIPADepositStore: { get: () => ({}) },
-  BalanceStorage: { get: () => ({}) },
+  BalanceStorage: { get: () => ({ updateBalance: h.updateBalance }) },
+  readSavingsPrice: h.readSavingsPrice,
+  readSavingsVault: h.readSavingsVault,
+  savingsValue: h.savingsValue,
   WalletSyncCoordinator: {},
 }))
 vi.mock("@obsidion/sdk", () => ({
@@ -27,7 +34,9 @@ vi.mock("@obsidion/sdk", () => ({
   },
   frozenRuntimeFromSourceGeneration: h.fromGeneration,
 }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "testnet" }) }))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ network: "testnet", oxideProfile: { portal: "0xcurrent" } }),
+}))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 9n }),
 }))
@@ -50,6 +59,9 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
 vi.mock("../src/features/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: h.sweptDeposits,
 }))
+vi.mock("../src/features/migration/oldVersionBalance", () => ({
+  oldVersionScope: () => "old-scope",
+}))
 
 const { createWebMetadataMigration } = await import(
   "../src/features/migration/createWebMetadataMigration"
@@ -57,20 +69,20 @@ const { createWebMetadataMigration } = await import(
 
 const account = { getAddress: () => "0xacct" } as never
 const current = { portal: "0xcurrent", rollupVersion: "7" } as never
-const historic = { portal: "0xv5portal", rollupVersion: "5" } as never
+const historic = { portal: "0xv5portal", rollupVersion: "5", l2Token: "0xsource-token" } as never
 const context = {
   destination: { portal: "0xdestportal", operationExecutor: "0xexecutor" },
   registered: {},
 } as never
 
-async function sourceFor() {
+async function sourceFor(destination = current) {
   await createWebMetadataMigration({
     wallet: {} as never,
     account,
     contractService: {} as never,
     toTokenService: {} as never,
     historic,
-    current,
+    current: destination,
   })
   const { source } = h.session.mock.calls[0]![0]
   return source(context, "batches")
@@ -128,5 +140,35 @@ describe("createWebMetadataMigration — a source this release reads", () => {
       sourceChain: chain,
     })
     expect(h.frozenSource).not.toHaveBeenCalled()
+  })
+})
+
+describe("createWebMetadataMigration — retired holdings", () => {
+  beforeEach(() => {
+    h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
+    h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
+  })
+
+  it("keeps the pinned deployment's holdings in DAI units", async () => {
+    await sourceFor()
+    await h.session.mock.calls[0]![0].holdings(10n, 9n)
+    expect(h.updateBalance).toHaveBeenCalledWith(
+      expect.any(String), "0xsource-token", 10n, 9n, { strict: true },
+    )
+    expect(h.readSavingsPrice).not.toHaveBeenCalled()
+  })
+
+  it("records a savings destination's holdings at its share price", async () => {
+    h.readSavingsVault.mockResolvedValue("0xvault")
+    h.readSavingsPrice.mockResolvedValue({ sharePrice: 120n })
+    h.savingsValue.mockReturnValue(12n)
+    await sourceFor({ portal: "0xsavings" } as never)
+    await h.session.mock.calls[0]![0].holdings(10n, 9n)
+    expect(h.readSavingsVault).toHaveBeenCalledWith(expect.anything(), "0xsavings")
+    expect(h.readSavingsPrice).toHaveBeenCalledWith(expect.anything(), "0xvault")
+    expect(h.savingsValue).toHaveBeenCalledWith(10n, 120n)
+    expect(h.updateBalance).toHaveBeenCalledWith(
+      expect.any(String), "0xsource-token", 12n, 9n, { strict: true },
+    )
   })
 })

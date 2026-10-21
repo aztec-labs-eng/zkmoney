@@ -1,5 +1,5 @@
 /**
- * What the account still holds on retired versions, kept in `BalanceStorage` beside the live balance
+ * The DAI value the account holds on retired versions, kept in `BalanceStorage` beside the live balance
  * and never in its scope. Home counts it until an upgrade starts; what is left once the account is
  * upgraded is abandoned. Everything is keyed by the deployment the profile pins, so a repoint never
  * mixes another deployment's old versions in.

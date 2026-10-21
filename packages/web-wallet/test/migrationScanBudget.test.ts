@@ -202,11 +202,13 @@ vi.mock("../src/config/env", () => ({
     },
     network: "sandbox",
     l1ChainId: 11155111,
+    assets: [],
   }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
   getOtherManifestSources: async () => [],
+  getAssetTuple: () => undefined,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),
@@ -278,7 +280,7 @@ async function boot(
   h.balance.current = balance
   const l1 = countingClient({ sweeps: [], ...chain })
   h.active.current = l1
-  h.detect.mockResolvedValue({ current, historic })
+  h.detect.mockResolvedValue({ current, historic, destinations: new Map() })
   h.sources.mockImplementation(async () => {
     if (chain.rejectSources) throw new Error("exceed maximum block range: 50000")
     return sourcesOf(sources)
