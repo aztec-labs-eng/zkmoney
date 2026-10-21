@@ -766,7 +766,7 @@ export function MigrationDetectionMount() {
   }, 0n)
   const landing =
     balanceKnown && !oldHoldings.pending
-      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.total - lost
+      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.recordedTotal - lost
       : undefined
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
   // A fresh start takes the lock at that figure, so it waits until the figure is known.
