@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ukraine defense pot</title>
+    <style>
+      :root {
+        --bg: #111114;
+        --card: #1b1b20;
+        --text: #ffffff;
+        --muted: #a1a1aa;
+        --green: #4ade80;
+        --accent: linear-gradient(90deg, #8b2cf5, #2a8bf2);
+        --hair: rgba(255, 255, 255, 0.08);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      main {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 20px;
+      }
+      .brand {
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 22px;
+      }
+      .for {
+        color: var(--muted);
+      }
+      .raised {
+        font-size: 40px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        transition: color 0.6s;
+      }
+      .raised.bump {
+        color: var(--green);
+      }
+      .bar {
+        height: 8px;
+        border-radius: 99px;
+        background: var(--hair);
+        overflow: hidden;
+      }
+      .bar > div {
+        height: 100%;
+        background: var(--accent);
+        transition: width 0.6s ease-out;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+      }
+      .row b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .owners {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: var(--card);
+        box-shadow: inset 0 0 0 1px var(--hair);
+      }
+      .avatars {
+        display: flex;
+      }
+      .avatars span {
+        width: 28px;
+        height: 28px;
+        margin-left: -6px;
+        border-radius: 50%;
+        border: 2px solid var(--card);
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .avatars span:first-child {
+        margin-left: 0;
+      }
+      .owners small {
+        color: var(--muted);
+        display: block;
+      }
+      .latest {
+        min-height: 20px;
+        color: var(--green);
+        font-size: 13px;
+      }
+      .cta {
+        margin-top: auto;
+        display: block;
+        width: 100%;
+        padding: 14px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-weight: 700;
+        font-size: 16px;
+        text-align: center;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .probe {
+        color: var(--muted);
+        font-size: 10px;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand"><span>zk.money pot</span><span>Private on Aztec</span></div>
+      <div>
+        <h1>Ukraine defense</h1>
+        <div class="for">Raising for @ukrainedefense</div>
+      </div>
+      <div>
+        <div class="raised" id="raised">$0</div>
+        <div class="row"><span>of <b>$50,000</b> goal</span><span id="count">0 contributions</span></div>
+      </div>
+      <div class="bar"><div id="bar" style="width: 0"></div></div>
+      <div class="row"><span>Earning <b>3.8%</b> in savings</span><span id="pct">0%</span></div>
+      <div class="owners">
+        <div class="avatars">
+          <span style="background: #8b2cf5">UD</span><span style="background: #2a8bf2">AL</span
+          ><span style="background: #e05d44">BO</span>
+        </div>
+        <div>
+          @ukrainedefense, @alice, @bob
+          <small>2 of 3 approve payouts</small>
+        </div>
+      </div>
+      <div class="latest" id="latest"></div>
+      <a class="cta" id="chip" href="https://wallet.staging.zk.money/" target="_blank" rel="noopener">Chip in</a>
+      <div class="probe" id="probe"></div>
+    </main>
+    <script>
+      // Probe card: synthetic numbers that tick like a live pot, plus what the embedding allows.
+      const GOAL = 50000
+      let raised = 12480.2
+      let count = 214
+      const usd = (n) =>
+        "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      const el = (id) => document.getElementById(id)
+      function paint(bumped, added) {
+        el("raised").textContent = usd(raised)
+        el("count").textContent = count.toLocaleString("en-US") + " contributions"
+        const pct = Math.min(100, (raised / GOAL) * 100)
+        el("bar").style.width = pct + "%"
+        el("pct").textContent = pct.toFixed(1) + "%"
+        if (bumped) {
+          el("raised").classList.add("bump")
+          el("latest").textContent = "+" + usd(added) + " just now"
+          setTimeout(() => el("raised").classList.remove("bump"), 900)
+        }
+      }
+      paint(false)
+      setInterval(() => {
+        const added = Math.round((5 + Math.random() * 45) * 100) / 100
+        raised += added
+        count += 1
+        paint(true, added)
+      }, 5000)
+
+      let popup = "not tried"
+      el("chip").addEventListener("click", (e) => {
+        e.preventDefault()
+        const win = window.open(el("chip").href, "_blank", "noopener")
+        // With noopener, window.open returns null even on success, so only a thrown error is a block.
+        popup = "window.open called"
+        if (win === undefined) popup = "window.open unavailable"
+        probe()
+      })
+      function storage() {
+        try {
+          localStorage.setItem("xcard-probe", "1")
+          localStorage.removeItem("xcard-probe")
+          return "ok"
+        } catch {
+          return "blocked"
+        }
+      }
+      function probe() {
+        let framed = "unknown"
+        try {
+          framed = window.top === window ? "no" : "yes"
+        } catch {
+          framed = "yes (cross-origin)"
+        }
+        let parent = ""
+        try {
+          parent = document.referrer || (location.ancestorOrigins && location.ancestorOrigins[0]) || ""
+        } catch {}
+        el("probe").textContent = [
+          "framed: " + framed,
+          parent && "parent: " + parent,
+          "storage: " + storage(),
+          "isolated: " + (self.crossOriginIsolated ? "yes" : "no"),
+          "wasm: " + (typeof WebAssembly === "object" ? "yes" : "no"),
+          "chip in: " + popup,
+          "size: " + innerWidth + "x" + innerHeight,
+          navigator.userAgent,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      }
+      probe()
+    </script>
+  </body>
+</html>
