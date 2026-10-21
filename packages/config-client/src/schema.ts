@@ -122,9 +122,11 @@ const versionSchema = z.strictObject({
     expectedGitSha: fullGitSha.optional(),
   }),
   /**
-   * Every asset the wallet holds: its token symbol and its deployment, found by portal in `oxide`'s
-   * manifest. The wallet token (DAI) is `oxide`'s own deployment, where names and registration
-   * live, and no other asset is; `oxide` stays for clients that predate this field.
+   * Display metadata for the wallet's assets: a symbol and a place in the list for the deployment found by portal in
+   * `oxide`'s manifest. The deposit tokens come from the pinned forwarding table's rows; an asset only names and
+   * orders a row, and adds or removes none. Withdrawals and savings find an asset's deployment by its portal. The
+   * wallet token (DAI) is `oxide`'s own deployment, where names and registration live, and no other asset is;
+   * `oxide` stays for clients that predate this field.
    */
   assets: z
     .array(
