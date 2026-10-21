@@ -179,6 +179,10 @@ export function potShortfall(
   switch (p.action) {
     case "pay": {
       if (funds.spendable < outflow) return `The pot holds ${fmt(funds.spendable)}.`
+      // A burn must come out of the slots in full; adds this wallet has not scanned leave it short.
+      if (p.out && sum(p.debits) !== p.out.amount) {
+        return "Your wallet hasn't seen every add in this yet. Try again in a minute."
+      }
       const slotsAfter = slots - sum(p.debits)
       if (funds.spendable - outflow < slotsAfter + funds.pending) {
         return "That would leave less in the pot than members have added."

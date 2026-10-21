@@ -157,7 +157,8 @@ test.describe("pots: two members stay in step", () => {
       )
       console.log(`[${a.label}] proposing $${PAY} to ${b.tag}, fee $${payFee}`)
       const propose = a.page.getByRole("button", { name: "Propose and approve" })
-      await expect(propose).toBeEnabled({ timeout: 60_000 })
+      // Held until A's own scan has seen the add the burn comes out of.
+      await expect(propose).toBeEnabled({ timeout: CHAIN_SYNC })
       await propose.click()
       await expect(a.page.getByText("Waiting for approval")).toBeVisible({ timeout: CHAIN_SYNC })
     })

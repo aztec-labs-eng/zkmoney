@@ -273,6 +273,10 @@ async function summarise(entry: GroupPot): Promise<GroupPotSummary | undefined> 
       slots: (snapshot?.slots ?? []).map(BigInt),
       held,
       ended: snapshot?.ended ?? null,
+      contributions: (snapshot?.contributions ?? []).map((c) => ({
+        memberIndex: c.memberIndex,
+        amount: BigInt(c.amount),
+      })),
     },
     fragment,
     decimals,

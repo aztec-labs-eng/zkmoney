@@ -37,10 +37,25 @@ describe("potBalance", () => {
       ...base,
       slots: [15n, 0n, 0n],
       held: 15n,
-      arrivals: [{ memberIndex: 0, amount: 20n, parked: true }],
+      arrivals: [
+        { memberIndex: 0, amount: 20n, parked: true },
+        { memberIndex: 1, amount: 3n, parked: false },
+      ],
+      credited: [{ memberIndex: 0, amount: 20n }],
     })
-    expect(balance.perMember).toEqual([15n, 0n, 0n])
-    expect(balance.total).toBe(15n)
+    expect(balance.perMember).toEqual([15n, 3n, 0n])
+    expect(balance.total).toBe(18n)
+  })
+
+  it("still counts an arrival no credit names, whatever the pot's holdings read", () => {
+    // The holdings read predates the park: the arrival is uncredited all the same.
+    const balance = potBalance({
+      ...base,
+      held: 0n,
+      arrivals: [{ memberIndex: 0, amount: 20n, parked: true }],
+      credited: [{ memberIndex: 0, amount: 7n }],
+    })
+    expect(balance.perMember).toEqual([20n, 0n, 0n])
   })
 
   it("counts a DAI pot's L1 adds, claimed and still in flight", () => {

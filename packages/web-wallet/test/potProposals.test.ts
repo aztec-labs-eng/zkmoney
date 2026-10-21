@@ -94,6 +94,15 @@ describe("potShortfall", () => {
     expect(potShortfall(ok, funds, fmt)).toBeNull()
   })
 
+  it("refuses a burn its debits do not cover: an add this wallet has not scanned yet", () => {
+    // The pot holds an add no slot or scanned credit shows, so the burn debits nothing.
+    const unseen = { ...funds, spendable: 20n, slots: [0n, 0n] }
+    const p = newPotProposal("pay", 2, { out: burn(5n), debits: defaultPotDebits([0n, 0n], 5n) })
+    expect(potShortfall(p, unseen, fmt)).toBe(
+      "Your wallet hasn't seen every add in this yet. Try again in a minute.",
+    )
+  })
+
   it("refuses a payment that leaves members' money uncovered", () => {
     const undebited = newPotProposal("pay", 2, { legs: [{ to: BOB, amount: 50n }] })
     expect(potShortfall(undebited, funds, fmt)).toMatch(/less in the pot/)

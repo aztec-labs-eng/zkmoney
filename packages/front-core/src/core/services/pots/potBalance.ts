@@ -19,6 +19,8 @@ export interface PotBalanceInput {
   ended: boolean
   /** Saving pot: the scan less what the arrival nullifiers mark credited. */
   arrivals: PotBalanceArrival[]
+  /** Saving pot: the credits on chain, each naming the member and amount of the arrival it took. */
+  credited?: readonly { memberIndex: number; amount: bigint }[]
   /** DAI pot: each member's claimed L1 adds, which sit in `held` outside any slot. */
   byAddress: bigint[]
   /** DAI pot: each member's L1 adds not claimed yet. */
@@ -43,14 +45,14 @@ const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n)
 
 export function potBalance(input: PotBalanceInput): PotBalance {
   const at = (values: bigint[], i: number) => values[i] ?? 0n
-  // A parked arrival is in `held` and in no slot, so the parked ones fit in what `held` leaves over the
-  // slots. Any past that a run credited since the last scan: its slot counts it already.
-  let room = input.held - sum(input.slots) - sum(input.byAddress)
+  // A run credits arrivals before the scan that listed them next runs: one a credit matches is in its
+  // slot already. A saving pot's adds price at the share price of their block, so two rarely match.
+  const unmatched = [...(input.credited ?? [])]
   const arrivals = input.arrivals.filter((a) => {
-    if (!a.parked) return true
-    if (a.amount > room) return false
-    room -= a.amount
-    return true
+    const i = unmatched.findIndex((c) => c.memberIndex === a.memberIndex && c.amount === a.amount)
+    if (i < 0) return true
+    unmatched.splice(i, 1)
+    return false
   })
   const arrivalsOf = (i: number, parked?: boolean) =>
     sum(

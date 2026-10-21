@@ -7,7 +7,8 @@ import { potBalance, type PotBalance, type SIPADepositRecord } from "@obsidion/f
 import { potDepositTally } from "./potDeposits"
 
 export function potBalanceOf(args: {
-  status: Pick<SplitLinkStatus, "slots" | "held" | "ended">
+  status: Pick<SplitLinkStatus, "slots" | "held" | "ended"> &
+    Partial<Pick<SplitLinkStatus, "contributions">>
   fragment: string
   decimals: number
   /** A pot that saves: the arrivals its last pass left uncredited. */
@@ -24,6 +25,7 @@ export function potBalanceOf(args: {
     held: status.held,
     ended: !!status.ended,
     arrivals: [...(args.arrivals ?? [])],
+    ...(status.contributions && { credited: status.contributions }),
     // An ended DAI pot paid its deposits by address out with it.
     byAddress: status.ended ? [] : tally?.byMember ?? [],
     inFlight: tally?.inFlight ?? [],
