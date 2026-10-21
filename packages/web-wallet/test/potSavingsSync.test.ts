@@ -152,6 +152,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const sync = await import("../src/features/paylink/potSavingsSync")
+const { runUserFlow } = await import("../src/features/provingGate")
 
 const deps = {
   account: { getAddress: () => AztecAddress.fromBigIntUnsafe(2n) },
@@ -234,6 +235,18 @@ describe("adding to a pot that saves", () => {
 
 describe("L1 deposit addresses of a pot that saves", () => {
   const counter = () => h.store.get(`webwallet.pot.escrowCounter.${POT.toString().toLowerCase()}.1`)
+
+  it("broadcasts an address only once a tapped transaction has let go of the prover", async () => {
+    let finish = () => {}
+    const tapped = runUserFlow(() => new Promise<void>((r) => (finish = r)))
+    const shown = await sync.potSkyDepositAddress(deps, "frag")
+    await new Promise((r) => setTimeout(r, 20))
+    expect(h.broadcast).not.toHaveBeenCalled()
+    finish()
+    await tapped
+    await shown.published
+    expect(h.broadcast).toHaveBeenCalledTimes(1)
+  })
 
   it("shows one address until DAI reaches it, then makes the next", async () => {
     const first = await sync.potSkyDepositAddress(deps, "frag")

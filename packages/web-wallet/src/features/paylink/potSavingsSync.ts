@@ -91,6 +91,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
+import { trackBackgroundProve } from "../provingGate"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
@@ -1217,7 +1218,10 @@ function escrowDai(escrow: Address, sky: PotSky): Promise<bigint> {
 
 const broadcasting = new Map<string, Promise<void>>()
 
-/** Broadcasts the address's run for Main's relayer: once when made, `again` for a later deposit. */
+/**
+ * Broadcasts the address's run for Main's relayer: once when made, `again` for a later deposit. Nobody
+ * taps for it, so it takes the prover only when no tapped transaction holds it.
+ */
 function publishSkyAddress(
   deps: SplitLinkDeps,
   pot: string,
@@ -1231,11 +1235,13 @@ function publishSkyAddress(
   if (running) return running
   const job = (async () => {
     const { run } = skyEscrowRun(row.factory, skyEscrowArgsFromWire(row.escrowArgs), sky.dai)
-    await getSipaDepositGateway().broadcastOperations(
-      deps.wallet,
-      deps.contractService,
-      [run],
-      nextOperationId("send"),
+    await trackBackgroundProve(() =>
+      getSipaDepositGateway().broadcastOperations(
+        deps.wallet,
+        deps.contractService,
+        [run],
+        nextOperationId("send"),
+      ),
     )
     patchSkyAddress(pot, slot, row.escrow, { broadcastAt: Date.now() })
   })().finally(() => broadcasting.delete(row.escrow))
