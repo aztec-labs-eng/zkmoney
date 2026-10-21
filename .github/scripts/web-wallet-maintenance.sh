@@ -6,7 +6,7 @@
 # with CI: don't run it while a web-wallet publish is in flight, or the publish can delete a copy
 # "on" just parked (S3 versioning still holds it).
 #
-# Usage: web-wallet-maintenance.sh <target> on|off [under-load|maintenance]
+# Usage: web-wallet-maintenance.sh <target> on|off [under-load|maintenance] ["YYYY-MM-DD HH:MM" UTC end]
 
 set -euo pipefail
 
@@ -17,6 +17,19 @@ TARGET="${1:?target required (staging|prod)}"
 MODE="${2:?mode required (on|off)}"
 PAGE="packages/web-wallet/maintenance/${3:-under-load}.html"
 [ -f "${PAGE}" ] || { echo "no notice page ${PAGE}" >&2; exit 1; }
+
+current="$(mktemp)"
+rendered="$(mktemp)"
+trap 'rm -f "${current}" "${rendered}"' EXIT
+# The maintenance page says when it ends, if given. Strict format: it lands in HTML.
+UNTIL="${4:-}"
+if [ -n "${UNTIL}" ]; then
+  [[ "${UNTIL}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]] ||
+    { echo "end time must be YYYY-MM-DD HH:MM (UTC), got '${UNTIL}'" >&2; exit 1; }
+  sed "s/Check back soon\./Expected back by ${UNTIL} UTC./" "${PAGE}" >"${rendered}"
+  PAGE="${rendered}"
+fi
+
 # Keep in step with ROUTE_PAGES in web-wallet-publish.sh.
 PAGES=(index.html link.html request.html pay.html)
 
@@ -36,8 +49,6 @@ exists() {
   exit 1
 }
 
-current="$(mktemp)"
-trap 'rm -f "${current}"' EXIT
 # Whether an existing page is a notice page, from any revision: they all carry this tag.
 shows_notice() {
   aws s3 cp --region "${REGION}" "s3://${BUCKET}/$1" "${current}" --no-progress >/dev/null
