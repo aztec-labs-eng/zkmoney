@@ -21,15 +21,15 @@ export const OPEN_MESSAGE = "wallet-notification-open"
 
 const hasApi = () => typeof window !== "undefined" && "Notification" in window
 
-/** Phones show one only through a worker, and iOS only inside a home-screen app. */
+/**
+ * Phones show one only through a worker. iOS freezes a page seconds after it leaves the screen, home-screen
+ * apps included, so a notification raised by the page never fires there.
+ */
 function deliverable(): boolean {
   if (!hasApi()) return false
   const ua = navigator.userAgent
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
-  const standalone =
-    (navigator as { standalone?: boolean }).standalone === true ||
-    window.matchMedia?.("(display-mode: standalone)")?.matches === true
-  if (ios && !standalone) return false
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
+    return false
   return "serviceWorker" in navigator || currentDevicePosture() === "laptop"
 }
 

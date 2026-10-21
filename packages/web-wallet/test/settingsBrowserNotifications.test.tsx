@@ -154,7 +154,7 @@ describe("SettingsScreen Browser notifications row", () => {
     expect(requestPermission).toHaveBeenCalledTimes(1)
   })
 
-  it("is hidden where the browser cannot deliver: iPhone Safari outside a home-screen app", async () => {
+  it("is hidden where the browser cannot deliver: iPhone, home-screen app included", async () => {
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE)
     Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {} })
     try {
@@ -163,9 +163,12 @@ describe("SettingsScreen Browser notifications row", () => {
 
       Object.defineProperty(navigator, "standalone", { configurable: true, value: true })
       await mount()
-      expect(row()).not.toBeNull()
+      expect(row()).toBeNull()
 
       ua.mockRestore()
+      await mount()
+      expect(row()).not.toBeNull()
+
       vi.stubGlobal("Notification", undefined)
       delete (window as { Notification?: unknown }).Notification
       await mount()
