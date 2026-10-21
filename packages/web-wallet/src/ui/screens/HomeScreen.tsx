@@ -26,6 +26,7 @@ import { inviteLink, useInvite } from "../../features/invite/useInvite"
 import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
 import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
+import { useActionGuard } from "../../features/actionGate"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
@@ -76,6 +77,7 @@ const QUICK_SLIDES = [
     body: "Withdraw to a new address and add gas simultaneously. Full onchain privacy.",
     art: quickFresh,
     path: "/withdraw/fresh",
+    action: "withdraw" as const,
   },
   {
     id: "paylink",
@@ -84,12 +86,14 @@ const QUICK_SLIDES = [
     body: "Generate a shareable paylink. You can pay anyone, no account needed.",
     art: quickPaylink,
     path: "/links/new",
+    action: "link" as const,
   },
 ]
 
 /** The rail's promo slides, one per view. The row scrolls natively; the arrows only move it. */
 function QuickActions() {
   const navigate = useNavigate()
+  const guard = useActionGuard()
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
   const savings = useSavings()
@@ -155,7 +159,11 @@ function QuickActions() {
             type="button"
             className={`zkm-btn-reset ww-banner ww-quick__slide ww-quick__slide--${slide.id}`}
             aria-label={slide.label}
-            onClick={() => navigate(slide.path)}
+            onClick={() =>
+              "action" in slide
+                ? guard(slide.action, () => navigate(slide.path))
+                : navigate(slide.path)
+            }
           >
             <span className="ww-banner__text">
               <span className="ww-banner__title">{slide.title}</span>
@@ -264,8 +272,11 @@ export function HomeScreen() {
   const [sheet, setSheet] = useState<SavingsDirection | { amount?: string } | "calculator" | null>(
     null,
   )
+  const guard = useActionGuard()
   const openMove = (direction: SavingsDirection, amount?: string) =>
-    setSheet(direction === "in" && amount !== undefined ? { amount } : direction)
+    guard("savings", () =>
+      setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
+    )
   const onSavings = account === "savings"
   const apy = savings.position?.apy
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
@@ -350,7 +361,7 @@ export function HomeScreen() {
   const balanceShown = onSavings ? savings.hydrated : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balanceSyncing
-  const openDeposit = () => navigate("/deposit")
+  const openDeposit = () => guard("deposit", () => navigate("/deposit"))
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
   // An activation surface asked for the claim of a link that funds the pending name: its review
@@ -379,27 +390,27 @@ export function HomeScreen() {
     title: "Receive",
     icon: "arrow-down",
     phoneIcon: "arrow-down",
-    run: () => navigate("/receive"),
+    run: () => guard("receive", () => navigate("/receive")),
   }
   const send: HomeAction = {
     title: "Send",
     icon: "send",
     phoneIcon: "send",
-    run: () => navigate("/send"),
+    run: () => guard("send", () => navigate("/send")),
   }
   const withdraw: HomeAction = {
     title: "Withdraw",
     icon: "tray-withdraw",
     phoneIcon: "tray-withdraw",
-    run: () => navigate("/withdraw"),
+    run: () => guard("withdraw", () => navigate("/withdraw")),
   }
   const actions: HomeAction[] = onSavings
     ? [
-        { title: "Add to Savings", icon: "earn", phoneIcon: "earn", run: () => setSheet("in") },
+        { title: "Add to Savings", icon: "earn", phoneIcon: "earn", run: () => openMove("in") },
         {
           title: "Move to Main Account",
           icon: "payments-arrows-horizontal",
-          run: () => setSheet("out"),
+          run: () => openMove("out"),
         },
       ]
     : phone
@@ -534,7 +545,7 @@ export function HomeScreen() {
         savingsHydrated && savingsEntries.length === 0 ? (
           <div className="ww-home__cta">
             <SavingsArt />
-            <PrimaryGradientButton title="Add to Savings" onClick={() => setSheet("in")} />
+            <PrimaryGradientButton title="Add to Savings" onClick={() => openMove("in")} />
           </div>
         ) : (
           <HomeTransactions
@@ -601,7 +612,7 @@ export function HomeScreen() {
             <button
               type="button"
               className="zkm-btn-reset ww-banner ww-banner--row"
-              onClick={() => navigate("/receive")}
+              onClick={() => guard("receive", () => navigate("/receive"))}
             >
               <img src={shareTag} alt="" />
               <span className="ww-banner__text">

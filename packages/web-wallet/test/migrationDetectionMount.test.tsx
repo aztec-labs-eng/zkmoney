@@ -147,7 +147,7 @@ const residualsWrites = () =>
 const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
   "../src/features/migration/MigrationDetectionMount"
 )
-const { openMigrationDialog, useRegistrationMigrationNeeded, useUpgradeStatus } = await import(
+const { openMigrationDialog, useUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
 const { markOldHoldingsRead, oldVersionScope, useOldVersionHoldings } = await import(
@@ -999,8 +999,8 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     detectedModal()?.textContent?.includes("Deposit to keep your tag")
   let flag: () => boolean
   function Flag() {
-    const needed = useRegistrationMigrationNeeded()
-    flag = () => needed
+    const { state, registration } = useUpgradeStatus()
+    flag = () => registration && state === "offered"
     return null
   }
   async function renderWithFlag() {
@@ -1729,6 +1729,99 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     await act(async () => openMigrationDialog())
     expect(button("Upgrade now")).toBeDefined()
   })
+
+  it("titles the sheet for the action that asked for the upgrade", async () => {
+    probe(source)
+    await render({ request: false })
+    await act(async () => openMigrationDialog({ action: "send" }))
+    expect(detectedModal()?.textContent).toContain("Upgrade to send")
+    expect(button("Upgrade now")).toBeDefined()
+    await act(async () => button("Maybe later")!.click())
+    await act(async () => openMigrationDialog())
+    expect(detectedModal()?.textContent).toContain("Upgrade to a faster zk.money")
+  })
+
+  it("holds an action while the check runs, and starts it once nothing needs upgrading", async () => {
+    h.railPending = false
+    walletStorage.removeItem("webwallet.version/0xabc")
+    let answer!: (found: unknown) => void
+    h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await render({ request: false })
+    const run = vi.fn()
+    await act(async () => openMigrationDialog({ action: "withdraw", then: run }))
+    expect(detectedModal()?.textContent).toContain("Upgrade to withdraw")
+    expect(detectedModal()?.textContent).toContain("Checking whether your account needs to upgrade")
+    expect(run).not.toHaveBeenCalled()
+    expect(upgradeLock("0xabc").state === "released").toBe(false)
+    await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
+    expect(upgradeStatus().state).toBe("none")
+    expect(run).toHaveBeenCalledOnce()
+    expect(detectedModal()).toBeNull()
+    // Nothing to upgrade here: later checks never hold this account's actions.
+    expect(upgradeLock("0xabc").state === "released").toBe(true)
+  })
+
+  it("never reads the registration check as answered before it answers", async () => {
+    h.railPending = false
+    walletStorage.removeItem("webwallet.version/0xabc")
+    let answer!: (found: unknown) => void
+    h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    let needed!: (needed: boolean) => void
+    needsMigration.mockReturnValue(new Promise((resolve) => (needed = resolve)))
+    const states: string[] = []
+    function History() {
+      states.push(useUpgradeStatus().state)
+      return null
+    }
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <MigrationDetectionMount />
+          <History />
+        </QueryClientProvider>,
+      )
+    })
+    const run = vi.fn()
+    await act(async () => openMigrationDialog({ action: "send", then: run }))
+    await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
+    expect(states).not.toContain("none")
+    expect(run).not.toHaveBeenCalled()
+    expect(upgradeLock("0xabc").state === "released").toBe(false)
+    await act(async () => needed(true))
+    expect(states.at(-1)).toBe("offered")
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it("offers the upgrade over an action held while the check runs", async () => {
+    let answer!: (found: unknown) => void
+    h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await render({ request: false })
+    const run = vi.fn()
+    await act(async () => openMigrationDialog({ action: "send", then: run }))
+    await act(async () =>
+      answer({ current, historic: [source.tuple], residuals: [source], pendingWithdrawals: 0 }),
+    )
+    expect(upgradeStatus().state).toBe("offered")
+    expect(detectedModal()?.textContent).toContain("Upgrade to send")
+    expect(button("Upgrade now")).toBeDefined()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["is still running", () => h.probe.mockReturnValue(new Promise(() => {}))],
+    ["failed", () => h.probe.mockRejectedValueOnce(new Error("node unreachable"))],
+  ])(
+    "starts a held action for an account current here while the check %s, as a press now would",
+    async (_, check) => {
+      walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
+      check()
+      await render({ request: false })
+      const run = vi.fn()
+      await act(async () => openMigrationDialog({ action: "send", then: run }))
+      expect(run).toHaveBeenCalledOnce()
+      expect(detectedModal()).toBeNull()
+    },
+  )
 
   it("offers a registration update with nothing to move, and opens it only when asked", async () => {
     needsMigration.mockResolvedValue(true)

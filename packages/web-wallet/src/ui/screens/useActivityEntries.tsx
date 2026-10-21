@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useActionGuard } from "../../features/actionGate"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
@@ -734,21 +735,24 @@ export function useActivityEntries(): ActivityEntriesState {
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   )
+  const guard = useActionGuard()
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
       // unsaved requester tag, and fulfills the request after the send lands.
-      navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
-        state: {
-          request: {
-            id: row.id,
-            tag: row.contactTag,
-            amount: row.amountValue,
-            note: requestsById.get(row.id)?.note,
+      guard("send", () =>
+        navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
+          state: {
+            request: {
+              id: row.id,
+              tag: row.contactTag,
+              amount: row.amountValue,
+              note: requestsById.get(row.id)?.note,
+            },
           },
-        },
-      }),
-    [navigate, requestsById],
+        }),
+      ),
+    [navigate, requestsById, guard],
   )
   const { remind: onRemind, stateOf: remindStateOf } = useRemind(
     tokenService?.tokenAddress?.toString(),

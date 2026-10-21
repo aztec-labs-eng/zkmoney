@@ -68,10 +68,13 @@ import {
   useLeavingLosesTransaction,
 } from "../operations/operations"
 import { runUserFlow, useUserFlowActive } from "../provingGate"
+import { upgradeVerdict } from "../actionGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
 import { UpgradeIntro } from "./UpgradeIntro"
 import {
+  actionUpgradeTitle,
+  checkingLead,
   continueLabel,
   depositToUpgradeCopy,
   finishingCopy,
@@ -89,6 +92,7 @@ import {
   migrationDialogReason,
   setUpgradeStatus,
   useMigrationDialogRequest,
+  type MigrationDialogReason,
   type UpgradeState,
 } from "./migrationDialog"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -107,7 +111,12 @@ import {
   releaseOldHoldingsWait,
   useOldVersionHoldings,
 } from "./oldVersionBalance"
-import { acquireUpgradeLock, checkUpgradeLock, releaseUpgradeLock } from "./upgradeLock"
+import {
+  acquireUpgradeLock,
+  checkUpgradeLock,
+  releaseUpgradeLock,
+  useUpgradeLock,
+} from "./upgradeLock"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 /** How long a failed read or release of the upgrade lock waits before it is tried again. */
@@ -162,6 +171,8 @@ export function MigrationDetectionMount() {
   const [requested, setRequested] = useState(false)
   // The residuals row asked: the dialog lists what is left unless it offers the upgrade.
   const [residualsAsked, setResidualsAsked] = useState(false)
+  // An action asked: the sheet is titled for it, and a held one starts once no upgrade is needed.
+  const [actionAsked, setActionAsked] = useState<Exclude<MigrationDialogReason, string>>()
   const repointed = useProfileRepoint()
   const [repointDismissed, setRepointDismissed] = useState(false)
   // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
@@ -634,8 +645,10 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (request === seenRequest.current) return
     seenRequest.current = request
+    const reason = migrationDialogReason()
     setRequested(true)
-    setResidualsAsked(migrationDialogReason() === "residuals")
+    setResidualsAsked(reason === "residuals")
+    setActionAsked(typeof reason === "object" ? reason : undefined)
   }, [request])
   // The source this run moves, and what it moves: the quote, or a live balance moved whole.
   const executing = residuals.find(
@@ -799,6 +812,21 @@ export function MigrationDetectionMount() {
     })
     return () => clearTimeout(timer)
   }, [state, obsidionAccount, releaseRetries])
+  // A held action goes ahead once the gate would let a press through now.
+  const lock = useUpgradeLock(obsidionAccount?.getAddress().toString())
+  const cleared = !upgradeVerdict({
+    upgrade: state,
+    current: lock.state === "released",
+    locked: lock.state === "held",
+    lockChecked: lock.checked,
+  })
+  useEffect(() => {
+    if (!requested || !cleared || !actionAsked?.then) return
+    const run = actionAsked.then
+    setRequested(false)
+    setActionAsked(undefined)
+    run()
+  }, [requested, cleared, actionAsked])
 
   const movedOn =
     runActive ||
@@ -1057,8 +1085,11 @@ export function MigrationDetectionMount() {
   if (!requested) return null
   const offer = !!source && (state === "offered" || state === "running" || state === "stopped")
   // With nothing to offer or follow, or when the residuals row asked, the dialog lists what is left.
+  // An action held while the check runs waits in the sheet rather than in the list.
+  const holding = !!actionAsked && state === "checking"
   const listing =
     !offer &&
+    !holding &&
     (state === "none" || state === "checking" || (residualsAsked && state !== "failed"))
   const retryChecks = () => {
     setCheckFailed(false)
@@ -1070,6 +1101,7 @@ export function MigrationDetectionMount() {
     if (!left.current) migrationRun.current?.abort()
     setRequested(false)
     setResidualsAsked(false)
+    setActionAsked(undefined)
     setDepositing(false)
   }
   if (depositing && upgradeTarget)
@@ -1120,6 +1152,7 @@ export function MigrationDetectionMount() {
     )
   }
   const phase = metadataRecord && !retrying ? upgradePhaseLabel[metadataRecord.phase] : undefined
+  const title = actionAsked ? actionUpgradeTitle[actionAsked.action] : offerCopy.title
   const working = runActive && !handedOff && (handsOff || !metadataFlow)
   const approvals = metadataRecord?.approvals
   return (
@@ -1166,13 +1199,15 @@ export function MigrationDetectionMount() {
               </>
             ) : offer ? (
               <UpgradeIntro
-                title={offerCopy.title}
+                title={title}
                 lead={metadataFlow ? offerCopy.lead : offerCopy.liveLead}
               />
+            ) : holding ? (
+              <UpgradeIntro title={title} lead={checkingLead} />
             ) : state === "finishing" ? (
               <UpgradeIntro title={finishingCopy.title} lead={finishingCopy.lead} />
             ) : state === "running" ? (
-              <UpgradeIntro title={offerCopy.title} lead={followingLead} />
+              <UpgradeIntro title={title} lead={followingLead} />
             ) : (
               <>
                 <GradientText

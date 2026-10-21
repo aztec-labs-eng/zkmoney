@@ -1,4 +1,5 @@
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
+import type { WalletAction } from "../actionGate"
 import type { UpgradeStatus } from "./migrationDialog"
 
 /** Where a run stands, as the upgrade dialog says it. */
@@ -83,6 +84,20 @@ export const keepTabOpen = "Keep this tab open until your funds are sent, usuall
 export const upgradeFeeLabel = (fees: string) => `Costs ${fees} in network fees`
 export const upgradeFeeTip =
   "Moving your funds onto the new network works as a deposit, and every deposit pays a small network fee that comes out of your balance."
+
+/** The sheet when an action waits on the upgrade (Figma 12709:37036). */
+export const actionUpgradeTitle: Record<WalletAction, string> = {
+  send: "Upgrade to send",
+  receive: "Upgrade to receive",
+  deposit: "Upgrade to deposit",
+  withdraw: "Upgrade to withdraw",
+  link: "Upgrade to create a link",
+  savings: "Upgrade to use Savings",
+  claim: "Upgrade to claim",
+}
+
+/** Under an action's title while the wallet checks whether the account must upgrade first. */
+export const checkingLead = "Checking whether your account needs to upgrade first."
 
 /** The dialog for an account whose registration is current here but not active yet. */
 export const finishingCopy = {
