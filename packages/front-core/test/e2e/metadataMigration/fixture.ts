@@ -265,6 +265,7 @@ export function sandboxDepositRail(
     l2Token: sandbox.tokenContract.address.toString(),
     rollupVersion: sandbox.rollupVersion.toString(),
     sipaFactory: d.sipaFactory,
+    forwardingTable: d.forwardingTable,
     accountFactory: d.accountFactory,
     accountMetadataRegistry: d.accountMetadataRegistry,
     depositSIPAImplementation: d.depositSIPAImplementation,
