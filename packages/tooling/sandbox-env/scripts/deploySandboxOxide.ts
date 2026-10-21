@@ -1041,30 +1041,24 @@ async function deployNameRelay(c: {
     c.registry,
     registrationController,
   )
-  await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
+  await seedFeeBeneficiary(walletClient, publicClient, registrationController)
   return { namePortal, registrationController }
 }
 
 /**
  * Registrations commit to `SANDBOX_REGISTRATION_BENEFICIARY_ID` (1, the first operator-added funder),
  * but construction seeds only id 0; with a non-zero fee every sweep would revert on the missing
- * beneficiary. Add it right after deploy (domain-owner gated), asserting it lands on the expected id.
+ * beneficiary. Add it right after deploy (registry-owner gated), asserting it lands on the expected id.
  * Override the address with OXIDE_SANDBOX_FEE_BENEFICIARY.
  */
 async function seedFeeBeneficiary(
+  registryOwnerClient: ReturnType<typeof createWalletClient>,
   publicClient: ReturnType<typeof createPublicClient>,
-  l1RpcUrl: string,
-  domainOwner: ReturnType<typeof privateKeyToAccount>,
   registrationController: Address,
 ): Promise<void> {
   const beneficiary = env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
-  const domainOwnerClient = createWalletClient({
-    account: domainOwner,
-    chain: foundry,
-    transport: http(l1RpcUrl),
-  })
   const { request, result } = await publicClient.simulateContract({
-    account: domainOwner,
+    account: registryOwnerClient.account,
     address: registrationController,
     abi: RegistrationControllerAbi,
     functionName: "addBeneficiary",
@@ -1076,7 +1070,7 @@ async function seedFeeBeneficiary(
       `fee beneficiary landed on id ${id}, expected ${SANDBOX_REGISTRATION_BENEFICIARY_ID}`,
     )
   }
-  const hash = await domainOwnerClient.writeContract(request as any)
+  const hash = await registryOwnerClient.writeContract(request as any)
   await publicClient.waitForTransactionReceipt({ hash })
   console.log(`  Fee beneficiary ${id}: ${beneficiary}`)
 }
