@@ -129,10 +129,14 @@ test.describe("pots: two members stay in step", () => {
       // Fees can move while the add waits its turn; the composer then shows the new fee to tap again.
       const rose = a.page.locator(".ww-pot-hint", { hasText: "Fees went up" })
       const home = a.page.getByRole("button", { name: "Add to the pot", exact: true })
-      await expect(rose.or(home).first()).toBeVisible({ timeout: CHAIN_SYNC })
-      if (await rose.isVisible()) {
+      for (let tap = 0; tap < 3; tap++) {
+        await expect(rose.or(home).first()).toBeVisible({ timeout: CHAIN_SYNC })
+        if (!(await rose.isVisible())) break
         console.log(`[${a.label}] ${await rose.innerText()}`)
         await add.click()
+        await expect(rose)
+          .toBeHidden({ timeout: 10_000 })
+          .catch(() => undefined)
       }
       held = await expectPotAmount(a, ADD - 2 * fee, ADD)
     })

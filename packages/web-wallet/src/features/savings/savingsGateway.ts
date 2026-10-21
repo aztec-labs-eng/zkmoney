@@ -78,6 +78,9 @@ import { SavingsQuoteChangedError } from "./quoteChanged"
 
 const SAVINGS_ASSET = "sUSDS"
 
+/** A cent of DAI: the least change the screen shows. */
+const DAI_CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
+
 const savingsAvailable = createExternalState(false)
 
 /** The sUSDS deployment the profile lists; undefined where it lists none, and nothing then shows. */
@@ -359,8 +362,10 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     if ((await sourceToken.getBalance()) < amount) throw new Error("Balance not enough")
     const confirmed = reviewed.get(`${direction}:${amount}`)
     const priced = await quote(direction, amount)
-    // Fees that rose since the review stop the move; the sheet shows the new figures to confirm.
-    if (confirmed && priced.net < confirmed.net) throw new SavingsQuoteChangedError(priced)
+    // Fees that rose since the review stop the move; the sheet shows the new figures to confirm. A
+    // rise under a cent shows as no change, so it does not stop it.
+    if (confirmed && confirmed.net - priced.net >= DAI_CENT)
+      throw new SavingsQuoteChangedError(priced)
     const recoverer = await ownSwapRecoverer(main)
     const broadcaster = await registerBroadcaster(
       deps.wallet,
