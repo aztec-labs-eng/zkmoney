@@ -5,12 +5,15 @@ import {
 } from "@obsidion/front-core"
 import {
   createLocalMetadataMigrationSource,
+  FrozenMetadataMigrationSource,
+  frozenRuntimeFromSourceGeneration,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -20,7 +23,8 @@ import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { historicChain, historicTokenContext } from "./historicTokenContext"
+import { portalContract } from "../token/oxideToken"
+import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 
 export const webMetadataMigrationKey = (
@@ -49,17 +53,27 @@ export async function createWebMetadataMigration(params: {
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
-  const sourceChain = hasSource
-    ? await historicChain(params.account, params.current, params.historic)
-    : undefined
-  const sourceContext = hasSource
-    ? await historicTokenContext(
-        sourceChain?.wallet ?? params.wallet,
-        sourceChain?.account ?? params.account,
+  const chain = hasSource
+    ? await sourceChain(
+        { wallet: params.wallet, account: params.account },
+        params.current,
         params.historic,
       )
     : undefined
-  const sourceToken = sourceContext?.tokenService
+  const sourceContext =
+    chain?.kind === "pxe"
+      ? await historicTokenContext(chain.wallet, chain.account, params.historic)
+      : undefined
+  const depositDescriptors = async () =>
+    (
+      await sourceSweptDeposits({
+        chain: chain!,
+        tuple: params.historic,
+        publicClient: client,
+        masterSecret: keys.secretKey,
+        scanHead: await client.getBlockNumber({ cacheTime: 0 }),
+      })
+    ).descriptors
   return createMetadataMigrationSession({
     wallet: params.wallet,
     account: params.account,
@@ -94,7 +108,23 @@ export async function createWebMetadataMigration(params: {
       },
     },
     source: async (context, batches, savedRefundSigner) => {
-      if (!sourceToken)
+      if (chain?.kind === "generation") {
+        const runtime = await chain.session.refundRuntime({
+          tuple: params.historic,
+          tipRecipient: context.destination.operationExecutor,
+          depositDescriptors,
+        })
+        const asset = await portalContract(client, context.destination.portal).getUnderlying()
+        return new FrozenMetadataMigrationSource({
+          ...context,
+          client,
+          wallet: params.wallet,
+          batches,
+          runtime: frozenRuntimeFromSourceGeneration(runtime),
+          destinationAsset: asset.toString() as Address,
+        })
+      }
+      if (!sourceContext)
         return {
           identity: "no-source-deployment",
           state: async () => "empty" as const,
@@ -112,23 +142,13 @@ export async function createWebMetadataMigration(params: {
         ...context,
         client,
         wallet: params.wallet,
-        teeSigner: sourceContext!.teeSigner,
+        teeSigner: sourceContext.teeSigner,
         account: params.account,
         batches,
         wrapRefundSigner: savedRefundSigner,
-        source: { tuple: params.historic, tokenService: sourceToken },
-        sourceChain,
-        depositDescriptors: async () =>
-          (
-            await sourceSweptDeposits({
-              chain: sourceChain ?? { wallet: params.wallet, account: params.account },
-              tuple: params.historic,
-              current: params.current,
-              publicClient: client,
-              masterSecret: keys.secretKey,
-              scanHead: await client.getBlockNumber({ cacheTime: 0 }),
-            })
-          ).descriptors,
+        source: { tuple: params.historic, tokenService: sourceContext.tokenService },
+        sourceChain: chain?.kind === "pxe" ? chain : undefined,
+        depositDescriptors,
         sourceSponsor: () =>
           claimSponsorContext(
             {

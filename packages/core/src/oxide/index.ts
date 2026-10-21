@@ -374,12 +374,17 @@ export function retiredRollupSources(manifest: unknown, pinned: OxideEnvTuple): 
   return oxideManifestEntries(manifest)
     .filter((entry) => sameLineage(entry, pinned))
     .map((entry) => parseDeployment(entry).tuple)
-    .filter(
-      (tuple) =>
-        tuple.rollupVersion !== pinned.rollupVersion &&
-        isWellFormedNonZeroL1Address(tuple.accountFactory) &&
-        isWellFormedNonZeroL1Address(tuple.namePortal),
-    )
+    .filter((tuple) => isRetiredRollupSource(tuple, pinned))
+}
+
+/** Whether `tuple`, from this or another generation's manifest, is a retired rollup of the pinned lineage. */
+export function isRetiredRollupSource(tuple: OxideEnvTuple, pinned: OxideEnvTuple): boolean {
+  return (
+    sameLineage({ chainId: tuple.chainId, nameRegistry: tuple.registry }, pinned) &&
+    tuple.rollupVersion !== pinned.rollupVersion &&
+    isWellFormedNonZeroL1Address(tuple.accountFactory) &&
+    isWellFormedNonZeroL1Address(tuple.namePortal)
+  )
 }
 
 function sameLineage(entry: Record<string, unknown>, pinned: OxideEnvTuple): boolean {

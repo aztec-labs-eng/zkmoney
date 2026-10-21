@@ -148,6 +148,7 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
+  getOtherManifestSources: async () => [],
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),

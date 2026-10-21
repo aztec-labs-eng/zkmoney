@@ -8,7 +8,7 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
-import { loadRetiredRollupSources } from "@obsidion/core/oxide"
+import { isRetiredRollupSource, loadRetiredRollupSources } from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
@@ -62,7 +62,14 @@ export async function getRetiredRollupSources(
   const key = cacheKey(config)
   if (retiredCached?.key !== key) {
     const deployments = withTimeout(
-      loadRetiredRollupSources({ ...config.oxideProfile, network: config.network }),
+      Promise.all([
+        loadRetiredRollupSources({ ...config.oxideProfile, network: config.network }),
+        getOtherManifestSources(config),
+      ]).then(async ([listed, others]) => {
+        if (!others.length) return listed
+        const pinned = await getOxideTuple(config)
+        return [...listed, ...others.filter((tuple) => isRetiredRollupSource(tuple, pinned))]
+      }),
       ASSET_TUPLE_TIMEOUT_MS,
     )
     retiredCached = { key, deployments }
@@ -71,6 +78,32 @@ export async function getRetiredRollupSources(
     })
   }
   return retiredCached.deployments
+}
+
+let othersCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
+
+/**
+ * The deployments of retired rollups that another manifest than the profile's publishes: an
+ * earlier Aztec generation's. Each is that manifest's pinned entry for the version's portal.
+ */
+export function getOtherManifestSources(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
+  const key = cacheKey(config)
+  if (othersCached?.key !== key) {
+    const pins = (config.sourceRollups ?? []).flatMap((rollup) =>
+      rollup.manifestUrl === config.oxideProfile.manifestUrl
+        ? []
+        : rollup.pins.map((pin) => ({ ...pin, manifestUrl: rollup.manifestUrl })),
+    )
+    const deployments = withTimeout(
+      Promise.all(pins.map((pin) => loadOxideManifestTuple({ ...pin, network: config.network }))),
+      ASSET_TUPLE_TIMEOUT_MS,
+    )
+    othersCached = { key, deployments }
+    deployments.catch(() => {
+      if (othersCached?.deployments === deployments) othersCached = undefined
+    })
+  }
+  return othersCached.deployments
 }
 
 /**

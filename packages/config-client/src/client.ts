@@ -229,14 +229,43 @@ export function resolveVersion(
  * lowercase portals it names. A migration from such a portal reads its rollup through this node.
  */
 export function retiredRollupNodes(profile: ConfigProfile): Map<string, string> {
-  const { nodeUrl } = resolveVersion(profile).version
   const nodes = new Map<string, string>()
-  for (const [id, version] of Object.entries(profile.versions)) {
-    if (id === profile.current || !isSupportedVersion(version) || version.nodeUrl === nodeUrl) continue
-    for (const portal of [version.oxide.portal, ...(version.assets ?? []).map((a) => a.portal)])
-      nodes.set(portal.toLowerCase(), version.nodeUrl)
-  }
+  for (const version of retiredRollupVersions(profile))
+    for (const { portal } of version.pins) nodes.set(portal.toLowerCase(), version.nodeUrl)
   return nodes
+}
+
+/** A supported version on another node than the current one: a rollup a cutover left. */
+export interface RetiredRollupVersion {
+  versionId: string
+  nodeUrl: string
+  manifestUrl: string
+  /** Its deployments: the oxide pin and each asset's. */
+  pins: { portal: string; expectedGitSha?: string }[]
+}
+
+export function retiredRollupVersions(profile: ConfigProfile): RetiredRollupVersion[] {
+  const { nodeUrl } = resolveVersion(profile).version
+  return Object.entries(profile.versions).flatMap(([versionId, version]) => {
+    if (versionId === profile.current || !isSupportedVersion(version)) return []
+    if (version.nodeUrl === nodeUrl) return []
+    const pins = new Map<string, RetiredRollupVersion["pins"][number]>()
+    for (const { portal, expectedGitSha } of [version.oxide, ...(version.assets ?? [])]) {
+      if (pins.has(portal.toLowerCase())) continue
+      pins.set(portal.toLowerCase(), {
+        portal,
+        ...(expectedGitSha ? { expectedGitSha } : {}),
+      })
+    }
+    return [
+      {
+        versionId,
+        nodeUrl: version.nodeUrl,
+        manifestUrl: version.oxide.manifestUrl,
+        pins: [...pins.values()],
+      },
+    ]
+  })
 }
 
 /**

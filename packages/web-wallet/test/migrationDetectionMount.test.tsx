@@ -127,6 +127,7 @@ const incomplete: HistoricResidualSummary = {
   paylinkCandidates: [],
   incomplete: true,
   hasResiduals: true,
+  awaitingFreeze: false,
 }
 
 let container: HTMLDivElement
@@ -325,6 +326,29 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(detectedModal()?.textContent).toContain("Amount $30.00")
     expect(detectedModal()?.textContent).toContain("Also there: $0.30 too small to move.")
     expect(residualsRow()).toMatchObject({ description: "$0.30 too small to move" })
+  })
+
+  it("names a source awaiting its freeze, never quotes it, and leaves it out of the move", async () => {
+    withTokenService()
+    session({ movable: 20n * 10n ** 18n })
+    const live = { ...incomplete.tuple, portal: "0x" + "0c".repeat(20) }
+    const awaiting = { ...incomplete, tuple: live as never, balance: 5n * 10n ** 18n }
+    h.probe.mockResolvedValue({
+      current,
+      historic: [incomplete.tuple],
+      residuals: [
+        frozen({ sweptDeposits: 2 }),
+        { ...awaiting, incomplete: false, awaitingFreeze: true },
+      ],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    const quoted = h.metadataSession.mock.calls.map(([args]) => args.historic.portal)
+    expect(quoted).not.toContain(live.portal)
+    expect(detectedModal()?.textContent).toContain("Amount $20.00")
+    expect(detectedModal()?.textContent).toContain(
+      "Also there: $5.00 on the old version. You can upgrade it once that version freezes.",
+    )
   })
 
   it("names dust under a cent as such, never as nothing", async () => {

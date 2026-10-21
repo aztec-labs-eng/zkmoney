@@ -6,15 +6,21 @@
  * live dev.json) is env-gated behind LIVE_OXIDE=1 so default runs stay network-free.
  */
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { createPublicClient, http, type PublicClient } from "viem"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   fetchSipaResolverOperators,
+  fetchHistoricalSipaResolverOperators,
   readAccountResolution,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "../../src/services/sipaResolverDiscovery.js"
+
+const { readHistory } = vi.hoisted(() => ({ readHistory: vi.fn() }))
+vi.mock("@oxide/l1-contracts/resolver_operator_history.js", () => ({
+  readResolverOperatorHistory: readHistory,
+}))
 
 const LIVE_MANIFEST_URL =
   process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
@@ -328,5 +334,58 @@ describe("readAccountResolution", () => {
 
   it("is null for an account with no record", async () => {
     expect(await readAccountResolution(recordClient(false), METADATA_REGISTRY, ACCOUNT)).toBeNull()
+  })
+})
+
+describe("historical resolver senders", () => {
+  const record = (owner: string, sender: string, table = TABLE_LIVE) => ({
+    owner,
+    entry: {
+      l2Address: sender,
+      oxidePortal: table,
+      url: "https://gw.live/{sender}/{data}.json",
+      publicKey: RESOLVER_KEY,
+    },
+  })
+  const manifest = {
+    forwardingTable: TABLE_LIVE,
+    preferredOwner: OWNER_LIVE,
+    failOnAmbiguousMatch: true,
+  }
+
+  it("recovers rotated source senders after overwrite, excluding other owners and duplicate senders", async () => {
+    readHistory.mockResolvedValue([
+      record(OWNER_STALE, L2_STALE),
+      record(OWNER_LIVE, L2_LIVE),
+      record(OWNER_LIVE, L2_STALE),
+      record(OWNER_LIVE, L2_LIVE),
+      record(OWNER_LIVE, L2_STALE, TABLE_STALE),
+    ])
+    const result = await fetchHistoricalSipaResolverOperators(
+      {} as PublicClient,
+      METADATA_REGISTRY,
+      RANGE,
+      manifest,
+    )
+    expect(result.map(({ owner, l2Address }) => [owner, l2Address])).toEqual([
+      [OWNER_LIVE, L2_LIVE],
+      [OWNER_LIVE, L2_STALE],
+    ])
+  })
+
+  it("rejects competing owners but accepts rotations by one owner under the ambiguity policy", async () => {
+    const policy = { forwardingTable: TABLE_LIVE, failOnAmbiguousMatch: true }
+    readHistory.mockResolvedValue([record(OWNER_STALE, L2_STALE), record(OWNER_LIVE, L2_LIVE)])
+    await expect(
+      fetchHistoricalSipaResolverOperators({} as PublicClient, METADATA_REGISTRY, RANGE, policy),
+    ).rejects.toThrow(/anti-squatter/)
+    readHistory.mockResolvedValue([record(OWNER_LIVE, L2_LIVE), record(OWNER_LIVE, L2_STALE)])
+    const records = await fetchHistoricalSipaResolverOperators(
+      {} as PublicClient,
+      METADATA_REGISTRY,
+      RANGE,
+      policy,
+    )
+    expect(records.map(({ l2Address }) => l2Address)).toEqual([L2_LIVE, L2_STALE])
   })
 })

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
+  resolverSender: `0x${"ab".repeat(32)}`,
   reconcile: vi.fn(),
   recordPending: vi.fn(),
   latestChainSeconds: vi.fn(),
@@ -10,7 +11,9 @@ const h = vi.hoisted(() => ({
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
   frozenSourceSummary: vi.fn(),
-  historicChain: vi.fn(),
+  sourceChain: vi.fn(),
+  isReadableSource: vi.fn(),
+  otherSources: vi.fn(),
   isSipaDepositClaimed: vi.fn(),
   serviceDeps: [] as unknown[],
 }))
@@ -27,14 +30,17 @@ vi.mock("@obsidion/front-core", () => ({
   AppNotificationStore: { get: () => ({}) },
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
-  deriveStealthKey: () => ({ publicKey: "pk" }),
+  deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
+  deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 1n }),
   setupSipaDiscovery: h.setupSipaDiscovery,
 }))
 vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
+  fetchHistoricalSipaResolverOperators: async () => [{ l2Address: h.resolverSender }],
+  resolverSelectionPolicy: () => ({ failOnAmbiguousMatch: true }),
   frozenSourceSummary: h.frozenSourceSummary,
   isSipaDepositClaimed: h.isSipaDepositClaimed,
 }))
@@ -43,17 +49,20 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
+  getOtherManifestSources: h.otherSources,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/migration/historicTokenContext", () => ({
-  historicChain: h.historicChain,
+  sourceChain: h.sourceChain,
+  isReadableSource: h.isReadableSource,
 }))
 vi.mock("../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.latestChainSeconds }))
 vi.mock("../src/features/token/oxideToken", () => ({ portalDomain: async () => ({}) }))
-vi.mock("../src/features/migration/historicResiduals", () => ({
+vi.mock("../src/features/migration/historicResiduals", async (original) => ({
+  ...(await original<typeof import("../src/features/migration/historicResiduals")>()),
   probeHistoricResiduals: h.probe,
   countPendingWithdrawals: () => 0,
 }))
@@ -67,7 +76,12 @@ const account = {
   getAddress: () => ({ toString: () => "0xacct" }),
   makeDepositSpendMetadataResolver: async () => async () => ({ masterNullifierHidingKey: 1 }),
 } as never
-const tuple = { portal: "0xhistoric", l2Token: `0x${"0c".repeat(32)}` }
+const tuple = {
+  portal: "0xhistoric",
+  l2Token: `0x${"0c".repeat(32)}`,
+  accountMetadataRegistry: "registry",
+  forwardingTable: "table",
+}
 const current = { portal: "0xcurrent", l2Token: "0xtok2", timestamp: "2026-08-14T10:00:00.000Z" }
 const lockedRow = { txHash: "0xRow", untilClaimable: 1_800_000_000 }
 const lockedSummary = {
@@ -89,7 +103,9 @@ beforeEach(() => {
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
   h.fetchSipaEvents.mockResolvedValue([])
   h.derive.mockResolvedValue([])
-  h.historicChain.mockResolvedValue(undefined)
+  h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
+  h.isReadableSource.mockResolvedValue(true)
+  h.otherSources.mockResolvedValue([])
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
@@ -125,7 +141,7 @@ describe("probeAccountResiduals — frozen sources", () => {
 
   it("reads deposits on another rollup through that rollup's wallet", async () => {
     const source = { wallet: { node: {}, pxe: {} }, account }
-    h.historicChain.mockResolvedValue(source)
+    h.sourceChain.mockResolvedValue({ kind: "pxe", ...source })
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple] })
     h.probe.mockResolvedValue([])
@@ -139,6 +155,90 @@ describe("probeAccountResiduals — frozen sources", () => {
     const deposit = { messageSecret: "0x05", amount: 1n, messageLeafIndex: 0n }
     await sipaDiscovery.claimed({ ...tuple, rollupVersion: "2" }, deposit)
     expect(h.isSipaDepositClaimed.mock.calls[0]![0]).toBe(source.wallet.node)
+  })
+})
+
+describe("probeAccountResiduals — another Aztec generation", () => {
+  const session = {
+    address: "0xv5acct",
+    frozenSummary: vi.fn(),
+    sipaSources: vi.fn(),
+  }
+
+  beforeEach(() => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.probe.mockResolvedValue([])
+    h.sourceChain.mockResolvedValue({ kind: "generation", session })
+  })
+
+  it("detects the deployments another generation's manifest publishes", async () => {
+    const other = { ...tuple, portal: "0xv5portal" }
+    h.otherSources.mockResolvedValue([other])
+    h.detect.mockResolvedValue({ current, historic: [] })
+    await probeAccountResiduals(wallet, account)
+    expect(h.detect.mock.calls[0]![0].otherSources).toEqual([other])
+  })
+
+  it("reports a live source of another generation as awaiting its freeze, with its balance", async () => {
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.isReadableSource.mockResolvedValue(false)
+    const balance = vi.fn(async () => "7")
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { ...session, balance } })
+    const found = await probeAccountResiduals(wallet, account)
+    expect(found).toMatchObject({ historic: [] })
+    expect(found?.residuals).toEqual([
+      expect.objectContaining({ tuple, balance: 7n, awaitingFreeze: true, frozen: false }),
+    ])
+    expect(balance).toHaveBeenCalledWith({ tuple })
+  })
+
+  it("keeps a live source whose balance cannot be read, as incomplete", async () => {
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.isReadableSource.mockResolvedValue(false)
+    const balance = vi.fn(async () => {
+      throw new Error("node down")
+    })
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { ...session, balance } })
+    const found = await probeAccountResiduals(wallet, account)
+    expect(found?.residuals).toEqual([
+      expect.objectContaining({ balance: 0n, awaitingFreeze: true, incomplete: true }),
+    ])
+  })
+
+  it("reads a frozen source's refundable funds through the generation's session", async () => {
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    session.frozenSummary.mockResolvedValue({
+      notes: "9",
+      deposits: 1,
+      waiting: 2,
+      waitingAmount: "7",
+    })
+    await probeAccountResiduals(wallet, account)
+    const depositDescriptors = async () => []
+    await expect(
+      h.probe.mock.calls[0]![0].frozenSource(tuple, depositDescriptors),
+    ).resolves.toEqual({ notes: 9n, deposits: 1, waiting: 2, waitingAmount: 7n })
+    expect(session.frozenSummary).toHaveBeenCalledWith({ tuple, depositDescriptors })
+    expect(h.frozenSourceSummary).not.toHaveBeenCalled()
+  })
+
+  it("takes the source's SIPAs from the generation, which derives them by its own rules", async () => {
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    const source = { sipaAddress: "0xsipa", recipientL2Address: "0xv5acct", messageSecret: "0x05" }
+    session.sipaSources.mockResolvedValue([source])
+    await probeAccountResiduals(wallet, account)
+    await expect(h.probe.mock.calls[0]![0].sipaDiscovery.sources(tuple)).resolves.toEqual([
+      { ...source, origin: "sipa-event" },
+    ])
+    expect(session.sipaSources).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tuple,
+        resolverL2Addresses: [h.resolverSender],
+        stealthPublicKey: { x: "1", y: "2" },
+      }),
+    )
+    expect(h.setupSipaDiscovery).not.toHaveBeenCalled()
+    expect(h.derive).not.toHaveBeenCalled()
   })
 })
 
