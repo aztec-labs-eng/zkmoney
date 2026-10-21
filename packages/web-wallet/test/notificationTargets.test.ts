@@ -48,6 +48,10 @@ const items = [
 ] as unknown as ActivityItem[]
 
 describe("notification target -> activity detail", () => {
+  it("opens Receive for a request link's publish, which has no activity row", () => {
+    expect(notificationRoute(entry({ type: "request.receive" }))).toEqual({ to: "/receive" })
+  })
+
   it("routes bridge targets by kind and tx targets by hash", () => {
     expect(
       notificationRoute(

@@ -56,6 +56,8 @@ export function operationEntry(record: OperationRecord): AppNotificationEntry | 
     readAt: record.readAt,
     dismissedAt: record.dismissedAt,
   }
+  // A request link's publish is no payment, so it has no activity row: its rows open Receive.
+  const receive = record.flow === "request-link" ? { type: "request.receive" } : undefined
   if (record.state === "settled") {
     if (!copy.settled) return null
     return {
@@ -64,9 +66,11 @@ export function operationEntry(record: OperationRecord): AppNotificationEntry | 
       description: record.summary,
       systemIcon: "checkmark.circle.fill",
       severity: "success",
-      target: record.txHash
-        ? { type: "transfer.txDetail", txHash: record.txHash }
-        : { type: "transfer.pending" },
+      target:
+        receive ??
+        (record.txHash
+          ? { type: "transfer.txDetail", txHash: record.txHash }
+          : { type: "transfer.pending" }),
     }
   }
   return {
@@ -75,6 +79,6 @@ export function operationEntry(record: OperationRecord): AppNotificationEntry | 
     description: failureText(record, copy),
     systemIcon: "exclamationmark.triangle.fill",
     severity: "error",
-    target: { type: "transfer.pending" },
+    target: receive ?? { type: "transfer.pending" },
   }
 }

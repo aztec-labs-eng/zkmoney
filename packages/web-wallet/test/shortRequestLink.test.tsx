@@ -118,6 +118,7 @@ describe("useShortRequestLink", () => {
       title: "Request link ready",
       description: "Request for any amount",
       severity: "success",
+      target: { type: "request.receive" },
     })
   })
 
@@ -131,6 +132,7 @@ describe("useShortRequestLink", () => {
       title: "Request link not published",
       description: "Request for any amount. It didn't go through. Share again for a new link.",
       severity: "error",
+      target: { type: "request.receive" },
     })
   })
 })

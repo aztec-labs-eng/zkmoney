@@ -22,7 +22,6 @@ import {
   randomLinkSeed,
   registerSponsorFpc,
 } from "@obsidion/sdk"
-import { showReportableError } from "../../errors/errorModal"
 import { requestAmountLabel } from "../../ui/format"
 import { getOperationStore, runOperation } from "../operations/operations"
 import {
@@ -181,10 +180,8 @@ export function useShortRequestLink(code: ReceiveCode | undefined) {
         // The next hand-out shares and publishes a fresh link rather than one that never resolves.
         links.current.set(requestId, { seed: randomLinkSeed(), status: "failed" })
         rerender()
-        showReportableError(e, "request:short-link", {
-          message:
-            "Your link couldn't be published, so it won't open. Share it again for a new one.",
-        })
+        // The bell row and Receive tell the user; no dialog for a background publish.
+        console.warn("[request] short link not published:", e)
       },
     )
   }, [code, bytes, deps])
