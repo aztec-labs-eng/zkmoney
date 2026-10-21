@@ -91,6 +91,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "payments-request-short",
+    "runner": "playwright",
+    "path": "payments/request-short.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-takeover",
     "runner": "playwright",
     "path": "payments/takeover.spec.ts",
