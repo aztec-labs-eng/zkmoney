@@ -27,6 +27,7 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
+import type { BackupCreationDriver } from "../src/platform/auth/backupCreation"
 import { localRefusalCount, noteLocalRefusal } from "../src/platform/auth/localRefusals"
 import { statusForAttempt } from "../src/platform/auth/passkeyAttemptScope"
 import { UNASKED_PASSKEY_MESSAGE } from "../src/platform/auth/unaskedPasskey"
@@ -4890,5 +4891,61 @@ describe("WebAlphaAuthService attempt scope", () => {
     } finally {
       restore()
     }
+  })
+})
+
+describe("WebAlphaAuthService.createBackupPasskey", () => {
+  it("runs the driver for this relying party and device and keeps the passkey's handle", async () => {
+    const { service, ceremony, storage } = laptop({
+      userAgent: async () => parseUserAgent({ userAgent: MAC_CHROME_UA }),
+    })
+    const seen: Parameters<BackupCreationDriver>[1][] = []
+    const driver: BackupCreationDriver = async (c, options) => {
+      seen.push(options)
+      const created = await c.create({
+        rpId: options.rpId,
+        rpName: options.rpName,
+        userName: options.userName,
+        prfFirstSalt: new Uint8Array(32).fill(3),
+      })
+      return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+    }
+    const observe = () => {}
+    const creation = await service.createBackupPasskey(driver, ceremony, {
+      userName: "brave-otter-42",
+      observe,
+    })
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({
+      posture: "laptop",
+      rpId: "localhost",
+      userName: "brave-otter-42",
+      observe,
+    })
+    expect(seen[0].userAgent?.osFamily).toBe("macos")
+    expect(await seen[0].challengeForChained()).toHaveLength(32)
+    expect(ceremony.creates[0].userName).toBe("brave-otter-42")
+
+    await service.recordRecoveryMetadata({
+      credentialId: creation.created.credentialId,
+      l2Address: "0xabc",
+      pubkey: Buffer.from(creation.created.pubkey).toString("hex"),
+      isMskRoot: false,
+      backup: { account: ACCOUNT, envelope: "00".repeat(62) },
+    })
+    const handle = bytesToBase64Url(ceremony.creds.get(creation.created.credentialId)!.handle)
+    const map = new WebPasskeyIdentityMap(storage, "localhost")
+    expect((await map.get(creation.created.credentialId))?.userHandle).toBe(handle)
+  })
+
+  it("sends nothing once the caller has left", async () => {
+    const { service, ceremony } = laptop()
+    const driver = vi.fn<BackupCreationDriver>()
+    const abort = new AbortController()
+    abort.abort()
+    await expect(
+      service.createBackupPasskey(driver, ceremony, { userName: "x", signal: abort.signal }),
+    ).rejects.toThrow()
+    expect(driver).not.toHaveBeenCalled()
   })
 })

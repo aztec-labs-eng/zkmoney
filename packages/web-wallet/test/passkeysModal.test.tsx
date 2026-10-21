@@ -159,10 +159,11 @@ describe("PasskeysModal", () => {
     expect(rows()).toHaveLength(0)
   })
 
-  it("says the keys could not be read when the account is not verified", async () => {
+  it("says the keys appear once the account is registered when it is not verified", async () => {
     h.resolveOxideIdentity.mockResolvedValue({ kind: "none" })
     await mount()
-    expect(container.textContent).toContain("Couldn't read the account's keys")
+    expect(container.textContent).toContain("Keys appear once the account is registered")
+    expect(container.textContent).not.toContain("Couldn't read the account's keys")
     expect(h.readAuthKeysCounted).not.toHaveBeenCalled()
   })
 

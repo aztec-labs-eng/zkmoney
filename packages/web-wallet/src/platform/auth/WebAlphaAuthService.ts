@@ -15,6 +15,7 @@ import {
 } from "@obsidion/front-core"
 import {
   BrowserPasskeyCeremony,
+  type CeremonyObserver,
   type DevicePosture,
   LAPTOP_LOCAL_HINTS,
   type LaptopCreation,
@@ -53,6 +54,7 @@ import {
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { type BackupSignInFacts, noteBackupSignIn } from "../../features/onboarding/backupSignIn"
+import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {
   clearActiveCredentialId,
@@ -1050,6 +1052,36 @@ export class WebAlphaAuthService implements AlphaAuthService {
       authenticatorType: "platform",
       transports: created.transports,
     }
+  }
+
+  /**
+   * Create a backup passkey for the signed-in account on `ceremony` and return it with the PRF
+   * output the master key is sealed under. Its handle is kept for its record, as a sign-up
+   * passkey's is; nothing else about the credential is recorded until the rotation installs it.
+   */
+  async createBackupPasskey(
+    driver: BackupCreationDriver,
+    ceremony: PasskeyCeremony,
+    opts: { userName: string; observe?: CeremonyObserver; signal?: AbortSignal },
+  ): Promise<BackupCreation> {
+    const userAgent = await this.userAgent()
+    opts.signal?.throwIfAborted()
+    const creation = await driver(ceremony, {
+      posture: this.posture(),
+      rpId: this.rpId,
+      rpName: this.rpName,
+      userName: opts.userName,
+      userAgent,
+      extraProviders: this.extraProviders,
+      challengeForChained: () => new Uint8Array(randomChallenge()),
+      ...(opts.observe ? { observe: opts.observe } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    })
+    this.createdHandles.set(
+      creation.created.credentialId,
+      bytesToBase64Url(creation.created.userHandle),
+    )
+    return creation
   }
 
   /**
