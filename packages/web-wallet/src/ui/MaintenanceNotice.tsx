@@ -1,13 +1,37 @@
+import { useState } from "react"
 import { Warning } from "./Warning"
 
 // ponytail: hard-coded window; delete this notice once it has passed.
 const MAINTENANCE_ENDS = Date.UTC(2026, 9, 26, 10)
+// Keyed by the window, so a later notice is not hidden by this one's dismissal.
+const DISMISSED_KEY = `webwallet.maintenance-dismissed.${MAINTENANCE_ENDS}`
 
-/** Warns ahead of planned downtime; gone once the window ends. */
+function readDismissed(): boolean {
+  try {
+    return localStorage.getItem(DISMISSED_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+/** Warns ahead of planned downtime; gone once the window ends or the user dismisses it. */
 export function MaintenanceNotice() {
-  if (Date.now() >= MAINTENANCE_ENDS) return null
+  const [dismissed, setDismissed] = useState(readDismissed)
+  if (dismissed || Date.now() >= MAINTENANCE_ENDS) return null
+  const dismiss = () => {
+    setDismissed(true)
+    try {
+      localStorage.setItem(DISMISSED_KEY, "1")
+    } catch {
+      // Storage blocked: hidden until the next visit only.
+    }
+  }
   return (
-    <Warning title="Planned maintenance" style={{ marginTop: -16, marginBottom: -16 }}>
+    <Warning
+      title="Planned maintenance"
+      style={{ marginTop: -16, marginBottom: -16 }}
+      onDismiss={dismiss}
+    >
       The wallet will be down for planned maintenance on 2026-10-26 at 8:00 UTC for about 2 hours.
     </Warning>
   )
