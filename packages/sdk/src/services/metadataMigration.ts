@@ -265,7 +265,15 @@ export function readMetadataUpdateFee(
 /** What an ordinary DepositSIPA on the destination pays before its deposit. */
 export async function readOrdinaryDepositFee(
   client: PublicClient,
-  destination: Pick<MetadataDestination, "forwardingTable" | "token">,
+  destination: Pick<MetadataDestination, "forwardingTable" | "token" | "portal">,
 ): Promise<bigint> {
-  return readDepositFee(client, { ...destinationRoute(destination), intent: SipaIntent.Deposit })
+  const terms = await readSipaPortalTerms(client, {
+    forwardingTable: destination.forwardingTable,
+    token: destination.token,
+    intent: SipaIntent.Deposit,
+  })
+  if (!same(terms.portal, destination.portal)) {
+    throw new StalePlanError("Destination table routes deposits to another portal")
+  }
+  return terms.depositFee
 }
