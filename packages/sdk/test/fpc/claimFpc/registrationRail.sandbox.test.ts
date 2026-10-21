@@ -271,30 +271,32 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
 
     it(
-      "admits the same key once per rail: the message serves a second rail, the nullifier stops a repeat",
+      "admits one key on both registration-gated rails from one message, then refuses a repeat on either",
       async () => {
-        // The gate never consumes the message, so it admits this key on a second
-        // registration-gated rail. The rail's one-subscription nullifier keys on the key, so the
-        // same key cannot subscribe that rail again, not even for another L2 address.
+        // The gate never consumes the message, so the same leaf admits this key on each
+        // registration-gated rail. Each rail's one-subscription nullifier keys on the key, so a
+        // repeat on either rail fails, even for another L2 address.
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
-        const subscribe = async (account: ObsidionAccount) =>
+        const subscribe = async (rail: ClaimFpcRailPolicy, account: ObsidionAccount) =>
           wallet.sendTx(
             await buildClaimSubscribePayload({
               fpcAddress: fpc.fpcAddress,
               fpcArtifact: fpc.fpcArtifact,
-              railId: messageRailAlt.railId,
-              policy: messageRailAlt.policy,
+              railId: rail.railId,
+              policy: rail.policy,
               user: account.getAddress(),
               innerCalls: [(await token.methods.noop().request()).calls[0]!],
               gate: registrationGate(registrant, { leafIndex }),
             }),
-            sendOptsFor(account, messageRailAlt),
+            sendOptsFor(account, rail),
           )
-        await subscribe((await freshFundedUser()).account)
-        await expect(subscribe((await freshFundedUser()).account)).rejects.toThrow()
+        await subscribe(messageRail, (await freshFundedUser()).account)
+        await subscribe(messageRailAlt, (await freshFundedUser()).account)
+        await expect(subscribe(messageRail, (await freshFundedUser()).account)).rejects.toThrow()
+        await expect(subscribe(messageRailAlt, (await freshFundedUser()).account)).rejects.toThrow()
       },
-      TIMEOUT * 3,
+      TIMEOUT * 4,
     )
 
     it(
