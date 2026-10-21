@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { oxideManifestDeployments, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   SkyFactoryMismatchError,
   assertSkyFactoryPortals,
@@ -60,16 +60,37 @@ function manifest(extra: Record<string, unknown>) {
   }
 }
 
+/** A schema v4 manifest: each portal a deployment of its own, each publishing the factory. */
+function v4Manifest() {
+  const entry = (b: ReturnType<typeof bridge>) => ({
+    label: `sandbox-${b.key}`,
+    deployedAt: "2026-10-20T00:00:00.000Z",
+    updatedAt: "2026-10-20T00:00:00.000Z",
+    chainId: "31337",
+    rollupVersion: "1",
+    enclaveUrl: "http://localhost:5071/rpc",
+    skyEscrowFactory: FACTORY,
+    ...b,
+  })
+  return {
+    schemaVersion: "4",
+    deployments: [
+      entry(bridge("dai", DAI, MAIN_PORTAL, "a1")),
+      entry(bridge("susds", SUSDS, SAVINGS_PORTAL, "a2")),
+    ],
+  }
+}
+
 const deploymentOf = (doc: unknown) =>
   pinnedOxideDeployment(doc, { portal: MAIN_PORTAL }).deployment
 
-/** A factory that moves DAI and sUSDS; any other read fails the test. */
+/** A factory that deposits into the DAI and sUSDS portals; any other read fails the test. */
 const factoryClient = () => ({
   readContract: vi.fn(
     async ({ address, functionName }: { address: string; functionName: string }) => {
       expect(address).toBe(FACTORY)
-      if (functionName === "DAI") return DAI
-      if (functionName === "SUSDS") return SUSDS
+      if (functionName === "DAI_PORTAL") return MAIN_PORTAL
+      if (functionName === "SUSDS_PORTAL") return SAVINGS_PORTAL
       throw new Error(`unexpected read ${functionName}`)
     },
   ),
@@ -96,7 +117,7 @@ describe("resolveSkySavings", () => {
     expect(sky?.factory.address).toBe(FACTORY)
   })
 
-  it("falls back to the deployment's factory, pairing the rows of the tokens it moves", async () => {
+  it("falls back to the deployment's factory, pairing the bridges of the portals it deposits into", async () => {
     const client = factoryClient()
 
     const sky = await resolveSkySavings(
@@ -148,14 +169,26 @@ describe("resolveSkySavings", () => {
     warn.mockRestore()
   })
 
-  it("finds no Savings where the fallback factory moves tokens of no bridge", async () => {
+  it("finds a schema v4 fallback's Savings bridge in the manifest's other deployments", async () => {
+    const doc = v4Manifest()
+
+    const sky = await resolveSkySavings(factoryClient(), deploymentOf(doc), async () =>
+      oxideManifestDeployments(doc),
+    )
+
+    expect(sky?.deployments.main.portal).toBe(MAIN_PORTAL)
+    expect(sky?.deployments.savings.portal).toBe(SAVINGS_PORTAL)
+    expect(sky?.factory).toEqual({ address: FACTORY, dai: DAI, sUsds: SUSDS })
+  })
+
+  it("finds no Savings where the fallback factory deposits into no listed portal", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const client = { readContract: vi.fn(async () => l1("77")) }
 
     await expect(
       resolveSkySavings(client, deploymentOf(manifest({ skyEscrowFactory: FACTORY }))),
     ).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/not tokens of deployment sandbox/))
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/not portals of the manifest/))
     warn.mockRestore()
   })
 
@@ -200,6 +233,15 @@ describe("skyBridgesOfFactory", () => {
 
   it("finds the bridges of a factory a deployment publishes beside its fields", async () => {
     const deployments = [deploymentOf(manifest({ skyEscrowFactory: FACTORY }))]
+
+    const bridges = await skyBridgesOfFactory(factoryClient(), deployments, FACTORY)
+
+    expect(bridges?.main.portal).toBe(MAIN_PORTAL)
+    expect(bridges?.savings.portal).toBe(SAVINGS_PORTAL)
+  })
+
+  it("finds a v4 manifest's bridges of a factory across its one-bridge deployments", async () => {
+    const deployments = oxideManifestDeployments(v4Manifest())
 
     const bridges = await skyBridgesOfFactory(factoryClient(), deployments, FACTORY)
 

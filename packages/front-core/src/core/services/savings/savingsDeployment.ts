@@ -1,5 +1,5 @@
 import {
-  bridgeByToken,
+  bridgeByPortal,
   featureBridge,
   isAllZeroHex,
   type OxideDeployment,
@@ -83,7 +83,7 @@ function featureSkySavings(
 const readFactoryAddress = (
   client: Pick<PublicClient, "readContract">,
   factory: Address,
-  functionName: "DAI" | "SUSDS" | "DAI_PORTAL" | "SUSDS_PORTAL",
+  functionName: "DAI_PORTAL" | "SUSDS_PORTAL",
 ): Promise<Address> =>
   client.readContract({
     address: factory,
@@ -92,24 +92,27 @@ const readFactoryAddress = (
   }) as Promise<Address>
 
 /**
- * The Sky savings of a `skyEscrowFactory` published beside the deployment's fields: its bridges are the rows of the
- * tokens the factory moves, and the Sky executor is the sUSDS bridge's executor. Undefined, logged, where the factory
- * moves tokens of no bridge of the deployment.
+ * The Sky savings of a `skyEscrowFactory` published beside the deployment's fields: its bridges are those of the
+ * portals the factory deposits into, and the Sky executor is the sUSDS bridge's executor. A schema v4 manifest lists
+ * each portal as a deployment of its own, so a portal `deployment` lacks is looked up in `others`. Undefined, logged,
+ * where no bridge has one of the portals.
  */
 async function factorySkySavings(
   client: Pick<PublicClient, "readContract">,
   deployment: OxideDeployment,
   address: Address,
+  others: () => Promise<readonly OxideDeployment[]>,
 ): Promise<SkySavings | undefined> {
-  const [dai, sUsds] = await Promise.all([
-    readFactoryAddress(client, address, "DAI"),
-    readFactoryAddress(client, address, "SUSDS"),
-  ])
-  const main = bridgeByToken(deployment, dai)
-  const savings = bridgeByToken(deployment, sUsds)
+  const { daiPortal, sUsdsPortal } = await readSkyFactoryPortals(client, address)
+  let pool: readonly OxideDeployment[] = [deployment]
+  const find = (portal: string) =>
+    pool.map((candidate) => bridgeByPortal(candidate, portal)).find((bridge) => !!bridge)
+  if (!find(daiPortal) || !find(sUsdsPortal)) pool = [deployment, ...(await others())]
+  const main = find(daiPortal)
+  const savings = find(sUsdsPortal)
   if (!main || !savings) {
     logger.warn(
-      `[savings] The Sky escrow factory ${address} moves ${dai} and ${sUsds}, not tokens of deployment ${deployment.label}`,
+      `[savings] The Sky escrow factory ${address} deposits into ${daiPortal} and ${sUsdsPortal}, not portals of the manifest`,
     )
     return undefined
   }
@@ -119,7 +122,7 @@ async function factorySkySavings(
       savings: savings.tuple,
       skyExecutor: tupleField(savings.tuple, "plainWithdrawalExecutor"),
     },
-    factory: { address, dai, sUsds },
+    factory: { address, dai: main.underlying as Address, sUsds: savings.underlying as Address },
   }
 }
 
@@ -131,16 +134,18 @@ const publishedFactory = (deployment: OxideDeployment): Address | undefined =>
 /**
  * Sky savings on `deployment`: the escrow factory and withdrawal executor its Sky feature lists, between the bridges
  * the feature binds by role. A deployment without the feature falls back to a `skyEscrowFactory` published beside
- * its fields. Undefined where the deployment names no usable Sky savings.
+ * its fields, whose bridges may sit in `others`, the manifest's other deployments. Undefined where the deployment
+ * names no usable Sky savings.
  */
 export async function resolveSkySavings(
   client: Pick<PublicClient, "readContract">,
   deployment: OxideDeployment,
+  others: () => Promise<readonly OxideDeployment[]> = async () => [],
 ): Promise<SkySavings | undefined> {
   const feature = skyFeature(deployment)
   if (feature) return featureSkySavings(deployment, feature)
   const address = publishedFactory(deployment)
-  return address ? factorySkySavings(client, deployment, address) : undefined
+  return address ? factorySkySavings(client, deployment, address, others) : undefined
 }
 
 /**
@@ -163,7 +168,7 @@ export async function skyBridgesOfFactory(
   for (const deployment of deployments) {
     const published = publishedFactory(deployment)
     if (!published || !sameAddress(published, factory)) continue
-    const sky = await factorySkySavings(client, deployment, published)
+    const sky = await factorySkySavings(client, deployment, published, async () => deployments)
     if (sky) return { main: sky.deployments.main, savings: sky.deployments.savings }
   }
   return undefined

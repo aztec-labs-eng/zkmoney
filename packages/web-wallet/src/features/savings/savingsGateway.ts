@@ -100,7 +100,9 @@ export function getSkySavings(config: WebWalletConfig): Promise<SkySavings | und
         getOxideDeployment(config),
         getOxideTuple(config),
       ])
-      const found = await resolveSkySavings(l1PublicClient(config), deployment)
+      const found = await resolveSkySavings(l1PublicClient(config), deployment, () =>
+        getManifestDeployments(config),
+      )
       if (!found) return undefined
       if (!sameAddress(found.deployments.main.portal, pinned.portal)) {
         console.warn(
