@@ -33,9 +33,15 @@ One `ForwardingTable` has a row for each bridge, and every SIPA commits to it. D
 
 ## Local migration setup
 
+Complete source signup and funding before deploying the destination. Wait until DAI deposits and Savings deposits settle. For frozen-source tests, freeze every source portal before destination deployment.
+
+Destination deployment updates the shared resolver, registration controller, and resolver operator record. Source signup and registration deposits can fail after those updates.
+
 Set `AZTEC_NODE_URL` to deploy on an existing destination node. Start that node before `pnpm sandbox:up`. Set `PORT_OFFSET=100` to use account service port 5160, resolver port 5170, and enclave port 5171. The config service stays on port 8083.
 
 Set `OXIDE_SANDBOX_ADOPT_SHARED_FROM` to the source manifest path. Set `OXIDE_SANDBOX_NEW_NAME_CORE=1` to keep the source accounts and token but deploy a new name core. This option deploys a new SIPA factory, resolver, NamePortal, and registration controller. The shared registry then uses the new resolver.
+
+For frozen-source tests, set `OXIDE_SANDBOX_METADATA_MIGRATION=1` during destination deployment. This publishes the metadata-update implementation in the destination manifest. Without that field, the wallet does not offer frozen-source upgrades.
 
 For a fresh DAI-only stack, set `SANDBOX_DAI_ONLY=1`. This skips Sky deployment and avoids creating its enclave configuration. It does not remove Sky from an existing stack.
 
