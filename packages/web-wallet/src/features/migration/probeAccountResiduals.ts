@@ -37,7 +37,7 @@ import {
   type HistoricResidualSummary,
 } from "./historicResiduals"
 
-function pendingPaylinkService(checkSpent?: CheckSpent) {
+function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent) {
   const transactions = TransactionStorage.get(webStorage)
   return {
     transactions,
@@ -46,6 +46,7 @@ function pendingPaylinkService(checkSpent?: CheckSpent) {
       notificationStore: AppNotificationStore.get(webStorage),
       accountTransactions: () => transactions.getTransactions(),
       checkSpent,
+      ownsStorage: () => getActiveStorageId() === storageId,
     }),
   }
 }
@@ -56,8 +57,9 @@ export async function reconcilePendingPaylinks(
   wallet: ObsidionWallet,
   checkSpent?: CheckSpent,
 ): Promise<void> {
+  const storageId = getActiveStorageId()
   const sec = await chainSeconds(wallet)
-  if (sec != null) await pendingPaylinkService(checkSpent).pendingPaylinks.reconcile(sec)
+  if (sec != null) await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(sec)
 }
 
 export async function probeAccountResiduals(
@@ -86,7 +88,7 @@ export async function probeAccountResiduals(
     return { current, historic, residuals: [], pendingWithdrawals: 0, chainTimeUnknown: false }
   }
 
-  const { transactions, pendingPaylinks } = pendingPaylinkService()
+  const { transactions, pendingPaylinks } = pendingPaylinkService(storageId)
   const chainSec = await chainSeconds(wallet)
   const msk = await getAuthService().getSecretKey()
   if (!msk || !storageId) {

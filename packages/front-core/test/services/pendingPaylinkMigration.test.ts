@@ -6,6 +6,7 @@ import { PendingPaylinkMigrationStore } from "../../src/core/services/paylink/Pe
 import { PendingPaylinkMigrationService } from "../../src/core/services/paylink/PendingPaylinkMigrationService"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import type { CheckSpent } from "../../src/core/services/paylink/PaylinkClaimReconciler"
+import type { IStorageAdapter } from "../../src/core/storages/adapter"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
 const NOW_MS = 1_700_000_000_000
@@ -102,6 +103,52 @@ describe("PendingPaylinkMigrationService", () => {
     await Promise.all([reconciling, retiring])
     expect(store.list()).toEqual([])
     expect(notifications.list()).toEqual([])
+  })
+
+  it("drops its queued and running work once its account no longer owns the stores", async () => {
+    // Keys under the active account, as the web adapter scopes them; a session commit moves it.
+    let account = "a"
+    const written: string[] = []
+    const data = new InMemoryStorageAdapter()
+    const at = (key: string) => `${account}.${key}`
+    const scoped: IStorageAdapter = {
+      getItem: (key) => data.getItem(at(key)),
+      setItem: (key, value) => {
+        written.push(at(key))
+        return data.setItem(at(key), value)
+      },
+      removeItem: (key) => {
+        written.push(at(key))
+        return data.removeItem(at(key))
+      },
+      clear: () => data.clear(),
+    }
+    let reached!: () => void
+    let release!: () => void
+    const reading = new Promise<void>((resolve) => (reached = resolve))
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const second = row({ txHash: "0xSecond" })
+    const service = new PendingPaylinkMigrationService({
+      store: new PendingPaylinkMigrationStore(scoped),
+      notificationStore: new AppNotificationStore(scoped),
+      accountTransactions: async () => [row(), second],
+      checkSpent: async (rows) => {
+        reached()
+        await gate
+        return new Map(rows.map((r) => [r.txHash, false]))
+      },
+      ownsStorage: () => account === "a",
+      now: () => NOW_MS,
+    })
+    await service.recordPending([row(), second])
+    const reconciling = service.reconcile(UNTIL + 10)
+    await reading
+    const retiring = service.retire(["0xRow", "0xSecond"])
+    const recording = service.recordPending([row({ txHash: "0xThird" })])
+    account = "b"
+    release()
+    await Promise.all([reconciling, retiring, recording])
+    expect(written.filter((key) => key.startsWith("b."))).toEqual([])
   })
 
   it("stays waiting inside the window and mints nothing", async () => {
