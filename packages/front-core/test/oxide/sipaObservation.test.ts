@@ -24,7 +24,14 @@ const COMMIT_A = `0x${"0a".repeat(32)}` as Hex
 const COMMIT_B = `0x${"0b".repeat(32)}` as Hex
 const HEAD = 1_000n
 
-const deposit = (commitment: Hex, index: bigint, txHash: Hex, blockNumber = 900n) => ({
+const deposit = (
+  commitment: Hex,
+  index: bigint,
+  txHash: Hex,
+  blockNumber = 900n,
+  portal: Address = PORTAL,
+) => ({
+  portal,
   recipientCommitment: commitment,
   amount: 10n * index,
   key: `0x${index.toString(16).padStart(64, "0")}` as Hex,
@@ -60,7 +67,7 @@ describe("observeSipas", () => {
     )
 
     const { observed } = await observeSipas({} as never, {
-      portal: PORTAL,
+      portals: [PORTAL],
       tokens: [DAI],
       head: HEAD,
       subjects: [
@@ -70,9 +77,16 @@ describe("observeSipas", () => {
     })
 
     expect(h.readPortalDeposits).toHaveBeenCalledOnce()
-    expect(h.readPortalDeposits).toHaveBeenCalledWith({}, PORTAL, [COMMIT_A, COMMIT_B], 800n, HEAD)
+    expect(h.readPortalDeposits).toHaveBeenCalledWith(
+      {},
+      [PORTAL],
+      [COMMIT_A, COMMIT_B],
+      800n,
+      HEAD,
+    )
     expect(observed.get(SIPA_A)!.sweeps).toEqual([
       {
+        portal: PORTAL,
         index: 7n,
         amount: 70n,
         messageKey: deposit(COMMIT_A, 7n, "0x01").key,
@@ -83,6 +97,31 @@ describe("observeSipas", () => {
     expect(observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([8n])
   })
 
+  it("reads every portal in one read per window and names the portal each sweep deposited to", async () => {
+    const OTHER = "0x00000000000000000000000000000000000000a2" as Address
+    h.readPortalDeposits.mockResolvedValue([
+      deposit(COMMIT_A, 7n, "0x01"),
+      deposit(COMMIT_A, 9n, "0x02", 900n, OTHER),
+    ])
+    h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
+      side === "from" ? [transfer(SIPA_A, RELAYER, "0x01"), transfer(SIPA_A, RELAYER, "0x02")] : [],
+    )
+
+    const { observed } = await observeSipas({} as never, {
+      portals: [PORTAL, OTHER],
+      tokens: [DAI],
+      head: HEAD,
+      subjects: [{ address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false }],
+    })
+
+    expect(h.readPortalDeposits).toHaveBeenCalledOnce()
+    expect(h.readPortalDeposits).toHaveBeenCalledWith({}, [PORTAL, OTHER], [COMMIT_A], 800n, HEAD)
+    expect(observed.get(SIPA_A)!.sweeps.map((s) => [s.portal, s.index])).toEqual([
+      [PORTAL, 7n],
+      [OTHER, 9n],
+    ])
+  })
+
   it("names the SIPA that swept a shared commitment by the transfer out in the deposit's transaction", async () => {
     h.readPortalDeposits.mockResolvedValue([deposit(COMMIT_A, 7n, "0x01")])
     h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
@@ -90,7 +129,7 @@ describe("observeSipas", () => {
     )
 
     const { observed } = await observeSipas({} as never, {
-      portal: PORTAL,
+      portals: [PORTAL],
       tokens: [DAI],
       head: HEAD,
       subjects: [
@@ -115,7 +154,7 @@ describe("observeSipas", () => {
     )
 
     const { observed } = await observeSipas({} as never, {
-      portal: PORTAL,
+      portals: [PORTAL],
       tokens: [DAI],
       head: HEAD,
       subjects: [{ address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false }],
@@ -136,7 +175,7 @@ describe("observeSipas", () => {
     )
 
     const { observed } = await observeSipas({} as never, {
-      portal: PORTAL,
+      portals: [PORTAL],
       tokens: [DAI],
       head: HEAD,
       subjects: [
@@ -153,7 +192,7 @@ describe("observeSipas", () => {
 
   it("reads each window once for all its SIPAs, and SIPAs sharing a commitment from the earliest", async () => {
     await observeSipas({} as never, {
-      portal: PORTAL,
+      portals: [PORTAL],
       tokens: [DAI],
       head: HEAD,
       subjects: [
@@ -190,7 +229,7 @@ describe("observeSipas", () => {
     )
 
     const { observed } = await observeSipas({} as never, {
-      portal: PORTAL,
+      portals: [PORTAL],
       tokens: [DAI],
       head: HEAD,
       subjects: [
@@ -213,7 +252,7 @@ describe("observeSipas", () => {
     )
 
     const { observed, strays } = await observeSipas({} as never, {
-      portal: PORTAL,
+      portals: [PORTAL],
       tokens: [DAI],
       head: HEAD,
       subjects: [
@@ -234,7 +273,7 @@ describe("observeSipas", () => {
     )
 
     const { observed } = await observeSipas({} as never, {
-      portal: PORTAL,
+      portals: [PORTAL],
       tokens: [DAI],
       head: HEAD,
       subjects: [{ address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false }],

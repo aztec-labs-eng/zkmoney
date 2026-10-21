@@ -10,7 +10,7 @@ import {
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
-  feeScale,
+  inRowUnits,
   readSipaBalance,
   readSipaHolding,
   sweepsInto,
@@ -167,7 +167,7 @@ async function refundedAmount(
     const sent = sameToken(fee, log.address)
       ? fee
       : { ...fee, address: log.address, decimals: await decimalsOf(log.address) }
-    refunded += value * feeScale(fee, sent)
+    refunded += inRowUnits(value, sent, fee)
   }
   return refunded
 }

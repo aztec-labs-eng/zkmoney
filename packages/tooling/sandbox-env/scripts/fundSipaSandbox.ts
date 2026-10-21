@@ -1,7 +1,8 @@
 import { resolve } from "path"
 import { parseArgs } from "util"
-import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { pinnedOxideDeployment, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { MockSUsdsAbi } from "@oxide/l1-contracts/abis/MockSUsds.js"
 import {
   createPublicClient,
   createWalletClient,
@@ -18,7 +19,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { OxideSipaIntent, readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
-import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
+import { readSandboxManifest, readable, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
@@ -32,6 +33,7 @@ const SWEEP_WAIT_MS = 2 * 60 * 1000
 
 const tokenAbi = parseAbi([
   "function mint(address to, uint256 amount)",
+  "function approve(address spender, uint256 amount) returns (bool)",
   "function transfer(address to, uint256 amount) returns (bool)",
   "function balanceOf(address owner) view returns (uint256)",
   "function decimals() view returns (uint8)",
@@ -55,6 +57,9 @@ Options:
   --sipa <address>          SIPA deposit address to fund (may be first positional).
                             Exactly one of --tag / --sipa is required.
   --amount <amount>         Human token amount, using token decimals (default: 1000)
+  --asset <symbol|address>  The row whose token to send, by its token's symbol or address, e.g.
+                            "sUSDS" (default: the pinned bridge's). sUSDS is minted as USDS and
+                            deposited into the vault for the SIPA.
   --manifestPath <path>     Sandbox manifest file (default: ${SANDBOX_MANIFEST_PATH})
   --portal <address>        Deployment to fund (default: OXIDE_PORTAL, else the pin the sandbox
                             oxide deploy wrote to oxide-relayer/.env.sandbox)
@@ -117,6 +122,7 @@ async function main(): Promise<void> {
       tag: { type: "string" },
       sipa: { type: "string" },
       amount: { type: "string" },
+      asset: { type: "string" },
       manifestPath: { type: "string" },
       portal: { type: "string" },
       l1RpcUrl: { type: "string" },
@@ -145,11 +151,15 @@ async function main(): Promise<void> {
 
   const amountText = values.amount ?? (tag ? positionals[0] : positionals[1]) ?? "1000"
   const portal = values.portal ?? sandboxPortal()
-  const manifestPath = values.manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", SANDBOX_MANIFEST_PATH)
+  const manifestPath =
+    values.manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", SANDBOX_MANIFEST_PATH)
   const l1RpcUrl = values.l1RpcUrl ?? env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
-  const privateKey = requirePrivateKey(values.privateKey ?? env("L1_PRIVATE_KEY", DEFAULT_MINTER_KEY))
+  const privateKey = requirePrivateKey(
+    values.privateKey ?? env("L1_PRIVATE_KEY", DEFAULT_MINTER_KEY),
+  )
 
-  const tuple = sandboxTuple(readSandboxManifest(manifestPath), portal)
+  const manifest = readSandboxManifest(manifestPath)
+  const tuple = sandboxTuple(manifest, portal)
   if (!tuple.depositSIPAImplementation) {
     throw new Error("sandbox manifest is missing depositSIPAImplementation")
   }
@@ -162,11 +172,12 @@ async function main(): Promise<void> {
     throw new Error(`expected local sandbox chainId 31337 at ${l1RpcUrl}, got ${chainId}`)
   }
 
-  const token = tuple.token as Address
+  const token = (await rowBridge(publicClient, manifest, portal, values.asset))
+    .underlying as Address
   const sipaAddress = tag ? await resolveTag(publicClient, tuple, tag) : (sipa as Address)
-  const decimals = tokenDecimalsForNetwork(Network.SANDBOX)
-  const [symbol, fee, beforeBalance] = await Promise.all([
+  const [symbol, decimals, fee, beforeBalance] = await Promise.all([
     publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" }),
+    publicClient.readContract({ address: token, abi: tokenAbi, functionName: "decimals" }),
     readDepositFee(publicClient as never, {
       forwardingTable: tuple.forwardingTable as Address,
       token,
@@ -196,25 +207,13 @@ async function main(): Promise<void> {
   console.log(`  fee floor:  ${formatUnits(fee, decimals)} ${symbol}`)
   console.log(`  balance:    ${formatUnits(beforeBalance, decimals)} ${symbol}`)
 
-  const mintHash = await walletClient.writeContract({
-    address: token,
-    abi: tokenAbi,
-    functionName: "mint",
-    args: [account.address, amount],
-    account,
-    chain: foundry,
-  })
-  await publicClient.waitForTransactionReceipt({ hash: mintHash })
-
-  const transferHash = await walletClient.writeContract({
-    address: token,
-    abi: tokenAbi,
-    functionName: "transfer",
-    args: [sipaAddress, amount],
-    account,
-    chain: foundry,
-  })
-  await publicClient.waitForTransactionReceipt({ hash: transferHash })
+  const { mintHash, transferHash } = await send(
+    publicClient,
+    walletClient,
+    token,
+    sipaAddress,
+    amount,
+  )
 
   const afterBalance = await publicClient.readContract({
     address: token,
@@ -227,7 +226,9 @@ async function main(): Promise<void> {
   console.log(`  mint tx:    ${mintHash}`)
   console.log(`  transfer:   ${transferHash}`)
   console.log(`  balance:    ${formatUnits(afterBalance, decimals)} ${symbol}`)
-  console.log("If resolver-service/oxide-relayer are running, they should now discover and sweep it.")
+  console.log(
+    "If resolver-service/oxide-relayer are running, they should now discover and sweep it.",
+  )
 
   if (values.skipBlockAdvance) return
 
@@ -236,7 +237,9 @@ async function main(): Promise<void> {
   // the deposit can sit "discovered but not credited" indefinitely. Poll the SIPA's L1 balance for
   // the sweep, driving L2 blocks throughout, then advance a few more so the resulting message ripens.
   console.log("")
-  console.log("Waiting for the sweep and advancing L2 blocks (sandbox has no continuous sequencer)...")
+  console.log(
+    "Waiting for the sweep and advancing L2 blocks (sandbox has no continuous sequencer)...",
+  )
   const aztecNodeUrl = values.aztecNodeUrl ?? env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const { wallet, from: driver, paymentMethod } = await createAztecDeploymentWallet(aztecNodeUrl)
   try {
@@ -256,7 +259,9 @@ async function main(): Promise<void> {
       }
     }
     if (swept) {
-      console.log("Swept by the relayer — advancing further blocks so the L2 credit becomes consumable...")
+      console.log(
+        "Swept by the relayer — advancing further blocks so the L2 credit becomes consumable...",
+      )
       await sendEmptyTxs(wallet, driver, 2, paymentMethod)
       console.log("Done.")
     } else {
@@ -268,6 +273,101 @@ async function main(): Promise<void> {
   } finally {
     await wallet.stop()
   }
+}
+
+/** The pinned deployment's bridge whose token is `asset`, by symbol or address; the pinned bridge by default. */
+async function rowBridge(
+  publicClient: PublicClient,
+  manifest: unknown,
+  portal: string,
+  asset: string | undefined,
+): Promise<OxideBridge> {
+  const { deployment, pinned } = pinnedOxideDeployment(readable(manifest), { portal })
+  if (!asset) return pinned
+  const wanted = asset.toLowerCase()
+  for (const bridge of deployment.bridges) {
+    if (bridge.underlying.toLowerCase() === wanted) return bridge
+    const symbol = await publicClient.readContract({
+      address: bridge.underlying as Address,
+      abi: tokenAbi,
+      functionName: "symbol",
+    })
+    if (symbol.toLowerCase() === wanted) return bridge
+  }
+  throw new Error(`the pinned sandbox deployment has no row for ${asset}`)
+}
+
+/**
+ * Send `amount` of `token` to `to` from the token owner. The test token is minted; a vault share (the sandbox's mock
+ * sUSDS) is a deposit of minted USDS, made out to `to`.
+ */
+async function send(
+  publicClient: PublicClient,
+  walletClient: ReturnType<typeof createWalletClient>,
+  token: Address,
+  to: Address,
+  amount: bigint,
+): Promise<{ mintHash: Hex; transferHash: Hex }> {
+  const account = walletClient.account!
+  const write = async (request: Parameters<typeof walletClient.writeContract>[0]): Promise<Hex> => {
+    const hash = await walletClient.writeContract(request)
+    const receipt = await publicClient.waitForTransactionReceipt({ hash })
+    if (receipt.status !== "success") throw new Error(`L1 tx ${hash} reverted`)
+    return hash
+  }
+  const usds = await publicClient
+    .readContract({ address: token, abi: MockSUsdsAbi, functionName: "USDS" })
+    .catch(() => undefined)
+  if (!usds) {
+    const mintHash = await write({
+      address: token,
+      abi: tokenAbi,
+      functionName: "mint",
+      args: [account.address, amount],
+      account,
+      chain: foundry,
+    })
+    const transferHash = await write({
+      address: token,
+      abi: tokenAbi,
+      functionName: "transfer",
+      args: [to, amount],
+      account,
+      chain: foundry,
+    })
+    return { mintHash, transferHash }
+  }
+  const assets = (await publicClient.readContract({
+    address: token,
+    abi: MockSUsdsAbi,
+    functionName: "convertToAssets",
+    args: [amount],
+  })) as bigint
+  const mintHash = await write({
+    address: usds as Address,
+    abi: tokenAbi,
+    functionName: "mint",
+    args: [account.address, assets],
+    account,
+    chain: foundry,
+  })
+  await write({
+    address: usds as Address,
+    abi: tokenAbi,
+    functionName: "approve",
+    args: [token, assets],
+    account,
+    chain: foundry,
+  })
+  const transferHash = await write({
+    address: token,
+    abi: MockSUsdsAbi,
+    functionName: "deposit",
+    args: [assets, to],
+    account,
+    chain: foundry,
+  })
+  return { mintHash, transferHash }
 }
 
 main().catch((error) => {

@@ -231,8 +231,9 @@ const ITEM_KIND: Record<ActivityItem["kind"], ItemRows | null> = {
     item.kind === "bridge.withdrawal" && WITHDRAWAL_SETTLED[item.record.phase]
       ? [withdrawalRow(item.record)]
       : [],
+  // A token split out of its address's record is reported among that record's sweeps.
   "bridge.sipaDeposit": (item, ctx) =>
-    item.kind === "bridge.sipaDeposit" ? depositRows(item.record, ctx) : [],
+    item.kind === "bridge.sipaDeposit" && !item.credit ? depositRows(item.record, ctx) : [],
   "upgrade.batch": (item, ctx) =>
     item.kind === "upgrade.batch" && UPGRADE_SETTLED[item.batch.state]
       ? [upgradeRow(item.batch, ctx.walletToken)]
@@ -465,12 +466,13 @@ function depositRows(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRo
           ? "request"
           : "deposit")
     ]
-  const currency = record.tokenSymbol || ctx.walletToken.symbol
-  const { decimals } = ctx.walletToken
   const counterparty: Counterparty | undefined = record.fundingFromAddress
     ? { address: record.fundingFromAddress, network: "Ethereum" }
     : undefined
   return settledSweeps(record).map((sweep, i) => {
+    // A sweep is credited in its row's token; one recorded before rows carries the record's.
+    const currency = sweep.tokenSymbol || record.tokenSymbol || ctx.walletToken.symbol
+    const decimals = sweep.tokenDecimals ?? record.tokenDecimals ?? ctx.walletToken.decimals
     const sentCurrency = sweep.fundingTokenSymbol ?? currency
     const sentDecimals = sweep.fundingTokenDecimals ?? decimals
     const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined

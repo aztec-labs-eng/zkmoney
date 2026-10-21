@@ -47,6 +47,15 @@ export interface SIPASweep {
   sweepTxHash: Hash
   /** ms epoch of the sweep's L1 block. */
   settledAt?: number
+  /** The portal of the row the sweep settled on, and that row's L2 token, where it is claimed. */
+  portal?: Address
+  l2Token?: string
+  /** The row's token: what the sweep credited, and the units of `netAmount` and `fee`. */
+  tokenAddress?: Address
+  tokenSymbol?: string
+  tokenDecimals?: number
+  /** The row's sweep fee, raw units of the credited token. */
+  fee?: string
   /** Credited on L2, raw units of the credited token. */
   netAmount: string
   /**
@@ -66,6 +75,8 @@ export interface SIPAPendingSweep {
   messageKey: Hex
   blockNumber: string
   sweepTxHash: Hash
+  /** The portal whose `Deposit` the sweep made, which names its row. Absent on a sweep saved before rows. */
+  portal?: Address
   /** What the sweep took out of the SIPA and in which token, once the window it was seen in is gone. */
   grossAmount?: string
   fundingToken?: Address
@@ -74,6 +85,8 @@ export interface SIPAPendingSweep {
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
   sipaAddress: Address
+  /** The {@link SIPA_DEPOSIT_RECORD_VERSION} the record was written or migrated at; absent is 1. */
+  version?: number
   /** The recipient's L2 account — the feed's group identity for SIPA deposits. */
   recipientL2Address: string
   /**
@@ -118,6 +131,11 @@ export interface SIPADepositRecord {
   intent?: "registration" | "metadata"
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
+  /**
+   * The row token unswept funds settle in, when `tokenAddress` is a token the SIPA swaps into it
+   * (the mainnet USDC and USDT, into DAI).
+   */
+  rowToken?: Address
   /** Decimals of `tokenAddress` (6 for the mainnet USDC/USDT swap route, else 18). */
   tokenDecimals?: number
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */
@@ -185,6 +203,16 @@ export interface SIPADepositRecord {
 const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
 const KEY_OBSERVED_THROUGH = "@obsidion/sipa-deposits/observed-through/"
 
+/** The record schema {@link SIPADepositStore} writes: version 2 stamps each sweep with the row it settled on. */
+export const SIPA_DEPOSIT_RECORD_VERSION = 2
+
+/** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
+export interface SipaSweepRow {
+  portal: Address
+  l2Token: string
+  token: { address: Address; symbol: string; decimals: number }
+}
+
 type UpdatedListener = (record: SIPADepositRecord) => void
 type ListChangedListener = (records: SIPADepositRecord[]) => void
 
@@ -226,6 +254,33 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
 
 type SIPADepositPatch = Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">
 
+function needsSweepRows(record: SIPADepositRecord, networkId: string): boolean {
+  return (
+    (record.version ?? 1) < SIPA_DEPOSIT_RECORD_VERSION &&
+    (!record.networkId || record.networkId.toLowerCase() === networkId.toLowerCase())
+  )
+}
+
+function withSweepRows(record: SIPADepositRecord, pinned: SipaSweepRow): SIPADepositRecord {
+  const row = {
+    portal: pinned.portal,
+    l2Token: pinned.l2Token,
+    tokenAddress: pinned.token.address,
+    tokenSymbol: pinned.token.symbol,
+    tokenDecimals: pinned.token.decimals,
+  }
+  // The record's fee is its latest sweep's; no older sweep's fee is known.
+  const feeOf = (sweep: SIPASweep) =>
+    record.fee !== undefined && sweep.inboxIndex === record.inboxIndex ? { fee: record.fee } : {}
+  return {
+    ...record,
+    version: SIPA_DEPOSIT_RECORD_VERSION,
+    ...(record.sweeps
+      ? { sweeps: record.sweeps.map((sweep) => ({ ...row, ...feeOf(sweep), ...sweep })) }
+      : {}),
+  }
+}
+
 /** The record a patch leaves, or null when the reorg-epoch guard refuses it. */
 function merge(
   sipaAddress: Address,
@@ -248,6 +303,7 @@ function merge(
     }
     next = { ...fallback, ...patch, sipaAddress }
     next.networkId ??= getActiveNetworkId()
+    next.version ??= SIPA_DEPOSIT_RECORD_VERSION
   }
 
   if (SETTLED_PHASES.has(next.phase) && !next.endTime) {
@@ -363,6 +419,25 @@ export class SIPADepositStore {
         rescanFrom: undefined,
       }
     })
+  }
+
+  /**
+   * Migrate records written before {@link SIPA_DEPOSIT_RECORD_VERSION} 2. A version 1 record of
+   * `networkId` was claimed through one bridge, `pinned`, so each sweep with no row of its own is
+   * stamped with that row. The record's own fields already name what it holds. Records of another
+   * network stay at version 1. Returns the records migrated.
+   */
+  async migrateSweepRows(networkId: string, pinned: SipaSweepRow): Promise<SIPADepositRecord[]> {
+    await this.load()
+    const migrated: SIPADepositRecord[] = []
+    for (const record of this.store.list()) {
+      if (!needsSweepRows(record, networkId)) continue
+      const written = await this.store.updateRecord(record.sipaAddress.toLowerCase(), (current) =>
+        current && needsSweepRows(current, networkId) ? withSweepRows(current, pinned) : null,
+      )
+      if (written) migrated.push(written)
+    }
+    return migrated
   }
 
   async remove(sipaAddress: Address): Promise<void> {
