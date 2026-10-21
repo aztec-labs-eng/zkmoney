@@ -54,7 +54,7 @@ export const BOOTSTRAP_PK =
 export const NAME_HASH = toBytes(keccak256(toBytes("grego")))
 /** The four-rail FPC's second rail: same gate, one use, never refilling. */
 export const SINGLE_SHOT_RAIL = "single-shot"
-/** The four-rail FPC's registration-gated rails; two of them, so one message cannot open both. */
+/** The four-rail FPC's registration-gated rails; two of them, so one message is shown to open both. */
 export const MESSAGE_RAIL = "message-gated"
 export const MESSAGE_RAIL_ALT = "message-gated-alt"
 

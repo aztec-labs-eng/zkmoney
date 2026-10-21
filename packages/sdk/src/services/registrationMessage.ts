@@ -8,18 +8,12 @@ import { InboxContract } from "@aztec-labs/ethereum/contracts"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
-import {
-  getNonNullifiedL1ToL2MessageWitness,
-  L1Actor,
-  L1ToL2Message,
-  L2Actor,
-} from "@aztec-labs/stdlib/messaging"
+import { L1Actor, L1ToL2Message, L2Actor } from "@aztec-labs/stdlib/messaging"
 import type { Hex, PublicClient } from "viem"
 
 /**
- * The message's spending secret. PUBLIC BY DESIGN: it gates nothing — the message is a public
- * attestation about public L1 state, and what admits a user is the bootstrap signature the gate
- * checks beside it — and a secret would only cost the phone-in-the-ocean recovery.
+ * The secret NamePortal sends every message with. PUBLIC BY DESIGN: the gate proves the message
+ * exists and never consumes it, so the secret gates nothing.
  */
 export const REGISTRATION_MESSAGE_SECRET = Fr.ZERO
 
@@ -31,7 +25,7 @@ export function nameOwnershipMessageContent(bootstrap: EthAddress, nameHash: Buf
 
 /** The deployment and L1 identity a message has to name to be this account's. */
 export interface RegistrationMessageTarget {
-  /** The ClaimFPC the message is addressed to — the gate consumes it as that contract. */
+  /** The ClaimFPC the message is addressed to — the gate proves it as that contract. */
   fpc: AztecAddress
   /** The L1 NamePortal the gate's config pins as the only accepted sender. */
   namePortal: EthAddress
@@ -47,27 +41,20 @@ export interface RegistrationMessageTarget {
 
 /**
  * Where a found message stands: not yet imported into the L1-to-L2 tree (a subscribe cannot prove
- * against it), importable and unspent, or already consumed by this FPC (the account's note is what
- * sponsors from here on).
+ * against it), or imported. A message is never used up.
  */
-export type RegistrationMessageStatus = "pending" | "consumable" | "consumed"
+export type RegistrationMessageStatus = "pending" | "ready"
 
 /** A registration message found in the Inbox. */
 export interface RegistrationMessage {
   /** The gate's `message_leaf_index` witness. */
   leafIndex: bigint
-  /** The Inbox leaf — what the readiness and consumption checks key on. */
+  /** The Inbox leaf — what the readiness check keys on. */
   messageHash: Fr
   status: RegistrationMessageStatus
 }
 
-export type RegistrationMessageNode = Pick<
-  AztecNode,
-  | "getBlockData"
-  | "getL1ToL2MessageIndex"
-  | "getL1ToL2MessageMembershipWitness"
-  | "findLeavesIndexes"
->
+export type RegistrationMessageNode = Pick<AztecNode, "getBlockData" | "getL1ToL2MessageIndex">
 
 /** The Inbox slice the scan reads; `InboxContract` satisfies it, tests pass fakes. */
 export interface RegistrationInbox {
@@ -105,8 +92,7 @@ export interface FindRegistrationMessageOptions {
  * An Inbox leaf is the hash of the whole message, index included, so there is no hash to filter
  * logs by: each candidate leaf is recomputed from the target instead, which binds sender, recipient,
  * rollup version and content at once — a message from another L1 address, to another ClaimFPC, or
- * about another account never produces this leaf. Newest first, so a re-emitted message wins over
- * a spent one.
+ * about another account never produces this leaf. Newest first, so a re-emitted message wins.
  */
 export async function findRegistrationMessage(
   inbox: RegistrationInbox,
@@ -134,7 +120,7 @@ export async function findRegistrationMessage(
       return {
         leafIndex: log.args.index,
         messageHash: expected,
-        status: await registrationMessageStatus(node, target.fpc, expected),
+        status: await registrationMessageStatus(node, expected),
       }
     }
     to = from - 1n
@@ -142,29 +128,12 @@ export async function findRegistrationMessage(
   return undefined
 }
 
-/**
- * Whether the rollup has imported the message and whether this FPC has consumed it yet. The
- * consumption check derives the same nullifier the gate's `consume_l1_to_l2_message` emits, siloed
- * to the FPC — the canonical stdlib check for a message spendable with a known secret.
- */
+/** Whether the rollup has imported the message, so a subscribe can prove it exists. */
 export async function registrationMessageStatus(
   node: RegistrationMessageNode,
-  fpc: AztecAddress,
   messageHash: Fr,
 ): Promise<RegistrationMessageStatus> {
-  const aztecNode = node as unknown as AztecNode
-  if (!(await isL1ToL2MessageReady(aztecNode, messageHash))) return "pending"
-  try {
-    await getNonNullifiedL1ToL2MessageWitness(
-      aztecNode,
-      fpc,
-      messageHash,
-      REGISTRATION_MESSAGE_SECRET,
-    )
-    return "consumable"
-  } catch {
-    return "consumed"
-  }
+  return (await isL1ToL2MessageReady(node as unknown as AztecNode, messageHash)) ? "ready" : "pending"
 }
 
 /** Block until the rollup imports the message (a few L1 blocks after the registry sends it). */

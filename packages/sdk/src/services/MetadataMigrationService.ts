@@ -34,15 +34,11 @@ import {
 import {
   buildClaimSubscribePayload,
   buildClaimSponsorPayload,
-  type OxideAccountBinding,
+  type RegistrationWitness,
 } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
 import { claimFpcSubscriptionUses, hasClaimFpcSubscription } from "./claimSponsor.js"
-import {
-  findRegistrationMessage,
-  registrationInbox,
-  REGISTRATION_MESSAGE_SECRET,
-} from "./registrationMessage.js"
+import { findRegistrationMessage, registrationInbox } from "./registrationMessage.js"
 import {
   migrationDepositCalls,
   migrationSipaCoordinates,
@@ -143,7 +139,8 @@ export interface MetadataMigrationServiceOptions
   nameClaim(): Promise<
     Extract<MigrationBootstrapOptions["sponsorship"], { kind: "bootstrap" }>["gate"]
   >
-  bindingWitness(nameHash: Hex): Promise<OxideAccountBinding>
+  /** The registration gate's key witnesses for the account's bootstrap key and `nameHash`. */
+  registrationKeyProof(nameHash: Hex): Omit<RegistrationWitness, "leafIndex">
   signConsent(digest: Hex): Promise<Hex>
   /** Whether the consent asks a passkey, so a run's approvals count it. */
   consentPrompts?(): Promise<boolean>
@@ -680,7 +677,7 @@ export class MetadataMigrationService {
       messagesReady:
         metadataSettled &&
         depositReceived &&
-        (message?.status === "consumable" || recurringSponsorship),
+        (message?.status === "ready" || recurringSponsorship),
       recurringSponsorship,
       swept: await o.swept(sipa),
       sent: (await o.source.remainingSent?.()) ?? false,
@@ -723,7 +720,7 @@ export class MetadataMigrationService {
     }
     if (!(await this.received(raw))) throw new Error("The migration deposit is not available yet")
     const { message, nameHash } = await this.attestation(BigInt(plan.fromBlock))
-    if (message?.status !== "consumable")
+    if (message?.status !== "ready")
       throw new Error("The registration attestation is not available to subscribe")
     // ClaimFPC requires at least one real batched call. Publish the ordinary receive SIPA
     // alongside activation; subsequent recovery uses DepositSIPAs, never another update.
@@ -733,8 +730,7 @@ export class MetadataMigrationService {
       innerCalls,
       gate: {
         kind: "registration",
-        ...(await o.bindingWitness(nameHash)),
-        secret: REGISTRATION_MESSAGE_SECRET,
+        ...o.registrationKeyProof(nameHash),
         leafIndex: new Fr(message.leafIndex),
       },
     })

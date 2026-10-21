@@ -46,8 +46,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { REGISTRATION_MESSAGE_SECRET } from "@obsidion/sdk"
-import { deriveBootstrapKey } from "@obsidion/front-core"
+import { bootstrapKeyProof } from "@obsidion/sdk"
+import { deriveBootstrapKey, deriveBootstrapScalar } from "@obsidion/front-core"
 import { claimSponsorContext } from "../src/features/onboarding/claimSponsorship"
 import { registrationGateWitness } from "../src/features/onboarding/registrationRail"
 import { RAIL_REGISTERED } from "../src/features/onboarding/rails"
@@ -161,37 +161,24 @@ describe("the registration message a sponsored subscribe rides on", () => {
     expect(await witnessFor(AztecAddress.fromNumberUnsafe(12))).toEqual({ pending: "message" })
   })
 
-  it("waits for the note when this FPC already consumed the newest message", async () => {
-    // Only this wallet's bootstrap key could have spent it, so a consumed message with no note yet
-    // means the PXE is still syncing what this wallet minted.
+  it("turns a ready message into the gate witness, bound to this FPC and bootstrap key", async () => {
     findRegistrationMessage.mockResolvedValue({
       leafIndex: 9n,
       messageHash: MESSAGE_HASH,
-      status: "consumed",
-    })
-
-    expect(await witnessFor(AztecAddress.fromNumberUnsafe(16))).toEqual({ pending: "note" })
-  })
-
-  it("turns a consumable message into the gate witness, bound to this FPC and account", async () => {
-    findRegistrationMessage.mockResolvedValue({
-      leafIndex: 9n,
-      messageHash: MESSAGE_HASH,
-      status: "consumable",
+      status: "ready",
     })
     const user = AztecAddress.fromNumberUnsafe(13)
 
     const found = await witnessFor(user)
     if (!("gate" in found)) throw new Error(`expected a witness, got ${JSON.stringify(found)}`)
 
-    expect(found.gate).toMatchObject({
+    // The key witness re-derives from the master secret; only the key's holder can produce it.
+    const proof = bootstrapKeyProof(deriveBootstrapScalar(new Fr(0xb00751n)))
+    expect(found.gate).toEqual({
       kind: "registration",
-      secret: REGISTRATION_MESSAGE_SECRET,
       leafIndex: new Fr(9n),
       nameHash: Uint8Array.from(Buffer.from(NAME_HASH.slice(2), "hex")),
-      // The bootstrap key signs the L2 address; only its holder can produce this.
-      bindingSig: expect.any(Uint8Array),
-      bootstrapPubKeyX: expect.any(Uint8Array),
+      ...proof,
     })
 
     const target = findRegistrationMessage.mock.calls[0][2]
@@ -210,7 +197,7 @@ describe("the registration message a sponsored subscribe rides on", () => {
     findRegistrationMessage.mockResolvedValue({
       leafIndex: 1n,
       messageHash: MESSAGE_HASH,
-      status: "consumable",
+      status: "ready",
     })
 
     await witnessFor(AztecAddress.fromNumberUnsafe(14))
@@ -226,7 +213,7 @@ describe("the registration message a sponsored subscribe rides on", () => {
     findRegistrationMessage.mockResolvedValue({
       leafIndex: 9n,
       messageHash: MESSAGE_HASH,
-      status: "consumable",
+      status: "ready",
     })
     loadClaimFpcPolicy.mockResolvedValue({
       rail: {
@@ -257,7 +244,7 @@ describe("the registration message a sponsored subscribe rides on", () => {
     findRegistrationMessage.mockResolvedValue({
       leafIndex: 3n,
       messageHash: MESSAGE_HASH,
-      status: "consumable",
+      status: "ready",
     })
 
     const found = await registrationGateWitness(

@@ -48,10 +48,9 @@ vi.mock("../../../sdk/src/services/claimSponsor.js", () => ({
   hasClaimFpcSubscription: async () => chain.recurring,
 }))
 vi.mock("../../../sdk/src/services/registrationMessage.js", () => ({
-  REGISTRATION_MESSAGE_SECRET: 1,
   registrationInbox: () => ({}),
   findRegistrationMessage: async () =>
-    chain.attestation ? { status: "consumable", leafIndex: 3n } : undefined,
+    chain.attestation ? { status: "ready", leafIndex: 3n } : undefined,
 }))
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 const field = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
@@ -240,7 +239,7 @@ function fixture() {
     received,
     swept,
     nameClaim: async () => ({ kind: "nameClaim" }),
-    bindingWitness: async () => ({}),
+    registrationKeyProof: () => ({}) as never,
     signConsent,
   }
   let raw: string | null = null

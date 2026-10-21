@@ -291,7 +291,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
           policy: sponsoredRail.policy,
           user: user.getAddress(),
           innerCalls: await publishCalls(resolved),
-          gate: await registrationGate(user.getAddress(), registrant, {
+          gate: registrationGate(registrant, {
             leafIndex: messageLeafIndex,
           }),
         }),
