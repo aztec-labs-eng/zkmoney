@@ -1,8 +1,10 @@
 import {
+  BalanceStorage,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
-  UpgradeActivity,
   SIPADepositStore,
+  UpgradeActivity,
+  WalletSyncCoordinator,
 } from "@obsidion/front-core"
 import {
   createLocalMetadataMigrationSource,
@@ -12,6 +14,8 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { Address } from "viem"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -23,6 +27,7 @@ import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { historicChain, historicTokenContext } from "./historicTokenContext"
 import { sourceSweptDeposits } from "./sourceSipaSources"
+import { oldVersionScope } from "./oldVersionBalance"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -73,6 +78,47 @@ export async function createWebMetadataMigration(params: {
     key,
     activity: UpgradeActivity.get(webStorage),
     deposits: SIPADepositStore.get(webStorage),
+    confirmBalance: () => WalletSyncCoordinator.confirmBalance(),
+    holdings: async (amount, anchor) => {
+      checkSession()
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(params.historic.portal, params.account.getAddress().toString()),
+        params.historic.l2Token,
+        amount,
+        anchor,
+        { strict: true },
+      )
+    },
+    deposit: async (sipa) => {
+      checkSession()
+      const deposits = SIPADepositStore.get(webStorage)
+      await deposits.load()
+      return deposits.get(sipa)
+    },
+    // Seeded exactly like a registration address (registrationDepositSeed.ts): the rail's known-
+    // address scan picks it up and claims its sweep from then on, same as any other tracked SIPA.
+    seedFunding: async (sipa, resolution) => {
+      checkSession()
+      const deposits = SIPADepositStore.get(webStorage)
+      await deposits.load()
+      if (deposits.get(sipa)) return
+      await deposits.upsert(
+        sipa,
+        { phase: "broadcast" },
+        {
+          recipientL2Address: params.account.getAddress().toString(),
+          messageSecret: resolution.messageSecret.toString(),
+          recipientHash: resolution.recipientHash.toString(),
+          recoveryAddress: "",
+          l1ChainId: Number(params.current.chainId),
+          amount: "0",
+          tokenSymbol: WALLET_TOKEN_SYMBOL,
+          startTime: Date.now(),
+          tokenAddress: params.current.token as Address,
+          intent: "metadata",
+        },
+      )
+    },
     storage: {
       getItem: async (key) => {
         checkSession()

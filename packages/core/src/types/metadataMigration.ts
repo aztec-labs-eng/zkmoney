@@ -22,6 +22,8 @@ export interface MigrationFundingBatch {
   amount: string
   /** What the source withholds before the recipient: relayer tip plus any source funding cut. */
   exitFee: string
+  /** What its deposit pays on the destination, so activity can show what lands. */
+  depositFee?: string
   fromBlock: string
   /** When it was planned, and when its carrier was sent: activity orders by them. */
   createdAt?: number

@@ -16,6 +16,15 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   markAllRead: vi.fn(),
   logout: vi.fn(),
+  /** Actions that must wait for the upgrade, and every action a press asked for. */
+  upgrade: new Set<string>(),
+  asked: [] as string[],
+}))
+vi.mock("../src/features/actionGate", () => ({
+  useActionGuard: () => (action: string, run: () => void) => {
+    state.asked.push(action)
+    if (!state.upgrade.has(action)) run()
+  },
 }))
 // Savings reads the booted profile, which this suite never boots.
 vi.mock("../src/features/savings/savingsGateway", () => ({
@@ -189,6 +198,8 @@ const render = (
     )
   })
 beforeEach(() => {
+  state.upgrade = new Set()
+  state.asked = []
   state.savings = false
   state.phone = true
   state.unlocked = true
@@ -302,6 +313,29 @@ describe("phone shell", () => {
       expect(host.querySelector('input[aria-label="Search @tag"]')).not.toBeNull()
       expect(host.querySelector(".ww-tabbar")).toBeNull()
     }
+  })
+  it("asks to upgrade before a money route or Receive, and opens every other route", () => {
+    state.upgrade = new Set(["deposit", "send", "withdraw", "receive"])
+    render()
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
+    for (const tab of tabs) act(() => tab.click())
+    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Requests")
+    click("Open menu")
+    click("Receive code")
+    expect(host.textContent).not.toContain("Receive page")
+    expect(state.asked).toEqual(["deposit", "send", "withdraw", "receive"])
+  })
+  it("leaves a locked wallet's money routes to their own gates", () => {
+    state.upgrade = new Set(["send", "receive"])
+    state.unlocked = false
+    state.phone = false
+    render()
+    const send = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent === "Send",
+    )!
+    act(() => send.click())
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe("Send")
+    expect(state.asked).toEqual([])
   })
   it("keeps the tab bar off desktop", () => {
     state.phone = false

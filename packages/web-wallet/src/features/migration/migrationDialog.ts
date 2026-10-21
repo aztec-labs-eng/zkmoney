@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react"
 import type { MetadataMigrationPhase } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
+import type { WalletAction } from "../actionGate"
 
 /**
  * - `checking`: what the account holds on old versions, or whether it must upgrade, is not known yet.
@@ -28,14 +29,19 @@ export interface UpgradeStatus {
   phase?: MetadataMigrationPhase
   /** The upgrade also updates the account's registration for this version. */
   registration: boolean
+  /** Nothing on an old version can pay for it: a deposit funds it. */
+  external?: boolean
 }
 
 const requests = createExternalState(0)
 let requestReason: MigrationDialogReason | undefined
 const status = createExternalState<UpgradeStatus>({ state: "checking", registration: false })
 
-/** What asked for the dialog, when it should show that first: the residuals row lists what is left. */
-export type MigrationDialogReason = "residuals"
+/**
+ * What asked for the dialog, when it should show that first: the residuals row lists what is left;
+ * an action waits on the upgrade, and `then` starts it once the account turns out not to need one.
+ */
+export type MigrationDialogReason = "residuals" | { action: WalletAction; then?: () => void }
 
 /** Opens the dialog, even after the session's "Later". */
 export function openMigrationDialog(reason?: MigrationDialogReason): void {
@@ -58,7 +64,8 @@ export function setUpgradeStatus(next: UpgradeStatus): void {
   if (
     now.state !== next.state ||
     now.phase !== next.phase ||
-    now.registration !== next.registration
+    now.registration !== next.registration ||
+    now.external !== next.external
   ) {
     status.set(next)
   }
@@ -66,10 +73,4 @@ export function setUpgradeStatus(next: UpgradeStatus): void {
 
 export function useUpgradeStatus(): UpgradeStatus {
   return useSyncExternalStore(status.subscribe, status.get)
-}
-
-/** The account still has to update its registration for this version through the upgrade. */
-export function useRegistrationMigrationNeeded(): boolean {
-  const { state, registration } = useUpgradeStatus()
-  return registration && (state === "offered" || state === "running" || state === "stopped")
 }

@@ -9,10 +9,10 @@ export function UpgradeIntro({ title, lead }: { title: string; lead: string }) {
   return (
     <>
       <img className="ww-upgrade__badge" src={badge} alt="" />
-      <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+      <GradientText gradient="title" size={24} weight={700} className="ww-upgrade__title">
         {title}
       </GradientText>
-      <p className="ww-migration__lead">{lead}</p>
+      <p className="ww-migration__lead ww-upgrade__lead">{lead}</p>
     </>
   )
 }

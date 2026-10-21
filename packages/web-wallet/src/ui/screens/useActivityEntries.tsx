@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useActionGuard } from "../../features/actionGate"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
@@ -133,6 +134,7 @@ import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
+import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
@@ -521,6 +523,8 @@ export interface ActivityEntriesState {
   savingsLedger: SavingsLedger | undefined
   /** Funds on their way into Main and Savings, which their balances show before they land. */
   arriving: ArrivingFunds
+  /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
+  upgradesLoaded: boolean
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
@@ -649,6 +653,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
+  const oldHoldings = useOldVersionHoldings()
   const upgrades = UpgradeActivity.get(webStorage)
   const upgradesHydrated = useSyncExternalStore(
     useCallback((listener: () => void) => upgrades.onChanged(listener), [upgrades]),
@@ -757,21 +762,24 @@ export function useActivityEntries(): ActivityEntriesState {
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   )
+  const guard = useActionGuard()
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
       // unsaved requester tag, and fulfills the request after the send lands.
-      navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
-        state: {
-          request: {
-            id: row.id,
-            tag: row.contactTag,
-            amount: row.amountValue,
-            note: requestsById.get(row.id)?.note,
+      guard("send", () =>
+        navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
+          state: {
+            request: {
+              id: row.id,
+              tag: row.contactTag,
+              amount: row.amountValue,
+              note: requestsById.get(row.id)?.note,
+            },
           },
-        },
-      }),
-    [navigate, requestsById],
+        }),
+      ),
+    [navigate, requestsById, guard],
   )
   const { remind: onRemind, stateOf: remindStateOf } = useRemind(
     tokenService?.tokenAddress?.toString(),
@@ -1430,7 +1438,10 @@ export function useActivityEntries(): ActivityEntriesState {
         main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
         savings: savingsPosition?.sharesReadAt,
       },
+      upgradeRecipients: upgrades.recipients(),
+      oldVersions: oldHoldings.total,
     }),
+    upgradesLoaded: upgradesHydrated,
     hydrated:
       depositsHydrated &&
       upgradesHydrated &&

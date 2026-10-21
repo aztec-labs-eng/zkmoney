@@ -6462,83 +6462,30 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__docs:hover {
   color: var(--text-primary);
 }
-/* Each tip opens over its own line, never against a far ancestor. */
-.ww-phone-steps__tiprow {
-  position: relative;
-  display: inline-flex;
-}
-.zkm-btn-reset.ww-phone-steps__tiprow-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--text-secondary);
+/* The sign-up card's tips: a dotted label, over the card's green darkened to an opaque surface. */
+.ww-phone-steps__tiprow .ww-tiprow__label {
   text-decoration: underline dotted;
   text-underline-offset: 3px;
-  cursor: pointer;
 }
-.ww-phone-steps__tiprow-label > svg {
-  flex: none;
-}
-.ww-phone-steps__tiprow-label:hover,
-.ww-phone-steps__tiprow-label:focus-visible,
-.ww-phone-steps__tiprow-label[aria-expanded="true"] {
-  color: var(--text-primary);
-}
-.ww-phone-steps__tiprow-label:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-.ww-phone-steps__tip {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 8px);
-  z-index: 1;
-  width: 300px;
-  /* Never wider than the card, which a narrow sheet would otherwise clip it against. */
-  max-width: 100%;
+.ww-phone-steps__tiprow .ww-tiprow__tip {
   padding: 12px 14px;
-  /* The card's green, darkened to an opaque surface, so the tip reads as part of the card. */
   border: 1px solid rgba(86, 231, 157, 0.3);
   border-radius: 14px;
   background: linear-gradient(180deg, #1c2621 0%, #141a17 100%);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-primary);
-  visibility: hidden;
 }
-.ww-phone-steps__tip strong {
+.ww-phone-steps__tiprow .ww-tiprow__tip strong {
   display: block;
   margin-bottom: 6px;
   font-size: 13px;
   font-weight: 700;
   color: var(--accent-green);
 }
-.ww-phone-steps__tip p {
+.ww-phone-steps__tiprow .ww-tiprow__tip p {
   margin: 0;
   color: var(--text-secondary);
 }
-.ww-phone-steps__tip p + p {
+.ww-phone-steps__tiprow .ww-tiprow__tip p + p {
   margin-top: 6px;
-}
-.ww-phone-steps__tiprow[data-open] .ww-phone-steps__tip {
-  visibility: visible;
-  animation: ww-phone-steps-tip-in 140ms ease-out;
-}
-@keyframes ww-phone-steps-tip-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ww-phone-steps__tiprow[data-open] .ww-phone-steps__tip {
-    animation: none;
-  }
 }
 /* A sentence to act on in the browser's prompt: plain text, so it reads without a press. */
 .ww-phone-steps__note {

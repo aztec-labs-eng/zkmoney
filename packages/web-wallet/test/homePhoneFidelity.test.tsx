@@ -19,6 +19,12 @@ const state = vi.hoisted(() => ({
   savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
   growing: false,
   arriving: { main: 0n, savings: 0n },
+  walletBalance: "0",
+  oldHoldings: { total: 0n, pending: false },
+  lock: { state: "pending", checked: true } as { state: string; main?: bigint; checked: boolean },
+  /** Actions that must wait for the upgrade, and every action a press asked for. */
+  upgrade: new Set<string>(),
+  asked: [] as string[],
   savingsLedger: undefined as
     | {
         basis: bigint
@@ -36,9 +42,16 @@ vi.mock("react-router-dom", async (original) => ({
   useNavigate: () => state.navigate,
 }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
+vi.mock("../src/features/actionGate", () => ({
+  useActionGuard: () => (action: string, run: () => void) => {
+    state.asked.push(action)
+    if (!state.upgrade.has(action)) run()
+  },
+  useActionVerdict: (action: string) => (state.upgrade.has(action) ? "upgrade" : "open"),
+}))
 vi.mock("@obsidion/front-core", async () => ({
   ...(await import("../../front-core/src/utils/money")),
-  useBalance: () => ({ walletBalance: "0", balanceKnown: true }),
+  useBalance: () => ({ walletBalance: state.walletBalance, balanceKnown: true }),
   useSavings: () => state.savings,
   useSavingsPosition: () => ({
     position: state.savings.position,
@@ -102,7 +115,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ handle: "alice" }),
+  loadWalletIdentity: () => ({ handle: "alice", address: "0xabc" }),
 }))
 vi.mock("../src/features/onboarding/LostRegistrationNoticeCard", () => ({
   LostRegistrationNoticeCard: () => <div>Recover registration</div>,
@@ -122,7 +135,9 @@ vi.mock("../src/features/invite/useInvite", () => ({
   useInvite: () => ({ code: state.inviteCode, credited: false }),
 }))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
-vi.mock("../src/features/savings/MoveFundsSheet", () => ({ MoveFundsSheet: () => null }))
+vi.mock("../src/features/savings/MoveFundsSheet", () => ({
+  MoveFundsSheet: () => <div data-testid="move-sheet" />,
+}))
 // The calculator has its own suite; here only that Home opens it.
 vi.mock("../src/features/savings/EarningsCalculator", async (original) => ({
   ...(await original<typeof import("../src/features/savings/EarningsCalculator")>()),
@@ -220,6 +235,12 @@ vi.mock("../src/ui/hooks", async (original) => ({
   ...(await original<typeof import("../src/ui/hooks")>()),
   writeClipboard: vi.fn(),
 }))
+vi.mock("../src/features/migration/oldVersionBalance", () => ({
+  useOldVersionHoldings: () => state.oldHoldings,
+}))
+vi.mock("../src/features/migration/upgradeLock", () => ({
+  useUpgradeLock: () => state.lock,
+}))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => {
     state.activityReads++
@@ -231,6 +252,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
       savingsHydrated: true,
       savingsLedger: state.savingsLedger,
       arriving: state.arriving,
+      upgradesLoaded: true,
       hydrated: true,
     }
   },
@@ -252,6 +274,12 @@ beforeEach(() => {
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
   state.savingsLedger = undefined
   state.savingsEntries = []
+  state.arriving = { main: 0n, savings: 0n }
+  state.walletBalance = "0"
+  state.oldHoldings = { total: 0n, pending: false }
+  state.lock = { state: "pending", checked: true }
+  state.upgrade = new Set()
+  state.asked = []
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -657,6 +685,50 @@ describe("Savings earnings", () => {
   })
 })
 
+describe("Home's actions wait for the upgrade", () => {
+  it.each([true, false])("asks to upgrade before each action, with phone=%s", async (phone) => {
+    state.upgrade = new Set(["deposit", "receive", "send", "withdraw", "link"])
+    state.fresh = true
+    await renderHome(phone)
+    for (const action of ["Deposit", "Receive", "Send", "Withdraw", "Deposit funds"]) click(action)
+    const asked = ["deposit", "receive", "send", "withdraw", "deposit"]
+    if (!phone) {
+      act(() => labeled("Withdraw to a fresh address")!.click())
+      act(() => labeled("Create payment link")!.click())
+      act(() =>
+        [...host.querySelectorAll<HTMLButtonElement>(".ww-banner--row")]
+          .find((b) => b.textContent?.includes("Share your @tag"))!
+          .click(),
+      )
+      asked.push("withdraw", "link", "receive")
+    }
+    expect(state.asked).toEqual(asked)
+    expect(state.navigate).not.toHaveBeenCalled()
+  })
+
+  it("asks to upgrade before a Savings move, never opening its sheet", async () => {
+    state.upgrade = new Set(["savings"])
+    state.savings = {
+      available: true,
+      position: { shares: 0n, value: 0n, sharePrice: 10n ** 18n, readAt: 1 },
+      hydrated: true,
+      moves: [],
+    }
+    await renderHome(true, "/savings")
+    for (const label of ["Add to Savings", "Move to Main Account"])
+      for (const button of [...host.querySelectorAll("button")].filter(
+        (b) => b.textContent === label,
+      ))
+        act(() => button.click())
+    expect(state.asked.length).toBeGreaterThanOrEqual(3)
+    expect(new Set(state.asked)).toEqual(new Set(["savings"]))
+    expect(host.querySelector('[data-testid="move-sheet"]')).toBeNull()
+    state.upgrade = new Set()
+    click("Move to Main Account")
+    expect(host.querySelector('[data-testid="move-sheet"]')).not.toBeNull()
+  })
+})
+
 describe("Home quick actions", () => {
   const FRESH = "Withdraw to a fresh address"
   const PAYLINK = "Create payment link"
@@ -776,5 +848,66 @@ describe("custom endpoints pill", () => {
     expect(host.querySelector('a[href="/desktop-settings"]')).toBeNull()
     click("Custom node, enclave")
     expect(state.navigate).toHaveBeenLastCalledWith("/settings")
+  })
+})
+
+describe("Home over an upgrade", () => {
+  const WAD = 10n ** 18n
+  const balance = () => host.querySelector('[data-testid="wallet-balance"]')?.textContent
+
+  it("shows what the old version holds before the upgrade, with no invitation to deposit", async () => {
+    state.oldHoldings = { total: 100n * WAD, pending: false }
+    state.arriving = { main: 100n * WAD, savings: 0n }
+
+    await renderHome(false)
+
+    expect(balance()).toBe("$100.00")
+    expect(host.textContent).not.toContain("Deposit funds")
+    expect(host.querySelector(".ww-home-txns")).not.toBeNull()
+  })
+
+  it("waits for the first look at old versions while nothing is recorded", async () => {
+    state.oldHoldings = { total: 0n, pending: true }
+
+    await renderHome(false)
+
+    expect(balance()).toBeUndefined()
+    expect(host.querySelector('[data-testid="shimmer"]')).not.toBeNull()
+    expect(host.textContent).not.toContain("Deposit funds")
+  })
+
+  it("holds Main as it stood when the upgrade started, whatever has arrived since", async () => {
+    state.lock = { state: "held", main: 101n * WAD, checked: true }
+    state.walletBalance = "40"
+    state.arriving = { main: 61n * WAD, savings: 0n }
+
+    await renderHome(false)
+
+    expect(balance()).toBe("$101.00")
+    expect(host.textContent).not.toContain("Deposit funds")
+  })
+
+  it("shows no figure for an upgrade an older build started", async () => {
+    state.lock = { state: "held", checked: true }
+    state.walletBalance = "40"
+
+    await renderHome(false)
+
+    expect(balance()).toBe("—")
+  })
+
+  it("waits until this page has read the account's upgrade runs", async () => {
+    state.lock = { state: "pending", checked: false }
+
+    await renderHome(false)
+
+    expect(balance()).toBeUndefined()
+  })
+
+  it("invites a deposit once nothing is left to move", async () => {
+    await renderHome(false)
+
+    expect(balance()).toBe("$0.00")
+    expect(host.textContent).toContain("Deposit funds")
   })
 })

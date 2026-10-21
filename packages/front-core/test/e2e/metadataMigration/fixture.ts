@@ -241,8 +241,8 @@ export async function metadataConsent(
 }
 
 /**
- * The deposit rail over `recipient`'s SIPAs on the sandbox, as the wallet routes run it: each check runs one full
- * pass, which observes and claims, then reads the SIPA's record. What the migration's `received` reads.
+ * The deposit rail over `recipient`'s SIPAs on the sandbox, as the wallet routes run it: `received` runs one full
+ * pass, which observes and claims, then reads the SIPA's record; `swept` reads the record the last pass wrote.
  */
 export function sandboxDepositRail(
   sandbox: OxideTokenSandbox,
@@ -255,7 +255,7 @@ export function sandboxDepositRail(
     /** Only a legacy-eoa SIPA's recovery address uses it; account-protocol SIPAs recover to `recoveryAccount`. */
     stealthSecret: Fr
   },
-): (sipa: Address) => Promise<boolean> {
+): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
   const store = SIPADepositStore.get(new InMemoryStorageAdapter())
   const tuple = {
@@ -271,7 +271,7 @@ export function sandboxDepositRail(
     updateMetadataSIPAImplementation: d.updateMetadataSIPAImplementation,
     sipaRecoveryProtocol: "account",
   } as OxideEnvTuple
-  return async (sipa) => {
+  const received = async (sipa: Address) => {
     await syncSipaDeposits({
       publicClient: publicClient as never,
       node: o.wallet.node as never,
@@ -288,4 +288,5 @@ export function sandboxDepositRail(
     })
     return sipaSweepsReceived(store.get(sipa))
   }
+  return { received, swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash }
 }

@@ -77,6 +77,16 @@ describe("upgrade runs", () => {
     expect([...upgradeRecipients([batch("proof", "sent")])]).toEqual(["0xproof"])
   })
 
+  it("counts a batch at what it will land until its deposit is credited", () => {
+    const [run] = upgradeRunsOf([
+      batch("proof", "sent", { depositFee: (DAI / 2n).toString() }),
+      batch("remaining-0", "refunded", { depositFee: (DAI / 4n).toString() }),
+      deposit("0xremaining-0", "pendingClaim", { netAmount: ((96n * DAI) / 10n).toString() }),
+    ])
+    // $10 less the $0.10 tip and its $0.50 deposit fee, and the swept deposit's $9.60.
+    expect(run!.total).toBe(94n * (DAI / 10n) + 96n * (DAI / 10n))
+  })
+
   it("names a batch's step until its deposit is seen and funded", () => {
     expect(upgradeBatchStatus({ state: "planned", approved: false })).toBe("Waiting for approval")
     expect(upgradeBatchStatus({ state: "planned", approved: true })).toBe("Approved")
