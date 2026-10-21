@@ -87,7 +87,7 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withRecordedSends } from "../utils/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { readEscrowL1Claim, readL1Claim } from "../utils/paylinkL1Claim.js"
+import { readEscrowL1Claim } from "../utils/paylinkL1Claim.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -352,12 +352,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
 
       expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT - SLICE)
-      const published = await readL1Claim(
-        sandbox,
-        TxHash.fromString(txHash),
-        fresh.getAddress(),
-        holder,
-      )
+      // The escrow is the burn's `from`, so the token delivers the recovery events to it.
+      const published = await readEscrowL1Claim(sandbox, TxHash.fromString(txHash), params, holder)
       expect(published).toHaveLength(1)
       expect(published[0]!.amount).toBe(SLICE)
       expect(published[0]!.recipient.toString().toLowerCase()).toBe(
@@ -622,12 +618,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
 
       expect(await freshTokens.getBalance()).toBe(2n * (PAYLINK_AMOUNT - SLICE))
-      const [burn] = await readL1Claim(
-        sandbox,
-        TxHash.fromString(merged),
-        fresh.getAddress(),
-        holder,
-      )
+      const [burn] = await readEscrowL1Claim(sandbox, TxHash.fromString(merged), params, holder)
       expect(burn!.amount).toBe(SLICE)
       expect(burn!.recipient.toString().toLowerCase()).toBe(batched.sipaAddress.toLowerCase())
       expect(burn!.signedByEnclave).toBe(true)
