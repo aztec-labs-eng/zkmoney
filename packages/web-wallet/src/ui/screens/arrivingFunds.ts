@@ -35,7 +35,7 @@ export function arrivingFunds({
   transactions,
   balanceReadAt = {},
   upgradeRecipients = new Set(),
-  oldVersions = 0n,
+  oldVersions = { main: 0n, savings: 0n },
 }: {
   deposits: readonly SIPADepositRecord[]
   burns: readonly WithdrawalRecord[]
@@ -48,7 +48,7 @@ export function arrivingFunds({
   /** Every deposit address an upgrade's batches pay. */
   upgradeRecipients?: ReadonlySet<string>
   /** What the account holds on old versions. */
-  oldVersions?: bigint
+  oldVersions?: ArrivingFunds
 }): ArrivingFunds {
   let main = 0n
   let savings = 0n
@@ -65,7 +65,8 @@ export function arrivingFunds({
   for (const record of deposits)
     if (swept(record) && !upgradeDeposit(record)) main += BigInt(record.netAmount!)
 
-  main += oldVersions
+  main += oldVersions.main
+  savings += oldVersions.savings
 
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue

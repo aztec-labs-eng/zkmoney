@@ -40,6 +40,21 @@ const readKey = (account: string) =>
   `webwallet.oldHoldingsRead/${pinned()}/${account.toLowerCase()}`
 const changes = createExternalState(0)
 const released = createExternalState(false)
+const savingsSources = createExternalState<ReadonlySet<string> | undefined>(undefined)
+
+/** The scan identifies which old portals move into Savings. */
+export function setOldVersionDestinations(
+  current: string,
+  destinations: ReadonlyMap<string, { tuple: { portal: string } }>,
+): void {
+  savingsSources.set(
+    new Set(
+      [...destinations].flatMap(([source, { tuple }]) =>
+        tuple.portal.toLowerCase() === current.toLowerCase() ? [] : [source.toLowerCase()],
+      ),
+    ),
+  )
+}
 
 /** Whether a check has read every old version once for `account`. */
 export function oldHoldingsRead(account: string): boolean {
@@ -61,28 +76,48 @@ export function releaseOldHoldingsWait(release: boolean): void {
 /**
  * What the signed-in account holds on old versions, and whether Home waits for it: no check has
  * read every old version yet. Home hides the total once the upgrade lock is taken.
- * `recordedTotal` keeps those holdings available for an upgrade's balance snapshot.
+ * Recorded amounts keep each account's holdings available for the upgrade snapshot.
  */
 export function useOldVersionHoldings(): {
   total: bigint
   recordedTotal: bigint
+  main: bigint
+  savings: bigint
+  recordedMain: bigint
+  recordedSavings: bigint
   pending: boolean
 } {
   const { records } = useCachedRecords(useMemo(() => BalanceStorage.get(webStorage), []))
   const changed = useSyncExternalStore(changes.subscribe, changes.get)
   const free = useSyncExternalStore(released.subscribe, released.get)
+  const sources = useSyncExternalStore(savingsSources.subscribe, savingsSources.get)
   const account = loadWalletIdentity()?.address
   const lock = useUpgradeLock(account).state
   return useMemo(() => {
     const held = account ? oldVersionRecords(records, account) : []
-    const recordedTotal = held.reduce((sum, r) => sum + BigInt(r.balance), 0n)
+    let recordedMain = 0n
+    let recordedSavings = 0n
+    for (const r of held) {
+      const source = r.scope.slice(prefix().length, r.scope.lastIndexOf(":"))
+      if (sources?.has(source)) recordedSavings += BigInt(r.balance)
+      else recordedMain += BigInt(r.balance)
+    }
+    const recordedTotal = recordedMain + recordedSavings
     return {
       total: lock === "pending" ? recordedTotal : 0n,
       recordedTotal,
+      main: lock === "pending" ? recordedMain : 0n,
+      savings: lock === "pending" ? recordedSavings : 0n,
+      recordedMain,
+      recordedSavings,
       pending:
-        lock === "pending" && !!account && !isDemoMode() && !free && !oldHoldingsRead(account),
+        lock === "pending" &&
+        !!account &&
+        !isDemoMode() &&
+        !free &&
+        (!oldHoldingsRead(account) || sources === undefined),
     }
     // `changed` re-reads the mark.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, account, free, changed, lock])
+  }, [records, account, free, changed, lock, sources])
 }

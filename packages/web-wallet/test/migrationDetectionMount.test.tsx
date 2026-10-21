@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
   balance: { walletBalance: "0.00", balanceKnown: true },
+  savings: { available: false, hydrated: false, position: null as { value: bigint } | null },
   registrations: [] as { l2Address: string }[],
   demo: false,
   deposit: undefined as
@@ -53,6 +54,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     useAccountContext: () => h.account,
     useAssetContext: () => h.asset.current,
     useBalance: () => h.balance,
+    useSavings: () => h.savings,
     useContractServiceContext: () => h.contracts,
     bootPriority: { whenReady: async () => {} },
     checkSpentViaPaylinkService: () => async () => new Map(),
@@ -194,6 +196,7 @@ beforeEach(() => {
   h.registrations = []
   h.demo = false
   h.deposit = undefined
+  h.savings = { available: false, hydrated: false, position: null }
   h.account.obsidionAccount = ACCOUNT
   walletStorage.removeItem("webwallet.upgradeLock/0xabc")
   walletStorage.removeItem("webwallet.version/0xabc")
@@ -405,7 +408,7 @@ describe("MigrationDetectionMount — metadata external funding", () => {
       const target = await depositToUpgrade()
       await act(async () => target().create!())
 
-      expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
+      expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n, savings: 0n })
     } finally {
       h.balance = { walletBalance: "0.00", balanceKnown: true }
       walletStorage.removeItem("webwallet.identity")
@@ -3032,8 +3035,86 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
 
     // $2 live and $20.50 on the old version, less $1.50 in fees, $0.30 too small to move and $0.20
     // still waiting on the old network.
-    expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n })
+    expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n, savings: 0n })
   })
+
+  it.each([false, true])(
+    "holds Main and Savings separately (already current: %s)",
+    async (alreadyCurrent) => {
+      const wad = 10n ** 18n
+      const savingsSource = {
+        ...source,
+        tuple: { ...source.tuple, portal: "0x" + "04".repeat(20) },
+        balance: 50n * wad,
+      }
+      const savingsDestination = { ...current, portal: "0x" + "05".repeat(20) }
+      walletStorage.setItem(
+        "webwallet.identity",
+        JSON.stringify({ address: "0xabc", claimedAt: 0 }),
+      )
+      if (alreadyCurrent)
+        walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
+      markOldHoldingsRead("0xabc")
+      h.balance = { walletBalance: "2.00", balanceKnown: true }
+      h.savings = { available: true, hydrated: true, position: { value: 3n * wad } }
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(source.tuple.portal, "0xabc"),
+        source.tuple.l2Token,
+        20n * wad,
+      )
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(savingsSource.tuple.portal, "0xabc"),
+        savingsSource.tuple.l2Token,
+        60n * wad,
+      )
+      withTokenService()
+      h.tokenCreate.mockResolvedValue("savings-token-service")
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: {
+          quote: async () => ({
+            movable: historic.portal === savingsSource.tuple.portal ? 45n * wad : 19n * wad,
+            fees: historic.portal === savingsSource.tuple.portal ? 5n * wad : wad,
+            stranded: 0n,
+            waiting: 0n,
+            approvals: 1,
+          }),
+          needsMigration: () => needed,
+        },
+        holdings: async () => true,
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        historic: [source.tuple, savingsSource.tuple],
+        destinations: new Map([
+          [source.tuple.portal.toLowerCase(), { tuple: current, symbol: "DAI" }],
+          [
+            savingsSource.tuple.portal.toLowerCase(),
+            { tuple: savingsDestination, symbol: "sUSDS" },
+          ],
+        ]),
+        residuals: [source, savingsSource],
+        pendingWithdrawals: 0,
+      })
+      let atStart: unknown
+      h.runMetadata.mockImplementation(async () => {
+        atStart = lock()
+        return null
+      })
+      await render()
+      await act(async () => button("Upgrade now")!.click())
+
+      // Main: 2 + 20 - 1. Savings: 3 + 60 - (5 shares at 1.2 DAI).
+      expect(atStart).toEqual({ state: "held", main: 21n * wad, savings: 57n * wad })
+      await act(async () =>
+        BalanceStorage.get(webStorage).updateBalance(
+          oldVersionScope(savingsSource.tuple.portal, "0xabc"),
+          savingsSource.tuple.l2Token,
+          0n,
+        ),
+      )
+    },
+  )
 
   it("starts only once the figure it holds is known", async () => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
@@ -3057,7 +3138,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     h.balance = { walletBalance: "2.00", balanceKnown: true }
     await render()
     await act(async () => button("Upgrade now")!.click())
-    expect(lock()).toEqual({ state: "held", main: expect.any(BigInt) })
+    expect(lock()).toEqual({ state: "held", main: expect.any(BigInt), savings: 0n })
   })
 
   it("opens and marks the account current once nothing is left to upgrade", async () => {

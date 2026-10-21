@@ -1452,7 +1452,7 @@ export function useActivityEntries(): ActivityEntriesState {
         savings: savingsPosition?.sharesReadAt,
       },
       upgradeRecipients: upgrades.recipients(),
-      oldVersions: oldHoldings.total,
+      oldVersions: { main: oldHoldings.main, savings: oldHoldings.savings },
     }),
     upgradesLoaded: upgradesHydrated,
     hydrated:
