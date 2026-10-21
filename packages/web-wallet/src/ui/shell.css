@@ -7726,6 +7726,7 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-pot-card-view__owners {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 /* The pot card's page: one 480px square, as an X Player Card frames it. */

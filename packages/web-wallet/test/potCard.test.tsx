@@ -120,6 +120,13 @@ describe("PotCardView", () => {
     expect(
       [...host.querySelectorAll("[data-avatar]")].map((a) => a.getAttribute("data-avatar")),
     ).toEqual(["citygarden", "ana", "ben"])
+    act(() => root.render(<PotCardView params={params} compact />))
+    expect(host.textContent).toContain("@citygarden, @ana, @ben")
+    act(() =>
+      root.render(
+        <PotCardView params={params} numbers={{ raised: 2_500n * SHARE, contributions: 12 }} />,
+      ),
+    )
     expect(host.querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow")).toBe("25")
   })
 })

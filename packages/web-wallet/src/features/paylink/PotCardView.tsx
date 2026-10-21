@@ -92,6 +92,9 @@ export function PotCardView({
               </div>
             ),
           )}
+          {compact && (
+            <span className="ww-pot-hint">{tags.map((tag) => `@${tag}`).join(", ")}</span>
+          )}
         </div>
       </div>
       {children}

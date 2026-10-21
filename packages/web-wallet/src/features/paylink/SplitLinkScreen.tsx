@@ -1267,6 +1267,8 @@ export function SplitLinkScreen({
                 key={i}
                 seed={seed(i)}
                 label={who(i)}
+                // Chip-ins land in the creator's slot and name nobody.
+                {...(openToLink && i === 0 && { sub: "and chip-ins from the link" })}
                 trailing={
                   <span className={amount > 0n ? "ww-pot-row__amount" : "ww-pot-row__status"}>
                     {value}
