@@ -245,7 +245,7 @@ describe("ClaimFPC per-call inventory", () => {
  * (`ClaimBatchFullError`) and the wallet sends the broadcast and the claim apart.
  */
 const OPEN_POLICY_ONLY = new Set([
-  "sponsor[paylink_direct.claim_with_withdrawal,broadcaster.broadcast_l1_operation_2k,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+  "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
 ])
 
 describe("ClaimFPC flat batch caps", () => {

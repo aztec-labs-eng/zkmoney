@@ -64,8 +64,8 @@ const DELIVERY_LOG_LENGTH = SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH
 /** The recovery chunk events a wallet withdrawal emits: one, plus one for an escrow's memo
  * (`withdrawalMemo.ts`). */
 const WITHDRAWAL_RECOVERY_CHUNKS = 2
-/** TEEMetadata: 4 pubkey limbs + anchor block hash. */
-const TEE_METADATA_FIELDS = 5
+/** TEEMetadata: 4 pubkey limbs, the anchor block hash and the signer's registration leaf index. */
+export const TEE_METADATA_FIELDS = 6
 
 /**
  * How many notes and deposits the oxide token spends per call, from the vendored contract

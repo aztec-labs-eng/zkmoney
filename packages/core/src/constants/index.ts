@@ -434,14 +434,15 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  * share one number. (A per-call policy budgets each committed call instead, and its clients declare
  * the per-call inventory: sdk `claimFpcBatchGas.ts`.)
  *
- * Sized to the largest per-call inventory sums (golden-ticket claim plus burn, l2 ~2.21M; paylink
- * deposit plus gift, da ~14.3k), so a per-call policy can replace the open one without moving them. `claimFpcGasInventory.test.ts`
+ * Sized to the largest measured shape (a golden-ticket claim with a burn carrying a two-operation
+ * registration broadcast, l2 ~2.40M) and the largest per-call inventory sum (paylink deposit plus
+ * gift, da ~14.3k), so a per-call policy can replace the open one without moving them. `claimFpcGasInventory.test.ts`
  * asserts they dominate every measured shape and every per-call inventory sum, so a
  * re-measurement that outgrows them fails there instead of in a sponsored send. Worst case per
  * sponsored tx is caps x the config's fee-per-gas ceilings.
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
-export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_250_000
+export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_450_000
 /** The fee-per-gas the deployed ClaimFPC sponsors at, in both dimensions. Above it every sponsored tx
  * fails the FPC's fee cap. */
 export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
