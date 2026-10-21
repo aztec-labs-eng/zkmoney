@@ -473,7 +473,7 @@ async function pass(
     publicClient: publicClient as never,
     node: node as never,
     wallet: {} as never,
-    tokenService: tokenService as never,
+    tokenServiceFor: async () => tokenService as never,
     refreshBalance: async () => {
       l2.calls += 1
       await sleep(LATENCY_MS)
@@ -483,7 +483,15 @@ async function pass(
     recipient: RECIPIENT,
     stealthPublicKey: STEALTH,
     masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(new Fr(7n)),
-    token: { address: DAI, symbol: "DAI", decimals: 18 },
+    rows: [
+      {
+        portal: PORTAL,
+        l2Token: TUPLE.l2Token,
+        token: { address: DAI, symbol: "DAI", decimals: 18 },
+        swapped: [],
+        intents: ["deposit", "registration", "metadata"],
+      },
+    ],
     l1ChainId: 1,
     historyStartBlock: async () => DEPLOYED,
     ...opts,

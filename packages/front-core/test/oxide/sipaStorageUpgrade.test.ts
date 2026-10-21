@@ -100,6 +100,7 @@ import { computeStealthRecipientHash } from "@obsidion/sdk"
 import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
 import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 import { syncSipaDeposits } from "../../src/oxide/sipaClaims"
+import type { SipaRow } from "../../src/oxide/sipaRows"
 
 const DAI = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const HEAD = 1_000_000n
@@ -114,6 +115,13 @@ const TUPLE = {
   l2Token: "0x0000000000000000000000000000000000000000000000000000000000001234",
 } as unknown as OxideEnvTuple
 const TOKEN = { address: DAI as Address, symbol: "DAI", decimals: 18 }
+const ROW = {
+  portal: TUPLE.portal as Address,
+  l2Token: TUPLE.l2Token,
+  token: TOKEN,
+  swapped: [],
+  intents: ["deposit", "registration", "metadata"],
+} as SipaRow
 
 let storage: InMemoryStorageAdapter
 const store = () => SIPADepositStore.get(storage)
@@ -153,12 +161,12 @@ function sync(tokenService = { claimSweptDeposit: vi.fn(async () => undefined) }
         } as never,
         node: {} as never,
         wallet: {} as never,
-        tokenService,
+        tokenServiceFor: async () => tokenService,
         store: store(),
         tuple: TUPLE,
         recipient: RECIPIENT,
         stealthPublicKey: deriveStealthKey(new Fr(7n)).publicKey,
-        token: TOKEN,
+        rows: [ROW],
         txAmountCap: async () => 5166n * 10n ** 18n,
         l1ChainId: 11155111,
         historyStartBlock,
