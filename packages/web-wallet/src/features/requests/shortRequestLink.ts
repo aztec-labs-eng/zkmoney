@@ -72,7 +72,7 @@ async function announceCode(deps: ClaimSponsorDeps, seed: Uint8Array, bytes: Uin
  * one seed, and its announce tx goes out once, on the first hand-out: codes re-mint unseen, so only
  * a tap may send it. The code's own link stands in while the wallet can't publish.
  */
-export function useShortRequestLink(code: ReceiveCode | undefined, tag: string | undefined) {
+export function useShortRequestLink(code: ReceiveCode | undefined) {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
@@ -90,7 +90,7 @@ export function useShortRequestLink(code: ReceiveCode | undefined, tag: string |
     seed = seeds.current.get(code.requestId) ?? randomLinkSeed()
     seeds.current.set(code.requestId, seed)
   }
-  const url = code && tag && seed ? shortRequestUrl(tag, seed) : code?.url
+  const url = seed ? shortRequestUrl(seed) : code?.url
 
   const publish = useCallback(() => {
     if (!code || !bytes || !deps || !seed || published.current.has(code.requestId)) return

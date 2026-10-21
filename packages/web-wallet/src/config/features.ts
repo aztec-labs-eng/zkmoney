@@ -22,7 +22,7 @@ export const proveTxPerfLogsEnabled = import.meta.env.VITE_PROVE_TX_PERF_LOGS ==
 
 /**
  * Short links on the zk.money apex (`VITE_ZK_MONEY_LINK_HOST`): `zk.money/p#…` and
- * `zk.money/pay/<tag>#…`. Off until the apex routes those paths to the wallet; off, short links use
+ * `zk.money/r#…`. Off until the apex routes those paths to the wallet; off, short links use
  * this deploy's own origin.
  */
 export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST === "true"

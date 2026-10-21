@@ -23,7 +23,9 @@ export function paylinkShareUrl(fragment: string): string {
   return host ? `${host}/p#${short}` : `${location.origin}/link#${short}`
 }
 
-export function shortRequestUrl(tag: string, seed: Uint8Array): string {
+/** No tag in the path: a path reaches the host and link-preview bots, and the payload names the payee. */
+export function shortRequestUrl(seed: Uint8Array): string {
   const fragment = encodeLinkFragment(LinkKind.Request, seed)
-  return `${apex() ?? requestLinkOrigin()}/pay/${encodeURIComponent(tag)}#${fragment}`
+  const host = apex()
+  return host ? `${host}/r#${fragment}` : `${requestLinkOrigin()}/request#${fragment}`
 }

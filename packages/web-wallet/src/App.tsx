@@ -493,7 +493,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                             {/* The pay page, and the older request-link entry. It sits outside
                       AccountGate so the SIPA pay-QR paints before PXE is up; the accountless right
                       pane nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
-                            {["pay/:tag", "request"].map((path) => (
+                            {["pay/:tag", "request", "r"].map((path) => (
                               <Route
                                 key={path}
                                 path={path}

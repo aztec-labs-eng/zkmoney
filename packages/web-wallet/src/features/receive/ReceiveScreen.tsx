@@ -35,7 +35,7 @@ export function ReceiveScreen() {
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
     !awaitingActivation,
   )
-  const shortLink = useShortRequestLink(code, tag)
+  const shortLink = useShortRequestLink(code)
   const { copied, copy, share } = useLinkSharing(
     shortLink.url,
     "Pay me",

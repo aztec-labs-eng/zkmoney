@@ -213,8 +213,10 @@ above, with the seed as an extra key, stays the wallet's internal form and the c
   lands the link shows "Opening link" and retries.
 - **Requests** use the same locator with their own kind byte. The first Share or Copy of a Receive
   code publishes the code's own fragment under a fresh seed, in a sponsored tx with no passkey;
-  the pay page resolves `/pay/<tag>#<seed>` back to that fragment. The on-screen QR code stays the
-  compact code, which scans with no transaction.
+  the pay page resolves `/request#<seed>` (`zk.money/r#<seed>` on the apex) back to that
+  fragment. The short link names no payee: a path reaches the host and link-preview bots, and the
+  payload carries the tag. The on-screen QR code stays the compact code, which scans with no
+  transaction.
 - **Security** — the seed is the only secret, and tags are public, so guessing runs offline:
   2^128 work per link. The fallback secret never derives from the seed, so refunds stay with the
   creator.
