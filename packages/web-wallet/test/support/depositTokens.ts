@@ -62,6 +62,13 @@ export function savingsRowTokens(): DepositTokens {
   return { options: [tokenOption("sUSDS", ROW_SUSDS), dai], offered: [dai], settlement: dai }
 }
 
+/** A Sky table whose profile pins the sUSDS row, so the default pick is one Main does not offer; `offered` as given. */
+export function pinnedSavingsRowTokens(offersDai = true): DepositTokens {
+  const susds = tokenOption("sUSDS", ROW_SUSDS)
+  const dai = tokenOption("DAI", ROW_DAI)
+  return { options: [susds, dai], offered: offersDai ? [dai] : [], settlement: susds }
+}
+
 /** A registration on a two-row table whose fee token is USDC: only the fee token's row is listed. */
 export function usdcFeeTokens(): DepositTokens {
   const usdc = tokenOption("USDC", ROW_USDC, 6)

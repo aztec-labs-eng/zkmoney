@@ -20,6 +20,9 @@ const demo = vi.hoisted(() => ({
   rows: false,
   /** A Sky table: DAI on Main and sUSDS on Savings. */
   savings: false,
+  /** A Sky table pinned on its sUSDS row; `offersNone` when Main is offered no row. */
+  pinnedSavings: false,
+  offersNone: false,
   /** The accepted tokens are not read yet; `failed` once a read failed. */
   unread: false,
   failed: false,
@@ -55,8 +58,14 @@ const gateway = {
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 // The sandbox's one coin, or the mainnet coins (DAI settling) in the demo.
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
-  const { mainnetTokens, mockLoadDepositFacts, savingsRowTokens, singleToken, twoRowTokens } =
-    await import("./support/depositTokens")
+  const {
+    mainnetTokens,
+    mockLoadDepositFacts,
+    pinnedSavingsRowTokens,
+    savingsRowTokens,
+    singleToken,
+    twoRowTokens,
+  } = await import("./support/depositTokens")
   const sandbox = singleToken(MANIFEST_TOKEN, "TEST")
   const mainnet = mainnetTokens(MANIFEST_TOKEN)
   const twoRows = twoRowTokens()
@@ -66,6 +75,8 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
     () =>
       demo.unread
         ? undefined
+        : demo.pinnedSavings
+        ? pinnedSavingsRowTokens(!demo.offersNone)
         : demo.savings
         ? savings
         : demo.rows
@@ -191,6 +202,16 @@ describe("DepositScreen limits in the address sheet", () => {
         </MemoryRouter>,
       )
     })
+  const renderOverHome = () =>
+    act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ScreeningProvider screener={passThroughScreener}>
+            <DepositScreen onClose={() => {}} />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -201,6 +222,8 @@ describe("DepositScreen limits in the address sheet", () => {
     demo.on = false
     demo.rows = false
     demo.savings = false
+    demo.pinnedSavings = false
+    demo.offersNone = false
     demo.unread = false
     demo.failed = false
     capacity.rowTokens = []
@@ -459,6 +482,22 @@ describe("DepositScreen limits in the address sheet", () => {
       const details = await openLimit()
       expect(details.textContent).toContain("counts 1 DAI as $1")
       expect(details.textContent).not.toContain("sUSDS")
+    })
+
+    it("starts the coin pick on Main's DAI when the profile pins sUSDS", async () => {
+      demo.pinnedSavings = true
+      loadDepositFacts()
+      await renderOverHome()
+      expect(byTestId("deposit-coin-select")?.textContent).toContain("DAI")
+      expect(container.ownerDocument.body.textContent).not.toContain("sUSDS")
+    })
+
+    it("offers nothing to deposit when Main is offered no row", async () => {
+      demo.pinnedSavings = true
+      demo.offersNone = true
+      await renderOverHome()
+      expect(byTestId("deposit-tokens-failed")).not.toBeNull()
+      expect(byTestId("deposit-coin-select")).toBeNull()
     })
   })
 

@@ -152,9 +152,10 @@ export function DepositScreen(
   const intent =
     props.target?.kind === "upgrade" ? "metadata" : owed || props.target ? "registration" : "deposit"
   const { tokens, failed, retry } = useDepositTokensRead(intent)
-  if (tokens) return <DepositScreenBody {...props} tokens={tokens} />
+  if (tokens?.offered.length) return <DepositScreenBody {...props} tokens={tokens} />
   const title = props.title ?? (owed ? "Deposit to activate your account" : "Deposit funds")
-  const status = <DepositTokensStatus failed={failed} onRetry={retry} />
+  // A table that offers Main no token has nothing to deposit, as when it cannot be read.
+  const status = <DepositTokensStatus failed={failed || !!tokens} onRetry={retry} />
   if (props.onClose) {
     return <DepositCoinModal title={title} status={status} onClose={props.onClose} />
   }
@@ -287,7 +288,10 @@ function DepositScreenBody({
     setDiscovered(record)
   }, [unresolved, records, network, unresolvedScope])
   const coins = tokens.offered
-  const [token, setToken] = useState<DepositTokenOption>(tokens.settlement)
+  // The default pick, when Main offers it: a pinned product row is never offered.
+  const [token, setToken] = useState<DepositTokenOption>(
+    () => coins.find((t) => t.address === tokens.settlement.address) ?? coins[0]!,
+  )
   const settlement = settlementOf(tokens, token)
   const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
   const [facts, setFacts] = useState<DepositDisplayFacts>()
