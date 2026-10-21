@@ -1,5 +1,4 @@
 import { quoteL1Operation } from "@oxide/oxide-client/l1_operation_quote.js"
-import type { PublicClient } from "viem"
 import {
   PAR_TIP_TOKEN,
   ethUsdFeedOf,
