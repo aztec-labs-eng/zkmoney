@@ -43,9 +43,18 @@ const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n)
 
 export function potBalance(input: PotBalanceInput): PotBalance {
   const at = (values: bigint[], i: number) => values[i] ?? 0n
+  // A parked arrival is in `held` and in no slot, so the parked ones fit in what `held` leaves over the
+  // slots. Any past that a run credited since the last scan: its slot counts it already.
+  let room = input.held - sum(input.slots) - sum(input.byAddress)
+  const arrivals = input.arrivals.filter((a) => {
+    if (!a.parked) return true
+    if (a.amount > room) return false
+    room -= a.amount
+    return true
+  })
   const arrivalsOf = (i: number, parked?: boolean) =>
     sum(
-      input.arrivals
+      arrivals
         .filter((a) => a.memberIndex === i && (parked === undefined || a.parked === parked))
         .map((a) => a.amount),
     )
@@ -53,8 +62,8 @@ export function potBalance(input: PotBalanceInput): PotBalance {
     (_, i) => arrivalsOf(i) + at(input.byAddress, i) + at(input.inFlight, i),
   )
   const perMember = input.slots.map((slot, i) => slot + uncounted[i]!)
-  const parked = sum(input.arrivals.filter((a) => a.parked).map((a) => a.amount))
-  const unparked = sum(input.arrivals.filter((a) => !a.parked).map((a) => a.amount))
+  const parked = sum(arrivals.filter((a) => a.parked).map((a) => a.amount))
+  const unparked = sum(arrivals.filter((a) => !a.parked).map((a) => a.amount))
   const unattributed = input.held - sum(input.slots) - parked - sum(input.byAddress)
   return {
     total: input.held + unparked + sum(input.inFlight),

@@ -30,6 +30,19 @@ describe("potBalance", () => {
     expect(balance.late).toBe(0n)
   })
 
+  it("counts an arrival once after a run credits it, before the next scan drops it", () => {
+    // Member 0 added 20, parked; a run credited it and paid 5 out, so the slot holds 15 and so does
+    // the pot. The scan from before the run still lists the 20 as uncredited.
+    const balance = potBalance({
+      ...base,
+      slots: [15n, 0n, 0n],
+      held: 15n,
+      arrivals: [{ memberIndex: 0, amount: 20n, parked: true }],
+    })
+    expect(balance.perMember).toEqual([15n, 0n, 0n])
+    expect(balance.total).toBe(15n)
+  })
+
   it("counts a DAI pot's L1 adds, claimed and still in flight", () => {
     const balance = potBalance({
       ...base,
