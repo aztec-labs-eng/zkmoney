@@ -1,0 +1,52 @@
+name: CI — v5 source generation
+
+# Builds the Aztec v5 source generation bundle from its pinned v5 wallet commit. It takes the
+# Aztec 5.2.0 toolchain and a full v5 build on a cache miss, so it runs only when an input of the
+# bundle changes, not as a package task. The web deploys restore the same cache.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [next]
+    paths:
+      - ".github/workflows/ci-generation-v5.yml"
+      - ".github/actions/setup-generation-v5/**"
+      - "packages/generation-v5/**"
+      - "packages/core/src/types/sourceGeneration.ts"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/ci-generation-v5.yml"
+      - ".github/actions/setup-generation-v5/**"
+      - "packages/generation-v5/**"
+      - "packages/core/src/types/sourceGeneration.ts"
+
+env:
+  AZTEC_VERSION: 6.0.0-nightly.20261014
+
+jobs:
+  bundle:
+    name: Build the v5 source generation
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' || !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}

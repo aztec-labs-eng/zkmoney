@@ -535,3 +535,13 @@ export type {
   FrozenRefundKind,
   MigrationFundingBatch,
 } from "./metadataMigration.js"
+export type {
+  SourceAccountKeys,
+  SourceGenerationModule,
+  SourceGenerationOpenParams,
+  SourceGenerationSession,
+  SourceL1Operation,
+  SourcePasskey,
+  SourceRefundCandidates,
+  SourceRefundRuntime,
+} from "./sourceGeneration.js"

@@ -14,6 +14,7 @@ import { l1RpcCapability } from "./l1RpcCapability.js"
 import { nativePasskeyLock } from "./nativePasskeyLock.js"
 import { slimArtifactsIfAsked } from "./slimArtifacts.js"
 import { socialPreview } from "./socialPreview.js"
+import { sourceGenerations } from "./sourceGenerations.js"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 
 const require = createRequire(import.meta.url)
@@ -217,6 +218,7 @@ export default defineConfig(({ mode }) => {
       l1RpcCapability(),
       socialPreview(env),
       nativePasskeyLock(),
+      sourceGenerations(),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
     // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.

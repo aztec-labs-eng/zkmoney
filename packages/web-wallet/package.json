@@ -55,6 +55,7 @@
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
+    "@obsidion/generation-v5": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",
     "@obsidion/proving-progress": "workspace:*",
     "@obsidion/sdk": "workspace:*",
