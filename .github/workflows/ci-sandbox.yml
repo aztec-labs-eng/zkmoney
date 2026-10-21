@@ -717,6 +717,8 @@ jobs:
       # contracts and codegens their bindings into artifacts/, src/, dest/ and codegenCache.json; its
       # stamp is dest/.vendor-sha. The four are cached together because dest/ imports artifacts/, so
       # a hit that restored the stamp without them would skip the rebuild and fail the oxide deploy.
+      # The two test contracts' targets ride along: a hit skips their compile, and the relayer and
+      # resolver runtime builds read them whenever their own caches miss.
       # Its node_modules/ comes from the workspace install, not from the materialization.
       - name: Cache the generated @oxide/noir-contracts.js
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
