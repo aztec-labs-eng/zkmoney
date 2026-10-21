@@ -61,31 +61,19 @@ describe("published USD limit", () => {
 describe("depositTokenValuation", () => {
   const MAINNET_DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
   const MAINNET_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-  const MAINNET_USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
   const TEST_TOKEN = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+  const accepted = [MAINNET_DAI, MAINNET_USDC]
 
-  it("values the three mainnet deposit tokens at the stated $1 rate, matched by address", () => {
-    for (const token of [MAINNET_DAI, MAINNET_USDC.toLowerCase(), MAINNET_USDT]) {
-      expect(depositTokenValuation({ chainId: 1, portalToken: MAINNET_DAI, token })).toBe(
-        NOMINAL_USD_VALUATION,
-      )
+  it("values every accepted deposit token at the stated $1 rate, matched by address", () => {
+    for (const token of [MAINNET_DAI, MAINNET_USDC.toLowerCase()]) {
+      expect(depositTokenValuation({ accepted, token })).toBe(NOMINAL_USD_VALUATION)
     }
     expect(NOMINAL_USD_VALUATION.source).toBe("nominal-1-usd-per-token")
   })
 
-  it("does not value an unlisted token, whatever it calls itself", () => {
-    expect(
-      depositTokenValuation({ chainId: 1, portalToken: MAINNET_DAI, token: TEST_TOKEN }),
-    ).toBeUndefined()
-    expect(
-      depositTokenValuation({ chainId: 1, portalToken: MAINNET_DAI, token: "USDC" }),
-    ).toBeUndefined()
-  })
-
-  it("off mainnet values only the portal's own token", () => {
-    const sepolia = { chainId: 11155111, portalToken: TEST_TOKEN }
-    expect(depositTokenValuation({ ...sepolia, token: TEST_TOKEN })).toBe(NOMINAL_USD_VALUATION)
-    expect(depositTokenValuation({ ...sepolia, token: MAINNET_USDC })).toBeUndefined()
+  it("does not value a token the table does not accept, whatever it calls itself", () => {
+    expect(depositTokenValuation({ accepted, token: TEST_TOKEN })).toBeUndefined()
+    expect(depositTokenValuation({ accepted, token: "USDC" })).toBeUndefined()
   })
 })
 
