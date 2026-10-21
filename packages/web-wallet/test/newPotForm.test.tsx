@@ -180,20 +180,19 @@ describe("NewPotForm", () => {
     expect(onSubmit.mock.calls[0]![1].savings).toBe(true)
   })
 
-  it("opens a saving pot to anyone with the link, never a DAI pot", async () => {
+  it("opens a pot to anyone with the link, saving or not", async () => {
     await render()
     expect(line("Anyone with the link")!.textContent).toContain("Can't add")
     await click(line("Anyone with the link"))
     await click(option("Can add"))
-    expect(container.textContent).toContain("Anyone with the link sees the total")
+    expect(container.textContent).toContain("The pot never sees who gave")
     await click(control("Create pot"))
     expect(onSubmit.mock.calls[0]![1]).toMatchObject({ savings: true, anyoneCanAdd: true })
 
     await click(line("Savings"))
     await click(option("Off"))
-    expect(line("Anyone with the link")).toBeUndefined()
     await click(control("Create pot"))
-    expect(onSubmit.mock.calls[1]![1]).toMatchObject({ savings: false, anyoneCanAdd: false })
+    expect(onSubmit.mock.calls[1]![1]).toMatchObject({ savings: false, anyoneCanAdd: true })
   })
 
   it("lets the creator alone decide", async () => {

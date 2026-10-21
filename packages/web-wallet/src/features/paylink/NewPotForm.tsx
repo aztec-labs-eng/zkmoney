@@ -226,7 +226,7 @@ export function NewPotForm({
       ...(date !== undefined ? { date } : {}),
       refundIfMissed: refundOn,
       savings: !!savingsReady && savings,
-      anyoneCanAdd: !!savingsReady && savings && anyone,
+      anyoneCanAdd: anyone,
     })
 
   return (
@@ -326,26 +326,22 @@ export function NewPotForm({
                 { label: "On", selected: savings, pick: () => setSavings(true) },
                 { label: "Off", selected: !savings, pick: () => setSavings(false) },
               ])}
-            {savings && (
-              <>
-                <SettingLine
-                  label="Anyone with the link"
-                  value={value(anyone ? "Can add" : "Can't add")}
-                  onClick={() => toggle("anyone")}
-                />
-                {open === "anyone" &&
-                  seg([
-                    { label: "Can add", selected: anyone, pick: () => setAnyone(true) },
-                    { label: "Can't add", selected: !anyone, pick: () => setAnyone(false) },
-                  ])}
-                {anyone && (
-                  <span className="ww-pot-hint" style={{ padding: "12px 0" }}>
-                    What they add counts toward your share. Anyone with the link sees the total.
-                  </span>
-                )}
-              </>
-            )}
           </>
+        )}
+        <SettingLine
+          label="Anyone with the link"
+          value={value(anyone ? "Can add" : "Can't add")}
+          onClick={() => toggle("anyone")}
+        />
+        {open === "anyone" &&
+          seg([
+            { label: "Can add", selected: anyone, pick: () => setAnyone(true) },
+            { label: "Can't add", selected: !anyone, pick: () => setAnyone(false) },
+          ])}
+        {anyone && (
+          <span className="ww-pot-hint" style={{ padding: "12px 0" }}>
+            Anyone with the link sees the total and can add. The pot never sees who gave.
+          </span>
         )}
         {hasGoal && (
           <>

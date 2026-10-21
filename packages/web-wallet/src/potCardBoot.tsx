@@ -15,9 +15,7 @@ const started = performance.now()
 function readParams(fragment: string): PaylinkParams | undefined {
   try {
     const params = decodePaylinkInline(fragment)
-    return params.paylinkType === "paylinkSplit" && params.potOpen && params.potArrivalPortal
-      ? params
-      : undefined
+    return params.paylinkType === "paylinkSplit" && params.potOpen ? params : undefined
   } catch {
     return undefined
   }
@@ -38,7 +36,8 @@ export function chipIn(url: string) {
 }
 
 function PotCard({ fragment, params }: { fragment: string; params: PaylinkParams }) {
-  const { numbers, error } = usePotCard(params)
+  // A DAI pot's total lives in notes only a PXE reads, so the card shows it in the app instead.
+  const { numbers, error } = usePotCard(params.potArrivalPortal ? params : undefined)
   const [firstMs, setFirstMs] = useState<number>()
   useEffect(() => {
     if (!numbers || firstMs !== undefined) return
@@ -49,7 +48,13 @@ function PotCard({ fragment, params }: { fragment: string; params: PaylinkParams
   const url = `${location.origin}/link#${fragment}`
   return (
     <div className="ww-pot-card-frame" data-first-amount-ms={firstMs}>
-      <PotCardView params={params} numbers={numbers} error={error} compact>
+      <PotCardView
+        params={params}
+        numbers={numbers}
+        error={error}
+        compact
+        {...(!params.potArrivalPortal && { unread: "Open to see" })}
+      >
         <div className="ww-pot-card-frame__cta">
           <PrimaryGradientButton title="Chip in" onClick={() => chipIn(url)} />
         </div>

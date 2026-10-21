@@ -495,7 +495,7 @@ export function SplitLinkScreen({
   // wallet: hand off to /enter and return here through `state.next`. The in-app host sits behind
   // the unlock gate already — there, missing deps just means the asset layer is still connecting.
   // A pot open to its link shows its numbers and owners to anyone, and takes a chip-in.
-  const openToLink = !!params.potOpen && saves
+  const openToLink = !!params.potOpen
   const signIn = () => navigate("/enter", { state: { next: `/link#${fragment}` } })
   if (!deps && openToLink && host !== "app") {
     return (
@@ -1267,8 +1267,8 @@ export function SplitLinkScreen({
                 key={i}
                 seed={seed(i)}
                 label={who(i)}
-                // Chip-ins land in the creator's slot and name nobody.
-                {...(openToLink && i === 0 && { sub: "and chip-ins from the link" })}
+                // A saving pot's chip-ins land in the creator's slot and name nobody.
+                {...(openToLink && saves && i === 0 && { sub: "and chip-ins from the link" })}
                 trailing={
                   <span className={amount > 0n ? "ww-pot-row__amount" : "ww-pot-row__status"}>
                     {value}

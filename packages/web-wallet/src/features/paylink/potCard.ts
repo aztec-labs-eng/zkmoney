@@ -24,7 +24,8 @@ const SCAN_CALLS_PER_READ = 20
 export interface PotCardNumbers {
   /** Everything ever added, in DAI base units at today's share price. */
   raised: bigint
-  contributions: number
+  /** Unknown for a DAI pot, whose donations leave no trace a count can be read from. */
+  contributions?: number
   apy?: number
 }
 
