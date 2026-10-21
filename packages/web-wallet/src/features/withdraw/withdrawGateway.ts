@@ -157,6 +157,8 @@ export interface RescanToken {
   executorKind?: (executor: Address) => WithdrawalExecutorKind
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
+  /** `executorKind` may not know every executor: the pass runs, then fails, so a later call scans again. */
+  partial?: boolean
 }
 
 /**
@@ -184,7 +186,11 @@ export async function rescanWithdrawals(
       const forget = () => {
         if (rescans.get(key) === made) rescans.delete(key)
       }
-      const made = rescanToken(wallet, token, forget)
+      const made = rescanToken(wallet, token, forget).then((records) => {
+        if (token.partial)
+          throw new Error(`rescan ${token.label ?? key} ran without every executor`)
+        return records
+      })
       rescans.set(key, made)
       made.catch(forget)
       pass = made

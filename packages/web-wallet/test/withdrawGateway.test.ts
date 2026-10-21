@@ -119,7 +119,7 @@ const deps = () =>
     screener: { screen: async () => ({ compliant: true }) },
     tokenService: {
       fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }),
-      getTokenContract: vi.fn(async () => ({}) as never),
+      getTokenContract: vi.fn(async () => ({} as never)),
       exitToL1PrivateSponsored: vi.fn(async () => ({
         txHash: L2_TX,
         blockNumber: 42,
@@ -494,7 +494,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         ...(await d.tokenService.fetchTokenInformation()),
         symbol: "sUSDS",
       }),
-      getTokenContract: vi.fn(async () => ({}) as never),
+      getTokenContract: vi.fn(async () => ({} as never)),
     }
     const again = await rescanWithdrawals(d.wallet, [
       { tokenService: d.tokenService },
@@ -532,6 +532,28 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     // The read that failed drops the pass; the next one reads its executor and is kept.
     expect(scannedEvents.mock.calls.length).toBe(scans + 2)
     scannedEvents.mockImplementation(async () => [])
+  })
+
+  it("fails a pass run without every executor, so the next call scans the token again", async () => {
+    walletStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
+    )
+    const d = deps()
+    scannedEvents.mockResolvedValue([])
+    const token = {
+      tokenService: d.tokenService,
+      tuple: { ...WIRED_TUPLE, l2Token: `0x${"6b".repeat(32)}` } as never,
+    }
+    const scans = scannedEvents.mock.calls.length
+
+    await expect(rescanWithdrawals(d.wallet, [{ ...token, partial: true }])).rejects.toThrow(
+      "without every executor",
+    )
+    await rescanWithdrawals(d.wallet, [token])
+    await rescanWithdrawals(d.wallet, [token])
+
+    expect(scannedEvents.mock.calls.length).toBe(scans + 2)
   })
 
   it("persists the confirm-time simulation for the detail sheet", async () => {

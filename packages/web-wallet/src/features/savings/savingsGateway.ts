@@ -185,15 +185,20 @@ export async function savingsRescanToken(
   return {
     tokenService,
     tuple,
-    executorKind: (executor) => (skyExecutors.has(executor.toLowerCase()) ? "sky" : "plain"),
+    executorKind: (executor) =>
+      skyExecutors.executors.has(executor.toLowerCase()) ? "sky" : "plain",
+    ...(skyExecutors.complete ? {} : { partial: true }),
   }
 }
 
 /**
  * The Sky executors a Savings burn may name: today's, and each one a Sky feature of the manifest lists. A failed read of
- * the manifest leaves today's alone.
+ * the manifest leaves today's alone, and the list incomplete.
  */
-async function knownSkyExecutors(config: WebWalletConfig): Promise<Set<string>> {
+async function knownSkyExecutors(
+  config: WebWalletConfig,
+): Promise<{ executors: Set<string>; complete: boolean }> {
+  let complete = true
   const [sky, deployments] = await Promise.all([
     getSkySavings(config),
     getManifestDeployments(config).catch((err: unknown) => {
@@ -201,6 +206,7 @@ async function knownSkyExecutors(config: WebWalletConfig): Promise<Set<string>> 
         "[savingsGateway] manifest read failed; the rescan knows today's Sky executor only",
         err,
       )
+      complete = false
       return []
     }),
   ])
@@ -211,9 +217,10 @@ async function knownSkyExecutors(config: WebWalletConfig): Promise<Set<string>> 
         : [],
     ),
   )
-  return new Set(
+  const executors = new Set(
     [sky?.deployments.skyExecutor, ...listed].flatMap((a) => (a ? [a.toLowerCase()] : [])),
   )
+  return { executors, complete }
 }
 
 /** Whether Sky savings has been found for this profile: what shows the Savings surfaces. */

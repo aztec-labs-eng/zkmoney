@@ -81,11 +81,12 @@ describe("the Savings rescan", () => {
     expect(token?.executorKind?.(OLDER_SKY_EXECUTOR as never)).toBe("sky")
     expect(token?.executorKind?.(`0x${"77".repeat(20)}` as never)).toBe("plain")
     expect(token?.executorKind?.(`0x${"e2".repeat(20)}` as never)).toBe("plain")
+    expect(token?.partial).toBeUndefined()
   })
 })
 
 describe("the Savings rescan with no manifest", () => {
-  it("says the manifest read failed, and knows today's Sky executor alone", async () => {
+  it("says the manifest read failed, and knows today's Sky executor alone, for a partial pass", async () => {
     h.create.mockResolvedValue({ id: "susds" })
     h.manifestDown = true
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -98,6 +99,7 @@ describe("the Savings rescan with no manifest", () => {
       )
       expect(token?.executorKind?.(SKY_EXECUTOR as never)).toBe("sky")
       expect(token?.executorKind?.(OLDER_SKY_EXECUTOR as never)).toBe("plain")
+      expect(token?.partial).toBe(true)
     } finally {
       h.manifestDown = false
       warn.mockRestore()
