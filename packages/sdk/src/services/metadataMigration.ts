@@ -5,6 +5,7 @@ import {
   metadataUpdateDigest,
   oxideAccountPersonalSignDigest,
   OxideAccountAbi,
+  OxidePortalContract,
   predictSIPA,
   readAccountMetadataRegistry,
   readMetadataStateHash,
@@ -83,6 +84,7 @@ function address(value: string | undefined, field: string): Address {
   return value as Address
 }
 
+/** Map a tuple whose token names the portal's settlement asset. */
 export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
   if (!tuple.chainId || !tuple.rollupVersion)
     throw new Error("Destination chain identity is missing")
@@ -104,6 +106,16 @@ export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
     depositSubsidy: address(tuple.depositSubsidy, "depositSubsidy"),
     operationExecutor: address(tuple.operationExecutor, "operationExecutor"),
   }
+}
+
+/** Read the settlement token from the portal before preparing its migration sweeps. */
+export async function readMetadataDestination(
+  client: PublicClient,
+  tuple: OxideEnvTuple,
+): Promise<MetadataDestination> {
+  const portal = address(tuple.portal, "portal")
+  const token = await new OxidePortalContract(client as never, portal).getUnderlying()
+  return metadataDestination({ ...tuple, token: token.toString() })
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
