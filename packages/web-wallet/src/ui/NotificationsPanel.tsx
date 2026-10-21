@@ -61,7 +61,7 @@ export interface NotificationRoute {
 
 /**
  * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
- * dialog, a request link's publish Receive, everything else the matching activity detail.
+ * dialog, a request link's publish its sheet, everything else the matching activity detail.
  */
 export function notificationRoute(entry: AppNotificationEntry): NotificationRoute | null {
   const t = entry.target as {
@@ -75,7 +75,10 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
-  if (t.type === "request.receive") return { to: "/receive" }
+  if (t.type === "request.share") {
+    const requestId = (entry.target as { requestId?: string }).requestId
+    return requestId ? { to: "/activity", state: { openRequestId: requestId } } : null
+  }
   if (t.type === "migration.residuals") return { migration: "residuals" }
   if (t.type === "migration.run") return { migration: "run" }
   if (t.type === "registration.pending") {

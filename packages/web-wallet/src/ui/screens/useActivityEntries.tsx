@@ -677,6 +677,8 @@ export function useActivityEntries(): ActivityEntriesState {
     openDepositAddress?: string
     /** An upgrade's run key: its row's sheet. */
     openUpgradeRun?: string
+    /** A request link's id: its share sheet. */
+    openRequestId?: string
     /** Full text of the notification that opened the detail. */
     notice?: string
     /** The row status that makes the notice stale. */
@@ -851,6 +853,14 @@ export function useActivityEntries(): ActivityEntriesState {
     const request = requestsById.get(id)
     if (request) setRequestLinkDetail(request)
   }
+
+  const openRequestId = routerState?.openRequestId
+  useEffect(() => {
+    const request = openRequestId ? requestsById.get(openRequestId) : undefined
+    if (!request) return
+    setRequestLinkDetail(request)
+    navigate(".", { replace: true, state: null })
+  }, [openRequestId, requestsById, navigate])
 
   const openDepositExit = (record: SIPADepositRecord, processing?: SipaProcessingState) => {
     const offer = depositDetailOffer(record, processing)

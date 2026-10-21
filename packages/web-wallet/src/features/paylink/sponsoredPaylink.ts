@@ -1,5 +1,5 @@
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
-import { paylinkShareUrl } from "../shortLinks"
+import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -683,7 +683,7 @@ async function createSponsoredLinkFlow(
     fromClaimable: Number(windows.fromClaimable),
     untilClaimable: Number(windows.untilClaimable),
     refundableUntil: Number(windows.refundableUntil),
-    paylink: `${location.origin}/link#${link.fragment}`,
+    paylink: paylinkRowUrl(link.fragment),
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined

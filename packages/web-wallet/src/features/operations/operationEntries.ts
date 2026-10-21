@@ -8,6 +8,15 @@ import { flowCopy } from "./operationCopy"
 
 const PREFIX = "operation:"
 
+/** A request link's publish carries its request in its id, so its rows can open that request. */
+export function requestLinkOperationId(requestId: string): string {
+  return `request-link_${requestId}_${crypto.randomUUID()}`
+}
+
+function requestOfLinkOperation(operationId: string): string | undefined {
+  return /^request-link_(0x[0-9a-f]+)_/.exec(operationId)?.[1]
+}
+
 export function operationEntryId(operationId: string): string {
   return `${PREFIX}${operationId}`
 }
@@ -56,8 +65,10 @@ export function operationEntry(record: OperationRecord): AppNotificationEntry | 
     readAt: record.readAt,
     dismissedAt: record.dismissedAt,
   }
-  // A request link's publish is no payment, so it has no activity row: its rows open Receive.
-  const receive = record.flow === "request-link" ? { type: "request.receive" } : undefined
+  // A request link's publish is no payment, so it has no activity row: its rows open the request.
+  const requestId =
+    record.flow === "request-link" ? requestOfLinkOperation(record.operationId) : undefined
+  const request = requestId ? { type: "request.share", requestId } : undefined
   if (record.state === "settled") {
     if (!copy.settled) return null
     return {
@@ -67,7 +78,7 @@ export function operationEntry(record: OperationRecord): AppNotificationEntry | 
       systemIcon: "checkmark.circle.fill",
       severity: "success",
       target:
-        receive ??
+        request ??
         (record.txHash
           ? { type: "transfer.txDetail", txHash: record.txHash }
           : { type: "transfer.pending" }),
@@ -79,6 +90,6 @@ export function operationEntry(record: OperationRecord): AppNotificationEntry | 
     description: failureText(record, copy),
     systemIcon: "exclamationmark.triangle.fill",
     severity: "error",
-    target: receive ?? { type: "transfer.pending" },
+    target: request ?? { type: "transfer.pending" },
   }
 }

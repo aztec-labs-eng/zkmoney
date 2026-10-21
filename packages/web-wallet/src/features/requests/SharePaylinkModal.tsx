@@ -34,7 +34,10 @@ export function SharePaylinkModal({
   onCancel?: () => void
   onClose: () => void
 }) {
-  const url = buildRequestShareUrl(request, requesterTag, requestLinkOrigin()) ?? undefined
+  const url =
+    request.shortLink ??
+    buildRequestShareUrl(request, requesterTag, requestLinkOrigin()) ??
+    undefined
   const { copied, copy, share } = useLinkSharing(
     url,
     "Payment request",

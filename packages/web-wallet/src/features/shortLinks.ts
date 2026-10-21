@@ -23,6 +23,11 @@ function shortPaylinkUrl(seed: Uint8Array): string {
   return host ? `${host}/p#${short}` : `${location.origin}/link#${short}`
 }
 
+/** The full link a paylink row stores, which refunds, migration and status reads decode. */
+export function paylinkRowUrl(fragment: string): string {
+  return `${location.origin}/link#${fragment}`
+}
+
 /** The URL to share for a row's stored full link: its short link, or the link as stored. */
 export function paylinkRowShareUrl(stored: string): string {
   const seed = seedOf(stored.slice(stored.indexOf("#") + 1))

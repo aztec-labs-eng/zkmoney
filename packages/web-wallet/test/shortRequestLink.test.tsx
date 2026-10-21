@@ -51,7 +51,7 @@ const lastPublish = () =>
     .sort((a, b) => b.startedAt - a.startedAt)[0]
 
 const CODE = {
-  requestId: "0xr1",
+  requestId: "0x0a1b",
   url: "https://wallet.zk.money/pay/someone#oWFhAQ",
   amount: 0,
   expiresAt: 0,
@@ -118,7 +118,7 @@ describe("useShortRequestLink", () => {
       title: "Request link ready",
       description: "Request for any amount",
       severity: "success",
-      target: { type: "request.receive" },
+      target: { type: "request.share", requestId: "0x0a1b" },
     })
   })
 
@@ -132,7 +132,7 @@ describe("useShortRequestLink", () => {
       title: "Request link not published",
       description: "Request for any amount. It didn't go through. Share again for a new link.",
       severity: "error",
-      target: { type: "request.receive" },
+      target: { type: "request.share", requestId: "0x0a1b" },
     })
   })
 })

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useReducer, useRef } from "react"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import {
+  RequestStorage,
   trackSubmission,
   TxInFlightError,
   useAccountContext,
@@ -23,6 +24,7 @@ import {
   registerSponsorFpc,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
+import { requestLinkOperationId } from "../operations/operationEntries"
 import { getOperationStore, runOperation } from "../operations/operations"
 import {
   claimSponsorContext,
@@ -109,11 +111,12 @@ function chainOutcome(operationId: string): Promise<void> {
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
 async function publishCode(
   deps: ClaimSponsorDeps,
+  requestId: string,
   seed: Uint8Array,
   bytes: Uint8Array,
   amount: number,
 ): Promise<void> {
-  const operationId = `request-link_${crypto.randomUUID()}`
+  const operationId = requestLinkOperationId(requestId)
   const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
   try {
     await runOperation({ operationId, flow: "request-link", summary }, async () => {
@@ -171,10 +174,14 @@ export function useShortRequestLink(code: ReceiveCode | undefined) {
     if (!current || current.status === "publishing" || current.status === "ready") return
     current.status = "publishing"
     rerender()
-    void publishCode(deps, current.seed, bytes, code.amount).then(
+    void publishCode(deps, requestId, current.seed, bytes, code.amount).then(
       () => {
         current.status = "ready"
         rerender()
+        // Later shares of this request, from Activity too, use the short link.
+        void RequestStorage.get()
+          .setShortLink(requestId, shortRequestUrl(current.seed))
+          .catch((e: unknown) => console.warn("[request] short link not saved:", e))
       },
       (e: unknown) => {
         // The next hand-out shares and publishes a fresh link rather than one that never resolves.
