@@ -10,7 +10,7 @@ module "web_wallet" {
 
   bucket_name = "${local.name_prefix}-web-wallet"
   aliases     = ["wallet.${var.service_domain_zone}"]
-  # The edge cert is exactly *.<zone>, so preview hosts are single-label: wallet-pr-<n>.<zone>.
+  # The edge cert's wildcard is *.<zone>, so preview hosts are single-label: wallet-pr-<n>.<zone>.
   preview_wildcard_alias = var.enable_web_wallet_previews ? "*.${var.service_domain_zone}" : null
   acm_certificate_arn    = aws_acm_certificate_validation.edge.certificate_arn
   secrets_path_prefix    = module.secrets["web-wallet"].path_prefix
@@ -18,6 +18,8 @@ module "web_wallet" {
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
   basic_auth_required    = var.web_wallet_basic_auth_required
   web_acl_arn            = module.waf_web_wallet[0].web_acl_arn
+  rp_hostname            = length(var.web_wallet_android_apps) > 0 ? var.service_domain_zone : null
+  android_apps           = var.web_wallet_android_apps
 
   svc_proxy_subnet_ids         = module.core.private_subnet_ids
   svc_proxy_security_group_ids = [aws_security_group.svc_proxy[0].id]
@@ -63,6 +65,21 @@ resource "aws_route53_record" "web_wallet" {
 
   zone_id = data.aws_route53_zone.service.zone_id
   name    = "wallet.${var.service_domain_zone}"
+  type    = "A"
+
+  alias {
+    name                   = module.web_wallet[0].distribution_domain
+    zone_id                = "Z2FDTNDATAQYW2" # CloudFront's global hosted-zone ID (constant)
+    evaluate_target_health = false
+  }
+}
+
+# The passkey RP host, where Credential Manager reads the Android apps' asset links.
+resource "aws_route53_record" "web_wallet_rp" {
+  count = var.publish_dns && var.enable_web_wallet && length(var.web_wallet_android_apps) > 0 ? 1 : 0
+
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = var.service_domain_zone
   type    = "A"
 
   alias {
