@@ -45,6 +45,7 @@
     "@oxide/noir-contracts.js",
     "@oxide/oxide-client",
     "@oxide/oxide-lib",
+    "@oxide/oxide-lib-tee",
     "@oxide/oxide-relayer",
     "@oxide/refund-proof",
     "@oxide/resolver-lib",
