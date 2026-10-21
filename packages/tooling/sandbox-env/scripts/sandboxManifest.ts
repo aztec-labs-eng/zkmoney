@@ -51,6 +51,9 @@ const BRIDGE_FIELDS = new Set([
 const sharedFields = (entry: SandboxDeployment): [string, unknown][] =>
   Object.entries(entry).filter(([key]) => !BRIDGE_FIELDS.has(key))
 
+const bridgeFields = (entry: SandboxDeployment): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(entry).filter(([key]) => BRIDGE_FIELDS.has(key)))
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /**
@@ -80,9 +83,7 @@ export function sandboxManifestDocument(manifest: SandboxManifest): {
       }
       return {
         ...shared,
-        bridges: entries.map((entry) =>
-          Object.fromEntries(Object.entries(entry).filter(([key]) => BRIDGE_FIELDS.has(key))),
-        ),
+        bridges: entries.map(bridgeFields),
       }
     }),
   }
@@ -361,7 +362,10 @@ function assertFrozenFields(previous: SandboxDeployment, next: SandboxDeployment
 const sameDeployment = (a: SandboxDeployment, b: SandboxDeployment): boolean =>
   sharedFields(a).every(([key, value]) => MUTABLE_FIELDS.has(key) || same(value, b[key]))
 
-/** The manifest with `entry` replacing the entry of its portal in place, or appended. */
+/**
+ * The manifest with `entry` replacing the entry of its portal in place, or appended. The other bridges of its label
+ * take its deployment fields, keeping the deployment's first `deployedAt`.
+ */
 export function upsertDeployment(
   manifest: SandboxManifest,
   entry: SandboxDeployment,
@@ -381,11 +385,18 @@ export function upsertDeployment(
     )
   }
   const previous = manifest.deployments.find((d) => sameAddress(d.portal, entry.portal))
-  if (!previous) return sandboxManifest([...others, entry])
-  assertFrozenFields(previous, entry)
+  if (previous) assertFrozenFields(previous, entry)
+  const deployedAt = (previous ?? others.find((d) => d.label === entry.label))?.deployedAt
+  const placed = deployedAt === undefined ? entry : { ...entry, deployedAt }
+  const shared = Object.fromEntries(sharedFields(placed))
+  const deployments = previous
+    ? manifest.deployments.map((d) => (d === previous ? placed : d))
+    : [...others, placed]
   return sandboxManifest(
-    manifest.deployments.map((d) =>
-      d === previous ? { ...entry, deployedAt: previous.deployedAt } : d,
+    deployments.map((d) =>
+      d !== placed && d.label === entry.label
+        ? ({ ...shared, ...bridgeFields(d) } as SandboxDeployment)
+        : d,
     ),
   )
 }

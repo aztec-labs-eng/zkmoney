@@ -433,7 +433,16 @@ describe("a deployment with two bridges", () => {
     const [sky] = sandboxBridges(twoRows(), { ...META, enclaveUrl: "http://x/rpc" })
     const republished = upsertDeployment(live, sky!)
     expect(republished.deployments.map((d) => d.portal)).toEqual([A("51"), L1("1")])
-    expect(republished.deployments[0]?.enclaveUrl).toBe("http://x/rpc")
+    expect(republished.deployments.map((d) => d.enclaveUrl)).toEqual([
+      "http://x/rpc",
+      "http://x/rpc",
+    ])
+    expect(republished.deployments.map((d) => d.deployedAt)).toEqual(
+      live.deployments.map((d) => d.deployedAt),
+    )
+    expect(sandboxManifestDocument(republished).deployments[0]).toMatchObject({
+      enclaveUrl: "http://x/rpc",
+    })
     expect(nextSandboxLabel(live)).toBe("sandbox-1")
     const rolled = upsertDeployment(
       live,
