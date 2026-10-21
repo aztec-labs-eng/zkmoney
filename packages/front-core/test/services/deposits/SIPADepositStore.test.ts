@@ -328,6 +328,28 @@ describe("SIPADepositStore version 2 migration", () => {
     expect(await store.migrateSweepRows(NETWORK, PINNED)).toEqual([])
   })
 
+  it("gives the latest sweep the record's fee, and no older sweep a guessed one", async () => {
+    const store = await storeWith([
+      v1({
+        netAmount: "990000000000000000",
+        fee: "10000000000000000",
+        inboxIndex: "7",
+        sweepTxHash: "0xsweep7" as Hash,
+        tokenAddress: PINNED.token.address,
+        sweeps: [
+          { inboxIndex: "3", sweepTxHash: "0xsweep3" as Hash, netAmount: "500000000000000000" },
+          { inboxIndex: "7", sweepTxHash: "0xsweep7" as Hash, netAmount: "990000000000000000" },
+        ],
+      }),
+    ])
+
+    await store.migrateSweepRows(NETWORK, PINNED)
+
+    const [older, latest] = store.get(SIPA_ADDR)!.sweeps!
+    expect(older!.fee).toBeUndefined()
+    expect(latest!.fee).toBe("10000000000000000")
+  })
+
   it("keeps an unswept record's funding token and stamps only its version", async () => {
     const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address
     const store = await storeWith([

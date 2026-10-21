@@ -269,10 +269,15 @@ function withSweepRows(record: SIPADepositRecord, pinned: SipaSweepRow): SIPADep
     tokenSymbol: pinned.token.symbol,
     tokenDecimals: pinned.token.decimals,
   }
+  // The record's fee is its latest sweep's; no older sweep's fee is known.
+  const feeOf = (sweep: SIPASweep) =>
+    record.fee !== undefined && sweep.inboxIndex === record.inboxIndex ? { fee: record.fee } : {}
   return {
     ...record,
     version: SIPA_DEPOSIT_RECORD_VERSION,
-    ...(record.sweeps ? { sweeps: record.sweeps.map((sweep) => ({ ...row, ...sweep })) } : {}),
+    ...(record.sweeps
+      ? { sweeps: record.sweeps.map((sweep) => ({ ...row, ...feeOf(sweep), ...sweep })) }
+      : {}),
   }
 }
 
