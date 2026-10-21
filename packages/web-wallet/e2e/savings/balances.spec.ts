@@ -121,8 +121,18 @@ async function move(
     await sheet.getByLabel("Confirm you have read and accept the terms").check()
   const confirm = sheet.getByRole("button", { name: "Confirm move" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
-  await confirm.click()
-  await expect(sheet).toBeHidden({ timeout: 300_000 })
+  const changed = sheet.getByRole("status").filter({ hasText: /^Fees went up since your review:/ })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await confirm.click()
+    await expect
+      .poll(async () => !(await sheet.isVisible()) || (await changed.isVisible()), {
+        timeout: 300_000,
+      })
+      .toBe(true)
+    if (!(await sheet.isVisible())) break
+    await expect(changed).toContainText("Nothing was sent.")
+  }
+  await expect(sheet).toBeHidden()
 
   // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
   await page.getByRole("button", { name: "Select account" }).click()

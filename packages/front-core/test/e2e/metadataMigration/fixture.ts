@@ -8,6 +8,8 @@ import {
   deployDepositSubsidy,
   deployOperationExecutor,
   encodeAddAuthKey,
+  TestERC20Abi,
+  TestERC20Bytecode,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   setUserRecord,
@@ -17,7 +19,7 @@ import {
 } from "@oxide/l1-contracts"
 import type { MetadataDestination } from "@obsidion/sdk"
 import { createWalletClient, http, toHex, type Address, type Hex } from "viem"
-import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
+import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { p256 } from "@noble/curves/p256"
 import { signMetadataConsent } from "../../../src/oxide/metadataConsent"
@@ -43,9 +45,34 @@ const ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
 /** The harness with a registration controller, NamePortal and account factory, gated by the test domain owner. */
-export function setupMigrationSandbox(): Promise<OxideTokenSandbox> {
+export async function setupMigrationSandbox(v5Source = false): Promise<OxideTokenSandbox> {
+  const relayerPrivateKey = v5Source ? generatePrivateKey() : undefined
+  let existingTestToken: Address | undefined
+  if (relayerPrivateKey) {
+    // The pinned v5 runner grants itself minting rights through owner() and addMinter().
+    const client = createExtendedL1Client([L1_URL], relayerPrivateKey, foundry)
+    await client.request({
+      method: "anvil_setBalance" as never,
+      params: [client.account.address, toHex(10n ** 21n)] as never,
+    })
+    const token = await deployL1Contract(client, TestERC20Abi, TestERC20Bytecode, [
+      "BOLD",
+      "BOLD",
+      client.account.address,
+    ])
+    existingTestToken = token.address.toString() as Address
+    const hash = await client.writeContract({
+      address: existingTestToken,
+      abi: TestERC20Abi,
+      functionName: "addMinter",
+      args: [client.account.address],
+    })
+    await client.waitForTransactionReceipt({ hash })
+  }
   const domainOwner = privateKeyToAccount(METADATA_DOMAIN_KEY).address
   return setupOxideTokenSandbox({
+    existingTestToken,
+    relayerPrivateKey,
     registration: {
       domainOwner,
       feeBeneficiary: domainOwner,

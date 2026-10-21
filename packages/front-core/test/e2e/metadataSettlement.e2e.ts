@@ -134,7 +134,7 @@ describe("funded metadata migration through the real relayer", () => {
   let sourceWallet: SourceChain["wallet"] | undefined
   let v5Source: V5FrozenSource | undefined
   beforeAll(async () => {
-    sandbox = await setupMigrationSandbox()
+    sandbox = await setupMigrationSandbox(MODES[0] === "v5-frozen")
     sweep = await deployMigrationSweep(sandbox)
   })
   afterEach(async () => {
