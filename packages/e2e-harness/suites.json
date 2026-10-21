@@ -97,6 +97,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "pots-standalone",
+    "runner": "playwright",
+    "path": "pots/standalone.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-takeover",
     "runner": "playwright",
     "path": "payments/takeover.spec.ts",
