@@ -9,8 +9,13 @@ import {
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useActionGuard } from "../../features/actionGate"
+import { isDemoMode } from "../../dev/demoFlag"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import {
+  DEFAULT_DECIMALS,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+  WALLET_TOKEN_SYMBOL,
+} from "@obsidion/core/constants"
 import type { TokenService } from "@obsidion/sdk"
 import {
   ActivityListRow,
@@ -596,6 +601,12 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
   return fee > sweepFee ? fee - sweepFee : 0n
 }
 
+/** Demo mode boots no token service; its fixtures are in the wallet token. */
+const DEMO_WALLET_TOKEN: ActivityCsvToken = {
+  symbol: WALLET_TOKEN_SYMBOL,
+  decimals: DEFAULT_DECIMALS,
+}
+
 /** How long a failed read of the Main token's metadata waits before reading again. */
 const WALLET_TOKEN_RETRY_MS = 10_000
 
@@ -631,7 +642,9 @@ export function useActivityEntries(): ActivityEntriesState {
   const directory = useContactsDirectory()
   const { tokenService, activeTokenAddress, balanceReadAt } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
-  const walletToken = useWalletToken(tokenService)
+  const walletToken =
+    useWalletToken(tokenService) ??
+    (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
