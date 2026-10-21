@@ -122,6 +122,16 @@ That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bun
 
 The proxy runs in the VPC, so its calls to `api.<zone>` leave through the tier's NAT. The backend WAF allows those NAT addresses before any rate rule.
 
+## Android asset links
+
+An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex, which serves nothing else.
+
+`web_wallet_android_apps` in `iac/zkmoney-app/environment.tf` lists the apps per tier. When a tier lists any, the apex becomes an alias of the wallet distribution (the edge certificate gains the apex as a second name) and an A record points it there. The viewer-request function answers the apex with the generated JSON for GET and HEAD `/.well-known/assetlinks.json`, without basic auth, and 404 for everything else.
+
+Check it with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://staging.zk.money&relation=delegate_permission/common.get_login_creds`.
+
+Prod's RP is `auth.zk.money`, served by auth-web, so prod's asset links belong in `packages/auth-web/public/.well-known/`.
+
 ## PR previews
 
 A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `next` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).
