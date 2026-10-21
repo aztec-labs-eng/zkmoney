@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { pauseWhenHidden } from "../platform/visibilityScheduler"
 import { Warning } from "./Warning"
 
 // ponytail: hard-coded window; delete this notice once it has passed.
@@ -17,7 +18,17 @@ function readDismissed(): boolean {
 /** Warns ahead of planned downtime; gone once the window ends or the user dismisses it. */
 export function MaintenanceNotice() {
   const [dismissed, setDismissed] = useState(readDismissed)
-  if (dismissed || Date.now() >= MAINTENANCE_ENDS) return null
+  const [ended, setEnded] = useState(() => Date.now() >= MAINTENANCE_ENDS)
+  // Home can stay open past the end, so keep checking.
+  useEffect(() => {
+    if (ended) return
+    const timer = pauseWhenHidden.setInterval(
+      () => setEnded(Date.now() >= MAINTENANCE_ENDS),
+      60_000,
+    )
+    return () => pauseWhenHidden.clearInterval(timer)
+  }, [ended])
+  if (dismissed || ended) return null
   const dismiss = () => {
     setDismissed(true)
     try {
