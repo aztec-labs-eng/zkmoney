@@ -195,8 +195,6 @@ export const useAsset = (options?: UseAssetOptions) => {
             options?.relayerUrl,
             options?.relayerHeaders,
           )
-      setTokenService(newTokenService)
-
       const tokenStorage = TokenStorage.get()
       const stored = await tokenStorage.getTokens()
       for (const symbol of options?.initialTokensToLoad ?? []) {
@@ -217,6 +215,8 @@ export const useAsset = (options?: UseAssetOptions) => {
           decimals: constEntry.decimals,
         })
       }
+      // Published once the rows exist: the decimals repair it starts checks the row this loop writes.
+      setTokenService(newTokenService)
       if (!cancelled) setTokenRowsVersion((v) => v + 1)
     }
 
