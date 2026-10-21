@@ -40,3 +40,5 @@ export * from "./migrationDeposit.js"
 export * from "./FrozenMetadataMigrationSource.js"
 export * from "./FrozenRefundMigrationRuntime.js"
 export * from "./sourceGenerationRuntime.js"
+
+export { chunkedContractEvents } from "./l1Logs.js"

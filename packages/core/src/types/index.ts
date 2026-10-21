@@ -536,6 +536,7 @@ export type {
   MigrationFundingBatch,
 } from "./metadataMigration.js"
 export type {
+  SourceSavingsMove,
   SourceAccountKeys,
   SourceGenerationModule,
   SourceGenerationOpenParams,

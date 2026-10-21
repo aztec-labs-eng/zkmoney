@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const h = vi.hoisted(() => ({
   resolverSender: `0x${"ab".repeat(32)}`,
   reconcile: vi.fn(),
+  savingsDeposits: vi.fn(async () => [] as unknown[]),
   recordPending: vi.fn(),
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
@@ -16,7 +17,9 @@ const h = vi.hoisted(() => ({
   sourceChain: vi.fn(),
   isReadableSource: vi.fn(),
   otherSources: vi.fn(),
-  readSipaDepositsConsumed: vi.fn(async (_node: unknown, _scope: unknown, _keys: unknown[]) => [false]),
+  readSipaDepositsConsumed: vi.fn(async (_node: unknown, _scope: unknown, _keys: unknown[]) => [
+    false,
+  ]),
   serviceDeps: [] as unknown[],
 }))
 
@@ -58,6 +61,9 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/features/migration/sourceSavingsDeposits", () => ({
+  sourceSavingsDeposits: h.savingsDeposits,
+}))
 vi.mock("../src/features/migration/historicTokenContext", () => ({
   sourceChain: h.sourceChain,
   isReadableSource: h.isReadableSource,
@@ -112,6 +118,23 @@ beforeEach(() => {
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
+  it("includes the deposits of Savings moves in the frozen source check", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+    h.probe.mockResolvedValue([])
+    const deposit = { messageKey: "sky-deposit", amount: "40000000000000000000" }
+    h.savingsDeposits.mockResolvedValueOnce([deposit])
+    h.frozenSourceSummary.mockImplementationOnce(async ({ depositDescriptors }) => ({
+      notes: 0n,
+      deposits: (await depositDescriptors()).length,
+    }))
+    await probeAccountResiduals(wallet, account)
+    await expect(h.probe.mock.calls[0]![0].frozenSource(tuple, async () => [])).resolves.toEqual({
+      notes: 0n,
+      deposits: 1,
+    })
+  })
+
   it("keeps an incomplete scan so an empty result never reads as drained", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
@@ -138,7 +161,7 @@ describe("probeAccountResiduals — frozen sources", () => {
       h.probe.mock.calls[0]![0].frozenSource(tuple, depositDescriptors),
     ).resolves.toEqual({ notes: 9n, deposits: 1 })
     expect(h.frozenSourceSummary).toHaveBeenCalledWith(
-      expect.objectContaining({ wallet, account, tuple, depositDescriptors }),
+      expect.objectContaining({ wallet, account, tuple, depositDescriptors: expect.any(Function) }),
     )
   })
 
@@ -240,7 +263,10 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     await expect(
       h.probe.mock.calls[0]![0].frozenSource(tuple, depositDescriptors),
     ).resolves.toEqual({ notes: 9n, deposits: 1, waiting: 2, waitingAmount: 7n })
-    expect(session.frozenSummary).toHaveBeenCalledWith({ tuple, depositDescriptors })
+    expect(session.frozenSummary).toHaveBeenCalledWith({
+      tuple,
+      depositDescriptors: expect.any(Function),
+    })
     expect(h.frozenSourceSummary).not.toHaveBeenCalled()
   })
 

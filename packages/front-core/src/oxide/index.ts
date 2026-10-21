@@ -33,3 +33,5 @@ export * from "./sipaProcessingObserver"
 export * from "./metadataConsent"
 export * from "./metadataMigrationBinding"
 export * from "./resolverPayments"
+
+export * from "./refundableSavingsDeposits"

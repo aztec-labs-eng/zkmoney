@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 3
+export const SOURCE_GENERATION_PROTOCOL = 4
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -64,6 +64,14 @@ export interface SourceRefundRuntime {
   refunded(ids: string[]): Promise<boolean>
 }
 
+/** A verified Savings withdrawal memo, with plain fields across Aztec generations. */
+export interface SourceSavingsMove {
+  direction: "in" | "out"
+  factory: string
+  nonce: string
+  recipientCommitment: string
+}
+
 /** The account on one source rollup, read through a PXE of the source release. */
 export interface SourceGenerationSession {
   /** The account's L2 address on the source rollup. */
@@ -91,6 +99,8 @@ export interface SourceGenerationSession {
       recipientCommitment: string
     }[]
   >
+  /** Savings moves recovered from this account's withdrawals on the source token. */
+  savingsMoves(o: { tuple: OxideEnvTuple }): Promise<SourceSavingsMove[]>
   /** What a frozen portal can still refund, or `undefined` while it is live. Amounts decimal. */
   frozenSummary(o: {
     tuple: OxideEnvTuple

@@ -22,7 +22,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { getRetiredRollupSources, l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -32,6 +32,7 @@ import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
+import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 
@@ -72,16 +73,23 @@ export async function createWebMetadataMigration(params: {
     chain?.kind === "pxe"
       ? await historicTokenContext(chain.wallet, chain.account, params.historic)
       : undefined
-  const depositDescriptors = async () =>
-    (
-      await sourceSweptDeposits({
-        chain: chain!,
-        tuple: params.historic,
-        publicClient: client,
-        masterSecret: keys.secretKey,
-        scanHead: await client.getBlockNumber({ cacheTime: 0 }),
-      })
-    ).descriptors
+  const depositDescriptors = async () => {
+    const scan = {
+      chain: chain!,
+      tuple: params.historic,
+      publicClient: client,
+      masterSecret: keys.secretKey,
+      scanHead: await client.getBlockNumber({ cacheTime: 0 }),
+    }
+    const [sipas, savings] = await Promise.all([
+      sourceSweptDeposits(scan),
+      sourceSavingsDeposits({
+        ...scan,
+        sourceTuples: [params.historic, ...(await getRetiredRollupSources(config))],
+      }),
+    ])
+    return [...new Map([...sipas.descriptors, ...savings].map((d) => [d.messageKey, d])).values()]
+  }
   return createMetadataMigrationSession({
     wallet: params.wallet,
     account: params.account,

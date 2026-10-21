@@ -8,9 +8,10 @@ import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
-import { deriveRefundableSipaSources } from "@obsidion/front-core"
+import { deriveRefundableSipaSources, savingsRoute } from "@obsidion/front-core"
 import {
   computeStealthRecipientHash,
+  createWithdrawEventSource,
   ContractService,
   createNode,
   fetchSipaEvents,
@@ -195,6 +196,29 @@ function session(o: {
             )
           ).toString(),
         })),
+      )
+    },
+
+    async savingsMoves({ tuple }) {
+      await registerClaimFpc(tuple)
+      await TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
+      const source = createWithdrawEventSource({
+        wallet,
+        tokenAddress: tuple.l2Token,
+        accountAddress: account.getAddress().toString(),
+      })
+      const events = await source.listWithdrawals(1, (await source.headBlock()) + 1)
+      return events.flatMap(({ sky }) =>
+        sky
+          ? [
+              {
+                direction: sky.route === savingsRoute("in") ? ("in" as const) : ("out" as const),
+                factory: sky.factory,
+                nonce: sky.nonce,
+                recipientCommitment: sky.recipientCommitment,
+              },
+            ]
+          : [],
       )
     },
 

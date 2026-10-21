@@ -94,6 +94,20 @@ beforeEach(() => {
 })
 
 describe("setupSipaDiscovery", () => {
+  it("finds a shared registry operator registered before the bridge deployed", async () => {
+    fetchRecordsMock.mockImplementation(async (_client, _registry, range) =>
+      range.fromBlock <= DEPLOY_BLOCK - 1n ? [RESOLVER_RECORD] : [],
+    )
+    await setupSipaDiscovery({
+      pxe: makePxe(),
+      node: makeNode(),
+      publicClient: CLIENT,
+      tuple: TUPLE,
+      network: SANDBOX,
+    })
+    await expect(fetchRecordsMock.mock.results[0]!.value).resolves.toEqual([RESOLVER_RECORD])
+  })
+
   it("registers the selected resolver's L2 sender, then the Broadcaster instance + artifact", async () => {
     const pxe = makePxe()
     const node = makeNode()
@@ -107,7 +121,7 @@ describe("setupSipaDiscovery", () => {
     })
 
     expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.accountMetadataRegistry, {
-      fromBlock: DEPLOY_BLOCK,
+      fromBlock: 0n,
       toBlock: HEAD,
     })
     expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
@@ -174,7 +188,7 @@ describe("setupSipaDiscovery", () => {
     })
 
     expect(fetchRecordsMock).toHaveBeenCalledWith(client, TUPLE.accountMetadataRegistry, {
-      fromBlock: DEPLOY_BLOCK,
+      fromBlock: 0n,
       toBlock: 980n,
     })
     expect(getBlockNumber).not.toHaveBeenCalled()
@@ -202,7 +216,7 @@ describe("setupSipaDiscovery", () => {
     expect(historicalRecordsMock).toHaveBeenCalledWith(
       CLIENT,
       TUPLE.accountMetadataRegistry,
-      { fromBlock: DEPLOY_BLOCK, toBlock: HEAD },
+      { fromBlock: 0n, toBlock: HEAD },
       expect.objectContaining({ forwardingTable: TUPLE.forwardingTable }),
     )
   })

@@ -55,9 +55,30 @@ describe("sourceSipaSources", () => {
       expect(h.history).toHaveBeenCalledWith(
         publicClient,
         "registry",
-        { fromBlock: 1n, toBlock: 42n },
+        { fromBlock: 0n, toBlock: 42n },
         expect.objectContaining({ forwardingTable: expectedTarget }),
       )
     },
   )
+  it("finds an operator registered before the source bridge deploys", async () => {
+    h.history.mockImplementation(async (_client, _registry, range) => {
+      if (range.fromBlock > 110n) throw new Error("No resolver registered in this range")
+      return [{ l2Address: h.sender }]
+    })
+    const sipaSources = vi.fn(async () => [])
+    await sourceSipaSources({
+      chain: { kind: "generation", session: { address: "account", sipaSources } as never },
+      tuple: {
+        portal: "0xabc",
+        accountMetadataRegistry: "registry",
+        deployedAtBlock: "112",
+      } as never,
+      publicClient: {} as never,
+      masterSecret: {} as never,
+      scanHead: 142n,
+    })
+    expect(sipaSources).toHaveBeenCalledWith(
+      expect.objectContaining({ resolverL2Addresses: [h.sender] }),
+    )
+  })
 })

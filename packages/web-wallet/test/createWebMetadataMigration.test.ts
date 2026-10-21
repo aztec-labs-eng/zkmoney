@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   localSource: vi.fn(),
   fromGeneration: vi.fn((runtime: unknown) => ({ converted: runtime })),
   sweptDeposits: vi.fn(),
+  savingsDeposits: vi.fn(async () => [] as unknown[]),
   updateBalance: vi.fn(),
   readSavingsPrice: vi.fn(),
   readSavingsVault: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 9n }),
+  getRetiredRollupSources: async () => [historic],
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "store" }))
@@ -55,6 +57,9 @@ vi.mock("../src/features/token/oxideToken", () => ({
 vi.mock("../src/features/migration/historicTokenContext", () => ({
   sourceChain: h.sourceChain,
   historicTokenContext: h.historicTokenContext,
+}))
+vi.mock("../src/features/migration/sourceSavingsDeposits", () => ({
+  sourceSavingsDeposits: h.savingsDeposits,
 }))
 vi.mock("../src/features/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: h.sweptDeposits,
@@ -100,6 +105,17 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
   beforeEach(() => {
     h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime } })
     h.sweptDeposits.mockResolvedValue({ descriptors: ["d"] })
+    h.savingsDeposits.mockResolvedValue([])
+  })
+
+  it("passes Savings deposits into the generation refund runtime and refreshes them on retry", async () => {
+    const deposit = { messageKey: "sky-deposit", amount: "40000000000000000000" }
+    h.savingsDeposits.mockResolvedValueOnce([deposit]).mockResolvedValueOnce([])
+    h.sweptDeposits.mockResolvedValue({ descriptors: [] })
+    await sourceFor()
+    const call = refundRuntime.mock.calls.at(-1)![0] as { depositDescriptors(): Promise<unknown> }
+    await expect(call.depositDescriptors()).resolves.toEqual([deposit])
+    await expect(call.depositDescriptors()).resolves.toEqual([])
   })
 
   it("refunds through the generation's runtime into the destination's executor", async () => {
@@ -152,9 +168,9 @@ describe("createWebMetadataMigration — retired holdings", () => {
   it("keeps the pinned deployment's holdings in DAI units", async () => {
     await sourceFor()
     await h.session.mock.calls[0]![0].holdings(10n, 9n)
-    expect(h.updateBalance).toHaveBeenCalledWith(
-      expect.any(String), "0xsource-token", 10n, 9n, { strict: true },
-    )
+    expect(h.updateBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 10n, 9n, {
+      strict: true,
+    })
     expect(h.readSavingsPrice).not.toHaveBeenCalled()
   })
 
@@ -167,8 +183,8 @@ describe("createWebMetadataMigration — retired holdings", () => {
     expect(h.readSavingsVault).toHaveBeenCalledWith(expect.anything(), "0xsavings")
     expect(h.readSavingsPrice).toHaveBeenCalledWith(expect.anything(), "0xvault")
     expect(h.savingsValue).toHaveBeenCalledWith(10n, 120n)
-    expect(h.updateBalance).toHaveBeenCalledWith(
-      expect.any(String), "0xsource-token", 12n, 9n, { strict: true },
-    )
+    expect(h.updateBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 12n, 9n, {
+      strict: true,
+    })
   })
 })
