@@ -8,6 +8,19 @@ Start with unreliable feedback and repeated contract compilation. Keep the packa
 
 This review uses `next` at [`df8e856144`](https://github.com/aztec-labs-eng/obsidion-wallet/commit/df8e856144d1c7a949e2d487a46fcf991f9a041f), fetched on October 21, 2026. The draft stack implements timing collection, separate E2E result artifacts, and one contract producer. Other ranked changes remain proposals or belong to existing PRs.
 
+## Expected gains
+
+These estimates describe the implemented stack. They exclude the separate reliability fixes and proposed result caching.
+
+| Scope | Expected gain | Limit |
+| --- | --- | --- |
+| [#2768: investigation and timing collector](https://github.com/aztec-labs-eng/obsidion-wallet/pull/2768) | Replace manual timing aggregation with one repeatable command. No direct CI runtime saving | Developer time saved depends on investigation frequency and is unmeasured |
+| [#2769: separate E2E results](https://github.com/aztec-labs-eng/obsidion-wallet/pull/2769) | Avoid large diagnostic downloads for routine analysis. The inspected run's result-only ZIP is about 9 KB versus 1.03 GB | Over 99.99% fewer downloaded bytes for that example. Tests and diagnostic storage remain unchanged |
+| [#2770: shared contract producer](https://github.com/aztec-labs-eng/obsidion-wallet/pull/2770) | Expect about six fewer runner-minutes when both existing paths otherwise compile missing contracts | Little direct wall-time gain because compilation currently runs in parallel. Warm-cache savings are smaller and unquantified |
+| Whole stack | Combine the compiler savings with cheap, repeatable diagnosis. Expect little direct reduction in merge feedback time | No compiler saving on runs without duplicate compilation. Product failures and E2E suite durations remain unchanged |
+
+The six-minute estimate rounds the removed package compiler's 355-second median. Net savings depend on setup and artifact transfer costs. The 9 KB ZIP comes from an offline recompression of the observed run's 27 result files, totaling 10,590 uncompressed bytes. It is a payload estimate, not a measured Actions upload. Package-only runs can become slower because the producer adds a job handoff. Validate the existing wall-time thresholds before merge.
+
 ## Compare the observed runs
 
 The initial sample contains the latest 100 `CI` runs at approximately 14:19 UTC. It contains 39 skipped PR runs, 22 cancelled PR runs, and ten queued PR runs. These counts describe a busy interval, not long-term failure rates. Draft gating explains skipped runs. Cancellation already exists, so adding cancellation is not an optimization opportunity.
