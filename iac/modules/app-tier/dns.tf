@@ -37,9 +37,11 @@ resource "aws_acm_certificate_validation" "alb" {
 }
 
 resource "aws_acm_certificate" "edge" {
-  provider          = aws.us_east_1
-  domain_name       = "*.${var.service_domain_zone}"
-  validation_method = "DNS"
+  provider    = aws.us_east_1
+  domain_name = "*.${var.service_domain_zone}"
+  # The wildcard does not cover the apex, which the wallet distribution answers as the passkey RP host.
+  subject_alternative_names = length(var.web_wallet_android_apps) > 0 ? [var.service_domain_zone] : []
+  validation_method         = "DNS"
 
   lifecycle { create_before_destroy = true }
 }
