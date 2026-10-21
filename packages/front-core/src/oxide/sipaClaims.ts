@@ -1602,9 +1602,19 @@ async function scanOne(due: DueScan): Promise<void> {
             fundingTokenDecimals: swept.token.decimals,
           }),
     })
-    // A sweep's fee is its own row's, read for this pass; the record's fee is its latest sweep's.
-    const rowFee = async (row: SipaRow) =>
-      feeOnRow(deps, deps.store.get(sipaAddress) ?? record, intent, row, await sweepFee(row))
+    // A sweep's fee is its own row's, read for this pass; the record's fee is its latest sweep's. A
+    // sweep keeps the fee a pass already saved for it, since the owner may reprice the row before
+    // the claim.
+    const rowFee = async (row: SipaRow) => {
+      const stored = deps.store.get(sipaAddress) ?? record
+      if (
+        stored?.inboxIndex === indexKey &&
+        stored.fee != null &&
+        pricedRow(deps, stored, intent) === row
+      )
+        return stored.fee
+      return feeOnRow(deps, stored, intent, row, await sweepFee(row))
+    }
 
     // A sweep claimed before the ledger existed gets its entry from the reads a claim makes.
     // Isolated: the ledger only reports, and a failed read leaves it to the next scan from the start.

@@ -2543,6 +2543,28 @@ describe("syncSipaDeposits observation windows", () => {
     expect(store.records.get(SIPA_A)?.pendingSweeps).toBeUndefined()
   })
 
+  it("claims a pending sweep at the fee saved for it, though the row was repriced since", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValueOnce([
+      { index: 7n, amount: 990_000n, blockNumber: HEAD - 5_000n, txHash: TX_HASH },
+    ])
+    mocks.isL1ToL2MessageReady.mockResolvedValueOnce(false)
+
+    await syncSipaDeposits(deps)
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "pendingClaim", fee: "100" })
+
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readDepositFee.mockResolvedValue(250n)
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      fee: "100",
+      sweeps: [expect.objectContaining({ inboxIndex: "7", fee: "100" })],
+    })
+  })
+
   it("processes a sweep that is both observed and pending once", async () => {
     const store = makeStore()
     store.cursor = HEAD - 1n
