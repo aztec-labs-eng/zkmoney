@@ -676,13 +676,14 @@ async function createSponsoredLinkFlow(
     human,
     { flavor, to: email, memo, operationId: op.operationId },
   )
-  const rowFields = (p: { secret: Fr; fallbackSecret: Fr }, url: string) => ({
+  // The row keeps the full link: refunds, migration and status reads decode it. Shares convert it.
+  const rowFields = (p: { secret: Fr; fallbackSecret: Fr }, link: PaymentLink) => ({
     payToEmailSecret: p.secret.toString(),
     fallbackSecret: p.fallbackSecret.toString(),
     fromClaimable: Number(windows.fromClaimable),
     untilClaimable: Number(windows.untilClaimable),
     refundableUntil: Number(windows.refundableUntil),
-    paylink: url,
+    paylink: `${location.origin}/link#${link.fragment}`,
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined
@@ -719,7 +720,7 @@ async function createSponsoredLinkFlow(
           }
           await TxLifecycleService.getInstance().patchPaylinkSynthRow(
             queueId,
-            rowFields(prepared, link.url),
+            rowFields(prepared, link),
           )
           opts.onLink?.(link)
         },
@@ -731,7 +732,7 @@ async function createSponsoredLinkFlow(
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The row now carries the tx-bearing link: later copies let a claimer read the memo.
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
-    await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
+    await finishPaylinkRow(queueId, params.txHash, rowFields(params, link))
   } catch (e) {
     throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {

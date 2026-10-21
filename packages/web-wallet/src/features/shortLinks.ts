@@ -9,18 +9,30 @@ function apex(): string | undefined {
   return getConfig().network === Network.MAINNET ? "https://zk.money" : "https://staging.zk.money"
 }
 
-/** The URL to share for a paylink fragment: the short link when the fragment carries its seed. */
-export function paylinkShareUrl(fragment: string): string {
-  let seed: Uint8Array | undefined
+function seedOf(fragment: string): Uint8Array | undefined {
   try {
-    seed = decodePaylinkInline(fragment).seed
+    return decodePaylinkInline(fragment).seed
   } catch {
-    seed = undefined
+    return undefined
   }
-  if (!seed) return `${location.origin}/link#${fragment}`
+}
+
+function shortPaylinkUrl(seed: Uint8Array): string {
   const short = encodeLinkFragment(LinkKind.Paylink, seed)
   const host = apex()
   return host ? `${host}/p#${short}` : `${location.origin}/link#${short}`
+}
+
+/** The URL to share for a row's stored full link: its short link, or the link as stored. */
+export function paylinkRowShareUrl(stored: string): string {
+  const seed = seedOf(stored.slice(stored.indexOf("#") + 1))
+  return seed ? shortPaylinkUrl(seed) : stored
+}
+
+/** The URL to share for a paylink fragment: the short link when the fragment carries its seed. */
+export function paylinkShareUrl(fragment: string): string {
+  const seed = seedOf(fragment)
+  return seed ? shortPaylinkUrl(seed) : `${location.origin}/link#${fragment}`
 }
 
 /** No tag in the path: a path reaches the host and link-preview bots, and the payload names the payee. */
