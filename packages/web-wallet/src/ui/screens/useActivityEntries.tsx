@@ -373,6 +373,13 @@ function bridgeItemTime(item: BridgeActivityItem): number {
   return item.record.endTime ?? item.record.startTime
 }
 
+/** A deposit row's ID: its address, plus the token when the row is another token the address credited. */
+function depositRowId(item: Extract<BridgeActivityItem, { kind: "bridge.sipaDeposit" }>): string {
+  return item.credit
+    ? `${item.record.sipaAddress}:${item.credit.toLowerCase()}`
+    : item.record.sipaAddress
+}
+
 /** What each recovery calls itself, in the words the detail sheet's button uses. */
 const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
   reclaim: "Reclaim funds",
@@ -1014,8 +1021,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const depositDetailItem = items.find(
     (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
       item.kind === "bridge.sipaDeposit" &&
-      !item.credit &&
-      item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
+      depositRowId(item).toLowerCase() === depositDetailId?.toLowerCase(),
   )
   const depositDetail = depositDetailItem?.record ?? null
   const tagDetail = items.find(
@@ -1278,14 +1284,11 @@ export function useActivityEntries(): ActivityEntriesState {
           exitTime !== undefined
             ? Math.max(pending ? 0 : bridgeItemTime(item), exitTime + 1)
             : bridgeItemTime(item)
+        const rowId = depositRowId(item)
         const openDetail = () => {
           setNotice(undefined)
-          setDepositDetailId(item.record.sipaAddress)
+          setDepositDetailId(rowId)
         }
-        // Another token the address credited is a row of its own; the address's detail covers it.
-        const rowId = item.credit
-          ? `${item.record.sipaAddress}:${item.credit.toLowerCase()}`
-          : item.record.sipaAddress
         const tag = registrationTagForDeposit(item.record.sipaAddress)
         // The tag's price came out of the deposit before it reached L2; its own row says where it went.
         const tagPrice = tagPriceOf(item.record)
