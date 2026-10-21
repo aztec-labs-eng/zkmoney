@@ -357,7 +357,8 @@ export async function runPotProposal(
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc(deps)
-    void notePotRuns(fragment, params, [result.txHash], reason)
+    // Before the run returns, so the read that shows it finds it ran here and the bell stays quiet.
+    await notePotRuns(fragment, params, [result.txHash], reason)
     void result.followUps.then(({ txHashes, error }) => {
       void notePotRuns(fragment, params, txHashes, reason)
       if (error) console.warn("[pots] payouts left to send", error)
