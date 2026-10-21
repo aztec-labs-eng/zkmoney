@@ -37,7 +37,7 @@ function fixture() {
     }),
     recoverRemaining: vi.fn(async () => {}),
   }
-  const drive = (opts?: { start?: boolean; signal?: AbortSignal; observeOnly?: boolean }) =>
+  const drive = (opts?: Parameters<typeof advanceMetadataMigration>[3]) =>
     advanceMetadataMigration(stored, steps, persist, opts)
   return { steps, observed, persist, drive, stored: () => stored }
 }
@@ -303,6 +303,33 @@ describe("shared metadata migration", () => {
     })
     await drive({ start: true })
     expect(stored().approvals).toEqual({ approved: 1, total: 3 })
+  })
+
+  it("saves what a start was quoted, and keeps it through later passes", async () => {
+    const { drive, stored } = fixture()
+    const summary = { fees: "1500000000000000000", approvals: 4 }
+    await drive({ start: true, summary })
+    expect(stored().summary).toEqual(summary)
+    await drive()
+    await drive({ start: true })
+    await drive({ observeOnly: true, summary: { fees: "1", approvals: 1 } })
+    expect(stored().summary).toEqual(summary)
+  })
+
+  it("saves a new start's quote before its approve step, so a cancel there keeps it", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    observed.complete = true
+    await drive({ start: true, summary: { fees: "1", approvals: 3 } })
+    expect(stored().phase).toBe("done")
+    const cancel = new AbortController()
+    steps.ready = vi.fn(async () => {
+      cancel.abort()
+      throw new Error("rpc down")
+    })
+    await drive({ start: true, signal: cancel.signal, summary: { fees: "2", approvals: 5 } })
+    expect(stored().summary).toEqual({ fees: "2", approvals: 5 })
   })
 
   it("runs the user's approve step on every start, published or not", async () => {
