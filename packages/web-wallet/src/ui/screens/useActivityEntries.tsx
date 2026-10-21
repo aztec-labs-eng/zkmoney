@@ -123,7 +123,13 @@ import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { useStaking } from "../../features/staking/stakingState"
-import { unstakeBurnIds, unstakeEntries } from "../../features/staking/UnstakeRow"
+import {
+  unstakeBurnIds,
+  unstakeEntries,
+  unstakeParts,
+  type UnstakePart,
+} from "../../features/staking/UnstakeRow"
+import { UnstakeDetailModal } from "../../features/staking/UnstakeDetailModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
@@ -606,7 +612,8 @@ export function useActivityEntries(): ActivityEntriesState {
     useMemo(getSavingsMoveStore, []),
   )
   const savingsSource = useSavingsSource()
-  const { unstakes } = useStaking()
+  const { unstakes, waitDays } = useStaking()
+  const [unstakeDetail, setUnstakeDetail] = useState<UnstakePart | null>(null)
   const unstakeBurns = useMemo(() => unstakeBurnIds(unstakes), [unstakes])
   const savingsPosition = useSavingsPosition().position
   const savingsSharePrice = savingsPosition?.sharePrice
@@ -1091,7 +1098,10 @@ export function useActivityEntries(): ActivityEntriesState {
         />
       ),
     })),
-    ...unstakeEntries(unstakes),
+    ...unstakeEntries(unstakes, (part) => {
+      setNotice(undefined)
+      setUnstakeDetail(part)
+    }),
     ...upgradeRuns.map(
       (run): ActivityEntry => ({
         id: `upgrade-run:${run.run}`,
@@ -1349,6 +1359,13 @@ export function useActivityEntries(): ActivityEntriesState {
       })()
     : null
 
+  // The open sheet follows its unstake as the sync loop updates it.
+  const unstakeDetailView =
+    unstakeDetail && unstakes.find((v) => v.record.id === unstakeDetail.record.id)
+  const unstakeDetailPart =
+    unstakeDetailView &&
+    unstakeParts(unstakeDetailView.record).find((p) => p.id === unstakeDetail!.id)
+
   return {
     entries,
     savingsEntries,
@@ -1383,6 +1400,14 @@ export function useActivityEntries(): ActivityEntriesState {
     savingsCsvSources: { moves: savingsMoves, burns },
     detailModals: (
       <>
+        {unstakeDetailView && unstakeDetailPart && (
+          <UnstakeDetailModal
+            part={unstakeDetailPart}
+            view={unstakeDetailView}
+            waitDays={waitDays}
+            onClose={() => setUnstakeDetail(null)}
+          />
+        )}
         {registrationDeposit?.modal}
         {liveDetail && (
           <TxDetailModal
