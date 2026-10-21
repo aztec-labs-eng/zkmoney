@@ -24,6 +24,7 @@ import {
   type PublicClient,
 } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { depositPayoutTokenFor } from "@oxide/l1-contracts"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -59,7 +60,12 @@ import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { sipaProcessingObserver } from "./sipaProcessing"
-import { loadDepositTokens, settlementOf, type DepositTokens } from "./loadDepositFacts"
+import {
+  loadDepositTokens,
+  settlementOf,
+  tokenMetadata,
+  type DepositTokens,
+} from "./loadDepositFacts"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
@@ -421,6 +427,22 @@ export function sweepRowOf(tokens: DepositTokens, token: Address): SweepRow | un
   }
 }
 
+/**
+ * The row a sweep of `token` settles on in a recorded table, which the current one may no longer list: the token's
+ * own, or the row token Oxide's SIPA swaps it into on `chainId`.
+ */
+export async function recordedSweepRow(
+  chainId: number | bigint,
+  token: Address,
+  decimalsOf: (token: Address) => Promise<number>,
+): Promise<SweepRow> {
+  const sent = EthAddress.fromString(token)
+  const payout = depositPayoutTokenFor(BigInt(chainId), sent)
+  const rowToken = payout.equals(sent) ? token : (payout.toString() as Address)
+  const [decimals, rowDecimals] = await Promise.all([decimalsOf(token), decimalsOf(rowToken)])
+  return { rowToken, decimals, balanceScale: 10n ** BigInt(Math.max(rowDecimals - decimals, 0)) }
+}
+
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
 export async function selfSweep(
   record: SIPADepositRecord,
@@ -431,13 +453,18 @@ export async function selfSweep(
   const tuple = await getOxideTuple(config)
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
-  const route = sipaRecordRoute(record) ?? {
+  const recorded = sipaRecordRoute(record)
+  const route = recorded ?? {
     forwardingTable: manifest.forwardingTable,
     intent: sipaRecordIntent(record.intent),
   }
-  // The swept token's own row prices the sweep and caps it.
+  // The swept token's own row prices the sweep and caps it, in the table the address was made under.
   const token = record.tokenAddress ?? manifest.token
-  const row = sweepRowOf(await loadDepositTokens(config, sipaIntentName(route.intent)), token)
+  const row = recorded
+    ? await recordedSweepRow(config.l1ChainId, token, (t) =>
+        tokenMetadata(config, t).then((m) => m.decimals),
+      )
+    : sweepRowOf(await loadDepositTokens(config, sipaIntentName(route.intent)), token)
   if (!row) {
     throw new SweepRefusedError(
       `The network has no route for ${
