@@ -261,6 +261,13 @@ export const OXIDE_L1_BOOTSTRAP_KEY_LABEL = "oxide:l1-bootstrap"
  */
 export const OXIDE_SELF_SIPA_KEY_LABEL = "oxide:self-sipa"
 
+/**
+ * Label the account's Aztec secret key is derived from the master secret under. The suffix counts
+ * rotations of this derivation, not releases (see docs/account/README.md, "Key and address
+ * derivation"); a different label silently derives a different account for the same passkey.
+ */
+export const ACCOUNT_SECRET_KEY_LABEL = "obsidion.wallet.account.secret.v1"
+
 /** Header carrying the bootstrap key's request-auth signature for the claim server's `/domain/sign`. */
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 

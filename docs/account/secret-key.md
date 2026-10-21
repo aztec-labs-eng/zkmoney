@@ -12,7 +12,7 @@ the secret-key half of the account model; the contract / signing / recovery mach
 > **Naming.** The code says **Obsidion**; the product ships as **zk.money**. Same thing.
 
 **Audience:** internal engineers working on the web wallet. Assumes the account-model basics in
-[`README.md`](./README.md#the-secret-key-msk) (MSK → `deriveKeys`, plus the passkey's committed
+[`README.md`](./README.md#the-secret-key-msk) (MSK → account secret key → `deriveKeys`, plus the passkey's committed
 public key → address; the MSK _is_ your private state, the passkey signs and is part of the
 address).
 
