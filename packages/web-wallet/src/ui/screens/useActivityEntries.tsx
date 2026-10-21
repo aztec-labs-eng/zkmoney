@@ -118,6 +118,8 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
+import { useStaking } from "../../features/staking/stakingState"
+import { unstakeBurnIds, unstakeEntries } from "../../features/staking/UnstakeRow"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
@@ -595,6 +597,8 @@ export function useActivityEntries(): ActivityEntriesState {
     useMemo(getSavingsMoveStore, []),
   )
   const savingsSource = useSavingsSource()
+  const { unstakes } = useStaking()
+  const unstakeBurns = useMemo(() => unstakeBurnIds(unstakes), [unstakes])
   const savingsPosition = useSavingsPosition().position
   const savingsSharePrice = savingsPosition?.sharePrice
   const savingsTiming = useSavingsMoveTiming()
@@ -1080,6 +1084,7 @@ export function useActivityEntries(): ActivityEntriesState {
         />
       ),
     })),
+    ...unstakeEntries(unstakes),
     ...upgradeRuns.map(
       (run): ActivityEntry => ({
         id: `upgrade-run:${run.run}`,
@@ -1146,7 +1151,7 @@ export function useActivityEntries(): ActivityEntriesState {
     }),
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
-        if (item.record.groupId) return []
+        if (item.record.groupId || unstakeBurns.has(item.record.localId)) return []
         // A Savings move's burn: one row for the move, as Main sees it.
         if (item.record.skyMove) {
           const move: SavingsMoveRecord = savingsMoves.find(
