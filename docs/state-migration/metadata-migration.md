@@ -30,7 +30,7 @@ The migration is a saved state machine that takes at most one transaction step p
 
 ## Sources
 
-The source funds the SIPA with a first batch, then moves the rest into ordinary DepositSIPAs under recurring sponsorship. A source portal must escrow the destination's underlying asset; nothing is converted. The migration completes when the destination has received every batch and a fresh scan of the source, read at its tip, finds nothing a batch can afford.
+The source funds the SIPA with a first batch, then moves the rest into ordinary DepositSIPAs under recurring sponsorship. A source portal must escrow the destination's underlying asset; nothing is converted. The migration completes when every batch's deposit has settled on the destination, credited or not (one recovered to Ethereum brings nothing), and a fresh scan of the source, read at its tip, finds nothing a batch can afford.
 
 - **No source funds:** the user funds the SIPA from L1.
 - **Live portal:** a sponsored private withdrawal into the SIPA through the source's plain withdrawal executor. Each exit pays the relayer tip and the source portal's funding cut, and takes at most the portal's per-operation amount cap, so a larger balance moves in several batches. A live source must share the destination's rollup.

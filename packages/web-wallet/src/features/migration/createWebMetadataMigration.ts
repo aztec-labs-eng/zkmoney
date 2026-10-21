@@ -89,6 +89,12 @@ export async function createWebMetadataMigration(params: {
         { strict: true },
       )
     },
+    deposit: async (sipa) => {
+      checkSession()
+      const deposits = SIPADepositStore.get(webStorage)
+      await deposits.load()
+      return deposits.get(sipa)
+    },
     // Seeded exactly like a registration address (registrationDepositSeed.ts): the rail's known-
     // address scan picks it up and claims its sweep from then on, same as any other tracked SIPA.
     seedFunding: async (sipa, resolution) => {
