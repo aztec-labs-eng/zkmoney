@@ -4,6 +4,10 @@
 # behavior reaches its upstreams through the module's generic proxy Lambda, whose route table
 # lives in the web-wallet/ secret bundle (iac/secrets/manifest.json).
 
+locals {
+  web_wallet_apex = length(var.web_wallet_android_apps) > 0 || var.web_wallet_apex_links
+}
+
 module "web_wallet" {
   count  = var.enable_web_wallet ? 1 : 0
   source = "./modules/web-wallet"
@@ -18,7 +22,8 @@ module "web_wallet" {
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
   basic_auth_required    = var.web_wallet_basic_auth_required
   web_acl_arn            = module.waf_web_wallet[0].web_acl_arn
-  rp_hostname            = length(var.web_wallet_android_apps) > 0 ? var.service_domain_zone : null
+  rp_hostname            = local.web_wallet_apex ? var.service_domain_zone : null
+  apex_links             = var.web_wallet_apex_links
   android_apps           = var.web_wallet_android_apps
 
   svc_proxy_subnet_ids         = module.core.private_subnet_ids
@@ -74,9 +79,10 @@ resource "aws_route53_record" "web_wallet" {
   }
 }
 
-# The passkey RP host, where Credential Manager reads the Android apps' asset links.
+# The zone apex on the wallet distribution: the passkey RP host, where Credential Manager reads the
+# Android apps' asset links, and the short-link host.
 resource "aws_route53_record" "web_wallet_rp" {
-  count = var.publish_dns && var.enable_web_wallet && length(var.web_wallet_android_apps) > 0 ? 1 : 0
+  count = var.publish_dns && var.enable_web_wallet && local.web_wallet_apex ? 1 : 0
 
   zone_id = data.aws_route53_zone.service.zone_id
   name    = var.service_domain_zone

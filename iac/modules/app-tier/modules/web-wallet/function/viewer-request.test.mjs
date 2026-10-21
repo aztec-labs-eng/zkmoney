@@ -19,13 +19,22 @@ const ASSET_LINKS = JSON.stringify([
 ])
 
 /** Renders the function as Terraform would and returns its handler bound to a KVS with `keys`. */
-function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError = null, rp = "", assetLinks = "[]") {
+function load(
+  keys,
+  canonical = CANONICAL,
+  basicAuthRequired = true,
+  readError = null,
+  rp = "",
+  assetLinks = "[]",
+  apexLinks = false,
+) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
     .replace("${wallet_hostname}", canonical)
     .replace("${basic_auth_required}", String(basicAuthRequired))
     .replace("${rp_hostname}", rp)
     // Terraform passes jsonencode(<json text>): a JS string literal.
     .replace("${asset_links}", JSON.stringify(assetLinks))
+    .replace("${apex_links}", String(apexLinks))
     .replace("import cf from 'cloudfront';", "")
     .replace("import crypto from 'crypto';", "")
   const context = {
@@ -193,6 +202,37 @@ test("RP host: only GET/HEAD /.well-known/assetlinks.json is served, without the
 test("RP host: without Android apps the apex is not special", async () => {
   const handler = load({}, CANONICAL, false)
   assert.equal((await handler(request(RP, "/.well-known/assetlinks.json"))).statusCode, 404)
+})
+
+test("apex short links: /p, /r, /connect and /pay/<tag> redirect to the wallet's pages, without the credential", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, RP, ASSET_LINKS, true)
+  for (const [uri, page] of [
+    ["/p", "/link"],
+    ["/r", "/request"],
+    ["/connect", "/connect"],
+    ["/pay/river", "/pay/river"],
+  ]) {
+    for (const method of ["GET", "HEAD"]) {
+      const res = await handler(request(RP, uri, undefined, method))
+      assert.equal(res.statusCode, 302, `${method} ${uri}`)
+      assert.equal(res.headers.location.value, `https://${CANONICAL}${page}`)
+    }
+  }
+  assert.equal((await handler(request(RP, "/.well-known/assetlinks.json"))).statusCode, 200)
+  for (const [uri, method] of [
+    ["/", "GET"],
+    ["/link", "GET"],
+    ["/p/extra", "GET"],
+    ["/pay/a/b", "GET"],
+    ["/p", "POST"],
+  ]) {
+    assert.equal((await handler(request(RP, uri, CREDENTIAL, method))).statusCode, 404, `${method} ${uri}`)
+  }
+})
+
+test("apex short links: off, the apex redirects nothing", async () => {
+  const handler = load({}, CANONICAL, false, null, RP, ASSET_LINKS)
+  assert.equal((await handler(request(RP, "/p"))).statusCode, 404)
 })
 
 test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
