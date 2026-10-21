@@ -40,6 +40,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { runUserFlow } from "../provingGate"
+import { SavingsQuoteChangedError } from "../savings/quoteChanged"
 import { getConfig } from "../../config/env"
 import { useBack, useCopy } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
@@ -252,6 +253,7 @@ export function SplitLinkScreen({
   const [price, setPrice] = useState<SavingsPrice>()
   const [versionProblem, setVersionProblem] = useState<string | null>()
   const [addressProblem, setAddressProblem] = useState<string>()
+  const [requoted, setRequoted] = useState<{ atomic: bigint; fee: bigint; message: string }>()
   const [potAddress, setPotAddress] = useState<string>()
   const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<Busy>()
@@ -842,16 +844,26 @@ export function SplitLinkScreen({
               onCopy={(a) => void copy(a)}
               {...(saves ? { feeFor: addFee } : {})}
               {...(addressProblem ? { addressProblem } : {})}
-              onAdd={(amount) =>
+              {...(requoted && { requoted })}
+              onAdd={(amount) => {
+                setRequoted(undefined)
                 void act("fund", async () => {
                   if (saves) {
-                    await addToSavingPot(deps, fragment, parseEscrowAmount(amount, decimals).atomic)
+                    const atomic = parseEscrowAmount(amount, decimals).atomic
+                    try {
+                      await addToSavingPot(deps, fragment, atomic)
+                    } catch (e) {
+                      if (!(e instanceof SavingsQuoteChangedError)) throw e
+                      // Nothing was sent: the next tap adds at the fee shown now.
+                      setRequoted({ atomic, fee: e.quote.fee, message: e.message })
+                      return
+                    }
                   } else {
                     await fundSplitLinkWeb(deps, params, amount)
                   }
                   setScreen("home")
                 })
-              }
+              }}
             />
           )
         ) : screen === "propose" ? (

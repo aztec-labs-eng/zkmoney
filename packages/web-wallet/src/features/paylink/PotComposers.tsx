@@ -341,6 +341,7 @@ export function PotAddView({
   onAdd,
   feeFor,
   addressProblem,
+  requoted,
 }: {
   view: PotView
   walletBalance: string
@@ -352,10 +353,14 @@ export function PotAddView({
   feeFor?: (atomic: bigint) => Promise<bigint>
   /** Why no address can be shown yet. */
   addressProblem?: string
+  /** Fees rose between the review and the add, which sent nothing: the new fee, for this amount. */
+  requoted?: { atomic: bigint; fee: bigint; message: string }
 }) {
   const [amount, setAmount] = useState("")
   const atomic = parseAtomic(amount, view.decimals)
-  const fee = useFee(feeFor, atomic)
+  const quoted = useFee(feeFor, atomic)
+  const rose = requoted && requoted.atomic === atomic ? requoted : undefined
+  const fee = rose ? { value: rose.fee } : quoted
   const overCap = view.saves && atomic !== undefined && atomic > TX_AMOUNT_CAP
   const underMin = fee.value !== undefined && atomic !== undefined && atomic < fee.value * 10n
   const valid = atomic !== undefined && atomic > 0n && !overCap && !underMin && !fee.error
@@ -419,6 +424,11 @@ export function PotAddView({
         {fee.error && (
           <span className="ww-pot-hint" data-tone="pink">
             {fee.error}
+          </span>
+        )}
+        {rose && (
+          <span className="ww-pot-hint" data-tone="pink">
+            {rose.message}
           </span>
         )}
         <div style={{ marginTop: 12 }}>

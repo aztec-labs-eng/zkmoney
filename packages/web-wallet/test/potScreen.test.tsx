@@ -11,7 +11,12 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { newPotProposal, potProposalToWire, type PotOutLeg, type PotProposal } from "@obsidion/sdk"
 import type { SplitLinkStatus } from "@obsidion/core/types"
-import { POT_OUT_STALE, PotOutRefusedError, type PotSignatureRow } from "@obsidion/front-core"
+import {
+  POT_OUT_STALE,
+  PotOutRefusedError,
+  type PotSignatureRow,
+  type SavingsQuote,
+} from "@obsidion/front-core"
 
 const POT = vi.hoisted(() => "0x" + "09".repeat(32))
 const M = (n: number) => AztecAddress.fromStringUnsafe("0x" + n.toString(16).padStart(64, "0"))
@@ -252,6 +257,7 @@ const { listLinkRecords } = await import("../src/features/paylink/linkRecords")
 const { accountLocalStorage } = await import("../src/platform/storage/accountLocalStorage")
 const { showReportableError } = await import("../src/errors/errorModal")
 const { trackBackgroundProve } = await import("../src/features/provingGate")
+const { SavingsQuoteChangedError } = await import("../src/features/savings/quoteChanged")
 type GroupTab = NonNullable<React.ComponentProps<typeof SplitLinkScreen>["groupTab"]>
 
 let container: HTMLDivElement
@@ -706,6 +712,25 @@ describe("pot that saves", () => {
     await click(button("Add $50"))
     expect(calls.add).toHaveBeenCalledWith(expect.anything(), "frag", usd(50))
     expect(calls.fund).not.toHaveBeenCalled()
+  })
+
+  it("shows fees that rose before the add inline, and adds at them on the next tap", async () => {
+    vi.mocked(showReportableError).mockClear()
+    calls.add.mockRejectedValueOnce(
+      new SavingsQuoteChangedError({ fee: usd(4) } as unknown as SavingsQuote),
+    )
+    await render()
+    await click(button("Add to the pot"))
+    await type("Amount", "50")
+    await act(async () => new Promise((r) => setTimeout(r, 350)))
+    await click(button("Add $50"))
+    expect(container.textContent).toMatch(
+      /Fees went up since your review: .* now\. Nothing was sent\./,
+    )
+    expect(container.textContent).toContain("Fee about $4")
+    expect(showReportableError).not.toHaveBeenCalled()
+    await click(button("Add $50"))
+    expect(calls.add).toHaveBeenCalledTimes(2)
   })
 
   it("waits out a background proof before it adds, so the two never prove at once", async () => {
