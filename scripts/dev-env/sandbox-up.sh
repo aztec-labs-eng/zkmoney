@@ -191,10 +191,15 @@ if ! port_in_use 5090; then
 fi
 
 # ── 2. Aztec local network ──────────────────────────────────────────────────
-aztec_up() { curl -sf -m 3 -X POST http://localhost:8080 -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
+# The rollup the stack deploys on. Another URL names a node that already runs, such as destinationRollup.sh's :8081.
+export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8080}"
+aztec_up() { curl -sf -m 3 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
 
 if aztec_up; then
-  say "aztec node already on 8080"
+  say "aztec node already on $AZTEC_NODE_URL"
+elif [ "$AZTEC_NODE_URL" != "http://localhost:8080" ]; then
+  echo "No aztec node on $AZTEC_NODE_URL. Start it first, e.g. packages/tooling/sandbox-env/scripts/destinationRollup.sh."
+  exit 1
 else
   say "starting aztec local network (30-60s)"
   source "$REPO_ROOT/scripts/dev-env/sandbox-publisher.sh"
@@ -330,12 +335,14 @@ fi
 say "oxide sandbox stack OK"
 
 # Sky savings beside it, as staging runs it. A no-op while the manifest's Sky portal is live.
-say "deploying Sky savings"
-(cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy-sky) > "$LOG_DIR/sky-deploy.log" 2>&1 || {
-  echo "Sky savings deploy failed (see $LOG_DIR/sky-deploy.log)"; exit 1; }
 SKY_REDEPLOYED=0
-grep -q "Wrote Sky savings" "$LOG_DIR/sky-deploy.log" && SKY_REDEPLOYED=1
-say "Sky savings OK"
+if [ "${SANDBOX_DAI_ONLY:-0}" != "1" ]; then
+  say "deploying Sky savings"
+  (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy-sky) > "$LOG_DIR/sky-deploy.log" 2>&1 || {
+    echo "Sky savings deploy failed (see $LOG_DIR/sky-deploy.log)"; exit 1; }
+  grep -q "Wrote Sky savings" "$LOG_DIR/sky-deploy.log" && SKY_REDEPLOYED=1
+  say "Sky savings OK"
+fi
 
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
 if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
@@ -410,7 +417,10 @@ LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
 # caught by its pid in seconds, so this number only has to be too large to hit by accident.
 LAUNCHER_READY_SECS="${LAUNCHER_READY_SECS:-480}"
 LAUNCHER_PID=""
-if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
+# PORT_OFFSET moves the launcher's per-generation services; see start-servers-sandbox.sh.
+ACCOUNT_PORT=$((5060 + ${PORT_OFFSET:-0}))
+RESOLVER_PORT=$((5070 + ${PORT_OFFSET:-0}))
+if wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_PORT/health 2; then
   say "backend services already up"
   # The launcher starts and registers Sky's enclave; on a warm start this does, when it is down or
   # Sky was just rebuilt.
@@ -451,7 +461,7 @@ else
     return "$rc"
   }
   wait_launcher_http http://localhost:8083/health 240 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_launcher_http http://localhost:5060/health 120 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:$ACCOUNT_PORT/health 120 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   # The relayer needs no user before a deposit is funded, and the specs spend their first minute
   # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
@@ -547,7 +557,7 @@ fi
 
 say "endpoint summary"
 UNHEALTHY=""
-for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
+for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$ACCOUNT_PORT/health" "$RESOLVER_PORT/health" "5090/health"; do
   code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p" || true)
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
@@ -575,7 +585,9 @@ if [ -n "$UNHEALTHY" ]; then
 fi
 echo "Stack is up. Next:"
 echo "  cd packages/web-wallet"
-echo "  ACCOUNT_SERVICE_TARGET=http://localhost:5060 \\"
+echo "  ACCOUNT_SERVICE_TARGET=http://localhost:$ACCOUNT_PORT \\"
+echo "    ENCLAVE_TARGET=http://localhost:$((5071 + ${PORT_OFFSET:-0})) \\"
+echo "    SKY_ENCLAVE_TARGET=http://localhost:$((5072 + ${PORT_OFFSET:-0})) \\"
 echo "    VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
 echo "    VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev   # app on :5173"
 echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"

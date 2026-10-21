@@ -99,6 +99,8 @@ import {
   deployNamePortal,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
+  deploySIPAFactory,
+  deploySIPAResolver,
   deployDepositSubsidy,
   deploySwapEscrowFactory,
   deployTeeRegistry,
@@ -107,6 +109,7 @@ import {
   readResolverOperator,
   setResolverOperator,
   updateRegistrationController,
+  updateResolver,
   type OxidePortalContract,
   type PortalArgs,
   type PortalFactoryContract,
@@ -1051,6 +1054,52 @@ async function deployNameRelay(c: {
 }
 
 /**
+ * Deploys a new name core on adopted accounts. The registry keeps existing names and points to the new resolver.
+ */
+async function deployNameCore(c: {
+  l1RpcUrl: string
+  relayerKey: Hex
+  domainOwnerKey: Hex
+  aztecRegistry: Address
+  registry: Address
+  accountFactory: Address
+  token: Address
+}): Promise<
+  Pick<
+    SharedAddresses,
+    | "sipaFactory"
+    | "sipaResolver"
+    | "resolverProofVerifier"
+    | "zkTranscriptLib"
+    | "namePortal"
+    | "registrationController"
+  >
+> {
+  const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
+  const deployer = privateKeyToAccount(c.relayerKey)
+  const walletClient = createWalletClient({
+    account: deployer,
+    chain: foundry,
+    transport: http(c.l1RpcUrl),
+  })
+  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, deployer.address)
+  const { verifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
+    walletClient,
+    publicClient,
+  )
+  const sipaResolver = await deploySIPAResolver(
+    walletClient,
+    publicClient,
+    c.registry,
+    sipaFactory,
+    verifier,
+  )
+  await updateResolver(walletClient as any, publicClient as any, c.registry, sipaResolver)
+  const relay = await deployNameRelay({ ...c, sipaFactory })
+  return { sipaFactory, sipaResolver, resolverProofVerifier: verifier, zkTranscriptLib, ...relay }
+}
+
+/**
  * Registrations commit to `SANDBOX_REGISTRATION_BENEFICIARY_ID` (1, the first operator-added funder),
  * but construction seeds only id 0; with a non-zero fee every sweep would revert on the missing
  * beneficiary. Add it right after deploy (registry-owner gated), asserting it lands on the expected id.
@@ -1087,6 +1136,8 @@ export async function deployLocalOxideSandbox(params: {
   pcr0: Buffer
   /** Adopt these shared L1 contracts (from a v4 band manifest) instead of deploying them. */
   adoptShared?: SharedAddresses
+  /** With `adoptShared`: keep only its accounts and token, and deploy a new name-core (another Oxide generation). */
+  newNameCore?: boolean
 }): Promise<OxideSandboxOutputs> {
   console.log(
     params.adoptShared
@@ -1175,7 +1226,21 @@ export async function deployLocalOxideSandbox(params: {
           functionName: "AZTEC_REGISTRY",
         })
       : undefined
-    if (reached && !l1.registryAddress.equals(EthAddress.fromString(reached as string))) {
+    if (params.newNameCore) {
+      console.log("Deploying a new name-core on the adopted accounts")
+      shared = {
+        ...shared,
+        ...(await deployNameCore({
+          l1RpcUrl: params.l1RpcUrl,
+          relayerKey,
+          domainOwnerKey,
+          aztecRegistry: l1.registryAddress.toString() as Address,
+          registry: shared.registry as Address,
+          accountFactory: shared.accountFactory as Address,
+          token: shared.token as Address,
+        })),
+      }
+    } else if (reached && !l1.registryAddress.equals(EthAddress.fromString(reached as string))) {
       console.log("The adopted NamePortal relays to another rollup; deploying one for this rollup")
       shared = {
         ...shared,
@@ -1353,7 +1418,9 @@ export async function deployLocalOxideSandbox(params: {
       proverSubsidy: proverSubsidy.toString(),
       plainWithdrawalExecutor: plainWithdrawalExecutor.toString(),
       // Staging publishes no metadata-update SIPA, so by default the wallet migrates intra-rollup here too.
-      ...(env("OXIDE_SANDBOX_METADATA_MIGRATION") === "1" ? { updateMetadataSIPAImplementation } : {}),
+      ...(env("OXIDE_SANDBOX_METADATA_MIGRATION") === "1"
+        ? { updateMetadataSIPAImplementation }
+        : {}),
       operationExecutor: operationExecutor.toString(),
       swapEscrowFactoryV2,
       l2Token: l2Token.toString(),
@@ -1471,6 +1538,7 @@ is already set, it skips deployment and only writes config from those supplied a
         aztecNodeUrl,
         pcr0: pcr0Bytes(pcr0Hex),
         adoptShared,
+        newNameCore: env("OXIDE_SANDBOX_NEW_NAME_CORE") === "1",
       })
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",
