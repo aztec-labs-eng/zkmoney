@@ -67,7 +67,7 @@ export class SuiteRunner {
           E2E_PXE_DIRECTORY: resolve(this.config.resultsDir, "state", suite.id, "pxe"),
           E2E_REPORT_DIR: report,
         },
-        timeouts.suite,
+        suite.timeoutMinutes ? suite.timeoutMinutes * 60_000 : timeouts.suite,
       )
     } catch (cause) {
       error = cause

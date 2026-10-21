@@ -14,6 +14,8 @@ export type Suite = {
   phase: SuitePhase
   canary?: boolean
   order?: number
+  /** Minutes this suite may run, for a flow longer than the default; bounded by the run's own deadline. */
+  timeoutMinutes?: number
 }
 
 export type RunMode = "shared" | "ordinary" | "expiry" | "canary"

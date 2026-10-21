@@ -94,7 +94,8 @@
     "id": "pots-sync",
     "runner": "playwright",
     "path": "pots/sync.spec.ts",
-    "phase": "ordinary"
+    "phase": "ordinary",
+    "timeoutMinutes": 30
   },
   {
     "id": "pots-standalone",

@@ -45,6 +45,12 @@ test("migration and warp scenarios cannot enter the ordinary pool", () => {
     () => validateSuites(suites.map((s) => (s.phase === "expiry" ? { ...s, order: 1 } : s))),
     /Expiry orders/,
   )
+  for (const timeoutMinutes of [0, 31, 1.5])
+    assert.throws(
+      () =>
+        validateSuites(suites.map((s) => (s.id === "pots-sync" ? { ...s, timeoutMinutes } : s))),
+      /Suite timeout/,
+    )
 })
 
 test("a canary run is a strict, non-empty subset of the shared group", () => {

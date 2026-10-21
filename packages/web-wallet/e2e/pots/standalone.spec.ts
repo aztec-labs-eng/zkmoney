@@ -50,9 +50,10 @@ test.describe("pots: a standalone pot", () => {
       await a.page.getByLabel("What it's for").fill(potName)
       await a.page.getByText("Who can add", { exact: true }).click()
       await pick(a.page, "Search @tag to invite", b.tag)
-      await savingsOff(a.page)
+      // The key lookup relabels the button; settle it before the form's rows move under a click.
       const create = a.page.getByRole("button", { name: "Create pot", exact: true })
       await expect(create, "B's published key seats B").toBeEnabled({ timeout: DELIVERY })
+      await savingsOff(a.page)
       await create.click()
       const go = a.page.getByRole("button", { name: "Go to the pot" })
       await expect(go).toBeVisible({ timeout: CHAIN_SYNC })

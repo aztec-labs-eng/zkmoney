@@ -32,6 +32,15 @@ export function validateSuites(entries = suites) {
     if (expected ? suite.phase !== expected : !["ordinary", "expiry"].includes(suite.phase))
       throw new Error(`Wrong phase for ${key}`)
     if (
+      suite.timeoutMinutes !== undefined &&
+      !(
+        Number.isInteger(suite.timeoutMinutes) &&
+        suite.timeoutMinutes > 0 &&
+        suite.timeoutMinutes <= 30
+      )
+    )
+      throw new Error(`Suite timeout must be 1-30 minutes: ${key}`)
+    if (
       suite.runner === "playwright" &&
       /warpChain(By|To)/.test(
         readFileSync(resolve(root, "packages/web-wallet/e2e", suite.path), "utf8"),
