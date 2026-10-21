@@ -4,7 +4,7 @@
  *  pot, and checks every burn before approving it. Nothing on the screen sends without a tap. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -201,7 +201,12 @@ vi.mock("@obsidion/web-ds", () => {
     Icon: () => null,
     RowChevron: () => null,
     ComingSoonPill: () => <span>Coming soon</span>,
-    ScreenNavBar: ({ title }: P) => <h1>{title as string}</h1>,
+    ScreenNavBar: ({ title, trailing }: P) => (
+      <>
+        <h1>{title as string}</h1>
+        {trailing as React.ReactNode}
+      </>
+    ),
     PrimaryGradientButton: ({ title, onClick, isDisabled }: P) => (
       <button aria-label={title as string} disabled={!!isDisabled} onClick={onClick as () => void}>
         {title as string}
@@ -235,10 +240,16 @@ vi.mock("@obsidion/web-ds", () => {
     AmountChipRow: () => null,
     GradientInitialAvatar: () => null,
     GlassCircleButton: () => null,
+    SheetDragHandle: () => null,
+    TopNavIconButton: ({ ariaLabel, onClick }: P) => (
+      <button aria-label={ariaLabel as string} onClick={onClick as () => void} />
+    ),
   }
 })
 
 const { SplitLinkScreen } = await import("../src/features/paylink/SplitLinkScreen")
+const { listLinkRecords } = await import("../src/features/paylink/linkRecords")
+const { accountLocalStorage } = await import("../src/platform/storage/accountLocalStorage")
 const { showReportableError } = await import("../src/errors/errorModal")
 type GroupTab = NonNullable<React.ComponentProps<typeof SplitLinkScreen>["groupTab"]>
 
@@ -445,6 +456,66 @@ describe("pot screen", () => {
     expect(calls.push).not.toHaveBeenCalled()
     await click(button("Refund everyone"))
     expect(calls.refund).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("removing an ended pot from the list", () => {
+  const paidOut = (over: Partial<SplitLinkStatus> = {}) =>
+    status({ ended: "closed", settled: true, slots: [0n, 0n, 0n], held: 0n, ...over })
+  const sheet = () => container.querySelector(".ww-confirm-sheet")
+
+  beforeEach(() => localStorage.clear())
+
+  it("hides a pot that holds nothing on this device only, with no transaction", async () => {
+    s.status = paidOut()
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <Routes>
+            <Route path="/" element={<SplitLinkScreen fragment="frag" host="app" />} />
+            <Route path="/pots" element={<p>Pots list</p>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => {})
+    await click(button("Pot settings"))
+    expect(sheet()!.querySelector("h2")?.textContent).toBe("Remove Flights pot from your list?")
+    expect(sheet()!.textContent).toContain(
+      "It's paid out, so nothing is left in it. This only hides it on this device: the others keep it, and its payments stay in Activity.",
+    )
+    expect(sheet()!.textContent).toContain(
+      "A pot with money in it stays on your list. Pay it out, refund everyone or cancel it first.",
+    )
+    await click(button("Remove from list"))
+    expect(listLinkRecords(accountLocalStorage)).toEqual([
+      expect.objectContaining({ fragment: "frag", hidden: true }),
+    ])
+    expect(container.textContent).toBe("Pots list")
+    expect(calls.push).not.toHaveBeenCalled()
+    expect(calls.run).not.toHaveBeenCalled()
+    expect(calls.sign).not.toHaveBeenCalled()
+  })
+
+  it("says a refunded pot was refunded, and Cancel keeps it", async () => {
+    s.status = paidOut({ ended: "refunded" })
+    await render()
+    await click(button("Pot settings"))
+    expect(sheet()!.textContent).toContain("It's refunded, so nothing is left in it.")
+    await click(buttonByText("Cancel"))
+    expect(sheet()).toBeNull()
+    expect(listLinkRecords(accountLocalStorage)[0]?.hidden).toBeUndefined()
+  })
+
+  it("is not offered while the pot is open or still holds money", async () => {
+    await render()
+    expect(button("Pot settings")).toBeNull()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    s.status = paidOut({ held: usd(50), pendingPayouts: [{ memberIndex: 1, amount: usd(50) }] })
+    await render()
+    expect(container.textContent).toContain("$50.00 · not sent yet")
+    expect(button("Pot settings")).toBeNull()
   })
 })
 

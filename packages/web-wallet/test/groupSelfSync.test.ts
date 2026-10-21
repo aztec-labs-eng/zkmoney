@@ -14,6 +14,7 @@ import {
   sendGroupInvites,
 } from "../src/features/group/groupInvites"
 import {
+  forgetGroup,
   listGroups,
   loadGroup,
   rememberGroup,
@@ -125,6 +126,17 @@ describe("rememberOwnGroupMessage", () => {
     rememberGroup(storage, group())
     for (const row of rows) await store.addIfAbsent(row)
     expect(await rememberOwnGroupMessage(storage, store, inputs[0]!)).toEqual({ inserted: false })
+  })
+
+  it("adds nothing back for a group this device left", async () => {
+    const storage = local()
+    const store = rowStore()
+    const { inputs } = await sent(sendGroupInvites, group())
+    rememberGroup(storage, group())
+    forgetGroup(storage, GROUP_ID)
+    expect(await rememberOwnGroupMessage(storage, store, inputs[0]!)).toBeNull()
+    expect(listGroups(storage)).toEqual([])
+    expect(store.rows.size).toBe(0)
   })
 
   it("takes keys, addresses and link joiners from a roster announcement and never drops them", async () => {

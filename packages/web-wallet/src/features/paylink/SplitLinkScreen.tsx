@@ -35,10 +35,13 @@ import {
   RowChevron,
   ScreenNavBar,
   SettingsRow,
+  SheetDragHandle,
+  TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { useBack, useCopy } from "../../ui/hooks"
+import { Modal } from "../../ui/Modal"
 import { createLiveRefresher } from "./liveRefresh"
 import { resolveMemberLabels } from "./memberLabels"
 import {
@@ -61,7 +64,7 @@ import {
   syncPotJoin,
   WRONG_POT_KEY,
 } from "./splitLink"
-import { rememberLink } from "./linkRecords"
+import { hideLink, rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { paylinkEscrowAddress } from "./potRoster"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
@@ -262,6 +265,7 @@ export function SplitLinkScreen({
   const shownAddress = useRef(depositAddress)
   shownAddress.current = depositAddress
   const [sendingPayouts, setSendingPayouts] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const { copied, copy } = useCopy()
   const [depositRecords, setDepositRecords] = useState(() => getSipaDepositGateway().records())
   useEffect(() => getSipaDepositGateway().subscribe(setDepositRecords), [])
@@ -900,6 +904,13 @@ export function SplitLinkScreen({
     // Late arrivals to a pot that saves are credited to their adder and paid back by the same tap.
     const owed = status.pendingPayouts.length > 0 || (saves && funds.credits.length > 0)
     const sendLabel = sendingPayouts ? "sending" : "not sent yet"
+    // Only an empty pot leaves the list: money in it still needs a tap here.
+    const removable = !owed && balance.total === 0n
+    const removeTitle = `Remove ${potLabel(view)} from your list?`
+    const remove = () => {
+      hideLink(accountLocalStorage, fragment)
+      navigate("/pots", { replace: true })
+    }
     const mine = amounts[meIdx] ?? 0n
     const paidTotal = amounts.reduce((a, b) => a + b, 0n)
     const interest =
@@ -913,7 +924,20 @@ export function SplitLinkScreen({
         ]
       : []
     return (
-      <Shell host={host} title={potLabel(view)} onBack={leave}>
+      <Shell
+        host={host}
+        title={potLabel(view)}
+        onBack={leave}
+        trailing={
+          removable ? (
+            <TopNavIconButton
+              icon="ellipsis"
+              ariaLabel="Pot settings"
+              onClick={() => setRemoving(true)}
+            />
+          ) : undefined
+        }
+      >
         <div className="ww-pot-hero ww-group-hero" style={{ alignItems: "center", paddingTop: 8 }}>
           <span className="ww-group-done" style={{ margin: "0 0 12px" }}>
             <Icon name="check" size={32} color="var(--accent-green)" />
@@ -990,6 +1014,36 @@ export function SplitLinkScreen({
             onClick={() => (groupId ? navigate(groupRoute(groupId)) : leave())}
           />
         </div>
+        {removing && (
+          <Modal
+            variant="bare"
+            className="ww-confirm-sheet"
+            label={removeTitle}
+            onClose={() => setRemoving(false)}
+          >
+            <SheetDragHandle opacity={0.2} />
+            <h2>{removeTitle}</h2>
+            <p>
+              It's {status.ended === "closed" ? "paid out" : "refunded"}, so nothing is left in it.
+              This only hides it on this device: the others keep it, and its payments stay in
+              Activity.
+            </p>
+            <div className="ww-confirm-sheet__buttons">
+              <PrimaryGradientButton title="Remove from list" onClick={remove} />
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable zkm-primary-btn ww-confirm-sheet__ghost"
+                onClick={() => setRemoving(false)}
+              >
+                <span className="zkm-primary-btn__label">Cancel</span>
+              </button>
+            </div>
+            <span className="ww-pot-hint">
+              A pot with money in it stays on your list. Pay it out, refund everyone or cancel it
+              first.
+            </span>
+          </Modal>
+        )}
       </Shell>
     )
   }

@@ -6,7 +6,12 @@ import { Card, GlassCircleButton, Icon, IconCircle, PrimaryGradientButton } from
 import { getConfig } from "../../config/env"
 import { GroupAvatar, GroupListRows, GroupPage } from "../../features/group/GroupListRows"
 import { useGroupPotFragments } from "../../features/group/groupPot"
-import { GROUP_RECORDS_KEY, listGroups, type GroupRecord } from "../../features/group/groupStore"
+import {
+  GROUP_RECORDS_KEY,
+  hasLeftGroup,
+  listGroups,
+  type GroupRecord,
+} from "../../features/group/groupStore"
 import { syncGroupsFromRequests } from "../../features/group/groupSync"
 import {
   forgetLink,
@@ -149,7 +154,7 @@ export function PotsScreen() {
   // puts this wallet in it.
   const unanswered = new Set(pending.filter((r) => r.state === "invited").map((r) => r.draftId))
   // A pot delivered in chat is real before this device has opened it. Opening records it locally,
-  // and the two dedupe by fragment, so it never shows twice.
+  // and the two dedupe by fragment, so it never shows twice and a hidden one stays hidden.
   const known = new Set(stored.map((r) => r.fragment))
   const delivered: LinkRecord[] = sharedPotLinks(requests)
     .filter((l) => l.kind !== "group" && !known.has(l.fragment))
@@ -161,7 +166,9 @@ export function PotsScreen() {
       name: l.name,
       createdAt: l.createdAt,
     }))
-  const records = [...stored, ...delivered].sort((a, b) => b.createdAt - a.createdAt)
+  const records = [...stored.filter((r) => !r.hidden), ...delivered].sort(
+    (a, b) => b.createdAt - a.createdAt,
+  )
   const totals = useLinkTotals(records)
   // A pot started in a group shows on the group's row, once that row shows.
   const inGroups = useGroupPotFragments(
@@ -176,10 +183,14 @@ export function PotsScreen() {
   }
 
   const visibleGroups = groups.filter((g) => !unanswered.has(g.groupId))
-  // A joined group needs nothing created, so its invite row has nothing left to say.
+  // A joined group needs nothing created, so its invite row has nothing left to say; nor does a
+  // group this device left.
   const held = new Set(groups.map((g) => g.groupId))
   const visiblePending = pending.filter(
-    (r) => r.kind !== "group" || r.state === "invited" || !held.has(r.draftId),
+    (r) =>
+      r.kind !== "group" ||
+      ((r.state === "invited" || !held.has(r.draftId)) &&
+        !hasLeftGroup(accountLocalStorage, r.draftId)),
   )
   const groupPending = visiblePending.filter((r) => r.kind === "group")
   const potPending = visiblePending.filter((r) => r.kind !== "group")

@@ -14,6 +14,8 @@
 import type { DraftStorage } from "../paylink/linkRecords"
 
 export const GROUP_RECORDS_KEY = "groups.v1"
+/** Ids of groups this device left, so the invite rail cannot bring one back. */
+export const LEFT_GROUPS_KEY = "groups.left.v1"
 
 /** Mirrors the wire's roster ceiling: an expense can be split across the whole roster. */
 export const MAX_GROUP_MEMBERS = 10
@@ -129,6 +131,7 @@ function write(storage: DraftStorage, rows: GroupRecord[]): void {
  * Insert or merge one group, keyed by id. An existing record keeps its `createdAt` and its
  * `"created"` role, and its roster is merged member by member — a later announcement that has
  * learned somebody's signing key must not erase what this device already knew about the others.
+ * A group this device left is not written back.
  */
 export function rememberGroup(
   storage: DraftStorage,
@@ -164,7 +167,9 @@ export function rememberGroup(
       ? { openedAt: existing?.openedAt ?? record.openedAt }
       : {}),
   }
-  write(storage, [merged, ...rows.filter((g) => g.groupId !== record.groupId)])
+  if (!hasLeftGroup(storage, record.groupId)) {
+    write(storage, [merged, ...rows.filter((g) => g.groupId !== record.groupId)])
+  }
   return merged
 }
 
@@ -197,11 +202,28 @@ export function openGroup(storage: DraftStorage, groupId: string, now: number = 
   rememberGroup(storage, { ...existing, openedAt: now })
 }
 
+function leftGroups(storage: DraftStorage): string[] {
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(LEFT_GROUPS_KEY) ?? "[]")
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : []
+  } catch {
+    return []
+  }
+}
+
+export function hasLeftGroup(storage: DraftStorage, groupId: string): boolean {
+  return leftGroups(storage).includes(groupId)
+}
+
+/** Leave a group on this device. Later roster announcements for it are ignored. */
 export function forgetGroup(storage: DraftStorage, groupId: string): void {
   write(
     storage,
     listGroups(storage).filter((g) => g.groupId !== groupId),
   )
+  if (!hasLeftGroup(storage, groupId)) {
+    storage.setItem(LEFT_GROUPS_KEY, JSON.stringify([...leftGroups(storage), groupId]))
+  }
 }
 
 /** Roster tags in slot order — the input `groupNets` and the settlement plan take. */

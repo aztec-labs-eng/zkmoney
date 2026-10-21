@@ -67,6 +67,7 @@ The `pots-*.json` plans capture one screen of the "Groups and pots" canvas each.
 | `invited` | An unanswered invite from @maya to Lisbon trip. |
 | `paid` | `lisbon` with the Flights pot closed and paid out. |
 | `activity` | `lisbon` plus the pot and group money Activity lists: adds from balance and from Ethereum, pot payouts and a refund, a payment from a pot, a settle-up, and a move into a saving pot. |
+| `ski` | Ski trip with no pot: @maya has not joined, and the viewer paid $25 for beer and pizza. |
 
 Pot screens read the seeded pots instead of the chain: `splitLink.ts`, `potRoster.ts`, `potSavingsSync.ts` and the savings rate are replaced at their module boundary, and every pot shows all members joined. Every pot saves: shares redeem one for one at 4.5%, fees are fixed, and Flights has earned $8.20. `potsEntry=chip-in` opens the shared link of a pot this wallet is not in. Entries carry placeholder signatures, so nothing here checks signing.
 

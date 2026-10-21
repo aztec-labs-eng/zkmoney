@@ -27,6 +27,7 @@ import { groupInviteRow } from "./groupInvites"
 import { manifestFromUrl, type GroupManifest } from "./groupManifest"
 import {
   MAX_GROUP_MEMBERS,
+  hasLeftGroup,
   listGroups,
   loadGroup,
   normalizeTag,
@@ -81,7 +82,9 @@ export async function rememberOwnGroupMessage(
 ): Promise<{ inserted: boolean } | null> {
   const manifest = input.link ? manifestFromUrl(input.link) : null
   const me = normalizeTag(input.requesterTag)
-  if (!manifest || manifest.members[0]?.tag !== me) return null
+  if (!manifest || manifest.members[0]?.tag !== me || hasLeftGroup(storage, manifest.groupId)) {
+    return null
+  }
   const changed = mergeOwnGroup(storage, manifest)
   const invited = input.invite === "split-pot" ? parsePotInviteRequestId(input.requestId) : null
   const member =

@@ -195,13 +195,22 @@ function viewerShare(item: ExpenseItem, myTag: string): bigint | undefined {
   }
 }
 
-function RemoveButton({ item, onVoid }: { item: ExpenseItem; onVoid: () => void }) {
+function RemoveButton({
+  item,
+  side,
+  onVoid,
+}: {
+  item: ExpenseItem
+  side: "left" | "right"
+  onVoid: (item: ExpenseItem) => void
+}) {
   return (
     <button
       type="button"
-      className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+      className="zkm-btn-reset zkm-pressable ww-group-remove"
+      data-side={side}
       aria-label={`Remove ${item.expense.description}`}
-      onClick={onVoid}
+      onClick={() => onVoid(item)}
     >
       Remove
     </button>
@@ -209,15 +218,7 @@ function RemoveButton({ item, onVoid }: { item: ExpenseItem; onVoid: () => void 
 }
 
 /** A cost in the chat: the total and what it is, with the viewer's side of it. */
-function ChatExpense({
-  item,
-  ctx,
-  onVoid,
-}: {
-  item: ExpenseItem
-  ctx: FeedContext
-  onVoid?: () => void
-}) {
+function ChatExpense({ item, ctx }: { item: ExpenseItem; ctx: FeedContext }) {
   const { expense, voided } = item
   const share = viewerShare(item, ctx.myTag)
   const paidByMe = normalizeTag(expense.payerTag) === ctx.myTag
@@ -241,9 +242,6 @@ function ChatExpense({
       <span className="ww-links__sub" style={{ flex: "none" }}>
         {side}
       </span>
-      {normalizeTag(expense.recordedBy) === ctx.myTag && !voided && onVoid && (
-        <RemoveButton item={item} onVoid={onVoid} />
-      )}
     </div>
   )
 }
@@ -252,7 +250,7 @@ function ChatExpense({
 export interface ChatPlace {
   /** The run's author; undefined for a centred line. */
   author?: string
-  /** The viewer's own message, set on the right. */
+  /** The viewer's own message or cost, set on the right. */
   right: boolean
   /** Last of the run: carries the author's avatar beside it. */
   last: boolean
@@ -273,7 +271,7 @@ export function chatPlaces(
   return rows.map((row, i) => {
     const a = author(row)
     const next = rows[i + 1]
-    const right = row.kind === "feed" && row.item.kind === "message" && a === myTag
+    const right = row.kind === "feed" && a === myTag
     return {
       ...(a ? { author: a } : {}),
       right,
@@ -336,6 +334,7 @@ export function ChatRow({
   let body
   let reactions: ReactionSummary[]
   let target: string
+  let removable: ExpenseItem | undefined
   const side = place.right ? "right" : "left"
   if (row.kind === "proposal") {
     body = (
@@ -349,9 +348,10 @@ export function ChatRow({
     target = row.proposal.hash
   } else if (row.item.kind === "expense") {
     const item = row.item
-    body = <ChatExpense item={item} ctx={ctx} onVoid={() => onVoid(item)} />
+    body = <ChatExpense item={item} ctx={ctx} />
     reactions = item.reactions
     target = item.id
+    if (normalizeTag(item.expense.recordedBy) === ctx.myTag && !item.voided) removable = item
   } else {
     const item = row.item as Extract<GroupFeedItem, { kind: "message" }>
     body = (
@@ -407,6 +407,7 @@ export function ChatRow({
           }}
         />
       )}
+      {removable && <RemoveButton item={removable} side={side} onVoid={onVoid} />}
     </>
   )
 }

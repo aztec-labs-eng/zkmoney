@@ -85,6 +85,7 @@ vi.mock("@obsidion/web-ds", () => {
     Card: ({ children }: P) => <div>{children}</div>,
     RowChevron: () => null,
     GradientInitialAvatar: () => null,
+    Icon: () => null,
     PrimaryGradientButton: ({ title, onClick }: P) => (
       <button aria-label={title as string} onClick={onClick as () => void}>
         {title as string}
@@ -119,7 +120,7 @@ let container: HTMLDivElement
 let root: Root
 
 let events: GroupPotEvent[] = []
-let shown: { proposals: unknown[] } | undefined
+let shown: { proposals: unknown[]; mine: bigint } | undefined
 
 function Home() {
   const pot = useGroupPots([group.groupId]).get(group.groupId)
@@ -146,8 +147,11 @@ async function revisit() {
   await render()
 }
 
-const button = (label: string) =>
-  container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+const buttons = (label: string) =>
+  [...container.querySelectorAll("button")].filter(
+    (b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label,
+  )
+const button = (label: string) => buttons(label)[0]
 
 beforeEach(() => {
   container = document.createElement("div")
@@ -172,8 +176,22 @@ afterEach(async () => {
 })
 
 describe("group pot", () => {
-  it("offers to start a pot in a group that has none", async () => {
+  it("offers to start a pot in a group that has none, from one small button", async () => {
     await render()
+    expect(container.textContent).toContain("No pot yet")
+    expect(container.textContent).toContain("Pool money, then pay from it together")
+    expect(buttons("Start a pot")).toHaveLength(1)
+    await act(async () => button("Start a pot")!.click())
+    expect(navigate).toHaveBeenCalledWith(`/groups/pot#${group.groupId}`)
+  })
+
+  it("offers a new pot in the same slot once the last one has ended", async () => {
+    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
+    s.ended = "closed"
+    await render()
+    expect(container.textContent).toContain("Flights pot has ended")
+    expect(container.textContent).not.toContain("No pot yet")
+    expect(button("Add to the pot")).toBeUndefined()
     await act(async () => button("Start a pot")!.click())
     expect(navigate).toHaveBeenCalledWith(`/groups/pot#${group.groupId}`)
   })
@@ -189,6 +207,14 @@ describe("group pot", () => {
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: { potScreen: "add" } })
     await act(async () => button("Flights pot")!.click())
     expect(navigate).toHaveBeenCalledWith("/pots/pot#frag", { state: {} })
+  })
+
+  it("knows how much of the pot is the viewer's own", async () => {
+    s.pots = [{ potFragment: "frag", by: "me", startedAt: 1 }]
+    s.slots = ["25000000", "30000000", "0"]
+    s.held = "55000000"
+    await render()
+    expect(shown?.mine).toBe(25_000_000n)
   })
 })
 

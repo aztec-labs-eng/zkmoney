@@ -1,7 +1,7 @@
 /**
- * `potsFixture=lisbon|contacts|setup|invited|paid|activity`: groups and pots in the real stores,
- * plus the chain reads a pot screen makes, answered from the same data. Names and amounts are
- * synthetic.
+ * `potsFixture=lisbon|contacts|setup|invited|paid|activity|ski`: groups and pots in the real
+ * stores, plus the chain reads a pot screen makes, answered from the same data. Names and amounts
+ * are synthetic.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -48,7 +48,7 @@ import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { field } from "./data"
 import { seedPotActivity } from "./pot-activity"
 
-const VARIANTS = ["lisbon", "contacts", "setup", "invited", "paid", "activity"] as const
+const VARIANTS = ["lisbon", "contacts", "setup", "invited", "paid", "activity", "ski"] as const
 type Variant = (typeof VARIANTS)[number]
 const KEY = "ui-capture.pots"
 
@@ -70,6 +70,7 @@ const DAY = 24 * HOUR
 const day = (iso: string) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 1000)
 
 export const LISBON = "1788177600000-lisbon"
+const SKI = "1788177600000-ski"
 /** Every seeded pot saves: it holds this zk-sUSDS and its arrivals come through this portal. */
 export const SAVINGS_TOKEN = AztecAddress.fromStringUnsafe(field("2e"))
 export const SAVINGS_PORTAL = EthAddress.fromString(`0x${"2d".padStart(40, "0")}`)
@@ -535,6 +536,31 @@ export async function seedPots(variant: Variant): Promise<void> {
         direction: "outgoing",
         status: "pending",
         createdAt: now - 5 * MINUTE,
+      }),
+    ])
+    return
+  }
+  if (variant === "ski") {
+    // No pot, @maya not joined yet, and one cost the viewer paid.
+    rememberGroup(
+      accountLocalStorage,
+      {
+        groupId: SKI,
+        name: "Ski trip",
+        members: [me(), { tag: "maya" }],
+        role: "created",
+        openedAt: now - DAY,
+      },
+      now - DAY,
+    )
+    await seedLedger(SKI, [
+      expense({
+        id: "ski-pizza",
+        payerTag: DEMO_HANDLE,
+        description: "Beer and pizza",
+        amount: usd("25"),
+        between: [DEMO_HANDLE, "maya"],
+        recordedAt: now - 20 * MINUTE,
       }),
     ])
     return
