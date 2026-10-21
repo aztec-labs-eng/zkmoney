@@ -1298,9 +1298,10 @@ async function scanOne(due: DueScan): Promise<void> {
     await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
   }
 
-  // What the address holds now, swept or not: what the registration tick and the screens read.
+  // What the address holds now in tokens its intent settles, swept or not: what the registration
+  // tick and the screens read.
   if (observed.balances) {
-    const held = heldBalance(observed.balances, deps.rows).toString()
+    const held = heldBalance(observed.balances, intentRows(deps, intent)).toString()
     const current = deps.store.get(sipaAddress)
     if (current?.heldBalance !== held)
       await deps.store.upsert(
@@ -1811,13 +1812,19 @@ function claimedBefore(
  * else the first row that settles the intent.
  */
 function defaultRow(deps: SipaDepositSyncDeps, intent: SIPADepositRecord["intent"]): SipaRow {
-  const name = sipaIntentName(sipaRecordIntent(intent))
-  const rows = deps.rows.filter((row) => row.intents.includes(name))
+  const rows = intentRows(deps, intent)
   return (
-    (name === "deposit" && sipaRowByFunding(rows, bridgeUnderlying(deps.tuple))) ||
+    (sipaIntentName(sipaRecordIntent(intent)) === "deposit" &&
+      sipaRowByFunding(rows, bridgeUnderlying(deps.tuple))) ||
     rows[0] ||
     deps.rows[0]!
   )
+}
+
+/** The rows a sweep for the record's intent settles on: a registration's is the fee token's alone. */
+function intentRows(deps: SipaDepositSyncDeps, intent: SIPADepositRecord["intent"]): SipaRow[] {
+  const name = sipaIntentName(sipaRecordIntent(intent))
+  return deps.rows.filter((row) => row.intents.includes(name))
 }
 
 /** The row a sweep settled on: its portal's, or the record's default row for a sweep saved without one. */

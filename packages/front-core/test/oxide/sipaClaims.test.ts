@@ -757,6 +757,35 @@ describe("syncSipaDeposits", () => {
       })
     })
 
+    it("holds a registration's balance to the rows it settles on, so sUSDS alone does not fund it", async () => {
+      const store = makeStore()
+      store.records.set(SIPA_A, {
+        phase: "broadcast",
+        intent: "registration",
+        messageSecret: SECRET_A.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        recipientHash: "0xset",
+        recoveryAddress: "0xset",
+      })
+      const { deps } = twoRows()
+      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([])
+      holds(SUSDS.address, 2n * 10n ** 18n)
+      const balances = vi.mocked(sdk.readSipaBalancesMany)
+      const original = balances.getMockImplementation()!
+      balances.mockImplementation(
+        async () => new Map([[SIPA_A, new Map([[SUSDS.address, 2n * 10n ** 18n]])]]),
+      )
+
+      try {
+        await syncSipaDeposits({ ...deps, store: store as never })
+      } finally {
+        balances.mockImplementation(original)
+      }
+
+      expect(store.records.get(SIPA_A)?.heldBalance).toBe("0")
+    })
+
     it.each([
       ["DAI first", () => [DAI.address, SUSDS.address]],
       ["sUSDS first", () => [SUSDS.address, DAI.address]],
