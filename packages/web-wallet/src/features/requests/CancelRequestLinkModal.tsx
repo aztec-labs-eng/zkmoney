@@ -63,7 +63,7 @@ export function CancelRequestLinkModal({
         ) : (
           <>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              This removes the request from your list.
+              This will remove the request from your list and can't be undone.
             </p>
             <PrimaryGradientButton
               title={busy ? "Cancelling…" : "Cancel request"}
