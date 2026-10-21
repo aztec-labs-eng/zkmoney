@@ -63,10 +63,10 @@ test("short request link: published on Copy, paid by another wallet, the request
   await depositIntoWallet(payer, DEPOSIT_TOKENS)
   const before = await walletBalance(payer)
 
-  // The seed resolves to the requester's code, which hands off to paying them that amount.
+  // The seed resolves to the requester's code, which opens straight on paying them that amount.
   await payer.goto(`${minted.pathname}${minted.hash}`)
-  await payer.getByRole("button", { name: `Pay @${tag}` }).click({ timeout: 120_000 })
-  const confirm = payer.getByRole("button", { name: /^(Pay \$|Confirm & send)/ })
+  await expect(payer.getByText(`@${tag}`).first()).toBeVisible({ timeout: 120_000 })
+  const confirm = payer.getByRole("button", { name: `Pay $${REQUEST_AMOUNT}.00` })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 
