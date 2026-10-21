@@ -41,6 +41,7 @@ import { selectDeployment } from "@obsidion/core/oxide"
 import {
   nextSandboxLabel,
   readSandboxManifest,
+  readable,
   sandboxDeployment,
   sandboxManifest,
   sandboxManifestDocument,
@@ -119,7 +120,7 @@ Wait until Home shows the notes, then run this.`)
   const live = readSandboxManifest(manifestPath)
   const retiringPortal = values.portal ?? sandboxPortal()
   const retiringTuple = sandboxTuple(live, retiringPortal)
-  const retiring = selectDeployment(live, { portal: retiringPortal })
+  const retiring = selectDeployment(readable(live), { portal: retiringPortal })
 
   const rollupOf = async (url: string) =>
     String((await createAztecNodeClient(url).getNodeInfo()).rollupVersion)
@@ -149,12 +150,14 @@ Wait until Home shows the notes, then run this.`)
   console.log(`Wrote historic relayer manifest: ${historicPath}`)
 
   const adoptShared = extractSharedAddresses(live, retiringPortal)
-  // B's TeeRegistry admits the image the live enclave attests to.
+  // B's TeeRegistry admits the image the live enclave attests to. B is a DAI deployment: Sky savings stays on A's,
+  // whose escrow factory is bound to A's DAI portal.
   const outputs = await deployLocalOxideSandbox({
     l1RpcUrl,
     aztecNodeUrl,
     pcr0: pcr0Bytes(retiringTuple.pcr0),
     adoptShared,
+    sky: false,
   })
 
   const resolverGatewayUrl = str(retiring.resolverGatewayUrl)
@@ -169,7 +172,7 @@ Wait until Home shows the notes, then run this.`)
     adoptingShared: true,
   })
 
-  const rolledIn = sandboxDeployment(outputs, {
+  const [rolledIn] = sandboxDeployment(outputs, {
     label: nextSandboxLabel(live),
     enclaveUrl: retiringTuple.enclaveUrl,
     pcr0: retiringTuple.pcr0,

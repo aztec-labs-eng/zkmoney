@@ -10,7 +10,6 @@
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
 #      (compile the L2 contracts, codegen via the repo's @aztec-labs/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
-#   3b. Sky savings beside the oxide stack (deploySandboxSky.ts), the profile's sUSDS asset.
 #   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/tooling/sandbox-env/.env) and
 #      sponsorFPC fee-juice funding (a fresh sponsorFPC starts at zero balance).
@@ -329,20 +328,12 @@ curl -sf -m 5 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' 
 # first and the proven order is oxide-stack-first.
 if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   say "deploying oxide sandbox stack"
+  # A DAI-only stack leaves out Sky savings' sUSDS bridge.
+  if [ "${SANDBOX_DAI_ONLY:-0}" = "1" ]; then export OXIDE_SANDBOX_SKY=0; fi
   (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
     echo "oxide sandbox deploy failed (see $LOG_DIR/oxide-deploy.log)"; exit 1; }
 fi
 say "oxide sandbox stack OK"
-
-# Sky savings beside it, as staging runs it. A no-op while the manifest's Sky portal is live.
-SKY_REDEPLOYED=0
-if [ "${SANDBOX_DAI_ONLY:-0}" != "1" ]; then
-  say "deploying Sky savings"
-  (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy-sky) > "$LOG_DIR/sky-deploy.log" 2>&1 || {
-    echo "Sky savings deploy failed (see $LOG_DIR/sky-deploy.log)"; exit 1; }
-  grep -q "Wrote Sky savings" "$LOG_DIR/sky-deploy.log" && SKY_REDEPLOYED=1
-  say "Sky savings OK"
-fi
 
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
 if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
@@ -422,25 +413,6 @@ ACCOUNT_PORT=$((5060 + ${PORT_OFFSET:-0}))
 RESOLVER_PORT=$((5070 + ${PORT_OFFSET:-0}))
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_PORT/health 2; then
   say "backend services already up"
-  # The launcher starts and registers Sky's enclave; on a warm start this does, when it is down or
-  # Sky was just rebuilt.
-  SKY_ENV="$SANDBOX_ENV_DIR/mock-oxide-tee/.env.sky.sandbox"
-  SKY_HTTP=$((5072 + ${PORT_OFFSET:-0}))
-  SKY_TCP=$((5002 + ${PORT_OFFSET:-0}))
-  if [ -f "$SKY_ENV" ] && { [ "$SKY_REDEPLOYED" = "1" ] || ! port_in_use "$SKY_HTTP"; }; then
-    say "starting and registering Sky savings' enclave"
-    kill_port "$SKY_HTTP" "Sky enclave"
-    kill_port "$SKY_TCP" "Sky enclave"
-    (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && MOCK_TEE_ENV_FILE="$SKY_ENV" nohup ./run.sh > "$LOG_DIR/sky-enclave.log" 2>&1 &)
-    for _ in $(seq 1 "${ENCLAVE_BOOT_SECS:-300}"); do
-      curl -sf "http://localhost:$SKY_HTTP/health" > /dev/null 2>&1 &&
-        (exec 3<>"/dev/tcp/127.0.0.1/$SKY_TCP") 2>/dev/null && break
-      sleep 1
-    done
-    (cd "$SANDBOX_ENV_DIR" && OXIDE_PORTAL="$(sed -n 's/^PORTAL_ADDRESS=//p' "$SKY_ENV")" \
-      pnpm exec tsx scripts/registerSandboxEnclave.ts) > "$LOG_DIR/sky-enclave-register.log" 2>&1 || {
-      echo "Sky enclave registration failed (see $LOG_DIR/sky-enclave-register.log)"; exit 1; }
-  fi
 else
   wait "$DATASTORES_PID" 2>/dev/null || true
   say "starting backend services launcher (${SERVER_ARGS[*]})"
@@ -510,9 +482,7 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-SAVINGS_ARGS=$(savings_profile_args "$MANIFEST")
-# shellcheck disable=SC2086 # two flag pairs, unquoted on purpose
-(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON" $SAVINGS_ARGS) \
+(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON") \
   > "$LOG_DIR/config-profile.log" 2>&1 || {
   echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 
