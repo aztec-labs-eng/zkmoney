@@ -78,6 +78,7 @@ import {
   assertLinkChain,
   encodePaylinkInline,
   decodePaylinkInline,
+  encodePaylinkLocatorPayload,
 } from "./paylink/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
@@ -101,6 +102,7 @@ import {
   paylinkTypeOf,
 } from "./paylink/paylinkEscrow.js"
 import { escrowDepositTx, registerEscrow, sharedNoteRead } from "./paylink/escrowRegistration.js"
+import { linkAnnounceInteraction } from "./linkLocator/linkLocator.js"
 import {
   findDepositTxHash,
   PAYLINK_NONCE_EPOCH_DAY,
@@ -178,6 +180,8 @@ export type PaylinkParams = {
    * that note. See `computeEscrowTagSecret`.
    */
   escrowTagSecret?: PublicKey
+  /** The short link's seed, which derives `secret`. Absent on a link made before short links. */
+  seed?: Uint8Array
 }
 
 /** What a create hands back: the link plus the creator-side material its row stores. */
@@ -641,11 +645,15 @@ export class PaylinkService extends ServiceBase {
     return { contract, instance, keys, depositTxHash: deposit?.txHash }
   }
 
-  /** The link a create or a recovery hands out for this escrow. */
+  /**
+   * The link a create or a recovery hands out for this escrow. It carries the short link's seed only
+   * when `announced`: the create tx also publishes the locator log the seed resolves through.
+   */
   private async linkParams(
     paylinkType: ContractName,
     instance: ContractInstanceWithAddress,
     keys: PaylinkKeyMaterial,
+    announced = false,
   ): Promise<CreatedPaylinkParams> {
     assert(keys.fallbackSecret, "paylink key material lacks the creator's fallback secret")
     return {
@@ -660,6 +668,7 @@ export class PaylinkService extends ServiceBase {
         creator: this.sender.getAddress(),
       }),
       fallbackSecret: keys.fallbackSecret,
+      ...(announced && keys.seed ? { seed: keys.seed } : {}),
     }
   }
 
@@ -1316,8 +1325,15 @@ export class PaylinkService extends ServiceBase {
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
-    const prepared = await this.linkParams(paylinkType, instance, paylinkKeys)
+    const prepared = await this.linkParams(paylinkType, instance, paylinkKeys, !!paylinkKeys.seed)
     await options?.onPrepared?.(prepared)
+    const announce = prepared.seed
+      ? await linkAnnounceInteraction(
+          this.wallet,
+          prepared.secret,
+          encodePaylinkLocatorPayload(prepared),
+        )
+      : undefined
 
     // One passkey signature covers the funding-pull intent AND unlocks the session.
     const pull = token.methods.transfer!(user, instance.address, args.amount, meta, 0)
@@ -1363,9 +1379,10 @@ export class PaylinkService extends ServiceBase {
         operationClassWitnesses: [await contractClassWitness(instance)],
         ...authorized,
         // The escrow is already in scope for its own notes, which the gift's tag also needs.
-        ...(args.voucher
-          ? {
-              teeUnsignedInteractions: [
+        teeUnsignedInteractions: [
+          ...(announce ? [announce] : []),
+          ...(args.voucher
+            ? [
                 giftVoucherInteraction(
                   this.wallet,
                   sponsor,
@@ -1373,9 +1390,9 @@ export class PaylinkService extends ServiceBase {
                   instance.address,
                   args.voucher.railId,
                 ),
-              ],
-            }
-          : {}),
+              ]
+            : []),
+        ],
         gate: sponsor.subscribe?.gate,
       },
     )

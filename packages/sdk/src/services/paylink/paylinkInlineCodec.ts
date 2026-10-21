@@ -11,6 +11,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { Point } from "@aztec/foundation/curves/grumpkin"
+import { LINK_SEED_BYTES } from "../linkLocator/linkLocator.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
@@ -34,6 +35,8 @@ const KEY_FALLBACK_KEY_HASH = 7
 // Two rollup deployments on one L1 chain (a generation roll, a testnet reset) share a chain id;
 // the version tells them apart, so a link never resolves to an escrow on the wrong one.
 const KEY_ROLLUP_VERSION = 8
+// The 16 bytes a short link carries, kept so the creator's row can rebuild that link.
+const KEY_SEED = 9
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -63,8 +66,8 @@ function isPositiveInt(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0
 }
 
-/** Encode paylink params into the URL-fragment payload (base64url CBOR). */
-export function encodePaylinkInline(params: PaylinkParams): string {
+/** Everything a link carries but its secret and seed. */
+function paylinkMap(params: Omit<PaylinkParams, "secret" | "seed">): Map<number, unknown> {
   const typeInt = TYPE_TO_INT[params.paylinkType]
   if (typeInt === undefined) throw new Error(`Unknown paylink type: ${params.paylinkType}`)
   // Checked on the way in too, so a bad chain fails at creation, not in a recipient's hands.
@@ -74,15 +77,28 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   const m = new Map<number, unknown>()
   m.set(KEY_FORMAT, FORMAT)
   m.set(KEY_TYPE, typeInt)
-  m.set(KEY_SECRET, params.secret.toBuffer())
   m.set(KEY_CLASS_ID, params.classId.toBuffer())
   m.set(KEY_CHAIN_ID, params.chainId)
   m.set(KEY_FALLBACK_KEY_HASH, params.fallbackKeyHash.toBuffer())
   m.set(KEY_ROLLUP_VERSION, params.rollupVersion)
   if (params.escrowTagSecret) m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
+  return m
+}
 
+/** Encode paylink params into the URL-fragment payload (base64url CBOR). */
+export function encodePaylinkInline(params: PaylinkParams): string {
+  const m = paylinkMap(params)
+  m.set(KEY_SECRET, params.secret.toBuffer())
+  if (params.seed) m.set(KEY_SEED, params.seed)
   const cbor = cborEncode(m)
   return toBase64Url(Buffer.from(cbor).toString("base64"))
+}
+
+/** What a short link's locator log holds: the link without its secret, which the seed gives. */
+export function encodePaylinkLocatorPayload(
+  params: Omit<PaylinkParams, "secret" | "seed">,
+): Uint8Array {
+  return new Uint8Array(cborEncode(paylinkMap(params)))
 }
 
 /**
@@ -94,36 +110,65 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
   try {
     const raw = Buffer.from(fromBase64Url(fragment), "base64")
     if (raw.length === 0 || raw.length > MAX_FRAGMENT_BYTES) throw new Error("size")
-
-    const m = cborDecode(raw)
-    if (!(m instanceof Map)) throw new Error("shape")
-    if (m.get(KEY_FORMAT) !== FORMAT) throw new Error("format")
-
-    const typeInt = m.get(KEY_TYPE)
-    const paylinkType = typeof typeInt === "number" ? INT_TO_TYPE[typeInt] : undefined
-    if (!paylinkType) throw new Error("type")
-
-    const chainId = m.get(KEY_CHAIN_ID)
-    if (!isPositiveInt(chainId)) throw new Error("chainId")
-    const rollupVersion = m.get(KEY_ROLLUP_VERSION)
-    if (!isPositiveInt(rollupVersion)) throw new Error("rollupVersion")
-
-    const escrowTagSecret = m.has(KEY_ESCROW_TAG_SECRET)
-      ? readPoint(m, KEY_ESCROW_TAG_SECRET)
-      : undefined
-
-    return {
-      secret: readField(m, KEY_SECRET),
-      paylinkType,
-      classId: readField(m, KEY_CLASS_ID),
-      chainId,
-      fallbackKeyHash: readField(m, KEY_FALLBACK_KEY_HASH),
-      rollupVersion,
-      escrowTagSecret,
-    }
+    const m = decodeMap(raw)
+    const seed = m.has(KEY_SEED) ? readSeed(m) : undefined
+    return { ...readPaylinkMap(m), secret: readField(m, KEY_SECRET), ...(seed ? { seed } : {}) }
   } catch {
     throw new Error("Invalid paylink link")
   }
+}
+
+/** A locator payload back into the link it stands for, given the secret and seed it was found by. */
+export function decodePaylinkLocatorPayload(
+  bytes: Uint8Array,
+  secret: Fr,
+  seed: Uint8Array,
+): PaylinkParams {
+  try {
+    if (bytes.length === 0 || bytes.length > MAX_FRAGMENT_BYTES) throw new Error("size")
+    const m = decodeMap(bytes)
+    if (m.has(KEY_SECRET) || m.has(KEY_SEED)) throw new Error("secret")
+    return { ...readPaylinkMap(m), secret, seed }
+  } catch {
+    throw new Error("Invalid paylink link")
+  }
+}
+
+function decodeMap(raw: Uint8Array): Map<number, unknown> {
+  const m = cborDecode(raw)
+  if (!(m instanceof Map)) throw new Error("shape")
+  if (m.get(KEY_FORMAT) !== FORMAT) throw new Error("format")
+  return m
+}
+
+function readPaylinkMap(m: Map<number, unknown>): Omit<PaylinkParams, "secret" | "seed"> {
+  const typeInt = m.get(KEY_TYPE)
+  const paylinkType = typeof typeInt === "number" ? INT_TO_TYPE[typeInt] : undefined
+  if (!paylinkType) throw new Error("type")
+
+  const chainId = m.get(KEY_CHAIN_ID)
+  if (!isPositiveInt(chainId)) throw new Error("chainId")
+  const rollupVersion = m.get(KEY_ROLLUP_VERSION)
+  if (!isPositiveInt(rollupVersion)) throw new Error("rollupVersion")
+
+  const escrowTagSecret = m.has(KEY_ESCROW_TAG_SECRET)
+    ? readPoint(m, KEY_ESCROW_TAG_SECRET)
+    : undefined
+
+  return {
+    paylinkType,
+    classId: readField(m, KEY_CLASS_ID),
+    chainId,
+    fallbackKeyHash: readField(m, KEY_FALLBACK_KEY_HASH),
+    rollupVersion,
+    escrowTagSecret,
+  }
+}
+
+function readSeed(m: Map<number, unknown>): Uint8Array {
+  const v = m.get(KEY_SEED)
+  if (!(v instanceof Uint8Array) || v.length !== LINK_SEED_BYTES) throw new Error("seed")
+  return new Uint8Array(v)
 }
 
 function readField(m: Map<number, unknown>, key: number): Fr {

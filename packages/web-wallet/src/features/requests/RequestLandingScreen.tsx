@@ -24,6 +24,7 @@ import {
   type RequestInlinePacket,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
+import { decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
   Card,
   Icon,
@@ -49,6 +50,7 @@ import {
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
+import { resolveShortRequest } from "./shortRequestLink"
 
 /** `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`. */
 type PayProblem = RequestLinkProblem | "unknownPayee"
@@ -86,7 +88,83 @@ async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<P
   return (await payee).status === "resolved" ? null : "unknownPayee"
 }
 
-export function RequestLandingScreen({
+/** How often a short request link that isn't on chain yet is looked up again, and when to say so. */
+const SHORT_LINK_RETRY_MS = 5_000
+const SHORT_LINK_PATIENCE_MS = 60_000
+
+/** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
+export function RequestLandingScreen(props: { node: AztecNode; chainIdentity?: ChainIdentity }) {
+  const location = useLocation()
+  const fragment = location.hash.replace(/^#/, "")
+  const short = useMemo(() => {
+    const decoded = decodeLinkFragment(fragment)
+    return decoded?.kind === LinkKind.Request ? decoded.seed : undefined
+  }, [fragment])
+  return short ? (
+    <ShortRequestLanding seed={short} node={props.node} />
+  ) : (
+    <FullRequestLanding {...props} />
+  )
+}
+
+function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [waiting, setWaiting] = useState(false)
+
+  useEffect(() => {
+    const started = Date.now()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const attempt = async () => {
+      try {
+        const fragment = await resolveShortRequest(node, seed)
+        if (stopped) return
+        if (fragment) {
+          navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state })
+          return
+        }
+      } catch (e) {
+        if (stopped) return
+        console.warn("[request] short link lookup failed:", e)
+      }
+      // The requester's announce tx may not have landed yet.
+      setWaiting(Date.now() - started > SHORT_LINK_PATIENCE_MS)
+      timer = setTimeout(() => void attempt(), SHORT_LINK_RETRY_MS)
+    }
+    void attempt()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [node, seed, navigate, location.pathname, location.state])
+
+  return (
+    <div className="ww-flow">
+      <ScreenNavBar title="Payment request" />
+      <Card style={{ marginTop: 24 }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+            padding: "18px 8px",
+            color: "var(--text-secondary)",
+            textAlign: "center",
+          }}
+        >
+          <Spinner size={20} />
+          {waiting
+            ? "This request isn't on the network yet. If it was just sent, it will open here in a minute."
+            : "Opening request"}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+function FullRequestLanding({
   node,
   chainIdentity,
 }: {

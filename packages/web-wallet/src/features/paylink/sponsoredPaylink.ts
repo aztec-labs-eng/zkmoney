@@ -1,4 +1,5 @@
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import { paylinkShareUrl } from "../shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -1634,7 +1635,7 @@ function linkShape(
   txHash?: string,
 ): PaymentLink {
   return {
-    url: `${location.origin}/link#${fragment}`,
+    url: paylinkShareUrl(fragment),
     fragment,
     amount: amount === undefined ? undefined : formatUnits(amount, decimals),
     status: "unclaimed",

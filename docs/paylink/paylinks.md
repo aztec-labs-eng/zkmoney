@@ -112,7 +112,10 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   claim window only shapes the creator's own note.
 - The escrow's `secret` and `taggingSecret` are derived from the creator's master secret and a
   `(day, n, flavor)` nonce, under separate frozen domain separators
-  (`deriveDeterministicPaylinkKeys`). `n` is the first free slot that day for this flavor, probed
+  (`deriveDeterministicPaylinkKeys`). The secret comes from the slot's 16-byte short-link seed
+  (`"PLSD"`, then the link locator's `linkSecret`); links made before short links took it straight
+  from the slot (`"PLNK"`, `deriveLegacyPaylinkKeys`), and recovery tries both for every slot. The
+  fallback secret is the same under either. `n` is the first free slot that day for this flavor, probed
   via the candidate addresses' initialization nullifiers and the local PXE under every class the
   flavor has had: the keys ignore the class, so an escrow of another class in the same slot would
   share the secret. Two devices racing the same slot revert on the duplicate init nullifier and the
@@ -187,6 +190,34 @@ https://paylink.zk.money/claim#<base64url-cbor>
 ```
 
 `parsePaylinkUrl` reads the fragment and calls `decodePaylinkInline` — no network, no decryption.
+
+### Short links
+
+A shared link carries only a kind byte and the 16-byte seed: `<wallet>/link#<23 chars>`, or
+`zk.money/p#<23 chars>` once the apex routes it (`VITE_ZK_MONEY_LINK_HOST`). The full fragment
+above, with the seed as an extra key, stays the wallet's internal form and the creator's row.
+
+- **Locator log** — the sponsored create batch also calls `LinkLocator.announce(tag, payload)`
+  (`packages/contracts/contracts/link_locator`). The payload is the fragment's CBOR map without
+  the secret, sealed with a Poseidon2 keystream from the secret and padded to a full private log;
+  the tag is a hash of the secret. The locator is never deployed: its address is a function of its
+  class, so every client derives it, and `LINK_LOCATOR_CLASS_IDS` keeps every class a release has
+  announced under.
+- **One payload per tag** — `announce` also nullifies the tag. Anyone holding a link can compute
+  its tag, but the creator's own announcement takes it first, so no one can put a second payload
+  behind someone else's link.
+- **Resolve** — `/link#<seed>` runs `resolveShortPaylink`: seed → secret → tag, one
+  `getPrivateLogsByTags` query on the locator's siloed tags, unseal, then accept the payload only
+  if its escrow's initialization nullifier is among the announcing tx's nullifiers. The screen then
+  replaces the fragment with the full one, so every later step is unchanged. Until the create tx
+  lands the link shows "Opening link" and retries.
+- **Requests** use the same locator with their own kind byte. The first Share or Copy of a Receive
+  code publishes the code's own fragment under a fresh seed, in a sponsored tx with no passkey;
+  the pay page resolves `/pay/<tag>#<seed>` back to that fragment. The on-screen QR code stays the
+  compact code, which scans with no transaction.
+- **Security** — the seed is the only secret, and tags are public, so guessing runs offline:
+  2^128 work per link. The fallback secret never derives from the seed, so refunds stay with the
+  creator.
 
 ## 6. Claiming
 

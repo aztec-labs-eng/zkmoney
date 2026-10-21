@@ -10,6 +10,7 @@ import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
 import { requestShareText } from "../requests/shareView"
+import { useShortRequestLink } from "../requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
 import { requestFromContact } from "../contacts/contactPay"
@@ -34,8 +35,9 @@ export function ReceiveScreen() {
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
     !awaitingActivation,
   )
+  const shortLink = useShortRequestLink(code, tag)
   const { copied, copy, share } = useLinkSharing(
-    code?.url,
+    shortLink.url,
     "Pay me",
     requestShareText(code?.amount ?? 0),
   )
@@ -248,6 +250,7 @@ export function ReceiveScreen() {
             isDisabled={!code}
             onClick={() => {
               handOut()
+              shortLink.publish()
               void (phone ? share() : copy())
             }}
           />

@@ -26,6 +26,7 @@ import {
 } from "@aztec/stdlib/keys"
 import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@obsidion/contracts"
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { LINK_SEED_BYTES, LinkKind, linkSecret } from "../linkLocator/linkLocator.js"
 
 /**
  * An escrow's keys. Every master key but fallback is a function of `secretKey`; the fallback key
@@ -40,6 +41,8 @@ export interface PaylinkKeyMaterial {
   fallbackSecret?: Fr
   /** The `(day, n)` slot under the master secret; absent for keys not derived from one. */
   nonce?: { day: number; n: number }
+  /** The short link's seed when `secretKey` derives from one. */
+  seed?: Uint8Array
 }
 
 export type PaylinkDerivedKeyMaterial = PaylinkKeyMaterial
@@ -83,9 +86,11 @@ type PatchedKeyStore = KeyStoreMethods & {
 
 const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
 
-// Frozen 4-byte ASCII selectors ("PLNK" / "PLFB"). Changing either orphans the migration path for
-// every paylink already created under it.
+// Frozen 4-byte ASCII selectors ("PLNK" / "PLSD" / "PLFB"). Changing one orphans the migration path
+// for every paylink already created under it. "PLNK" derives the secret of links made before short
+// links; those stay recoverable.
 const PAYLINK_SECRET_SEPARATOR = 0x504c4e4b
+const PAYLINK_SEED_SEPARATOR = 0x504c5344
 const PAYLINK_FALLBACK_SEPARATOR = 0x504c4642
 
 // Frozen per-flavor domain ids mixed into the hash. 0 is unused so a missing field cannot collide.
@@ -104,10 +109,25 @@ function paylinkFlavorId(flavor: ContractName): Fr {
 // widens the recovery scan for all history, so bump deliberately.
 export const MAX_PAYLINK_NONCES_PER_DAY = 64
 
+function slotFields(masterSecret: Fr, day: number, n: number, flavor: ContractName): Fr[] {
+  // Catches a seconds/ms timestamp or a DDMMYYYY-style date passed as `day`; 100_000 is year ~2243.
+  if (!Number.isInteger(day) || day < 0 || day > 100_000) {
+    throw new Error(`paylink day must be an epoch-day index (see epochDay()), got ${day}`)
+  }
+  return [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)]
+}
+
+/** The short link's seed for a slot: the low 16 bytes of a hash of the slot. */
+async function slotSeed(fields: Fr[]): Promise<Uint8Array> {
+  const hash = await poseidon2HashWithSeparator(fields, PAYLINK_SEED_SEPARATOR)
+  return new Uint8Array(hash.toBuffer().subarray(32 - LINK_SEED_BYTES))
+}
+
 /**
  * The escrow's secrets bound to the creator's master secret and a `(day, n, flavor)` nonce — `day`
- * is days since the unix epoch at creation, `n` the first free slot that day for this flavor. A link
- * holder knows `secret` but not the master secret, so the fallback secret stays creator-only.
+ * is days since the unix epoch at creation, `n` the first free slot that day for this flavor. The
+ * secret derives from the short link's seed. A link holder knows the seed but not the master
+ * secret, so the fallback secret stays creator-only.
  */
 export async function deriveDeterministicPaylinkKeys(
   masterSecret: Fr,
@@ -115,22 +135,48 @@ export async function deriveDeterministicPaylinkKeys(
   n: number,
   flavor: ContractName,
 ): Promise<PaylinkKeyMaterial> {
-  // Catches a seconds/ms timestamp or a DDMMYYYY-style date passed as `day`; 100_000 is year ~2243.
-  if (!Number.isInteger(day) || day < 0 || day > 100_000) {
-    throw new Error(`paylink day must be an epoch-day index (see epochDay()), got ${day}`)
-  }
-  const nonceFields = [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)]
+  const fields = slotFields(masterSecret, day, n, flavor)
+  const [seed, fallbackSecret] = await Promise.all([
+    slotSeed(fields),
+    poseidon2HashWithSeparator(fields, PAYLINK_FALLBACK_SEPARATOR),
+  ])
+  const secretKey = await linkSecret(LinkKind.Paylink, seed)
+  return { ...(await derivePaylinkKeys({ secretKey, fallbackSecret })), nonce: { day, n }, seed }
+}
+
+/** A slot's keys as links made before short links derived them, straight from the slot. */
+export async function deriveLegacyPaylinkKeys(
+  masterSecret: Fr,
+  day: number,
+  n: number,
+  flavor: ContractName,
+): Promise<PaylinkKeyMaterial> {
+  const fields = slotFields(masterSecret, day, n, flavor)
   const [secretKey, fallbackSecret] = await Promise.all([
-    poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
-    poseidon2HashWithSeparator(nonceFields, PAYLINK_FALLBACK_SEPARATOR),
+    poseidon2HashWithSeparator(fields, PAYLINK_SECRET_SEPARATOR),
+    poseidon2HashWithSeparator(fields, PAYLINK_FALLBACK_SEPARATOR),
   ])
   return { ...(await derivePaylinkKeys({ secretKey, fallbackSecret })), nonce: { day, n } }
 }
 
+/** Both escrows a slot can hold: a short link's, then one made before short links. */
+export function deriveSlotPaylinkKeys(
+  masterSecret: Fr,
+  day: number,
+  n: number,
+  flavor: ContractName,
+): Promise<PaylinkKeyMaterial[]> {
+  return Promise.all([
+    deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor),
+    deriveLegacyPaylinkKeys(masterSecret, day, n, flavor),
+  ])
+}
+
 /**
  * The creator's key material for an escrow a funding transfer announced by `(day, secret)`: the
- * slot on that day whose derived secret matches. Undefined when none does, so a lane from another
- * account's master secret, or from bring-your-own keys, recovers nothing.
+ * slot on that day whose derived secret matches, under either derivation. Undefined when none
+ * does, so a lane from another account's master secret, or from bring-your-own keys, recovers
+ * nothing.
  */
 export async function findPaylinkKeysForDay(
   masterSecret: Fr,
@@ -139,11 +185,13 @@ export async function findPaylinkKeysForDay(
   flavor: ContractName,
 ): Promise<PaylinkKeyMaterial | undefined> {
   for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
-    const candidate = await poseidon2HashWithSeparator(
-      [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)],
-      PAYLINK_SECRET_SEPARATOR,
-    )
-    if (candidate.equals(secret)) return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
+    const fields = slotFields(masterSecret, day, n, flavor)
+    const [seeded, legacy] = await Promise.all([
+      slotSeed(fields).then((seed) => linkSecret(LinkKind.Paylink, seed)),
+      poseidon2HashWithSeparator(fields, PAYLINK_SECRET_SEPARATOR),
+    ])
+    if (seeded.equals(secret)) return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
+    if (legacy.equals(secret)) return deriveLegacyPaylinkKeys(masterSecret, day, n, flavor)
   }
   return undefined
 }
@@ -291,7 +339,10 @@ async function buildPaylinkKeySet(
   const masterIncomingViewingSecretKey = deriveMasterIncomingViewingSecretKey(keyMaterial.secretKey)
   const masterOutgoingViewingSecretKey = deriveMasterOutgoingViewingSecretKey(keyMaterial.secretKey)
   // stdlib has no standalone derivation for tsk_m; this mirrors `deriveKeys`.
-  const masterTaggingSecretKey = sha512ToGrumpkinScalar([keyMaterial.secretKey, DomainSeparator.TSK_M])
+  const masterTaggingSecretKey = sha512ToGrumpkinScalar([
+    keyMaterial.secretKey,
+    DomainSeparator.TSK_M,
+  ])
 
   // v5 PublicKeys stores hashes for npk/ovpk/tpk and the raw point only for ivpk.
   const pk = keyMaterial.publicKeys

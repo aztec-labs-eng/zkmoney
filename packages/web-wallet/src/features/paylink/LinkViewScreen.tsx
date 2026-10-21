@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
+import {
+  DEFAULT_CONTRACTS,
+  decodeLinkFragment,
+  encodePaylinkInline,
+  getHardcodedArtifact,
+  LINK_CLASS_REFUSAL,
+  LinkKind,
+  resolveShortPaylink,
+} from "@obsidion/sdk"
 import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
@@ -15,18 +23,102 @@ import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 
+/** How often a short link that isn't on chain yet is looked up again, and when to say so. */
+const SHORT_LINK_RETRY_MS = 5_000
+const SHORT_LINK_PATIENCE_MS = 60_000
+
 /**
- * `/link#fragment`. A signed-in browser claims on Home (ClaimLinkModal), the link's creator
- * included — a creator's recoveries live on the row's detail sheet. No account: the signup page
- * with the amount above it. A fragment that does not decode, or an email link while email-locked
- * links are off, stays here on its error card: nothing is stashed and no signup is offered.
+ * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
+ * link, so everything past this point reads the full fragment.
  */
 export function LinkViewScreen() {
-  const navigate = useNavigate()
   const location = useLocation()
+  const fragment = location.hash.replace(/^#/, "")
+  const short = useMemo(() => {
+    const decoded = decodeLinkFragment(fragment)
+    return decoded?.kind === LinkKind.Paylink ? decoded.seed : undefined
+  }, [fragment])
+  return short ? <ShortLinkView seed={short} /> : <FullLinkView fragment={fragment} />
+}
+
+function ShortLinkView({ seed }: { seed: Uint8Array }) {
+  const navigate = useNavigate()
+  const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
+  const [waiting, setWaiting] = useState(false)
+  const [refused, setRefused] = useState<string>()
+
+  useEffect(() => {
+    const node = obsidionWallet?.node
+    if (!node || !contractService) return
+    const started = Date.now()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const attempt = async () => {
+      try {
+        const params = await resolveShortPaylink({ node, contractService }, seed)
+        if (stopped) return
+        if (params) {
+          navigate(`/link#${encodePaylinkInline(params)}`, { replace: true })
+          return
+        }
+      } catch (e) {
+        if (stopped) return
+        if (e instanceof Error && e.message === LINK_CLASS_REFUSAL) return setRefused(e.message)
+        console.warn("[paylink] short link lookup failed:", e)
+      }
+      // The create tx may not have landed yet.
+      setWaiting(Date.now() - started > SHORT_LINK_PATIENCE_MS)
+      timer = setTimeout(() => void attempt(), SHORT_LINK_RETRY_MS)
+    }
+    void attempt()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [obsidionWallet, contractService, seed, navigate])
+
+  return (
+    <OnboardingLayout>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
+        <Card style={{ marginTop: 24 }}>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 12,
+              padding: "18px 8px",
+              color: "var(--text-secondary)",
+              textAlign: "center",
+            }}
+          >
+            {refused ?? (
+              <>
+                <Spinner size={20} />
+                {waiting
+                  ? "This link isn't on the network yet. If it was just made, it will open here in a minute."
+                  : "Opening link"}
+              </>
+            )}
+          </div>
+        </Card>
+      </div>
+    </OnboardingLayout>
+  )
+}
+
+/**
+ * A full link. A signed-in browser claims on Home (ClaimLinkModal), the link's creator included — a
+ * creator's recoveries live on the row's detail sheet. No account: the signup page with the amount
+ * above it. A fragment that does not decode, or an email link while email-locked links are off,
+ * stays here on its error card: nothing is stashed and no signup is offered.
+ */
+function FullLinkView({ fragment }: { fragment: string }) {
+  const navigate = useNavigate()
   const { obsidionWallet, rollupAddress } = useAztecContext()
   const { contractService } = useContractServiceContext()
-  const fragment = location.hash.replace(/^#/, "")
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {

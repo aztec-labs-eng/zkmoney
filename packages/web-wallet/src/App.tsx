@@ -602,6 +602,8 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                 {/* Link view is identity-free but needs the asset layer to claim. */}
                                 <Route element={<BootHold />}>
                                   <Route path="link" element={<LinkViewScreen />} />
+                                  {/* The zk.money apex's short paylink path. */}
+                                  <Route path="p" element={<LinkViewScreen />} />
                                 </Route>
                               </Route>
                             </Route>
