@@ -160,7 +160,7 @@ describe("WalletAboutLimitsSheet", () => {
     } satisfies AllowanceSnapshot
     await act(async () => root.render(<WalletAboutLimitsSheet onClose={vi.fn()} />))
     expect(allowance.refresh).toHaveBeenCalledTimes(1)
-    expect(byTestId("about-limits-operation")?.textContent).toContain(copy.LIMIT_FEES_NOTE)
+    expect(byTestId("about-limits-operation")?.textContent).toContain(copy.LIMIT_NOTE)
     expect(byTestId("about-limits-sponsorship")?.dataset.state).toBe("not-subscribed")
     expect(capacity.store).toHaveBeenCalledWith(ACTIVE_KEY)
     expect(byTestId("about-limits-capacity")?.dataset.state).toBe("fresh")

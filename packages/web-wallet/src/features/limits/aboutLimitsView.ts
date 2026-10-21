@@ -147,7 +147,7 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
       label: copy.LIMIT_ROW[kind],
       value: maxima[i] ?? copy.UNAVAILABLE,
     })),
-    notes: known > 0 ? [copy.LIMIT_FEES_NOTE, copy.LIMIT_SPLIT_NOTE] : [],
+    notes: known > 0 ? [copy.LIMIT_NOTE] : [],
   }
 }
 
@@ -211,24 +211,17 @@ function capacityView(
 
 // The contract renews only a used-up allowance, on the first eligible action once the period has
 // passed; while uses remain, each action spends one.
-function renewsRow(
-  renews: boolean | undefined,
-  refillPeriodSeconds: number | undefined,
-  since: Parameters<typeof copy.renewsAfter>[1],
-) {
+function renewsRow(renews: boolean | undefined, refillPeriodSeconds: number | undefined) {
   const value =
     renews === undefined
       ? copy.RENEWS_VALUE.unknown
       : !renews
       ? copy.RENEWS_VALUE.no
       : refillPeriodSeconds
-      ? copy.renewsAfter(formatPeriod(refillPeriodSeconds), since)
+      ? copy.renewsAfterUsedUp(formatPeriod(refillPeriodSeconds))
       : copy.RENEWS_VALUE.whenUsedUp
   return { label: copy.SPONSORSHIP_ROW.renews, value }
 }
-
-const renewalNotes = (renews: boolean | undefined) =>
-  renews === false ? [copy.NO_RENEWAL_NOTE] : []
 
 const status = (text: string, icon: LimitsStatusIcon) => ({ text, icon })
 
@@ -242,13 +235,13 @@ function usageRows(usage: AllowanceUsage | undefined): LimitsRow[] {
 
 function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponsorship"] {
   const section = (
-    text: string,
+    text: string | undefined,
     icon: LimitsStatusIcon,
     rows: LimitsRow[] = [],
     notes: string[] = [],
   ): AboutLimitsView["sponsorship"] => ({
     state: sponsorship.state,
-    status: status(text, icon),
+    status: text === undefined ? undefined : status(text, icon),
     rows,
     notes: [copy.ALLOWANCE_SCOPE, ...notes],
     canRetry: sponsorship.state === "unavailable",
@@ -265,30 +258,20 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
     case "not-subscribed": {
       // The first sponsored batch opens the allowance and spends one of its uses.
       const { maxTx, renews, refillPeriodSeconds } = sponsorship
-      return section(
-        copy.SPONSORSHIP_STATUS.notSubscribed,
-        "info-circle",
-        [
-          { label: copy.SPONSORSHIP_ROW.firstAllowance, value: String(maxTx) },
-          renewsRow(renews, refillPeriodSeconds, "it opened"),
-        ],
-        [copy.firstAllowanceNote(maxTx), ...renewalNotes(renews)],
-      )
+      return section(undefined, "info-circle", [
+        { label: copy.SPONSORSHIP_ROW.firstAllowance, value: String(maxTx) },
+        renewsRow(renews, refillPeriodSeconds),
+      ])
     }
     case "available": {
       const { uses, maxTx, renews, refillPeriodSeconds } = sponsorship
-      return section(
-        copy.usesLeft(uses),
-        "check-circle",
-        [
-          ...(maxTx === undefined
-            ? []
-            : [{ label: copy.SPONSORSHIP_ROW.allowance, value: String(maxTx) }]),
-          ...usageRows(sponsorship.usage),
-          renewsRow(renews, refillPeriodSeconds, "the last renewal"),
-        ],
-        renewalNotes(renews),
-      )
+      return section(copy.usesLeft(uses), "check-circle", [
+        ...(maxTx === undefined
+          ? []
+          : [{ label: copy.SPONSORSHIP_ROW.allowance, value: String(maxTx) }]),
+        ...usageRows(sponsorship.usage),
+        renewsRow(renews, refillPeriodSeconds),
+      ])
     }
     case "renewal-unknown": {
       // A stored zero on a renewing rail never holds an action back: the chain decides.
@@ -299,21 +282,16 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
         [
           { label: copy.SPONSORSHIP_ROW.allowance, value: String(maxTx) },
           ...usageRows(sponsorship.usage),
-          renewsRow(true, refillPeriodSeconds, "the last renewal"),
+          renewsRow(true, refillPeriodSeconds),
         ],
         [copy.RENEWAL_UNKNOWN_NOTE],
       )
     }
     case "spent":
-      return section(
-        copy.SPONSORSHIP_STATUS.spent,
-        "x-circle",
-        [
-          ...usageRows(sponsorship.usage),
-          { label: copy.SPONSORSHIP_ROW.renews, value: copy.RENEWS_VALUE.no },
-        ],
-        [copy.NO_RENEWAL_NOTE],
-      )
+      return section(copy.SPONSORSHIP_STATUS.spent, "x-circle", [
+        ...usageRows(sponsorship.usage),
+        { label: copy.SPONSORSHIP_ROW.renews, value: copy.RENEWS_VALUE.no },
+      ])
   }
 }
 

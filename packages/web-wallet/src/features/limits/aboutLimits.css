@@ -12,8 +12,10 @@
   gap: 8px;
   min-width: 0;
 }
+/* The 44px toggle already pads the title, so the space above the line makes up the difference. */
 .ww-about-limits__section + .ww-about-limits__section {
-  padding-top: 8px;
+  margin-top: 4px;
+  padding-top: 0;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 .ww-about-limits__title {

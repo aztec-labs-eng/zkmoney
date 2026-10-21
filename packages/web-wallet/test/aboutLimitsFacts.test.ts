@@ -81,7 +81,7 @@ describe("sponsorshipFacts", () => {
     ).sponsorship
     expect(view.status?.text).toBe(copy.SPONSORSHIP_STATUS.renewalUnknown)
     expect(view.rows.find((row) => row.label === copy.SPONSORSHIP_ROW.renews)?.value).toBe(
-      copy.renewsAfter("24 hours", "the last renewal"),
+      copy.renewsAfterUsedUp("24 hours"),
     )
   })
 })

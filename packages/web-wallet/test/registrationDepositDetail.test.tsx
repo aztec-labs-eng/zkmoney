@@ -368,7 +368,7 @@ describe("RegistrationDepositDetailModal", () => {
     const sheet = document.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)!
     const operation = sheet.querySelector<HTMLElement>("[data-testid='about-limits-operation']")!
     expect(sheet.querySelector("section")).toBe(operation)
-    expect(operation.textContent).toContain(copy.LIMIT_FEES_NOTE)
+    expect(operation.textContent).toContain(copy.LIMIT_NOTE)
   })
 
   it("holds copy and a new payment for an ask over the maximum, and keeps the address", async () => {

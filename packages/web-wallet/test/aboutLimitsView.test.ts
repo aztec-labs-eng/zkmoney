@@ -89,14 +89,14 @@ describe("aboutLimitsView per-transaction maximum", () => {
     expect(row(operation, copy.LIMIT_ROW.send)).toBe("$2,500")
     expect(row(operation, copy.LIMIT_ROW.deposit)).toBe("$2,500")
     expect(row(operation, copy.LIMIT_ROW.withdrawal)).toBe("$2,500")
-    expect(operation.notes).toContain(copy.LIMIT_FEES_NOTE)
+    expect(operation.notes).toContain(copy.LIMIT_NOTE)
   })
 
   it("keeps a missing or malformed maximum unknown instead of inventing one", () => {
     const partial = view({ product: { deposit: product.deposit } }).operation
     expect(partial.state).toBe("partial")
     expect(row(partial, copy.LIMIT_ROW.withdrawal)).toBe(copy.UNAVAILABLE)
-    expect(partial.notes).toContain(copy.LIMIT_FEES_NOTE)
+    expect(partial.notes).toContain(copy.LIMIT_NOTE)
 
     const malformed = view({
       product: { deposit: { maximumUsd: "2,500" } },
@@ -110,7 +110,7 @@ describe("aboutLimitsView per-transaction maximum", () => {
   })
 
   it("scopes the maximum to each transaction, not a day or a balance", () => {
-    expect(view({}).operation.notes).toContain(copy.LIMIT_SPLIT_NOTE)
+    expect(view({}).operation.notes).toContain(copy.LIMIT_NOTE)
   })
 })
 
@@ -271,9 +271,7 @@ describe("aboutLimitsView sponsorship allowance", () => {
     })
     expect(available.status?.text).toBe(copy.usesLeft(3))
     expect(row(available, copy.SPONSORSHIP_ROW.allowance)).toBe("100")
-    expect(row(available, copy.SPONSORSHIP_ROW.renews)).toBe(
-      copy.renewsAfter("24 hours", "the last renewal"),
-    )
+    expect(row(available, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsAfterUsedUp("24 hours"))
     expect(row(sponsorship({ state: "available", uses: 3 }), copy.SPONSORSHIP_ROW.renews)).toBe(
       copy.RENEWS_VALUE.unknown,
     )
@@ -295,23 +293,17 @@ describe("aboutLimitsView sponsorship allowance", () => {
     ).toBeUndefined()
   })
 
-  it("says the first sponsored transaction opens the allowance", () => {
+  it("shows the first allowance without a status line", () => {
     const opening = sponsorship({
       state: "not-subscribed",
       maxTx: 100,
       renews: true,
       refillPeriodSeconds: 86_400,
     })
-    expect(opening.status?.text).toBe(copy.SPONSORSHIP_STATUS.notSubscribed)
+    expect(opening.status).toBeUndefined()
     expect(row(opening, copy.SPONSORSHIP_ROW.firstAllowance)).toBe("100")
-    expect(row(opening, copy.SPONSORSHIP_ROW.renews)).toBe(
-      copy.renewsAfter("24 hours", "it opened"),
-    )
-    expect(opening.notes).toContain(copy.firstAllowanceNote(100))
-
-    const single = sponsorship({ state: "not-subscribed", maxTx: 1, renews: false })
-    expect(single.notes).toContain(copy.firstAllowanceNote(1))
-    expect(single.notes).toContain(copy.NO_RENEWAL_NOTE)
+    expect(row(opening, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsAfterUsedUp("24 hours"))
+    expect(opening.notes).toEqual([copy.ALLOWANCE_SCOPE])
   })
 
   it("offers a retry only when the allowance read failed", () => {
@@ -330,9 +322,7 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(unknown.status?.text).toBe(copy.SPONSORSHIP_STATUS.renewalUnknown)
     expect(unknown.status?.icon).toBe("info-circle")
     expect(row(unknown, copy.SPONSORSHIP_ROW.allowance)).toBe("100")
-    expect(row(unknown, copy.SPONSORSHIP_ROW.renews)).toBe(
-      copy.renewsAfter("24 hours", "the last renewal"),
-    )
+    expect(row(unknown, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsAfterUsedUp("24 hours"))
     // The next eligible action is never held back.
     expect(unknown.notes).toContain(copy.RENEWAL_UNKNOWN_NOTE)
   })
@@ -350,8 +340,7 @@ describe("aboutLimitsView sponsorship allowance", () => {
       { state: "not-subscribed", maxTx: 1, renews: false },
     ]
     for (const facts of nonRenewing) {
-      const { notes } = sponsorship(facts)
-      expect(notes).toContain(copy.NO_RENEWAL_NOTE)
+      expect(row(sponsorship(facts), copy.SPONSORSHIP_ROW.renews)).toBe(copy.RENEWS_VALUE.no)
     }
   })
 
