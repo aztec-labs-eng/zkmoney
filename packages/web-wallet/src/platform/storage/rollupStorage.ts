@@ -14,6 +14,7 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "zkm_bid",
   "zkm_sid",
   "zkm_rid",
+  "webwallet.browser-notifications",
   "webwallet.hide-balances",
   "webwallet.hide-deposit-privacy-disclaimer",
   "webwallet.hide-one-time-address-warning",
