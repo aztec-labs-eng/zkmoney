@@ -47,7 +47,7 @@ For a fresh DAI-only stack, set `SANDBOX_DAI_ONLY=1`. This skips Sky deployment 
 
 For a v5 source, put the pinned v5 bundle in the destination checkout before you start its wallet. Run `GH_TOKEN=$(gh auth token) pnpm --filter @obsidion/generation-v5 fetch:bundle`. If it exits 2, the release has no bundle for the pin. Then run `aztec-up install 5.2.0` and `pnpm --filter @obsidion/generation-v5 build:bundle`. See [generation-v5](../../generation-v5/README.md).
 
-Start the destination wallet with `REQUIRE_SOURCE_GENERATIONS=true`. The dev server then refuses to start without the pinned bundle. Without the flag, it only warns that the build cannot read Aztec v5 rollups. After login, the import of `generations/v5/index.js` then gets the HTML page and fails with `Failed to fetch dynamically imported module`.
+Start the destination wallet with `REQUIRE_SOURCE_GENERATIONS=true`. The dev server then refuses to start without the pinned bundle. It reads the bundle only at startup, so restart a running server after you fetch or build the bundle. Without the flag, it only warns that the build cannot read Aztec v5 rollups. After login, the import of `generations/v5/index.js` then gets the HTML page and fails with `Failed to fetch dynamically imported module`.
 
 Start the v5 source with `WS_NUM_HISTORIC_CHECKPOINTS=0` to retain its full history. Drive destination blocks before the upgrade. The two nodes share one Anvil instance, and each generation needs its own enclave. Use the same browser origin for both wallet versions. Keep the source manifest available at a separate endpoint when the main config service switches to v6.
 
