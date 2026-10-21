@@ -68,15 +68,22 @@ export interface SavingsSettlePassDeps extends SavingsMoveSettleDeps {
   refreshBalance?: () => Promise<void>
 }
 
-/** The pass running on each store, so a caller during a pass joins it. */
-const passes = new WeakMap<SavingsMoveStorage, Promise<void>>()
+type PassArgs = Parameters<typeof settlePass> extends [SavingsMoveStorage, ...infer Rest]
+  ? Rest
+  : never
+
+/** The pass running on each store, and the one queued behind it with the latest caller's inputs. */
+const running = new WeakMap<SavingsMoveStorage, Promise<void>>()
+type QueuedPass = { args: PassArgs; promise: Promise<void> }
+const queued = new WeakMap<SavingsMoveStorage, QueuedPass>()
 
 /**
  * One pass over every pending move: adopt the ones only the burn records know, then find and claim
  * each one's deposit. A burn that failed is left alone; it funded nothing. Each pass leaves what it
  * found on the record, so a row can say why the move still waits. A claim stored now keeps when, and
  * the balances are read at once; until its destination's balance is read after it, the move still
- * counts as funds on their way. One pass runs per store at a time.
+ * counts as funds on their way. One pass runs per store at a time; a caller during a pass gets the
+ * next one, which runs on the latest caller's withdrawals, so a burn rebuilt mid-pass is adopted.
  */
 export function settleSavingsMoves(
   store: SavingsMoveStorage,
@@ -86,12 +93,32 @@ export function settleSavingsMoves(
   onClaimError: (move: SavingsMoveRecord, error: unknown) => void = () => {},
   now: () => number = Date.now,
 ): Promise<void> {
-  const running = passes.get(store)
-  if (running) return running
-  const pass = settlePass(store, deps, withdrawals, onClaimError, now).finally(() =>
-    passes.delete(store),
-  )
-  passes.set(store, pass)
+  const args: PassArgs = [deps, withdrawals, onClaimError, now]
+  const next = queued.get(store)
+  if (next) {
+    next.args = args
+    return next.promise
+  }
+  const current = running.get(store)
+  if (!current) return run(store, args)
+  const pass: QueuedPass = {
+    args,
+    promise: current
+      .catch(() => {})
+      .then((): Promise<void> => {
+        queued.delete(store)
+        return run(store, pass.args)
+      }),
+  }
+  queued.set(store, pass)
+  return pass.promise
+}
+
+function run(store: SavingsMoveStorage, args: PassArgs): Promise<void> {
+  const pass = settlePass(store, ...args).finally(() => {
+    if (running.get(store) === pass) running.delete(store)
+  })
+  running.set(store, pass)
   return pass
 }
 

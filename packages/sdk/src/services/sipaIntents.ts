@@ -186,6 +186,7 @@ export { encodeRegistrationProofs, encodeLegacyRegistrationProofs } from "@oxide
 export {
   buildSipaDeployAndSweepOperation,
   predictAccountAddress,
+  predictAccountAddressLocally,
   encodeAccountInitCode,
   depositPayoutTokenFor,
   SipaIntent as OxideSipaIntent,

@@ -13,7 +13,7 @@ ULT-829 identified the original pre-release database as staging; historical dev 
 | Paylink landing beacon and hop | No dev paylink landing host | Every host except `paylink.zk.money` uses the staging wallet proxy and forwards to `wallet.staging.zk.money` | `paylink.zk.money` uses the production wallet proxy and forwards to `wallet.zk.money` |
 | Campaign facts | Dev RDS forwards with the dev tier's `POSTHOG_STAGING_*` values when enabled | Staging RDS forwards to staging PostHog when enabled | Production RDS forwards to production PostHog |
 
-The wallet edge admits unauthenticated `POST /svc/usage/events` and `POST /svc/usage/error-reports` on its exact configured wallet hostname. This lets campaign pings, campaign reports, and paylink landing beacons reach ingestion without opening wallet or preview pages. While a tier's `basic-auth` key exists, other methods and service paths stay gated, including those two paths on wallet preview hosts and the bare CloudFront hostname. Once that key is deleted, every path on the tier's wallet alias and its `wallet-pr-<n>` previews is public; the prod-backed preview host stays gated. Campaign previews send metrics to the canonical staging wallet proxy, even when their campaign API uses production. The proxy still requires CloudFront’s origin credential, checks its route allowlist, and adds the environment’s ingest key server-side; the API retains its validation, rate limits, and export allowlists. No client ingest key, cookie, or basic-auth header is needed.
+The wallet edge admits unauthenticated `POST /svc/usage/events` and `POST /svc/usage/error-reports` on its exact configured wallet hostname. This lets campaign pings, campaign reports, and paylink landing beacons reach ingestion without opening wallet or preview pages. While a tier's `basic-auth` key exists, other methods and service paths stay gated, including those two paths on wallet preview hosts and the bare CloudFront hostname. Once that key is deleted, every path on the tier's wallet alias and its `wallet-pr-<n>` previews is public; the prod-backed preview host uses its separate optional `preview-basic-auth` key. The retired campaign previews are no longer served; see [preview retirement](../../iac/docs/web-wallet-hosting.md#retire-campaign-preview-data) for deployed cleanup. The proxy still requires CloudFront’s origin credential, checks its route allowlist, and adds the environment’s ingest key server-side; the API retains its validation, rate limits, and export allowlists. No client ingest key, cookie, or basic-auth header is needed.
 
 Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports stay in the appropriate analytics Postgres database, and staff read them through the cloud-console. zkmoney-api does not export reports to PostHog, including when the environment’s capture key is configured. See [Error reports](./dashboards.md#error-reports-ult-827) for reading, retention and the dormant delivery schema. Wallet consent, demo suppression, anonymous IDs, event/property allowlists, paylink peppers, and the delayed/coarsened paylink export still apply.
 
@@ -59,42 +59,11 @@ The existing `validate-secrets.sh` deployment gate also validates each tier's us
 
 The hosted facts schedule targets `launch-campaign-facts-<env>` with `{"lcwTask":"lcw.facts-forward","argv":[]}` hourly after activation; dev uses the API task. Before enabling a new schedule, inventory both EventBridge Scheduler schedules and legacy EventBridge rules/targets in its account and retire or import an existing facts trigger so only one remains. A successful dry run lists eligible facts without sending or moving cursors. The paylink export runs hourly in the API and retains its approximately 24-hour delay.
 
-## Campaign delivery diagnostic
+## Historical campaign events
 
-The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
+The launch campaign and its preview hosts are retired. The queries below inspect retained campaign events; there is no campaign preview deployment or browser delivery check to run.
 
-```sh
-# Repeat for the preview flavor under test:
-# Standard staging: CAMPAIGN_ORIGIN=https://pr-<PR-number>.launch.staging.zk.money
-# Prod-backed: CAMPAIGN_ORIGIN=https://launch-pr-<PR-number>.preview.zk.money
-CAMPAIGN_ORIGIN=https://launch.staging.zk.money node --input-type=module <<'JS'
-const origin = process.env.CAMPAIGN_ORIGIN
-const wallet = "https://wallet.staging.zk.money"
-for (const [path, expectedError] of [["events", "invalid event"], ["error-reports", "invalid report"]]) {
-  const response = await fetch(`${wallet}/svc/usage/${path}`, {
-    method: "POST",
-    credentials: "omit",
-    keepalive: true,
-    headers: { "content-type": "text/plain", origin },
-    body: "{}",
-    signal: AbortSignal.timeout(15000),
-  })
-  const body = await response.text()
-  if (response.status !== 400 || JSON.parse(body).error !== expectedError) {
-    throw new Error(`${path}: expected API validation error, got HTTP ${response.status}`)
-  }
-  console.log(`${path}: edge and proxy authentication passed`)
-}
-JS
-```
-
-A `401` with `WWW-Authenticate: Basic realm="zk.money wallet"` on either POST reproduces ULT-976: the edge still challenges campaign traffic. A JSON `401` from ingestion indicates a mismatched ingest key. A `403`, `404`, `429`, or `503` requires checking the WAF/origin gate, route configuration, rate limit, or credentials respectively. Run this check at most once per minute: invalid report requests count against the report rate limit. `HEAD /svc/usage/events` still returns `401` by design and cannot test the POST exemption. Browser fetch promises can still reject because the proxy exposes no CORS response headers; the campaign suppresses that rejection so navigation and error reporting remain nonblocking.
-
-### Verify stored and forwarded campaign events
-
-Use separate, short UTC windows for the canonical staging campaign and the preview flavor under test: a standard staging preview at `https://pr-<PR-number>.launch.staging.zk.money`, or a prod-backed preview at `https://launch-pr-<PR-number>.preview.zk.money`. Both preview flavors send browser metrics to the canonical staging wallet proxy. If validating both, give each preview its own window. Record each URL, deployed commit, start/end times, and actions in the rollout evidence. In a browser, authenticate to the selected campaign page, reload once, and perform a name-availability check. Inspect the actual requests: destination `wallet.staging.zk.money`, method `POST`, content type `text/plain`, no cookies or authorization headers, and no `session_id` in event bodies. The source page's basic-auth session must not supply credentials to metrics requests. Do not add a run identifier, tag, address, or URL to an event to correlate the check.
-
-For each window, query staging analytics Postgres with read-only access. Set `start` and `end` to the recorded UTC times in psql. Confirm the expected event counts increased and the event bodies contain only their existing closed properties. Check an explicit Report submission separately in `error_reports` if exercising that path; reports have their own identifier and are not exported to PostHog.
+Query staging analytics Postgres with read-only access. Set `start` and `end` to the UTC window to inspect in psql. Reports are stored separately in `error_reports` and are not exported to PostHog.
 
 ```sql
 SELECT event, count(*) AS events,
@@ -107,7 +76,7 @@ GROUP BY event
 ORDER BY event;
 ```
 
-Then query the configured staging PostHog project, allowing for its ingestion delay. This query in its SQL editor shows the relevant rows; replace the timestamps with the same window, allowing a few seconds after its end for the API's batch flush.
+Query the configured staging PostHog project with the same UTC window to inspect the exported rows.
 
 ```sql
 SELECT timestamp, event, distinct_id, properties.source, properties.page, properties.status
@@ -119,8 +88,6 @@ WHERE properties.platform = 'campaign-web'
   AND timestamp < toDateTime('YYYY-MM-DD HH:MM:SS')
 ORDER BY timestamp
 ```
-
-Confirm `distinct_id = 'anonymous'`, the expected properties, and both browser actions in staging. Check the production project for any `metrics_environment = 'staging'` rows in those windows; there must be none. Record database and PostHog counts for each source URL. Anonymous pings cannot uniquely identify a test visit, so use a quiet window and compare counts before and after; report concurrent traffic as a limit on attribution. A fetch dispatch, HTTP `204`, or PostHog capture API success alone is insufficient. If Postgres has the events but PostHog does not, inspect zkmoney-api's selected capture configuration and forwarding failures; the campaign facts schedule is a separate path.
 
 ## Dashboards
 

@@ -20,7 +20,7 @@ import {
   reopenRefundedDeposit,
 } from "./registrationQuoteRecovery"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { toBytes, toHex, type Hex } from "viem"
+import { toBytes, toHex, type Hex, type PublicClient } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
   AccountServiceClient,
@@ -62,6 +62,7 @@ import {
   readRegistrationSchedule,
   resolveBeneficiary,
   saveRegistrationTerms,
+  wireTermsFundLink,
   wireTermsFundTicket,
   type RegistrationTerms,
 } from "./registrationTerms"
@@ -713,6 +714,8 @@ export type ClaimTagOutcome =
       /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
        *  whether one redeemed earlier still priced it. */
       ticketUnavailable?: true
+      /** The stashed link funds the signed deposit: its claim on Home pays the registration. */
+      depositLink?: LinkDeposit
     }
 
 /**
@@ -757,8 +760,10 @@ export async function registrationAddressDeps(
   secretKey: Fr,
   l2Address: Hex,
   config: WebWalletConfig,
+  l1Client?: PublicClient,
 ) {
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const { tuple, env, publicClient: envClient } = await oxideEnvFor(config)
+  const publicClient = l1Client ?? envClient
   return {
     tag: handle,
     env,
@@ -872,7 +877,12 @@ export function checkpointRegistrationTerms(
   account: string,
   tag: string,
   claim: NameClaimResponse,
-  opts: { earnedExpected: boolean; ticket: TicketSignupStash | null },
+  opts: {
+    earnedExpected: boolean
+    ticket: TicketSignupStash | null
+    /** The link, when its note covers these terms' deposit (`linkCoversDeposit`). */
+    depositLink?: LinkDeposit
+  },
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
@@ -884,11 +894,50 @@ export function checkpointRegistrationTerms(
       ? {
           paylinkFunded: true,
           paylinkId: linkIdentity(ticket.fragment),
+          ...(ticket.amount !== undefined ? { paylinkAmount: ticket.amount } : {}),
+          ...(ticket.senderTag ? { paylinkSender: ticket.senderTag } : {}),
           ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
           ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
         }
+      : opts.depositLink
+      ? {
+          paylinkFunded: true,
+          paylinkId: linkIdentity(opts.depositLink.fragment),
+          paylinkDeposit: true,
+          paylinkAmount: opts.depositLink.amount.toString(),
+          ...(opts.depositLink.senderTag ? { paylinkSender: opts.depositLink.senderTag } : {}),
+          proverTip: opts.depositLink.proverTip.toString(),
+          ...(opts.depositLink.speed ? { speed: opts.depositLink.speed } : {}),
+        }
       : {}),
   }
+}
+
+/** A link with no ticket for this signup, which pays the name's own deposit when it covers it. */
+export interface LinkDeposit {
+  fragment: string
+  /** The note, base units. */
+  amount: bigint
+  /** The prover tip the split committed, base units, and the speed with it. */
+  proverTip: bigint
+  speed?: "standard" | "faster"
+  /** The link creator's verified tag. */
+  senderTag?: string
+}
+
+/**
+ * The note covers the signed deposit, the executor's fee and the committed prover tip with something
+ * left: the rule a ticket's burn is held to. Unpriced terms or an unread fee cover nothing.
+ */
+export async function linkCoversDeposit(
+  link: LinkDeposit,
+  terms: NameClaimResponse["terms"],
+): Promise<boolean> {
+  if (!terms || !wireTermsFundLink(terms)) return false
+  const withdrawalFee = await activeWithdrawalFee().catch(() => undefined)
+  if (withdrawalFee === undefined) return false
+  const schedule = { fee: BigInt(terms.fee), min: BigInt(terms.minDeposit) }
+  return goldenTicketCoverage(link.amount, schedule, link.proverTip, withdrawalFee).covers
 }
 
 export async function claimTag(
@@ -901,6 +950,7 @@ export async function claimTag(
   refundedRecord?: PendingRegistrationRecord,
   replacedRecord?: PendingRegistrationRecord,
   ticket: TicketSignupStash | null = null,
+  linkDeposit?: LinkDeposit,
 ): Promise<ClaimTagOutcome> {
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
@@ -973,6 +1023,7 @@ export async function claimTag(
     }
   }
   let quoted: NameClaimResponse | undefined
+  let depositLink: LinkDeposit | undefined
   const accountService = deps.accountService
   deps.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
@@ -985,6 +1036,8 @@ export async function claimTag(
       if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms)))
+        depositLink = linkDeposit
       quoted = claim
       return claim
     },
@@ -997,6 +1050,7 @@ export async function claimTag(
       checkpointRegistrationTerms(record.account, handle, quoted, {
         earnedExpected: requireEarnedQuote,
         ticket,
+        depositLink,
       }),
     )
   }
@@ -1035,6 +1089,7 @@ export async function claimTag(
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
+        ...(depositLink ? { depositLink } : {}),
       }
     }
   }

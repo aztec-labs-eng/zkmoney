@@ -21,8 +21,6 @@ const mocks = vi.hoisted(() => ({
 // discovery pass's event and log reads.
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
-  const empty = async (_client: unknown, windows: { sipa: string }[]) =>
-    new Map(windows.map((w) => [w.sipa.toLowerCase(), []]))
   return {
     ...actual,
     readAccountResolution: mocks.readAccountResolution,
@@ -32,12 +30,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
     ),
     readDepositFee: vi.fn(async () => 10n),
     readFpcFundingCut: vi.fn(async () => 0n),
-    readSweepEventsMany: vi.fn(empty),
-    readRecoveredEventsMany: vi.fn(empty),
-    readFundingTransfersMany: vi.fn(
-      async (_c: unknown, _t: unknown, windows: { sipa: string }[]) =>
-        new Map(windows.map((w) => [w.sipa.toLowerCase(), []])),
-    ),
+    readPortalDeposits: vi.fn(async () => []),
+    readTokenTransfers: vi.fn(async () => []),
     readSipaBalancesMany: vi.fn(
       async (_c: unknown, sipas: string[]) =>
         new Map(sipas.map((s) => [s.toLowerCase(), new Map([[DAI, 5_000_000n]])])),

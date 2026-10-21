@@ -29,9 +29,10 @@ export async function navigateTo(page: Page, label: string) {
 }
 
 /**
- * Wait through the registration gate, dismiss the optional first-deposit introduction, then open
- * the address sheet for the one coin the sandbox lists. Returns the address element with the
- * sheet still open; the sheet is modal, so nothing behind it is clickable until it closes.
+ * Wait through the registration gate and the upgrade check, dismiss the optional first-deposit
+ * introduction, then open the address sheet for the one coin the sandbox lists. Returns the address
+ * element with the sheet still open; the sheet is modal, so nothing behind it is clickable until it
+ * closes.
  */
 export async function openDepositSheet(page: Page, addressTimeout = 60_000): Promise<Locator> {
   const coin = page.locator(".ww-deposit__coin").first()

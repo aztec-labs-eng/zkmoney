@@ -4,7 +4,7 @@
  * Returns null when there is no history or the wallet is locked. Every still-escrowed historic
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   AppNotificationStore,
@@ -18,11 +18,10 @@ import {
 import {
   frozenSourceSummary,
   IntraRollupMigrationService,
-  isSipaDepositClaimed,
+  readSipaDepositsConsumed,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getOtherManifestSources, l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -36,7 +35,6 @@ import {
   probeHistoricResiduals,
   type HistoricResidualSummary,
 } from "./historicResiduals"
-import { portalDomain } from "../token/oxideToken"
 
 function pendingPaylinkService(checkSpent?: CheckSpent) {
   const transactions = TransactionStorage.get(webStorage)
@@ -142,25 +140,18 @@ export async function probeAccountResiduals(
           masterSecret: msk,
           scanHead,
         }),
-      balance: (tuple, sipaAddress) =>
-        publicClient.readContract({
-          address: tuple.token as Address,
-          abi: erc20Abi,
-          functionName: "balanceOf",
-          args: [sipaAddress as Address],
-        }),
-      claimed: async (tuple, deposit) => {
+      consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
         // Another generation's deployment is read only once frozen, and a frozen scan skips this.
         if (chain.kind !== "pxe") throw new Error("A live source of another generation is not read")
-        return isSipaDepositClaimed(chain.wallet.node as never, {
-          portalDomain: await portalDomain(tuple.portal as Address),
-          recipient,
-          messageSecret: Fr.fromString(deposit.messageSecret),
-          amount: deposit.amount,
-          inboxIndex: deposit.messageLeafIndex,
-          masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey as never,
-        })
+        return readSipaDepositsConsumed(
+          chain.wallet.node as never,
+          {
+            l2Token: AztecAddress.fromStringUnsafe(tuple.l2Token),
+            masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey as never,
+          },
+          deposits.map((deposit) => deposit.messageKey),
+        )
       },
     },
   })

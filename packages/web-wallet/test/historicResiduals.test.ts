@@ -64,6 +64,12 @@ function deps(over: Record<string, unknown> = {}) {
   } as never
 }
 
+/** A multicall that answers every SIPA's token balance with `balance`, and no ETH. */
+const balancesOf = (balance: bigint) =>
+  vi.fn(async ({ contracts }: { contracts: { functionName: string }[] }) =>
+    contracts.map((c) => ({ status: "success", result: c.functionName === "balanceOf" ? balance : 0n })),
+  )
+
 describe("probeHistoricResiduals", () => {
   it("reports a balance residual from the pinned historic token service", async () => {
     createMock.mockResolvedValueOnce({ getBalance: async () => 5n })
@@ -135,7 +141,7 @@ describe("probeHistoricResiduals", () => {
     const getContractEvents = vi.fn(async () => [])
     const [summary] = await probeHistoricResiduals(
       deps({
-        publicClient: { getContractEvents } as never,
+        publicClient: { getContractEvents, multicall: balancesOf(55n) } as never,
         sipaDiscovery: {
           scanRange: async () => ({ fromBlock: 10n, toBlock: 20n }),
           sources: async () => [
@@ -143,11 +149,10 @@ describe("probeHistoricResiduals", () => {
               sipaAddress,
               recipientL2Address: account.getAddress().toString(),
               messageSecret: "0x01",
-              origin: "sipa-event",
+              recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          balance: async () => 55n,
-          claimed: async () => false,
+          consumed: async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => false),
         },
       }),
     )
@@ -164,7 +169,7 @@ describe("probeHistoricResiduals", () => {
   })
 
   it("counts a frozen portal's refundable deposits without the L2 claim check", async () => {
-    const claimed = vi.fn(async () => true)
+    const consumed = vi.fn(async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => true))
     const frozenSource = vi.fn(async (_tuple: unknown, descriptors: () => Promise<unknown[]>) => ({
       notes: 0n,
       deposits: (await descriptors()).length + 2,
@@ -173,7 +178,7 @@ describe("probeHistoricResiduals", () => {
     }))
     const [summary] = await probeHistoricResiduals(
       deps({
-        publicClient: { getContractEvents: async () => [] } as never,
+        publicClient: { getContractEvents: async () => [], multicall: balancesOf(55n) } as never,
         frozenSource,
         sipaDiscovery: {
           scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
@@ -182,11 +187,10 @@ describe("probeHistoricResiduals", () => {
               sipaAddress: "0x" + "77".repeat(20),
               recipientL2Address: account.getAddress().toString(),
               messageSecret: "0x01",
-              origin: "sipa-event",
+              recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          balance: async () => 55n,
-          claimed,
+          consumed,
         },
       }),
     )
@@ -200,7 +204,7 @@ describe("probeHistoricResiduals", () => {
       incomplete: false,
       hasResiduals: true,
     })
-    expect(claimed).not.toHaveBeenCalled()
+    expect(consumed).not.toHaveBeenCalled()
   })
 
   it("keeps a source whose only funds wait on L1 finality as a residual", async () => {
@@ -216,7 +220,10 @@ describe("probeHistoricResiduals", () => {
     createMock.mockResolvedValue({ getBalance: async () => 0n })
     const [summary] = await probeHistoricResiduals(
       deps({
-        publicClient: { getContractEvents: async () => Promise.reject(new Error("429")) } as never,
+        publicClient: {
+          getContractEvents: async () => Promise.reject(new Error("429")),
+          multicall: balancesOf(0n),
+        } as never,
         sipaDiscovery: {
           scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
           sources: async () => [
@@ -224,11 +231,10 @@ describe("probeHistoricResiduals", () => {
               sipaAddress: "0x" + "77".repeat(20),
               recipientL2Address: account.getAddress().toString(),
               messageSecret: "0x01",
-              origin: "sipa-event",
+              recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          balance: async () => 0n,
-          claimed: async () => false,
+          consumed: async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => false),
         },
       }),
     )

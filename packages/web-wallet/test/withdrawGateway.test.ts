@@ -113,6 +113,7 @@ const deps = () =>
     screener: { screen: async () => ({ compliant: true }) },
     tokenService: {
       fetchTokenInformation: async () => ({ symbol: "DAI" }),
+      getTokenContract: vi.fn(async () => ({}) as never),
       exitToL1PrivateSponsored: vi.fn(async () => ({
         txHash: L2_TX,
         blockNumber: 42,
@@ -474,6 +475,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         ...(await d.tokenService.fetchTokenInformation()),
         symbol: "sUSDS",
       }),
+      getTokenContract: vi.fn(async () => ({}) as never),
     }
     const again = await rescanWithdrawals(d.wallet, [
       { tokenService: d.tokenService },

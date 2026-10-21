@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useActionGuard } from "../../features/actionGate"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
@@ -72,9 +73,13 @@ import {
   useSavingsSource,
   useEnsName,
   type SavingsMoveRecord,
+  upgradeRecipients,
+  upgradeRunsOf,
+  type UpgradeRun,
 } from "@obsidion/front-core"
 import { ensClient } from "../../lib/ens"
-import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
+import { declineRequestById } from "../../features/contacts/requestActions"
+import { REMIND_TITLE, useRemind, type RemindState } from "../../features/contacts/useRemind"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { unlistedCodeRequestIds } from "../../features/receive/receiveCode"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
@@ -105,7 +110,6 @@ import { CancelRequestLinkModal } from "../../features/requests/CancelRequestLin
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
 import { UpgradeBatchDetailModal } from "./UpgradeBatchDetailModal"
 import { UpgradeRunDetailModal } from "./UpgradeRunDetailModal"
-import { upgradeRecipients, upgradeRunsOf, type UpgradeRun } from "./upgradeRuns"
 import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
 import {
   SavingsMoveRow,
@@ -124,11 +128,13 @@ import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
+import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
   depositRowAmount,
   depositRowStatusLabel,
+  upgradeRowStatusLabel,
   depositRowSubline,
   STUCK_SUBLINE,
   isPendingActivityRow,
@@ -248,10 +254,11 @@ function WithdrawalRow({
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
       }
       counterpartyBadge={
+        // In flight, the status pill says where the exit is.
         migration
           ? record.phase === "done"
             ? "Left old version"
-            : "Leaving old version"
+            : undefined
           : registrationTag
           ? "Registration"
           : record.source === "paylink"
@@ -283,7 +290,7 @@ function UpgradeRunRow({ run, onOpen }: { run: UpgradeRun; onOpen: () => void })
       counterpartyBadge={run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`}
       timestamp={rowTimestamp(run.time)}
       amount={`+${usdFigure(formatUnits(run.total, DEFAULT_DECIMALS))}`}
-      statusLabel={run.settled ? undefined : "Pending"}
+      statusLabel={upgradeRowStatusLabel(run)}
       avatarIcon="wallet"
       onClick={onOpen}
       ariaLabel="Open upgrade details"
@@ -325,10 +332,8 @@ function DepositRow({
       counterpartyBadge={
         registration
           ? "Registration"
-          : migration
-          ? isSettledSipaPhase(record.phase)
-            ? "Arrived"
-            : "Arriving on new version"
+          : migration && isSettledSipaPhase(record.phase)
+          ? "Arrived"
           : undefined
       }
       timestamp={subline ?? rowTimestamp(time ?? record.startTime)}
@@ -400,7 +405,7 @@ type BridgeExit =
  *  a link. Cancelling a link only drops the local row: nothing can revoke a minted link. */
 export function RequestRow({
   row,
-  reminded,
+  remind,
   onDecline,
   onSend,
   onCancel,
@@ -411,7 +416,7 @@ export function RequestRow({
   row: RequestRowView
   /** No action buttons: the row opens its detail. */
   compact?: boolean
-  reminded: boolean
+  remind: RemindState
   onDecline: (id: string) => void
   onSend: (row: RequestRowView) => void
   onCancel: (id: string) => void
@@ -429,9 +434,11 @@ export function RequestRow({
       ? [
           { title: "Cancel", onClick: () => onCancel(row.id) },
           {
-            title: reminded ? "Reminder sent" : "Remind",
+            title: REMIND_TITLE[remind],
             actionStyle: "gradient" as const,
-            onClick: () => !reminded && onRemind(row.id),
+            isLoading: remind === "sending",
+            isDisabled: remind === "sent",
+            onClick: () => onRemind(row.id),
           },
         ]
       : [
@@ -489,6 +496,8 @@ export interface ActivityEntriesState {
   savingsLedger: SavingsLedger | undefined
   /** Funds on their way into Main and Savings, which their balances show before they land. */
   arriving: ArrivingFunds
+  /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
+  upgradesLoaded: boolean
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
@@ -617,6 +626,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
+  const oldHoldings = useOldVersionHoldings()
   const upgrades = UpgradeActivity.get(webStorage)
   const upgradesHydrated = useSyncExternalStore(
     useCallback((listener: () => void) => upgrades.onChanged(listener), [upgrades]),
@@ -628,7 +638,6 @@ export function useActivityEntries(): ActivityEntriesState {
   const catchingUp = useSyncCatchingUp()
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
-  const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
   // A record's localId or a group's id (disjoint: `wdraw_...` against 0x hex). Held by id, not by
   // value: the tracker advances the record while the sheet is open and the ladder has to follow it.
@@ -726,29 +735,27 @@ export function useActivityEntries(): ActivityEntriesState {
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   )
+  const guard = useActionGuard()
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
       // unsaved requester tag, and fulfills the request after the send lands.
-      navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
-        state: {
-          request: {
-            id: row.id,
-            tag: row.contactTag,
-            amount: row.amountValue,
-            note: requestsById.get(row.id)?.note,
+      guard("send", () =>
+        navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
+          state: {
+            request: {
+              id: row.id,
+              tag: row.contactTag,
+              amount: row.amountValue,
+              note: requestsById.get(row.id)?.note,
+            },
           },
-        },
-      }),
-    [navigate, requestsById],
+        }),
+      ),
+    [navigate, requestsById, guard],
   )
-  const onRemind = useCallback(
-    (id: string) => {
-      void remindRequestById(id, tokenService?.tokenAddress?.toString())
-        .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
-        .catch(console.warn)
-    },
-    [tokenService],
+  const { remind: onRemind, stateOf: remindStateOf } = useRemind(
+    tokenService?.tokenAddress?.toString(),
   )
 
   const refunds = useSyncExternalStore(onRefundInFlightChanged, refundInFlightVersion)
@@ -977,7 +984,7 @@ export function useActivityEntries(): ActivityEntriesState {
       key={row.id}
       row={row}
       compact={compact}
-      reminded={remindedIds.has(row.id)}
+      remind={remindStateOf(row.id, row.remindedAt)}
       onDecline={onDecline}
       onSend={onSend}
       onCancel={row.kind === "outgoingLink" ? setCancelLinkId : onCancel}
@@ -1354,7 +1361,10 @@ export function useActivityEntries(): ActivityEntriesState {
         main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
         savings: savingsPosition?.sharesReadAt,
       },
+      upgradeRecipients: upgrades.recipients(),
+      oldVersions: oldHoldings.total,
     }),
+    upgradesLoaded: upgradesHydrated,
     hydrated:
       depositsHydrated &&
       upgradesHydrated &&
@@ -1537,7 +1547,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {sentDetailId && (
           <RequestDetailModal
             requestId={sentDetailId}
-            reminded={remindedIds.has(sentDetailId)}
+            remind={remindStateOf(sentDetailId, requestsById.get(sentDetailId)?.remindedAt)}
             onRemind={() => onRemind(sentDetailId)}
             onClose={() => setSentDetailId(null)}
           />

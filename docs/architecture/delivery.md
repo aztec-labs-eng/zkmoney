@@ -152,7 +152,7 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-admin-staging` | staging | Administrator | `environment:staging`, `environment:launch-campaign-staging` | secret `AWS_DEPLOY_ROLE_STAGING`; var `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-staging` |
 | `github-actions-admin-prod` | prod | Administrator | `environment:production`, `environment:launch-campaign-production` | secret `AWS_DEPLOY_ROLE_PROD`; var `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-production` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
-| `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed previews only (`previews/*`, `campaign/previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
+| `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed wallet previews only (`previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
 
 Rules that keep this safe:
 
