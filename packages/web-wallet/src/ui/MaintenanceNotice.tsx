@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react"
+import { deviceStorage } from "../platform/storage/rollupStorage"
 import { pauseWhenHidden } from "../platform/visibilityScheduler"
 import { Warning } from "./Warning"
 
 // ponytail: hard-coded window; delete this notice once it has passed.
 const MAINTENANCE_ENDS = Date.UTC(2026, 9, 26, 10)
-// Keyed by the window, so a later notice is not hidden by this one's dismissal.
-const DISMISSED_KEY = `webwallet.maintenance-dismissed.${MAINTENANCE_ENDS}`
+// Holds the dismissed window's end, so a later notice is not hidden by this one's dismissal.
+const DISMISSED_KEY = "webwallet.hide-maintenance-notice"
 
 function readDismissed(): boolean {
   try {
-    return localStorage.getItem(DISMISSED_KEY) === "1"
+    return deviceStorage.getItem(DISMISSED_KEY) === String(MAINTENANCE_ENDS)
   } catch {
     return false
   }
@@ -32,7 +33,7 @@ export function MaintenanceNotice() {
   const dismiss = () => {
     setDismissed(true)
     try {
-      localStorage.setItem(DISMISSED_KEY, "1")
+      deviceStorage.setItem(DISMISSED_KEY, String(MAINTENANCE_ENDS))
     } catch {
       // Storage blocked: hidden until the next visit only.
     }
