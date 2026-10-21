@@ -32,17 +32,20 @@ runs:
         "${HOME}/.aztec/bin/aztec-up" install "${v5}"
         "${HOME}/.aztec/bin/aztec-up" use "${AZTEC_VERSION}"
 
-    # The v5 checkout fetches its pinned commit and its oxide submodule. Runners have no SSH key,
-    # so both oxide URL forms go through the token for this step only.
+    # The nested v5 checkout needs the same Oxide authentication as the host checkout.
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
+        OXIDE_PAT: ${{ inputs.oxide-pat }}
         GIT_CONFIG_COUNT: "2"
-        GIT_CONFIG_KEY_0: url.https://${{ inputs.oxide-pat }}@github.com/aztec-labs-eng/oxide.insteadOf
-        GIT_CONFIG_VALUE_0: git@github.com:aztec-labs-eng/oxide
-        GIT_CONFIG_KEY_1: url.https://${{ inputs.oxide-pat }}@github.com/aztec-labs-eng/oxide.insteadOf
-        GIT_CONFIG_VALUE_1: https://github.com/aztec-labs-eng/oxide
-      run: pnpm --filter @obsidion/generation-v5 build:bundle
+        GIT_CONFIG_KEY_0: url.https://github.com/aztec-labs-eng/.insteadOf
+        GIT_CONFIG_VALUE_0: git@github.com:aztec-labs-eng/
+        GIT_CONFIG_KEY_1: http.https://github.com/aztec-labs-eng/.extraheader
+      run: |
+        auth=$(printf 'x-access-token:%s' "${OXIDE_PAT}" | base64 | tr -d '\n')
+        echo "::add-mask::${auth}"
+        export GIT_CONFIG_VALUE_1="AUTHORIZATION: basic ${auth}"
+        pnpm --filter @obsidion/generation-v5 build:bundle
 
     - shell: bash
       run: test -f packages/generation-v5/dist/manifest.json
