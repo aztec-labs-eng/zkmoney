@@ -276,18 +276,18 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * The registered account for the secret and the provider's passkey set: one shared
+   * The registered account for the master secret and the provider's passkey set: one shared
    * `ObsidionAccount` per address, with this provider as its signer when the call is the newest
    * for that address (see `acquireAccount`). Rejects when registration fails or when a newer
    * request has installed another signer.
    */
   async createObsidionAccount(
-    secretKey: Fr,
+    masterSecretKey: Fr,
     authProvider: AlphaAuthProvider,
     options?: CreateObsidionAccountWalletOptions,
   ) {
     options?.updateStatus?.(`Crafting account...`)
-    return this.acquireAccount(secretKey, authProvider, { register: true })
+    return this.acquireAccount(masterSecretKey, authProvider, { register: true })
   }
 
   /**
@@ -296,11 +296,11 @@ export class ObsidionWallet extends BaseWallet {
    * it. `passkeys` are the 64-byte x‖y keys the account is bound to, in any order.
    */
   public async deriveAccountAddress(
-    secretKey: Fr,
+    masterSecretKey: Fr,
     passkeys: readonly string[],
   ): Promise<AztecAddress> {
     const accountContractManager = await ObsidionAccountContractManager.create(
-      secretKey,
+      masterSecretKey,
       await alphaPasskeySet(passkeys),
       await this.getContractManagerOptions(),
     )
@@ -309,16 +309,16 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * The account the secret and the provider's passkey set derive, built once and shared. The
+   * The account the master secret and the provider's passkey set derive, built once and shared. The
    * identity is derived before anything is looked up or registered: a stored complete address
    * that the inputs do not reproduce is refused, and never shares another account's build.
    */
   public async getObsidionAccountWallet(
-    secretKey: Fr,
+    masterSecretKey: Fr,
     authProvider: AlphaAuthProvider,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
-    return this.acquireAccount(secretKey, authProvider, options)
+    return this.acquireAccount(masterSecretKey, authProvider, options)
   }
 
   /** In-flight account builds by derived address, so concurrent callers for one account share a build. */
@@ -338,7 +338,7 @@ export class ObsidionWallet extends BaseWallet {
    * registered the account, and a failed registration caches no account.
    */
   private async acquireAccount(
-    secretKey: Fr,
+    masterSecretKey: Fr,
     authProvider: AlphaAuthProvider,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
@@ -347,12 +347,12 @@ export class ObsidionWallet extends BaseWallet {
     const passkeySet = await authProvider.getPasskeySet()
     const manager = options.completeAddress
       ? await ObsidionAccountContractManager.createFromCompleteAddress(
-          secretKey,
+          masterSecretKey,
           passkeySet,
           options.completeAddress,
           cmOptions,
         )
-      : await ObsidionAccountContractManager.create(secretKey, passkeySet, cmOptions)
+      : await ObsidionAccountContractManager.create(masterSecretKey, passkeySet, cmOptions)
     const key = manager.address.toString()
 
     // Cache and in-flight lookups stay synchronous, so concurrent first requests share one build.

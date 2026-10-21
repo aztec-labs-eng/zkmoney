@@ -19,6 +19,7 @@ import type {
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
+import { deriveAccountSecretKey } from "./accountSecretKey.js"
 import type { AlphaPasskeySet } from "./alphaPasskeySet.js"
 
 export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
@@ -36,8 +37,9 @@ export interface AlphaContractManagerOptions {
  * class to serve both production (WebAuthn) and test (K256) variants.
  * Uses ContractService to register into the wallet's PXE.
  *
- * The address is a function of the master secret key and the passkey set: the set's hash is the
- * instance's `immutables_hash`, so an account is bound to one set of keys for its whole life.
+ * The address is a function of the master secret key and the passkey set, through the account secret
+ * key derived from the master secret: the set's hash is the instance's `immutables_hash`, so an
+ * account is bound to one set of keys for its whole life.
  */
 export class ObsidionAccountContractManager {
   private contractService: ContractService = ContractService.getInstance()
@@ -51,33 +53,33 @@ export class ObsidionAccountContractManager {
   private readonly pxe: PXE
 
   public static async create(
-    secretKey: Fr,
+    masterSecretKey: Fr,
     passkeySet: AlphaPasskeySet,
     options: AlphaContractManagerOptions,
   ) {
-    const manager = new ObsidionAccountContractManager(secretKey, passkeySet, options)
+    const manager = new ObsidionAccountContractManager(masterSecretKey, passkeySet, options)
     await manager.getContractInstance()
     return manager
   }
 
   /**
-   * Restore from a stored complete address. The complete address is re-derived from the secret
-   * and the passkey set and must equal the stored one: a stored address the current derivation
+   * Restore from a stored complete address. The complete address is re-derived from the master
+   * secret and the passkey set and must equal the stored one: a stored address the current derivation
    * does not reproduce is an account this wallet cannot run, and it must not be registered or
    * used. The derived preimage is what the manager keeps, so a stored copy with stale public keys
    * behind a matching address never reaches encryption or spend metadata.
    */
   public static async createFromCompleteAddress(
-    secretKey: Fr,
+    masterSecretKey: Fr,
     passkeySet: AlphaPasskeySet,
     completeAddress: CompleteAddress,
     options: AlphaContractManagerOptions,
   ) {
-    const manager = new ObsidionAccountContractManager(secretKey, passkeySet, options)
+    const manager = new ObsidionAccountContractManager(masterSecretKey, passkeySet, options)
     const derived = await manager.getCompleteAddress()
     if (!derived.equals(completeAddress)) {
       throw new Error(
-        `stored account ${completeAddress.address.toString()} is not the account this secret and ` +
+        `stored account ${completeAddress.address.toString()} is not the account this master secret and ` +
           `passkey set derive (${derived.address.toString()}); this wallet needs re-onboarding`,
       )
     }
@@ -85,11 +87,11 @@ export class ObsidionAccountContractManager {
   }
 
   private constructor(
-    secretKey: Fr,
+    masterSecretKey: Fr,
     passkeySet: AlphaPasskeySet,
     options: AlphaContractManagerOptions,
   ) {
-    this.secretKey = secretKey
+    this.secretKey = deriveAccountSecretKey(masterSecretKey)
     this.passkeySet = passkeySet
     this.artifact = options.artifact
     this.contractName = options.contractName

@@ -54,7 +54,7 @@ commits to both:
 
 | Key | What it is | What it does | Where it lives |
 | --- | --- | --- | --- |
-| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; its public keys are half of the address preimage; decrypts/nullifies your notes | Derived from the passkey PRF; cached in the browser's `localStorage` and proved before use ([`secret-key.md`](./secret-key.md)) |
+| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys (PXE derives them from the account secret key hashed from it); their public keys are half of the address preimage; decrypts/nullifies your notes | Derived from the passkey PRF; cached in the browser's `localStorage` and proved before use ([`secret-key.md`](./secret-key.md)) |
 | **Signing keys (passkey set)** | One to eight WebAuthn P-256 credentials | Any member authorizes transactions (signs each tx); the set's hash is committed into the address as the instance's `immutables_hash` | The user's passkey provider (iCloud Keychain, Google Password Manager, 1Password) or a security key |
 
 The split matters: **a passkey signs transactions, the MSK *is* your private state.** Because the
@@ -105,21 +105,23 @@ rejected, so a payload executes at most once.
 
 ## Key and address derivation
 
-The address is a function of **two** inputs: the MSK and the passkey set. Given the MSK
-(`secretKey: Fr`), Aztec's `deriveKeys` produces the master key material and the v5 `PublicKeys`
-record. That record has **six** entries — `npkMHash`, `ivpkM`, `ovpkMHash`, `tpkMHash`,
-`mspkMHash`, and `fbpkMHash`. Each passkey's 64-byte `x‖y` key is folded into a single field, its
+The address is a function of **two** inputs: the MSK and the passkey set. The MSK is hashed under
+`ACCOUNT_SECRET_KEY_LABEL` into the **account secret key** (`secretKey: Fr`, the key PXE holds),
+and Aztec's `deriveKeys` produces the master key material and the v5 `PublicKeys` record from it.
+That record has **six** entries — `npkMHash`, `ivpkM`, `ovpkMHash`, `tpkMHash`, `mspkMHash`, and
+`fbpkMHash`. Each passkey's 64-byte `x‖y` key is folded into a single field, its
 **passkey hash**; the hashes fill `MAX_ACCOUNT_PASSKEYS = 8` **slots** in ascending order,
 zero-padded; and the hash of the slots, the **set commitment**, becomes the instance's
 `immutables_hash`:
 
 ```
 MSK (Fr)
-  └── deriveKeys(MSK)
-        ├── nsk_m   (nullifier secret)        → npk_m
-        ├── ivsk_m  (incoming viewing secret) → ivpk_m
-        ├── ovsk_m  (outgoing viewing secret) → ovpk_m
-        └── tsk_m   (tagging secret)          → tpk_m
+  └── accountSecretKey = sha256ToField(MSK ‖ utf8(ACCOUNT_SECRET_KEY_LABEL))
+        └── deriveKeys(accountSecretKey)
+              ├── nsk_m   (nullifier secret)        → npk_m
+              ├── ivsk_m  (incoming viewing secret) → ivpk_m
+              ├── ovsk_m  (outgoing viewing secret) → ovpk_m
+              └── tsk_m   (tagging secret)          → tpk_m
 
 v5 PublicKeys = { npkMHash, ivpkM, ovpkMHash, tpkMHash, mspkMHash, fbpkMHash }
 
@@ -136,17 +138,20 @@ instance = getContractInstanceFromInstantiationParams(artifact, {
   partial_address            = poseidon2(DOM_SEP__PARTIAL_ADDRESS, [contract_class_id, salted_initialization_hash])
   address                    = computeAddress(publicKeys, partial_address)
 
-CompleteAddress = fromSecretKeyAndInstance(MSK, instance)
+CompleteAddress = fromSecretKeyAndInstance(accountSecretKey, instance)
 ```
 
 - `DEFAULT_ACCOUNT_SALT = Fr(1)` and the instance construction live in
   [`ObsidionAccountContractManager.getContractInstance`](../../packages/sdk/src/obsidion/alpha/account/ObsidionAccountContractManager.ts).
   `initialization_hash` and `deployer` are zero: the contract has no initializer and is never
   publicly deployed ([below](#a-private-contract-deployment-and-registration)).
+- The account secret key is derived in
+  [`deriveAccountSecretKey`](../../packages/sdk/src/obsidion/alpha/account/accountSecretKey.ts); the label lives in
+  `@obsidion/core/constants`.
 - The MSK is **derived from the creating passkey's WebAuthn PRF output** under a fixed salt — not
   a random scalar. Full mechanism (dual-salt, route-bound slot, determinism) in
   [`secret-key.md`](./secret-key.md).
-- `ObsidionWallet.deriveAccountAddress(secretKey, passkeys)` is the pure, side-effect-free form of
+- `ObsidionWallet.deriveAccountAddress(masterSecretKey, passkeys)` is the pure, side-effect-free form of
   the derivation the web sign-in uses to check a candidate MSK against an anchor before committing
   it; `passkeys` are the set's `x‖y` keys in any order.
 
@@ -155,6 +160,8 @@ class id), the **same inputs always reproduce the same account**. The wallet cre
 sets, so one credential yields both the PRF output (→ the MSK) and the whole set. Admitting a
 member into a set, and recovering a set with more than one member on a fresh browser, are not
 covered here.
+
+The label's suffix counts rotations of this derivation, not releases: a release that keeps the key keeps the label. The Aztec v5 generation gave PXE the MSK itself as the account secret, and its frozen-portal refund proofs were verified without zero knowledge with `nsk_m` as a private input; every migrating user publishes them in L1 calldata, so the v5 `nsk_m` is treated as public. Deriving the v6 account secret under a fresh label makes every key PXE derives (`nsk_m`, `ivsk_m`, `ovsk_m`, `tsk_m`) unlinkable to the v5 set. The MSK itself stays private (`nsk_m` is a one-way derivation of it), and the L1 identity (bootstrap, stealth and self-SIPA keys) is derived from the MSK directly and does not depend on the label. A different label silently derives a different account for the same passkey.
 
 ### The set commitment (the `immutables_hash` preimage)
 
