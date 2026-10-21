@@ -290,6 +290,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       const [record] = Object.entries(await walletEntries(page)).filter(
         ([key]) =>
           key.includes(".metadata-migration/") &&
+          !key.endsWith(".metadata-migration/runs") &&
           !key.includes("/source/") &&
           !key.includes("/approvals/"),
       )
@@ -308,6 +309,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       const [entry] = Object.entries(await walletEntries(page)).filter(
         ([key]) =>
           key.includes(".metadata-migration/") &&
+          !key.endsWith(".metadata-migration/runs") &&
           !key.includes("/source/") &&
           !key.includes("/approvals/"),
       )
@@ -548,6 +550,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       const [record] = Object.entries(await walletEntries(emptyPage)).filter(
         ([key]) =>
           key.includes(".metadata-migration/") &&
+          !key.endsWith(".metadata-migration/runs") &&
           !key.includes("/source/") &&
           !key.includes("/approvals/"),
       )
