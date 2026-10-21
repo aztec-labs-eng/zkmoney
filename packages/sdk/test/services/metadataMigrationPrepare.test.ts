@@ -5,6 +5,7 @@ const chain = vi.hoisted(() => ({
   uses: 0,
   order: [] as string[],
   prepareMetadataUpdate: vi.fn(),
+  bootstrap: vi.fn(async () => ({ payload: {}, sendOptions: {} })),
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
@@ -15,7 +16,7 @@ vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   prepareMetadataUpdate: chain.prepareMetadataUpdate,
 }))
 vi.mock("../../src/services/migrationBootstrap.js", () => ({
-  prepareMigrationBootstrap: async () => ({ payload: {}, sendOptions: {} }),
+  prepareMigrationBootstrap: chain.bootstrap,
   claimFpcIdentitySubscribed: async () => false,
 }))
 vi.mock("../../src/services/claimSponsor.js", () => ({
@@ -356,4 +357,19 @@ describe("a saved plan", () => {
     expect(fresh.source.restore).toHaveBeenCalledOnce()
     expect(source.restore).not.toHaveBeenCalled()
   })
+})
+
+it("prepares Savings recovery without a fee-token bootstrap after registration settles", async () => {
+  chain.state = "0xcurrent"
+  chain.uses = 1
+  const f = fixture({ depositDestination: { token: "0x00000000000000000000000000000000000000b1" } })
+  chain.bootstrap.mockClear()
+  const plan = JSON.parse(await f.service.prepare())
+  expect(plan.sourceBatch).toBeUndefined()
+  expect(f.source.prepare).not.toHaveBeenCalled()
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
+    3n,
+    expect.objectContaining({ depositFee: 2n }),
+  )
+  expect(chain.bootstrap).not.toHaveBeenCalled()
 })

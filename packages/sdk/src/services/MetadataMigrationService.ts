@@ -313,7 +313,9 @@ export class MetadataMigrationService {
       throw new Error("A live source must use its withdrawal path")
     // Preparing the real payload also checks the call budget, gate and every signature before
     // front-core persists the plan. It does not prove or submit a transaction.
-    const prepared = await this.bootstrap(metadata, resolution.messageSecret, batch?.operation)
+    const prepared = first.skipped
+      ? undefined
+      : await this.bootstrap(metadata, resolution.messageSecret, batch?.operation)
     const plan = JSON.stringify({
       binding: await this.binding(),
       day,
@@ -324,7 +326,7 @@ export class MetadataMigrationService {
       sourceState,
       sourceBatch: batch?.id,
     } satisfies Plan)
-    this.prepared = { plan, batch: prepared }
+    this.prepared = prepared ? { plan, batch: prepared } : undefined
     return plan
   }
 
