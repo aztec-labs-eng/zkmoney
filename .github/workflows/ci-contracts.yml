@@ -1,0 +1,88 @@
+name: CI — Contract Artifacts
+
+on:
+  workflow_call:
+    secrets:
+      OXIDE_SUBMODULE_PAT:
+        required: true
+
+env:
+  AZTEC_VERSION: 5.2.0
+
+jobs:
+  build-contracts:
+    name: Build Contracts
+    runs-on: gantry-aztec-8cpu
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      # The prefix restore-key is what makes this incremental: any recent store is
+      # a useful starting point, because each object inside it is addressed by its
+      # own package's source closure rather than by the state of the whole tree.
+      - name: Cache Noir package store
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .noir-store
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v2-
+
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+
+      - name: Setup pnpm + install workspace
+        if: steps.noir.outputs.all-hit != 'true'
+        uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --prod=false
+
+      # Only when something needs compiling. Left unseeded, `aztec compile`
+      # full-clones aztec-packages (~4.5 min, 775 MB on disk) to reach 3 MB of
+      # aztec-nr.
+      - name: Seed nargo dependencies
+        if: steps.noir.outputs.all-hit != 'true'
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      # exclude-args names every package restored above, so only the misses compile.
+      - name: Build contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      # Unconditional: a store restored through the prefix key can carry objects
+      # this commit no longer wants, and save prunes them.
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
+
+      # Consumers take the artifact, not the cache above: a same-run cache save→restore
+      # races GitHub's write-propagation and starves them on a freshly rotated key. Runs
+      # unconditionally — a cache hit still leaves target/ populated to upload.
+      - name: Upload contract artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts/target
+          if-no-files-found: error
+          retention-days: 1

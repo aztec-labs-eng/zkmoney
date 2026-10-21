@@ -27,7 +27,7 @@ pnpm --dir packages/web-wallet exec playwright install chromium
 
 `pnpm build:web-deps` is the root closure command; it reaches `@obsidion/e2e-harness` through the sdk's declared development dependency, so the suite client the specs import is built with the rest of the chain.
 
-CI obtains the contract artifacts from the `build-contracts` job and builds or restores the same package chain before invoking `e2e:shared`.
+The main CI workflow calls `ci-contracts.yml` once. Package tasks and sandbox jobs download its `contract-artifacts` from the current run. Repository invariants run independently. Standalone sandbox dispatch calls the same producer before its consumers. Each E2E job builds or restores its package chain before invoking `e2e:shared`.
 
 Depending on the selected mode, it has these phases:
 

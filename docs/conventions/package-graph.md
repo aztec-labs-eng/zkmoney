@@ -25,6 +25,8 @@ Committed-artifact freshness checks that need no environment are canonical packa
 
 Shared behavior must also have one dependency-free owner rather than being duplicated to avoid a dependency. `@obsidion/core/oxide` owns platform-neutral Oxide manifest validation, acquisition and pinned-entry policy for front-core and backend consumers; it adds no workspace or runtime dependency and keeps backend-only work free of the Aztec-heavy front-end graph. `@obsidion/metrics-policy` similarly owns the web products' shared analytics build target, artifact check and deployment-configuration audit without becoming the metrics API.
 
+Main CI shares one contract producer between canonical package tasks and sandbox suites. Both download the current run's artifact. Repository invariants do not wait for compilation. Standalone sandbox dispatch retains its own producer through the same reusable workflow. Package selection and the plan JSON contract do not change.
+
 ## The Oxide build boundary
 
 The stock build scripts in the vendored Oxide workspace are not equivalent to the subset this repository supports: `build-oxide-tee.mjs` also prepares the pinned Foundry artifacts, generates ABIs, stubs frozen refund artifacts, and deliberately excludes the unrelated `noir-contracts.js` path from the TEE build. `@obsidion/oxide-build` represents that boundary as a private build-only workspace node. Packages that need compiled `@oxide/*` output reach the adapter through their declared dependency closure; root graph builds exclude the upstream `@oxide/*` package scripts themselves.
