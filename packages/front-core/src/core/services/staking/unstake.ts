@@ -136,7 +136,10 @@ interface PlannedLeg {
   args: StakeEscrowArgs
   escrow: Address
   shares: bigint
+  assets: bigint
   quotedDai: bigint
+  fee: bigint
+  feeIsCap?: boolean
 }
 
 /** A priced unstake, ready to send: the UserOp is signed against the leg that runs now. */
@@ -202,7 +205,10 @@ export async function prepareUnstake(deps: UnstakeDeps, shares: bigint): Promise
       args,
       escrow: predictStakeEscrowAddressLocally(factory, args),
       shares: trancheShares,
+      assets: trancheAssets,
       quotedDai: daiToday,
+      fee: 0n,
+      feeIsCap: true,
     })
     trancheQuotes.push({ shares: trancheShares, assets: trancheAssets, daiToday })
   }
@@ -274,7 +280,8 @@ export async function prepareUnstake(deps: UnstakeDeps, shares: bigint): Promise
   const legArgs = argsFor(tip)
   const op = await signFor(legArgs)
   const legKind: UnstakeLeg["kind"] = plan.nowShares > 0n ? "now" : "paid"
-  const chunks = reference === 0n ? 0n : (reference + BRIDGE_TX_CAP - 1n) / BRIDGE_TX_CAP
+  const chunksOf = (dai: bigint) => (dai === 0n ? 0n : (dai + BRIDGE_TX_CAP - 1n) / BRIDGE_TX_CAP)
+  const chunks = chunksOf(reference)
   const cut = await (deps.cutOf ?? ((portal: Address) => readFpcFundingCut(client, portal)))(
     tupleField(tuple, "portal"),
   )
@@ -285,8 +292,11 @@ export async function prepareUnstake(deps: UnstakeDeps, shares: bigint): Promise
     args: legArgs,
     escrow: predictStakeEscrowAddressLocally(factory, legArgs),
     shares: plan.nowShares,
+    assets: plan.nowAssets,
     quotedDai: plan.nowShares > 0n ? reference : 0n,
+    fee: paid ? paid.amount : tip + cut * chunks,
   }
+  for (const tranche of tranches) tranche.fee = maxTip + cut * chunksOf(tranche.quotedDai)
   const quote: UnstakeQuote = {
     shares,
     assets,
@@ -334,7 +344,10 @@ export function unstakeRecordOf(
       escrow: leg.escrow,
       args: storeArgs(leg.args),
       shares: leg.shares.toString(),
+      assets: leg.assets.toString(),
       quotedDai: leg.quotedDai.toString(),
+      fee: leg.fee.toString(),
+      ...(leg.feeIsCap ? { feeIsCap: true } : {}),
       deposits: [],
       scanFrom: params.scanFrom.toString(),
     })),

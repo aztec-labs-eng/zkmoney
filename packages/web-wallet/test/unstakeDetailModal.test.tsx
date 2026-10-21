@@ -36,12 +36,17 @@ const record: UnstakeRecord = {
   legs: [
     leg({
       settled: true,
+      assets: (29_565n * ONE).toString(),
+      fee: ONE.toString(),
       deposits: [{ inboxIndex: "5", amount: (99n * ONE).toString(), claimed: true }],
     }),
     leg({
       kind: "finish",
       escrow: "0x00000000000000000000000000000000000000bb",
       quotedDai: (60n * ONE).toString(),
+      shares: (26_418n * ONE).toString(),
+      fee: (ONE / 2n).toString(),
+      feeIsCap: true,
     }),
   ],
 }
@@ -75,14 +80,16 @@ describe("UnstakeDetailModal", () => {
   it("shows the now part as complete with what arrived", async () => {
     const text = await open(0)
     expect(text).toContain("+$99.00")
-    expect(text).toContain("Complete")
-    expect(text).toContain("The vault's free AZTEC")
+    expect(text).toContain("Completed")
+    expect(text).toContain("29,565 AZTEC")
+    expect(text).toContain("$1.00")
   })
 
   it("shows the queued part's wait and its quote", async () => {
     const text = await open(1)
     expect(text).toContain("≈ +$60.00")
     expect(text).toContain("Waiting for a validator to exit · at least 3 days")
-    expect(text).toContain("A validator exit")
+    expect(text).toContain("up to $0.50")
+    expect(text).toContain("26,418 vault shares")
   })
 })

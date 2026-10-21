@@ -130,6 +130,7 @@ import {
   type UnstakePart,
 } from "../../features/staking/UnstakeRow"
 import { UnstakeDetailModal } from "../../features/staking/UnstakeDetailModal"
+import { StakeDetailModal } from "../../features/staking/StakeDetailModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
@@ -271,6 +272,8 @@ function WithdrawalRow({
           ? "Registration"
           : record.source === "paylink"
           ? "Paylink → Ethereum"
+          : record.stakeMove
+          ? "Stake"
           : "Withdrawal"
       }
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
@@ -1417,7 +1420,23 @@ export function useActivityEntries(): ActivityEntriesState {
             onClose={() => setDetail(null)}
           />
         )}
-        {withdrawalDetail && (
+        {withdrawalDetail?.stakeMove && (
+          <StakeDetailModal
+            record={{ ...withdrawalDetail, stakeMove: withdrawalDetail.stakeMove }}
+            notice={detailNoticeFor(notice, withdrawalDetail)}
+            onClose={() => setWithdrawalDetailId(null)}
+            onCheckAgain={
+              isWithdrawalDelayed(withdrawalDetail) && withdrawalDetail.l2TxHash
+                ? () => {
+                    setWithdrawalDetailId(null)
+                    void checkAgain(withdrawalDetail.l2TxHash!)
+                  }
+                : undefined
+            }
+            exit={withdrawalExit(withdrawalDetail)}
+          />
+        )}
+        {withdrawalDetail && !withdrawalDetail.stakeMove && (
           <WithdrawalDetailModal
             record={withdrawalDetail}
             amount={withdrawalHeroAmount(withdrawalDetail)}

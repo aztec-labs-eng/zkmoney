@@ -1,13 +1,17 @@
 import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { UNSTAKE_SLIPPAGE_BPS } from "@obsidion/front-core"
+import ethIcon from "../../assets/deposit/ethereum.webp"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
-import { usdAtomic } from "../../ui/format"
+import { tokenAmount, usdAtomic } from "../../ui/format"
+import { L1AddressLabel } from "../../ui/L1AddressLabel"
 import { Modal } from "../../ui/Modal"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
+import { formatUnits } from "viem"
 import type { UnstakeView } from "./unstakeGateway"
 import { unstakeLines } from "./unstakeCopy"
+import { formatAztec } from "./stakingFormat"
 import { partAmount, partBadge, partStatus, type UnstakePart } from "./UnstakeRow"
 
 function statusOf(
@@ -17,7 +21,7 @@ function statusOf(
 ): { label: string; badge: StatusBadgeStyle } {
   const status = partStatus(part)
   if (status === "Failed") return { label: "Failed", badge: "failed" }
-  if (!status) return { label: "Complete", badge: "paid" }
+  if (!status) return { label: "Completed", badge: "paid" }
   const lines = unstakeLines(view, Date.now(), waitDays)
   const key = `${part.record.id}:${part.queued ? `q${part.index - 1}` : "run"}`
   const line =
@@ -25,6 +29,7 @@ function statusOf(
   return { label: line?.text ?? "Pending", badge: "pending" }
 }
 
+/** One unstake part, laid out like every other transaction: the AZTEC that left staking and the DAI it became. */
 export function UnstakeDetailModal({
   part,
   view,
@@ -36,8 +41,14 @@ export function UnstakeDetailModal({
   waitDays?: number
   onClose: () => void
 }) {
+  const { leg, record } = part
   const status = statusOf(part, view, waitDays)
-  const arrived = part.leg.deposits.length > 0
+  const failed = status.badge === "failed"
+  const arrived = leg.deposits.length > 0
+  const approx = arrived || failed ? "" : "≈ "
+  const received = `${approx}${usdAtomic(partAmount(part))}`
+  const txHash = leg.deposits.find((d) => d.txHash)?.txHash
+  const stakingUrl = l1AddressUrl(record.stakingAccount)
   return (
     <Modal
       variant="create"
@@ -50,10 +61,10 @@ export function UnstakeDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {arrived || status.badge === "failed" ? "" : "≈ "}+{usdAtomic(partAmount(part))}
+          {approx}+{usdAtomic(partAmount(part))}
         </GradientText>
         <small>
-          {partBadge(part)} · {whenLabel(part.record.startTime)}
+          {partBadge(part)} · {whenLabel(record.startTime)}
         </small>
       </div>
 
@@ -61,28 +72,58 @@ export function UnstakeDetailModal({
         <DepositFact label="Status">
           <DepositStatusValue {...status} />
         </DepositFact>
-        <DepositFact label="Paid from">
-          <b>{part.queued ? "A validator exit" : "The vault's free AZTEC"}</b>
+        <DepositFact label="From">
+          <b>
+            Staking ·{" "}
+            {stakingUrl ? (
+              <a href={stakingUrl} target="_blank" rel="noreferrer">
+                <L1AddressLabel address={record.stakingAccount} />
+              </a>
+            ) : (
+              <L1AddressLabel address={record.stakingAccount} />
+            )}
+          </b>
         </DepositFact>
-        <DepositFact label="To">
-          <b>Main Account</b>
-        </DepositFact>
-        {part.leg.deposits.map(
-          (d, i) =>
-            d.txHash && (
-              <DepositHashFact
-                key={d.inboxIndex}
-                label={part.leg.deposits.length > 1 ? `Deposit tx ${i + 1}` : "Deposit tx"}
-                hash={d.txHash}
-                url={l1TxUrl(d.txHash)}
-              />
-            ),
+        {txHash ? (
+          <DepositHashFact label="Tx hash" hash={txHash} url={l1TxUrl(txHash)} />
+        ) : (
+          <DepositFact label="Tx hash">
+            <b>--</b>
+          </DepositFact>
         )}
-        <DepositHashFact
-          label="Escrow"
-          hash={part.leg.escrow}
-          url={l1AddressUrl(part.leg.escrow)}
-        />
+        <DepositFact label="Token">
+          <b>AZTEC</b>
+        </DepositFact>
+        <DepositFact label="Network">
+          <b>
+            <img src={ethIcon} alt="" width={16} height={16} />
+            Ethereum (ERC20)
+          </b>
+        </DepositFact>
+        <DepositFact label="Sent">
+          <b>
+            {leg.assets
+              ? formatAztec(BigInt(leg.assets))
+              : `${tokenAmount(formatUnits(BigInt(leg.shares), 18))} vault shares`}
+          </b>
+        </DepositFact>
+        {leg.fee && !failed && (
+          <DepositFact label="Fee">
+            <b>
+              {leg.feeIsCap ? "up to " : ""}
+              {usdAtomic(BigInt(leg.fee))}
+            </b>
+          </DepositFact>
+        )}
+        <DepositHashFact label="Escrow" hash={leg.escrow} url={l1AddressUrl(leg.escrow)} />
+        {!failed && (
+          <>
+            <hr className="ww-divider" />
+            <DepositFact label="Received">
+              <b>{received}</b>
+            </DepositFact>
+          </>
+        )}
       </div>
       {part.queued && status.badge === "pending" && (
         <p className="ww-sheet__note">

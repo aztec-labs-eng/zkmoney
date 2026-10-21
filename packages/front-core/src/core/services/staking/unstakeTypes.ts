@@ -61,8 +61,13 @@ export interface UnstakeLeg {
   escrow: Address
   args: StoredEscrowArgs
   shares: string
+  /** AZTEC the shares redeemed for when priced. Absent on a rescanned leg. */
+  assets?: string
   /** DAI the leg was priced at: the now part's sale, or a queued part's value today. */
   quotedDai: string
+  /** DAI the leg costs: tips and the bridge's cut. A queued part's is the most it can cost. */
+  fee?: string
+  feeIsCap?: boolean
   deposits: UnstakeDeposit[]
   /** Where the next search for this leg's deposits starts. */
   scanFrom: string
