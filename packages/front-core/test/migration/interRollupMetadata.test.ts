@@ -109,6 +109,8 @@ function fixture() {
           return args?.[0] === 3 ? destination.implementation : addr(8)
         case "nameOf":
           return field(9)
+        case "bootstrapOwner":
+          return addr(10)
         case "metadataStateHash":
           return state.hash
         case "predictSIPA":
