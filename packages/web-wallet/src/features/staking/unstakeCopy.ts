@@ -1,12 +1,10 @@
-import type { UnstakeLeg, UnstakeTrancheState } from "@obsidion/front-core"
+import type { UnstakeTrancheState } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { usdAtomic } from "../../ui/format"
 import type { UnstakeView } from "./unstakeGateway"
 
 /** After this long without its deposit, a now part shows as slow and offers a retry. */
 export const UNSTAKE_SLOW_MS = 60 * 60_000
-/** A finished line stays on the card this long. */
-const DONE_SHOWN_MS = 24 * 60 * 60_000
 
 /** The least days a queued part waits: the exit delay read from chain, rounded up, plus a day. */
 export const unstakeWaitDays = (exitDelaySeconds: bigint): number =>
@@ -23,8 +21,6 @@ export interface UnstakeLine {
   /** Offers "Try again", at the same UserOp nonce. */
   retry?: boolean
 }
-
-const deposited = (leg: UnstakeLeg) => leg.deposits.reduce((sum, d) => sum + BigInt(d.amount), 0n)
 
 /** One line for each part of an unstake that the user should see now. */
 export function unstakeLines(
@@ -53,11 +49,7 @@ export function unstakeLines(
       })
   } else if (runner.kind === "now") {
     if (runner.settled) {
-      if (age < DONE_SHOWN_MS)
-        lines.push({
-          key: key("run"),
-          text: `${usdAtomic(deposited(runner))} added to your balance`,
-        })
+      // A finished part leaves the card; its row in the activity list stays.
     } else if (runner.deposits.length > 0) {
       lines.push({ key: key("run"), text: "On its way to your balance" })
     } else if (age > UNSTAKE_SLOW_MS) {
@@ -81,14 +73,7 @@ export function unstakeLines(
   queued.forEach((leg, index) => {
     const state: UnstakeTrancheState | undefined = tranches.get(leg.escrow as Address)
     const part = queued.length > 1 ? ` (part ${index + 1} of ${queued.length})` : ""
-    if (leg.settled || state?.state === "done") {
-      if (age < DONE_SHOWN_MS)
-        lines.push({
-          key: key(`q${index}`),
-          text: `${usdAtomic(deposited(leg))} added to your balance${part}`,
-        })
-      return
-    }
+    if (leg.settled || state?.state === "done") return
     if (leg.deposits.length > 0) {
       lines.push({ key: key(`q${index}`), text: `On its way to your balance${part}` })
     } else if (state?.state === "paying") {

@@ -45,17 +45,14 @@ describe("unstakeLines", () => {
     expect(slow.retry).toBe(true)
   })
 
-  it("shows the DAI once claimed", () => {
+  it("drops a part from the card once claimed", () => {
     const done = leg("now", A, {
       settled: true,
       deposits: [{ inboxIndex: "1", amount: (99n * ONE).toString(), claimed: true }],
     })
     expect(
-      unstakeLines(
-        { record: record({ phase: "done", legs: [done] }), tranches: new Map() },
-        2_000,
-      )[0]!.text,
-    ).toBe("$99.00 added to your balance")
+      unstakeLines({ record: record({ phase: "done", legs: [done] }), tranches: new Map() }, 2_000),
+    ).toEqual([])
   })
 
   it("shows a queued part waiting, with how many are ahead, then paying out", () => {
