@@ -119,7 +119,7 @@ const account = {
 }
 const createObsidionAccount = vi.fn(async () => account)
 /** The account address is a function of the master key AND the signing key: only the real pair derives it. */
-const deriveAccountAddress = vi.fn(async (candidate: Fr, pubkeyHex: string) => ({
+const deriveAccountAddress = vi.fn(async (candidate: Fr, [pubkeyHex]: readonly string[]) => ({
   toString: () =>
     candidate.toString() === msk.toString() && pubkeyHex === REAL ? ADDR : "0xother",
 }))
@@ -215,7 +215,7 @@ const expectNothingAdopted = () => {
 }
 
 /** The signing keys the wallet was asked to derive under. */
-const keysDerivedUnder = () => new Set(deriveAccountAddress.mock.calls.map(([, key]) => key))
+const keysDerivedUnder = () => new Set(deriveAccountAddress.mock.calls.map(([, [key]]) => key))
 
 /** A promise and the functions that settle it. */
 function deferred<T>() {
@@ -357,7 +357,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
       order.push("settle")
       return settled(REAL)
     })
-    deriveAccountAddress.mockImplementationOnce(async (candidate, key) => {
+    deriveAccountAddress.mockImplementationOnce(async (candidate, [key]) => {
       order.push("derive")
       return { toString: () => (candidate.equals(msk) && key === REAL ? ADDR : "0xother") }
     })

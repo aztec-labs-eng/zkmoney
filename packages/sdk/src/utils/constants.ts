@@ -31,9 +31,11 @@ export const DEFAULT_WAIT_OPTS: WaitOpts = {
  */
 export const MAX_WITNESS_LEN = 500
 
-/** The eight passkey slots follow the 319-byte client-data window. */
+/**
+ * First witness field of the account's passkey-set slots (`PASSKEY_SET_INDEX` in the alpha
+ * `authwit.nr` files): right after the WebAuthn client data JSON window.
+ */
 export const PASSKEY_SET_INDEX = 485
-export const MAX_CLIENT_DATA_JSON_LEN = 319
 
 /**
  * Slot used by alpha account entrypoint when pushing intent capsules.

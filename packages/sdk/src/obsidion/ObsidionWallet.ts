@@ -31,7 +31,7 @@ import {
   ObsidionAccountContractManager,
   AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
-import { pubkeyHexOf } from "./alpha/account/alphaKeyCommitment.js"
+import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
 import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -275,94 +275,120 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
+  /**
+   * The registered account for the secret and the provider's passkey set: one shared
+   * `ObsidionAccount` per address, with this provider as its signer when the call is the newest
+   * for that address (see `acquireAccount`). Rejects when registration fails or when a newer
+   * request has installed another signer.
+   */
   async createObsidionAccount(
     secretKey: Fr,
     authProvider: AlphaAuthProvider,
     options?: CreateObsidionAccountWalletOptions,
   ) {
-    const { updateStatus } = options ?? {}
-    updateStatus?.(`Crafting account...`)
-
-    const accountContractManager = await ObsidionAccountContractManager.create(
-      secretKey,
-      await pubkeyHexOf(authProvider),
-      await this.getContractManagerOptions(),
-      true,
-    )
-
-    const obsidionAccount = new ObsidionAccount(
-      await accountContractManager.getCompleteAddress(),
-      accountContractManager,
-      authProvider,
-      await this.getNodeIdentity(),
-    )
-
-    this.addAccount(accountContractManager.address, obsidionAccount)
-    return obsidionAccount
+    options?.updateStatus?.(`Crafting account...`)
+    return this.acquireAccount(secretKey, authProvider, { register: true })
   }
 
   /**
-   * Address from a candidate MSK and a signing key with no side effects (no PXE registration, no
+   * Address from a candidate MSK and a passkey set with no side effects (no PXE registration, no
    * `addAccount`), so recovery can check a candidate against the stored address before committing
-   * it. `pubkeyHex` is the 64-byte x‖y key the account is bound to.
+   * it. `passkeys` are the 64-byte x‖y keys the account is bound to, in any order.
    */
-  public async deriveAccountAddress(secretKey: Fr, pubkeyHex: string): Promise<AztecAddress> {
+  public async deriveAccountAddress(
+    secretKey: Fr,
+    passkeys: readonly string[],
+  ): Promise<AztecAddress> {
     const accountContractManager = await ObsidionAccountContractManager.create(
       secretKey,
-      pubkeyHex,
+      await alphaPasskeySet(passkeys),
       await this.getContractManagerOptions(),
-      false,
     )
     const completeAddress = await accountContractManager.getCompleteAddress()
     return completeAddress.address
   }
 
-  /** In-flight account builds by derived address, so concurrent callers for one account share a build. */
-  private accountBuilds = new Map<string, Promise<ObsidionAccount>>()
-
   /**
-   * The account the secret and the provider's key derive, built once and shared. The identity is
-   * derived before anything is looked up or registered: a stored complete address that the inputs
-   * do not reproduce is refused, and never shares another account's build.
+   * The account the secret and the provider's passkey set derive, built once and shared. The
+   * identity is derived before anything is looked up or registered: a stored complete address
+   * that the inputs do not reproduce is refused, and never shares another account's build.
    */
   public async getObsidionAccountWallet(
     secretKey: Fr,
     authProvider: AlphaAuthProvider,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
+    return this.acquireAccount(secretKey, authProvider, options)
+  }
+
+  /** In-flight account builds by derived address, so concurrent callers for one account share a build. */
+  private accountBuilds = new Map<string, Promise<ObsidionAccount>>()
+  /** Per derived address, the sequence of the newest request that reached its signer. */
+  private signerSequences = new Map<string, number>()
+  private requestSequence = 0
+
+  /**
+   * One `ObsidionAccount` per address; the provider of the newest request for that address is its
+   * signer. The sequence is taken before the first await, so "newest" is call order, not
+   * completion order: an older request that resumes after a newer one installed another provider
+   * is refused as stale instead of signing with a key its caller did not ask for. A request that
+   * fails validation (a refused stored address, a provider whose key is not in its set) or
+   * registration never reaches the signer. A registering request awaits the manager's
+   * deduplicated registration before the signer decision, so one refused as stale has still
+   * registered the account, and a failed registration caches no account.
+   */
+  private async acquireAccount(
+    secretKey: Fr,
+    authProvider: AlphaAuthProvider,
+    options: GetObsidionAccountWalletOptions,
+  ): Promise<ObsidionAccount> {
+    const sequence = ++this.requestSequence
     const cmOptions = await this.getContractManagerOptions()
-    const pubkeyHex = await pubkeyHexOf(authProvider)
+    const passkeySet = await authProvider.getPasskeySet()
     const manager = options.completeAddress
       ? await ObsidionAccountContractManager.createFromCompleteAddress(
           secretKey,
-          pubkeyHex,
+          passkeySet,
           options.completeAddress,
           cmOptions,
-          false,
         )
-      : await ObsidionAccountContractManager.create(secretKey, pubkeyHex, cmOptions, false)
+      : await ObsidionAccountContractManager.create(secretKey, passkeySet, cmOptions)
     const key = manager.address.toString()
 
-    const inFlight = this.accountBuilds.get(key)
-    if (inFlight) return inFlight
+    // Cache and in-flight lookups stay synchronous, so concurrent first requests share one build.
     const existing = this.accounts.get(key)
-    if (existing instanceof ObsidionAccount) return existing
+    let build = this.accountBuilds.get(key)
+    if (!build && existing instanceof ObsidionAccount) {
+      build = Promise.resolve(existing)
+    } else if (!build) {
+      const started = (async () => {
+        const obsidionAccount = new ObsidionAccount(
+          await manager.getCompleteAddress(),
+          manager,
+          authProvider,
+          await this.getNodeIdentity(),
+        )
+        // A build asked to register is cached only once registered.
+        if (options.register) await obsidionAccount.register()
+        this.addAccount(manager.address, obsidionAccount)
+        return obsidionAccount
+      })().finally(() => {
+        if (this.accountBuilds.get(key) === started) this.accountBuilds.delete(key)
+      })
+      this.accountBuilds.set(key, started)
+      build = started
+    }
+    const account = await build
+    if (options.register) await account.register()
 
-    const build = (async () => {
-      if (options.register) await manager.registerAccount()
-      const obsidionAccount = new ObsidionAccount(
-        await manager.getCompleteAddress(),
-        manager,
-        authProvider,
-        await this.getNodeIdentity(),
-      )
-      this.addAccount(manager.address, obsidionAccount)
-      return obsidionAccount
-    })().finally(() => {
-      if (this.accountBuilds.get(key) === build) this.accountBuilds.delete(key)
-    })
-    this.accountBuilds.set(key, build)
-    return build
+    // No await between the sequence check and the signer update.
+    if (sequence > (this.signerSequences.get(key) ?? 0)) {
+      this.signerSequences.set(key, sequence)
+      if (account.getAuthProvider() !== authProvider) account.setAuthProvider(authProvider)
+    } else if (account.getAuthProvider() !== authProvider) {
+      throw new Error(`stale request for account ${key}: a newer request installed another signer`)
+    }
+    return account
   }
 
   /** Fails closed: no default fee payer (a sponsor FPC is drainable on mainnet). */

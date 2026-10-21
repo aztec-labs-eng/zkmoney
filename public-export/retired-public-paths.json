@@ -18,6 +18,7 @@
   "packages/front-core/test/services/registration/CampaignClaimNotices.test.ts",
   "packages/front-core/vitest.e2e.config.ts",
   "packages/sdk/scripts/golden-ticket/generate-vk.mjs",
+  "packages/sdk/src/obsidion/alpha/account/alphaKeyCommitment.ts",
   "packages/sdk/src/oxide/publishedWithdrawal.ts",
   "packages/sdk/src/services/DepositExitError.ts",
   "packages/sdk/src/services/inboxSiblingPath.ts",

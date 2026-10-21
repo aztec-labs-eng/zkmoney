@@ -572,9 +572,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * The unlocked account + MSK (re-derived from the session keys), or null
-   * while locked. The account is cached — `createObsidionAccount` re-registers
-   * it in the PXE each call, so the 12s sync loop would otherwise spam
-   * `registerUserAccount`.
+   * while locked. The account is cached: `createObsidionAccount` re-derives it
+   * each call, which the 12s sync loop would otherwise repeat every tick.
    */
   private async unlockedKeys(
     wallet: ObsidionWallet,

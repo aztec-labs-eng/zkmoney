@@ -312,6 +312,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
     )
   }
+  // Registrations settle fees only to a listed beneficiary, and only the NameRegistry owner lists
+  // one. An unlisted funder stops the deploy here, before any transaction or envelope write.
   await ensureFunderBeneficiary({
     l1RpcUrl: env.l1RpcUrl,
     nameRegistry: oxideRegistry as Address,

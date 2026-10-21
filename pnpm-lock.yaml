@@ -980,6 +980,9 @@ importers:
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../oxide-build
+      '@oxide/oxide-lib-tee':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-lib-tee
       '@oxide/tee-enclave':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/tee-enclave

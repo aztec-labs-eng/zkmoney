@@ -31,7 +31,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`account/README.md`](account/README.md) | Unified `ObsidionAccountAlpha` reference: the passkey key committed into the address (`immutables_hash` preimage), MSK derivation, entrypoints, authwits, and security boundaries. |
+| `current` | [`account/README.md`](account/README.md) | Unified `ObsidionAccountAlpha` reference: the passkey set committed into the address (`immutables_hash` preimage), MSK derivation, entrypoints, authwits, and security boundaries. |
 | `ops`     | [`account/web-passkey-rps.md`](account/web-passkey-rps.md)               | Browser and desktop RP selection, deployment order, disposable state and validation.                                                                  |
 | `current` | [`account/secret-key.md`](account/secret-key.md) | Passkey WebAuthn-PRF derivation of the MSK, provider compatibility, persistence, recovery, and failure modes. |
 

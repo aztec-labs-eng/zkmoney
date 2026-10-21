@@ -285,7 +285,7 @@ function collectingDeriver(derive: (msk: Fr) => Promise<string>) {
 
 /** `deriveAccountAddress` bound to the wallet and a settled signing key, in the string form every anchor compares. */
 const deriveAddressWith = (wallet: ObsidionWallet, pubkeyHex: string) => async (msk: Fr) =>
-  (await wallet.deriveAccountAddress(msk, pubkeyHex)).toString()
+  (await wallet.deriveAccountAddress(msk, [pubkeyHex])).toString()
 
 /**
  * Gather the key material the claim + FPC steps need. Call right after

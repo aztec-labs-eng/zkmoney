@@ -224,7 +224,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       // signing key, so it never registers a wrong account.
       updateStatus(`Verifying recovered key...`)
       const secretKey = await selectRecoveredMsk(recovered, async (msk) =>
-        (await obsidionWallet.deriveAccountAddress(msk, recovered.pubkey)).toString(),
+        (await obsidionWallet.deriveAccountAddress(msk, [recovered.pubkey])).toString(),
       )
 
       // No-anchor guard: a security-key recover with no expected address commits
