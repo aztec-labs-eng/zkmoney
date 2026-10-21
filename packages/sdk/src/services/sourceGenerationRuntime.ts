@@ -8,6 +8,7 @@ const HEX = /^0x(?:[0-9a-fA-F]{2})*$/
 /** A source generation's refund runtime, read back into this release's types. */
 export function frozenRuntimeFromSourceGeneration(
   source: SourceRefundRuntime,
+  beforeBuild?: () => void,
 ): FrozenMigrationRuntime {
   return {
     identity: source.identity,
@@ -17,6 +18,7 @@ export function frozenRuntimeFromSourceGeneration(
       return { ...read, maxBatchAmount: BigInt(read.maxBatchAmount) }
     },
     build: async (selection, recipient, relayerTip) => {
+      beforeBuild?.()
       const built = await source.build(selection, recipient, relayerTip.toString())
       const { target, payoutToken, calldata } = built.operation
       if (!HEX.test(calldata)) throw new Error("The source generation returned malformed calldata")

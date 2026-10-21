@@ -1,4 +1,4 @@
-import { runMigrationQueue } from "./runMigrationQueue"
+import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
 import { reloadPage } from "../../platform/storage/walletStorage"
 import { Modal } from "../../ui/Modal"
 /**
@@ -1052,7 +1052,7 @@ export function MigrationDetectionMount() {
         const address = obsidionAccount.getAddress().toString()
         await acquireUpgradeLock(address, heldMain)
         if (upgradeSources.length > 1) {
-          const jobs = []
+          const jobs: (MigrationQueueJob & { tuple: OxideEnvTuple })[] = []
           for (const tuple of upgradeSources) {
             const destination = destinationOf(tuple)!
             const session = await createWebMetadataMigration({
