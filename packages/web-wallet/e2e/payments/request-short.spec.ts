@@ -38,9 +38,12 @@ test("short request link: published on Copy, paid by another wallet, the request
   await navigateTo(page, "Requests")
   await page.getByRole("button", { name: "New request" }).click()
   await page.getByLabel("Amount", { exact: true }).fill(String(REQUEST_AMOUNT))
-  await expect(page.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true }).first()).toBeVisible({
+  // The full-screen card quotes the amount once the code holds it.
+  await page.getByRole("button", { name: "Fill the screen with your code" }).click()
+  await expect(page.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible({
     timeout: 60_000,
   })
+  await page.getByRole("button", { name: "Close full screen" }).click()
 
   // Copy mints the short link at once and publishes it in the background.
   await page.getByRole("button", { name: "Copy link" }).click()
