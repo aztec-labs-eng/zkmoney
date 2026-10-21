@@ -411,6 +411,22 @@ describe("pot screen", () => {
     expect(calls.run).not.toHaveBeenCalled()
   })
 
+  it("signs a proposal while a background proof runs: signing needs no prover", async () => {
+    let finish = () => {}
+    const proving = trackBackgroundProve(() => new Promise<void>((r) => (finish = r)))
+    await render()
+    await click(button("Propose"))
+    await click(button("Pay someone"))
+    await click(buttonByText("@maya"))
+    await type("Amount", "12")
+    await click(button("Propose and approve"))
+    expect(calls.sign).toHaveBeenCalled()
+    await act(async () => {
+      finish()
+      await proving
+    })
+  })
+
   it("runs a proposal when this wallet's approval completes it", async () => {
     const pay = newPotProposal("pay", 3, {
       legs: [{ to: MEMBERS[1]!, amount: usd(20) }],

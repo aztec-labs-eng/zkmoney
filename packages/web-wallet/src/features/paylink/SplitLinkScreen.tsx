@@ -657,11 +657,10 @@ export function SplitLinkScreen({
     busy,
   }
 
-  /** A tapped pot action: it waits out a background proof already running, and holds new ones off. */
   const act = async (kind: Exclude<Busy, undefined>, fn: () => Promise<unknown>) => {
     setBusy(kind)
     try {
-      await runUserFlow(fn)
+      await fn()
       await refresh()
       return true
     } catch (e) {
@@ -686,9 +685,12 @@ export function SplitLinkScreen({
     )
   }
 
-  /** Run a proposal; a payout that settles the group's tab then records it. */
+  /**
+   * Run a proposal; a payout that settles the group's tab then records it. Each tapped transaction
+   * waits out a background proof already running and holds new ones off; signing needs no prover.
+   */
   const run = async (proposal: PotProposal, signatures: PotMemberSignature[]) => {
-    const result = await runPotProposal(deps, fragment, proposal, signatures)
+    const result = await runUserFlow(() => runPotProposal(deps, fragment, proposal, signatures))
     if (proposal.settles) groupTab?.onPayout?.(proposal, result.txHash)
     setSendingPayouts(true)
     void result.followUps.finally(() => {
@@ -702,9 +704,11 @@ export function SplitLinkScreen({
     void act("execute", async () => {
       setSendingPayouts(true)
       try {
-        if (status.ended)
-          await sendPotPayouts(deps, fragment, { reason: potPushReason(status.ended) })
-        else await refundEveryone(deps, fragment, byAddress)
+        await runUserFlow(async () => {
+          if (status.ended)
+            await sendPotPayouts(deps, fragment, { reason: potPushReason(status.ended) })
+          else await refundEveryone(deps, fragment, byAddress)
+        })
       } finally {
         setSendingPayouts(false)
       }
@@ -851,7 +855,7 @@ export function SplitLinkScreen({
                   if (saves) {
                     const atomic = parseEscrowAmount(amount, decimals).atomic
                     try {
-                      await addToSavingPot(deps, fragment, atomic)
+                      await runUserFlow(() => addToSavingPot(deps, fragment, atomic))
                     } catch (e) {
                       if (!(e instanceof SavingsQuoteChangedError)) throw e
                       // Nothing was sent: the next tap adds at the fee shown now.
@@ -859,7 +863,7 @@ export function SplitLinkScreen({
                       return
                     }
                   } else {
-                    await fundSplitLinkWeb(deps, params, amount)
+                    await runUserFlow(() => fundSplitLinkWeb(deps, params, amount))
                   }
                   setScreen("home")
                 })
