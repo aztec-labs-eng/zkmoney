@@ -29,6 +29,7 @@ runs:
           vendor/oxide/yarn-project/refund-proof/dest
           vendor/oxide/yarn-project/oxide-client/dest
           vendor/oxide/yarn-project/experiments/dest
+          vendor/oxide/yarn-project/migration-lib/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
           vendor/oxide/noir-projects/frozen_deposit_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target

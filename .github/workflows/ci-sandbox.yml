@@ -202,12 +202,13 @@ jobs:
           jobs -p | xargs -r kill || true
 
   # front-core's metadata-migration suites. Each mode deploys its own fixtures on a bare `aztec start` and runs
-  # Oxide's relayer from the sandbox runner's runtime, so no backend stack is brought up.
+  # Oxide's relayer from the sandbox runner's runtime, so no backend stack is brought up. `v5-frozen` also runs Oxide's
+  # pinned v5 source runner, and the web wallet's v5 bundle in a headless browser.
   metadata-migration:
     name: Metadata Migration (${{ matrix.mode }})
     needs: [build-contracts]
     runs-on: gantry-aztec-8cpu
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.v5 == '1' && 120 || 30 }}
     if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
     strategy:
       fail-fast: false
@@ -234,6 +235,11 @@ jobs:
             live: "0"
             frozen: "1"
             rollups: "2"
+          - mode: v5-frozen
+            script: test:e2e:metadata-settlement
+            live: "0"
+            frozen: "0"
+            v5: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -260,7 +266,10 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
+      # The v5 leg starts the sandbox after the v5 setup: a v5 build runs `aztec-up install`, whose
+      # Foundry step refuses to run while anvil is running.
       - name: Start Aztec Sandbox (background)
+        if: matrix.v5 != '1'
         run: nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
 
       - name: Setup pnpm + install workspace
@@ -276,6 +285,24 @@ jobs:
       - name: Compile the refund circuits
         if: matrix.frozen == '1'
         run: pnpm --filter @obsidion/oxide-build build:refund-circuits
+
+      # The v5 bundle carries its own refund circuits. Deploys download the pinned bundle the same way.
+      - name: Set up the v5 source generation
+        if: matrix.v5 == '1'
+        uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Start Aztec Sandbox (background, v5)
+        if: matrix.v5 == '1'
+        run: nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
+
+      - name: Install Playwright Chromium
+        if: matrix.v5 == '1'
+        run: pnpm exec playwright install --with-deps chromium-headless-shell
+        working-directory: packages/front-core
+        timeout-minutes: 15
 
       # run.sh rebuilds the runtime whenever its .vendor-sha stamp disagrees with the pin, so a restored copy is
       # validated the way a warm local run is.
@@ -318,6 +345,9 @@ jobs:
         env:
           METADATA_LIVE_SOURCE: ${{ matrix.live }}
           METADATA_FROZEN_SOURCE: ${{ matrix.frozen }}
+          METADATA_V5_SOURCE: ${{ matrix.v5 || '0' }}
+          # The v5 runner artifact is an asset of Oxide's private migration-sources release.
+          GH_TOKEN: ${{ matrix.v5 == '1' && secrets.OXIDE_SUBMODULE_PAT || '' }}
         run: |
           set -o pipefail
           if [ "${{ matrix.rollups }}" = "2" ]; then
@@ -326,7 +356,7 @@ jobs:
           fi
           pnpm ${{ matrix.script }} --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
         working-directory: packages/front-core
-        timeout-minutes: 20
+        timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
 
       - name: Upload sandbox and suite logs
         if: always()
@@ -337,6 +367,7 @@ jobs:
             /tmp/aztec-sandbox.log
             /tmp/aztec-destination.log
             /tmp/metadata-tests.log
+            /tmp/oxide-runner-*/runner.log
           retention-days: 7
           if-no-files-found: ignore
 
@@ -695,10 +726,12 @@ jobs:
             vendor/oxide/yarn-project/noir-contracts.js/src
             vendor/oxide/yarn-project/noir-contracts.js/dest
             vendor/oxide/yarn-project/noir-contracts.js/codegenCache.json
+            vendor/oxide/noir-projects/passkey_test_account_contract/target
+            vendor/oxide/noir-projects/name_notification_test_contract/target
           # The vendored sources and scripts ride OXIDE_SHA; the contract list and the steps live in
           # sandbox-up.sh, and the lockfile pins the @aztec-labs/builder and tsc the codegen links.
           key:
-            oxide-noir-contracts-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            oxide-noir-contracts-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
             hashFiles('scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
 
       - name: Drop cached relayer state databases

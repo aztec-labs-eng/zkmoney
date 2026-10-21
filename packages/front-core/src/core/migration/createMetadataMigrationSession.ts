@@ -3,7 +3,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Network } from "@obsidion/core/constants"
 import {
   MetadataMigrationService,
-  metadataDestination,
+  readMetadataDestination,
   metadataMigrationContext,
   readNameClaimLog,
   SipaSelfResolver,
@@ -90,7 +90,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const { createOxideL1Reader, resolveOxideAccountFactory } = await import(
     "../../oxide/oxideRegistrationDeps"
   )
-  const destination = metadataDestination(o.current)
+  const destination = await readMetadataDestination(o.client, o.current)
   const records = await readResolverOperatorRecords(
     o.client,
     destination.metadataRegistry,

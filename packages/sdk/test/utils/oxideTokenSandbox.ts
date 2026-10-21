@@ -412,6 +412,8 @@ export type OxideTokenSandbox = {
 }
 
 export type OxideTokenSandboxOptions = {
+  existingTestToken?: Address
+  relayerPrivateKey?: Hex
   /** Index into `accounts` used as `TokenService.create` holder. Default `2`. */
   holderAccountIndex?: number
   /** Index into `accounts` used as deployer / TEE registrar / initial-fund claimSender. Default `0`. */
@@ -481,6 +483,8 @@ export async function setupOxideTokenSandbox(
   const publisher = publishThrough(tokenService, relayerAccount)
   const oxideStack = await tryDeploySandboxTeePortalStack(node, unlinked, {
     publishL2Token: publisher.publishL2Token,
+    existingTestToken: opts.existingTestToken,
+    relayerPrivateKey: opts.relayerPrivateKey,
     registration: opts.registration,
     caps: opts.caps,
     tokenName,

@@ -8,6 +8,8 @@ import {
   deployDepositSubsidy,
   deployOperationExecutor,
   encodeAddAuthKey,
+  TestERC20Abi,
+  TestERC20Bytecode,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   setUserRecord,
@@ -17,7 +19,7 @@ import {
 } from "@oxide/l1-contracts"
 import type { MetadataDestination } from "@obsidion/sdk"
 import { createWalletClient, http, toHex, type Address, type Hex } from "viem"
-import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
+import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { p256 } from "@noble/curves/p256"
 import { signMetadataConsent } from "../../../src/oxide/metadataConsent"
@@ -43,9 +45,34 @@ const ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
 /** The harness with a registration controller, NamePortal and account factory, gated by the test domain owner. */
-export function setupMigrationSandbox(): Promise<OxideTokenSandbox> {
+export async function setupMigrationSandbox(v5Source = false): Promise<OxideTokenSandbox> {
+  const relayerPrivateKey = v5Source ? generatePrivateKey() : undefined
+  let existingTestToken: Address | undefined
+  if (relayerPrivateKey) {
+    // The pinned v5 runner grants itself minting rights through owner() and addMinter().
+    const client = createExtendedL1Client([L1_URL], relayerPrivateKey, foundry)
+    await client.request({
+      method: "anvil_setBalance" as never,
+      params: [client.account.address, toHex(10n ** 21n)] as never,
+    })
+    const token = await deployL1Contract(client, TestERC20Abi, TestERC20Bytecode, [
+      "BOLD",
+      "BOLD",
+      client.account.address,
+    ])
+    existingTestToken = token.address.toString() as Address
+    const hash = await client.writeContract({
+      address: existingTestToken,
+      abi: TestERC20Abi,
+      functionName: "addMinter",
+      args: [client.account.address],
+    })
+    await client.waitForTransactionReceipt({ hash })
+  }
   const domainOwner = privateKeyToAccount(METADATA_DOMAIN_KEY).address
   return setupOxideTokenSandbox({
+    existingTestToken,
+    relayerPrivateKey,
     registration: {
       domainOwner,
       feeBeneficiary: domainOwner,
@@ -111,17 +138,15 @@ export async function registerMigrationIdentity(
   return { owner, bootstrap }
 }
 
-/**
- * The destination's sweep path: a deposit subsidy and an operation executor for the harness portal. The relayer
- * prices gas off a $1 ETH feed, as the sandbox stub does, so its profit policy accepts the sweep fee.
- */
-export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
-  const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
-  const client = l1Client(sandbox)
-  const feed = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-    8,
-    10n ** 8n,
-  ])
+/** A $1 ETH/USD feed at Chainlink's address, as the sandbox stub has, so the relayer's profit policy accepts a fee. */
+export async function installEthUsdFeed(sandbox: OxideTokenSandbox) {
+  const { publicClient } = sandbox.oxideStack
+  const feed = await deployL1Contract(
+    l1Client(sandbox),
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [8, 10n ** 8n],
+  )
   await publicClient.request({
     method: "anvil_setCode" as never,
     params: [ETH_USD_FEED, await publicClient.getCode({ address: feed.address.toString() })] as never,
@@ -135,6 +160,17 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
       params: [ETH_USD_FEED, toHex(slot, { size: 32 }), toHex(value, { size: 32 })] as never,
     })
   }
+  return feed
+}
+
+/**
+ * The destination's sweep path: a deposit subsidy and an operation executor for the harness portal. The relayer
+ * prices gas off a $1 ETH feed, as the sandbox stub does, so its profit policy accepts the sweep fee.
+ */
+export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
+  const { relayerWallet, l1Deployment: d } = sandbox.oxideStack
+  const client = l1Client(sandbox)
+  const feed = await installEthUsdFeed(sandbox)
   const depositSubsidy = await deployDepositSubsidy(
     client,
     EthAddress.fromString(relayerWallet.account!.address),
