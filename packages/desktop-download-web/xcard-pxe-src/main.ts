@@ -46,6 +46,34 @@ async function opfs(): Promise<string> {
   }
 }
 
+/** Runs `n` workers on the same busy loop at once; their wall time against one worker's gives the parallelism. */
+async function parallelWorkers(n: number): Promise<number> {
+  const src = "onmessage=()=>{let x=0;const end=performance.now()+300;while(performance.now()<end)x++;postMessage(x)}"
+  const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }))
+  const run = async (k: number) => {
+    const workers = Array.from({ length: k }, () => new Worker(url))
+    const counts = await Promise.all(
+      workers.map((w) => new Promise<number>((resolve) => ((w.onmessage = (e) => resolve(e.data)), w.postMessage(0)))),
+    )
+    workers.forEach((w) => w.terminate())
+    return counts.reduce((a, c) => a + c, 0)
+  }
+  const one = await run(1)
+  const many = await run(n)
+  URL.revokeObjectURL(url)
+  return many / one
+}
+
+function sharedMemory(): string {
+  if (typeof SharedArrayBuffer === "undefined") return "no SharedArrayBuffer"
+  try {
+    new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true })
+    return "yes"
+  } catch {
+    return "no shared wasm memory"
+  }
+}
+
 async function main() {
   let framed = "no"
   try {
@@ -60,6 +88,10 @@ async function main() {
     `cores: ${navigator.hardwareConcurrency ?? "?"}`,
     navigator.userAgent,
   ].join(" · ")
+
+  const cores = navigator.hardwareConcurrency || 4
+  await step("Wasm threads", async () => sharedMemory(), (v) => v)
+  await step(`Workers in parallel (${Math.min(cores, 16)})`, () => parallelWorkers(Math.min(cores, 16)), (x) => `${x.toFixed(1)}x one worker`)
 
   const node = createAztecNodeClient(NODE_URL)
   const tip = await step("Reach the node", () => node.getBlockNumber(), (n) => `block ${n}`)
