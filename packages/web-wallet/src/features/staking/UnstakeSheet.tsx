@@ -59,7 +59,11 @@ type Choice = "25" | "50" | "max" | undefined
 export function UnstakeSheet({ onClose }: { onClose: () => void }) {
   const { unstaking, refresh, waitDays } = useStaking()
   const { walletAsset } = useBalance()
-  const [context, setContext] = useState<{ shares: bigint; daiPerShare: bigint } | null>(null)
+  const [context, setContext] = useState<{
+    shares: bigint
+    assets: bigint
+    daiPerShare: bigint
+  } | null>(null)
   const [amount, setAmount] = useState("")
   const [pick, setPick] = useState<Choice>()
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -109,6 +113,7 @@ export function UnstakeSheet({ onClose }: { onClose: () => void }) {
       ? sharesFor(typed)
       : undefined
   const over = shares !== undefined && shares > held
+  const aztecFor = (part: bigint) => (context && held > 0n ? (part * context.assets) / held : 0n)
   const key = shares === undefined || shares === 0n ? "" : shares.toString()
 
   useEffect(() => {
@@ -212,7 +217,8 @@ export function UnstakeSheet({ onClose }: { onClose: () => void }) {
       {quoted.nowShares > 0n && (
         <DepositFact label="Now">
           <b>
-            ≈ {money(quoted.nowDai)} · at least {money(quoted.minNowDai)} · usually under an hour
+            {formatAztec(quoted.nowAssets)} (≈ {money(quoted.nowDai)}) · at least{" "}
+            {money(quoted.minNowDai)} · usually under an hour
           </b>
         </DepositFact>
       )}
@@ -257,7 +263,8 @@ export function UnstakeSheet({ onClose }: { onClose: () => void }) {
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>Amount to unstake</span>
               <span>
-                Staked: <b>{context ? usdAtomic(heldDai) : "—"}</b>
+                Staked:{" "}
+                <b>{context ? `${usdAtomic(heldDai)} · ${formatAztec(context.assets)}` : "—"}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -278,6 +285,10 @@ export function UnstakeSheet({ onClose }: { onClose: () => void }) {
                   {pick && context
                     ? usdAtomic(((shares ?? 0n) * context.daiPerShare) / ONE)
                     : usdFigure(String(Number.isFinite(parsed) ? parsed : 0))}
+                  {shares !== undefined &&
+                    shares > 0n &&
+                    !over &&
+                    ` · ${formatAztec(aztecFor(shares))}`}
                 </small>
               </span>
               <span className="ww-withdraw__amount-side">
