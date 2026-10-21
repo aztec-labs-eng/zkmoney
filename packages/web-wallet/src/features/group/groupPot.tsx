@@ -29,6 +29,7 @@ import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { listLinkRecords, rememberLink, type DraftStorage } from "../paylink/linkRecords"
 import { potDateLabel } from "../paylink/NewPotForm"
+import { ProgressBar } from "../paylink/ProgressBar"
 import type { PotGroupTab } from "../paylink/PotComposers"
 import {
   approvalsNeeded,
@@ -640,17 +641,4 @@ export function GroupPotStrip({ pot, decimals }: { pot: GroupPotSummary; decimal
   )
 }
 
-export function ProgressBar({ percent }: { percent: number }) {
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)))
-  return (
-    <span
-      className="ww-pot-bar"
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={clamped}
-    >
-      <i style={{ width: `${clamped}%` }} />
-    </span>
-  )
-}
+export { ProgressBar }

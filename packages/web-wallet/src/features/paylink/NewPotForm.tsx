@@ -10,7 +10,7 @@ import { clampPotName, potNameBytes } from "./potDraft"
 import type { PotSettings } from "./splitLink"
 import { useLiveSavingsApy } from "../savings/savingsGateway"
 
-type Row = "who" | "needs" | "savings" | "missed"
+type Row = "who" | "needs" | "savings" | "anyone" | "missed"
 
 /** End of the picked day, local time, in unix seconds. */
 export function potDateSeconds(day: string): number | undefined {
@@ -150,6 +150,7 @@ export function NewPotForm({
   const [threshold, setThreshold] = useState(2)
   const [savings, setSavings] = useState(true)
   const [refund, setRefund] = useState(false)
+  const [anyone, setAnyone] = useState(false)
   const [open, setOpen] = useState<Row>()
   const [savingsReady, setSavingsReady] = useState<boolean>()
   const apy = useLiveSavingsApy()
@@ -225,6 +226,7 @@ export function NewPotForm({
       ...(date !== undefined ? { date } : {}),
       refundIfMissed: refundOn,
       savings: !!savingsReady && savings,
+      anyoneCanAdd: !!savingsReady && savings && anyone,
     })
 
   return (
@@ -324,6 +326,25 @@ export function NewPotForm({
                 { label: "On", selected: savings, pick: () => setSavings(true) },
                 { label: "Off", selected: !savings, pick: () => setSavings(false) },
               ])}
+            {savings && (
+              <>
+                <SettingLine
+                  label="Anyone with the link"
+                  value={value(anyone ? "Can add" : "Can't add")}
+                  onClick={() => toggle("anyone")}
+                />
+                {open === "anyone" &&
+                  seg([
+                    { label: "Can add", selected: anyone, pick: () => setAnyone(true) },
+                    { label: "Can't add", selected: !anyone, pick: () => setAnyone(false) },
+                  ])}
+                {anyone && (
+                  <span className="ww-pot-hint" style={{ padding: "12px 0" }}>
+                    What they add counts toward your share. Anyone with the link sees the total.
+                  </span>
+                )}
+              </>
+            )}
           </>
         )}
         {hasGoal && (

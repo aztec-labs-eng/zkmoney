@@ -1156,14 +1156,28 @@ export function requestPotSavingsPass(
 
 // ── Adding to the pot ────────────────────────────────────────────────────────
 
-/** Moves `amount` DAI from this wallet's balance into the pot, as a stake under this member's salt. */
+/** The slot a chip-in from outside the roster is credited to: the creator's, who the pot raises for. */
+export const CHIP_IN_SLOT = 0
+
+/** A member adds under their own slot; anyone else, only to a pot open to the link, under {@link CHIP_IN_SLOT}. */
+async function adderOf(deps: SplitLinkDeps, fragment: string) {
+  const params = decodeSplitFragment(fragment)
+  if (splitMemberIndex(params, deps.account.getAddress()) >= 0) return memberOf(deps, fragment)
+  if (!params.potOpen) throw new Error("not a member of this pot")
+  return { params, meIdx: CHIP_IN_SLOT, pot: await paylinkEscrowAddress(fragment, params) }
+}
+
+/**
+ * Moves `amount` DAI from this wallet's balance into the pot, as a stake under the adder's slot salt.
+ * Salts are computable by any link holder, and the credit pays only the salt's slot.
+ */
 export async function addToSavingPot(
   deps: SplitLinkDeps,
   fragment: string,
   amount: bigint,
   onStage: (stage: SavingsMoveStage) => void = () => {},
 ): Promise<void> {
-  const { params, meIdx, pot } = await memberOf(deps, fragment)
+  const { params, meIdx, pot } = await adderOf(deps, fragment)
   const version = await potVersionGate(params)
   if (version) throw new Error(version)
   const source = activeSavingsSource()

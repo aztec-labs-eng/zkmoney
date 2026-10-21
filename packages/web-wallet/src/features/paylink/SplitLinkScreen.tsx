@@ -68,6 +68,8 @@ import {
 } from "./splitLink"
 import { hideLink, rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+import { PotChipInView } from "./PotChipInView"
+import { POT_CARD_PATH } from "./potCardPath"
 import { paylinkEscrowAddress } from "./potRoster"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { potBalanceOf } from "./potBalanceView"
@@ -492,6 +494,16 @@ export function SplitLinkScreen({
   // A pot reaches its members through their contact chat, so the only pre-auth state is a locked
   // wallet: hand off to /enter and return here through `state.next`. The in-app host sits behind
   // the unlock gate already — there, missing deps just means the asset layer is still connecting.
+  // A pot open to its link shows its numbers and owners to anyone, and takes a chip-in.
+  const openToLink = !!params.potOpen && saves
+  const signIn = () => navigate("/enter", { state: { next: `/link#${fragment}` } })
+  if (!deps && openToLink && host !== "app") {
+    return (
+      <Shell host={host} title={title} onBack={leave}>
+        <PotChipInView params={params} fragment={fragment} onSignIn={signIn} />
+      </Shell>
+    )
+  }
   if (!deps) {
     if (host === "app") {
       return (
@@ -508,10 +520,7 @@ export function SplitLinkScreen({
           <span className="ww-pot-hero__label">Open your wallet to see this pot.</span>
         </div>
         <div style={{ marginTop: 24 }}>
-          <PrimaryGradientButton
-            title="Open wallet"
-            onClick={() => navigate("/enter", { state: { next: `/link#${fragment}` } })}
-          />
+          <PrimaryGradientButton title="Open wallet" onClick={signIn} />
         </div>
       </Shell>
     )
@@ -519,6 +528,13 @@ export function SplitLinkScreen({
   const meIdx = memberIndex
   // Member-only: the link arrives through each member's chat, so a non-member holding the URL
   // gets a closed door, not a view of the pot.
+  if (meIdx < 0 && openToLink) {
+    return (
+      <Shell host={host} title={title} onBack={leave}>
+        <PotChipInView params={params} fragment={fragment} deps={deps} onSignIn={signIn} />
+      </Shell>
+    )
+  }
   if (meIdx < 0) {
     return (
       <Shell host={host} title={title} onBack={leave}>
@@ -1144,8 +1160,21 @@ export function SplitLinkScreen({
       )}
       {copied && (
         <span className="ww-pot-hint" style={{ textAlign: "center", marginTop: 8 }}>
-          Link copied. Share it only with members.
+          {openToLink
+            ? "Link copied. Anyone with it can see the total and add."
+            : "Link copied. Share it only with members."}
         </span>
+      )}
+      {openToLink && (
+        <div style={{ marginTop: 8, display: "flex", justifyContent: "center" }}>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-pot-pill"
+            onClick={() => void copy(`${location.origin}${POT_CARD_PATH}#${fragment}`)}
+          >
+            Copy card link
+          </button>
+        </div>
       )}
 
       {locked && (

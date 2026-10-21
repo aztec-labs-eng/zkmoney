@@ -7723,6 +7723,33 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-links__row [data-tone="pink"] {
   color: var(--accent-pink);
 }
+.ww-pot-card-view__owners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* The pot card's page: one 480px square, as an X Player Card frames it. */
+.ww-pot-card-frame {
+  box-sizing: border-box;
+  width: min(480px, 100vw);
+  height: min(480px, 100vh);
+  margin: 0 auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  color: var(--text-primary);
+}
+.ww-pot-card-frame .ww-pot-card-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+.ww-pot-card-frame__cta {
+  margin-top: auto;
+}
 .ww-pot-bar {
   display: block;
   height: 6px;
