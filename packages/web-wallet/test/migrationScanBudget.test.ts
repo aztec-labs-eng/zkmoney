@@ -234,6 +234,7 @@ const tuple = (n: number): OxideEnvTuple =>
     enclaveUrl: "http://tee.example.test/rpc",
     pcr0: "",
     rollupVersion: "7",
+    depositSIPAImplementation: "0x" + "dd".repeat(20),
   } as OxideEnvTuple)
 
 const current = tuple(9)
