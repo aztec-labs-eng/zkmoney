@@ -74,22 +74,38 @@ if (!existsSync(stamp) || readFileSync(stamp, "utf8") !== walletCommit) {
 // The adapter compiles beside the v5 wallet, against the protocol this checkout declares.
 const adapter = path.join(source, "packages/web-wallet/generation-adapter")
 cpSync(path.join(pkg, "adapter"), adapter, { recursive: true })
+const boundary = readFileSync(
+  path.join(repo, "packages/core/src/types/sourceGeneration.ts"),
+  "utf8",
+)
+const protocol = Number(/SOURCE_GENERATION_PROTOCOL = (\d+)/.exec(boundary)?.[1])
+if (!protocol) throw new Error("No SOURCE_GENERATION_PROTOCOL in sourceGeneration.ts")
 writeFileSync(
   path.join(adapter, "protocol.ts"),
-  readFileSync(path.join(repo, "packages/core/src/types/sourceGeneration.ts"), "utf8").replace(
-    '"./index.js"',
-    '"@obsidion/core/types"',
-  ),
+  boundary.replace('"./index.js"', '"@obsidion/core/types"'),
 )
+// The Noir artifacts embed the absolute paths of their sources. The bundle names them from fixed
+// roots instead, so its manifest digest does not depend on the checkout or the home directory.
+const pathRoots = [
+  [`${source}/`, "v5-wallet/"],
+  [`${path.join(homedir(), "nargo")}/`, "nargo/"],
+]
+const fixPaths = (text) => pathRoots.reduce((out, [from, to]) => out.replaceAll(from, to), text)
 const webWallet = path.join(source, "packages/web-wallet")
 run("pnpm", ["exec", "tsc", "--noEmit", "-p", "generation-adapter/tsconfig.json"], webWallet)
 execFileSync("pnpm", ["exec", "vite", "build", "--config", "generation-adapter/vite.config.ts"], {
   cwd: webWallet,
-  env: { ...env, GENERATION_OUT_DIR: dist, NODE_OPTIONS: "--max-old-space-size=8192" },
+  env: {
+    ...env,
+    GENERATION_OUT_DIR: dist,
+    GENERATION_PATH_ROOTS: JSON.stringify(pathRoots),
+    NODE_OPTIONS: "--max-old-space-size=8192",
+  },
   stdio: "inherit",
 })
 
-const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex")
+const digest = (data) => createHash("sha256").update(data).digest("hex")
+const sha256 = (file) => digest(readFileSync(file))
 const files = (dir) =>
   readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name)
@@ -101,13 +117,21 @@ writeFileSync(
   path.join(dist, "manifest.json"),
   `${JSON.stringify(
     {
+      protocol,
       aztecVersion,
       walletCommit,
       oxideCommit: read("git", ["rev-parse", "HEAD"], path.join(source, "vendor/oxide")),
       refundCircuits: Object.fromEntries(
         circuits.map((name) => [
           name,
-          sha256(path.join(source, `vendor/oxide/noir-projects/${name}/target/${name}.json`)),
+          digest(
+            fixPaths(
+              readFileSync(
+                path.join(source, `vendor/oxide/noir-projects/${name}/target/${name}.json`),
+                "utf8",
+              ),
+            ),
+          ),
         ]),
       ),
       files: Object.fromEntries(
@@ -121,3 +145,4 @@ writeFileSync(
   )}\n`,
 )
 console.error(`v5 source generation built at ${dist}`)
+console.error(`manifest sha256: ${sha256(path.join(dist, "manifest.json"))}`)

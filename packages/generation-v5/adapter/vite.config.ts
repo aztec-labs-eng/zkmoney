@@ -13,6 +13,8 @@ const wallet = path.resolve(__dirname, "..")
 const sdkRequire = createRequire(path.resolve(wallet, "../sdk/package.json"))
 const outDir = process.env.GENERATION_OUT_DIR
 if (!outDir) throw new Error("GENERATION_OUT_DIR is required")
+const pathRoots = process.env.GENERATION_PATH_ROOTS
+if (!pathRoots) throw new Error("GENERATION_PATH_ROOTS is required")
 
 /** The version of the installed package `name`, found from one of its exported subpaths. */
 function installedVersion(name: string, subpath: string): string {
@@ -52,6 +54,19 @@ const sqliteRuntimeAssets: Plugin = {
   },
 }
 
+// The Noir artifacts embed the absolute paths of their sources. build.mjs names each build root and
+// its fixed name. The chunks take the fixed names before Rollup hashes them, so the bundle does not
+// depend on where it is built.
+const fixedPaths: Plugin = {
+  name: "generation-v5-fixed-paths",
+  apply: "build",
+  renderChunk(code) {
+    const roots: [string, string][] = JSON.parse(pathRoots)
+    const out = roots.reduce((text, [from, to]) => text.replaceAll(from, to), code)
+    return out === code ? null : { code: out, map: null }
+  },
+}
+
 export default defineConfig({
   root: wallet,
   base: "./",
@@ -64,6 +79,7 @@ export default defineConfig({
     nodePolyfills({ include: ["buffer", "assert", "util"] }),
     shimResolveFix,
     sqliteRuntimeAssets,
+    fixedPaths,
   ],
   resolve: {
     alias: {
