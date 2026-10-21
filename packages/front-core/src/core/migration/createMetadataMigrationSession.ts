@@ -32,6 +32,7 @@ import { MetadataMigrationController } from "./MetadataMigrationController"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import { ApprovalGate, savedChallengeSigner, webAuthnAssertionCodec } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
+import { logger } from "src/utils/logger"
 
 export interface MetadataMigrationSessionOptions {
   wallet: ObsidionWallet
@@ -50,6 +51,10 @@ export interface MetadataMigrationSessionOptions {
   activity?: UpgradeActivity
   /** The deposit rail's records: the rail observes and claims the migration's SIPAs. */
   deposits: Pick<SIPADepositStore, "load" | "get">
+  /** Whether a balance read begun now is stored: a run is done only once it holds all it imported. */
+  confirmBalance?(): Promise<boolean>
+  /** Stores what the source holds; `anchor` is the L1 block its read began at, so no older read lands last. */
+  holdings?(amount: bigint, anchor: number): Promise<void>
   source(
     context: Pick<
       MetadataMigrationServiceOptions,
@@ -108,6 +113,19 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const storage = o.activity ? o.activity.reporting(o.key, o.storage) : o.storage
   const approvals = `${o.key}/approvals`
   const gate = new ApprovalGate()
+  // A failed read leaves the last stored figure until a read succeeds.
+  const holdings = async (): Promise<boolean> => {
+    if (!o.holdings) return true
+    try {
+      const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
+      const amount = await service.holdings()
+      if (amount !== undefined) await o.holdings(amount, anchor)
+      return true
+    } catch (error) {
+      logger.warn("[upgrade] holdings read failed:", error)
+      return false
+    }
+  }
   const source = await o.source(
     context,
     new MigrationFundingStore(storage, `${o.key}/source`),
@@ -130,6 +148,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     source,
     client: o.client,
     wallet: o.wallet,
+    confirmBalance: o.confirmBalance,
     record: {
       l2Address: o.account.getAddress().toString() as Hex,
       rollupVersion: destination.rollupVersion,
@@ -155,5 +174,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   return {
     service,
     controller: new MetadataMigrationController(storage, service, o.key, o.lock, gate),
+    /** Reads and stores what the source holds; false when that failed. Never throws. */
+    holdings,
   }
 }

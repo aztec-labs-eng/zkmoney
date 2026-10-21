@@ -95,6 +95,8 @@ export interface MetadataMigrationSteps {
   recoverRemaining(plan: string, published: boolean, signal?: AbortSignal): Promise<void>
   /** Bring every sent batch up to date from chain evidence, never signing or sending. */
   reconcileRemaining?(plan: string): Promise<void>
+  /** Whether the balance holds everything the run imported: the run is done only then. */
+  confirmBalance?(): Promise<boolean>
 }
 
 export function newMetadataMigration(id: string, binding: string): MetadataMigrationRecord {
@@ -196,7 +198,8 @@ export async function advanceMetadataMigration(
         : "unspent",
     })
 
-    if (observed.complete && observed.recurringSponsorship && observed.metadataSettled) {
+    const complete = observed.complete && observed.recurringSponsorship && observed.metadataSettled
+    if (complete && (await steps.confirmBalance?.()) !== false) {
       await save({ phase: "done", error: undefined })
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
       await save({ phase: observed.sent ? "arriving" : "recovering", error: undefined })

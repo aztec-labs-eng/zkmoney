@@ -75,6 +75,7 @@ function fixture(
       maxNotesPerBatch: 2,
       maxBatchAmount: 1000n * TIP,
       candidates: candidates.filter((c) => !spent.has(c.id)),
+      waiting: 7n,
     })),
     build,
     refunded: vi.fn(async (ids: string[]) => ids.every((id) => spent.has(id))),
@@ -117,6 +118,14 @@ describe("proving every later batch up front", () => {
       "build c after 3 saved",
     ])
     expect([...f.saved.values()].every((b) => b.approved && b.day !== undefined)).toBe(true)
+  })
+
+  it("records what each batch's deposit pays on the destination", async () => {
+    const f = fixture()
+
+    await f.make().prepareRemaining(3n, { depositFee: 2n })
+
+    expect([...f.saved.values()].map((b) => b.depositFee)).toEqual(["2", "2", "2"])
   })
 
   it("resumes a refused approval with the same batches, unapproved ones first", async () => {
@@ -362,5 +371,13 @@ describe("reconciling sent batches", () => {
     f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.REVERTED })
 
     await expect(source.reconcileRemaining()).rejects.toThrow("reverted")
+  })
+})
+
+describe("counting what the source holds", () => {
+  it("counts every refundable fund and waiting deposit", async () => {
+    const f = fixture([deposit("a"), deposit("dust", TIP)])
+
+    expect(await f.make().holdings()).toBe(21n * TIP + 7n)
   })
 })

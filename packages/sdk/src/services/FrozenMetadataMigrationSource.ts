@@ -197,22 +197,31 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return { ...o, node: o.wallet.node, recipient: o.registered.user, recoveryAccount: o.owner }
   }
 
-  async state(): Promise<"frozen" | "empty"> {
+  /** What the source can refund, read against a validated deployment. */
+  private async inventory(fresh = false) {
     await this.o.runtime.validate(this.o.destinationAsset)
-    return (await this.o.runtime.candidates()).candidates.length ? "frozen" : "empty"
+    return this.o.runtime.candidates({ fresh })
+  }
+
+  async state(): Promise<"frozen" | "empty"> {
+    return (await this.inventory()).candidates.length ? "frozen" : "empty"
   }
 
   /** Whether one batch nets more than `minimumNetAmount` after the relayer tip. */
   async movable(minimumNetAmount: bigint, fresh = false): Promise<boolean> {
-    await this.o.runtime.validate(this.o.destinationAsset)
-    const candidates = await this.o.runtime.candidates({ fresh })
+    const candidates = await this.inventory(fresh)
     return !!selectFrozenBatch({ ...candidates, minimumNetAmount, tip: WITHDRAW_RELAYER_TIP })
+  }
+
+  /** Everything the source holds for the account, dust and waiting deposits included. */
+  async holdings(): Promise<bigint> {
+    const { candidates, waiting = 0n } = await this.inventory(true)
+    return candidates.reduce((sum, c) => sum + BigInt(c.amount), waiting)
   }
 
   /** Every batch a run takes, chosen as `prepare` and recovery choose them. */
   async quote(minimums: { first: bigint; later: bigint }): Promise<MigrationSourceQuote> {
-    await this.o.runtime.validate(this.o.destinationAsset)
-    const { candidates, waiting = 0n, ...limits } = await this.o.runtime.candidates()
+    const { candidates, waiting = 0n, ...limits } = await this.inventory()
     let left = candidates
     let movable = 0n
     let batches = 0
@@ -258,6 +267,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     recipient: Address,
     minimumNetAmount: bigint,
     onSelected?: (id: string) => Promise<void>,
+    depositFee?: bigint,
   ) {
     const o = this.o
     await o.runtime.validate(o.destinationAsset)
@@ -281,6 +291,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         recipient,
         amount: String(amount),
         exitFee: String(tip),
+        ...(depositFee === undefined ? {} : { depositFee: String(depositFee) }),
         sourceSelection: ids,
         sourceKind: kind,
         fromBlock: String(await o.client.getBlockNumber()),
@@ -376,6 +387,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   async prepareRemaining(
     minimumNetAmount: bigint,
     opts: {
+      depositFee?: bigint
       /** The first batch's id: its selection is not a later batch's. */
       exclude?: string
       /** Coordinates another SIPA of this migration already uses. */
@@ -423,6 +435,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         recipient: resolved.sipaAddress,
         amount: String(selected.amount),
         exitFee: String(WITHDRAW_RELAYER_TIP),
+        ...(opts.depositFee === undefined ? {} : { depositFee: String(opts.depositFee) }),
         sourceSelection: selected.ids,
         sourceKind: selected.kind,
         fromBlock: String(await o.client.getBlockNumber()),

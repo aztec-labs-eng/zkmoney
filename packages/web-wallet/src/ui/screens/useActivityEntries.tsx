@@ -127,6 +127,7 @@ import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
+import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
@@ -494,6 +495,8 @@ export interface ActivityEntriesState {
   savingsLedger: SavingsLedger | undefined
   /** Funds on their way into Main and Savings, which their balances show before they land. */
   arriving: ArrivingFunds
+  /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
+  upgradesLoaded: boolean
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
@@ -622,6 +625,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
+  const oldHoldings = useOldVersionHoldings()
   const upgrades = UpgradeActivity.get(webStorage)
   const upgradesHydrated = useSyncExternalStore(
     useCallback((listener: () => void) => upgrades.onChanged(listener), [upgrades]),
@@ -1353,7 +1357,10 @@ export function useActivityEntries(): ActivityEntriesState {
         main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
         savings: savingsPosition?.sharesReadAt,
       },
+      upgradeRecipients: upgrades.recipients(),
+      oldVersions: oldHoldings.total,
     }),
+    upgradesLoaded: upgradesHydrated,
     hydrated:
       depositsHydrated &&
       upgradesHydrated &&

@@ -216,6 +216,11 @@ export class TransferEventScanner {
     return this.runTick()
   }
 
+  /** Settles once no pass is in flight: every pass begun before the call has published. */
+  async drained(): Promise<void> {
+    while (this.inFlight) await this.inFlight
+  }
+
   private runTick(): Promise<void> {
     if (!this.running || !this.context || this.inFlight) return Promise.resolve()
     this.passes++
