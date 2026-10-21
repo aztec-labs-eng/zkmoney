@@ -49,6 +49,7 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../deposit/sipaSweep"
+import { getSipaSweepRoutes } from "../deposit/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -118,9 +119,9 @@ async function registeredBroadcaster(
 }
 
 /**
- * The calls that publish a registration SIPA: the token's `SIPA` event to the account and the
- * sweep the relayer runs. Its own broadcast sends them, and so does a ticket claim batch that
- * carries them. Refuses an address the subsidy would not sweep.
+ * The calls that publish a registration SIPA: the `SIPA` event to the account and the sweeps the
+ * relayer runs. Its own broadcast sends them, and so does a ticket claim batch that carries them.
+ * Refuses an address the subsidy would not sweep.
  */
 export async function registrationBroadcastCalls(
   deps: Omit<WebRegistrationBroadcasterDeps, "account" | "handle">,
@@ -130,12 +131,18 @@ export async function registrationBroadcastCalls(
   // A registration settles on the fee token's row, so it sweeps through that bridge.
   const tuple = await getFeeTokenBridgeTuple(config)
   const l1 = l1PublicClient(config)
-  const [deployed, broadcaster, token] = await Promise.all([
+  const routes = getSipaSweepRoutes(
+    config,
+    tuple,
+    payload.sipaArgs,
+    "registration",
+    bridgeUnderlying(tuple),
+  )
+  const [deployed, broadcaster, token, sweepRoutes] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
       if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
         await assertSubsidySweepsSipa(l1, {
-          depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
-          portal: requireTupleField(tuple, "portal") as Address,
+          routes: await routes,
           sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
           intent: OxideSipaIntent.Registration,
           deployArgs: payload.sipaArgs,
@@ -147,6 +154,7 @@ export async function registrationBroadcastCalls(
     }),
     registeredBroadcaster(wallet, tuple),
     getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
+    routes,
   ])
   return buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
@@ -169,11 +177,8 @@ export async function registrationBroadcastCalls(
       r1Install: payload.r1Install,
     }),
     operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-    depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
     chainId: BigInt(config.l1ChainId),
-    // TODO(benesjan): the relayer copies this sweep for each other token it accepts.
-    // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-    tokens: [bridgeUnderlying(tuple) as Address],
+    routes: sweepRoutes,
   })
 }
 

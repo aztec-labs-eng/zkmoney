@@ -118,6 +118,7 @@ import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { loadDepositDisplayFacts, sipaFundingTokens, tokenMetadata } from "./loadDepositFacts"
 import { readSipaDeployed } from "./sipaSweep"
+import { getSipaSweepRoutes } from "./sipaSweepRoutes"
 import { predictSipaCandidate } from "./sipaPredict"
 
 /** How long one read of the resolver deployments serves the watcher. */
@@ -636,20 +637,25 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Scoped to the deployment AND the account: the portal rolls with every redeploy, and the same
-   * @tag can be re-claimed by a different account. A hit from either would hand out an address this
-   * wallet cannot sweep. Deliberately outside `WEB_STORAGE_PREFIX` — a published address cost a
-   * proof and survives a front-core state reset, so `WebStorageAdapter.clear()` must not take it.
+   * Scoped to the forwarding table AND the account: every address commits to the table, and the same
+   * @tag can be re-claimed by a different account. A repoint gives new addresses; an earlier table's
+   * stay owed to the ledger and recoverable from their records. Deliberately outside
+   * `WEB_STORAGE_PREFIX` — a published address cost a proof and survives a front-core state reset,
+   * so `WebStorageAdapter.clear()` must not take it.
    */
   private addressCacheKey(tuple: OxideEnvTuple, tag: string): string {
     return `${this.addressCachePrefix(tuple)}${tag}`
   }
 
-  /** What every tag's slot for this account on this deployment starts with. */
+  /** What every tag's slot for this account on this table starts with. */
   private addressCachePrefix(tuple: OxideEnvTuple): string {
+    const table = requireTupleField(tuple, "forwardingTable").toLowerCase()
+    return this.slotPrefix(table)
+  }
+
+  private slotPrefix(scope: string): string {
     const account = loadWalletIdentity()?.address ?? "unknown"
-    const portal = requireTupleField(tuple, "portal")
-    return `webwallet.sipa.address.${this.config.network}.${portal}.${account}.`
+    return `webwallet.sipa.address.${this.config.network}.${scope}.${account}.`
   }
 
   async nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number> {
@@ -835,11 +841,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * The ledger replaced the slots' own retries. A slot an earlier version handed out unpublished,
-   * or sent without marking, is owed to the ledger once, so its broadcast still lands.
+   * or sent without marking, is owed to the ledger once, so its broadcast still lands. Earlier
+   * versions keyed slots by the pinned portal rather than the table.
    */
   private async seedLedger(tuple: OxideEnvTuple): Promise<void> {
     if (this.seeded) return
-    for (const { key, entry } of readUnpublishedSlots(this.addressCachePrefix(tuple))) {
+    const prefixes = [
+      this.addressCachePrefix(tuple),
+      this.slotPrefix(requireTupleField(tuple, "portal")),
+    ]
+    for (const { key, entry } of prefixes.flatMap((prefix) => readUnpublishedSlots(prefix))) {
       await this.oweSlot(key, entry, "deposit", Date.now())
     }
     this.seeded = true
@@ -1215,11 +1226,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         : await this.recordedPublishInputs(entry.address, tuple)
     if (!inputs) throw new BroadcastAbandoned("The address no longer derives")
     const { address, user, messageSecret, intent, sipaArgs } = inputs
-    const deployed = await readSipaDeployed(this.publicClient, address)
+    const [deployed, routes] = await Promise.all([
+      readSipaDeployed(this.publicClient, address),
+      getSipaSweepRoutes(
+        this.config,
+        tuple,
+        sipaArgs,
+        "deposit",
+        requireTupleField(tuple, "token"),
+      ),
+    ])
     if (!deployed && !("recoveryAddress" in sipaArgs)) {
       await assertSubsidySweepsSipa(this.publicClient, {
-        depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
-        portal: requireTupleField(tuple, "portal") as Address,
+        routes,
         sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
         intent: OxideSipaIntent.Deposit,
         deployArgs: sipaArgs,
@@ -1239,6 +1258,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
     onStage?.("broadcasting")
+    // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
     const token = await getWebOxideToken(
       wallet,
       contractService,
@@ -1258,11 +1278,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       intentData: intent.intentData,
       proofs: intent.proofs,
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-      depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(this.config.l1ChainId),
-      // TODO(benesjan): the relayer copies this sweep for each other token it accepts.
-      // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-      tokens: [requireTupleField(tuple, "token") as Address],
+      routes,
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,

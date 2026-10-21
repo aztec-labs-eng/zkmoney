@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
 
 const TUPLE = {
   portal: "0x00000000000000000000000000000000000000a0",
+  forwardingTable: "0x00000000000000000000000000000000000000fb",
   ensDomain: "zk.money",
   l2Token: `0x${"01".repeat(32)}`,
 }
@@ -60,7 +61,7 @@ const { SIPADepositStore } = await import("@obsidion/front-core")
 
 const wallet = {} as never
 const address = (n: number) => `0x${(0xd00 + n).toString(16).padStart(40, "0")}` as Address
-const CACHE_KEY = `webwallet.sipa.address.sandbox.${TUPLE.portal}.${L2_ADDRESS}.alice`
+const CACHE_KEY = `webwallet.sipa.address.sandbox.${TUPLE.forwardingTable}.${L2_ADDRESS}.alice`
 
 /** The gateway with its derivation, unlock and prover replaced at their boundaries. */
 function gateway() {
@@ -167,6 +168,28 @@ describe("deposit addresses on the broadcast ledger", () => {
       state: "queued",
     })
     expect(getBroadcastLedger().get(first.address)?.shownAt).toBeDefined()
+  })
+
+  it("hands out a new address after a table repoint, and still publishes the earlier table's", async () => {
+    const gw = gateway()
+    const before = await gw.depositAddress(wallet, {} as never, "alice")
+    await before.owe!()
+    const table = TUPLE.forwardingTable
+    TUPLE.forwardingTable = "0x00000000000000000000000000000000000000fc"
+    try {
+      const after = await gw.depositAddress(wallet, {} as never, "alice")
+      expect(after.address).not.toBe(before.address)
+      expect(readCachedSipa(CACHE_KEY.replace(table, TUPLE.forwardingTable))).toMatchObject({
+        address: after.address,
+      })
+      expect(readCachedSipa(CACHE_KEY)).toMatchObject({ address: before.address })
+      await after.owe!()
+      run(gw)
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2))
+      expect(h.sent).toContain(before.address.toLowerCase())
+    } finally {
+      TUPLE.forwardingTable = table
+    }
   })
 
   it("derives no fresh address past the publishing limit, but still hands out a pool fill", async () => {
@@ -301,6 +324,16 @@ describe("deposit addresses on the broadcast ledger", () => {
     run(gw)
     await vi.waitFor(() => expect(h.sent).toHaveLength(2))
     expect(h.sent).toEqual([paid.address.toLowerCase(), unpaid.address.toLowerCase()])
+  })
+
+  it("owes the ledger a slot an earlier version keyed by the pinned portal", async () => {
+    walletStorage.setItem(
+      `webwallet.sipa.address.sandbox.${TUPLE.portal}.${L2_ADDRESS}.alice`,
+      JSON.stringify({ address: address(7), day: 7, nonce: 7, published: false }),
+    )
+    const gw = gateway()
+    await refill(gw)
+    expect(getBroadcastLedger().get(address(7))).toMatchObject({ kind: "deposit", state: "queued" })
   })
 
   it("owes the ledger a slot an earlier version left unpublished, and lets the chain decide a sent one", async () => {
