@@ -48,6 +48,7 @@ const tokenServiceStub = {
     decimals: 18,
   })),
 }
+const tokenStubFetch = tokenServiceStub.fetchTokenInformation
 
 vi.mock("@obsidion/sdk", async () => {
   const actual = await vi.importActual<typeof import("@obsidion/sdk")>("@obsidion/sdk")
@@ -182,6 +183,27 @@ describe("useAsset persisted token-row refresh", () => {
     expect(untouched?.decimals).toBe(6)
     expect(untouched?.symbol).toBe("USDC")
     unmount()
+  })
+
+  it("retries a failed metadata read and repairs the row once it lands", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      tokenStubFetch.mockRejectedValueOnce(new Error("L1 unreachable"))
+      tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
+      const { result, unmount } = renderUseAsset()
+
+      await waitFor(() => expect(tokenStubFetch).toHaveBeenCalledTimes(1))
+      expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(6)
+      expect(result.current.liveAssetsLoaded).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(4000)
+      await waitFor(() =>
+        expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(18),
+      )
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("skips the refresh when no active address is resolved yet", async () => {
