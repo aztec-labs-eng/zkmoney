@@ -132,6 +132,8 @@ type FpcOptions = MigrationBootstrapOptions["fpc"]
 export interface MetadataMigrationServiceOptions
   extends Omit<MigrationDestinationContext, "node" | "recipient" | "recoveryAccount"> {
   wallet: MigrationBootstrapOptions["wallet"]
+  /** Ordinary deposits can preserve an asset after the fee-token registration update. */
+  depositDestination?: MigrationDestinationContext["destination"]
   /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
   record: UserRecordArg
@@ -181,6 +183,7 @@ export class MetadataMigrationService {
     const o = this.options
     return {
       ...o,
+      destination: o.depositDestination ?? o.destination,
       node: o.wallet.node,
       recipient: o.registered.user,
       recoveryAccount: o.owner,
@@ -226,6 +229,9 @@ export class MetadataMigrationService {
         JSON.stringify({
           source: o.source.identity,
           destination: Object.values(o.destination).map(String),
+          ...(o.depositDestination
+            ? { depositDestination: Object.values(o.depositDestination).map(String) }
+            : {}),
           owner: o.owner,
           record: encodeUserRecordMetadata(o.record),
           fpc: o.bootstrap.fpcAddress.toString(),
@@ -331,7 +337,8 @@ export class MetadataMigrationService {
   private async batches(first: { minimum: bigint; skipped: boolean }): Promise<number> {
     const o = this.options
     if (!o.source.quote) return 0
-    const later = (await readOrdinaryDepositFee(o.client, o.destination)) + 1n
+    const later =
+      (await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)) + 1n
     const quote = await o.source.quote({ first: first.skipped ? later : first.minimum, later })
     return quote.batches ?? 0
   }
@@ -372,7 +379,7 @@ export class MetadataMigrationService {
   ) {
     const o = this.options
     if (!o.source.prepareRemaining) return
-    const depositFee = await readOrdinaryDepositFee(o.client, o.destination)
+    const depositFee = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
     await o.source.prepareRemaining(depositFee + 1n, {
       depositFee,
       exclude: plan.sourceBatch,
@@ -487,8 +494,17 @@ export class MetadataMigrationService {
   private async firstBatch(state: () => ReturnType<MetadataMigrationSource["state"]>) {
     const o = this.options
     const skipped = (await this.bootstrapSkipped()) && (await state()) === "frozen"
+    if (
+      !skipped &&
+      o.depositDestination &&
+      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
+    ) {
+      throw new Error(
+        "Update registration through the fee-token bridge before migrating this asset",
+      )
+    }
     const fee = skipped
-      ? await readOrdinaryDepositFee(o.client, o.destination)
+      ? await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
       : await readMetadataUpdateFee(o.client, o.destination)
     return { skipped, fee, minimum: fee + 1n }
   }
@@ -500,8 +516,23 @@ export class MetadataMigrationService {
   async quote(opts: { firstBatchSettled?: boolean } = {}): Promise<MigrationSourceQuote> {
     const o = this.options
     if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
-    const ordinary = await readOrdinaryDepositFee(o.client, o.destination)
+    const ordinary = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
     const later = ordinary + 1n
+    if (
+      o.depositDestination &&
+      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase() &&
+      !(await this.bootstrapSkipped())
+    ) {
+      const quote = await o.source.quote({ first: later, later })
+      return {
+        ...quote,
+        movable: 0n,
+        waiting: quote.waiting + quote.movable,
+        batches: 0,
+        approvals: 0,
+        fees: 0n,
+      }
+    }
     const first = opts.firstBatchSettled
       ? later
       : (await this.firstBatch(() => o.source.state())).minimum
@@ -679,9 +710,7 @@ export class MetadataMigrationService {
       ),
       metadataSettled,
       messagesReady:
-        metadataSettled &&
-        depositReceived &&
-        (message?.status === "ready" || recurringSponsorship),
+        metadataSettled && depositReceived && (message?.status === "ready" || recurringSponsorship),
       recurringSponsorship,
       swept: await o.swept(sipa),
       sent: (await o.source.remainingSent?.()) ?? false,

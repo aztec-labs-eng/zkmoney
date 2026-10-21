@@ -41,6 +41,7 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 9n }),
   getRetiredRollupSources: async () => [historic],
+  getOxideTuple: async () => current,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "store" }))
@@ -186,5 +187,23 @@ describe("createWebMetadataMigration — retired holdings", () => {
     expect(h.updateBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 12n, 9n, {
       strict: true,
     })
+  })
+})
+
+describe("asset and metadata destinations", () => {
+  it("keeps the fee-token registration bridge beside the Savings destination", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: {} })
+    const savings = { portal: "0xsavings", rollupVersion: "7" } as never
+    await createWebMetadataMigration({
+      wallet: {} as never,
+      account,
+      contractService: {} as never,
+      toTokenService: {} as never,
+      historic,
+      current: savings,
+    })
+    const options = h.session.mock.calls[0]![0]
+    expect(options.current).toBe(savings)
+    expect(options.metadataCurrent).toBe(current)
   })
 })

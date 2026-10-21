@@ -17,6 +17,7 @@ import {
   type MetadataMigrationSource,
   type RefundChallengeSigner,
 } from "@obsidion/sdk"
+import { OxidePortalContract } from "@oxide/l1-contracts"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
 import {
@@ -45,6 +46,8 @@ export interface MetadataMigrationSessionOptions {
   contracts: ContractService
   tokenService: TokenService
   current: OxideEnvTuple
+  /** The fee-token bridge that updates registration before another asset moves. */
+  metadataCurrent?: OxideEnvTuple
   network: Network
   secretKey: Fr
   client: PublicClient
@@ -90,7 +93,28 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const { createOxideL1Reader, resolveOxideAccountFactory } = await import(
     "../../oxide/oxideRegistrationDeps"
   )
-  const destination = await readMetadataDestination(o.client, o.current)
+  const metadataCurrent = o.metadataCurrent ?? o.current
+  const destination = await readMetadataDestination(o.client, metadataCurrent)
+  const separateAsset = o.current.portal.toLowerCase() !== metadataCurrent.portal.toLowerCase()
+  if (
+    separateAsset &&
+    ["chainId", "rollupVersion", "forwardingTable", "accountMetadataRegistry", "sipaFactory"].some(
+      (field) =>
+        String(o.current[field as keyof OxideEnvTuple]).toLowerCase() !==
+        String(metadataCurrent[field as keyof OxideEnvTuple]).toLowerCase(),
+    )
+  )
+    throw new Error("Migration asset and registration must use the same destination deployment")
+  const depositDestination = separateAsset
+    ? {
+        ...destination,
+        portal: o.current.portal as Address,
+        token: (await new OxidePortalContract(o.client as never, o.current.portal as Hex)
+          .getUnderlying()
+          .then((asset) => asset.toString())) as Address,
+        depositSubsidy: o.current.depositSubsidy as Address,
+      }
+    : destination
   const records = await readResolverOperatorRecords(
     o.client,
     destination.metadataRegistry,
@@ -143,7 +167,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const depositSettled = async (recipient: Address) =>
     legSettled({ arrival: (await o.deposit?.(recipient)) ?? undefined })
   const source = await o.source(
-    { ...context, depositSettled },
+    { ...context, destination: depositDestination, depositSettled },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
   )
@@ -160,6 +184,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const service = new MetadataMigrationService({
     ...context,
     destination,
+    ...(separateAsset ? { depositDestination } : {}),
     owner,
     source,
     client: o.client,
