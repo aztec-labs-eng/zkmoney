@@ -24,6 +24,8 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
+import { SessionChangedError } from "../../platform/auth/sessionErrors"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
@@ -33,6 +35,8 @@ export async function sourceFrozenEscrows(o: {
   /** The current deployment, whose creation dates a legacy row with no token address. */
   current: OxideEnvTuple
   masterSecret: Fr
+  /** The account the scan started for, whose rows alone it reads. */
+  storageId: string
 }): Promise<FrozenEscrow[]> {
   const { wallet, account } = o.chain
   const token = AztecAddress.fromStringUnsafe(o.tuple.l2Token)
@@ -48,17 +52,27 @@ export async function sourceFrozenEscrows(o: {
     }),
     account: account.getAddress(),
     masterSecret: o.masterSecret,
-    hints: await sourceLinks(o.tuple, o.current),
+    hints: await sourceLinks(o.tuple, o.current, o.storageId),
   })
 }
 
-/** The source's links among this browser's rows. A legacy row's link from another chain is not its. */
-async function sourceLinks(tuple: OxideEnvTuple, current: OxideEnvTuple) {
+/**
+ * The source's links among this browser's rows. A legacy row's link from another chain is not its.
+ * An account switch during the read fails it, so one account's links never reach another's refund.
+ */
+async function sourceLinks(tuple: OxideEnvTuple, current: OxideEnvTuple, storageId: string) {
+  const checkSession = () => {
+    if (getActiveStorageId() !== storageId) throw new SessionChangedError()
+  }
+  checkSession()
   const since = Date.parse(current.timestamp)
   const rows = (await browserRows()).filter((row) =>
     isHistoricPaylinkRow(row as PaylinkTransaction, tuple, since),
   )
-  return (await creatorLinksFromRows(rows)).filter(
+  checkSession()
+  const links = await creatorLinksFromRows(rows)
+  checkSession()
+  return links.filter(
     (link) =>
       link.chainId === getConfig().l1ChainId && link.rollupVersion === Number(tuple.rollupVersion),
   )

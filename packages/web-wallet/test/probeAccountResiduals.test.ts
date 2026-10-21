@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   historicChain: vi.fn(),
   readSipaDepositsConsumed: vi.fn(async (_node: unknown, _scope: unknown, _keys: unknown[]) => [false]),
   serviceDeps: [] as unknown[],
+  storageId: "acct" as string | null,
+  onSecretKey: () => {},
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -48,9 +50,15 @@ vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => "0x01" }),
+  getAuthService: () => ({
+    getSecretKey: async () => {
+      h.onSecretKey()
+      return "0x01"
+    },
+  }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => h.storageId }))
 vi.mock("../src/features/migration/historicTokenContext", () => ({
   historicChain: h.historicChain,
 }))
@@ -133,7 +141,66 @@ describe("probeAccountResiduals — frozen sources", () => {
       tuple,
       current,
       masterSecret: "0x01",
+      storageId: "acct",
     })
+  })
+
+  it("skips a probe whose account changed while it read the manifest", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockImplementation(async () => {
+      h.storageId = "other"
+      return { current, historic: [tuple] }
+    })
+    try {
+      expect(await probeAccountResiduals(wallet, account)).toBeNull()
+      expect(h.probe).not.toHaveBeenCalled()
+    } finally {
+      h.detect.mockReset()
+      h.storageId = "acct"
+    }
+  })
+
+  it("skips a probe whose account changed while its key was read", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.onSecretKey = () => {
+      h.storageId = "other"
+    }
+    try {
+      expect(await probeAccountResiduals(wallet, account)).toBeNull()
+      expect(h.probe).not.toHaveBeenCalled()
+    } finally {
+      h.onSecretKey = () => {}
+      h.storageId = "acct"
+    }
+  })
+
+  it("writes nothing when the account changes during the scan", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.probe.mockImplementation(async () => {
+      h.storageId = "other"
+      return [{ tuple, frozenLinks: [{ txHash: "0xa" }], paylinkCandidates: [{ txHash: "0xb" }] }]
+    })
+    try {
+      expect(await probeAccountResiduals(wallet, account)).toBeNull()
+      expect(h.recordPending).not.toHaveBeenCalled()
+      expect(h.retire).not.toHaveBeenCalled()
+    } finally {
+      h.probe.mockReset()
+      h.storageId = "acct"
+    }
+  })
+
+  it("skips the probe without an active account, whose link rows it could not read", async () => {
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.storageId = null
+    try {
+      expect(await probeAccountResiduals(wallet, account)).toBeNull()
+      expect(h.probe).not.toHaveBeenCalled()
+    } finally {
+      h.storageId = "acct"
+    }
   })
 
   it("retires the pending reclaims of frozen sources' links", async () => {

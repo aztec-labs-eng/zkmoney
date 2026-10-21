@@ -212,6 +212,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "acct" }))
 vi.mock("../src/features/paylink/chainTime", () => ({
   latestChainSeconds: async () => 1_700_000_000,
 }))

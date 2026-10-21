@@ -184,6 +184,7 @@ export async function createWebMetadataMigration(params: {
             tuple: params.historic,
             current: params.current,
             masterSecret: keys.secretKey,
+            storageId,
           }),
         sourceSponsor: () =>
           claimSponsorContext(

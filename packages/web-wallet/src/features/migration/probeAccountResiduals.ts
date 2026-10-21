@@ -25,6 +25,7 @@ import {
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { historicChain } from "./historicTokenContext"
@@ -73,6 +74,7 @@ export async function probeAccountResiduals(
 } | null> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
+  const storageId = getActiveStorageId()
   const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
@@ -87,8 +89,13 @@ export async function probeAccountResiduals(
   const { transactions, pendingPaylinks } = pendingPaylinkService()
   const chainSec = await chainSeconds(wallet)
   const msk = await getAuthService().getSecretKey()
-  if (!msk) {
+  if (!msk || !storageId) {
     console.info("[migration] wallet locked — probe skipped")
+    return null
+  }
+  // The key and the link rows must be the account the probe started for.
+  if (getActiveStorageId() !== storageId) {
+    console.info("[migration] account changed — probe skipped")
     return null
   }
   const recipient = account.getAddress()
@@ -114,7 +121,7 @@ export async function probeAccountResiduals(
         ...chain,
         tuple,
         depositDescriptors,
-        escrows: () => sourceFrozenEscrows({ chain, tuple, current, masterSecret: msk }),
+        escrows: () => sourceFrozenEscrows({ chain, tuple, current, masterSecret: msk, storageId }),
       })
     },
     sipaDiscovery: {
@@ -141,6 +148,11 @@ export async function probeAccountResiduals(
         ),
     },
   })
+  // A scan that outlived its account writes nothing; the next account's probe reads its own.
+  if (getActiveStorageId() !== storageId) {
+    console.info("[migration] account changed — probe results dropped")
+    return null
+  }
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
   const pending = found.flatMap((r) => r.paylinkCandidates)
