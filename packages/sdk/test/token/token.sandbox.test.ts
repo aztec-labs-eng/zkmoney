@@ -30,7 +30,11 @@ import {
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { planWithdrawal, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import {
+  SANDBOX_TOKEN_NAME,
+  SANDBOX_TOKEN_SYMBOL,
+  setupOxideTokenSandbox,
+} from "../utils/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { shouldProfile } from "../utils/testFlags.js"
@@ -95,11 +99,8 @@ describe("TokenService (OxideToken)", () => {
 
   it("should get token information", async () => {
     const tokenInfo = await tokenService.fetchTokenInformation()
-    // Name and symbol come from the wallet's own identity constant, not from the token's
-    // immutables, so the deployed token can be named anything without moving the UI.
-    expect(tokenInfo.name).toBe(WALLET_TOKEN_SYMBOL)
-    expect(tokenInfo.symbol).toBe(WALLET_TOKEN_SYMBOL)
-    // Address and decimals must track the deployment.
+    expect(tokenInfo.name).toBe(SANDBOX_TOKEN_NAME)
+    expect(tokenInfo.symbol).toBe(SANDBOX_TOKEN_SYMBOL)
     expect(tokenInfo.decimals).toBe(tokenDecimals)
     expect(tokenInfo.address).toBe(tokenContract.address.toString())
   })
@@ -190,16 +191,12 @@ describe("TokenService (OxideToken)", () => {
   })
 
   describe("Additional coverage tests", () => {
-    it("reports the wallet's display identity, not the deployed token's name", async () => {
+    it("reports the deployed token's immutables, not the wallet's display symbol", async () => {
       const tempService = await TokenService.create(wallet, userAccount)
       const tokenInfo = await tempService.fetchTokenInformation()
-      expect(tokenInfo).toBeDefined()
-      // The sandbox harness deploys this token under a different on-chain
-      // `name()`, and TokenService deliberately does not read that view — the
-      // wallet's identity comes from its own constant. Leaving the fixture name
-      // alone is what makes this assertion prove the independence.
-      expect(tokenInfo.name).toBe(WALLET_TOKEN_SYMBOL)
-      expect(tokenInfo.symbol).toBe(WALLET_TOKEN_SYMBOL)
+      expect(tokenInfo.name).toBe(SANDBOX_TOKEN_NAME)
+      expect(tokenInfo.symbol).toBe(SANDBOX_TOKEN_SYMBOL)
+      expect(tokenInfo.symbol).not.toBe(WALLET_TOKEN_SYMBOL)
       // contractService is wired through TokenService.create — sanity check it's the shared instance.
       expect(contractService).toBeDefined()
       expect(sponsoredFeePaymentMethod).toBeDefined()
