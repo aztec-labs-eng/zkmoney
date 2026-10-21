@@ -39,13 +39,14 @@ export interface SpeedChoice {
 export function useSpeedChoice({
   active,
   node,
-  initialSpeed = "standard",
+  initialSpeed = "faster",
   answerWithinMs,
   load,
   held,
 }: {
   active: boolean
   node?: WithdrawalSpeedupNode
+  /** Defaults to Faster: a tip only exists where it buys time, so it is the better opening offer. */
   initialSpeed?: WithdrawalSpeed
   answerWithinMs?: number
   load?: LoadFasterWithdrawal

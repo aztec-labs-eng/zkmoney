@@ -407,7 +407,7 @@ describe("WithdrawFreshModal", () => {
     it("prices Faster's tip into the one burn and submits it", async () => {
       faster.offer = offer
       await toReview()
-      expect(speed()).toBe("Standard")
+      expect(speed()).toBe("Faster")
       const options = await openSpeeds()
       expect(options.map((o) => o.textContent)).toEqual([
         "StandardAbout 44 min once confirmed",

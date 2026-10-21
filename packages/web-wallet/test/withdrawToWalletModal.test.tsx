@@ -291,10 +291,10 @@ describe("WithdrawToWalletModal", () => {
       expect(submit.mock.calls[0]![7]).toBe(0n)
     })
 
-    it("lists both speeds with their ETAs and the tip, defaulting to Standard", async () => {
+    it("lists both speeds with their ETAs and the tip, defaulting to Faster", async () => {
       faster.offer = offer
       await toConfirm("2")
-      expect(speed()).toBe("Standard")
+      expect(speed()).toBe("Faster")
       await act(async () => {
         container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click()
       })
@@ -304,6 +304,19 @@ describe("WithdrawToWalletModal", () => {
         "StandardAbout 44 min once confirmed",
         "FasterAbout 12 min once confirmed · 0.5 DAI",
       ])
+    })
+
+    it("drops the tip when Standard is chosen instead", async () => {
+      faster.offer = offer
+      await toConfirm("2")
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click()
+      })
+      const standard = Array.from(container.querySelectorAll('[role="option"]')).find((o) =>
+        o.textContent?.startsWith("Standard"),
+      ) as HTMLButtonElement
+      await act(async () => standard.click())
+      expect(speed()).toBe("Standard")
       expect(row("Withdrawal fee")).toBe(`$${FEE}`)
       await clickConfirm()
       expect(submit.mock.calls[0]![7]).toBe(0n)

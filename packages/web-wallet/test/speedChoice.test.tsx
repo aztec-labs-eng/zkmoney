@@ -62,14 +62,14 @@ describe("useSpeedChoice + useSpeedOutcome", () => {
     await act(async () => root.unmount())
   })
 
-  it("starts on Standard and burns no tip by default", async () => {
+  it("starts on Faster and burns the tip it can cover", async () => {
     await render({ covers: true })
-    expect(seen).toMatchObject({ speed: "standard", pricedTip: 0n, proverTip: 0n })
+    expect(seen).toMatchObject({ speed: "faster", pricedTip: TIP, proverTip: TIP })
   })
 
-  it("starts on Faster when asked, and burns the tip it can cover", async () => {
-    await render({ initial: "faster", covers: true })
-    expect(seen).toMatchObject({ speed: "faster", pricedTip: TIP, proverTip: TIP })
+  it("starts on Standard when asked, and burns no tip", async () => {
+    await render({ initial: "standard", covers: true })
+    expect(seen).toMatchObject({ speed: "standard", pricedTip: 0n, proverTip: 0n })
   })
 
   it("falls back to Standard when the tip cannot be covered", async () => {
