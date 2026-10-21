@@ -91,6 +91,26 @@ describe("quoteWithdrawalProverTip", () => {
     expect(result.proverTip).toBe(toCents(upstreamTip(100n * GWEI, { subsidy })))
   })
 
+  it("prices the tip in the portal token's units, net of its subsidy, rounded up to a hundredth", async () => {
+    // A $2, 6-dec token: a hundredth of it is 10,000 units.
+    const tokenPrice = { usdPerToken: 2n * 10n ** 18n, decimals: 6 }
+    const subsidy = 1_234_567n
+    const result = await quoteWithdrawalProverTip(
+      client({ gasPrice: 100n * GWEI, subsidy }) as unknown as PublicClient,
+      { chainId: 1n, proverSubsidy: SUBSIDY, token: { kind: "fixed", price: tokenPrice } },
+    )
+    const tip = quoteProverTip({
+      gasPriceWei: (100n * GWEI * 15_000n) / 10_000n,
+      usdPerEth: USD_PER_ETH,
+      tokenPrice,
+      subsidyForOneClaim: subsidy,
+      checkpointCount: 1n,
+    })
+
+    expect(tip % 10_000n).not.toBe(0n)
+    expect(result.proverTip).toBe(((tip + 9_999n) / 10_000n) * 10_000n)
+  })
+
   it("quotes zero when the subsidy covers the proof", async () => {
     const result = await quote(client({ subsidy: 10n ** 21n }), SUBSIDY)
     expect(result.proverTip).toBe(0n)
