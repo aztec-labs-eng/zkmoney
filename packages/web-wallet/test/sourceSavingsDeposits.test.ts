@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-const h = vi.hoisted(() => ({ scan: vi.fn(), source: vi.fn(), domain: vi.fn() }))
+const h = vi.hoisted(() => ({ scan: vi.fn(), source: vi.fn(), domain: vi.fn(), executor: vi.fn() }))
 vi.mock("@obsidion/front-core", () => ({
   deploymentScanRange: async () => ({ fromBlock: 112n, toBlock: 2000n }),
   refundableSavingsDeposits: h.scan,
   savingsRoute: () => 0,
 }))
-vi.mock("@obsidion/sdk", () => ({ createWithdrawEventSource: h.source }))
+vi.mock("@obsidion/sdk", () => ({
+  createWithdrawEventSource: h.source,
+  readWithdrawalExecutor: h.executor,
+}))
 vi.mock("../src/features/token/oxideToken", () => ({
   portalContract: () => ({ getPortalDomain: h.domain }),
 }))
@@ -61,8 +64,23 @@ describe("source Savings deposit recovery", () => {
     await sourceSavingsDeposits(
       input({ kind: "pxe", wallet: {}, account: { getAddress: () => "account" } }),
     )
+    await h.source.mock.calls[0][0].readExecutor("plain-executor")
+    expect(h.executor).toHaveBeenCalledWith({}, "plain-executor", "plain")
     expect(list).toHaveBeenCalledWith(1, 914)
     expect(h.scan.mock.calls[0][0].moves).toEqual([move, move])
+  })
+  it("reads the Sky executor model for burns through a source feature's converting executor", async () => {
+    h.source.mockReturnValue({ headBlock: async () => 913, listWithdrawals: async () => [] })
+    const args = input({ kind: "pxe", wallet: {}, account: { getAddress: () => "account" } })
+    args.sourceTuples = [
+      {
+        ...(main as object),
+        features: [{ project: "sky", contracts: { skyWithdrawalExecutor: "sky-executor" } }],
+      },
+    ] as never
+    await sourceSavingsDeposits(args)
+    await h.source.mock.calls[0][0].readExecutor("sky-executor")
+    expect(h.executor).toHaveBeenCalledWith({}, "sky-executor", "sky")
   })
   it("propagates source-event failures instead of reporting an empty deposit list", async () => {
     const savingsMoves = vi.fn(async () => {

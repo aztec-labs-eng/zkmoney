@@ -5,7 +5,7 @@ import {
   refundableSavingsDeposits,
   type FieldLike,
 } from "@obsidion/front-core"
-import { createWithdrawEventSource } from "@obsidion/sdk"
+import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "../token/oxideToken"
 import type { SourceChain } from "./historicTokenContext"
@@ -31,7 +31,20 @@ export async function sourceSavingsDeposits(o: {
         wallet: o.chain.wallet,
         portal: await portalContract(o.publicClient, tuple.portal as Address).getPortalDomain(),
         accountAddress: o.chain.account.getAddress().toString(),
-        plainWithdrawalExecutor: tuple.plainWithdrawalExecutor,
+        readExecutor: (address) =>
+          readWithdrawalExecutor(
+            o.publicClient,
+            address,
+            o.sourceTuples.some((source) =>
+              source.features?.some(
+                (feature) =>
+                  feature.project === "sky" &&
+                  feature.contracts.skyWithdrawalExecutor?.toLowerCase() === address.toLowerCase(),
+              ),
+            )
+              ? "sky"
+              : "plain",
+          ),
       })
       const events = await source.listWithdrawals(1, (await source.headBlock()) + 1)
       moves.push(
