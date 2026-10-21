@@ -6119,6 +6119,10 @@ summary.ww-withdraw__warning-head::-webkit-details-marker {
 details[open] .ww-withdraw__warning-chevron {
   transform: rotate(180deg);
 }
+.ww-withdraw__warning-dismiss {
+  display: flex;
+  flex-shrink: 0;
+}
 .ww-withdraw__warning-body {
   display: flex;
   flex-direction: column;

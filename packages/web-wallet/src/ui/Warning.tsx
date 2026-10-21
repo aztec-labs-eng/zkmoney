@@ -44,7 +44,7 @@ export function Warning({
         {onDismiss && (
           <button
             type="button"
-            className="zkm-btn-reset"
+            className="zkm-btn-reset ww-withdraw__warning-dismiss"
             aria-label="Dismiss"
             onClick={(e) => {
               // Inside the summary, so it would also toggle the card.
