@@ -37,7 +37,7 @@ The deeper sample takes the first 20 successful or failed runs from that list. I
 | SDK shard 4 | 16 | 688 s | 706 s | 66 s |
 | Repository invariants | 20 | 84 s | 99 s | See baseline |
 
-Execution measures `started_at` through `completed_at`, including setup and uploads. Queue measures job creation through start. Dependency waits occur outside that queue measurement. Failed steps and runner losses can distort maximum execution.
+Execution measures `started_at` through `completed_at`, including setup and uploads. Queue measures job creation through start. Dependency waits occur outside that queue measurement. Failed steps and runner losses can distort maximum execution. GitHub reruns can reuse job timestamps whose creation follows their recorded start. Use complete first-attempt records for queue comparisons. Mixed-sample queue summaries remain diagnostic only.
 
 Successful contract compilation steps took a median 408 seconds in the sandbox producer and 355 seconds in package CI. Both workflows restore the same Noir store and compile concurrently. The medians are separate observations, not a paired estimate of savings.
 
