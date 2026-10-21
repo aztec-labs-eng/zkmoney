@@ -159,7 +159,10 @@ export interface RescanToken {
   label?: string
 }
 
-/** Each token's pass, kept for the page load; a failed one is dropped so a later mount tries again. */
+/**
+ * Each token's pass, kept for the page load. A failed one, or one that skipped a burn whose
+ * executor it could not read, is dropped so a later call tries again.
+ */
 const rescans = new Map<string, Promise<WithdrawalRecord[]>>()
 
 /**
@@ -178,11 +181,12 @@ export async function rescanWithdrawals(
     const key = token.tuple?.l2Token ?? "main"
     let pass = rescans.get(key)
     if (!pass) {
-      const made = rescanToken(wallet, token)
-      rescans.set(key, made)
-      made.catch(() => {
+      const forget = () => {
         if (rescans.get(key) === made) rescans.delete(key)
-      })
+      }
+      const made = rescanToken(wallet, token, forget)
+      rescans.set(key, made)
+      made.catch(forget)
       pass = made
     }
     rebuilt.push(...(await pass))
@@ -193,6 +197,7 @@ export async function rescanWithdrawals(
 async function rescanToken(
   wallet: ObsidionWallet,
   { tokenService, tuple, label, executorKind = "plain" }: RescanToken,
+  forget: () => void,
 ): Promise<WithdrawalRecord[]> {
   const identity = loadWalletIdentity()
   if (!identity) return []
@@ -208,7 +213,11 @@ async function rescanToken(
       portal: await portalDomain(deployment.portal as Address),
       accountAddress: identity.address,
       // Every executor the account's burns name, not only the one the bridge lists today.
-      readExecutor: (address) => withdrawalExecutorAt(address, executorKind),
+      readExecutor: (address) =>
+        withdrawalExecutorAt(address, executorKind).catch((err) => {
+          forget()
+          throw err
+        }),
     }),
     store: getWithdrawalStore(),
     tokenSymbol: token.symbol,
