@@ -114,8 +114,9 @@ module "app_tier" {
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce             = var.environment == "prod"
-  # Android shells that may use the tier's passkeys (Digital Asset Links on the RP apex). Staging
-  # lists the Android POC's debug signing key; prod's RP is auth.zk.money, served by auth-web.
+  # Android shells that open the tier's wallet links and may use its passkeys (Digital Asset Links on
+  # the wallet alias and the RP apex). Staging lists the Android POC's debug signing key; prod's RP
+  # is auth.zk.money, served by auth-web.
   web_wallet_android_apps = var.environment == "staging" ? [
     {
       package_name             = "money.zk.android.poc"

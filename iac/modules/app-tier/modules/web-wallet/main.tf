@@ -82,7 +82,7 @@ resource "aws_cloudfront_function" "viewer_request" {
     # A JS string literal holding the JSON document.
     asset_links = jsonencode(jsonencode([
       for app in var.android_apps : {
-        relation = ["delegate_permission/common.get_login_creds"]
+        relation = ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"]
         target = {
           namespace                = "android_app"
           package_name             = app.package_name

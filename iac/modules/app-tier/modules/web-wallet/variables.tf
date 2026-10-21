@@ -16,7 +16,7 @@ variable "rp_hostname" {
 }
 
 variable "android_apps" {
-  description = "Android apps Credential Manager may use the RP's passkeys from: the Digital Asset Links targets served at rp_hostname."
+  description = "Android apps that open the wallet's links (App Links) and may use the RP's passkeys: the Digital Asset Links targets served on the wallet alias and at rp_hostname."
   type = list(object({
     package_name             = string
     sha256_cert_fingerprints = list(string)

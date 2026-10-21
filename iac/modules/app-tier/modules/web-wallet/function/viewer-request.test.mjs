@@ -13,7 +13,7 @@ const CREDENTIAL = "Basic dGVzdDpwYXNz"
 const RP = "staging.zk.money"
 const ASSET_LINKS = JSON.stringify([
   {
-    relation: ["delegate_permission/common.get_login_creds"],
+    relation: ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
     target: { namespace: "android_app", package_name: "money.zk.android.poc", sha256_cert_fingerprints: ["AA:BB"] },
   },
 ])
@@ -186,13 +186,24 @@ test("RP host: only GET/HEAD /.well-known/assetlinks.json is served, without the
   ]) {
     assert.equal((await handler(request(RP, uri, CREDENTIAL, method))).statusCode, 404, `${method} ${uri}`)
   }
-  // The wallet alias keeps its gate and never answers the asset links.
-  assert.equal((await handler(request(CANONICAL, "/.well-known/assetlinks.json"))).statusCode, 401)
 })
 
-test("RP host: without Android apps the apex is not special", async () => {
+test("wallet alias: GET/HEAD /.well-known/assetlinks.json is public for App Links; the rest keeps the gate", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, RP, ASSET_LINKS)
+  const get = await handler(request(CANONICAL, "/.well-known/assetlinks.json"))
+  assert.equal(get.statusCode, 200)
+  assert.deepEqual(JSON.parse(get.body), JSON.parse(ASSET_LINKS))
+  assert.equal((await handler(request(CANONICAL, "/.well-known/assetlinks.json", undefined, "HEAD"))).statusCode, 200)
+  assert.equal((await handler(request(CANONICAL, "/"))).statusCode, 401)
+  assert.equal((await handler(request(CANONICAL, "/.well-known/webauthn"))).statusCode, 401)
+  // A preview host is a different site: it gets no asset links.
+  assert.equal((await handler(request("wallet-pr-7.staging.zk.money", "/.well-known/assetlinks.json"))).statusCode, 401)
+})
+
+test("without Android apps neither host serves asset links", async () => {
   const handler = load({}, CANONICAL, false)
   assert.equal((await handler(request(RP, "/.well-known/assetlinks.json"))).statusCode, 404)
+  assert.equal((await handler(request(CANONICAL, "/.well-known/assetlinks.json"))).uri, "/.well-known/assetlinks.json")
 })
 
 test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {

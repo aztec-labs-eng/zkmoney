@@ -34,9 +34,10 @@
 // host the wildcard alias catches (a typo, a stray subdomain, one whose left-most label happens to
 // be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
 //
-// Passkey RP host: when the tier lists Android apps, its zone apex (the passkey RP ID) is an alias
-// too, and answers only GET/HEAD /.well-known/assetlinks.json, publicly: Credential Manager reads
-// it to accept those apps' passkeys for the RP. Every other path on it 404s.
+// Android asset links: when the tier lists Android apps, GET/HEAD /.well-known/assetlinks.json is
+// public on the wallet alias (App Links, so the wallet's shared links open in the app) and on the
+// zone apex, which is then an alias too (Credential Manager, so the app may use the RP's passkeys).
+// The apex answers nothing else.
 //
 // SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html, except
 // exactly /link, /request and /pay/<tag>, which rewrite to link.html, request.html and pay.html:
@@ -151,6 +152,7 @@ async function handler(event) {
   const preview = PREVIEW_LABEL.test(label);
 
   if (!!RP_HOSTNAME && host === RP_HOSTNAME) return assetLinks(request);
+  if (!!RP_HOSTNAME && host === WALLET_HOSTNAME && uri === '/.well-known/assetlinks.json') return assetLinks(request);
 
   if (host === WALLET_HOSTNAME && uri === '/robots.txt' &&
     (request.method === 'GET' || request.method === 'HEAD')) {

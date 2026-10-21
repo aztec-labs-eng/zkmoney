@@ -273,7 +273,7 @@ variable "web_wallet_basic_auth_required" {
 }
 
 variable "web_wallet_android_apps" {
-  description = "Android apps that may use the tier's wallet passkeys. Non-empty, the zone apex (the passkey RP ID) is published on the wallet distribution and serves their /.well-known/assetlinks.json. Not for prod, whose apex is the site and whose RP is auth.zk.money."
+  description = "Android apps that open the tier's wallet links and may use its wallet passkeys. Non-empty, the wallet alias serves their /.well-known/assetlinks.json, and the zone apex (the passkey RP ID) is published on the wallet distribution to serve it too. Not for prod, whose apex is the site and whose RP is auth.zk.money."
   type = list(object({
     package_name             = string
     sha256_cert_fingerprints = list(string)
