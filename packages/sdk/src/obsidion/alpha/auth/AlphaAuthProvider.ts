@@ -13,6 +13,7 @@ import { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
  *   [0..31]:  pub_key_x (32 bytes)
  *   [32..63]: pub_key_y (32 bytes)
  *   [64+]:    scheme-specific signature data
+ *   [485..492]: singleton passkey set
  */
 export interface AlphaAuthProvider extends AuthWitnessProvider {
   getPubkeys(): Promise<[Buffer, Buffer]>

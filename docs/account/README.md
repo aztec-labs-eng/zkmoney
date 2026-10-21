@@ -89,7 +89,7 @@ transaction-submission mechanism.
 ```
 tx → entrypoint(app_payload, fee_method)
        ├── validate: load passkey witness, read own instance, assert
-       │             compute_key_commitment(witness key) == instance.immutables_hash,
+       │             compute_passkey_set_immutables_hash(witness set) == instance.immutables_hash,
        │             verify P-256 sig
        └── execute_calls: spend the tx nonce, pay fee, (optionally) store intent hashes, run the calls
 ```
@@ -120,7 +120,7 @@ MSK (Fr)
 v5 PublicKeys = { npkMHash, ivpkM, ovpkMHash, tpkMHash, mspkMHash, fbpkMHash }
 
 passkey P-256 key (x‖y, 64 bytes)
-  └── compute_key_commitment(x, y)            → immutables_hash
+  └── singleton passkey set hash             → immutables_hash
 
 instance = getContractInstanceFromInstantiationParams(artifact, {
     salt: Fr(1), publicKeys, immutablesHash })
@@ -150,31 +150,21 @@ PRF output (→ the MSK) and the committed public key.
 
 ### The key commitment (the `immutables_hash` preimage)
 
-This is the value another implementation (e.g. oxide's refund circuits) must reproduce to rebuild
-an Obsidion address from a passkey. Noir source:
-[`lib/src/keys.nr`](../../packages/contracts/contracts/alpha/lib/src/keys.nr)
-(`compute_key_commitment`); TypeScript twin:
-[`alphaKeyCommitment.ts`](../../packages/sdk/src/obsidion/alpha/account/alphaKeyCommitment.ts).
+The wallet uses Oxide's eight-slot passkey-set format. Its single signing key occupies the first slot. The other seven slots are zero.
+
+[`alphaKeyCommitment.ts`](../../packages/sdk/src/obsidion/alpha/account/alphaKeyCommitment.ts) calls Oxide's public hashing functions. [`keys.nr`](../../packages/contracts/contracts/alpha/lib/src/keys.nr) checks the same format in the account contract.
+
+The passkey hash uses the separator `sha256ToField("ALPHA_KEY")`. The set hash uses `sha256ToField("ALPHA_KEYS")`. The set hash becomes the account's `immutables_hash`.
+
+Noir and SDK tests share this singleton vector:
 
 ```
-input        x‖y — the uncompressed P-256 point without the 0x04 prefix: x (32 bytes) then y (32 bytes),
-             each coordinate big-endian
-limbs        x_hi = x[0..16]   x_lo = x[16..32]   y_hi = y[0..16]   y_lo = y[16..32]
-             (each 16-byte half read as a big-endian integer into one field)
-separator    DOM_SEP__ALPHA_KEY_ID = 0x414c5048415f4b4559   (the ASCII bytes of "ALPHA_KEY")
-hash         immutables_hash = poseidon2_hash_with_separator([x_hi, x_lo, y_hi, y_lo], DOM_SEP__ALPHA_KEY_ID)
-                             = poseidon2([DOM_SEP__ALPHA_KEY_ID, x_hi, x_lo, y_hi, y_lo])
+x[i] = i + 1
+y[i] = 0xff - i
+immutables_hash = 0x2b26bbaa93a12de1cf583828e2668c7f889da325cf98385e66390859a1c14d6b
 ```
 
-`poseidon2_hash_with_separator` prepends the separator as the first field, so the hash is a plain
-five-input Poseidon2 over the BN254 scalar field. Test vector, pinned on both sides
-(`KEY_COMMITMENT_VECTOR` in `keys.nr`, `alphaKeyCommitment.sandbox.test.ts` in the SDK):
-
-```
-x[i] = i + 1        (0x01, 0x02, …, 0x20)
-y[i] = 0xff - i     (0xff, 0xfe, …, 0xe0)
-immutables_hash = 0x2ec7aa3dafb41e9b61288d8d83d3e22f82b044ac7ad4ad606f1bf7a110e3dc49
-```
+This format changes v6 account addresses. The separately pinned v5 source bundle keeps its own account format.
 
 ### What each derived key can do
 
@@ -354,7 +344,8 @@ its own contract instance through the constrained `get_contract_instance(this_ad
 instance must hash to `this_address`, so the fields cannot be forged), asserts
 
 ```noir
-compute_key_commitment(witness.pub_key_x, witness.pub_key_y) == instance.immutables_hash
+compute_passkey_set_immutables_hash(witness.passkey_set) == instance.immutables_hash
+passkey_set_contains(witness.passkey_set, compute_passkey_hash(witness.pub_key_x, witness.pub_key_y))
 ```
 
 and only then verifies the signature. A witness carrying any other key fails before the signature
@@ -384,7 +375,7 @@ work.
 | Contract | Signature check | Purpose |
 | --- | --- | --- |
 | `alpha_account` (`ObsidionAccountAlpha`) | Inline P-256 WebAuthn (`verify_webauthn_p256`) against the committed key | **Production.** What real accounts run and what real proving uses. |
-| `alpha_account_test` (`ObsidionAccountAlphaTest`) | Inline **ECDSA K256** against the committed key | **Automated testing**. Selected when the composition root passes `isTestAccount` to the front-core providers, so flows run without biometric/passkey prompts. The K256 key is committed into the address by the same `compute_key_commitment`; same `intents_hashes` storage and entrypoints; only the signature scheme differs. |
+| `alpha_account_test` (`ObsidionAccountAlphaTest`) | Inline **ECDSA K256** against the committed key | **Automated testing**. Selected when the composition root passes `isTestAccount` to the front-core providers, so flows run without biometric/passkey prompts. The K256 key is committed into the address by the same passkey-set hash; same `intents_hashes` storage and entrypoints; only the signature scheme differs. |
 | `alpha_account_simulated` (`ObsidionAccountAlphaSimulated`) | **None** (stub) | **Kernelless gas estimation** during simulation. Never proven or registered as a real account. |
 
 ### The simulated stub (`alpha_account_simulated`)

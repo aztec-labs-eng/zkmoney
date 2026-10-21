@@ -1,7 +1,12 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import { AlphaAuthProvider } from "./AlphaAuthProvider.js"
-import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
+import {
+  MAX_WITNESS_LEN,
+  PASSKEY_SET_INDEX,
+  MAX_CLIENT_DATA_JSON_LEN,
+} from "../../../utils/constants.js"
+import { alphaPasskeySlots, pubkeyHexOf } from "../account/alphaKeyCommitment.js"
 
 const PUBKEY_X_INDEX = 0
 const PUBKEY_Y_INDEX = 32
@@ -38,6 +43,7 @@ export interface WebAuthnSignResult {
  *   [128..164]: authenticator_data (37 bytes)
  *   [165]:     client_data_json_len
  *   [166..484]: client_data_json (319 bytes max)
+ *   [485..492]: singleton passkey set
  */
 export class WebAuthnAlphaAuthProvider implements AlphaAuthProvider {
   constructor(
@@ -64,6 +70,9 @@ export class WebAuthnAlphaAuthProvider implements AlphaAuthProvider {
     }
 
     const result = await this.signFn(messageHash.toBuffer())
+    if (result.clientDataJSON.length > MAX_CLIENT_DATA_JSON_LEN) {
+      throw new Error(`client data exceeds the ${MAX_CLIENT_DATA_JSON_LEN}-byte witness window`)
+    }
 
     // Everything the authenticator signed has to fit the witness, or the digest the account
     // contract rebuilds is not the one that was signed and the signature cannot verify. Refusing
@@ -88,6 +97,9 @@ export class WebAuthnAlphaAuthProvider implements AlphaAuthProvider {
     for (let i = 0; i < result.clientDataJSON.length; i++) {
       witness[CLIENT_DATA_JSON_INDEX + i] = new Fr(result.clientDataJSON[i]!)
     }
+
+    const slots = await alphaPasskeySlots(await pubkeyHexOf(this))
+    for (let i = 0; i < slots.length; i++) witness[PASSKEY_SET_INDEX + i] = slots[i]!
 
     return new AuthWitness(messageHash, witness)
   }

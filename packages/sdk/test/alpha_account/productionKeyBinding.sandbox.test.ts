@@ -128,7 +128,7 @@ describe("ObsidionAccountAlpha binds the committed key", () => {
 
       account.setAuthProvider(other.provider())
       await expect(sendThrough(wallet, account.getAddress(), sponsored)).rejects.toThrow(
-        /committed key/,
+        /committed set/,
       )
     },
     TIMEOUT,
@@ -147,13 +147,13 @@ describe("ObsidionAccountAlpha binds the committed key", () => {
       // The outer entrypoint still signs with the committed key; only the inner witness is wrong.
       await expect(
         authorizeThrough(wallet, account.getAddress(), sponsored, other),
-      ).rejects.toThrow(/committed key/)
+      ).rejects.toThrow(/committed set/)
 
       // The inner witness is right; only the outer `entrypoint_with_intent` signer is wrong.
       account.setAuthProvider(other.provider())
       await expect(
         authorizeThrough(wallet, account.getAddress(), sponsored, committed),
-      ).rejects.toThrow(/committed key/)
+      ).rejects.toThrow(/committed set/)
     },
     TIMEOUT,
   )
