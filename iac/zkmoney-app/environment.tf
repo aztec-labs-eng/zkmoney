@@ -114,6 +114,14 @@ module "app_tier" {
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce             = var.environment == "prod"
+  # Android shells that may use the tier's passkeys (Digital Asset Links on the RP apex). Staging
+  # lists the Android POC's debug signing key; prod's RP is auth.zk.money, served by auth-web.
+  web_wallet_android_apps = var.environment == "staging" ? [
+    {
+      package_name             = "money.zk.android.poc"
+      sha256_cert_fingerprints = ["DB:18:96:84:F2:5A:52:F5:CB:42:C9:E7:9F:01:EB:5D:64:D2:D9:F4:72:66:DC:46:4D:2D:35:B7:7A:EF:C9:51"]
+    },
+  ] : []
 
   # Each tier feeds account-service from its profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.
