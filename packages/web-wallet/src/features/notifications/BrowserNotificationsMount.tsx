@@ -35,10 +35,12 @@ const EVENT_PRODUCERS: ReadonlySet<string> = new Set([
 /**
  * Whether an entry is worth a system notification. Live rows report progress, and the old-version
  * funds row restates what the migration dialog shows; an upgrade waiting on the person is news.
+ * The person's own actions notify only when they fail.
  */
 export function notifiesSystem(entry: AppNotificationEntry): boolean {
   if (entry.pending) return false
   if (entry.producer === "migration") return entry.target.type === "migration.run"
+  if (entry.producer === "operation") return entry.severity === "error"
   return EVENT_PRODUCERS.has(entry.producer)
 }
 

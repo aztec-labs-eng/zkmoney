@@ -15,6 +15,7 @@ export const BROWSER_NOTIFICATIONS_KEY = "webwallet.browser-notifications"
 /** Served from public/ under its own scope, so it controls no page. */
 const WORKER_SCRIPT = "/notifications-sw.js"
 const WORKER_SCOPE = "/notifications-sw/"
+const ICON = "/favicon.png"
 /** What the worker posts to a wallet tab when its notification is clicked. */
 export const OPEN_MESSAGE = "wallet-notification-open"
 
@@ -77,7 +78,7 @@ export async function showBrowserNotification(
   url: string,
   onOpen: () => void,
 ): Promise<void> {
-  const options = { body: entry.description, tag: entry.id }
+  const options = { body: entry.description, tag: entry.id, icon: ICON }
   const reg = await notificationWorker()
   try {
     if (reg)

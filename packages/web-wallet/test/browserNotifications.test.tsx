@@ -194,7 +194,11 @@ describe("browser notifications", () => {
     expect(FakeNotification.shown).toHaveLength(1)
     const [n] = FakeNotification.shown
     expect(n.title).toBe("Transfer received")
-    expect(n.options).toEqual({ body: "+$5 from @alice · 0xnew", tag: "transfer:receive:0xnew" })
+    expect(n.options).toEqual({
+      body: "+$5 from @alice · 0xnew",
+      tag: "transfer:receive:0xnew",
+      icon: "/favicon.png",
+    })
 
     await act(async () => n.onclick!())
     expect(window.focus).toHaveBeenCalled()
@@ -296,6 +300,7 @@ describe("browser notifications", () => {
     expect(workers.showNotification).toHaveBeenCalledWith("Transfer received", {
       body: "+$5 from @alice · 0xphone",
       tag: "transfer:receive:0xphone",
+      icon: "/favicon.png",
       data: { entry: "transfer:receive:0xphone", url: "/activity" },
     })
     expect(FakeNotification.shown).toHaveLength(0)
@@ -389,8 +394,8 @@ describe("notifiesSystem", () => {
     ...patch,
   })
 
-  it("notifies the wallet's own endings and reorg outcomes, as their producers write them", () => {
-    expect(notifiesSystem(operationEntry(op({}))!)).toBe(true)
+  it("notifies the wallet's own failures and reorg outcomes, as their producers write them", () => {
+    expect(notifiesSystem(operationEntry(op({}))!)).toBe(false)
     expect(notifiesSystem(operationEntry(op({ state: "failed", txHash: undefined }))!)).toBe(true)
     const failed = reorgNotificationInput({ type: "failed", txHash: "0x2" }, 1)
     const exit = reorgNotificationInput({ type: "exit-required", txHash: "0x2" }, 1)
