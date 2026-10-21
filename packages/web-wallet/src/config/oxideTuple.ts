@@ -2,6 +2,7 @@ import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient
 import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  bridgeOfTuple,
   feeTokenBridge,
   isAllZeroHex,
   loadOxideDeployment,
@@ -118,7 +119,8 @@ export function getDeploymentTable(
 
 /**
  * The rows a SIPA committed to `forwardingTable` sweeps through: the pinned table's, or, after a repoint, those of the
- * earlier table over the pinned deployment's bridges. An address handed out before the repoint still commits to it.
+ * earlier table. An address handed out before the repoint still commits to it. The earlier table may route a token to
+ * a bridge the pinned deployment has since replaced or dropped, so every bridge the manifests list is a candidate.
  */
 export async function getSipaDeploymentTable(
   config: WebWalletConfig,
@@ -128,7 +130,15 @@ export async function getSipaDeploymentTable(
   if (deployment.forwardingTable?.toLowerCase() === forwardingTable.toLowerCase()) {
     return getDeploymentTable(config)
   }
-  return readDeploymentTable(l1PublicClient(config), { ...deployment, forwardingTable })
+  const pinnedPortals = new Set(deployment.bridges.map(({ portal }) => portal.toLowerCase()))
+  const others = (await getManifestBridges(config))
+    .filter(({ portal }) => !pinnedPortals.has(portal.toLowerCase()))
+    .map(bridgeOfTuple)
+  return readDeploymentTable(l1PublicClient(config), {
+    ...deployment,
+    forwardingTable,
+    bridges: [...deployment.bridges, ...others],
+  })
 }
 
 let retiredCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
