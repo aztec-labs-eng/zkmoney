@@ -157,9 +157,14 @@ export function depositGrossFigure(
  * sum that sits at (or left) the deposit address, unsigned. `exitable` records show that gross for
  * want of a net.
  */
-export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): string {
-  const amounts = depositAmounts(record)
-  const gross = depositGrossFigure(record, "row")
+export function depositRowAmount(
+  record: SIPADepositRecord,
+  exitable: boolean,
+  /** The row token's, which the record's amounts are in. */
+  decimals?: number,
+): string {
+  const amounts = depositAmounts(record, decimals)
+  const gross = depositGrossFigure(record, "row", decimals)
   if (neverCreditsL2(record.phase)) return gross
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
