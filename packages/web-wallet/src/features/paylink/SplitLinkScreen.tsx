@@ -39,6 +39,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
+import { runUserFlow } from "../provingGate"
 import { getConfig } from "../../config/env"
 import { useBack, useCopy } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
@@ -654,10 +655,11 @@ export function SplitLinkScreen({
     busy,
   }
 
+  /** A tapped pot action: it waits out a background proof already running, and holds new ones off. */
   const act = async (kind: Exclude<Busy, undefined>, fn: () => Promise<unknown>) => {
     setBusy(kind)
     try {
-      await fn()
+      await runUserFlow(fn)
       await refresh()
       return true
     } catch (e) {

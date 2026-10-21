@@ -251,6 +251,7 @@ const { SplitLinkScreen } = await import("../src/features/paylink/SplitLinkScree
 const { listLinkRecords } = await import("../src/features/paylink/linkRecords")
 const { accountLocalStorage } = await import("../src/platform/storage/accountLocalStorage")
 const { showReportableError } = await import("../src/errors/errorModal")
+const { trackBackgroundProve } = await import("../src/features/provingGate")
 type GroupTab = NonNullable<React.ComponentProps<typeof SplitLinkScreen>["groupTab"]>
 
 let container: HTMLDivElement
@@ -705,6 +706,22 @@ describe("pot that saves", () => {
     await click(button("Add $50"))
     expect(calls.add).toHaveBeenCalledWith(expect.anything(), "frag", usd(50))
     expect(calls.fund).not.toHaveBeenCalled()
+  })
+
+  it("waits out a background proof before it adds, so the two never prove at once", async () => {
+    let finish = () => {}
+    const proving = trackBackgroundProve(() => new Promise<void>((r) => (finish = r)))
+    await render()
+    await click(button("Add to the pot"))
+    await type("Amount", "50")
+    await act(async () => new Promise((r) => setTimeout(r, 350)))
+    await click(button("Add $50"))
+    expect(calls.add).not.toHaveBeenCalled()
+    await act(async () => {
+      finish()
+      await proving
+    })
+    expect(calls.add).toHaveBeenCalledWith(expect.anything(), "frag", usd(50))
   })
 
   it("pays a member by a burn whose debits match it", async () => {
