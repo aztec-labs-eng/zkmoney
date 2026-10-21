@@ -566,3 +566,16 @@ describe("shared metadata migration", () => {
     expect(stored().phase).toBe("awaitingMessages")
   })
 })
+
+it("persists all preparation before a queue authorizes any transaction", async () => {
+  const f = fixture()
+  await f.drive({ start: true, prepareOnly: true })
+  expect(f.stored().plan).toBe("signed-plan")
+  expect(f.steps.observe).not.toHaveBeenCalled()
+  expect(f.steps.broadcast).not.toHaveBeenCalled()
+  expect(f.steps.recoverRemaining).not.toHaveBeenCalled()
+  await f.drive({ start: true })
+  expect(f.steps.prepare).toHaveBeenCalledTimes(1)
+  expect(f.steps.ready).toHaveBeenCalledWith("signed-plan", undefined, false, expect.any(Function))
+  expect(f.steps.broadcast).toHaveBeenCalledTimes(1)
+})

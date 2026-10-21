@@ -32,6 +32,10 @@ export async function runMetadataMigration(
     until?: (record: MetadataMigrationRecord) => boolean
     /** Fires once the user's start has approved and proven everything: the rest needs no prompt. */
     onPrepared?: () => void
+    /** Collect and save approvals without sending any transaction. */
+    prepareOnly?: boolean
+    /** A prepared queue must stop if a new approval becomes necessary. */
+    prompts?: boolean
     /** Return once every batch is sent: what is left needs no tab. */
     untilArriving?: boolean
     /**
@@ -54,11 +58,13 @@ export async function runMetadataMigration(
     const record = await controller.advance(start, options.signal, {
       observeOnly,
       promptless,
+      prepareOnly: options.prepareOnly,
       exclusive: options.exclusive,
       ...(start
         ? {
             // A start tried again rebuilds from saved approvals and never asks for another.
             ...(failures ? { prompts: false } : {}),
+            ...(options.prompts === undefined ? {} : { prompts: options.prompts }),
             onPrepared: () => {
               prepared = true
               options.onPrepared?.()
@@ -68,6 +74,7 @@ export async function runMetadataMigration(
         : {}),
     })
     await options.onProgress?.()
+    if (options.prepareOnly) return record
     const retry = retryableStop(record) && failures < retries
     failures = retry ? failures + 1 : 0
     start = start && retry && !prepared
