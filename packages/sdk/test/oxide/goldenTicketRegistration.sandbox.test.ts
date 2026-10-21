@@ -63,8 +63,6 @@ import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicke
 import {
   buildRegistrationSweepCall,
   readDepositFee,
-  readDepositMessageKey,
-  readSweepEvents,
 } from "../../src/services/sipaClaim.js"
 import {
   OxideSipaIntent,
@@ -93,6 +91,7 @@ import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js
 import { createApp } from "../../../backend/account-service/app.js"
 import { createPool } from "../../../backend/account-service/src/db/pool.js"
 import type { AccountServiceConfig } from "../../../backend/account-service/src/config.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
 
 const PAYLINK_AMOUNT = 10n * 10n ** 18n
 /** A tip the review committed to, so the burn and the SIPA target are checked with one. */

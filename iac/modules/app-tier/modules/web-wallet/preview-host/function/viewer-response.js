@@ -1,10 +1,5 @@
-// Per-host response headers (a response-headers policy binds to a path, and both apps arrive as "/"):
-// wallet hosts get the canonical wallet's set; campaign hosts none.
-//
-// Every host: a request carrying basic-auth credentials is answered with a long-lived cookie holding
-// their hash, because browsers forget the credentials when they quit. No credential is read here.
-// The cookie is a pure function of a header the viewer already holds, so issuing it grants nothing:
-// viewer-request.js alone decides whether it matches the stored credential.
+// Wallet previews get the canonical wallet's isolation headers and remember successful basic-auth logins.
+// viewer-request.js checks the cookie against the stored credential.
 import crypto from 'crypto';
 
 const WALLET_LABEL = /^wallet-pr-\d+$/;
@@ -25,10 +20,10 @@ function rememberLogin(request, response) {
 function handler(event) {
   const request = event.request;
   const response = event.response;
-  rememberLogin(request, response);
   const host = request.headers.host && request.headers.host.value.toLowerCase();
   const label = host ? host.split('.')[0] : '';
   if (!WALLET_LABEL.test(label)) return response;
+  rememberLogin(request, response);
 
   const headers = response.headers;
   headers['cross-origin-opener-policy'] = { value: 'same-origin' };

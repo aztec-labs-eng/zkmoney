@@ -67,7 +67,6 @@ vi.mock("../src/config/oxideTuple", () => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readFundingTransfers: async () => [],
-  readSweepEvents: async () => [],
   readSipaPortalTerms: async (_client: unknown, route: { forwardingTable: string }) => {
     h.termsReads.push(route.forwardingTable)
     if (h.termsFail) throw new Error("terms read failed")
@@ -293,9 +292,9 @@ describe("RegistrationDepositDetailModal", () => {
     )
   })
 
-  it("offers a re-broadcast of the unpublished address it shows once its broadcast is held", async () => {
+  it("offers a re-broadcast of a funded unpublished address once its broadcast is held", async () => {
     resetBroadcastsForTests()
-    const unpublished = record({ broadcast: false })
+    const unpublished = record({ broadcast: false, fundedAt: Date.now() })
     confirmRegistrationTag(unpublished)
     render(<RegistrationDepositDetailModal record={unpublished} {...base} />)
     await vi.waitFor(() => expect(getBroadcastLedger().get(SIPA)).not.toBeNull())

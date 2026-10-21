@@ -246,7 +246,10 @@ describe("preparing an upgrade", () => {
 
     const plan = JSON.parse(await service.prepare(undefined, async () => {}))
 
+    // Each batch learns the fee its deposit pays: the update's for the first, the ordinary one after.
+    expect(source.prepare).toHaveBeenCalledWith(expect.anything(), 6n, expect.any(Function), 5n)
     expect(source.prepareRemaining).toHaveBeenCalledWith(3n, {
+      depositFee: 2n,
       exclude: "batch-1",
       reserved: [{ day: plan.day, nonce: plan.nonce }],
       signal: undefined,

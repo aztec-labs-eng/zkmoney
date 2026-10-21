@@ -3,18 +3,18 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
-import type { PublicClient } from "viem"
+import type { Address, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   Network,
   ensureContractRegisteredInPXE,
-  fetchSipaResolverOperators,
   fetchHistoricalSipaResolverOperators,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { deploymentScanRange } from "./deploymentScanRange"
+import { readResolverOperatorRecords } from "./resolverOperatorRecords"
 import { getGenerationBroadcasterArtifact } from "./generationBroadcasterArtifact"
 
 /** The narrow PXE surface the setup drives. Registration shape is per-generation:
@@ -88,7 +88,6 @@ export async function setupSipaDiscovery(deps: {
 
   if (!tuple.forwardingTable)
     throw new Error(`oxide manifest entry ${tuple.version} lacks forwardingTable`)
-  const range = await deploymentScanRange(publicClient, tuple, deps.scanHead)
   const manifest = {
     forwardingTable: tuple.forwardingTable,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
@@ -97,13 +96,18 @@ export async function setupSipaDiscovery(deps: {
   const records = deps.historical
     ? await fetchHistoricalSipaResolverOperators(
         publicClient,
-        accountMetadataRegistry as never,
-        range,
+        accountMetadataRegistry as Address,
+        await deploymentScanRange(publicClient, tuple, deps.scanHead),
         manifest,
       )
     : [
         selectManifestResolverOperator(
-          await fetchSipaResolverOperators(publicClient, accountMetadataRegistry as never, range),
+          await readResolverOperatorRecords(
+            publicClient,
+            accountMetadataRegistry as Address,
+            tuple,
+            deps.scanHead,
+          ),
           manifest,
         ),
       ]

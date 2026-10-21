@@ -105,10 +105,10 @@ test.describe("laptop creation", () => {
     await expect(card).toHaveAttribute("data-reason", "DeviceBoundPasskeyError")
     await expect(card).toContainText("Google Password Manager")
     await expect(card.getByTestId("passkey-leftover")).toBeVisible()
-    // The way out: the sheet again, on the phone, with this computer a pick away.
+    // The way out: the sheet again, on the phone or a key, with this computer a pick away.
     await card.getByTestId("passkey-phone").click()
     await expect(page.getByTestId("phone-steps-continue")).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "phone")
+    await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "phone-or-key")
     await page.getByTestId("phone-steps-choice").click()
     await page.getByTestId("phone-steps-option-computer").click()
     await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "computer")

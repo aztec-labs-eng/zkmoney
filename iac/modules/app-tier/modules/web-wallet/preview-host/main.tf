@@ -1,7 +1,5 @@
-# Prod-backed preview host for both front ends (a wildcard alias belongs to one distribution):
-# wallet-pr-<n> → previews/<handle>/ + /svc/* on the tier's svc-proxy; launch-pr-<n> →
-# campaign/previews/<handle>/ + /api/*, /invite/* on the prod campaign API. The preview-basic-auth
-# key gates both hosts while present; per-host response headers come from the viewer-response function.
+# Prod-backed wallet previews: wallet-pr-<n> → previews/<handle>/ + /svc/* on the tier's svc-proxy.
+# The preview-basic-auth key gates previews while present.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
@@ -35,11 +33,10 @@ resource "aws_cloudfront_origin_access_control" "this" {
   signing_protocol                  = "sigv4"
 }
 
-# Written out-of-band: "preview-basic-auth" (optional when basic_auth_required is false) and
-# "origin-secret" (the prod campaign API's CAMPAIGN_PREVIEW_ORIGIN_SECRET; required on campaign API paths).
+# Written out-of-band: "preview-basic-auth" (optional when basic_auth_required is false).
 resource "aws_cloudfront_key_value_store" "auth" {
   name    = "${var.bucket_name}-auth"
-  comment = "preview-basic-auth + origin-secret for ${var.bucket_name}"
+  comment = "preview-basic-auth for ${var.bucket_name}"
 }
 
 resource "aws_cloudfront_function" "viewer_request" {
@@ -72,9 +69,8 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 }
 
 locals {
-  s3_origin_id           = "s3-${aws_s3_bucket.this.id}"
-  proxy_origin_id        = "svc-proxy"
-  campaign_api_origin_id = "campaign-api"
+  s3_origin_id    = "s3-${aws_s3_bucket.this.id}"
+  proxy_origin_id = "svc-proxy"
 }
 
 resource "aws_cloudfront_distribution" "this" {
@@ -109,22 +105,7 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
-  # Same shape as iac/launch-campaign/frontend.tf's API origin; the stamp is added by the viewer function.
-  origin {
-    domain_name = var.campaign_api_origin_domain
-    origin_id   = local.campaign_api_origin_id
-
-    custom_origin_config {
-      http_port                = 80
-      https_port               = 443
-      origin_protocol_policy   = "https-only"
-      origin_ssl_protocols     = ["TLSv1.2"]
-      origin_keepalive_timeout = 5
-      origin_read_timeout      = 30
-    }
-  }
-
-  # Both apps' static files: the viewer function picks the prefix by host.
+  # Static files: the viewer function picks the preview prefix.
   default_cache_behavior {
     allowed_methods        = ["GET", "HEAD", "OPTIONS"]
     cached_methods         = ["GET", "HEAD"]
@@ -144,7 +125,6 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
-  # Wallet hosts only; the function 404s it on campaign hosts.
   ordered_cache_behavior {
     path_pattern           = "/svc/*"
     allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
@@ -163,31 +143,6 @@ resource "aws_cloudfront_distribution" "this" {
     function_association {
       event_type   = "viewer-response"
       function_arn = aws_cloudfront_function.viewer_response.arn
-    }
-  }
-
-  # Campaign hosts only; the function 404s these on wallet hosts.
-  dynamic "ordered_cache_behavior" {
-    for_each = ["/api/*", "/invite/*"]
-    content {
-      path_pattern           = ordered_cache_behavior.value
-      allowed_methods        = ordered_cache_behavior.value == "/api/*" ? ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"] : ["GET", "HEAD", "OPTIONS"]
-      cached_methods         = ["GET", "HEAD"]
-      target_origin_id       = local.campaign_api_origin_id
-      viewer_protocol_policy = "redirect-to-https"
-      compress               = true
-
-      cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-      origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
-
-      function_association {
-        event_type   = "viewer-request"
-        function_arn = aws_cloudfront_function.viewer_request.arn
-      }
-      function_association {
-        event_type   = "viewer-response"
-        function_arn = aws_cloudfront_function.viewer_response.arn
-      }
     }
   }
 

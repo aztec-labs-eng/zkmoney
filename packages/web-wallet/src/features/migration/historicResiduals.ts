@@ -19,7 +19,6 @@ import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/type
 import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import type { Account } from "@aztec-labs/aztec.js/account"
 import {
-  createRefundDepositL1Reads,
   scanRefundableDeposits,
   scanSweptDeposits,
   paylinkRefundEligibility,
@@ -102,17 +101,14 @@ export interface HistoricResidualDeps {
     { notes: bigint; deposits: number; waiting: number; waitingAmount: bigint } | undefined
   >
   /**
-   * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync, the
-   * retiring token balance, and the L2 nullifier check because those need the unlocked wallet/node.
+   * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync and the
+   * L2 nullifier check because those need the unlocked wallet/node.
    */
   sipaDiscovery?: {
     sources(tuple: OxideEnvTuple): Promise<readonly RefundableSipaSource[]>
     scanRange(tuple: OxideEnvTuple): Promise<{ fromBlock: bigint; toBlock: bigint }>
-    balance(tuple: OxideEnvTuple, sipaAddress: string): Promise<bigint>
-    claimed(
-      tuple: OxideEnvTuple,
-      deposit: RefundableDeposit<{ toString(): string }>,
-    ): Promise<boolean>
+    /** Which of `deposits` are already spent on L2, in one batch. */
+    consumed(tuple: OxideEnvTuple, deposits: readonly RefundableDeposit[]): Promise<boolean[]>
   }
   /**
    * Chain-tip seconds for the claim window, or null when the tip was unreadable: paylinks are then
@@ -148,21 +144,24 @@ export async function probeHistoricResiduals(
       let inTransitAmount = 0n
       let waitingDeposits = 0
       let waitingAmount = 0n
+      // One observation of the deployment's portal over its whole life.
+      const target = async () => {
+        const range = await deps.sipaDiscovery!.scanRange(tuple)
+        return {
+          publicClient: deps.publicClient,
+          portal: tuple.portal as Address,
+          token: tuple.token as Address,
+          fromBlock: range.fromBlock,
+          head: range.toBlock,
+        }
+      }
       // A frozen portal refunds a deposit whatever its L2 state, so its scan skips the claim check.
       let swept: ReturnType<typeof scanSweptDeposits> | undefined
       const sweptScan = () =>
         (swept ??= (async () => {
           const sources = (await deps.sipaDiscovery?.sources(tuple)) ?? []
           if (!sources.length) return { descriptors: [], inTransit: [] }
-          return scanSweptDeposits({
-            sources,
-            l1Reads: createRefundDepositL1Reads(
-              deps.publicClient,
-              tuple.portal as Address,
-              await deps.sipaDiscovery!.scanRange(tuple),
-            ),
-            readSipaBalance: (address: string) => deps.sipaDiscovery!.balance(tuple, address),
-          })
+          return scanSweptDeposits(await target(), sources)
         })())
       try {
         const refundable = await deps.frozenSource?.(
@@ -206,18 +205,9 @@ export async function probeHistoricResiduals(
         try {
           const sources = await deps.sipaDiscovery.sources(tuple)
           if (sources.length > 0) {
-            const scan = await scanRefundableDeposits({
-              sources,
-              l1Reads: createRefundDepositL1Reads(
-                deps.publicClient,
-                tuple.portal as Address,
-                await deps.sipaDiscovery.scanRange(tuple),
-              ),
-              readErrorsThrow: true,
-              readSipaBalance: (address: string) => deps.sipaDiscovery!.balance(tuple, address),
-              isClaimed: (deposit: RefundableDeposit<{ toString(): string }>) =>
-                deps.sipaDiscovery!.claimed(tuple, deposit),
-            })
+            const scan = await scanRefundableDeposits(await target(), sources, (deposits) =>
+              deps.sipaDiscovery!.consumed(tuple, deposits),
+            )
             sweptDeposits = scan.refundable.length
             inTransitDeposits = scan.inTransit.length
             inTransitAmount = scan.inTransit.reduce((sum, d) => sum + d.balance, 0n)

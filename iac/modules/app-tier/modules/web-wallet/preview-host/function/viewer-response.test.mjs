@@ -40,13 +40,13 @@ test("wallet hosts get the canonical wallet's isolation headers and DENY", () =>
   }
 })
 
-test("campaign and unknown hosts pass through untouched", () => {
-  for (const host of [`launch-pr-7.${ZONE}`, "d123.cloudfront.net", undefined]) {
-    assert.deepEqual(headers(host, "/campaign/previews/launch-pr-7/index.html", { "content-type": "text/html" }), { "content-type": "text/html" }, String(host))
+test("unknown hosts pass through untouched", () => {
+  for (const host of ["d123.cloudfront.net", undefined]) {
+    assert.deepEqual(headers(host, "/", { "content-type": "text/html" }), { "content-type": "text/html" }, String(host))
   }
 })
 
-test("a basic-auth login is remembered on every host, once, and never on an error", () => {
+test("a basic-auth login is remembered on wallet hosts, once, and never on an error", () => {
   const respond = (host, authorization, statusCode = 200, cookies = {}) =>
     load()({
       request: {
@@ -56,14 +56,13 @@ test("a basic-auth login is remembered on every host, once, and never on an erro
       },
       response: { statusCode, headers: {}, cookies: {} },
     }).cookies
-  for (const host of [`wallet-pr-7.${ZONE}`, `launch-pr-7.${ZONE}`]) {
-    const issued = respond(host, "Basic cHJldmlldzpwYXNz")
-    assert.match(issued["__Host-basic-auth"].value, /^[0-9a-f]{64}$/, host)
-    assert.equal(issued["__Host-basic-auth"].attributes, "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000")
-    const held = { "__Host-basic-auth": { value: issued["__Host-basic-auth"].value } }
-    assert.deepEqual(respond(host, "Basic cHJldmlldzpwYXNz", 200, held), {}, host)
-    assert.deepEqual(respond(host, null), {}, host)
-    assert.deepEqual(respond(host, "Bearer abc"), {}, host)
-    assert.deepEqual(respond(host, "Basic cHJldmlldzpwYXNz", 404), {}, host)
-  }
+  const host = `wallet-pr-7.${ZONE}`
+  const issued = respond(host, "Basic cHJldmlldzpwYXNz")
+  assert.match(issued["__Host-basic-auth"].value, /^[0-9a-f]{64}$/, host)
+  assert.equal(issued["__Host-basic-auth"].attributes, "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000")
+  const held = { "__Host-basic-auth": { value: issued["__Host-basic-auth"].value } }
+  assert.deepEqual(respond(host, "Basic cHJldmlldzpwYXNz", 200, held), {}, host)
+  assert.deepEqual(respond(host, null), {}, host)
+  assert.deepEqual(respond(host, "Bearer abc"), {}, host)
+  assert.deepEqual(respond(host, "Basic cHJldmlldzpwYXNz", 404), {}, host)
 })

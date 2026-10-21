@@ -14,6 +14,9 @@ vi.mock("@obsidion/front-core", () => ({
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: () => "r1",
   UpgradeActivity: { get: () => ({}) },
+  SIPADepositStore: { get: () => ({}) },
+  BalanceStorage: { get: () => ({}) },
+  WalletSyncCoordinator: {},
 }))
 vi.mock("@obsidion/sdk", () => ({
   createLocalMetadataMigrationSource: h.localSource,

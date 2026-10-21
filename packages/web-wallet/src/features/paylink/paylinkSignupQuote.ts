@@ -4,7 +4,7 @@
  * The rest of the note stays with the new account at once, and the sweep's return deposit lands
  * later. The rows sum to the note: the burn's fixed dust slice, cents the sweep returns, is folded
  * into the network fee rather than shown as money owed back; a signed minimum is real money held
- * until the sweep, and shows as returned.
+ * until the sweep, and counts in the balance after.
  */
 import { GOLDEN_TICKET_BRIDGE_REMAINDER, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -41,10 +41,13 @@ export function paylinkSignupQuote(args: {
   proverTip: bigint
   /** The source executor's withdrawal fee. */
   withdrawalFee: bigint
+  /** A golden ticket's schedule: the tag is free whatever the live sweep fee, and the whole signed
+   *  fee is the network's. */
+  ticket?: boolean
 }): PaylinkSignupQuote {
-  const { paylink, schedule, sweepFee, proverTip, withdrawalFee } = args
+  const { paylink, schedule, sweepFee, proverTip, withdrawalFee, ticket } = args
   const burn = goldenTicketBurn(schedule, proverTip, withdrawalFee)
-  const tagFee = ticketTagCharge(schedule, sweepFee)
+  const tagFee = ticket && sweepFee !== undefined ? 0n : ticketTagCharge(schedule, sweepFee)
   const sweepPart = tagFee === undefined ? schedule.fee : schedule.fee - tagFee
   const coverage =
     paylink === undefined

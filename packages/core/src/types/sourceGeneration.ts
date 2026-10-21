@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 2
+export const SOURCE_GENERATION_PROTOCOL = 3
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -82,7 +82,15 @@ export interface SourceGenerationSession {
     stealthPublicKey: { x: string; y: string }
     /** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
     recoveryAccount?: string
-  }): Promise<{ sipaAddress: string; recipientL2Address: string; messageSecret: string }[]>
+  }): Promise<
+    {
+      sipaAddress: string
+      recipientL2Address: string
+      messageSecret: string
+      /** What the SIPA's sweeps deposit to on the portal, Fr hex. */
+      recipientCommitment: string
+    }[]
+  >
   /** What a frozen portal can still refund, or `undefined` while it is live. Amounts decimal. */
   frozenSummary(o: {
     tuple: OxideEnvTuple

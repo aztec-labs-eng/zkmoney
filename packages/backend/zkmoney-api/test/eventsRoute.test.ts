@@ -1449,6 +1449,36 @@ describe("POST /events", () => {
         ])
       })
 
+      it("keeps a ticket signup's entry on its start and its passkey requests, and drops an unknown entry", async () => {
+        await postHandoff({
+          event: "onboarding_started",
+          platform: "web-signup",
+          props: { entry: "ticket", source: "direct" },
+        })
+        await postHandoff({
+          event: "onboarding_create_attempted",
+          platform: "web-signup",
+          props: { attempt: "1", entry: "ticket" },
+        })
+        await postHandoff({
+          event: "onboarding_create_attempted",
+          platform: "web-signup",
+          props: { attempt: "2+" },
+        })
+        await postHandoff({
+          event: "onboarding_create_attempted",
+          platform: "web-signup",
+          props: { attempt: "1", entry: "campaign" },
+        })
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          { entry: "ticket", source: "direct" },
+          { attempt: "1", entry: "ticket" },
+          { attempt: "2+" },
+          { attempt: "1" },
+        ])
+        expect(capture).not.toHaveBeenCalled()
+      })
+
       it("keeps the in-app card's moment, app, screen and control, and drops values outside them", async () => {
         await postHandoff({
           event: "onboarding_in_app_shown",

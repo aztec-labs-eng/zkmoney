@@ -10,6 +10,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRefundableSipaSources } from "@obsidion/front-core"
 import {
+  computeStealthRecipientHash,
   ContractService,
   createNode,
   fetchSipaEvents,
@@ -182,11 +183,19 @@ function session(o: {
         tuple,
         recoveryAccount: scan.recoveryAccount,
       })
-      return sources.map(({ sipaAddress, recipientL2Address, messageSecret }) => ({
-        sipaAddress,
-        recipientL2Address,
-        messageSecret,
-      }))
+      return Promise.all(
+        sources.map(async ({ sipaAddress, recipientL2Address, messageSecret }) => ({
+          sipaAddress,
+          recipientL2Address,
+          messageSecret,
+          recipientCommitment: (
+            await computeStealthRecipientHash(
+              Fr.fromString(messageSecret),
+              AztecAddress.fromStringUnsafe(recipientL2Address),
+            )
+          ).toString(),
+        })),
+      )
     },
 
     // Mirrors v5's `frozenSourceSummary`, and also sums what the waiting deposits hold.
