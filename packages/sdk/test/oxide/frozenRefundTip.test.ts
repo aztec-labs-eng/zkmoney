@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from "vitest"
+import { parseGwei, type PublicClient } from "viem"
+import {
+  ETH_USD_FEED_DECIMALS,
+  priceFeedForChainId,
+  weiToUSD,
+} from "@oxide/oxide-client/eth_usd_price_feed.js"
+import {
+  UINT256_EXTRA_CALLDATA_GAS,
+  WEI_PER_ETH,
+  estimateL1OperationFeeValues,
+  gasCostAtQuotePrice,
+} from "@oxide/oxide-client/l1_operation_quote.js"
+import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
+import { FROZEN_REFUND_GAS, quoteFrozenRefundTip } from "../../src/oxide/frozenRefundTip.js"
+
+const NOW = 1_800_000_000n
+const PRIORITY_FEE = parseGwei("1")
+const ETH_USD = 4000n * 10n ** ETH_USD_FEED_DECIMALS
+
+function fakeClient(baseFee: bigint, updatedAt = NOW) {
+  return {
+    getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: baseFee, timestamp: NOW })),
+    estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
+    readContract: vi.fn(async () => [1n, ETH_USD, 0n, updatedAt, 1n] as const),
+  }
+}
+
+const quote = (client: ReturnType<typeof fakeClient>) =>
+  quoteFrozenRefundTip(client as unknown as PublicClient, 1n)
+
+describe("quoteFrozenRefundTip", () => {
+  it("prices the refund's measured gas at the relayer's quote price, with the wallet's margin", async () => {
+    const baseFee = parseGwei("10")
+    const client = fakeClient(baseFee)
+    const fees = await estimateL1OperationFeeValues(client as unknown as PublicClient)
+    const minPayout = gasCostAtQuotePrice(
+      FROZEN_REFUND_GAS + 2n * UINT256_EXTRA_CALLDATA_GAS,
+      { number: 7n, baseFeePerGas: baseFee },
+      fees,
+      weiToUSD(WEI_PER_ETH, ETH_USD),
+    )
+
+    const tip = await quote(client)
+
+    expect(tip).toEqual({
+      minPayout,
+      relayerTip: (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n,
+    })
+    // A 10 gwei base fee at $4,000 ETH asks for more than 100 DAI, not a fixed 0.1 DAI.
+    expect(tip.relayerTip).toBeGreaterThan(100n * 10n ** 18n)
+    expect(client.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({ address: priceFeedForChainId(1n).toString() }),
+    )
+  })
+
+  it("rises with the L1 base fee", async () => {
+    const low = await quote(fakeClient(parseGwei("1")))
+    const high = await quote(fakeClient(parseGwei("20")))
+    expect(high.relayerTip).toBeGreaterThan(low.relayerTip)
+  })
+
+  it("fails instead of quoting from a stale price", async () => {
+    await expect(quote(fakeClient(parseGwei("1"), NOW - 2n * 60n * 60n))).rejects.toThrow("stale")
+  })
+})
