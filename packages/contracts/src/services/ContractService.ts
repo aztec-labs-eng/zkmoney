@@ -631,9 +631,12 @@ export class ContractService {
         instanceClassId ??
         (resolvedName ? this.config?.contracts[resolvedName]?.classId : undefined)
       if (!classId) {
-        // A pot escrow is counterfactual, so no deploy publishes an instance of it, and a profile
-        // that predates pots pins no class for it: this build's bundle serves until one does.
-        if (resolvedName === DEFAULT_CONTRACTS.paylinkSplit)
+        // A pot escrow or a donation relay is counterfactual, so no deploy publishes an instance of
+        // it, and a profile that predates it pins no class: this build's bundle serves until one does.
+        if (
+          resolvedName === DEFAULT_CONTRACTS.paylinkSplit ||
+          resolvedName === DEFAULT_CONTRACTS.donationRelay
+        )
           return getHardcodedArtifact(resolvedName, this.options)
         throw new Error("Historical artifact lookup requires a pinned contract class")
       }

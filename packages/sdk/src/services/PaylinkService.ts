@@ -162,6 +162,7 @@ import {
   MAX_PAYLINK_NONCES_PER_DAY,
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
+import { deriveDonationRelay } from "./paylink/donationRelay.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 import {
   escrowInstancesForClasses,
@@ -3128,6 +3129,92 @@ export class PaylinkService extends ServiceBase {
    * What a wallet scans the sUSDS portal for, and what a member's add deposits under: each member's
    * fixed arrival commitment and salt, in roster order.
    */
+  // ─── Private donations ───────────────────────────────────────────────────────
+
+  /**
+   * Transaction 1 of a private donation: the donor's sponsored transfer of `amount` to the one-time
+   * relay `secret` makes, with empty meta. Only this PXE holds the relay's keys. Resolves once mined,
+   * so the relay's note is in a block when {@link releaseDonation} spends it.
+   */
+  public async fundDonationRelay(
+    secret: Fr,
+    amount: bigint,
+    sponsor: PaylinkSponsorContext,
+    options: { operationId?: string } = {},
+  ): Promise<{ relay: AztecAddress; txHash: string }> {
+    const { instance } = await this.registerDonationRelay(secret)
+    const { txHash } = await this.tokenService.sendTokenSponsored(
+      instance.address,
+      amount.toString(),
+      sponsor,
+      {
+        useRawAmount: true,
+        userAccount: this.asObsidionAccount(),
+        operationId: options.operationId,
+      },
+    )
+    return { relay: instance.address, txHash }
+  }
+
+  /**
+   * Transaction 2: the relay pays `pot` the `amount` it holds, tagged as the relay, with empty meta.
+   * It carries no signature: the relay is both the token's caller and `from`.
+   */
+  public async releaseDonation(
+    secret: Fr,
+    pot: AztecAddress,
+    amount: bigint,
+    sponsor: PaylinkSponsorContext,
+    options: { operationId?: string } = {},
+  ): Promise<string> {
+    const { instance, keys, artifact } = await this.registerDonationRelay(secret)
+    const relay = Contract.at(instance.address, artifact, this.wallet)
+    return this.sendSponsoredEscrowBatch({
+      sponsor,
+      instance,
+      interaction: relay.methods.donate!(this.tokenService.tokenAddress, pot, amount),
+      escrowSpendKeys: keys,
+      messagesFromEscrow: true,
+      kind: "send",
+      operationId: options.operationId,
+    })
+  }
+
+  /** What the relay `secret` makes holds now: a donation whose first transaction landed holds its amount. */
+  public async donationRelayBalance(secret: Fr): Promise<bigint> {
+    const { instance } = await this.registerDonationRelay(secret)
+    const token = await this.tokenService.getTokenContract()
+    const { result } = await token.methods.balance_of!(instance.address).simulate({
+      from: this.sender.getAddress(),
+      additionalScopes: [instance.address],
+    })
+    return BigInt(result as bigint)
+  }
+
+  private async registerDonationRelay(secret: Fr) {
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.donationRelay,
+    )
+    const { instance, keys } = await deriveDonationRelay(secret, artifact)
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: keys,
+    })
+    // The donor's transfer tags the relay's note as the donor; this lets this PXE find it.
+    await registerEscrowTagSecret({
+      wallet: this.wallet,
+      escrow: instance.address,
+      secret: await computeEscrowTagSecret({
+        instance,
+        keyMaterial: keys,
+        creator: this.sender.getAddress(),
+      }),
+    })
+    return { instance, keys, artifact }
+  }
+
   /**
    * A saving pot's address and arrival commitments from its link alone, for a reader with no wallet:
    * every add is a public portal deposit under one of these commitments.

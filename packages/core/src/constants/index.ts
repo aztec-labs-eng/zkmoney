@@ -39,6 +39,7 @@ export const DEFAULT_CONTRACTS = {
   paylinkEmail: "paylinkEmail",
   paylinkDirect: "paylinkDirect",
   paylinkSplit: "paylinkSplit",
+  donationRelay: "donationRelay",
   passwordFPC: "passwordFPC",
 } as const
 
@@ -52,6 +53,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.paylinkEmail,
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.paylinkSplit,
+  DEFAULT_CONTRACTS.donationRelay,
   DEFAULT_CONTRACTS.passwordFPC,
 ] as const
 

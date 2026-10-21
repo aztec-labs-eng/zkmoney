@@ -116,6 +116,7 @@ export {
   type PotArrival,
   type PotOutDestination,
 } from "./potArrivals.js"
+export { deriveDonationRelay, donationRelaySecret } from "./donationRelay.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
 export { paylinkL1Caller } from "./paylinkL1Claim.js"
 export type { PaylinkL1Payout, PaylinkL1Proof } from "./paylinkL1Claim.js"
