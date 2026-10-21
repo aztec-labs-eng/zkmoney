@@ -39,6 +39,7 @@ describe("sourceSipaSources", () => {
       const tuple = {
         portal: "0xabc",
         accountMetadataRegistry: "registry",
+        depositSIPAImplementation: "0xdef",
         forwardingTable,
       } as never
       const publicClient = {} as never
@@ -60,4 +61,19 @@ describe("sourceSipaSources", () => {
       )
     },
   )
+  it("finds no SIPAs on a deployment without SIPA implementations", async () => {
+    h.history.mockClear()
+    const sipaSources = vi.fn(async () => [])
+    await expect(
+      sourceSipaSources({
+        chain: { kind: "generation", session: { address: "account", sipaSources } as never },
+        tuple: { portal: "0xabc", accountMetadataRegistry: "registry" } as never,
+        publicClient: {} as never,
+        masterSecret: {} as never,
+        scanHead: 42n,
+      }),
+    ).resolves.toEqual([])
+    expect(h.history).not.toHaveBeenCalled()
+    expect(sipaSources).not.toHaveBeenCalled()
+  })
 })

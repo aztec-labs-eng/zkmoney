@@ -89,6 +89,7 @@ const tuple = {
   portal: "0xhistoric",
   l2Token: `0x${"0c".repeat(32)}`,
   accountMetadataRegistry: "registry",
+  depositSIPAImplementation: "0xdef",
   forwardingTable: "table",
 }
 const current = { portal: "0xcurrent", l2Token: "0xtok2", timestamp: "2026-08-14T10:00:00.000Z" }

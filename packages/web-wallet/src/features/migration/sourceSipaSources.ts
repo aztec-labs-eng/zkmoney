@@ -35,6 +35,8 @@ export interface SourceSipaScan {
 
 export async function sourceSipaSources(o: SourceSipaScan) {
   const { chain, tuple, publicClient } = o
+  // A deployment without SIPAs, such as Sky savings, has no resolver record to look up.
+  if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) return []
   const stealthPublicKey = deriveStealthKey(o.masterSecret).publicKey
   // An account-protocol deployment commits its SIPAs to the owner's L1 account.
   const recoveryAccount =
