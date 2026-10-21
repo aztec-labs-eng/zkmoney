@@ -182,8 +182,8 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
         current.status = "ready"
         rerender()
         // Later shares of this request, from Activity too, use the short link.
-        void RequestStorage.get()
-          .setShortLink(requestId, shortRequestUrl(current.seed))
+        void Promise.resolve()
+          .then(() => RequestStorage.get().setShortLink(requestId, shortRequestUrl(current.seed)))
           .catch((e: unknown) => console.warn("[request] short link not saved:", e))
       },
       (e: unknown) => {

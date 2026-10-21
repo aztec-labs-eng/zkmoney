@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const h = vi.hoisted(() => ({
   sendTx: vi.fn(),
+  setShortLink: vi.fn(async (_id: string, _url: string) => {}),
   announced: [] as string[],
 }))
 const wallet = { sendTx: h.sendTx }
@@ -15,6 +16,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ obsidionWallet: wallet }),
   useAccountContext: () => ({ obsidionAccount: account }),
   useContractServiceContext: () => ({ contractService: {} }),
+  RequestStorage: { get: () => ({ setShortLink: h.setShortLink }) },
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -114,6 +116,7 @@ describe("useShortRequestLink", () => {
     expect(hook().status).toBe("ready")
     expect(hook().qrUrl).toBe(hook().url)
     expect(hook().qrUrl).not.toBe(CODE.url)
+    expect(h.setShortLink).toHaveBeenLastCalledWith("0x0a1b", hook().url)
     expect(operationEntry(lastPublish())).toMatchObject({
       title: "Request link ready",
       description: "Request for any amount",
