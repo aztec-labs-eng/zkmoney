@@ -10,11 +10,22 @@ import vm from "node:vm"
 const CANONICAL = "wallet.staging.zk.money"
 const CREDENTIAL = "Basic dGVzdDpwYXNz"
 
+const RP = "staging.zk.money"
+const ASSET_LINKS = JSON.stringify([
+  {
+    relation: ["delegate_permission/common.get_login_creds"],
+    target: { namespace: "android_app", package_name: "money.zk.android.poc", sha256_cert_fingerprints: ["AA:BB"] },
+  },
+])
+
 /** Renders the function as Terraform would and returns its handler bound to a KVS with `keys`. */
-function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError = null) {
+function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError = null, rp = "", assetLinks = "[]") {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
     .replace("${wallet_hostname}", canonical)
     .replace("${basic_auth_required}", String(basicAuthRequired))
+    .replace("${rp_hostname}", rp)
+    // Terraform passes jsonencode(<json text>): a JS string literal.
+    .replace("${asset_links}", JSON.stringify(assetLinks))
     .replace("import cf from 'cloudfront';", "")
     .replace("import crypto from 'crypto';", "")
   const context = {
@@ -155,6 +166,33 @@ test("the bucket root is served on the exact wallet alias only", async () => {
     assert.equal((await handler(request(host, "/"))).statusCode, 404, host)
     assert.equal((await handler(request(host, "/svc/usage/events"))).statusCode, 404, host)
   }
+})
+
+test("RP host: only GET/HEAD /.well-known/assetlinks.json is served, without the credential", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, RP, ASSET_LINKS)
+  const get = await handler(request(RP, "/.well-known/assetlinks.json"))
+  assert.equal(get.statusCode, 200)
+  assert.equal(get.headers["content-type"].value, "application/json")
+  assert.deepEqual(JSON.parse(get.body), JSON.parse(ASSET_LINKS))
+  const head = await handler(request(RP, "/.well-known/assetlinks.json", undefined, "HEAD"))
+  assert.equal(head.statusCode, 200)
+  assert.equal(head.body, "")
+  for (const [uri, method] of [
+    ["/", "GET"],
+    ["/index.html", "GET"],
+    ["/svc/usage/events", "POST"],
+    ["/.well-known/webauthn", "GET"],
+    ["/.well-known/assetlinks.json", "POST"],
+  ]) {
+    assert.equal((await handler(request(RP, uri, CREDENTIAL, method))).statusCode, 404, `${method} ${uri}`)
+  }
+  // The wallet alias keeps its gate and never answers the asset links.
+  assert.equal((await handler(request(CANONICAL, "/.well-known/assetlinks.json"))).statusCode, 401)
+})
+
+test("RP host: without Android apps the apex is not special", async () => {
+  const handler = load({}, CANONICAL, false)
+  assert.equal((await handler(request(RP, "/.well-known/assetlinks.json"))).statusCode, 404)
 })
 
 test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
