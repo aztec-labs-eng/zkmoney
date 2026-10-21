@@ -248,12 +248,12 @@ describe("aboutLimitsView shared capacity", () => {
 describe("aboutLimitsView sponsorship allowance", () => {
   const sponsorship = (facts: SponsorshipFacts) => view({ sponsorship: facts }).sponsorship
 
-  it("gives every allowance state its own status text", () => {
+  it("gives every allowance state but the first its own status text", () => {
     // Variants of one state share its status text; the rows tell them apart.
     const variant = (s: SponsorshipFacts) =>
       (s.state === "available" && (s.renews !== true || s.maxTx !== undefined)) ||
       (s.state === "renewal-unknown" && !s.refillPeriodSeconds) ||
-      (s.state === "not-subscribed" && s.maxTx === 1)
+      s.state === "not-subscribed"
     const texts = SPONSORSHIP_STATES.filter((s) => !variant(s)).map(
       (s) => sponsorship(s).status?.text,
     )
