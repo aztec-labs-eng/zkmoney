@@ -202,7 +202,7 @@ export function DepositFromWalletModal({
       : undefined
   const valid = Number.isFinite(parsed) && parsed >= minimum && !!limits && !problem
   const charged = valid ? formatUnits(limits.sendAtomic, token.decimals) : undefined
-  // ponytail: sandbox always mints (TestERC20 faucet); the deployer account must be the one connected.
+  // ponytail: sandbox always mints from the token's open faucet, so any connected account can deposit.
   const ceiling = shortfall ?? balance
   const overspent =
     !isSandbox && !bridgeMode && !!charged && !!ceiling && amountExceedsBalance(charged, ceiling)

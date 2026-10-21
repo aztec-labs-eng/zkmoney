@@ -26,8 +26,8 @@ import {
   MockV3AggregatorBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
-  TestERC20Abi,
-  TestERC20Bytecode,
+  MintableTokenAbi,
+  MintableTokenBytecode,
   type OxidePortalContract,
   type PortalFactoryContract,
   type TeeRegistryContract,
@@ -206,9 +206,9 @@ export async function deploySandboxOxidePortalStack(
     const tokenHash = await walletClient.deployContract({
       account,
       chain: walletClient.chain!,
-      abi: TestERC20Abi,
-      bytecode: TestERC20Bytecode,
-      args: [options.tokenName ?? "BOLD", options.tokenSymbol ?? "BOLD", account.address],
+      abi: MintableTokenAbi,
+      bytecode: MintableTokenBytecode,
+      args: [options.tokenName ?? "BOLD", options.tokenSymbol ?? "BOLD", 18],
     })
     const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
     testToken = tokenReceipt.contractAddress!
@@ -426,7 +426,7 @@ export async function mintTestTokens(
 ): Promise<void> {
   const token = getContract({
     address: tokenAddress,
-    abi: TestERC20Abi,
+    abi: MintableTokenAbi,
     client: { public: publicClient, wallet: walletClient },
   })
   const hash = await token.write.mint([recipient, amount], {
