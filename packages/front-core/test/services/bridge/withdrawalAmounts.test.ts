@@ -14,8 +14,21 @@ import {
 const TIP = WITHDRAW_RELAYER_TIP.toString()
 
 describe("withdrawalAmounts", () => {
+  it("reads a 6-decimal token's record in its own decimals", () => {
+    const a = withdrawalAmounts({
+      tokenDecimals: 6,
+      amount: "120",
+      rawAmount: parseUnits("120", 6).toString(),
+      relayerTip: parseUnits("0.1", 6).toString(),
+    })
+    expect(a.grossAtomic).toBe(120_000_000n)
+    expect([a.grossDisplay, a.feeDisplay, a.netDisplay]).toEqual(["120", "0.1", "119.9"])
+    expect(withdrawalAmounts({ tokenDecimals: 6, amount: "2.5" }).grossAtomic).toBe(2_500_000n)
+  })
+
   it("splits the mined burn amount into the tip and what the recipient receives", () => {
     const a = withdrawalAmounts({
+      tokenDecimals: 18,
       amount: "120",
       rawAmount: parseUnits("120", 18).toString(),
       relayerTip: TIP,
@@ -33,7 +46,7 @@ describe("withdrawalAmounts", () => {
   })
 
   it("takes the gross from the typed amount when no raw amount was recorded", () => {
-    const a = withdrawalAmounts({ amount: "36.5", relayerTip: TIP })
+    const a = withdrawalAmounts({ tokenDecimals: 18, amount: "36.5", relayerTip: TIP })
 
     expect(a.grossAtomic).toBe(36500000000000000000n)
     expect(a.netAtomic).toBe(36400000000000000000n)
@@ -41,6 +54,7 @@ describe("withdrawalAmounts", () => {
 
   it("treats rawAmount and relayerTip as raw units, never parseUnits (encoding guard)", () => {
     const a = withdrawalAmounts({
+      tokenDecimals: 18,
       amount: "0",
       rawAmount: "120000000000000000000",
       relayerTip: TIP,
@@ -54,7 +68,11 @@ describe("withdrawalAmounts", () => {
   })
 
   it("reports no fee and net = gross for a record written without a tip", () => {
-    const a = withdrawalAmounts({ amount: "120", rawAmount: parseUnits("120", 18).toString() })
+    const a = withdrawalAmounts({
+      tokenDecimals: 18,
+      amount: "120",
+      rawAmount: parseUnits("120", 18).toString(),
+    })
 
     expect(a.feeKnown).toBe(false)
     expect(a.tipAtomic).toBe(0n)
@@ -64,6 +82,7 @@ describe("withdrawalAmounts", () => {
 
   it("adds the prover tip to the relayer tip", () => {
     const a = withdrawalAmounts({
+      tokenDecimals: 18,
       amount: "0.71",
       rawAmount: parseUnits("1.81", 18).toString(),
       relayerTip: TIP,
@@ -75,13 +94,18 @@ describe("withdrawalAmounts", () => {
 
     // A record that offered no prover tip splits on the relayer tip alone.
     expect(
-      withdrawalAmounts({ amount: "1", rawAmount: parseUnits("1", 18).toString(), relayerTip: TIP })
-        .proverTipAtomic,
+      withdrawalAmounts({
+        tokenDecimals: 18,
+        amount: "1",
+        rawAmount: parseUnits("1", 18).toString(),
+        relayerTip: TIP,
+      }).proverTipAtomic,
     ).toBe(0n)
   })
 
   it("adds the executor's fee to the tips", () => {
     const a = withdrawalAmounts({
+      tokenDecimals: 18,
       amount: "1.8",
       rawAmount: parseUnits("2", 18).toString(),
       relayerTip: TIP,
@@ -92,22 +116,28 @@ describe("withdrawalAmounts", () => {
     expect(a.netDisplay).toBe("1.8")
 
     // A record without an executor fee splits on the tips alone.
-    expect(withdrawalAmounts({ amount: "1", relayerTip: TIP }).withdrawalFeeAtomic).toBe(0n)
+    expect(
+      withdrawalAmounts({ tokenDecimals: 18, amount: "1", relayerTip: TIP }).withdrawalFeeAtomic,
+    ).toBe(0n)
   })
 
   it("clamps net to zero when the fee takes the whole amount", () => {
-    expect(withdrawalAmounts({ amount: "0.1", relayerTip: TIP }).netAtomic).toBe(0n)
-    expect(withdrawalAmounts({ amount: "0.05", relayerTip: TIP }).netAtomic).toBe(0n)
+    expect(withdrawalAmounts({ tokenDecimals: 18, amount: "0.1", relayerTip: TIP }).netAtomic).toBe(
+      0n,
+    )
+    expect(
+      withdrawalAmounts({ tokenDecimals: 18, amount: "0.05", relayerTip: TIP }).netAtomic,
+    ).toBe(0n)
   })
 
   it("is exact at 18dp (no float drift)", () => {
-    expect(withdrawalAmounts({ amount: "10.07", relayerTip: TIP }).netAtomic).toBe(
-      9970000000000000000n,
-    )
+    expect(
+      withdrawalAmounts({ tokenDecimals: 18, amount: "10.07", relayerTip: TIP }).netAtomic,
+    ).toBe(9970000000000000000n)
   })
 
   it("never throws on a malformed amount", () => {
-    const a = withdrawalAmounts({ amount: "not-a-number", relayerTip: TIP })
+    const a = withdrawalAmounts({ tokenDecimals: 18, amount: "not-a-number", relayerTip: TIP })
 
     expect(a.grossAtomic).toBe(0n)
     expect(a.netAtomic).toBe(0n)
@@ -116,6 +146,7 @@ describe("withdrawalAmounts", () => {
 
 describe("swapWithdrawalAmounts", () => {
   const swapRecord = {
+    tokenDecimals: 18,
     amount: "100.25",
     rawAmount: parseUnits("100.25", 18).toString(),
     relayerTip: TIP, // 0.1
@@ -126,7 +157,9 @@ describe("swapWithdrawalAmounts", () => {
   }
 
   it("is undefined for a direct withdrawal", () => {
-    expect(swapWithdrawalAmounts({ amount: "120", relayerTip: TIP })).toBeUndefined()
+    expect(
+      swapWithdrawalAmounts({ tokenDecimals: 18, amount: "120", relayerTip: TIP }),
+    ).toBeUndefined()
   })
 
   it("sums every pre-swap deduction into the fee and swaps the rest", () => {
@@ -143,6 +176,7 @@ describe("swapWithdrawalAmounts", () => {
 
   it("takes the gas share out of the route's input, and reports it with its ETH quote", () => {
     const s = swapWithdrawalAmounts({
+      tokenDecimals: 18,
       ...swapRecord,
       swapOutput: "USDC",
       swapDaiForGas: parseUnits("5", 18).toString(),
@@ -162,14 +196,18 @@ describe("swapWithdrawalAmounts", () => {
   })
 
   it("carries no estimate when the record has no quote", () => {
-    const s = swapWithdrawalAmounts({ ...swapRecord, swapEstimatedOut: undefined })!
+    const s = swapWithdrawalAmounts({
+      tokenDecimals: 18,
+      ...swapRecord,
+      swapEstimatedOut: undefined,
+    })!
 
     expect(s.feeKnown).toBe(true)
     expect(s.estimate).toBeUndefined()
   })
 
   it("reports the fee unknown on a record without the relayer tip", () => {
-    const s = swapWithdrawalAmounts({ ...swapRecord, relayerTip: undefined })!
+    const s = swapWithdrawalAmounts({ tokenDecimals: 18, ...swapRecord, relayerTip: undefined })!
 
     expect(s.feeKnown).toBe(false)
     expect(s.estimate).toBeUndefined()

@@ -258,6 +258,8 @@ export interface WithdrawalRecord {
 
   /** Token ticker for display. */
   tokenSymbol: string
+  /** Decimals of the burned token; every amount on the record is in its units. */
+  tokenDecimals: number
 
   /**
    * Finalization key: `sha256(burnTxHash ‖ withdrawMessageHash)` (a 0x-hex

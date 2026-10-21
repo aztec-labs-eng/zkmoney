@@ -4,7 +4,6 @@
  * settle pass claims its deposit on the destination token. Nothing here calls a contract itself.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   TokenService,
@@ -18,7 +17,6 @@ import {
 import {
   balanceScope,
   buildSavingsMove,
-  createOxideTeeSignerSource,
   quoteSavingsMove,
   readSkyFactoryPortals,
   readSavingsApy,
@@ -73,7 +71,7 @@ import {
 } from "../withdraw/withdrawGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
-import { txAmountCap } from "../token/oxideToken"
+import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 
 const SAVINGS_ASSET = "sUSDS"
 
@@ -227,17 +225,11 @@ export function moveSummary(
 
 /** The Savings deployment's co-signer, which a burn out of Savings and its release need. */
 export async function connectSavingsSigner(savings: OxideEnvTuple): Promise<RegisteredTeeSigner> {
-  const config = getConfig()
-  const signer = await createOxideTeeSignerSource({
-    l1RpcUrl: config.l1RpcUrl,
-    l1Chain: config.l1Chain,
-    // Savings' own TEE: Main's enclave cannot sign for the Savings portal.
-    transformEnclaveUrl: (url) =>
-      config.savingsEnclaveUrl ? `${config.savingsEnclaveUrl}/rpc` : url,
-    getTuple: () => savings,
-  }).load()
-  if (!signer) throw new Error("The Savings co-signer isn't reachable. Try again in a moment.")
-  return signer
+  try {
+    return await teeSignerOfToken(savings.l2Token)
+  } catch (cause) {
+    throw new Error("The Savings co-signer isn't reachable. Try again in a moment.", { cause })
+  }
 }
 
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
@@ -373,11 +365,12 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         recipient: build.escrow,
         recipientProvenance: "saved-recipient",
         recipientAlias: direction === "in" ? "Savings" : "Main Account",
-        amount: formatUnits(amount, DEFAULT_DECIMALS),
+        amount: formatUnits(amount, token.decimals),
         rawAmount: amount.toString(),
         relayerTip: priced.releaseTip.toString(),
         ...(priced.withdrawalFee ? { withdrawalFee: priced.withdrawalFee.toString() } : {}),
         tokenSymbol: token.symbol,
+        tokenDecimals: token.decimals,
         phase: "submitting",
         startTime: Date.now(),
         deployment: {

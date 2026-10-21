@@ -31,7 +31,10 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => SOURCE,
   l1PublicClient: () => L1,
 }))
-vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => 5166n * 10n ** 18n }))
+vi.mock("../src/features/token/oxideToken", () => ({
+  txAmountCap: async () => 5166n * 10n ** 18n,
+  oxideTokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
+}))
 vi.mock("../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
   withdrawalExecutor: async () => ({ fee: FEE }),

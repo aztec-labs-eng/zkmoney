@@ -24,6 +24,7 @@ export async function captureWithdrawal(
     recipient,
     amount,
     tokenSymbol: "DAI",
+    tokenDecimals: 18,
     recipientProvenance: "saved-recipient",
     phase: "submitting",
     startTime: Date.now(),

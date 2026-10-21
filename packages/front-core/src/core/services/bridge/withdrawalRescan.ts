@@ -11,7 +11,6 @@
 
 import { formatUnits, type Hash, type Hex } from "viem"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent, WithdrawEventSource } from "@obsidion/sdk"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { newWithdrawalLocalId, type WithdrawalStorage } from "./WithdrawalStorage"
@@ -21,6 +20,7 @@ export interface WithdrawalRescanDeps {
   source: WithdrawEventSource
   store: Pick<WithdrawalStorage, "load" | "getByL2TxHash" | "create" | "migrateExecutors">
   tokenSymbol: string
+  tokenDecimals: number
   /** The events' deployment, stamped on each rebuilt record with its burn's executor. */
   deployment?: Omit<WithdrawalDeployment, "executor">
   /** First block to scan. Default 1, the lowest PXE accepts. */
@@ -97,12 +97,13 @@ function rebuiltRecord(
     blockNumber: event.blockNumber,
     recipient: swap?.recipient ?? event.l1Recipient,
     recipientProvenance: "saved-recipient",
-    amount: formatUnits(event.amount, DEFAULT_DECIMALS),
+    amount: formatUnits(event.amount, deps.tokenDecimals),
     rawAmount: event.amount.toString(),
     relayerTip: event.relayerTip.toString(),
     ...(event.withdrawalFee > 0n ? { withdrawalFee: event.withdrawalFee.toString() } : {}),
     ...(event.proverTip > 0n ? { proverTip: event.proverTip.toString() } : {}),
     tokenSymbol: deps.tokenSymbol,
+    tokenDecimals: deps.tokenDecimals,
     phase: "l2_mined",
     startTime,
     ...(deps.deployment

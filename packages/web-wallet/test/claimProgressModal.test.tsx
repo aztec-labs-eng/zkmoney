@@ -42,6 +42,7 @@ const record = (over: Record<string, unknown> = {}) =>
     rawAmount: "20000000000000000000",
     relayerTip: "100000000000000000",
     tokenSymbol: WALLET_TOKEN_SYMBOL,
+    tokenDecimals: 18,
     phase: "finalizing_l1",
     startTime: 0,
     ...over,

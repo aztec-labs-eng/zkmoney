@@ -136,7 +136,10 @@ describe("runIntraRollupMigration", () => {
     vi.clearAllMocks()
     await store.clearAll()
     h.historicTokenContext.mockResolvedValue({
-      tokenService: { getBalance: async () => 85n * 10n ** 18n },
+      tokenService: {
+        getBalance: async () => 85n * 10n ** 18n,
+        fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }),
+      },
       teeSigner: {},
     })
     h.claimSponsorContext.mockResolvedValue({ fpcAddress: {} })

@@ -40,6 +40,15 @@ export function newWithdrawalLocalId(): string {
 type UpdatedListener = (record: WithdrawalRecord) => void
 type ListChangedListener = (records: WithdrawalRecord[]) => void
 
+/** Records stored without `tokenDecimals` all burned an 18-decimal token. */
+const UNSTAMPED_TOKEN_DECIMALS = 18
+
+function withTokenDecimals(record: WithdrawalRecord): WithdrawalRecord {
+  return record.tokenDecimals === undefined
+    ? { ...record, tokenDecimals: UNSTAMPED_TOKEN_DECIMALS }
+    : record
+}
+
 function keyForRecord(record: WithdrawalRecord): string {
   return record.localId.toLowerCase()
 }
@@ -115,6 +124,7 @@ export class WithdrawalStorage {
       keyOf: keyForRecord,
       sortBy: (r) => r.startTime,
       label: "WithdrawalStorage",
+      normalize: withTokenDecimals,
     })
   }
 

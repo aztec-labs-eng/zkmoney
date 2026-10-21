@@ -13,7 +13,6 @@ import {
   ContractService,
   ContractName,
   Network,
-  tokenDecimalsForNetwork,
   type RegisteredTeeSigner,
 } from "@obsidion/sdk"
 import { type TeeSignerSource } from "src/tee/teeSignerSource"
@@ -99,6 +98,10 @@ export const useAsset = (options?: UseAssetOptions) => {
   // re-reads TokenStorage (web never populates it otherwise).
   const [tokenRowsVersion, setTokenRowsVersion] = useState(0)
 
+  // The token service has not yet confirmed the active token's persisted decimals against its
+  // immutables. No balance counts as live meanwhile.
+  const [decimalsPending, setDecimalsPending] = useState(false)
+
   // Store-driven assets: BalanceStorage is written by WalletSyncCoordinator on every synced tick
   // and hydrates from cache on cold start, so a returning user sees their previous balance while
   // wallet/PXE init and the first tick are in flight. The hook only projects the store.
@@ -142,12 +145,19 @@ export const useAsset = (options?: UseAssetOptions) => {
           .filter((asset) => asset.balance > 0)
           .sort((a, b) => a.symbol.localeCompare(b.symbol)),
       )
-      setLiveAssetsLoaded(live)
+      setLiveAssetsLoaded(live && !decimalsPending)
     })()
     return () => {
       cancelled = true
     }
-  }, [balancesHydrated, cachedBalances, currentNetwork, obsidionAccount, tokenRowsVersion])
+  }, [
+    balancesHydrated,
+    cachedBalances,
+    currentNetwork,
+    obsidionAccount,
+    tokenRowsVersion,
+    decimalsPending,
+  ])
 
   // Initialize services and persist the wallet token's row
   useEffect(() => {
@@ -185,11 +195,6 @@ export const useAsset = (options?: UseAssetOptions) => {
             options?.relayerUrl,
             options?.relayerHeaders,
           )
-      setTokenService(newTokenService)
-
-      // Correct stale persisted decimals before the row is read by the projection above — see
-      // refreshStalePersistedTokenDecimals.
-      await refreshStalePersistedTokenDecimals()
       const tokenStorage = TokenStorage.get()
       const stored = await tokenStorage.getTokens()
       for (const symbol of options?.initialTokensToLoad ?? []) {
@@ -210,6 +215,8 @@ export const useAsset = (options?: UseAssetOptions) => {
           decimals: constEntry.decimals,
         })
       }
+      // Published once the rows exist: the decimals repair it starts checks the row this loop writes.
+      setTokenService(newTokenService)
       if (!cancelled) setTokenRowsVersion((v) => v + 1)
     }
 
@@ -335,7 +342,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         return {
           // Token's own decimals win, matching createAssetWithBalance so effective
           // decimals don't depend on which path built the asset. The active token's
-          // persisted decimals are refreshed to the live resolver value on init (see
+          // persisted decimals are refreshed to its immutables' decimals on init (see
           // refreshStalePersistedTokenDecimals); an old-address record keeps its real (possibly 6-dp) scale.
           ...constAssetParams,
           ...token,
@@ -346,14 +353,13 @@ export const useAsset = (options?: UseAssetOptions) => {
     loadGlobalTokens()
   }, [tokenService])
 
-  // Correct stale persisted DECIMALS for the ACTIVE token before it is read into
-  // the asset set. An upgraded install can carry a pre-cutover row against the
+  // Correct stale persisted DECIMALS for the ACTIVE token, and say whether it
+  // rewrote the row. An upgraded install can carry a pre-cutover row against the
   // current token address with 6-dp decimals (it touched staging on a 6-dp
   // build); left alone that wins in createAssetWithBalance and mis-scales
   // paylink escrow amounts by 10^12. Scoped to the active oxideToken address
   // ONLY — a symbol/name match would wrongly rewrite a legitimately different
-  // old-address record. Best-effort: any failure (address unresolved, storage
-  // error) is swallowed so a refresh can never block asset loading.
+  // old-address record. Throws when the metadata or storage cannot be read.
   //
   // Display identity is deliberately NOT repaired here. createAssetWithBalance
   // takes name/symbol/logo from the asset constant, so a row naming an older
@@ -361,22 +367,47 @@ export const useAsset = (options?: UseAssetOptions) => {
   // change into a silent migration of stored records. Decimals are different:
   // they are arithmetic, not presentation, and the row's value legitimately
   // wins downstream, so a wrong one has to be corrected at the source.
-  const refreshStalePersistedTokenDecimals = async () => {
-    const network = currentNetwork?.type
-    if (!network) return
-    try {
-      const activeAddress = await ContractService.getInstance().getContractAddress("oxideToken")
-      if (!activeAddress) return
-      const addressStr = activeAddress.toString()
-      const liveDecimals = tokenDecimalsForNetwork(network)
-      const persisted = (await TokenStorage.get().getTokens()).find((t) => t.address === addressStr)
-      if (persisted && persisted.decimals !== liveDecimals) {
-        await TokenStorage.get().addToken({ ...persisted, decimals: liveDecimals })
-      }
-    } catch (error) {
-      logger.warn("[useAsset] persisted token-row refresh skipped:", error)
-    }
+  const refreshStalePersistedTokenDecimals = async (service: TokenService): Promise<boolean> => {
+    const activeAddress = await ContractService.getInstance().getContractAddress("oxideToken")
+    if (!activeAddress) return false
+    const addressStr = activeAddress.toString()
+    const liveDecimals = (await service.fetchTokenInformation()).decimals
+    const persisted = (await TokenStorage.get().getTokens()).find((t) => t.address === addressStr)
+    if (!persisted || persisted.decimals === liveDecimals) return false
+    await TokenStorage.get().addToken({ ...persisted, decimals: liveDecimals })
+    return true
   }
+
+  // The rows render without waiting on the token's metadata read; a repaired row re-renders. A
+  // failed read retries with the init effect's backoff.
+  useEffect(() => {
+    setDecimalsPending(Boolean(tokenService))
+    if (!tokenService) return
+    let active = true
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    const repair = (attempt: number) =>
+      refreshStalePersistedTokenDecimals(tokenService).then(
+        (repaired) => {
+          if (!active) return
+          if (repaired) setTokenRowsVersion((v) => v + 1)
+          setDecimalsPending(false)
+        },
+        (error) => {
+          if (!active) return
+          const delay = Math.min(4000 * 2 ** attempt, 60_000)
+          logger.warn(
+            `[useAsset] token decimals check failed; retrying in ${delay / 1000}s:`,
+            error,
+          )
+          retryTimer = setTimeout(() => void repair(attempt + 1), delay)
+        },
+      )
+    void repair(0)
+    return () => {
+      active = false
+      clearTimeout(retryTimer)
+    }
+  }, [tokenService])
 
   /** Sync the chain view now; the balance lands through the store projection above. */
   const loadAssets = useCallback(async () => {
@@ -393,9 +424,9 @@ export const useAsset = (options?: UseAssetOptions) => {
     const balanceAtomic = balances[token.address] ?? 0n
     // A token's own decimals win over the network-derived constants, so each
     // token renders at its real scale. The active token's persisted decimals are
-    // refreshed to the live resolver value on init (see
-    // refreshStalePersistedTokenDecimals) before this runs, so an upgraded install's
-    // stale 6-dp row can't shadow the 18-dp source here.
+    // refreshed to its immutables' decimals on init (see
+    // refreshStalePersistedTokenDecimals), which re-renders a stale row once
+    // repaired.
     const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
     const balance = decimals > 0 ? Number(balanceAtomic) / 10 ** decimals : Number(balanceAtomic)
 

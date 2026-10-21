@@ -9,8 +9,14 @@ import {
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useActionGuard } from "../../features/actionGate"
+import { isDemoMode } from "../../dev/demoFlag"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import {
+  DEFAULT_DECIMALS,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+  WALLET_TOKEN_SYMBOL,
+} from "@obsidion/core/constants"
+import type { TokenService } from "@obsidion/sdk"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -54,6 +60,7 @@ import {
   worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityCsvSources,
+  type ActivityCsvToken,
   type SavingsCsvSources,
   type ActivityItem,
   type BridgeActivityItem,
@@ -503,10 +510,10 @@ export interface ActivityEntriesState {
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
   requestsUnavailable: boolean
   detailModals: ReactNode
-  /** The stored records behind the feed, for the accounting export. */
-  csvSources: ActivityCsvSources
-  /** The Savings feed's moves and their burns, for its export. */
-  savingsCsvSources: SavingsCsvSources
+  /** The stored records behind the feed, for the accounting export; undefined until the Main token's metadata is read. */
+  csvSources?: ActivityCsvSources
+  /** The Savings feed's moves and their burns, for its export; undefined like `csvSources`. */
+  savingsCsvSources?: SavingsCsvSources
 }
 
 /**
@@ -594,11 +601,50 @@ function tagPriceOf(record: { registrationFee?: string }): bigint {
   return fee > sweepFee ? fee - sweepFee : 0n
 }
 
+/** Demo mode boots no token service; its fixtures are in the wallet token. */
+const DEMO_WALLET_TOKEN: ActivityCsvToken = {
+  symbol: WALLET_TOKEN_SYMBOL,
+  decimals: DEFAULT_DECIMALS,
+}
+
+/** How long a failed read of the Main token's metadata waits before reading again. */
+const WALLET_TOKEN_RETRY_MS = 10_000
+
+/** The Main token's symbol and decimals, which the exports report in. A failed read is retried. */
+function useWalletToken(
+  tokenService: Pick<TokenService, "fetchTokenInformation"> | null | undefined,
+): ActivityCsvToken | undefined {
+  const [token, setToken] = useState<ActivityCsvToken>()
+  useEffect(() => {
+    setToken(undefined)
+    if (!tokenService) return
+    let live = true
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const read = () =>
+      tokenService.fetchTokenInformation().then(
+        ({ symbol, decimals }) => live && setToken({ symbol, decimals }),
+        (err: unknown) => {
+          console.warn("[activity] token metadata unavailable:", err)
+          if (live) retry = setTimeout(read, WALLET_TOKEN_RETRY_MS)
+        },
+      )
+    void read()
+    return () => {
+      live = false
+      clearTimeout(retry)
+    }
+  }, [tokenService])
+  return token
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService, activeTokenAddress, balanceReadAt } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
+  const walletToken =
+    useWalletToken(tokenService) ??
+    (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
@@ -1374,8 +1420,8 @@ export function useActivityEntries(): ActivityEntriesState {
       (directory.hydrated || directory.failed) &&
       !catchingUp,
     requestsUnavailable: directory.failed,
-    csvSources: { transactions, items, requests },
-    savingsCsvSources: { moves: savingsMoves, burns },
+    csvSources: walletToken && { walletToken, transactions, items, requests },
+    savingsCsvSources: walletToken && { walletToken, moves: savingsMoves, burns },
     detailModals: (
       <>
         {registrationDeposit?.modal}

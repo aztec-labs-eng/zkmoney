@@ -196,6 +196,22 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     updatePersistedIdentity(identity, { l2Address })
   }
 
+  // The token's metadata comes from its portal's immutables, so the manifest's deployment is wired
+  // before the first read.
+  const tuple = await loadOxideManifestTuple({
+    manifestUrl: opts.oxidePointer.manifestUrl,
+    portal: opts.oxidePointer.portal,
+    expectedGitSha: opts.oxidePointer.expectedGitSha,
+    network: network as Network,
+  })
+  // Read-only viem surface; the mnemonic is anvil's public dev one (sandbox) and
+  // is only used to satisfy the extended-client account slot, never to sign.
+  const l1Client = createExtendedL1Client(
+    [opts.l1RpcUrl],
+    "test test test test test test test test test test test junk",
+  )
+  const portal = new OxidePortalContract(l1Client, tuple.portal as `0x${string}`)
+  TokenService.setImmutablesSource(() => readOxideTokenImmutables(portal))
   // TokenService owns contract registration, artifact lookup, decimal
   // handling, AND the L1<->L2 bridge surface. The
   // wallet uses the same service, so the bot stays in lock-step with the
@@ -203,24 +219,9 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const tokenService = await TokenService.create(backend, account)
   const tokenInfo = await tokenService.fetchTokenInformation()
 
-  // Sends dispatch through the oxide TEE co-signer and need the token's immutables; wire both from
-  // the manifest's deployment. Fail-soft: receive/verify flows don't need it, and the sdk throws a
-  // clear error if a send runs without one.
+  // Sends dispatch through the oxide TEE co-signer. Fail-soft: receive/verify flows don't need it,
+  // and the sdk throws a clear error if a send runs without one.
   try {
-    const tuple = await loadOxideManifestTuple({
-      manifestUrl: opts.oxidePointer.manifestUrl,
-      portal: opts.oxidePointer.portal,
-      expectedGitSha: opts.oxidePointer.expectedGitSha,
-      network: network as Network,
-    })
-    // Read-only viem surface; the mnemonic is anvil's public dev one (sandbox) and
-    // is only used to satisfy the extended-client account slot, never to sign.
-    const l1Client = createExtendedL1Client(
-      [opts.l1RpcUrl],
-      "test test test test test test test test test test test junk",
-    )
-    const portal = new OxidePortalContract(l1Client, tuple.portal as `0x${string}`)
-    TokenService.setImmutablesSource(() => readOxideTokenImmutables(portal))
     const teeSigner = await loadTeeSigner(tuple.enclaveUrl, tuple.portal as `0x${string}`, l1Client)
     tokenService.setTeeSigner(teeSigner)
     log.info("TEE signer connected", { enclaveUrl: tuple.enclaveUrl })

@@ -1,5 +1,4 @@
 import { formatUnits, parseUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalRecord } from "./types"
 
 /**
@@ -10,7 +9,7 @@ import type { WithdrawalRecord } from "./types"
  * the burn offered one, the executor's fee, and the relayer tip the executor pays out of the rest.
  *
  * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `relayerTip`,
- * `withdrawalFee` and `proverTip` are raw base-unit strings.
+ * `withdrawalFee` and `proverTip` are raw base-unit strings, all in units of `tokenDecimals`.
  */
 export interface WithdrawalAmounts {
   grossAtomic: bigint
@@ -32,7 +31,7 @@ export interface WithdrawalAmounts {
 
 type WithdrawalAmountFields = Pick<
   WithdrawalRecord,
-  "amount" | "rawAmount" | "relayerTip" | "proverTip" | "withdrawalFee"
+  "amount" | "rawAmount" | "relayerTip" | "proverTip" | "withdrawalFee" | "tokenDecimals"
 >
 
 export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmounts {
@@ -43,7 +42,9 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
     feeKnown && record.withdrawalFee != null ? BigInt(record.withdrawalFee) : 0n
 
   const grossAtomic =
-    record.rawAmount != null ? BigInt(record.rawAmount) : parseAmount(record.amount)
+    record.rawAmount != null
+      ? BigInt(record.rawAmount)
+      : parseAmount(record.amount, record.tokenDecimals)
 
   // The portal takes the prover tip; the executor takes its fee and pays the relayer tip out of the rest.
   const feeAtomic = proverTipAtomic + withdrawalFeeAtomic + tipAtomic
@@ -58,9 +59,9 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
     feeAtomic,
     netAtomic,
     feeKnown,
-    grossDisplay: formatUnits(grossAtomic, DEFAULT_DECIMALS),
-    feeDisplay: formatUnits(feeAtomic, DEFAULT_DECIMALS),
-    netDisplay: formatUnits(netAtomic, DEFAULT_DECIMALS),
+    grossDisplay: formatUnits(grossAtomic, record.tokenDecimals),
+    feeDisplay: formatUnits(feeAtomic, record.tokenDecimals),
+    netDisplay: formatUnits(netAtomic, record.tokenDecimals),
   }
 }
 
@@ -117,7 +118,7 @@ export function swapWithdrawalAmounts(
     gasAtomic > 0n
       ? {
           daiAtomic: gasAtomic,
-          daiDisplay: formatUnits(gasAtomic, DEFAULT_DECIMALS),
+          daiDisplay: formatUnits(gasAtomic, record.tokenDecimals),
           ...(record.swapEstimatedGasOut != null
             ? { ethOutDisplay: formatUnits(BigInt(record.swapEstimatedGasOut), 18) }
             : {}),
@@ -137,7 +138,7 @@ export function swapWithdrawalAmounts(
       outAtomic,
       outDecimals: record.swapOutputDecimals,
       outDisplay,
-      rate: Number(outDisplay) / Number(formatUnits(swapInputAtomic, DEFAULT_DECIMALS)),
+      rate: Number(outDisplay) / Number(formatUnits(swapInputAtomic, record.tokenDecimals)),
     }
   }
 
@@ -147,17 +148,17 @@ export function swapWithdrawalAmounts(
     feeKnown,
     swapInputAtomic,
     ...(gas ? { gas } : {}),
-    grossDisplay: formatUnits(grossAtomic, DEFAULT_DECIMALS),
-    feeDisplay: formatUnits(feeAtomic, DEFAULT_DECIMALS),
+    grossDisplay: formatUnits(grossAtomic, record.tokenDecimals),
+    feeDisplay: formatUnits(feeAtomic, record.tokenDecimals),
     estimate,
   }
 }
 
 // A corrupt/legacy `amount` must not crash the detail sheet — mirror the degrade-to-zero posture
 // of the deposit amounts helper.
-function parseAmount(amount: string): bigint {
+function parseAmount(amount: string, decimals: number): bigint {
   try {
-    return parseUnits(amount, DEFAULT_DECIMALS)
+    return parseUnits(amount, decimals)
   } catch {
     return 0n
   }

@@ -70,7 +70,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 }))
 vi.mock("../src/features/token/oxideToken", () => ({
   currentTxAmountCap: async () => TX_AMOUNT_CAP,
-  portalDomain: async () => ({}),
+  portalDomainOfToken: async () => ({}),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
@@ -118,7 +118,7 @@ const deps = () =>
     contractService: {},
     screener: { screen: async () => ({ compliant: true }) },
     tokenService: {
-      fetchTokenInformation: async () => ({ symbol: "DAI" }),
+      fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }),
       getTokenContract: vi.fn(async () => ({}) as never),
       exitToL1PrivateSponsored: vi.fn(async () => ({
         txHash: L2_TX,

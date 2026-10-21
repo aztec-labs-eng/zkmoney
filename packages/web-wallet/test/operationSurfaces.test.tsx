@@ -230,6 +230,7 @@ describe("the panel", () => {
         recipientProvenance: "saved-recipient",
         amount: "25",
         tokenSymbol: "DAI",
+        tokenDecimals: 18,
         phase: "submitting",
         startTime: 1,
       })

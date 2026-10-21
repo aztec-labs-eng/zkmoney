@@ -79,6 +79,7 @@ function burn(phase: WithdrawalPhase, endTime?: number): WithdrawalRecord {
     relayerTip: (10n ** 17n).toString(),
     arrivalFee: (3n * 10n ** 17n).toString(),
     tokenSymbol: "DAI",
+    tokenDecimals: 18,
     phase,
     startTime: 1_000,
     endTime,
