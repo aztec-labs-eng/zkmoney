@@ -112,15 +112,15 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     l2Gas: 678112,
   },
   "subscribe[registration,authorize_intents,test_token.transfer]": {
-    daGas: 5600,
-    l2Gas: 693700,
+    daGas: 5568,
+    l2Gas: 677700,
   },
   "subscribe[registration,authorize_intents]": {
-    daGas: 1440,
-    l2Gas: 527400,
+    daGas: 1408,
+    l2Gas: 511400,
   },
   "subscribe[registration,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]": {
-    daGas: 1440,
-    l2Gas: 708912,
+    daGas: 1408,
+    l2Gas: 678112,
   },
 } /* TABLE_END */
