@@ -7,14 +7,14 @@
 
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
-import { getAddress, type Address } from "viem"
+import { getAddress, isAddressEqual, type Address } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { WithdrawalExecutor } from "../oxide/withdrawalExecutor.js"
 import { predictSwapEscrow, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
 import {
   decodeWithdrawalMemo,
@@ -22,10 +22,14 @@ import {
   type SwapWithdrawalMemo,
 } from "./withdrawalMemo.js"
 
-/** One recovered withdrawal of the scanned account, through the deployment's plain withdrawal executor. */
+/** One recovered withdrawal of the scanned account, through one of its portal's withdrawal executors. */
 export interface ScannedWithdrawEvent {
   txHash: string
   blockNumber: number
+  /** The executor the burn pays. */
+  executor: Address
+  /** What that executor takes from the withdrawal. */
+  withdrawalFee: bigint
   /** The L1 address the executor pays: the recipient, or the escrow of a swap or a Sky move. */
   l1Recipient: Address
   /** Raw base-unit amount the burn removed. */
@@ -77,11 +81,15 @@ export function createWithdrawEventSource(deps: {
   wallet: ObsidionWallet
   portal: PortalDomain
   accountAddress: string
-  plainWithdrawalExecutor: string
+  /**
+   * The terms of an executor a burn names. A burn through an executor of another portal, or one whose
+   * terms cannot be read, is skipped; a later scan finds it again.
+   */
+  readExecutor(address: Address): Promise<WithdrawalExecutor>
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
-  const executor = EthAddress.fromString(deps.plainWithdrawalExecutor)
   const node = deps.wallet.node
+  const portal = getAddress(deps.portal.l1Portal.toString())
   return {
     headBlock: async () => Number(await node.getBlockNumber()),
     async listWithdrawals(fromBlock, toBlockExclusive) {
@@ -94,9 +102,17 @@ export function createWithdrawEventSource(deps: {
         recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
         filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
       })
+      const executors = new Map<Address, Promise<WithdrawalExecutor | undefined>>()
       const scanned: ScannedWithdrawEvent[] = []
       for (const { txHash, finalizationData, memo } of withdrawals) {
-        if (!finalizationData.executor.equals(executor)) continue
+        const address = getAddress(finalizationData.executor.toString())
+        let read = executors.get(address)
+        if (!read) {
+          read = deps.readExecutor(address).catch(() => undefined)
+          executors.set(address, read)
+        }
+        const executor = await read
+        if (!executor || !isAddressEqual(executor.portal, portal)) continue
         const { blockNumber } = await node.getTxReceipt(txHash)
         if (blockNumber === undefined) continue
         const { recipient, relayerTip } = decodePlainWithdrawalPayload(finalizationData.userPayload)
@@ -105,6 +121,8 @@ export function createWithdrawEventSource(deps: {
         scanned.push({
           txHash: txHash.toString(),
           blockNumber: Number(blockNumber),
+          executor: executor.address,
+          withdrawalFee: executor.fee,
           l1Recipient,
           amount: finalizationData.amount,
           proverTip: finalizationData.proverTip,

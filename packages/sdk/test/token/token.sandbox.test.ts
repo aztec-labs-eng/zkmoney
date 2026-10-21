@@ -31,6 +31,7 @@ import { collectAccountingEffects, type Operation } from "../../src/oxide/index.
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { planWithdrawal, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { shouldProfile } from "../utils/testFlags.js"
 import { inspectTransaction } from "../utils/txInspector.js"
@@ -81,10 +82,9 @@ describe("TokenService (OxideToken)", () => {
     deployerAccount = sandbox.accounts[0]!
     recipientAccount = sandbox.accounts[1]!
     userAccount = sandbox.accounts[2]!
-    // The harness executor takes no fee.
     plainWithdrawal = {
       executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
-      fee: 0n,
+      fee: HARNESS_WITHDRAWAL_FEE,
     }
     networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })

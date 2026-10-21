@@ -22,7 +22,20 @@ const bridge = vi.hoisted(() => ({
   isDesktopL1SubmitActive: vi.fn(() => false),
 }))
 
+const sdk = vi.hoisted(() => ({
+  buildWithdrawFinalizationCall: vi.fn(),
+  portalDomain: vi.fn(async (portal: string) => ({ l1Portal: portal })),
+}))
+
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  buildWithdrawFinalizationCall: sdk.buildWithdrawFinalizationCall,
+}))
+vi.mock("../src/features/token/oxideToken", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/token/oxideToken")>()),
+  portalDomain: sdk.portalDomain,
+}))
 vi.mock("../src/platform/desktopBridge", () => bridge)
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -202,6 +215,67 @@ describe("selfFinalize", () => {
       "A relayer releases a link's withdrawal.",
     )
     await expect(selfFinalize(record(), null)).rejects.toThrow(/Unlock your wallet/)
+  })
+
+  describe("the executor the release goes through", () => {
+    const LISTED = `0x${"e8".repeat(20)}`
+    const wallet = { node: {}, signer: {}, wallet: {}, owner: {} } as never
+
+    beforeEach(() => {
+      vi.clearAllMocks()
+      bridge.isDesktopL1SubmitActive.mockReturnValue(false)
+      l1Clients.getL1Clients.mockResolvedValue({
+        walletClient: { sendTransaction: vi.fn(async () => L1_TX) },
+        publicClient: { waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })) },
+        account: WALLET,
+        chain: { id: 11155111 },
+      })
+      sdk.buildWithdrawFinalizationCall.mockRejectedValue(new Error("stop at the builder"))
+    })
+
+    const executorOf = async (patch: Partial<WithdrawalRecord>) => {
+      await expect(
+        selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, { from: WALLET }),
+      ).rejects.toThrow("stop at the builder")
+      return sdk.buildWithdrawFinalizationCall.mock.calls[0]![0].executor
+    }
+
+    it("is the record's own, after its bridge lists another", async () => {
+      const burned = `0x${"e1".repeat(20)}` as Hex
+      expect(
+        await executorOf({ deployment: { portal: PORTAL, l2Token: "0x2a", executor: burned } }),
+      ).toBe(burned)
+    })
+
+    it("is the listed one for a record from before executor stamps", async () => {
+      expect(await executorOf({ deployment: { portal: PORTAL, l2Token: "0x2a" } })).toBe(LISTED)
+      sdk.buildWithdrawFinalizationCall.mockClear()
+      expect(await executorOf({})).toBe(LISTED)
+    })
+
+    it("releases a burn on a retired deployment on its own portal, through its own executor", async () => {
+      const retired = `0x${"0d".repeat(20)}` as Address
+      const burned = `0x${"e1".repeat(20)}` as Hex
+      expect(
+        await executorOf({ deployment: { portal: retired, l2Token: "0x2a", executor: burned } }),
+      ).toBe(burned)
+      expect(sdk.portalDomain).toHaveBeenCalledWith(retired)
+      expect(sdk.buildWithdrawFinalizationCall.mock.calls[0]![0].portal).toEqual({
+        l1Portal: retired,
+      })
+    })
+
+    it("refuses a record from before executor stamps made on another deployment", async () => {
+      const retired = `0x${"0d".repeat(20)}` as Address
+      await expect(
+        selfFinalize(
+          record({ withdrawalId: undefined, deployment: { portal: retired, l2Token: "0x2a" } }),
+          wallet,
+          { from: WALLET },
+        ),
+      ).rejects.toThrow("made on an earlier deployment")
+      expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
+    })
   })
 })
 

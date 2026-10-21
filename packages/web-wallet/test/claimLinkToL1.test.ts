@@ -58,7 +58,10 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   }),
 }))
 vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => TX_AMOUNT_CAP }))
-vi.mock("../src/features/withdraw/withdrawalFee", () => ({ withdrawalExecutorFee: async () => FEE }))
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => FEE,
+  withdrawalExecutor: async () => ({ fee: FEE }),
+}))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),

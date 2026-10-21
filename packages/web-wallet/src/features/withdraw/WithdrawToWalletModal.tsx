@@ -31,6 +31,7 @@ import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   settledFloor,
+  ExecutorFeeNote,
   SwapFeeNote,
   SwapGasWarning,
   useSwapSimulation,
@@ -382,6 +383,7 @@ export function WithdrawToWalletModal({
               <span>Withdrawal fee</span>
               <b style={{ fontSize: 14 }}>{feeFigure}</b>
             </div>
+            <ExecutorFeeNote state={quote} />
             {receiveOption.direct ? (
               quote.status === "unavailable" && <Warning title={FEE_UNAVAILABLE_COPY} />
             ) : (

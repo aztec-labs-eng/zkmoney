@@ -32,6 +32,7 @@ import {
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type TokenService,
+  type WithdrawalExecutorKind,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
@@ -67,7 +68,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import { withdrawalExecutorFee } from "./withdrawalFee"
+import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -88,14 +89,16 @@ function l1Client() {
   return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
 }
 
-/** The live deployment's withdrawal coordinates, stamped on every new record. */
+/** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
 export async function currentDeployment(
   source?: OxideEnvTuple,
 ): Promise<WithdrawalDeployment | undefined> {
   const config = getConfig()
   const tuple = source ?? (await getOxideTuple(config))
   const wiring = resolveWithdrawalWiring(tuple)
-  return wiring ? { portal: wiring.portal, l2Token: wiring.l2Token } : undefined
+  return wiring
+    ? { portal: wiring.portal, l2Token: wiring.l2Token, executor: wiring.plainWithdrawalExecutor }
+    : undefined
 }
 
 /**
@@ -150,11 +153,16 @@ export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
+  /** The kind of executor the deployment's bridge deploys; plain when absent. */
+  executorKind?: WithdrawalExecutorKind
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
 }
 
-/** Each token's pass, kept for the page load; a failed one is dropped so a later mount tries again. */
+/**
+ * Each token's pass, kept for the page load. A failed one, or one that skipped a burn whose
+ * executor it could not read, is dropped so a later call tries again.
+ */
 const rescans = new Map<string, Promise<WithdrawalRecord[]>>()
 
 /**
@@ -173,11 +181,12 @@ export async function rescanWithdrawals(
     const key = token.tuple?.l2Token ?? "main"
     let pass = rescans.get(key)
     if (!pass) {
-      const made = rescanToken(wallet, token)
-      rescans.set(key, made)
-      made.catch(() => {
+      const forget = () => {
         if (rescans.get(key) === made) rescans.delete(key)
-      })
+      }
+      const made = rescanToken(wallet, token, forget)
+      rescans.set(key, made)
+      made.catch(forget)
       pass = made
     }
     rebuilt.push(...(await pass))
@@ -187,7 +196,8 @@ export async function rescanWithdrawals(
 
 async function rescanToken(
   wallet: ObsidionWallet,
-  { tokenService, tuple, label }: RescanToken,
+  { tokenService, tuple, label, executorKind = "plain" }: RescanToken,
+  forget: () => void,
 ): Promise<WithdrawalRecord[]> {
   const identity = loadWalletIdentity()
   if (!identity) return []
@@ -202,15 +212,16 @@ async function rescanToken(
       wallet,
       portal: await portalDomain(deployment.portal as Address),
       accountAddress: identity.address,
-      plainWithdrawalExecutor: wiring.plainWithdrawalExecutor,
+      // Every executor the account's burns name, not only the one the bridge lists today.
+      readExecutor: (address) =>
+        withdrawalExecutorAt(address, executorKind).catch((err) => {
+          forget()
+          throw err
+        }),
     }),
     store: getWithdrawalStore(),
     tokenSymbol: token.symbol,
-    // A Savings burn releases through the Sky withdrawal executor, which takes no fee.
-    ...(tuple ? {} : { withdrawalFee: await withdrawalExecutorFee(deployment) }),
-    deployment: tuple
-      ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
-      : await currentDeployment(),
+    deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
         `[withdrawGateway] rescan ${

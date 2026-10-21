@@ -6,14 +6,15 @@ import {
   SwapTipExceedsInputError,
   type RelayerTipEstimate,
   type SwapEscrowOutput,
+  type WithdrawalExecutor,
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import { Warning } from "../../ui/Warning"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { tokenAmount, usdFigure } from "../../ui/format"
+import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
-import { activeWithdrawalFee, withdrawalExecutorFee } from "./withdrawalFee"
+import { activeWithdrawalExecutor, withdrawalExecutor } from "./withdrawalFee"
 
 /** The market fee a swap's relayer tip was priced at. */
 export type SwapGas = Pick<RelayerTipEstimate, "baseFee" | "priorityFee">
@@ -22,6 +23,8 @@ export type SwapGas = Pick<RelayerTipEstimate, "baseFee" | "priorityFee">
 export interface WithdrawalFee {
   /** What the plain withdrawal executor keeps from the burn. */
   withdrawalFee: bigint
+  /** Who the executor pays `withdrawalFee` to. Absent when it names nobody. */
+  feeBeneficiary?: Address
   /** What the plain withdrawal executor pays whoever finalizes the release on L1. */
   withdrawalRelayerTip: bigint
   /** DAI the escrow commits to paying whoever runs the swap: 1.1x the relayer's simulated floor.
@@ -120,14 +123,18 @@ function swapSimulator(client: PublicClient, tuple: OxideEnvTuple): SwapOnWithdr
   return simulatorCache.simulator
 }
 
+/** The executor terms a quote prices: its fee, and who receives it. */
+export type ExecutorTerms = Pick<WithdrawalExecutor, "fee" | "beneficiary">
+
 function routeFee(
   proverTip: bigint,
-  withdrawalFee: bigint,
+  { fee: withdrawalFee, beneficiary }: ExecutorTerms,
   tip?: RelayerTipEstimate,
 ): WithdrawalFee {
   const swapRelayerTip = tip?.relayerTip ?? 0n
   return {
     withdrawalFee,
+    ...(beneficiary ? { feeBeneficiary: beneficiary } : {}),
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     swapRelayerTip,
     ...(tip ? { swapGas: { baseFee: tip.baseFee, priorityFee: tip.priorityFee } } : {}),
@@ -151,8 +158,9 @@ export async function simulateSwapForTuple(
   const simulator = swapSimulator(l1PublicClient(getConfig()), tuple)
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
-  const withdrawalFee = await withdrawalExecutorFee(tuple)
-  const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(proverTip, withdrawalFee, tip)
+  const executor = await withdrawalExecutor(tuple)
+  const withdrawalFee = executor.fee
+  const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(proverTip, executor, tip)
   // An amount the withdrawal's fee, its tips and the gas swap consume cannot be simulated; price
   // the route instead.
   const exact =
@@ -199,7 +207,7 @@ export function useSwapSimulation({
   network,
   sourceKey = "active",
   simulate = simulateSwap,
-  readFee = activeWithdrawalFee,
+  readExecutor = activeWithdrawalExecutor,
   proverTip = 0n,
   daiForGas = 0n,
   debounceMs = 300,
@@ -212,8 +220,8 @@ export function useSwapSimulation({
   network: Network
   sourceKey?: string
   simulate?: SimulateSwap
-  /** The source executor's withdrawal fee. */
-  readFee?: () => Promise<bigint>
+  /** The source executor's fee and beneficiary. */
+  readExecutor?: () => Promise<ExecutorTerms>
   /** Offered on the burn; every route's fee includes it. */
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient; the route then always rides an escrow. */
@@ -241,26 +249,26 @@ export function useSwapSimulation({
     route: string
     state: WithdrawalQuoteState
   }>({ key: requestKey, scope, route, state: { status: "idle" } })
-  const [executorFee, setExecutorFee] = useState<{ scope: string; fee?: bigint }>()
+  const [executorRead, setExecutorRead] = useState<{ scope: string; executor?: ExecutorTerms }>()
   useEffect(() => {
     let active = true
-    readFee().then(
-      (fee) => active && setExecutorFee({ scope, fee }),
-      () => active && setExecutorFee({ scope }),
+    readExecutor().then(
+      (executor) => active && setExecutorRead({ scope, executor }),
+      () => active && setExecutorRead({ scope }),
     )
     return () => {
       active = false
     }
-  }, [readFee, scope])
-  const feeRead = executorFee?.scope === scope ? executorFee : undefined
+  }, [readExecutor, scope])
+  const feeRead = executorRead?.scope === scope ? executorRead : undefined
   const directState = (amount?: bigint): WithdrawalQuoteState =>
     !feeRead
       ? { status: "loading" }
-      : feeRead.fee === undefined
+      : feeRead.executor === undefined
       ? { status: "unavailable" }
       : {
           status: "ready",
-          fee: routeFee(proverTip, feeRead.fee),
+          fee: routeFee(proverTip, feeRead.executor),
           estimate: echoEstimate(amount),
         }
 
@@ -392,6 +400,24 @@ export function SwapFeeNote({ state }: { state: WithdrawalQuoteState }) {
   return (
     <small className="ww-withdraw__fee-note">
       Includes {tip} for L1 gas{swapGasDetail(state.fee.swapGas)}.
+    </small>
+  )
+}
+
+/** What the executor keeps from the withdrawal, and who receives it; nothing when it takes no fee. */
+export function ExecutorFeeNote({ state }: { state: WithdrawalQuoteState }) {
+  if (!state.fee?.withdrawalFee) return null
+  const { withdrawalFee, feeBeneficiary } = state.fee
+  return (
+    <small className="ww-withdraw__fee-note">
+      Includes a {usdFigure(formatUnits(withdrawalFee, DEFAULT_DECIMALS))} protocol fee
+      {feeBeneficiary && (
+        <>
+          {" "}
+          paid to <span title={feeBeneficiary}>{shortL1Addr(feeBeneficiary)}</span>
+        </>
+      )}
+      .
     </small>
   )
 }

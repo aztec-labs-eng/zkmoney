@@ -57,6 +57,10 @@ export const HARNESS_TX_AMOUNT_CAP = 5166n * ONE_ETH
  *  harness sweep costs what a deployed one does. */
 export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
 export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
+/** The plain withdrawal executor's `FEE()`: 0.1 token, so a release pays a fee as a deployed one does. */
+export const HARNESS_WITHDRAWAL_FEE = ONE_ETH / 10n
+/** Receives `HARNESS_WITHDRAWAL_FEE`: a stand-in for the FPCFunder, with no code and no other inflow. */
+export const HARNESS_FEE_BENEFICIARY = `0x${"fee".padStart(40, "0")}` as Address
 
 export interface AztecL1Wiring {
   registry: EthAddress
@@ -149,7 +153,8 @@ export interface DeploymentResultWithNitro {
   accountFactory?: Address
   /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
   namePortal?: Address
-  /** Every withdrawal settles into it; it takes no fee, pays the relayer tip and forwards the rest. */
+  /** Every withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
+   *  pays the relayer tip and forwards the rest. */
   plainWithdrawalExecutor: Address
   registrationController?: Address
   /** Routes this stack's SIPAs to `portal`; its registration row charges the heavier tip. */
@@ -381,8 +386,8 @@ export async function deploySandboxOxidePortalStack(
   const { executor: plainWithdrawalExecutor } = await deployPlainWithdrawalExecutor(
     extendedClient,
     portal.address,
-    0n,
-    EthAddress.ZERO,
+    HARNESS_WITHDRAWAL_FEE,
+    EthAddress.fromString(HARNESS_FEE_BENEFICIARY),
     owner,
     priceFeed,
   )

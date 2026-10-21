@@ -1,8 +1,8 @@
 // The self-finalize exit for an L2->L1 withdrawal the relayer has not released: given the burn tx
 // hash and its owner, assemble the `OxidePortal.withdraw` call anyone may submit. The owner recovers
-// the withdrawal's finalization data from the burn's recovery events. The portal pays the plain
-// withdrawal executor, which pays the burn's relayer tip to `tipRecipient` and the rest to the
-// recipient the burn named.
+// the withdrawal's finalization data from the burn's recovery events. The portal pays the executor
+// the burn named, which takes its fee, pays the burn's relayer tip to `tipRecipient` and the rest to
+// the recipient the burn named.
 //
 // A relayer that wins the race makes this call revert (`OxidePortal__WithdrawalAlreadyClaimed`);
 // the already-finalized read below is the cheap refusal before the enclave signs.
@@ -60,8 +60,8 @@ export interface WithdrawFinalizationDeps {
   /** Enclave RPC. Unauthenticated — it checks the request against chain data, not against a caller. */
   signer: RegisteredTeeSigner
   portal: PortalDomain
-  /** The deployment's plain withdrawal executor; a burn through any other executor is refused. */
-  plainWithdrawalExecutor: Hex
+  /** The executor the burn's record names; a burn through any other executor is refused. */
+  executor: Hex
   /** L1 client for the already-finalized pre-flight. */
   l1: PublicClient
 }
@@ -112,13 +112,9 @@ export async function buildWithdrawFinalizationCall(
       `Burn tx ${args.burnTxHash} recovered ${withdrawals.length} withdrawals; no index ${index}.`,
     )
   }
-  if (
-    !withdrawal.finalizationData.executor.equals(
-      EthAddress.fromString(deps.plainWithdrawalExecutor),
-    )
-  ) {
+  if (!withdrawal.finalizationData.executor.equals(EthAddress.fromString(deps.executor))) {
     throw new Error(
-      `Burn tx ${args.burnTxHash} does not withdraw through the plain withdrawal executor.`,
+      `Burn tx ${args.burnTxHash} does not withdraw through executor ${deps.executor}.`,
     )
   }
 

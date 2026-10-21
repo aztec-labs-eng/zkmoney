@@ -16,7 +16,7 @@ export interface WithdrawalWiring {
   portal: Hex
   /** The L2 token whose burns the tracker reads. */
   l2Token: string
-  /** The executor every wallet burn settles into; self-finalize refuses a burn through any other. */
+  /** The executor the bridge lists: what a new burn pays. A record keeps its own burn's. */
   plainWithdrawalExecutor: Hex
 }
 

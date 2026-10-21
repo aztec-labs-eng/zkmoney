@@ -5,9 +5,10 @@
  * plus the deployment's withdrawal subsidy: the channel's `target`.
  *
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the burn's recovery events;
- * this file supplies the browser collaborators — the portal domain and executor, the pre-submit
- * already-released read, and the submission channel it shares with the deposit exits. A paylink
- * cash-out's burn is the link escrow's and carries no recovery data, so only a relayer releases it.
+ * this file supplies the browser collaborators — the portal domain and the record's executor, the
+ * pre-submit already-released read, and the submission channel it shares with the deposit exits. A
+ * paylink cash-out's burn is the link escrow's and carries no recovery data, so only a relayer
+ * releases it.
  *
  * Unlike the deposit exits this module exposes no `getConfig()`-shaped entry of its own: the node
  * and the TEE signer live in React context, so the call site hands them in — or hands in nothing,
@@ -32,6 +33,7 @@ import {
   withdrawalRecipients,
   type WithdrawalRecord,
   type WithdrawalStorage,
+  type WithdrawalWiring,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
@@ -82,7 +84,8 @@ export function walletFinalizationBuilder(
   wallet: FinalizeWallet,
   ctx: {
     portal: PortalDomain
-    plainWithdrawalExecutor: Hex
+    /** The executor the burn's record names. */
+    executor: Hex
     l1: PublicClient
   },
 ): FinalizationBuilder {
@@ -93,7 +96,7 @@ export function walletFinalizationBuilder(
         wallet: wallet.wallet,
         signer: wallet.signer,
         portal: ctx.portal,
-        plainWithdrawalExecutor: ctx.plainWithdrawalExecutor,
+        executor: ctx.executor,
         l1: ctx.l1,
       },
       {
@@ -238,7 +241,9 @@ export async function selfFinalize(
 ): Promise<Hex> {
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const wiring = resolveWithdrawalWiring(opts.tuple ?? (await getOxideTuple(config)))
+  const wiring =
+    recordWiring(record) ??
+    legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await getOxideTuple(config))))
   if (!wiring) {
     throw new Error("Finalizing by hand isn't available on this network.")
   }
@@ -250,7 +255,7 @@ export async function selfFinalize(
     (await demoBuilder(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
       portal: await portalDomain(wiring.portal),
-      plainWithdrawalExecutor: wiring.plainWithdrawalExecutor,
+      executor: wiring.plainWithdrawalExecutor,
       l1: publicClient,
     })
   const channel = await finalizeChannel({ config, record, publicClient, opts })
@@ -261,6 +266,34 @@ export async function selfFinalize(
     ...ctx,
     store: getWithdrawalStore(),
   })
+}
+
+/** The deployment and executor the record's burn paid, which release it whatever the bridge lists now. */
+function recordWiring(record: WithdrawalRecord): WithdrawalWiring | null {
+  const deployment = record.deployment
+  if (!deployment?.executor) return null
+  return {
+    portal: deployment.portal,
+    l2Token: deployment.l2Token,
+    plainWithdrawalExecutor: deployment.executor,
+  }
+}
+
+/**
+ * A record from before executor stamps paid the executor its bridge listed. Only `listed`'s portal can
+ * release it, so a burn on another deployment is refused before the enclave signs.
+ */
+function legacyWiring(
+  record: WithdrawalRecord,
+  listed: WithdrawalWiring | null,
+): WithdrawalWiring | null {
+  const portal = record.deployment?.portal
+  if (listed && portal && portal.toLowerCase() !== listed.portal.toLowerCase()) {
+    throw new Error(
+      "This withdrawal was made on an earlier deployment, so it can't be finalized by hand here.",
+    )
+  }
+  return listed
 }
 
 function needWallet(wallet: FinalizeWallet | null): FinalizeWallet {

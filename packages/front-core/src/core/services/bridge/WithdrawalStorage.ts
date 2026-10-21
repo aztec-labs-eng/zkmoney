@@ -14,12 +14,23 @@
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
-import { isHash } from "viem"
-import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalPhase, type WithdrawalRecord } from "./types"
+import { isHash, type Hex } from "viem"
+import {
+  WITHDRAWAL_RECORD_VERSION,
+  WITHDRAWAL_TERMINAL_PHASES,
+  type WithdrawalPhase,
+  type WithdrawalRecord,
+} from "./types"
 import { RecordStorage } from "./RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
+
+/** What a burn's recovery data says it paid: the executor, and that executor's fee. */
+export interface BurnExecutor {
+  executor: Hex
+  withdrawalFee: bigint
+}
 
 /** Fresh `wdraw_*` key for a record created at Confirm — the prefix is this store's keying contract. */
 export function newWithdrawalLocalId(): string {
@@ -154,11 +165,47 @@ export class WithdrawalStorage {
     await this.load()
     const stamped = this.stampTerminal({
       ...record,
+      version: record.version ?? WITHDRAWAL_RECORD_VERSION,
       networkId: record.networkId ?? getActiveNetworkId(),
     })
     const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
     this.indexAddIfPresent(stored)
     return stored
+  }
+
+  /**
+   * Migrate records written before {@link WITHDRAWAL_RECORD_VERSION} 2: stamp each burn's executor,
+   * and its fee where the record names none, as `burnOf` reads them off the burn's own recovery data.
+   * A record `burnOf` does not know stays at version 1 for the next pass. Returns the records
+   * migrated.
+   */
+  async migrateExecutors(
+    burnOf: (record: WithdrawalRecord) => BurnExecutor | undefined,
+  ): Promise<WithdrawalRecord[]> {
+    await this.load()
+    const migrated: WithdrawalRecord[] = []
+    for (const record of this.store.list()) {
+      if ((record.version ?? 1) >= WITHDRAWAL_RECORD_VERSION) continue
+      const burn = record.deployment && !record.deployment.executor ? burnOf(record) : undefined
+      if (record.deployment && !record.deployment.executor && !burn) continue
+      const written: { record?: WithdrawalRecord } = {}
+      await this.store.updateRecord(keyForRecord(record), (current) => {
+        if (!current || (current.version ?? 1) >= WITHDRAWAL_RECORD_VERSION) return null
+        written.record = {
+          ...current,
+          version: WITHDRAWAL_RECORD_VERSION,
+          ...(current.deployment && burn
+            ? { deployment: { ...current.deployment, executor: burn.executor } }
+            : {}),
+          ...(burn && !current.withdrawalFee && burn.withdrawalFee > 0n
+            ? { withdrawalFee: burn.withdrawalFee.toString() }
+            : {}),
+        }
+        return written.record
+      })
+      if (written.record) migrated.push(written.record)
+    }
+    return migrated
   }
 
   /**
