@@ -64,6 +64,9 @@ const KEY_POT_GROUP = 20
 // the immutables, so the address binds both; absent = a DAI pot of the wallet's token.
 const KEY_POT_TOKEN = 21
 const KEY_POT_ARRIVAL_PORTAL = 22
+// Roster flavors, display only: anyone holding the link may add, not only members. Present only as
+// `true`.
+const KEY_POT_OPEN = 23
 const MAX_GROUP_ID_LEN = 64
 const MAX_TAG_LEN = 64
 /** BYTES, not characters — a 48-char name of astral emoji is ~192 bytes. */
@@ -205,6 +208,7 @@ type RosterFields = Pick<
   | "potToken"
   | "potArrivalPortal"
   | "potGroupId"
+  | "potOpen"
 >
 
 function encodeRoster(m: Map<number, unknown>, params: PaylinkParams): void {
@@ -263,6 +267,7 @@ function encodeRoster(m: Map<number, unknown>, params: PaylinkParams): void {
     }
     m.set(KEY_POT_GROUP, params.potGroupId)
   }
+  if (params.potOpen) m.set(KEY_POT_OPEN, true)
 }
 
 function decodeRoster(m: Map<number, unknown>): RosterFields {
@@ -343,6 +348,8 @@ function decodeRoster(m: Map<number, unknown>): RosterFields {
   ) {
     throw new Error("potGroupId")
   }
+  const openVal = m.get(KEY_POT_OPEN)
+  if (openVal !== undefined && openVal !== true) throw new Error("potOpen")
   return {
     members,
     signerPubkeys,
@@ -358,6 +365,7 @@ function decodeRoster(m: Map<number, unknown>): RosterFields {
       potArrivalPortal: EthAddress.fromBuffer(Buffer.from(portalVal as Uint8Array)),
     }),
     ...(groupVal !== undefined && { potGroupId: groupVal as string }),
+    ...(openVal === true && { potOpen: true }),
   }
 }
 
@@ -376,6 +384,7 @@ function rejectRoster(m: Map<number, unknown>): RosterFields {
     KEY_POT_GROUP,
     KEY_POT_TOKEN,
     KEY_POT_ARRIVAL_PORTAL,
+    KEY_POT_OPEN,
   ]) {
     if (m.has(key)) throw new Error("members")
   }

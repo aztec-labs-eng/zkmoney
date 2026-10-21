@@ -261,6 +261,8 @@ export type PaylinkParams = {
   potGoal?: bigint
   potDate?: number
   potGroupId?: string
+  /** Split flavor, display only: anyone holding the link may add to the pot, not only members. */
+  potOpen?: boolean
   /** `fbpkMHash` of the creator's fallback key: the escrow address depends on it, its secret stays creator-only. */
   fallbackKeyHash: Fr
   /** The escrow's contract class. A build that carries another class derives another address. */
@@ -2035,7 +2037,11 @@ export class PaylinkService extends ServiceBase {
   // Close credits each member's payout to their slot, and `push` pays credited slots out to their
   // own members. Anyone holding the link may push, so nobody claims.
 
-  private splitRosterOf(params: PaylinkParams): {
+  private splitRosterOf(params: PaylinkParams) {
+    return PaylinkService.splitRoster(params)
+  }
+
+  private static splitRoster(params: PaylinkParams): {
     members: AztecAddress[]
     signerPubkeys: PublicKey[]
   } {
@@ -2048,14 +2054,18 @@ export class PaylinkService extends ServiceBase {
     return { members: params.members, signerPubkeys: params.signerPubkeys }
   }
 
+  private splitConfigOf(params: PaylinkParams) {
+    return PaylinkService.splitConfig(params)
+  }
+
   /** The pot's config off the link, checked for the shape the contract binds. */
-  private splitConfigOf(params: PaylinkParams): {
+  private static splitConfig(params: PaylinkParams): {
     mode: SplitPayoutMode
     threshold: number
     memberCount: number
     expiresAt: bigint
   } {
-    const { members } = this.splitRosterOf(params)
+    const { members } = PaylinkService.splitRoster(params)
     const mode = params.potMode ?? "multisig"
     const threshold = params.potThreshold
     const expiresAt = params.potExpiresAt ?? 0n
@@ -3118,6 +3128,44 @@ export class PaylinkService extends ServiceBase {
    * What a wallet scans the sUSDS portal for, and what a member's add deposits under: each member's
    * fixed arrival commitment and salt, in roster order.
    */
+  /**
+   * A saving pot's address and arrival commitments from its link alone, for a reader with no wallet:
+   * every add is a public portal deposit under one of these commitments.
+   */
+  public static async splitArrivalView(
+    params: PaylinkParams,
+    artifact: ContractArtifact,
+  ): Promise<{ pot: AztecAddress; commitments: Fr[] }> {
+    const token = params.potToken
+    const portal = params.potArrivalPortal
+    assert(token && portal && !portal.isZero(), "only a pot that saves takes arrivals")
+    const { members, signerPubkeys } = PaylinkService.splitRoster(params)
+    const keys = await derivePaylinkKeys({
+      secretKey: params.secret,
+      fallbackKeyHash: params.fallbackKeyHash,
+    })
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      salt: new Fr(0n),
+      publicKeys: keys.publicKeys,
+      immutablesHash: computeSplitImmutablesHash(
+        members,
+        signerPubkeys,
+        packSplitConfigData(PaylinkService.splitConfig(params)),
+        token,
+        portal,
+      ),
+    })
+    assertLinkClass(params, instance)
+    const nhkApp = await computeAppNullifierHidingKey(
+      deriveMasterNullifierHidingSecretKey(keys.secretKey),
+      instance.address,
+    )
+    const commitments = await Promise.all(
+      members.map((_, i) => potArrivalCommitment(nhkApp, i, instance.address)),
+    )
+    return { pot: instance.address, commitments }
+  }
+
   public async splitArrivalCommitments(
     params: PaylinkParams,
   ): Promise<{ pot: AztecAddress; commitments: Fr[]; salts: Fr[] }> {
