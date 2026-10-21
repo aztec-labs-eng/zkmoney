@@ -1023,6 +1023,7 @@ async function deploySharedContracts(c: {
  * `aztecRegistry`. The controller binds it immutably, so it must exist before the controller.
  */
 async function deployNameRelay(c: {
+  deferCutover?: boolean
   l1RpcUrl: string
   relayerKey: Hex
   domainOwnerKey: Hex
@@ -1060,12 +1061,14 @@ async function deployNameRelay(c: {
   )
   // `updateRegistrationController` is Ownable-gated, and deployNameRegistryStack passes the
   // deployer as the registry owner (the domain owner only signs name claims).
-  await updateRegistrationController(
-    walletClient as any,
-    publicClient as any,
-    c.registry,
-    registrationController,
-  )
+  if (!c.deferCutover) {
+    await updateRegistrationController(
+      walletClient as any,
+      publicClient as any,
+      c.registry,
+      registrationController,
+    )
+  }
   await seedFeeBeneficiary(walletClient, publicClient, registrationController)
   return { namePortal, registrationController }
 }
@@ -1074,6 +1077,7 @@ async function deployNameRelay(c: {
  * Deploys a new name core on adopted accounts. The registry keeps existing names and points to the new resolver.
  */
 async function deployNameCore(c: {
+  deferCutover?: boolean
   l1RpcUrl: string
   relayerKey: Hex
   domainOwnerKey: Hex
@@ -1111,7 +1115,9 @@ async function deployNameCore(c: {
     sipaFactory,
     verifier,
   )
-  await updateResolver(walletClient as any, publicClient as any, c.registry, sipaResolver)
+  if (!c.deferCutover) {
+    await updateResolver(walletClient as any, publicClient as any, c.registry, sipaResolver)
+  }
   const relay = await deployNameRelay({ ...c, sipaFactory })
   return { sipaFactory, sipaResolver, resolverProofVerifier: verifier, zkTranscriptLib, ...relay }
 }
@@ -1155,6 +1161,8 @@ export async function deployLocalOxideSandbox(params: {
   adoptShared?: SharedAddresses
   /** With `adoptShared`: keep only its accounts and token, and deploy a new name-core (another Oxide generation). */
   newNameCore?: boolean
+  /** Keep the adopted registry active on the source until explicit cutover. */
+  deferCutover?: boolean
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
 }): Promise<OxideSandboxOutputs> {
@@ -1250,6 +1258,7 @@ export async function deployLocalOxideSandbox(params: {
       shared = {
         ...shared,
         ...(await deployNameCore({
+          deferCutover: params.deferCutover,
           l1RpcUrl: params.l1RpcUrl,
           relayerKey,
           domainOwnerKey,
@@ -1264,6 +1273,7 @@ export async function deployLocalOxideSandbox(params: {
       shared = {
         ...shared,
         ...(await deployNameRelay({
+          deferCutover: params.deferCutover,
           l1RpcUrl: params.l1RpcUrl,
           relayerKey,
           domainOwnerKey,
@@ -1644,6 +1654,7 @@ for the DAI bridge from those supplied addresses.`)
         aztecNodeUrl,
         pcr0: pcr0Bytes(pcr0Hex),
         adoptShared,
+        deferCutover: env("OXIDE_SANDBOX_DEFER_CUTOVER") === "1",
         newNameCore: env("OXIDE_SANDBOX_NEW_NAME_CORE") === "1",
         // Sky makes the DAI mint for its converter, which an adopted DAI's owner may not allow.
         sky: env("OXIDE_SANDBOX_SKY", adoptShared ? "0" : "1") !== "0",
@@ -1654,13 +1665,15 @@ for the DAI bridge from those supplied addresses.`)
   )
   const enclaveUrl = requireHttpUrl("OXIDE_SANDBOX_ENCLAVE_URL", `${hostUrl}:${port(5071)}/rpc`)
 
-  await ensureSandboxResolver({
-    l1RpcUrl,
-    accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
-    forwardingTable: outputs.forwardingTable as Address,
-    resolverGatewayUrl,
-    adoptingShared: Boolean(adoptShared),
-  })
+  if (env("OXIDE_SANDBOX_DEFER_CUTOVER") !== "1") {
+    await ensureSandboxResolver({
+      l1RpcUrl,
+      accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
+      forwardingTable: outputs.forwardingTable as Address,
+      resolverGatewayUrl,
+      adoptingShared: Boolean(adoptShared),
+    })
+  }
   await ensureResolverL2AccountDeployed(aztecNodeUrl)
 
   const entries = sandboxDeployment(outputs, {

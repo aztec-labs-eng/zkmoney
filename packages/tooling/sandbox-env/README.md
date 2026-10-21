@@ -80,3 +80,15 @@ Because idempotency is against the chain, a restarted sandbox is handled on the 
 ## L1 block timestamp interval
 
 The node's L1 deploy gives anvil a block timestamp interval of one Ethereum slot, and under automine every L1 transaction is its own block. A burst of L1 transactions while the sequencer is proposing then moves L1 time out of the slot it built for: the Rollup rejects the propose (`Publishing checkpoint at slot N failed with no error message`), the node rolls the proposed block back, and a PXE anchored on it fails with `Reference block … not found`. `pnpm sandbox:up` and the CI sandbox jobs (`.github/scripts/wait-for-sandbox.sh`) remove the interval once the node answers, and `scripts/destinationRollup.sh` removes it again after rollup 2's deploy, so L1 time follows the wall clock between the sequencer's own slot warps. The removal goes once the Aztec pin moves to a release that stops setting the interval under the local network.
+
+## Prepare a destination before cutover
+
+When the source still accepts signups or deposits, set `OXIDE_SANDBOX_DEFER_CUTOVER=1` for the destination deployment. Set `OXIDE_SANDBOX_ADOPT_SHARED_FROM` to the source manifest. The destination deployment preserves the source resolver, registration controller, and resolver operator record.
+
+Finish source funding before cutover. Freeze the source portals. Start the destination services. Then activate the destination:
+
+```sh
+pnpm --filter @obsidion/sandbox-env oxide:sandbox:activate --manifestPath /path/to/destination-manifest.json --portal 0xDestinationPortal --l1RpcUrl http://localhost:18545
+```
+
+Use the destination resolver key overrides if the deployment uses custom keys. After activation, the shared registry serves the destination. The command does not freeze source portals or switch browser configuration.

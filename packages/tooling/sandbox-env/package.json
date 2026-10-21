@@ -20,7 +20,8 @@
     "oxide:sandbox:pin-generations": "tsx scripts/pinGenerationsSandbox.ts",
     "sandbox:fund-oxide": "tsx scripts/fundSandboxOxideDeposit.ts",
     "sandbox:drive-blocks": "tsx scripts/driveSandboxBlocks.ts",
-    "transfer:anvil": "tsx scripts/transferAnvil.ts"
+    "transfer:anvil": "tsx scripts/transferAnvil.ts",
+    "oxide:sandbox:activate": "tsx scripts/activateSandboxDeployment.ts"
   },
   "dependencies": {
     "@aztec-labs/accounts": "v6.0.0-nightly.20261014",
