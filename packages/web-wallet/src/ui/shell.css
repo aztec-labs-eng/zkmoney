@@ -5745,6 +5745,15 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+.ww-fund__label-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-fund__label b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
 .ww-limits__note {
   margin: 0;
   font-size: 11px;
