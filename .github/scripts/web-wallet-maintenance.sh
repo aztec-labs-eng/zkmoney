@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Swaps the tier's live HTML pages for the static under-load page, and back. No build: the
+# Swaps the tier's live HTML pages for a static notice page (under-load or maintenance), and back. No build: the
 # viewer-request function routes every app path to one of these pages, so they flip the whole site.
 # "on" parks each live page as <name>.live.html; "off" puts them back. A normal publish deletes the
 # parked copies, so "off" never restores pages older than the last release. It is not serialized
 # with CI: don't run it while a web-wallet publish is in flight, or the publish can delete a copy
 # "on" just parked (S3 versioning still holds it).
 #
-# Usage: web-wallet-maintenance.sh <target> on|off
+# Usage: web-wallet-maintenance.sh <target> on|off [under-load|maintenance]
 
 set -euo pipefail
 
@@ -15,7 +15,8 @@ cd "${REPO_ROOT}"
 
 TARGET="${1:?target required (staging|prod)}"
 MODE="${2:?mode required (on|off)}"
-PAGE="packages/web-wallet/maintenance/under-load.html"
+PAGE="packages/web-wallet/maintenance/${3:-under-load}.html"
+[ -f "${PAGE}" ] || { echo "no notice page ${PAGE}" >&2; exit 1; }
 # Keep in step with ROUTE_PAGES in web-wallet-publish.sh.
 PAGES=(index.html link.html request.html pay.html)
 
@@ -37,7 +38,7 @@ exists() {
 
 current="$(mktemp)"
 trap 'rm -f "${current}"' EXIT
-# Whether an existing page is an under-load page, from any revision: they all carry this tag.
+# Whether an existing page is a notice page, from any revision: they all carry this tag.
 shows_notice() {
   aws s3 cp --region "${REGION}" "s3://${BUCKET}/$1" "${current}" --no-progress >/dev/null
   grep -q '<meta name="zk-money-under-load"' "${current}"
@@ -49,7 +50,7 @@ case "${MODE}" in
     for page in "${PAGES[@]}"; do
       # A bundle older than a route page has nothing to swap there.
       exists "${page}" || continue
-      # Never park the under-load page itself, so a repeated "on" keeps the real page parked.
+      # Never park a notice page itself, so a repeated "on" keeps the real page parked.
       shows_notice "${page}" ||
         aws s3 cp --region "${REGION}" "s3://${BUCKET}/${page}" "s3://${BUCKET}/${page%.html}.live.html" --no-progress
       swap+=("${page}")
@@ -93,7 +94,7 @@ if [ "${MODE}" = off ]; then
     if exists "${page}" && shows_notice "${page}"; then stuck+=("${page}"); fi
   done
   if [ "${#stuck[@]}" -gt 0 ]; then
-    echo "still on the under-load page with no parked copy: ${stuck[*]}. Fix: publish the wallet or restore from S3 versioning" >&2
+    echo "still on a notice page with no parked copy: ${stuck[*]}. Fix: publish the wallet or restore from S3 versioning" >&2
     exit 1
   fi
   [ "${#restore[@]}" -gt 0 ] || { echo "no parked pages in ${BUCKET} — maintenance is not on" >&2; exit 1; }
