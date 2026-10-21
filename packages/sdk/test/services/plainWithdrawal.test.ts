@@ -206,6 +206,9 @@ describe("planPayout", () => {
     expect(planned.userPayload).toBe(userPayload)
     // The escrow was priced with its executor's fee, so the executor is not read again.
     expect(planned.plainWithdrawal.fee).toBe(0n)
+    expect(planned.plainWithdrawal.executor.toString()).toBe(
+      EthAddress.fromString(tuple.plainWithdrawalExecutor!).toString(),
+    )
     expect(l1.readContract).not.toHaveBeenCalled()
     expect(planned.broadcasts).toHaveLength(1)
     const call = planned.broadcasts[0] as unknown as Call
@@ -221,6 +224,30 @@ describe("planPayout", () => {
     await expect(
       planPayout(wallet, service, token, burn, { ...options, escrow: run }),
     ).rejects.toThrow("escrow differs from the withdrawal destination")
+  })
+
+  it("pays the executor an escrow names instead of the deployment's plain one", async () => {
+    const executor = `0x${"5e".repeat(20)}` as const
+    const run = {
+      escrow,
+      userPayload: encodePlainWithdrawalPayload({ recipient: escrow, relayerTip: 3n }),
+      l1Operation: escrowRun(EthAddress.fromString(`0x${"aa".repeat(20)}`), escrow),
+      executor,
+      withdrawalFee: 0n,
+    }
+
+    const planned = await planPayout(
+      wallet,
+      service,
+      token,
+      { ...burn, recipient: escrow },
+      { ...options, escrow: run },
+    )
+
+    expect(planned.plainWithdrawal.executor.toString()).toBe(
+      EthAddress.fromString(executor).toString(),
+    )
+    expect(l1.readContract).not.toHaveBeenCalled()
   })
 
   it("accepts Sky args that derive the escrow, and refuses args for another escrow", async () => {

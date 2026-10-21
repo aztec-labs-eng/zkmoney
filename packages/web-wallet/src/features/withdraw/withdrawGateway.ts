@@ -153,10 +153,12 @@ export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
-  /** The kind of executor the deployment's bridge deploys; plain when absent. */
-  executorKind?: WithdrawalExecutorKind
+  /** The kind of each executor the token's burns name; plain when absent. */
+  executorKind?: (executor: Address) => WithdrawalExecutorKind
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
+  /** `executorKind` may not know every executor: the pass runs, then fails, so a later call scans again. */
+  partial?: boolean
 }
 
 /**
@@ -184,7 +186,11 @@ export async function rescanWithdrawals(
       const forget = () => {
         if (rescans.get(key) === made) rescans.delete(key)
       }
-      const made = rescanToken(wallet, token, forget)
+      const made = rescanToken(wallet, token, forget).then((records) => {
+        if (token.partial)
+          throw new Error(`rescan ${token.label ?? key} ran without every executor`)
+        return records
+      })
       rescans.set(key, made)
       made.catch(forget)
       pass = made
@@ -196,7 +202,7 @@ export async function rescanWithdrawals(
 
 async function rescanToken(
   wallet: ObsidionWallet,
-  { tokenService, tuple, label, executorKind = "plain" }: RescanToken,
+  { tokenService, tuple, label, executorKind = () => "plain" }: RescanToken,
   forget: () => void,
 ): Promise<WithdrawalRecord[]> {
   const identity = loadWalletIdentity()
@@ -214,7 +220,7 @@ async function rescanToken(
       accountAddress: identity.address,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        withdrawalExecutorAt(address, executorKind).catch((err) => {
+        withdrawalExecutorAt(address, executorKind(address)).catch((err) => {
           forget()
           throw err
         }),

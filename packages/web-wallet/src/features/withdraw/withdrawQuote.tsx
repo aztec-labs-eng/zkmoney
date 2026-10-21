@@ -405,21 +405,25 @@ export function SwapFeeNote({ state }: { state: WithdrawalQuoteState }) {
 }
 
 /** What the executor keeps from the withdrawal, and who receives it; nothing when it takes no fee. */
-export function ExecutorFeeNote({ state }: { state: WithdrawalQuoteState }) {
-  if (!state.fee?.withdrawalFee) return null
-  const { withdrawalFee, feeBeneficiary } = state.fee
+/** The executor's protocol fee inside a quoted fee, and who receives it; nothing when it takes none. */
+export function ProtocolFeeNote({ fee, beneficiary }: { fee?: bigint; beneficiary?: Address }) {
+  if (!fee) return null
   return (
     <small className="ww-withdraw__fee-note">
-      Includes a {usdFigure(formatUnits(withdrawalFee, DEFAULT_DECIMALS))} protocol fee
-      {feeBeneficiary && (
+      Includes a {usdFigure(formatUnits(fee, DEFAULT_DECIMALS))} protocol fee
+      {beneficiary && (
         <>
           {" "}
-          paid to <span title={feeBeneficiary}>{shortL1Addr(feeBeneficiary)}</span>
+          paid to <span title={beneficiary}>{shortL1Addr(beneficiary)}</span>
         </>
       )}
       .
     </small>
   )
+}
+
+export function ExecutorFeeNote({ state }: { state: WithdrawalQuoteState }) {
+  return <ProtocolFeeNote fee={state.fee?.withdrawalFee} beneficiary={state.fee?.feeBeneficiary} />
 }
 
 export function SwapGasWarning({

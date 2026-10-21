@@ -1,26 +1,21 @@
-import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  assertExecutorServesPortal,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
-  readPlainWithdrawalFee,
+  readExecutorSubsidy,
+  readWithdrawalExecutor,
   SkyTipExceedsFundingError,
+  type WithdrawalExecutor,
 } from "@obsidion/sdk"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import { erc4626Abi, type Address, type PublicClient } from "viem"
+import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { erc4626Abi, type PublicClient } from "viem"
+import {
+  savingsSourceExecutor,
+  tupleField,
+  type SavingsDeployments,
+  type SkyFactory,
+} from "./savingsDeployment"
 import type { SavingsDirection, SavingsQuote } from "./types"
-
-/** Main is the DAI deployment; Savings the sUSDS one. Both sit in the one oxide manifest. */
-export interface SavingsDeployments {
-  main: OxideEnvTuple
-  savings: OxideEnvTuple
-}
-
-export interface SkyFactory {
-  address: Address
-  dai: Address
-  sUsds: Address
-}
 
 /** The amount cannot pay the move's fees; `fee` is what they come to, in DAI. */
 export class SavingsFeeError extends Error {
@@ -29,53 +24,8 @@ export class SavingsFeeError extends Error {
   }
 }
 
-export const tupleField = (tuple: OxideEnvTuple, field: keyof OxideEnvTuple): Address => {
-  const value = tuple[field]
-  if (typeof value !== "string" || !value) throw new Error(`oxide manifest lacks ${field}`)
-  return value as Address
-}
-
 export const savingsRoute = (direction: SavingsDirection): SkyRoute =>
   direction === "in" ? SkyRoute.Stake : SkyRoute.Unstake
-
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
-/** The two portals a Sky escrow factory's escrows deposit into: DAI's for a move out, sUSDS's for a move in. */
-export async function readSkyFactoryPortals(
-  client: Pick<PublicClient, "readContract">,
-  factory: Address,
-): Promise<{ daiPortal: Address; sUsdsPortal: Address }> {
-  const read = (functionName: "DAI_PORTAL" | "SUSDS_PORTAL") =>
-    client.readContract({
-      address: factory,
-      abi: SkyEscrowFactoryAbi,
-      functionName,
-    }) as Promise<Address>
-  const [daiPortal, sUsdsPortal] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
-  return { daiPortal, sUsdsPortal }
-}
-
-/** The Sky escrow factory the manifest names, checked to move between these two deployments. */
-export async function resolveSkyFactory(
-  client: Pick<PublicClient, "readContract">,
-  { main, savings }: SavingsDeployments,
-): Promise<SkyFactory> {
-  const address = (main.skyEscrowFactory || savings.skyEscrowFactory) as Address | undefined
-  if (!address) throw new Error("The oxide manifest names no Sky escrow factory")
-  const read = (functionName: "DAI" | "SUSDS") =>
-    client.readContract({ address, abi: SkyEscrowFactoryAbi, functionName }) as Promise<Address>
-  const [dai, sUsds, { daiPortal, sUsdsPortal }] = await Promise.all([
-    read("DAI"),
-    read("SUSDS"),
-    readSkyFactoryPortals(client, address),
-  ])
-  if (!sameAddress(daiPortal, main.portal) || !sameAddress(sUsdsPortal, savings.portal)) {
-    throw new Error(
-      `The Sky escrow factory ${address} moves between ${daiPortal} and ${sUsdsPortal}, not this wallet's deployments`,
-    )
-  }
-  return { address, dai, sUsds }
-}
 
 export interface SavingsQuoteDeps {
   client: PublicClient
@@ -84,26 +34,27 @@ export interface SavingsQuoteDeps {
 }
 
 /**
- * What the source's withdrawal executor takes from the burn. A move in releases through main's plain
- * executor; a move out through the Sky withdrawal executor, which charges no fee.
+ * The source's withdrawal executor, checked to serve its portal. A move in releases through Main's plain executor,
+ * which charges its fee in DAI; a move out through the Sky withdrawal executor, which charges none.
  */
-export function readSavingsWithdrawalFee(
+export async function readSavingsExecutor(
   client: Pick<PublicClient, "readContract">,
   deployments: SavingsDeployments,
   direction: SavingsDirection,
-): Promise<bigint> {
-  if (direction === "out") return Promise.resolve(0n)
-  return readPlainWithdrawalFee(
+): Promise<WithdrawalExecutor> {
+  const source = direction === "in" ? deployments.main : deployments.savings
+  const executor = await readWithdrawalExecutor(
     client,
-    EthAddress.fromString(tupleField(deployments.main, "plainWithdrawalExecutor")),
+    savingsSourceExecutor(deployments, direction),
+    direction === "in" ? "plain" : "sky",
   )
+  assertExecutorServesPortal(executor, tupleField(source, "portal"))
+  return executor
 }
 
-/** The burn's value, the executor's fee and the tip its release offers. */
+/** The burn's value, the executor's fee, the subsidy its release claims and the tip the release offers. */
 async function releaseLeg(deps: SavingsQuoteDeps, direction: SavingsDirection, amount: bigint) {
   const { client, factory } = deps
-  const { main, savings } = deps.deployments
-  const source = direction === "in" ? main : savings
   const route = savingsRoute(direction)
   const toDai = (shares: bigint) =>
     client.readContract({
@@ -112,14 +63,15 @@ async function releaseLeg(deps: SavingsQuoteDeps, direction: SavingsDirection, a
       functionName: "convertToAssets",
       args: [shares],
     })
-  const [releaseTip, value, withdrawalFee] = await Promise.all([
-    quoteSkyReleaseTip(client, tupleField(source, "withdrawalSubsidy"), route).then(
-      (release) => release.relayerTip,
-    ),
+  const subsidy = readExecutorSubsidy(client, savingsSourceExecutor(deps.deployments, direction))
+  const [releaseTip, value, executor] = await Promise.all([
+    subsidy
+      .then((address) => quoteSkyReleaseTip(client, address, route))
+      .then((release) => release.relayerTip),
     direction === "in" ? amount : toDai(amount),
-    readSavingsWithdrawalFee(client, deps.deployments, direction),
+    readSavingsExecutor(client, deps.deployments, direction),
   ])
-  return { source, route, releaseTip, value, withdrawalFee }
+  return { route, releaseTip, value, executor, subsidy: await subsidy }
 }
 
 /**
@@ -133,11 +85,8 @@ export async function quoteSavingsMove(
 ): Promise<SavingsQuote> {
   const { client, factory } = deps
   const { main } = deps.deployments
-  const { source, route, releaseTip, value, withdrawalFee } = await releaseLeg(
-    deps,
-    direction,
-    amount,
-  )
+  const { route, releaseTip, value, executor, subsidy } = await releaseLeg(deps, direction, amount)
+  const withdrawalFee = executor.fee
   const released = withdrawalFee + releaseTip
   const escrowFunding = value - released
   if (escrowFunding <= 0n) throw new SavingsFeeError(released)
@@ -147,7 +96,7 @@ export async function quoteSavingsMove(
       skyEscrowFactory: factory.address,
       operationExecutor: tupleField(main, "operationExecutor"),
       dai: factory.dai,
-      withdrawalSubsidy: tupleField(source, "withdrawalSubsidy"),
+      withdrawalSubsidy: subsidy,
     },
     { route, escrowFunding, sender: factory.address },
   ).catch((err: unknown) => {
@@ -160,8 +109,10 @@ export async function quoteSavingsMove(
   return {
     direction,
     amount,
+    unit: factory.dai,
     value,
     withdrawalFee,
+    ...(executor.beneficiary ? { feeBeneficiary: executor.beneficiary } : {}),
     releaseTip,
     escrowTip: tip.relayerTip,
     escrowFunding,

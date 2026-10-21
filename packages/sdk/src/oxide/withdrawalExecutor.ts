@@ -6,22 +6,35 @@ import { PlainWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import { getAddress, isAddressEqual, zeroAddress, type Address, type PublicClient } from "viem"
 
 /**
- * Which executor contract a bridge deploys. `plain` (`PlainWithdrawalExecutor`) charges `FEE` in the
- * asset to `BENEFICIARY` on each withdrawal, and serves direct and swap burns. `sky`
- * (`SkyWithdrawalExecutor`) redeems sUSDS to DAI and charges no fee.
+ * Which executor contract a bridge deploys. `plain` (`PlainWithdrawalExecutor`) extends oxide's
+ * `FeeChargingExecutorBase`: it charges `FEE` in the asset to `BENEFICIARY` on each withdrawal, and
+ * serves direct and swap burns. `sky` (`SkyWithdrawalExecutor`) redeems sUSDS to DAI and does not
+ * extend it: the contract has no `FEE` or `BENEFICIARY`, so its withdrawals pay no protocol fee.
  */
 export type WithdrawalExecutorKind = "plain" | "sky"
 
-export interface WithdrawalExecutor {
+interface ExecutorBase {
   address: Address
-  kind: WithdrawalExecutorKind
   /** The portal the executor serves: the only caller it accepts. */
   portal: Address
+}
+
+export interface FeeChargingExecutor extends ExecutorBase {
+  kind: "plain"
   /** What the executor takes from each withdrawal, in the asset's base units. */
   fee: bigint
   /** Who receives `fee`. Absent when the executor names nobody. */
   beneficiary?: Address
 }
+
+/** An executor whose contract charges nothing; `fee` is zero by type, not by a read. */
+export interface FeeFreeExecutor extends ExecutorBase {
+  kind: "sky"
+  fee: 0n
+  beneficiary?: never
+}
+
+export type WithdrawalExecutor = FeeChargingExecutor | FeeFreeExecutor
 
 /** `executor.portal`. Every executor kind exposes `PORTAL`. */
 export async function readExecutorPortal(
@@ -34,6 +47,19 @@ export async function readExecutorPortal(
     functionName: "PORTAL",
   })
   return getAddress(portal)
+}
+
+/** The withdrawal subsidy the executor created, which a release through it claims. Every executor kind exposes `SUBSIDY`. */
+export async function readExecutorSubsidy(
+  client: Pick<PublicClient, "readContract">,
+  address: Address,
+): Promise<Address> {
+  const subsidy = await client.readContract({
+    address,
+    abi: PlainWithdrawalExecutorAbi,
+    functionName: "SUBSIDY",
+  })
+  return getAddress(subsidy)
 }
 
 export async function readWithdrawalExecutor(

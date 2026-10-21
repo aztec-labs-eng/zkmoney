@@ -19,19 +19,23 @@ import {
 import {
   isRetiredRollupSource,
   loadRetiredRollupSources,
+  oxideManifestDeployments,
   oxideManifestEntries,
   parseDeployment,
+  pinnedEntryPolicy,
+  type OxideDeployment,
 } from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
-const cacheKey = (config: WebWalletConfig) =>
+/** What every per-profile cache of the manifest is keyed by. */
+export const oxideProfileKey = (config: WebWalletConfig) =>
   `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
 
 /** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
 export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
-  cached = { key: cacheKey(config), tuple: Promise.resolve(tuple) }
+  cached = { key: oxideProfileKey(config), tuple: Promise.resolve(tuple) }
 }
 
 /**
@@ -40,7 +44,7 @@ export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): 
  * reads the tuple every tick. A failed fetch is not sticky; the next call retries.
  */
 export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
-  const key = cacheKey(config)
+  const key = oxideProfileKey(config)
   if (cached?.key !== key) {
     const tuple = getOxideDeployment(config).then(({ pinned }) =>
       withRegistryController(config, pinned.tuple),
@@ -57,12 +61,12 @@ let deploymentCached: { key: string; deployment: Promise<PinnedOxideDeployment> 
 
 /** Dev demo seam, as {@link primeOxideTuple}. */
 export function primeOxideDeployment(config: WebWalletConfig, pinned: PinnedOxideDeployment): void {
-  deploymentCached = { key: cacheKey(config), deployment: Promise.resolve(pinned) }
+  deploymentCached = { key: oxideProfileKey(config), deployment: Promise.resolve(pinned) }
 }
 
 /** The pinned deployment with every bridge, fetched once per profile like {@link getOxideTuple}. */
 export function getOxideDeployment(config: WebWalletConfig): Promise<PinnedOxideDeployment> {
-  const key = cacheKey(config)
+  const key = oxideProfileKey(config)
   if (deploymentCached?.key !== key) {
     const deployment = loadOxideDeployment({ ...config.oxideProfile, network: config.network })
     deploymentCached = { key, deployment }
@@ -100,7 +104,7 @@ export function getDeploymentTable(
   config: WebWalletConfig,
   opts: { fresh?: boolean } = {},
 ): Promise<OxideDeploymentTable> {
-  const key = cacheKey(config)
+  const key = oxideProfileKey(config)
   if (
     opts.fresh ||
     tableCached?.key !== key ||
@@ -158,7 +162,7 @@ export const ASSET_TUPLE_TIMEOUT_MS = 20_000
  * also keeps a fetch that never settles out of the cache.
  */
 export async function getRetiredRollupSources(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
-  const key = cacheKey(config)
+  const key = oxideProfileKey(config)
   if (retiredCached?.key !== key) {
     const deployments = withTimeout(
       Promise.all([
@@ -186,7 +190,7 @@ let othersCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undef
  * earlier Aztec generation's. Each is that manifest's pinned entry for the version's portal.
  */
 export function getOtherManifestSources(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
-  const key = cacheKey(config)
+  const key = oxideProfileKey(config)
   if (othersCached?.key !== key) {
     const pins = (config.sourceRollups ?? []).flatMap((rollup) =>
       rollup.manifestUrl === config.oxideProfile.manifestUrl
@@ -216,7 +220,7 @@ export function getManifestBridges(
   config: WebWalletConfig,
   opts: { fresh?: boolean } = {},
 ): Promise<OxideEnvTuple[]> {
-  const key = cacheKey(config)
+  const key = oxideProfileKey(config)
   if (opts.fresh || bridgesCached?.key !== key) {
     let complete = true
     const bridges = withTimeout(
@@ -238,16 +242,44 @@ export function getManifestBridges(
   return bridgesCached!.bridges
 }
 
-async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
+async function fetchManifest(manifestUrl: string): Promise<unknown> {
   const response = await fetch(manifestUrl)
   if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
-  return oxideManifestEntries(await response.json()).flatMap((entry) => {
+  return response.json()
+}
+
+async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
+  return oxideManifestEntries(await fetchManifest(manifestUrl)).flatMap((entry) => {
     try {
       return [parseDeployment(entry).tuple]
     } catch {
       return []
     }
   })
+}
+
+let deploymentsCached: { key: string; deployments: Promise<OxideDeployment[]> } | undefined
+
+/**
+ * Every deployment the profile's manifest lists, with its features: where a contract a record names, such as an older
+ * Sky escrow factory, is looked up. On mainnet a deployment that fails the mainnet gate is left out. Fetched once per
+ * profile; a failed or stalled fetch is not sticky.
+ */
+export function getManifestDeployments(config: WebWalletConfig): Promise<OxideDeployment[]> {
+  const key = oxideProfileKey(config)
+  if (deploymentsCached?.key !== key) {
+    const deployments = withTimeout(
+      fetchManifest(config.oxideProfile.manifestUrl).then((manifest) =>
+        oxideManifestDeployments(manifest, pinnedEntryPolicy({ network: config.network })),
+      ),
+      ASSET_TUPLE_TIMEOUT_MS,
+    )
+    deploymentsCached = { key, deployments }
+    deployments.catch(() => {
+      if (deploymentsCached?.deployments === deployments) deploymentsCached = undefined
+    })
+  }
+  return deploymentsCached.deployments
 }
 
 /** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */

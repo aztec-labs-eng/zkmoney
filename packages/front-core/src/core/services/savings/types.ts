@@ -1,3 +1,4 @@
+import type { Address } from "viem"
 import type { SavingsMove } from "../../../oxide/savingsMoves"
 import type { SavingsMoveStorage } from "./SavingsMoveStorage"
 
@@ -28,10 +29,14 @@ export interface SavingsQuote {
   direction: SavingsDirection
   /** What the source burns: DAI moving in, sUSDS shares moving out. */
   amount: bigint
+  /** The L1 token every other figure is in: DAI, which both releases pay out. */
+  unit: Address
   /** The DAI value of `amount`. */
   value: bigint
-  /** The DAI the source's withdrawal executor takes from the burn. */
+  /** The DAI the source's withdrawal executor takes from the burn: Main's fee moving in, none moving out. */
   withdrawalFee: bigint
+  /** Who receives `withdrawalFee`. */
+  feeBeneficiary?: Address
   /** The DAI the release pays the relayer. */
   releaseTip: bigint
   /** The DAI the escrow pays whoever runs it. */

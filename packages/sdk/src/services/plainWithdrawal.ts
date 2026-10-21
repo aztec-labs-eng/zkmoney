@@ -50,8 +50,9 @@ export interface WithdrawalOptions {
    * An escrow oxide-client built (Sky savings): the burn pays `escrow` under its `userPayload`,
    * and the escrow's `l1Operation` rides the burn tx. `broadcaster` is the L2 broadcaster of the
    * deployment whose relayer runs it; absent, the source's. `sky` is what the escrow address
-   * commits to, checked against `escrow`. `withdrawalFee` is what the source's executor takes, as
-   * the escrow was priced with: a Sky withdrawal executor takes none.
+   * commits to, checked against `escrow`. `executor` is the executor the burn pays; absent, the
+   * source's plain one. `withdrawalFee` is what that executor takes, as the escrow was priced with:
+   * a Sky withdrawal executor takes none.
    */
   escrow?: {
     escrow: EthAddress
@@ -59,6 +60,7 @@ export interface WithdrawalOptions {
     l1Operation: BroadcastL1Operation
     broadcaster?: string
     sky?: SkyEscrowArgs & { factory: Address }
+    executor?: Address
     withdrawalFee: bigint
   }
 }
@@ -113,7 +115,7 @@ export async function planPayout(
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
-  const executor = EthAddress.fromString(tuple.plainWithdrawalExecutor)
+  const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)
   const dai = EthAddress.fromString(tuple.token)
   const [broadcaster, fee] = await Promise.all([
     registerBroadcaster(wallet, service, tuple.l2Broadcaster),

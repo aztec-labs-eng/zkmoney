@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { getAddress, zeroAddress, type Address } from "viem"
+import { getAddress, zeroAddress, type Abi, type Address } from "viem"
+import { SkyWithdrawalExecutorAbi } from "@oxide/experiments/sky/sky_savings.js"
+import { PlainWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import {
   assertExecutorServesPortal,
+  readExecutorSubsidy,
   readWithdrawalExecutor,
 } from "../../src/oxide/withdrawalExecutor.js"
 
@@ -50,6 +53,31 @@ describe("readWithdrawalExecutor", () => {
       fee: 0n,
     })
     expect(l1.reads).toEqual(["PORTAL"])
+  })
+})
+
+describe("readExecutorSubsidy", () => {
+  it("reads the subsidy the executor created", async () => {
+    const l1 = client({ SUBSIDY: BENEFICIARY.toLowerCase() })
+    expect(await readExecutorSubsidy(l1 as never, EXECUTOR)).toBe(BENEFICIARY)
+  })
+})
+
+describe("executor kinds", () => {
+  const functions = (abi: Abi) =>
+    abi.flatMap((item) => (item.type === "function" ? [item.name] : []))
+
+  // The model gives a Sky executor no fee; this fails once oxide's contract gains one.
+  it("match the fee and subsidy terms oxide's contracts expose", () => {
+    expect(functions(PlainWithdrawalExecutorAbi)).toEqual(
+      expect.arrayContaining(["PORTAL", "FEE", "BENEFICIARY"]),
+    )
+    expect(functions(SkyWithdrawalExecutorAbi)).toEqual(
+      expect.arrayContaining(["PORTAL", "SUBSIDY"]),
+    )
+    expect(functions(PlainWithdrawalExecutorAbi)).toContain("SUBSIDY")
+    expect(functions(SkyWithdrawalExecutorAbi)).not.toContain("FEE")
+    expect(functions(SkyWithdrawalExecutorAbi)).not.toContain("BENEFICIARY")
   })
 })
 
