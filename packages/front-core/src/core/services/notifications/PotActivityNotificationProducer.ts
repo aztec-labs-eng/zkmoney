@@ -124,11 +124,13 @@ export class PotActivityNotificationProducer implements NotificationProducer {
       const fmt = await this.formatter(next)
       const funds: CreateAppNotificationInput[] = []
       const computed = previous.added !== undefined && next.added !== undefined
+      // Under a cent is a saving pot's re-valued add, not money someone added.
+      const cent = 10n ** BigInt(Math.max(this.opts.decimals() - 2, 0))
       for (let i = 0; i < next.memberCount; i++) {
         if (i === me) continue
         const before = addedBy(previous, i, computed)
         const after = addedBy(next, i, computed)
-        if (after <= before) continue
+        if (after - before < cent) continue
         funds.push({
           ...base,
           id: `pot:fund:${pot}:${i}:${after}`,

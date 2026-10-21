@@ -152,6 +152,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const sync = await import("../src/features/paylink/potSavingsSync")
+const { AppNotificationStore } = await import("@obsidion/front-core")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { runUserFlow } = await import("../src/features/provingGate")
 
 const deps = {
@@ -507,6 +509,13 @@ describe("payments from pots this wallet is not in", () => {
         txHash: "0xab",
         reason: "pay",
       },
+    ])
+    // And the bell says so, once.
+    const bell = AppNotificationStore.get(webStorage)
+      .list()
+      .filter((n) => n.sourceId === `payout:${content.portal}:7`)
+    expect(bell.map((n) => [n.title, n.description])).toEqual([
+      ["Payment received", "Pot paid you $5"],
     ])
 
     await sync.claimPotPaid(deps)

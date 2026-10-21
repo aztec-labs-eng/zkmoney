@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ContractService,
@@ -37,6 +38,7 @@ import {
   type TeeSigner,
 } from "@obsidion/sdk"
 import {
+  AppNotificationStore,
   POT_OTHER_VERSION,
   POT_ESCROW_SCAN_GAP,
   PotRunDriver,
@@ -58,6 +60,7 @@ import {
   potDepositAddressReusable,
   potDepositNeedsRebroadcast,
   potEthAddId,
+  money,
   potPayoutId,
   potPayoutKeys,
   potPaidClaim,
@@ -66,6 +69,7 @@ import {
   readSavingsPrice,
   readSavingsVault,
   resolveSkyFactory,
+  potTitle,
   sanitizePotName,
   savingsValue,
   scanPotArrivals,
@@ -719,20 +723,38 @@ async function blockTimeMs(blockNumber: bigint | undefined): Promise<number> {
     )
 }
 
-/** An activity row for each deposit a pot paid into this balance. */
+/** An activity row and a bell entry for each deposit a pot paid into this balance. */
 export async function notePotPayouts(
   landed: PortalDeposit[],
   portal: string,
   pot: { potAddress?: string; fragment?: string; potName?: string; reason?: PotPayoutReason },
 ): Promise<void> {
+  const notifications = AppNotificationStore.get(webStorage)
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
   for (const deposit of landed) {
+    const id = potPayoutId(portal, deposit.inboxIndex)
+    const at = await blockTimeMs(deposit.blockNumber)
     await potActivityStore().add({
       kind: "payout",
-      id: potPayoutId(portal, deposit.inboxIndex),
-      at: await blockTimeMs(deposit.blockNumber),
+      id,
+      at,
       amount: deposit.amount.toString(),
       ...(deposit.txHash && { txHash: deposit.txHash }),
       ...pot,
+    })
+    await notifications.createIfAbsent({
+      id: `pot:paid-you:${id}`,
+      producer: "potActivity",
+      domain: "pot",
+      sourceId: id,
+      title: "Payment received",
+      description: `${potTitle(pot.potName)} ${
+        pot.reason === "refund" ? "refunded" : "paid"
+      } you ${money(deposit.amount, decimals)}`,
+      timestampMs: at,
+      systemIcon: "arrow.down.left",
+      severity: "success",
+      target: { type: "pot.activity", ...(pot.fragment && { fragment: pot.fragment }) },
     })
   }
 }

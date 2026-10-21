@@ -94,6 +94,22 @@ export function emptyPotStatusSnapshot(
   }
 }
 
+/**
+ * Only a run takes money out of a member's share. A lower read with no new run was taken between a
+ * credit and its landing, so the earlier figure stands and the add it held is not announced twice.
+ */
+function keepAdded(previous: PotStatusSnapshot, read: PotStatusSnapshot): PotStatusSnapshot {
+  const ran =
+    read.settled !== previous.settled ||
+    (read.approvedActions ?? 0) !== (previous.approvedActions ?? 0)
+  if (ran || !previous.added || !read.added || previous.added.length !== read.added.length)
+    return read
+  const added = read.added.map((v, i) =>
+    BigInt(v) < BigInt(previous.added![i]!) ? previous.added![i]! : v,
+  )
+  return { ...read, added }
+}
+
 export type PotStatusListener = (
   potAddress: string,
   previous: PotStatusSnapshot | null,
@@ -134,8 +150,9 @@ export class PotStatusStore {
   }
 
   /** Records a read and tells listeners what it replaced. */
-  async put(potAddress: string, next: PotStatusSnapshot): Promise<void> {
+  async put(potAddress: string, read: PotStatusSnapshot): Promise<void> {
     const previous = await this.get(potAddress)
+    const next = previous ? keepAdded(previous, read) : read
     await this.storage.setItem(this.key(potAddress), JSON.stringify(next))
     for (const listener of this.listeners) listener(potAddress.toLowerCase(), previous, next)
   }

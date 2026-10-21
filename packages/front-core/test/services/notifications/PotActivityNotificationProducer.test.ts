@@ -113,6 +113,26 @@ describe("PotActivityNotificationProducer", () => {
     expect(notifications.list().map((r) => r.description)).toEqual(["@m2 added $4 to Ski trip"])
   })
 
+  it("announces an add once when a read dips between its credit and its landing", async () => {
+    const { notifications, statuses, producer } = build()
+    await statuses.put(POT, snapshot({ added: ["0", "0", "0"] }))
+    await statuses.put(POT, snapshot({ added: ["0", "0", "4000000"] }))
+    await statuses.put(POT, snapshot({ added: ["0", "0", "0"] }))
+    await statuses.put(POT, snapshot({ added: ["0", "0", "4000001"] }))
+    await producer.flush()
+    expect(notifications.list().map((r) => r.description)).toEqual(["@m2 added $4 to Ski trip"])
+  })
+
+  it("lets a run lower a member's share, and announces an add after it", async () => {
+    const { notifications, statuses, producer } = build()
+    await statuses.put(POT, snapshot({ added: ["0", "0", "4000000"], approvedActions: 0 }))
+    await statuses.put(POT, snapshot({ added: ["0", "0", "1000000"], approvedActions: 1 }))
+    await statuses.put(POT, snapshot({ added: ["0", "0", "3000000"], approvedActions: 1 }))
+    await producer.flush()
+    expect(await statuses.get(POT)).toMatchObject({ added: ["0", "0", "3000000"] })
+    expect(notifications.list().map((r) => r.description)).toEqual(["@m2 added $2 to Ski trip"])
+  })
+
   it("asks for a tap when payouts wait, and names the refund date passing", async () => {
     const { notifications, statuses, producer } = build()
     await statuses.put(POT, snapshot({ contributions: [{ memberIndex: 0, amount: "3000000" }] }))

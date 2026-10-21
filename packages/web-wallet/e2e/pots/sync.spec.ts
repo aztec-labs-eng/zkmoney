@@ -154,8 +154,12 @@ test.describe("pots: two members stay in step", () => {
       await expect(a.page.getByText("Waiting for approval")).toBeVisible({ timeout: CHAIN_SYNC })
     })
 
+    let bBefore = 0
     await step("B sees the proposal with Approve and its bell", both, async () => {
       await expectBell(b, /Payment proposed|proposed a payment/)
+      await b.page.goto("/")
+      await expect(b.page.getByTestId("wallet-balance")).toBeVisible({ timeout: 60_000 })
+      bBefore = await walletBalance(b.page)
       await b.page.goto(potUrl)
       const row = b.page.getByText("Waiting for approval")
       await expect(row).toBeVisible({ timeout: DELIVERY })
@@ -177,7 +181,7 @@ test.describe("pots: two members stay in step", () => {
     })
 
     await step("B gets the payment and its bell", both, async () => {
-      await expectBell(b, new RegExp(`Transfer received|\\+\\$${PAY}`), CHAIN_SYNC)
+      await expectBell(b, new RegExp(`Payment received.*paid you \\$${PAY}`), CHAIN_SYNC)
       await expectNoBellFailure(b)
       await b.page.goto("/")
       await expect
@@ -186,9 +190,12 @@ test.describe("pots: two members stay in step", () => {
           async () => {
             await mineBlocks(1).catch(() => undefined)
             if ((await b.page.getByTestId("wallet-balance").count()) === 0) return Number.NaN
-            return walletBalance(b.page).catch(() => Number.NaN)
+            return walletBalance(b.page).then(
+              (v) => v - bBefore,
+              () => Number.NaN,
+            )
           },
-          { timeout: CHAIN_SYNC, intervals: [5_000], message: `${b.label} balance` },
+          { timeout: CHAIN_SYNC, intervals: [5_000], message: `${b.label} balance rise` },
         )
         .toBeCloseTo(PAY, 1)
     })
