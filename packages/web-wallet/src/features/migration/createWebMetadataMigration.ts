@@ -179,7 +179,7 @@ export async function createWebMetadataMigration(params: {
         return getAuthService().signMetadataChallenge(digest, opts)
       },
     },
-    source: async (context, batches, savedRefundSigner) => {
+    source: async (context, batches, savedRefundSigner, beforeSourceApproval) => {
       if (chain?.kind === "generation") {
         const runtime = await chain.session.refundRuntime({
           tuple: params.historic,
@@ -192,7 +192,7 @@ export async function createWebMetadataMigration(params: {
           client,
           wallet: params.wallet,
           batches,
-          runtime: frozenRuntimeFromSourceGeneration(runtime),
+          runtime: frozenRuntimeFromSourceGeneration(runtime, beforeSourceApproval),
           destinationAsset: asset.toString() as Address,
         })
       }
