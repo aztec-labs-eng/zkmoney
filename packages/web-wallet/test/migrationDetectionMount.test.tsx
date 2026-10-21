@@ -791,6 +791,80 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
   })
 
+  it.each([
+    ["no DAI", 0n, 0n, 0],
+    ["DAI dust", 10n ** 17n, 0n, 0],
+    ["affordable DAI notes", 100n * 10n ** 18n, 100n * 10n ** 18n, 0],
+    ["an affordable unclaimed DAI deposit", 0n, 100n * 10n ** 18n, 1],
+  ])(
+    "checks the registration funding prerequisite with %s",
+    async (_, balance, movable, deposits) => {
+      withTokenService()
+      const savings = {
+        ...current,
+        portal: "0x" + "03".repeat(20),
+        l2Token: "0x" + "04".repeat(32),
+      }
+      const dai = frozen({ balance, sweptDeposits: deposits })
+      const susds = frozen({
+        tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+        balance: 10n ** 18n,
+      })
+      const savingsQuote = vi.fn(async ({ registrationPrepared }) => ({
+        movable: registrationPrepared ? 10n ** 18n : 0n,
+        stranded: 0n,
+        waiting: registrationPrepared ? 0n : 10n ** 18n,
+        fees: 1n,
+        approvals: 1,
+      }))
+      h.tokenCreate.mockResolvedValue("savings-token-service")
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: {
+          quote:
+            historic.portal === susds.tuple.portal
+              ? savingsQuote
+              : async () => ({
+                  movable,
+                  stranded: balance > movable ? balance - movable : 0n,
+                  waiting: 0n,
+                  fees: 1n,
+                  approvals: 1,
+                }),
+          needsMigration: async () => true,
+          fundingTerms: async () => ({
+            fee: 1n,
+            minimumAmount: 2n,
+            token: "0x" + "34".repeat(20),
+            symbol: "DAI",
+            decimals: 18,
+          }),
+        },
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        // Savings can occur before DAI in the manifest.
+        historic: [susds.tuple, dai.tuple],
+        destinations: new Map([
+          [susds.tuple.portal.toLowerCase(), { tuple: savings, symbol: "sUSDS" }],
+        ]),
+        residuals: [susds, dai],
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(savingsQuote).toHaveBeenCalledWith(
+        expect.objectContaining({ registrationPrepared: movable > 0n }),
+      )
+      if (movable === 0n) {
+        expect(button("Deposit funds & upgrade")).toBeDefined()
+        expect(button("Upgrade now")).toBeUndefined()
+      } else {
+        expect(button("Upgrade now")).toBeDefined()
+      }
+      expect(h.runMetadata).not.toHaveBeenCalled()
+    },
+  )
+
   it("values sUSDS sources in dollars and moves each source into its paired destination", async () => {
     withTokenService()
     const DAI = 10n ** 18n

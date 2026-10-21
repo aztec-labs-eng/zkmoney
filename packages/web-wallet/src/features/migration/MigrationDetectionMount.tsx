@@ -513,7 +513,12 @@ export function MigrationDetectionMount() {
         }
       }
       let unread = false
-      for (const tuple of historic) {
+      // Quote registration sources first. A balance alone does not prove that a refund can pay
+      // for the metadata update, and Savings must not bypass that prerequisite.
+      const quoteOrder = [...historic].sort(
+        (a, b) => Number(destinationOf(b) === current) - Number(destinationOf(a) === current),
+      )
+      for (const tuple of quoteOrder) {
         const portal = tuple.portal.toLowerCase()
         const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
         const quoting = !!r && holdsFunds(r)
@@ -561,7 +566,11 @@ export function MigrationDetectionMount() {
               await session.service.quote({
                 firstBatchSettled: portal === settledPortal,
                 registrationPrepared: funded.some(
-                  (source) => source.frozen && destinationOf(source.tuple) === current,
+                  (source) =>
+                    source.frozen &&
+                    !source.incomplete &&
+                    destinationOf(source.tuple) === current &&
+                    (next.get(source.tuple.portal.toLowerCase())?.movable ?? 0n) > 0n,
                 ),
               }),
             )
