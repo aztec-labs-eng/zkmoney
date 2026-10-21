@@ -1,0 +1,1695 @@
+{
+  "version": 1,
+  "observedAt": "2026-10-21",
+  "method": "Fixed-duration list scheduling. Current: unknown suites first, then committed descending weights. Refreshed: descending observed durations. Two ordinary stacks: greedily assign work to eight lanes across two independent four-lane stacks. Expiry: two independent stacks, one exclusive lane each. Hold setup, durations, other jobs, and queue times fixed. These are counterfactual models, not benchmarks. Rerun jobs are excluded from six-run gate replay.",
+  "caveats": [
+    "v5 and v6 results are labeled separately.",
+    "Per-suite durations can change when chain progress and concurrency change.",
+    "Extra runner queueing and repeated setup cost are not performance improvements.",
+    "Producer savings apply only when compilation misses and its dist output is unused."
+  ],
+  "jobs": [
+    {
+      "jobId": 119253699938,
+      "runId": 39607735566,
+      "jobName": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "attempt": 1,
+      "setupSeconds": 534,
+      "suiteCount": 25,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39607735566/job/119253699938",
+      "suites": [
+        {
+          "id": "onboarding-claim",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 95
+        },
+        {
+          "id": "onboarding-recovery",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 87
+        },
+        {
+          "id": "onboarding-consent",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 181
+        },
+        {
+          "id": "onboarding-invitation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 38
+        },
+        {
+          "id": "desktop-settings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 7
+        },
+        {
+          "id": "onboarding-smoke",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 35
+        },
+        {
+          "id": "onboarding-profile",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 19
+        },
+        {
+          "id": "onboarding-passkey",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 33
+        },
+        {
+          "id": "onboarding-session",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 307
+        },
+        {
+          "id": "onboarding-local-signin",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 159
+        },
+        {
+          "id": "onboarding-laptop-creation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 100
+        },
+        {
+          "id": "onboarding-drawn-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 27
+        },
+        {
+          "id": "onboarding-earned-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 165
+        },
+        {
+          "id": "payments-send",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 300
+        },
+        {
+          "id": "payments-request",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 90
+        },
+        {
+          "id": "payments-takeover",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 209
+        },
+        {
+          "id": "bridge-deposit",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 115
+        },
+        {
+          "id": "bridge-fresh-device",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 182
+        },
+        {
+          "id": "bridge-withdraw",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 157
+        },
+        {
+          "id": "bridge-withdraw-swap",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 9
+        },
+        {
+          "id": "bridge-withdraw-fresh",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 161
+        },
+        {
+          "id": "savings-balances",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 541
+        },
+        {
+          "id": "sdk-direct-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 98
+        },
+        {
+          "id": "sdk-email-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 156
+        },
+        {
+          "id": "sdk-sky-savings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 95
+        }
+      ],
+      "model": {
+        "currentFourLanes": 854,
+        "refreshedFourLanes": 848,
+        "twoStacksFourLanesEach": 541,
+        "canarySuitesSeconds": 115,
+        "canaryFirstFourLanes": 855,
+        "currentCanaryComplete": 808,
+        "prioritizedCanaryComplete": 115
+      }
+    },
+    {
+      "jobId": 119237048591,
+      "runId": 39603923732,
+      "jobName": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "attempt": 1,
+      "setupSeconds": 567,
+      "suiteCount": 25,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39603923732/job/119237048591",
+      "suites": [
+        {
+          "id": "onboarding-claim",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 109
+        },
+        {
+          "id": "onboarding-recovery",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 109
+        },
+        {
+          "id": "onboarding-consent",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 194
+        },
+        {
+          "id": "onboarding-invitation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 59
+        },
+        {
+          "id": "desktop-settings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 7
+        },
+        {
+          "id": "onboarding-smoke",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 36
+        },
+        {
+          "id": "onboarding-profile",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 18
+        },
+        {
+          "id": "onboarding-passkey",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 42
+        },
+        {
+          "id": "onboarding-session",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 350
+        },
+        {
+          "id": "onboarding-local-signin",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 159
+        },
+        {
+          "id": "onboarding-laptop-creation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 107
+        },
+        {
+          "id": "onboarding-drawn-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 28
+        },
+        {
+          "id": "onboarding-earned-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 176
+        },
+        {
+          "id": "payments-send",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 416
+        },
+        {
+          "id": "payments-request",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 114
+        },
+        {
+          "id": "payments-takeover",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 212
+        },
+        {
+          "id": "bridge-deposit",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 129
+        },
+        {
+          "id": "bridge-fresh-device",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 210
+        },
+        {
+          "id": "bridge-withdraw",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 161
+        },
+        {
+          "id": "bridge-withdraw-swap",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 5
+        },
+        {
+          "id": "bridge-withdraw-fresh",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 176
+        },
+        {
+          "id": "savings-balances",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 669
+        },
+        {
+          "id": "sdk-direct-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 97
+        },
+        {
+          "id": "sdk-email-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 195
+        },
+        {
+          "id": "sdk-sky-savings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 101
+        }
+      ],
+      "model": {
+        "currentFourLanes": 979,
+        "refreshedFourLanes": 972,
+        "twoStacksFourLanesEach": 669,
+        "canarySuitesSeconds": 129,
+        "canaryFirstFourLanes": 986,
+        "currentCanaryComplete": 901,
+        "prioritizedCanaryComplete": 129
+      }
+    },
+    {
+      "jobId": 119205426324,
+      "runId": 39590339105,
+      "jobName": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "attempt": 2,
+      "setupSeconds": 381,
+      "suiteCount": 25,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39590339105/job/119205426324",
+      "suites": [
+        {
+          "id": "onboarding-claim",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 96
+        },
+        {
+          "id": "onboarding-recovery",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 105
+        },
+        {
+          "id": "onboarding-consent",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 193
+        },
+        {
+          "id": "onboarding-invitation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 42
+        },
+        {
+          "id": "desktop-settings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 7
+        },
+        {
+          "id": "onboarding-smoke",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 43
+        },
+        {
+          "id": "onboarding-profile",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 16
+        },
+        {
+          "id": "onboarding-passkey",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 34
+        },
+        {
+          "id": "onboarding-session",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 317
+        },
+        {
+          "id": "onboarding-local-signin",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 140
+        },
+        {
+          "id": "onboarding-laptop-creation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 101
+        },
+        {
+          "id": "onboarding-drawn-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 25
+        },
+        {
+          "id": "onboarding-earned-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 153
+        },
+        {
+          "id": "payments-send",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 373
+        },
+        {
+          "id": "payments-request",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 100
+        },
+        {
+          "id": "payments-takeover",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 182
+        },
+        {
+          "id": "bridge-deposit",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 131
+        },
+        {
+          "id": "bridge-fresh-device",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 159
+        },
+        {
+          "id": "bridge-withdraw",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 157
+        },
+        {
+          "id": "bridge-withdraw-swap",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 5
+        },
+        {
+          "id": "bridge-withdraw-fresh",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 164
+        },
+        {
+          "id": "savings-balances",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 666
+        },
+        {
+          "id": "sdk-direct-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 106
+        },
+        {
+          "id": "sdk-email-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 176
+        },
+        {
+          "id": "sdk-sky-savings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 95
+        }
+      ],
+      "model": {
+        "currentFourLanes": 908,
+        "refreshedFourLanes": 906,
+        "twoStacksFourLanesEach": 666,
+        "canarySuitesSeconds": 131,
+        "canaryFirstFourLanes": 909,
+        "currentCanaryComplete": 818,
+        "prioritizedCanaryComplete": 131
+      }
+    },
+    {
+      "jobId": 119158158963,
+      "runId": 39579910038,
+      "jobName": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "attempt": 1,
+      "setupSeconds": 525,
+      "suiteCount": 25,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39579910038/job/119158158963",
+      "suites": [
+        {
+          "id": "onboarding-claim",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 97
+        },
+        {
+          "id": "onboarding-recovery",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 50
+        },
+        {
+          "id": "onboarding-consent",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 167
+        },
+        {
+          "id": "onboarding-invitation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 37
+        },
+        {
+          "id": "desktop-settings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 6
+        },
+        {
+          "id": "onboarding-smoke",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 37
+        },
+        {
+          "id": "onboarding-profile",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 15
+        },
+        {
+          "id": "onboarding-passkey",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 38
+        },
+        {
+          "id": "onboarding-session",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 315
+        },
+        {
+          "id": "onboarding-local-signin",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 156
+        },
+        {
+          "id": "onboarding-laptop-creation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 97
+        },
+        {
+          "id": "onboarding-drawn-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 24
+        },
+        {
+          "id": "onboarding-earned-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 163
+        },
+        {
+          "id": "payments-send",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 322
+        },
+        {
+          "id": "payments-request",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 89
+        },
+        {
+          "id": "payments-takeover",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 190
+        },
+        {
+          "id": "bridge-deposit",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 120
+        },
+        {
+          "id": "bridge-fresh-device",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 167
+        },
+        {
+          "id": "bridge-withdraw",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 194
+        },
+        {
+          "id": "bridge-withdraw-swap",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 5
+        },
+        {
+          "id": "bridge-withdraw-fresh",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 159
+        },
+        {
+          "id": "savings-balances",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 732
+        },
+        {
+          "id": "sdk-direct-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 106
+        },
+        {
+          "id": "sdk-email-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 179
+        },
+        {
+          "id": "sdk-sky-savings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 93
+        }
+      ],
+      "model": {
+        "currentFourLanes": 901,
+        "refreshedFourLanes": 891,
+        "twoStacksFourLanesEach": 732,
+        "canarySuitesSeconds": 120,
+        "canaryFirstFourLanes": 895,
+        "currentCanaryComplete": 827,
+        "prioritizedCanaryComplete": 120
+      }
+    },
+    {
+      "jobId": 119173132873,
+      "runId": 39578199749,
+      "jobName": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "aztecVersion": "5.2.0",
+      "attempt": 2,
+      "setupSeconds": 326,
+      "suiteCount": 25,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39578199749/job/119173132873",
+      "suites": [
+        {
+          "id": "onboarding-claim",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 118
+        },
+        {
+          "id": "onboarding-recovery",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 119
+        },
+        {
+          "id": "onboarding-consent",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 203
+        },
+        {
+          "id": "onboarding-invitation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 49
+        },
+        {
+          "id": "desktop-settings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 5
+        },
+        {
+          "id": "onboarding-smoke",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 48
+        },
+        {
+          "id": "onboarding-profile",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 13
+        },
+        {
+          "id": "onboarding-passkey",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 41
+        },
+        {
+          "id": "onboarding-session",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 326
+        },
+        {
+          "id": "onboarding-local-signin",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 172
+        },
+        {
+          "id": "onboarding-laptop-creation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 104
+        },
+        {
+          "id": "onboarding-drawn-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 19
+        },
+        {
+          "id": "onboarding-earned-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 155
+        },
+        {
+          "id": "payments-send",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 335
+        },
+        {
+          "id": "payments-request",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 95
+        },
+        {
+          "id": "payments-takeover",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 167
+        },
+        {
+          "id": "bridge-deposit",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 137
+        },
+        {
+          "id": "bridge-fresh-device",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 192
+        },
+        {
+          "id": "bridge-withdraw",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 160
+        },
+        {
+          "id": "bridge-withdraw-swap",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 9
+        },
+        {
+          "id": "bridge-withdraw-fresh",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 177
+        },
+        {
+          "id": "savings-balances",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 690
+        },
+        {
+          "id": "sdk-direct-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 112
+        },
+        {
+          "id": "sdk-email-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 175
+        },
+        {
+          "id": "sdk-sky-savings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 102
+        }
+      ],
+      "model": {
+        "currentFourLanes": 946,
+        "refreshedFourLanes": 934,
+        "twoStacksFourLanesEach": 690,
+        "canarySuitesSeconds": 137,
+        "canaryFirstFourLanes": 938,
+        "currentCanaryComplete": 866,
+        "prioritizedCanaryComplete": 137
+      }
+    },
+    {
+      "jobId": 119253699728,
+      "runId": 39607735566,
+      "jobName": "Sandbox Tests / Web Wallet E2E (expiry)",
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "attempt": 1,
+      "setupSeconds": 532,
+      "suiteCount": 4,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39607735566/job/119253699728",
+      "suites": [
+        {
+          "id": "payments-paylink",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 223
+        },
+        {
+          "id": "paylink-swap-claim",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 223
+        },
+        {
+          "id": "paylink-swap-visitor",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 169
+        },
+        {
+          "id": "paylink-swap-ticket",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 180
+        }
+      ],
+      "model": {
+        "serial": 795,
+        "twoStacks": 403,
+        "fourStacks": 223
+      }
+    },
+    {
+      "jobId": 119237048558,
+      "runId": 39603923732,
+      "jobName": "Sandbox Tests / Web Wallet E2E (expiry)",
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "attempt": 1,
+      "setupSeconds": 555,
+      "suiteCount": 4,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39603923732/job/119237048558",
+      "suites": [
+        {
+          "id": "payments-paylink",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 219
+        },
+        {
+          "id": "paylink-swap-claim",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 211
+        },
+        {
+          "id": "paylink-swap-visitor",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 140
+        },
+        {
+          "id": "paylink-swap-ticket",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 183
+        }
+      ],
+      "model": {
+        "serial": 753,
+        "twoStacks": 394,
+        "fourStacks": 219
+      }
+    },
+    {
+      "jobId": 119158159092,
+      "runId": 39579910038,
+      "jobName": "Sandbox Tests / Web Wallet E2E (expiry)",
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "attempt": 1,
+      "setupSeconds": 528,
+      "suiteCount": 4,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39579910038/job/119158159092",
+      "suites": [
+        {
+          "id": "payments-paylink",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 218
+        },
+        {
+          "id": "paylink-swap-claim",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 205
+        },
+        {
+          "id": "paylink-swap-visitor",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 143
+        },
+        {
+          "id": "paylink-swap-ticket",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 188
+        }
+      ],
+      "model": {
+        "serial": 754,
+        "twoStacks": 393,
+        "fourStacks": 218
+      }
+    },
+    {
+      "jobId": 118820505737,
+      "runId": 39478326312,
+      "jobName": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "aztecVersion": "5.2.0",
+      "attempt": 1,
+      "setupSeconds": 191,
+      "suiteCount": 25,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39478326312/job/118820505737",
+      "suites": [
+        {
+          "id": "onboarding-claim",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 103
+        },
+        {
+          "id": "onboarding-recovery",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 57
+        },
+        {
+          "id": "onboarding-consent",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 194
+        },
+        {
+          "id": "onboarding-invitation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 42
+        },
+        {
+          "id": "desktop-settings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 3
+        },
+        {
+          "id": "onboarding-smoke",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 38
+        },
+        {
+          "id": "onboarding-profile",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 13
+        },
+        {
+          "id": "onboarding-passkey",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 41
+        },
+        {
+          "id": "onboarding-session",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 318
+        },
+        {
+          "id": "onboarding-local-signin",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 163
+        },
+        {
+          "id": "onboarding-laptop-creation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 101
+        },
+        {
+          "id": "onboarding-drawn-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 18
+        },
+        {
+          "id": "onboarding-earned-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 165
+        },
+        {
+          "id": "payments-send",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 338
+        },
+        {
+          "id": "payments-request",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 135
+        },
+        {
+          "id": "payments-takeover",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 169
+        },
+        {
+          "id": "bridge-deposit",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 131
+        },
+        {
+          "id": "bridge-fresh-device",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 200
+        },
+        {
+          "id": "bridge-withdraw",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 199
+        },
+        {
+          "id": "bridge-withdraw-swap",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 7
+        },
+        {
+          "id": "bridge-withdraw-fresh",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 175
+        },
+        {
+          "id": "savings-balances",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 632
+        },
+        {
+          "id": "sdk-direct-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 99
+        },
+        {
+          "id": "sdk-email-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 211
+        },
+        {
+          "id": "sdk-sky-savings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 105
+        }
+      ],
+      "model": {
+        "currentFourLanes": 928,
+        "refreshedFourLanes": 916,
+        "twoStacksFourLanesEach": 632,
+        "canarySuitesSeconds": 131,
+        "canaryFirstFourLanes": 927,
+        "currentCanaryComplete": 860,
+        "prioritizedCanaryComplete": 131
+      }
+    },
+    {
+      "jobId": 118728521363,
+      "runId": 39451745580,
+      "jobName": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "aztecVersion": "5.2.0",
+      "attempt": 1,
+      "setupSeconds": 194,
+      "suiteCount": 25,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39451745580/job/118728521363",
+      "suites": [
+        {
+          "id": "onboarding-claim",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 111
+        },
+        {
+          "id": "onboarding-recovery",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 56
+        },
+        {
+          "id": "onboarding-consent",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 202
+        },
+        {
+          "id": "onboarding-invitation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 46
+        },
+        {
+          "id": "desktop-settings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 4
+        },
+        {
+          "id": "onboarding-smoke",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 45
+        },
+        {
+          "id": "onboarding-profile",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 24
+        },
+        {
+          "id": "onboarding-passkey",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 34
+        },
+        {
+          "id": "onboarding-session",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 310
+        },
+        {
+          "id": "onboarding-local-signin",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 166
+        },
+        {
+          "id": "onboarding-laptop-creation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 100
+        },
+        {
+          "id": "onboarding-drawn-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 19
+        },
+        {
+          "id": "onboarding-earned-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 165
+        },
+        {
+          "id": "payments-send",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 307
+        },
+        {
+          "id": "payments-request",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 106
+        },
+        {
+          "id": "payments-takeover",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 181
+        },
+        {
+          "id": "bridge-deposit",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 108
+        },
+        {
+          "id": "bridge-fresh-device",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 180
+        },
+        {
+          "id": "bridge-withdraw",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 133
+        },
+        {
+          "id": "bridge-withdraw-swap",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 9
+        },
+        {
+          "id": "bridge-withdraw-fresh",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 180
+        },
+        {
+          "id": "savings-balances",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 573
+        },
+        {
+          "id": "sdk-direct-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 106
+        },
+        {
+          "id": "sdk-email-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 189
+        },
+        {
+          "id": "sdk-sky-savings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 106
+        }
+      ],
+      "model": {
+        "currentFourLanes": 880,
+        "refreshedFourLanes": 871,
+        "twoStacksFourLanesEach": 573,
+        "canarySuitesSeconds": 111,
+        "canaryFirstFourLanes": 875,
+        "currentCanaryComplete": 830,
+        "prioritizedCanaryComplete": 111
+      }
+    },
+    {
+      "jobId": 118769197088,
+      "runId": 39463337598,
+      "jobName": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "aztecVersion": "5.2.0",
+      "attempt": 1,
+      "setupSeconds": 193,
+      "suiteCount": 25,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39463337598/job/118769197088",
+      "suites": [
+        {
+          "id": "onboarding-claim",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 98
+        },
+        {
+          "id": "onboarding-recovery",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 95
+        },
+        {
+          "id": "onboarding-consent",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 176
+        },
+        {
+          "id": "onboarding-invitation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 41
+        },
+        {
+          "id": "desktop-settings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 4
+        },
+        {
+          "id": "onboarding-smoke",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 36
+        },
+        {
+          "id": "onboarding-profile",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 15
+        },
+        {
+          "id": "onboarding-passkey",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 41
+        },
+        {
+          "id": "onboarding-session",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 318
+        },
+        {
+          "id": "onboarding-local-signin",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 191
+        },
+        {
+          "id": "onboarding-laptop-creation",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 99
+        },
+        {
+          "id": "onboarding-drawn-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 19
+        },
+        {
+          "id": "onboarding-earned-tag",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 178
+        },
+        {
+          "id": "payments-send",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 310
+        },
+        {
+          "id": "payments-request",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 102
+        },
+        {
+          "id": "payments-takeover",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 186
+        },
+        {
+          "id": "bridge-deposit",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 124
+        },
+        {
+          "id": "bridge-fresh-device",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 185
+        },
+        {
+          "id": "bridge-withdraw",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 175
+        },
+        {
+          "id": "bridge-withdraw-swap",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 8
+        },
+        {
+          "id": "bridge-withdraw-fresh",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 177
+        },
+        {
+          "id": "savings-balances",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 546
+        },
+        {
+          "id": "sdk-direct-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 121
+        },
+        {
+          "id": "sdk-email-relayer",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 167
+        },
+        {
+          "id": "sdk-sky-savings",
+          "phase": "ordinary",
+          "status": "passed",
+          "seconds": 104
+        }
+      ],
+      "model": {
+        "currentFourLanes": 894,
+        "refreshedFourLanes": 884,
+        "twoStacksFourLanesEach": 546,
+        "canarySuitesSeconds": 124,
+        "canaryFirstFourLanes": 896,
+        "currentCanaryComplete": 826,
+        "prioritizedCanaryComplete": 124
+      }
+    },
+    {
+      "jobId": 118820505674,
+      "runId": 39478326312,
+      "jobName": "Sandbox Tests / Web Wallet E2E (expiry)",
+      "aztecVersion": "5.2.0",
+      "attempt": 1,
+      "setupSeconds": 191,
+      "suiteCount": 4,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39478326312/job/118820505674",
+      "suites": [
+        {
+          "id": "payments-paylink",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 209
+        },
+        {
+          "id": "paylink-swap-claim",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 210
+        },
+        {
+          "id": "paylink-swap-visitor",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 137
+        },
+        {
+          "id": "paylink-swap-ticket",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 173
+        }
+      ],
+      "model": {
+        "serial": 729,
+        "twoStacks": 382,
+        "fourStacks": 210
+      }
+    },
+    {
+      "jobId": 118728521398,
+      "runId": 39451745580,
+      "jobName": "Sandbox Tests / Web Wallet E2E (expiry)",
+      "aztecVersion": "5.2.0",
+      "attempt": 1,
+      "setupSeconds": 195,
+      "suiteCount": 4,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39451745580/job/118728521398",
+      "suites": [
+        {
+          "id": "payments-paylink",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 219
+        },
+        {
+          "id": "paylink-swap-claim",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 223
+        },
+        {
+          "id": "paylink-swap-visitor",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 136
+        },
+        {
+          "id": "paylink-swap-ticket",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 183
+        }
+      ],
+      "model": {
+        "serial": 761,
+        "twoStacks": 402,
+        "fourStacks": 223
+      }
+    },
+    {
+      "jobId": 118769197123,
+      "runId": 39463337598,
+      "jobName": "Sandbox Tests / Web Wallet E2E (expiry)",
+      "aztecVersion": "5.2.0",
+      "attempt": 1,
+      "setupSeconds": 196,
+      "suiteCount": 4,
+      "url": "https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39463337598/job/118769197123",
+      "suites": [
+        {
+          "id": "payments-paylink",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 209
+        },
+        {
+          "id": "paylink-swap-claim",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 209
+        },
+        {
+          "id": "paylink-swap-visitor",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 142
+        },
+        {
+          "id": "paylink-swap-ticket",
+          "phase": "expiry",
+          "status": "passed",
+          "seconds": 177
+        }
+      ],
+      "model": {
+        "serial": 737,
+        "twoStacks": 386,
+        "fourStacks": 209
+      }
+    }
+  ],
+  "gateReplay": [
+    {
+      "runId": 39478326312,
+      "aztecVersion": "5.2.0",
+      "ordinaryPhaseSavingSeconds": 296,
+      "expiryPhaseSavingSeconds": 347,
+      "ordinaryOnlyGateSavingSeconds": 251,
+      "bothGroupsGateSavingSeconds": 296,
+      "allWebE2EReusedGateSavingSeconds": 930
+    },
+    {
+      "runId": 39451745580,
+      "aztecVersion": "5.2.0",
+      "ordinaryPhaseSavingSeconds": 307,
+      "expiryPhaseSavingSeconds": 359,
+      "ordinaryOnlyGateSavingSeconds": 58,
+      "bothGroupsGateSavingSeconds": 307,
+      "allWebE2EReusedGateSavingSeconds": 652
+    },
+    {
+      "runId": 39463337598,
+      "aztecVersion": "5.2.0",
+      "ordinaryPhaseSavingSeconds": 348,
+      "expiryPhaseSavingSeconds": 351,
+      "ordinaryOnlyGateSavingSeconds": 22,
+      "bothGroupsGateSavingSeconds": 348,
+      "allWebE2EReusedGateSavingSeconds": 650
+    },
+    {
+      "runId": 39607735566,
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "ordinaryPhaseSavingSeconds": 313,
+      "expiryPhaseSavingSeconds": 392,
+      "ordinaryOnlyGateSavingSeconds": 63,
+      "bothGroupsGateSavingSeconds": 313,
+      "allWebE2EReusedGateSavingSeconds": 660
+    },
+    {
+      "runId": 39603923732,
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "ordinaryPhaseSavingSeconds": 310,
+      "expiryPhaseSavingSeconds": 359,
+      "ordinaryOnlyGateSavingSeconds": 41,
+      "bothGroupsGateSavingSeconds": 310,
+      "allWebE2EReusedGateSavingSeconds": 801
+    },
+    {
+      "runId": 39579910038,
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "ordinaryPhaseSavingSeconds": 169,
+      "expiryPhaseSavingSeconds": 361,
+      "ordinaryOnlyGateSavingSeconds": 169,
+      "bothGroupsGateSavingSeconds": 169,
+      "allWebE2EReusedGateSavingSeconds": 528
+    }
+  ],
+  "contractProducer": [
+    {
+      "jobId": 119173182168,
+      "aztecVersion": "5.2.0",
+      "unusedDistTailSeconds": 66.45
+    },
+    {
+      "jobId": 119248433861,
+      "aztecVersion": "6.0.0-nightly.20261014",
+      "unusedDistTailSeconds": 93.914
+    }
+  ]
+}

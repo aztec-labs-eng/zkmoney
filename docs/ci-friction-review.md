@@ -45,20 +45,99 @@ Successful ordinary E2E steps took a median 1,428 seconds across eight runs. The
 
 One successful workflow took 190 minutes from creation through its last update. Its job execution total was about 241 minutes. Workflow elapsed time includes dependency waits, queueing, and possible rerun history. It is not a test duration. [Inspect the run](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39584731642).
 
-## Rank the changes
+## Rank proposals by CI latency
 
-Ranks balance measured friction, implementation cost, correctness risk, and maintenance cost. Savings are hypotheses unless identified as observations.
+This follow-up ranks changes by feedback latency, effort, and confidence. The earlier stack mainly reduces compute and investigation cost. The proposals below are not implemented by that stack.
 
-| Rank | Change | Expected value | Cost and risk | Action |
+The follow-up reads eight successful ordinary logs and six expiry logs. It separates v5 from v6. Six complete first-attempt runs support gate replay. Failed-job reruns remain useful for suite timings but do not enter gate replay. [The evidence](ci-friction/latency-evidence.json) includes job links, suite durations, compiler tails, and model inputs.
+
+| Priority | Proposal | Expected timing gain | Conditions and confidence |
+| --- | --- | --- | --- |
+| 1 | Land the existing balance reliability fix, then address other repeated failures | Avoid one 25–40 minute rerun per eliminated incident. Zero gain on an already successful run | High confidence in rerun cost. Failure-rate reduction remains unmeasured. Coordinate with #2765 |
+| 2 | Skip unused dist propagation in the contract producer | About 1–1.5 minutes off the critical path on compilation misses. Zero on a complete Noir hit | High confidence. The observed removable tails are 66 seconds on v5 and 94 seconds on v6 |
+| 3 | Split ordinary and expiry E2E together across two stacks each | Budget 3–5 minutes off a full successful gate. Fixed-duration replay gives 2.8–5.8 minutes | Medium confidence. Requires spare runner capacity and independent stacks. Adds setup and runner cost |
+| 4 | Compile independent Noir packages with two bounded workers | Budget an additional 1–2.5 minutes on broad compilation misses. Little gain for one changed contract | Medium-low confidence. Ideal replay overstates gains if the compiler already saturates CPU or memory |
+| 5 | Prioritize the two canaries within the existing ordinary pool | Canary results arrive 11–13 minutes earlier in replay. Successful gate time changes by roughly minus eight to plus seven seconds | Medium confidence. This is an early signal, not an earlier green gate. Every successful run keeps full coverage |
+| 6 | Prepare isolated runtime outputs before service startup | Budget 30–90 seconds off cold E2E setup. Near-zero gain when both runtime caches hit | Medium-low confidence. Preserve module isolation and join build processes before starting services |
+| 7 | Review exact-input E2E result reuse through #1907 | Full hits model 9–15 minutes off the gate. Source changes that invalidate the result gain nothing | Medium confidence in the upper bound, low confidence in hit frequency. Other suites remain the gate floor |
+| 8 | Use a smoke-only gate for explicitly permitted PR classes | Approximately 10–14 minutes on ordinary-suite execution alone. Total gate gain depends on remaining suites | Policy option, not the recommendation. It defers expiry and migration coverage and needs an explicit decision |
+| 9 | Refine real environment ownership through graph packages | Zero defensible general saving today. A narrowly separated capability can avoid its full duration when genuinely irrelevant | Investigate consumption first. Do not delete valid edges or add source-domain routing |
+| 10 | Refresh duration weights | Only 2–12 seconds off the ordinary phase in replay, often capped further by expiry | High confidence that this is a small optimization. Do not prioritize it over structural work |
+
+### Remove the unused producer tail
+
+[`scripts/build_contracts.sh`](../scripts/build_contracts.sh) runs `pnpm build:contracts` after producing source artifacts. That closure also builds the Oxide adapter. The producer uploads only `packages/contracts/src/artifacts/target`. Its consumers build their own TypeScript outputs.
+
+Set the existing `SKIP_CONTRACTS_DIST_REBUILD=1` option only in the artifact producer. Keep normal local builds unchanged. Compare the uploaded file inventory and content before and after. Confirm each consumer still builds or restores its own dist closure.
+
+The [v5 producer log](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39578199749/job/119173182168) spends 66.45 seconds on that tail. The [v6 producer log](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39607735566/job/119248433861) spends 93.91 seconds. This is a direct latency opportunity beyond #2770's current implementation.
+
+### Split both E2E bottlenecks
+
+Ordinary suites already share four lanes. Expiry suites run serially on a separate stack. Two independent ordinary stacks retain four lanes each. Two expiry stacks retain exclusive sequential execution within each stack. Migration keeps its existing isolated stack.
+
+The model keeps measured suite durations, setup, queue delays, and other job completions fixed. It assigns ordinary work to the earliest available lane. It recomputes the required gate from the latest remaining job. It does not assume that eight lanes on one eight-core runner become faster.
+
+| Run | Aztec cohort | Ordinary phase saved | Gate saved with ordinary split only | Gate saved with both groups split |
 | --- | --- | --- | --- | --- |
-| 1 | Fix recurring E2E behavior failures | Avoid repeated full-CI investigations and reruns | Medium. Preserve assertions and fix the behavior | Review existing #2765 first |
-| 2 | Compile contracts once within each main CI run | Remove one duplicate compiler and toolchain setup on affected runs | Medium. Producer failure and skip propagation need explicit gates | Implement in this stack |
-| 3 | Make timing and result data cheap to obtain | Shorten diagnosis and support repeatable optimization decisions | Low. Additive artifacts and a read-only collector | Implement in this stack |
-| 4 | Audit environment capability dependencies | Avoid unnecessary sandbox jobs for unrelated package changes | Medium. Missing edges can silently omit tests | Inventory before changing manifests |
-| 5 | Refresh duration weights and examine the slowest suites | Reduce scheduling tails without increasing concurrency | Low for weights. Medium for suite refactors | Use several successful reports first |
-| 6 | Add a smoke-first feedback tier | Report common failures earlier | Medium. Smoke-only merge gates reduce coverage | Keep full affected coverage until policy is decided |
-| 7 | Evaluate exact-input E2E result reuse | Skip unchanged expensive environments | High invalidation burden | Review existing #1907 before adding another cache |
-| 8 | Consolidate old setup paths and harden cache contracts | Reduce cache maintenance and intermittent setup failures | Low to medium. Avoid broad cache expansion | Follow observed misses, not speculation |
+| [39478326312](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39478326312) | v5 | 296 s | 251 s | 296 s |
+| [39451745580](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39451745580) | v5 | 307 s | 58 s | 307 s |
+| [39463337598](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39463337598) | v5 | 348 s | 22 s | 348 s |
+| [39607735566](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39607735566) | v6 | 313 s | 63 s | 313 s |
+| [39603923732](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39603923732) | v6 | 310 s | 41 s | 310 s |
+| [39579910038](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/39579910038) | v6 | 169 s | 169 s | 169 s |
+
+Expiry splitting alone removes about six minutes from that job, but ordinary still gates these runs. Do not add the two phase savings together. The combined gate gain has a median near five minutes in this model.
+
+Each extra stack repeats startup and tool setup. Budget roughly 10–25 additional runner-minutes per full run before measuring. Queueing can erase the latency benefit. Separate stacks also change block progress and contention, so the replay is not a benchmark.
+
+Accept only after paired CI runs show a median improvement of at least three minutes without missing suites, new failures, or unacceptable queue growth. Keep assignment in the typed suite inventory and harness. Preserve the package graph's authority over environment selection.
+
+### Bound compilation concurrency
+
+The contract script compiles packages in a serial loop. The inspected broad-miss logs spend approximately four–six minutes before the dist propagation tail. Two workers can overlap independent packages, but each compiler may already use multiple cores.
+
+Separate per-package compilation from shared finalization. Seed dependencies once. Give each worker distinct outputs. Serialize verification-key updates to shared core constants. Write the aggregate stamp only after all required packages succeed. Preserve each contract's compiler flags and artifact identity.
+
+Benchmark one and two workers on the same eight-core runner. Compare wall time, peak memory, artifact hashes, and failure propagation. The 1–2.5 minute budget excludes the separate dist-tail saving. Do not run the existing top-level script concurrently without this separation.
+
+### Report smoke results earlier without reducing coverage
+
+Current longest-first scheduling puts onboarding claim near the queue's end. Replaying canary priority makes both canaries finish after 111–137 seconds of ordinary execution. Their current modeled completion is 808–901 seconds across the inspected runs.
+
+Use the existing stack and lane pool. Publish a harness checkpoint when both canaries finish, then continue the complete ordinary inventory. The checkpoint can appear in logs before the final report. It is not a separate green required check.
+
+A separate smoke runner repeats setup. A smoke-only gate defers coverage. Neither change follows automatically from prioritizing canaries. If early failure termination is desired, define it separately and retain complete reports for the suites that ran.
+
+### Overlap pure runtime preparation with deployment
+
+Cold resolver and relayer wrappers each install and compile an isolated vendor closure. One v6 diagnostic reports Yarn installation times of 66 and 59.6 seconds, then build phases of 27.7 and 29.3 seconds. Those operations already overlap partly, so their sum is not a wall-time saving.
+
+The relayer already exposes `--build-only`. The resolver needs an equivalent build boundary. After generated Noir prerequisites exist, prepare pure runtime outputs while chain deployment runs. Wait for preparation before the service launcher can invoke either wrapper. Keep all signing and mutable databases outside preparation.
+
+Warm v5 runs already hit both caches and complete setup in 191–194 seconds. Several cold v6 runs take 525–567 seconds. The v6 deployment itself also takes longer. Do not attribute that whole difference to runtime compilation or promise a four-minute cache improvement.
+
+### Bound cache and selection gains
+
+Reusing every web E2E result removes 8.8–15.5 minutes from the six replayed gates. It does not remove the whole 20–30 minute web job from gate latency, because package and other environment jobs remain. A conservative planning range is 9–15 minutes on complete hits and zero on misses.
+
+The #1907 proposal hashes the E2E dependency closure, shared repository inputs, and selected specs. Ordinary wallet source edits invalidate all web groups. An ordinary-spec-only edit can reuse expiry, but ordinary still gates. An expiry-only edit can reuse ordinary and migration. Do not assume high reuse on normal feature commits.
+
+A fresh local plan shows `packages/backend/Dockerfile.service` already selects repository invariants only on this `next`. The older #1907 description discusses a broader graph. That specific optimization is already absent here and contributes zero expected saving.
+
+A `zkmoney-api` event-route change still selects wallet canonical tests and full E2E. Wallet tests import the API contract and the sandbox starts the real API. Those are genuine relationships. A smaller environment owner requires a separate behavioral test seam before it can safely narrow selection.
+
+### Combine the proposals without double counting
+
+For broad cold misses, budget about 5–9 minutes of gate reduction from removing the dist tail, bounded compilation, and coordinated E2E splitting. This is a planning range, not a benchmark. It assumes adequate runner capacity and unchanged suite timing.
+
+For warm builds, the compiler changes save little. Coordinated sharding remains the main proposed clean-run gain, around 3–5 minutes. Runtime preparation adds a possible 30–90 seconds only when its outputs are cold and remain on the critical path.
+
+Reliability fixes save a whole additional attempt when they prevent a failure. Result reuse applies to exact hits. Smoke checkpoints improve early feedback. These gains use different denominators and must not be added to every PR's expected improvement.
+
+Start with the producer tail and existing reliability work. Benchmark two-worker compilation next. Add coordinated E2E shards only if the measured latency improvement justifies their extra capacity.
+
+## Preserve the existing design constraints
 
 ### Fix behavior before hiding failures
 
@@ -114,7 +193,7 @@ Type: data flow, one diagram.
 
 The current planner already follows package dependents and their build dependencies. `.github/**` changes select repository invariants only. Unknown inputs fail open. Preserve these contracts.
 
-Audit `@obsidion/ci-*` dependencies against the services each suite actually starts. The E2E owner currently reaches the backend image package. An image recipe change can consequently select an environment that does not consume that image. Confirm actual consumption before removing an edge. Package-level selection is intentionally conservative.
+Audit `@obsidion/ci-*` dependencies against the services each suite actually starts. Backend image recipes already avoid environment selection on this `next`. Other backend packages supply real services to the sandbox. Confirm actual consumption before removing an edge. Package-level selection is intentionally conservative.
 
 Do not add wallet source-domain filters to the planner. A frontend file change can affect onboarding, deposits, withdrawals, and migration through shared state. Exact-file test selection requires a maintained behavioral contract, not a hand-written list of screen names.
 
@@ -157,6 +236,14 @@ Do not cache chain databases, signer state, PXE stores, or mutable live-network 
 | [ci3 result filtering](https://github.com/aztec-labs-eng/ci3/blob/ee6646c0d188d8e2f63b89e0aeb8251824f3fa94/filter_cached_test_cmd) | Result reuse is conditional and exposes skipped commands | Make skipped work visible. Avoid adopting Redis or a second scheduler for this smaller graph |
 
 These are design lessons, not benchmark evidence for wallet speedups. Replacing pnpm and Actions with ci3 would introduce another system without a demonstrated need.
+
+## Compare the local session audit
+
+The agent in the right Herdr pane completed the requested local investigation. It screened 54 Claude transcripts and inventoried all 33 Codex threads. Detailed inspection covered all available wallet sessions: 11 Claude transcripts and eight historical Codex transcripts from October 15–21.
+
+Its highest priorities are sandbox ownership and local Noir reuse. Avoiding a failed startup can save a five-minute timeout. Exact-input compiler reuse could save 2–4 minutes on qualifying unchanged builds. Incremental TypeScript could save 15–50 seconds per repeated closure. These estimates require implementation benchmarks and do not apply to every edit.
+
+Read the [ranked local investigation](local-development-friction-review.md) for sampling limits, seven proposals, and acceptance criteria. It distinguishes historical OOM evidence from the currently healthier machine. No local builds or tests ran for that audit.
 
 ## Benchmark the stack
 

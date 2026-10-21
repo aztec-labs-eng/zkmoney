@@ -73,6 +73,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, email paylinks), teardown, and the failure modes that surface as silence. |
+| `proposal` | [`local-development-friction-review.md`](local-development-friction-review.md) | Session-based local build and runtime audit, ranked changes, timing estimates, and validation criteria. |
 | `proposal` | [`ci-friction-review.md`](ci-friction-review.md) | Ranked CI friction investigation, draft changes, baseline, and benchmark criteria. |
 | `proposal` | [`ci-friction/contracts.excalidraw.md`](ci-friction/contracts.excalidraw.md) | Editable diagram of shared contract production. |
 | `proposal` | [`ci-friction/reports.excalidraw.md`](ci-friction/reports.excalidraw.md) | Editable diagram of E2E results and diagnostics. |
