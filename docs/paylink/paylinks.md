@@ -203,6 +203,8 @@ above, with the seed as an extra key, stays the wallet's internal form and the c
   the tag is a hash of the secret. The locator is never deployed: its address is a function of its
   class, so every client derives it, and `LINK_LOCATOR_CLASS_IDS` keeps every class a release has
   announced under.
+- **Self-paid create** — `createPaylinkContract` (the CLI's path) puts the same announce in its
+  deposit's account batch, so its links are short too.
 - **One payload per tag** — `announce` also nullifies the tag. Anyone holding a link can compute
   its tag, but the creator's own announcement takes it first, so no one can put a second payload
   behind someone else's link.
@@ -217,6 +219,10 @@ above, with the seed as an extra key, stays the wallet's internal form and the c
   fragment. The short link names no payee: a path reaches the host and link-preview bots, and the
   payload carries the tag. The on-screen QR code stays the compact code, which scans with no
   transaction.
+- **Gas** — `announce` is a fixed private shape (the tag's nullifier and one full log), priced
+  exactly by `linkAnnounceEffects` (`claimFpcGasModel.ts`) and pinned to the measured
+  `sponsor[link_locator.announce]` row. Every sponsored create shape in the ClaimFPC gas table
+  carries it.
 - **Security** — the seed is the only secret, and tags are public, so guessing runs offline:
   2^128 work per link. The fallback secret never derives from the seed, so refunds stay with the
   creator.

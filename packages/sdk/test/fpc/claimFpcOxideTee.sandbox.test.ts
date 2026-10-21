@@ -6,7 +6,7 @@
  * `buildSponsoredTeeOperation`.
  *
  * Batch shapes:
- *   create: [authorize_intents(pull), deposit, publish_da]
+ *   create: [authorize_intents(pull), deposit, announce, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
@@ -57,6 +57,12 @@ import {
   type ClassWitnessInput,
 } from "../../src/feePaymentMethod/index.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import {
+  linkAnnounceInteraction,
+  LinkKind,
+  linkSecret,
+  randomLinkSeed,
+} from "../../src/services/linkLocator/linkLocator.js"
 import type { Operation } from "../../src/oxide/index.js"
 import { buildOperationCall } from "../../src/services/paylink/paylinkClaimSubmit.js"
 import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/paylinkSpendMetadata.js"
@@ -118,6 +124,15 @@ const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
     account.getAddress(),
     { chainId: account.getChainId(), version: account.getVersion() },
     intents,
+  )
+
+/** The short link's announce a create carries, as `createSponsoredPaylink` sends it. Every locator
+ * log fills the log, so the payload does not move the gas. */
+const linkAnnounce = async (wallet: Parameters<typeof linkAnnounceInteraction>[0]) =>
+  linkAnnounceInteraction(
+    wallet,
+    await linkSecret(LinkKind.Paylink, randomLinkSeed()),
+    new TextEncoder().encode("a synthetic paylink locator"),
   )
 
 describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () => {
@@ -287,12 +302,13 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           accountCall: { call: createAuthCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
           combinedAuthWitness: createWitness,
+          teeUnsignedInteractions: [await linkAnnounce(wallet)],
         },
       )
       const created = await wallet.sendTx(
         createOp.payload,
         withClaimFpcGasRecord(
-          "sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]",
+          "sponsor[authorize_intents,paylink_direct.deposit,link_locator.announce,oxide_token.publish_da]",
           createOp.payload,
           {
             from: NO_FROM,
@@ -475,12 +491,13 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           combinedAuthWitness: await userAuthProvider.createAuthWit(
             await intentsAuthWitHash(user, [pullIntent]),
           ),
+          teeUnsignedInteractions: [await linkAnnounce(wallet)],
         },
       )
       const created = await wallet.sendTx(
         createOp.payload,
         withClaimFpcGasRecord(
-          "sponsor[authorize_intents,paylink_email.deposit,oxide_token.publish_da]",
+          "sponsor[authorize_intents,paylink_email.deposit,link_locator.announce,oxide_token.publish_da]",
           createOp.payload,
           {
             from: NO_FROM,

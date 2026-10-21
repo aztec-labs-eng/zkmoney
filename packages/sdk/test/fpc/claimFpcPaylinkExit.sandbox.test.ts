@@ -209,7 +209,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           sandbox.wallet,
           `sponsor[authorize_intents,paylink_${
             email ? "email" : "direct"
-          }.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]`,
+          }.deposit,link_locator.announce,claim_fpc.gift_voucher,oxide_token.publish_da]`,
           create,
         )
       : await create()

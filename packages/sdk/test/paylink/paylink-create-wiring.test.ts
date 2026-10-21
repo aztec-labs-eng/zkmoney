@@ -67,7 +67,16 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
   computeEscrowTagSecret: vi.fn(async () => "fake-escrow-tag-secret"),
 }))
 
+vi.mock("../../src/services/linkLocator/linkLocator.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/services/linkLocator/linkLocator.js")>()),
+  linkAnnounceInteraction: vi.fn(async () => ({ __fake: "announce" })),
+}))
+
 import { PaylinkService } from "../../src/services/PaylinkService.js"
+import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
+import { computeEscrowTagSecret } from "../../src/services/paylink/paylinkKeys.js"
+import { linkAnnounceInteraction } from "../../src/services/linkLocator/linkLocator.js"
+import { encodePaylinkLocatorPayload } from "../../src/services/paylink/paylinkInlineCodec.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
 const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
@@ -275,5 +284,37 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       { resolveSpendMetadata: async () => ({} as any) },
     )
     expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(buildTransferMetaForSend({}))
+  })
+
+  it("announces a seeded link in the deposit's batch and returns its seed", async () => {
+    const { service } = makeService()
+    const seed = new Uint8Array(16).fill(7)
+    vi.mocked(computeEscrowTagSecret).mockResolvedValueOnce(Fr.fromString("0x5") as any)
+    const params = await service.createPaylinkContract(
+      { ...emailInitParams, paylinkKeys: { ...emailInitParams.paylinkKeys, seed } },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+    expect(params.seed).toBe(seed)
+    expect(linkAnnounceInteraction).toHaveBeenCalledWith(
+      expect.anything(),
+      emailInitParams.paylinkKeys.secretKey,
+      encodePaylinkLocatorPayload(params),
+    )
+    expect(vi.mocked(prepareDepositSubmit).mock.calls[0]![0].teeUnsignedInteractions).toEqual([
+      { __fake: "announce" },
+    ])
+  })
+
+  it("announces nothing and returns no seed for keys without one", async () => {
+    const { service } = makeService()
+    const params = await service.createPaylinkContract(
+      emailInitParams,
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+    expect(params.seed).toBeUndefined()
+    expect(linkAnnounceInteraction).not.toHaveBeenCalled()
+    expect(vi.mocked(prepareDepositSubmit).mock.calls[0]![0].teeUnsignedInteractions).toEqual([])
   })
 })

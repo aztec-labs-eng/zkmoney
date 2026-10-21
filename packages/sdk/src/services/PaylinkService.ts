@@ -783,6 +783,16 @@ export class PaylinkService extends ServiceBase {
     // `AssertedNote::create`. The outer call is the paylink's manual initializer;
     // the token's `_validate_from_private` authwit branch is satisfied by `authwit`.
     const depositInteraction = contract.methods.deposit!(...depositArgs)
+    // The announce shares the deposit's tx: a short link resolves only when the announcing tx
+    // also initializes the escrow.
+    const prepared = await this.linkParams(paylinkType, instance, paylinkKeys, !!paylinkKeys.seed)
+    const announce = prepared.seed
+      ? await linkAnnounceInteraction(
+          this.wallet,
+          prepared.secret,
+          encodePaylinkLocatorPayload(prepared),
+        )
+      : undefined
     const { batchCall, sendOpts } = await prepareDepositSubmit({
       wallet: this.wallet,
       node: this.wallet.node,
@@ -792,6 +802,7 @@ export class PaylinkService extends ServiceBase {
       depositInteraction,
       paylinkInstance: instance,
       authwit,
+      teeUnsignedInteractions: announce ? [announce] : [],
       // Pin `kind` so the benchmark TEE-leg flow tag matches the prove-leg
       // (the dispatch below hardcodes `kind: "paylink-create"`); otherwise a
       // TEE-only orphan sample would fall back to the "send" default.
@@ -863,11 +874,7 @@ export class PaylinkService extends ServiceBase {
     // produced before the deposit tx is actually submitted.
     const sent = await result.sentTx
 
-    const paylinkParams: SettledPaylinkParams = {
-      ...(await this.linkParams(paylinkType, instance, paylinkKeys)),
-      txHash: sent.txHash,
-    }
-
+    const paylinkParams: SettledPaylinkParams = { ...prepared, txHash: sent.txHash }
     return paylinkParams
   }
 

@@ -53,6 +53,7 @@ import {
   TEST_RAIL_VOUCHER,
   voucherRailSpec,
 } from "../utils/claimFpcFixture.js"
+import { withClaimFpcGasRecord, withRecordedSends } from "../utils/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x3333333333333333333333333333333333333333")
@@ -92,12 +93,15 @@ describe("short links (e2e)", () => {
       innerCalls,
       classWitnesses: [],
     })
-    return sandbox.wallet.sendTx(payload, {
-      from: NO_FROM,
-      sendMessagesAs: user.getAddress(),
-      additionalScopes: [user.getAddress()],
-      fee: claimFpcSponsoredFee(openRail.policy, innerCalls),
-    })
+    return sandbox.wallet.sendTx(
+      payload,
+      withClaimFpcGasRecord("sponsor[link_locator.announce]", payload, {
+        from: NO_FROM,
+        sendMessagesAs: user.getAddress(),
+        additionalScopes: [user.getAddress()],
+        fee: claimFpcSponsoredFee(openRail.policy, innerCalls),
+      }),
+    )
   }
 
   beforeAll(async () => {
@@ -163,17 +167,23 @@ describe("short links (e2e)", () => {
 
     // The fullest create batch: account auth, deposit, announce, voucher, publish_da.
     const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)
-    params = await paylinkService.createSponsoredPaylink(
-      {
-        amount: PAYLINK_AMOUNT,
-        token: tokenContract.address,
-        window: { fromClaimable: 0n, untilClaimable: until, refundableUntil: until },
-        masterSecret,
-        voucher: { railId: voucherRail.railId },
-      },
-      sponsorOn(openRail),
+    const created = await withRecordedSends(
+      wallet,
+      "sponsor[authorize_intents,paylink_direct.deposit,link_locator.announce,claim_fpc.gift_voucher,oxide_token.publish_da]",
+      () =>
+        paylinkService.createSponsoredPaylink(
+          {
+            amount: PAYLINK_AMOUNT,
+            token: tokenContract.address,
+            window: { fromClaimable: 0n, untilClaimable: until, refundableUntil: until },
+            masterSecret,
+            voucher: { railId: voucherRail.railId },
+          },
+          sponsorOn(openRail),
+        ),
     )
-    await waitForPaylinkDepositMined(sandbox.node, params)
+    await waitForPaylinkDepositMined(sandbox.node, created)
+    params = created
   }, TIMEOUT * 2)
 
   it(
