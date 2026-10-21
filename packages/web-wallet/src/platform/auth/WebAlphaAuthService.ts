@@ -143,6 +143,12 @@ export type WebRecoverResult = RecoverPasskeyResult & {
   observed?: Observation
   backup?: RecoveryMetadata["backup"]
   backupFacts?: BackupSignInFacts
+  /**
+   * The record's key set when the chain's list has moved past it (a backup added on another
+   * browser): the record still picks the key, by this set and `expectedAddress`; `passkeys` is the
+   * chain's, the entry derives under it, and the record is rewritten to it.
+   */
+  staleSet?: readonly string[]
 }
 
 /**
@@ -636,17 +642,28 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /**
    * `passkeys` is the account's key set the signer belongs to; the address derives from it.
    * `opened` is set when the key opened its envelope: the candidate is the master key itself, and
-   * the result carries the envelope for the record and the facts for the event.
+   * the result carries the envelope for the record and the facts for the event. `staleSet` is the
+   * record's set when the chain's list has moved past it.
    */
-  private recovered(
-    assertion: PasskeyAssertResult,
-    candidates: RecoverPasskeyResult["candidates"],
-    pubkey: Uint8Array,
-    passkeys: readonly string[],
-    record: RecoveryMetadata | undefined,
+  private recovered({
+    assertion,
+    candidates,
+    pubkey,
+    passkeys,
+    record,
     steered = false,
-    opened?: { backup: NonNullable<RecoveryMetadata["backup"]>; backupFacts: BackupSignInFacts },
-  ): WebRecoverResult {
+    opened,
+    staleSet,
+  }: {
+    assertion: PasskeyAssertResult
+    candidates: RecoverPasskeyResult["candidates"]
+    pubkey: Uint8Array
+    passkeys: readonly string[]
+    record?: RecoveryMetadata
+    steered?: boolean
+    opened?: { backup: NonNullable<RecoveryMetadata["backup"]>; backupFacts: BackupSignInFacts }
+    staleSet?: readonly string[]
+  }): WebRecoverResult {
     const userHandle = decodeUserHandle(assertion.userHandle)
     const backup = opened?.backup ?? record?.backup
     return {
@@ -663,6 +680,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       ...(userHandle ? { userHandle } : {}),
       ...(backup ? { backup } : {}),
       ...(opened ? { backupFacts: opened.backupFacts } : {}),
+      ...(staleSet ? { staleSet } : {}),
       // The device that answered, which the result otherwise drops; a screen reads it to diagnose a
       // miss. On a settled key it names the first assertion, never the salt-free second one.
       observed: this.observationOf(assertion, steered, record),
@@ -731,15 +749,24 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * The session's signer: the provider the commit or the cache proof installed, else one built from
    * the session's own record, so a browser holding a root and a backup record for one account signs
    * with the key that opened the session. Only with no session open does the newest opening record
-   * stand in.
+   * stand in. A commit in flight installs its signer before its turn ends, so the answer waits for
+   * it; a commit that lands during the record's read installs the signer itself, and a session that
+   * moved, or is still moving, during the read is read again.
    */
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
     if (!this.msk) await this.restoreFromCache()
+    await this.sessionSettled()
     if (this.authProvider) return this.authProvider
+    const epoch = this.epoch
     const credentialId = getActiveCredentialId()
     const record = credentialId
       ? await this.identityMap.get(credentialId)
       : await this.identityMap.getOpeningRecord()
+    if (this.sessionMoved(epoch, credentialId)) {
+      await this.sessionSettled()
+      return this.getAuthProvider()
+    }
+    if (this.authProvider) return this.authProvider
     if (!record) return undefined
     this.authProvider = this.buildProvider(
       hexBytes(record.pubkey),
@@ -749,21 +776,37 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.authProvider
   }
 
+  /** The key in memory, else the cache's once no session write is in flight: a write still saving suppresses the restore. */
   async getSecretKey(): Promise<Fr | undefined> {
     if (!this.msk) await this.restoreFromCache()
     return this.msk
+  }
+
+  /**
+   * The key and the signer as one read, for a caller that builds on the pair: a commit or a restore
+   * installs the two together, and a commit in flight is waited out, so the pair is one session's.
+   * Nothing while locked.
+   */
+  async sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined> {
+    if (!this.msk) await this.restoreFromCache()
+    await this.sessionSettled()
+    const { msk: secretKey, authProvider } = this
+    return secretKey && authProvider ? { secretKey, authProvider } : undefined
   }
 
   /** Sign an Oxide metadata digest as the WebAuthn challenge, without a UserOp or personal-sign wrapper. */
   async signMetadataChallenge(challenge: `0x${string}`, opts?: { signal?: AbortSignal }) {
     const storageId = getActiveStorageId()
     const credentialId = getActiveCredentialId()
+    const moved = () =>
+      getActiveStorageId() !== storageId || getActiveCredentialId() !== credentialId
     const provider = await this.getAuthProvider()
     if (!storageId || !credentialId || !(provider instanceof WebAuthnAlphaAuthProvider))
       throw new NoPasskeySessionError()
+    // The signer read waits out a commit in flight: one that replaced the session prompts no one.
+    if (moved()) throw new SessionChangedError()
     const result = await provider.signChallenge(Buffer.from(challenge.slice(2), "hex"), opts)
-    if (getActiveStorageId() !== storageId || getActiveCredentialId() !== credentialId)
-      throw new SessionChangedError()
+    if (moved()) throw new SessionChangedError()
     const clientDataJSON =
       typeof result.clientDataJSON === "string"
         ? result.clientDataJSON
@@ -814,6 +857,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
     this.msk = proof.msk
     this.derivedKeys.clear()
+    // A signer already built from this credential's record stays: an account built on it is the pair's.
+    const kept =
+      this.authProvider && this.providerCredential.get(this.authProvider) === cache.credentialId
+    if (kept) return
     this.authProvider = this.buildProvider(
       hexBytes(proof.record.pubkey),
       cache.credentialId,
@@ -1037,12 +1084,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * previous session stands. The cached key is the one part that may be missing and still leave a
    * usable session: without it a reload asks for the passkey, which the wallet already knows how
    * to do. A commit without a passkey (the demo seed) caches nothing and removes a passkey
-   * session's cache and credential pointer. False, with nothing written, when `stillOwns` says the
-   * caller's operation ended while the storage id was being derived.
+   * session's cache and credential pointer. With `stillOwns`: the generation of the session it
+   * started (for `sessionHeld`), or false, with nothing written, when the caller's operation
+   * ended on the way.
    */
   commitSecret(input: CommitSecretInput): Promise<void>
-  commitSecret(input: CommitSecretInput, stillOwns: () => boolean): Promise<boolean>
-  async commitSecret(input: CommitSecretInput, stillOwns?: () => boolean): Promise<boolean | void> {
+  commitSecret(input: CommitSecretInput, stillOwns: () => boolean): Promise<number | false>
+  async commitSecret(
+    input: CommitSecretInput,
+    stillOwns?: () => boolean,
+  ): Promise<number | false | void> {
     return this.commit(input, stillOwns)
   }
 
@@ -1061,10 +1112,47 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.staleRecords
   }
 
+  /** A commit kept the storage id but moved the session's address: the page's stores hold the old one. */
+  markRecordsStale(): void {
+    this.staleRecords = true
+  }
+
+  /**
+   * Whether the session committed as `generation` is still this service's, with no commit saving
+   * over it. Work begun under a session asks before writing, so a session that replaced it, or is
+   * replacing it, is never written into.
+   */
+  sessionHeld(generation: number): boolean {
+    return this.epoch === generation && this.sessionWritesInFlight === 0
+  }
+
+  /** The address this browser's record names for the session's credential; none without a passkey session. */
+  async sessionAddress(): Promise<string | undefined> {
+    const credentialId = getActiveCredentialId()
+    return credentialId ? (await this.identityMap.get(credentialId))?.l2Address : undefined
+  }
+
+  /** Whether the session read as `epoch` and `credentialId` has been replaced, or a write is replacing it. */
+  private sessionMoved(epoch: number, credentialId: string | null): boolean {
+    return (
+      this.epoch !== epoch ||
+      getActiveCredentialId() !== credentialId ||
+      this.sessionWritesInFlight > 0
+    )
+  }
+
+  /** Resolves once the session write in flight, if any, has finished its turn under the lock. */
+  private sessionSettled(): Promise<void> {
+    return this.sessionWritesInFlight > 0 ? withSessionLock(async () => {}) : Promise.resolve()
+  }
+
   /** `stillOwns` lets a ceremony that outlived its session (a commit or clear landed while its
    * prompt was open) write nothing. The tuple is written under the session lock, so no other
    * commit or sign-out on this page runs between reading the session it replaces and saving. */
-  private async commit(input: CommitSecretInput, stillOwns?: () => boolean): Promise<boolean> {
+  private async commit(
+    input: CommitSecretInput,
+    stillOwns?: () => boolean,
+  ): Promise<number | false> {
     // Read before the first await: a sign-out during the derivation or the lock wait fences it.
     const fence = this.fence
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
@@ -1113,7 +1201,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         this.msk = input.secretKey
         this.authProvider = input.authProvider
         this.derivedKeys.clear()
-        return true
+        return this.epoch
       } finally {
         this.sessionWritesInFlight--
       }
@@ -1173,10 +1261,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const stillOwns = () => this.epoch === epoch && !signal?.aborted
     signal?.throwIfAborted()
-    // A backup record's unlock is the backup sign-in event's; a failure to open is reported where
-    // the envelope is opened, and the rest here.
+    // A backup record's unlock is one backup sign-in event, whatever ends it: a failure to open is
+    // reported where the envelope is opened, every other end here.
     const backupFacts = record.backup ? backupFactsOf(undefined, record) : undefined
-    let recovered: WebRecoverResult
+    let recovered: WebRecoverResult | undefined
     try {
       recovered = await this.recoverPasskey({
         credentialId,
@@ -1184,29 +1272,40 @@ export class WebAlphaAuthService implements AlphaAuthService {
         ...(own ? { own } : {}),
         ...(phone ? { phone } : {}),
       })
+      // The sheet was held to the session's credential; only its own record's answer may unlock it.
+      if (
+        recovered.credentialId !== credentialId ||
+        recovered.expectedAddress !== record.l2Address
+      ) {
+        throw new Error(UNASKED_PASSKEY_MESSAGE)
+      }
+      let msk: Fr
+      try {
+        msk = await selectRecoveredMsk(recovered, (candidate) =>
+          deriveAddress(candidate, recovered!.passkeys ?? [recovered!.pubkey]),
+        )
+      } catch (err) {
+        throw this.tagRecordMismatch(err, recovered)
+      }
+      signal?.throwIfAborted()
+      const committed = await this.commit(
+        { secretKey: msk, authProvider: recovered.authProvider },
+        stillOwns,
+      )
+      if (!committed) {
+        // A cancel that landed inside the commit is the cancel, not a lost session.
+        signal?.throwIfAborted()
+        throw new SessionChangedError()
+      }
     } catch (err) {
-      if (backupFacts && isPasskeyCancelled(err)) noteBackupSignIn("cancelled", backupFacts)
-      else if (backupFacts && isPasskeyPolicyError(err)) noteBackupSignIn("refused", backupFacts)
+      if (backupFacts && !(err instanceof PasskeyEnvelopeError)) {
+        const facts = recovered?.backupFacts ?? backupFacts
+        if (isPasskeyCancelled(err)) noteBackupSignIn("cancelled", facts)
+        else if (isPasskeyPolicyError(err)) noteBackupSignIn("refused", facts)
+        else noteBackupSignIn("failed", facts)
+      }
       throw err
     }
-    // The sheet was held to the session's credential; only its own record's answer may unlock it.
-    if (recovered.credentialId !== credentialId || recovered.expectedAddress !== record.l2Address) {
-      throw new Error(UNASKED_PASSKEY_MESSAGE)
-    }
-    let msk: Fr
-    try {
-      msk = await selectRecoveredMsk(recovered, (candidate) =>
-        deriveAddress(candidate, recovered.passkeys ?? [recovered.pubkey]),
-      )
-    } catch (err) {
-      throw this.tagRecordMismatch(err, recovered)
-    }
-    signal?.throwIfAborted()
-    const committed = await this.commit(
-      { secretKey: msk, authProvider: recovered.authProvider },
-      stillOwns,
-    )
-    if (!committed) throw new SessionChangedError()
     if (backupFacts) noteBackupSignIn("succeeded", recovered.backupFacts ?? backupFacts)
   }
 
@@ -1296,15 +1395,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
       if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
       const { account, envelope } = envelopeOf(record.backup)
       const opened = await this.openedCandidate(assertion, envelope, account, record, steered)
-      return this.recovered(
+      return this.recovered({
         assertion,
-        opened.candidates,
-        hexBytes(record.pubkey),
-        setOf(record),
+        candidates: opened.candidates,
+        pubkey: hexBytes(record.pubkey),
+        passkeys: setOf(record),
         record,
         steered,
-        { backup: record.backup, backupFacts: opened.backupFacts },
-      )
+        opened: { backup: record.backup, backupFacts: opened.backupFacts },
+      })
     }
     let candidates: RecoverPasskeyResult["candidates"]
     try {
@@ -1318,14 +1417,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (record) {
       // A record whose key the signature cannot have come from is another credential's.
       if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
-      return this.recovered(
+      return this.recovered({
         assertion,
         candidates,
-        hexBytes(record.pubkey),
-        setOf(record),
+        pubkey: hexBytes(record.pubkey),
+        passkeys: setOf(record),
         record,
         steered,
-      )
+      })
     }
 
     return {
@@ -1344,7 +1443,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
             throw new Error("That key is not a candidate of this sign-in's signature")
           }
           const set = passkeys ? passkeys.map(normalKey) : [wanted]
-          return this.recovered(assertion, candidates, hexBytes(wanted), set, undefined, steered)
+          return this.recovered({
+            assertion,
+            candidates,
+            pubkey: hexBytes(wanted),
+            passkeys: set,
+            steered,
+          })
         }
         // The second assertion signs another random challenge, so the two signatures share exactly
         // one recovered key. It sends no salts and is deliberately left unsteered and unchecked: a
@@ -1359,7 +1464,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
         void this.learnAnswer(second, () => !attempt?.aborted)
         const recoveredKey = await recoverPubkeyFromAssertions(assertion, second)
         const own = Buffer.from(recoveredKey).toString("hex")
-        return this.recovered(assertion, candidates, recoveredKey, [own], undefined, steered)
+        return this.recovered({
+          assertion,
+          candidates,
+          pubkey: recoveredKey,
+          passkeys: [own],
+          steered,
+        })
       },
     }
   }
@@ -1377,7 +1488,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * oxide's prefix carries opens its envelope. The sheet is held to the raw ids when every key has
    * one; an envelope key hides its id behind a hash, so the list is then left open. A record this
    * browser holds for the credential outranks the hint, and its set outranks the chain's list when
-   * the record is strictly ahead of it.
+   * the record is strictly ahead of it; a record the list is strictly ahead of is stale.
    */
   async adoptAccountPasskey(
     hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
@@ -1409,8 +1520,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // This browser's own record for the credential outranks the hint.
     if (record && !sameHex(record.pubkey, wanted)) throw new HintedKeyMismatchError()
     const pubkey = hexBytes(wanted)
-    const listed = keys.map((k) => normalKey(k.pubkeyHex))
-    const passkeys = record && strictlyContains(setOf(record), listed) ? setOf(record) : listed
+    // L1 may list a key twice; the set holds it once.
+    const listed = [...new Set(keys.map((k) => normalKey(k.pubkeyHex)))]
+    const recorded = record ? setOf(record) : undefined
+    const passkeys = recorded && strictlyContains(recorded, listed) ? recorded : listed
+    const staleSet = recorded && strictlyContains(listed, recorded) ? recorded : undefined
     if (answer.by === "raw" || answer.key.parsed.kind !== "envelope-prefixed") {
       let candidates: RecoverPasskeyResult["candidates"]
       try {
@@ -1418,13 +1532,22 @@ export class WebAlphaAuthService implements AlphaAuthService {
       } catch (err) {
         throw this.withObservation(err, assertion, steered, record)
       }
-      return this.recovered(assertion, candidates, pubkey, passkeys, record, steered)
+      return this.recovered({ assertion, candidates, pubkey, passkeys, record, steered, staleSet })
     }
     const envelope = answer.key.parsed.payload
     const opened = await this.openedCandidate(assertion, envelope, account, record, steered)
-    return this.recovered(assertion, opened.candidates, pubkey, passkeys, record, steered, {
-      backup: { account, envelope: `0x${Buffer.from(envelope).toString("hex")}` },
-      backupFacts: opened.backupFacts,
+    return this.recovered({
+      assertion,
+      candidates: opened.candidates,
+      pubkey,
+      passkeys,
+      record,
+      steered,
+      opened: {
+        backup: { account, envelope: `0x${Buffer.from(envelope).toString("hex")}` },
+        backupFacts: opened.backupFacts,
+      },
+      staleSet,
     })
   }
 
@@ -1437,17 +1560,24 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async recoverFromCache(options?: { restore?: boolean }): Promise<WebRecoverResult | undefined> {
     if (!this.msk && options?.restore !== false) await this.restoreFromCache()
+    // One session's key, signer and credential, taken before the record's read: a session that
+    // moved, or is still moving, during the read is read again.
+    const { msk, authProvider, epoch } = this
     const credentialId = getActiveCredentialId()
-    if (!this.msk || !this.authProvider || !credentialId) return undefined
+    if (!msk || !authProvider || !credentialId) return undefined
     const record = await this.openingRecord(credentialId)
+    if (this.sessionMoved(epoch, credentialId)) {
+      await this.sessionSettled()
+      return this.recoverFromCache(options)
+    }
     if (!record?.l2Address) return undefined
     const slot = record.prfSlot ?? "first"
     return {
-      authProvider: this.authProvider,
+      authProvider,
       credentialId,
       pubkey: record.pubkey,
       passkeys: setOf(record),
-      candidates: { [slot]: this.msk },
+      candidates: { [slot]: msk },
       preferredSlot: slot,
       hasPersistedSlot: false,
       candidateSource: "webauthn",

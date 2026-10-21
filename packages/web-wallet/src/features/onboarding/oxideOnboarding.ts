@@ -1344,6 +1344,11 @@ export async function enterWithPasskey(
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))
   const addressesFor = generationAddresses(config, recovered.pubkey)
+  // A record the chain's list has moved past still picks the key, by the set it was written with;
+  // the entry then derives under the chain's set and rewrites the record to it.
+  const anchorDerive = recovered.staleSet
+    ? deriveAddressWith(wallet, recovered.staleSet)
+    : deriver.derive
   const { observed } = recovered
   const auth = getAuthService()
   let resolved: ResolvedMsk
@@ -1357,7 +1362,7 @@ export async function enterWithPasskey(
         : undefined
     resolved = await resolveRecoveredMsk(
       recovered,
-      deriver.derive,
+      anchorDerive,
       options.tiers ?? enterTiers(config, generations, grant, addressesFor),
     )
   } catch (err) {

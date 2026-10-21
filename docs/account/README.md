@@ -308,7 +308,7 @@ Because the address depends on the passkey set, a sign-in in a fresh browser set
 stored record for the credential (its `passkeySet`), a campaign hand-off's `pk`, the keys the
 by-tag sign-in reads off the L1 OxideAccount, the key registration installed on the L1 OxideAccount
 a PRF-slot candidate predicts (taken only when exactly one of the signature's two candidates is
-among those accounts' first installed keys, read within five seconds), or the second-assertion
+among those accounts' installed keys, read within five seconds), or the second-assertion
 recovery above. The installed key only picks between the two candidates the signature already
 produced; the anchors still decide the account.
 
@@ -318,7 +318,10 @@ a credential: the sign-up passkey's raw credential id, or oxide's prefixed layou
 ids when every listed key has one and is left open when a backup key is listed, since its id is
 known only by hash; the credential that answers is matched by raw id first, then by hash, and a
 sign-in pinned to a tag commits only the account that tag names. On its own browser a record whose
-set strictly contains the listed keys wins; otherwise the listed keys are the set.
+set strictly contains the listed keys wins; otherwise the listed keys are the set. A record the
+listed keys strictly contain is stale (a backup added on another browser): it still picks the key,
+by its own set and address, the entry derives under the listed keys, and the record is rewritten
+to them; a stale record its own set no longer reproduces shows the stored-address card.
 
 How the answering key yields the MSK depends on its kind. The **sign-up passkey** derives it from
 its PRF, two slot candidates as above. A **backup passkey** opens the envelope its metadata carries

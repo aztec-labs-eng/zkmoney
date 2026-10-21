@@ -2542,6 +2542,19 @@ describe("WebAlphaAuthService backup passkeys", () => {
     expect(h.noteBackupSignIn).not.toHaveBeenCalled()
   })
 
+  it("a key the chain lists twice is one member of the set", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    service.clear()
+    ceremony.opts.assertOverride = () => backup.credentialId
+    const adopted = await service.adoptAccountPasskey(
+      accountOf(rootKey(root), backupKey(backup, envelope), rootKey(root)),
+    )
+    expect(adopted.passkeys).toEqual([root.pubkey, backup.pubkey])
+  })
+
   it("the root key answering the same list derives from its PRF, as it always did", async () => {
     const { service, ceremony } = phone()
     const root = await service.createPasskey("@alice")
@@ -2619,6 +2632,23 @@ describe("WebAlphaAuthService backup passkeys", () => {
     expect(h.noteBackupSignIn).toHaveBeenCalledTimes(2)
   })
 
+  it("an entry naming the credential by hash under a key the signature does not carry is refused before the envelope opens", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const other = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    service.clear()
+    // The chain lists the backup's credential hash beside another key.
+    const forged = { ...backupKey(backup, envelope), pubkeyHex: other.pubkey }
+    ceremony.opts.assertOverride = () => backup.credentialId
+    await expect(
+      service.adoptAccountPasskey(accountOf(rootKey(root), forged)),
+    ).rejects.toMatchObject({ name: "HintedKeyMismatchError" })
+    expect(h.noteBackupSignIn).not.toHaveBeenCalled()
+    expect(service.isUnlocked()).toBe(false)
+  })
+
   it("a local copy whose PRF diverges from the one the envelope was sealed under does not open it", async () => {
     const { service, ceremony } = laptop({ routeFromRequest: true, divergent: true })
     const root = await service.createPasskey("@alice")
@@ -2648,11 +2678,9 @@ describe("WebAlphaAuthService backup passkeys", () => {
       backup: { account: ACCOUNT, envelope: hex(envelope) },
       passkeySet: [root.pubkey, backup.pubkey, later.pubkey],
     })
-    expect((await service.adoptAccountPasskey(listed)).passkeys).toEqual([
-      root.pubkey,
-      backup.pubkey,
-      later.pubkey,
-    ])
+    const ahead = await service.adoptAccountPasskey(listed)
+    expect(ahead.passkeys).toEqual([root.pubkey, backup.pubkey, later.pubkey])
+    expect(ahead.staleSet).toBeUndefined()
     // A record of the same size, or one missing a listed key, is not ahead of the chain.
     await service.recordRecoveryMetadata({
       credentialId: backup.credentialId,
@@ -2667,6 +2695,234 @@ describe("WebAlphaAuthService backup passkeys", () => {
       root.pubkey,
       backup.pubkey,
     ])
+  })
+
+  it("a record the chain's list is strictly ahead of is stale: it keeps the anchor, the list is the set", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const later = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    const listed = accountOf(rootKey(root), backupKey(backup, envelope))
+    await service.recordRecoveryMetadata({
+      credentialId: root.credentialId,
+      l2Address: ADDR,
+      pubkey: root.pubkey,
+      isMskRoot: true,
+    })
+    ceremony.opts.assertOverride = () => root.credentialId
+    const stale = await service.adoptAccountPasskey(listed)
+    expect(stale.passkeys).toEqual([root.pubkey, backup.pubkey])
+    expect(stale.staleSet).toEqual([root.pubkey])
+    expect(stale.expectedAddress).toBe(ADDR)
+    // A record differing in any other way is neither ahead nor behind: the list is the set, anchored
+    // on the record.
+    await service.recordRecoveryMetadata({
+      credentialId: root.credentialId,
+      l2Address: ADDR,
+      pubkey: root.pubkey,
+      isMskRoot: true,
+      passkeySet: [root.pubkey, later.pubkey],
+    })
+    ceremony.opts.assertOverride = () => root.credentialId
+    const differing = await service.adoptAccountPasskey(listed)
+    expect(differing.passkeys).toEqual([root.pubkey, backup.pubkey])
+    expect(differing.staleSet).toBeUndefined()
+    expect(differing.expectedAddress).toBe(ADDR)
+  })
+
+  it("a backup record the chain's list is ahead of is stale too: the envelope opens, the list is the set", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const later = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    const laterEnvelope = await sealFor(ceremony, later, root.secretKey)
+    await service.recordRecoveryMetadata({
+      credentialId: backup.credentialId,
+      l2Address: ADDR,
+      pubkey: backup.pubkey,
+      isMskRoot: false,
+      backup: { account: ACCOUNT, envelope: hex(envelope) },
+      passkeySet: [root.pubkey, backup.pubkey],
+    })
+    ceremony.opts.assertOverride = () => backup.credentialId
+    const stale = await service.adoptAccountPasskey(
+      accountOf(rootKey(root), backupKey(backup, envelope), backupKey(later, laterEnvelope)),
+    )
+    expect(stale.candidates.first?.toString()).toBe(root.secretKey.toString())
+    expect(stale.passkeys).toEqual([root.pubkey, backup.pubkey, later.pubkey])
+    expect(stale.staleSet).toEqual([root.pubkey, backup.pubkey])
+    expect(stale.expectedAddress).toBe(ADDR)
+    expect(stale.backup).toEqual({ account: ACCOUNT, envelope: hex(envelope) })
+  })
+
+  it("an unlock on a backup record: a device-bound passkey still opens, a wrong PRF is the failed event, a root record reports nothing", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = phone()
+      const root = await service.createPasskey("@alice")
+      const backup = await service.createPasskey("@alice")
+      const passkeys = [root.pubkey, backup.pubkey]
+      const derive = deriveFor(root, ADDR, passkeys)
+      const recordBackup = (envelope: Uint8Array) =>
+        service.recordRecoveryMetadata({
+          credentialId: backup.credentialId,
+          l2Address: ADDR,
+          pubkey: backup.pubkey,
+          prfSlot: "first",
+          isMskRoot: false,
+          backup: { account: ACCOUNT, envelope: hex(envelope) },
+          passkeySet: passkeys,
+        })
+      const session = async () => {
+        await service.commitSecret({
+          secretKey: root.secretKey,
+          authProvider: service.providerFor({
+            credentialId: backup.credentialId,
+            pubkeyHex: backup.pubkey,
+            passkeys,
+          }),
+        })
+        service.clear()
+        h.noteBackupSignIn.mockClear()
+      }
+
+      await recordBackup(await sealFor(ceremony, backup, root.secretKey))
+      await session()
+      ceremony.opts.backupEligible = false
+      await service.unlock(derive, {})
+      expect(service.isUnlocked()).toBe(true)
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith("succeeded", { backupEligible: false })
+      ceremony.opts.backupEligible = true
+
+      // Sealed under the root's PRF: the backup's assertion cannot open it.
+      await recordBackup(await sealFor(ceremony, root, root.secretKey))
+      await session()
+      await expect(service.unlock(derive, {})).rejects.toMatchObject({
+        name: "PasskeyEnvelopeError",
+        reason: "decrypt",
+      })
+      expect(service.isUnlocked()).toBe(false)
+      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", { backupEligible: true })
+
+      await service.recordRecoveryMetadata({
+        credentialId: root.credentialId,
+        l2Address: ADDR,
+        pubkey: root.pubkey,
+        prfSlot: root.prfSlot,
+        isMskRoot: true,
+      })
+      await service.commitSecret({ secretKey: root.secretKey, authProvider: root.authProvider })
+      service.clear()
+      h.noteBackupSignIn.mockClear()
+      await service.unlock(deriveFor(root, ADDR), {})
+      expect(service.isUnlocked()).toBe(true)
+      expect(h.noteBackupSignIn).not.toHaveBeenCalled()
+    } finally {
+      restore()
+    }
+  })
+
+  it("an unlock on a backup record ends in one outcome: a cancel after the envelope opened, a record the key does not reproduce", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = phone()
+      const root = await service.createPasskey("@alice")
+      const backup = await service.createPasskey("@alice")
+      const passkeys = [root.pubkey, backup.pubkey]
+      const envelope = await sealFor(ceremony, backup, root.secretKey)
+      await service.recordRecoveryMetadata({
+        credentialId: backup.credentialId,
+        l2Address: ADDR,
+        pubkey: backup.pubkey,
+        prfSlot: "first",
+        isMskRoot: false,
+        backup: { account: ACCOUNT, envelope: hex(envelope) },
+        passkeySet: passkeys,
+      })
+      await service.commitSecret({
+        secretKey: root.secretKey,
+        authProvider: service.providerFor({
+          credentialId: backup.credentialId,
+          pubkeyHex: backup.pubkey,
+          passkeys,
+        }),
+      })
+      service.clear()
+      h.noteBackupSignIn.mockClear()
+      const cancel = new AbortController()
+      const derive = deriveFor(root, ADDR, passkeys)
+      const cancelling = async (msk: Fr, keys: readonly string[]) => {
+        cancel.abort()
+        return derive(msk, keys)
+      }
+      await expect(service.unlock(cancelling, { signal: cancel.signal })).rejects.toMatchObject({
+        name: "AbortError",
+      })
+      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", { backupEligible: true })
+      expect(service.isUnlocked()).toBe(false)
+
+      h.noteBackupSignIn.mockClear()
+      await expect(
+        service.unlock(deriveFor(root, "0xelsewhere", passkeys), {}),
+      ).rejects.toBeInstanceOf(StoredAddressMismatchError)
+      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", { backupEligible: true })
+      expect(service.isUnlocked()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it("an unlock on a backup record cancelled inside the commit is the cancelled outcome", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = phone()
+      const root = await service.createPasskey("@alice")
+      const backup = await service.createPasskey("@alice")
+      const passkeys = [root.pubkey, backup.pubkey]
+      const envelope = await sealFor(ceremony, backup, root.secretKey)
+      await service.recordRecoveryMetadata({
+        credentialId: backup.credentialId,
+        l2Address: ADDR,
+        pubkey: backup.pubkey,
+        prfSlot: "first",
+        isMskRoot: false,
+        backup: { account: ACCOUNT, envelope: hex(envelope) },
+        passkeySet: passkeys,
+      })
+      await service.commitSecret({
+        secretKey: root.secretKey,
+        authProvider: service.providerFor({
+          credentialId: backup.credentialId,
+          pubkeyHex: backup.pubkey,
+          passkeys,
+        }),
+      })
+      service.clear()
+      h.noteBackupSignIn.mockClear()
+      const cancel = new AbortController()
+      const inner = service as unknown as {
+        commit: (input: unknown, owns?: () => boolean) => Promise<number | false>
+      }
+      const commit = inner.commit.bind(service)
+      vi.spyOn(inner, "commit").mockImplementationOnce(async (input, owns) => {
+        cancel.abort()
+        return commit(input, owns)
+      })
+      await expect(
+        service.unlock(deriveFor(root, ADDR, passkeys), { signal: cancel.signal }),
+      ).rejects.toMatchObject({ name: "AbortError" })
+      expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", { backupEligible: true })
+      expect(service.isUnlocked()).toBe(false)
+      expect(getActiveCredentialId()).toBe(backup.credentialId)
+    } finally {
+      restore()
+    }
   })
 
   it("an unlock on a backup record opens the envelope under the record's set and reports the sign-in", async () => {
@@ -2821,6 +3077,29 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
+  it("a signer handed out before the key could be proved stays the session's signer", async () => {
+    const { restore, created, fresh, inject, snapshot } = await committed()
+    try {
+      // The account reader fails once (a database still opening): the first read signs with the
+      // record's key and leaves the cache for the next attempt, which proves it.
+      let reads = 0
+      inject({
+        read: async () => {
+          if (reads++ === 0) throw new Error("opening")
+          return snapshot
+        },
+      })
+      const early = await fresh.getAuthProvider()
+      expect(early).toBeDefined()
+      expect(fresh.isUnlocked()).toBe(false)
+      expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+      expect((await fresh.sessionKeys())!.authProvider).toBe(early)
+      expect(await fresh.getAuthProvider()).toBe(early)
+    } finally {
+      restore()
+    }
+  })
+
   it("an address that exists only under another signing key drops the cache", async () => {
     const { restore, fresh, inject } = await committed()
     try {
@@ -2847,13 +3126,13 @@ describe("WebAlphaAuthService cached key restore", () => {
       const newer = await other.createPasskey("@bob")
       await record(other, newer, `0x${"bb".repeat(32)}`)
       // Before the wallet exists a recorded root is all the service has to sign with; the proved
-      // cache replaces it.
+      // cache keeps it.
       const early = await fresh.getAuthProvider()
       expect(early).toBeDefined()
       expect(fresh.isUnlocked()).toBe(false)
       inject()
       const provider = await fresh.getAuthProvider()
-      expect(provider).not.toBe(early)
+      expect(provider).toBe(early)
       const [x, y] = await provider!.getPubkeys()
       expect(Buffer.concat([x, y]).toString("hex")).toBe(created.pubkey)
       expect(created.pubkey).not.toBe(newer.pubkey)
@@ -3410,6 +3689,275 @@ describe("WebAlphaAuthService and the account's key set", () => {
       const idle = freshOver(ceremony, storage)
       expect(await pubkeyOf((await idle.getAuthProvider())!)).toBe(bob.pubkey)
     } finally {
+      restore()
+    }
+  })
+
+  /** The next identity-map read waits until `release` is called, then reads for real. */
+  const holdNextRead = () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const read = WebPasskeyIdentityMap.prototype.get
+    const spy = vi
+      .spyOn(WebPasskeyIdentityMap.prototype, "get")
+      .mockImplementationOnce(async function (this: WebPasskeyIdentityMap, id: string) {
+        await held
+        return read.call(this, id)
+      })
+    return { release, restore: () => spy.mockRestore() }
+  }
+
+  it("a record read the backup's commit overtakes does not put the root's signer back", async () => {
+    const restore = stubLocalStorage()
+    let read: ReturnType<typeof holdNextRead> | undefined
+    try {
+      const { service, ceremony, storage } = laptop()
+      const alice = await service.createPasskey("@alice")
+      await recordWith(service, alice)
+      await service.commitSecret({ secretKey: alice.secretKey, authProvider: alice.authProvider })
+      const bob = await freshOver(ceremony).createPasskey("@alice")
+      const passkeys = [alice.pubkey, bob.pubkey]
+      await recordWith(service, bob, { isMskRoot: false, backup: BACKUP, passkeySet: passkeys })
+      // A locked instance reads the root session's record for its signer; the backup commits meanwhile.
+      const fresh = freshOver(ceremony, storage)
+      read = holdNextRead()
+      const reading = fresh.getAuthProvider()
+      await fresh.commitSecret({
+        secretKey: alice.secretKey,
+        authProvider: fresh.providerFor({
+          credentialId: bob.credentialId,
+          pubkeyHex: bob.pubkey,
+          passkeys,
+        }),
+      })
+      read.release()
+      expect(await pubkeyOf((await reading)!)).toBe(bob.pubkey)
+      expect(await pubkeyOf((await fresh.getAuthProvider())!)).toBe(bob.pubkey)
+    } finally {
+      read?.restore()
+      restore()
+    }
+  })
+
+  it("the cache source read across the backup's commit names the backup, not the root it started under", async () => {
+    const restore = stubLocalStorage()
+    let read: ReturnType<typeof holdNextRead> | undefined
+    try {
+      const { service, ceremony } = laptop()
+      const alice = await service.createPasskey("@alice")
+      await recordWith(service, alice)
+      await service.commitSecret({ secretKey: alice.secretKey, authProvider: alice.authProvider })
+      const bob = await freshOver(ceremony).createPasskey("@alice")
+      const passkeys = [alice.pubkey, bob.pubkey]
+      await recordWith(service, bob, { isMskRoot: false, backup: BACKUP, passkeySet: passkeys })
+      read = holdNextRead()
+      const reading = service.recoverFromCache()
+      await service.commitSecret({
+        secretKey: alice.secretKey,
+        authProvider: service.providerFor({
+          credentialId: bob.credentialId,
+          pubkeyHex: bob.pubkey,
+          passkeys,
+        }),
+      })
+      read.release()
+      const held = await reading
+      expect(held).toMatchObject({
+        credentialId: bob.credentialId,
+        pubkey: bob.pubkey,
+        passkeys,
+        backup: BACKUP,
+      })
+      expect(await pubkeyOf(held!.authProvider)).toBe(bob.pubkey)
+    } finally {
+      read?.restore()
+      restore()
+    }
+  })
+
+  /** Holds the next session write between its pointers landing and its commit's return. */
+  const holdNextPublication = () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let reached!: () => void
+    const published = new Promise<void>((resolve) => (reached = resolve))
+    const batch = walletStorage.batch.bind(walletStorage)
+    const spy = vi.spyOn(walletStorage, "batch").mockImplementationOnce((write) =>
+      batch(write).then(async () => {
+        reached()
+        await held
+      }),
+    )
+    return { published, release, restore: () => spy.mockRestore() }
+  }
+
+  /** Holds the next session write before its pointers land, so the commit is saving but not saved. */
+  const holdNextWrite = () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let reach!: () => void
+    const reached = new Promise<void>((resolve) => (reach = resolve))
+    const batch = walletStorage.batch.bind(walletStorage)
+    const spy = vi.spyOn(walletStorage, "batch").mockImplementationOnce(async (write) => {
+      reach()
+      await held
+      return batch(write)
+    })
+    return { reached, release, restore: () => spy.mockRestore() }
+  }
+
+  /** A root session, and the account's backup recorded on the same browser. */
+  const rootWithBackup = async () => {
+    const { service, ceremony } = laptop()
+    const alice = await service.createPasskey("@alice")
+    await recordWith(service, alice)
+    await service.commitSecret({ secretKey: alice.secretKey, authProvider: alice.authProvider })
+    const bob = await freshOver(ceremony).createPasskey("@alice")
+    const passkeys = [alice.pubkey, bob.pubkey]
+    await recordWith(service, bob, { isMskRoot: false, backup: BACKUP, passkeySet: passkeys })
+    const backupProvider = () =>
+      service.providerFor({ credentialId: bob.credentialId, pubkeyHex: bob.pubkey, passkeys })
+    return { service, alice, bob, passkeys, backupProvider }
+  }
+
+  it("a consent prompt asked for while the backup's commit is saving goes to no one", async () => {
+    const restore = stubLocalStorage()
+    let hold: ReturnType<typeof holdNextWrite> | undefined
+    try {
+      const { service, alice, backupProvider } = await rootWithBackup()
+      const provider = backupProvider()
+      const sign = vi.spyOn(provider as unknown as { signChallenge(): unknown }, "signChallenge")
+      hold = holdNextWrite()
+      const committing = service.commitSecret({
+        secretKey: alice.secretKey,
+        authProvider: provider,
+      })
+      await hold.reached
+      expect(getActiveCredentialId()).toBe(alice.credentialId)
+      // The root's pointers still stand, and the signer read waits for the backup's commit.
+      const asked = service.signMetadataChallenge(`0x${"42".repeat(32)}`)
+      hold.release()
+      await committing
+      await expect(asked).rejects.toMatchObject({ name: "SessionChangedError" })
+      expect(sign).not.toHaveBeenCalled()
+    } finally {
+      hold?.restore()
+      restore()
+    }
+  })
+
+  it("a signer asked for while the backup's pointers are saved, before its commit returns, is the backup's", async () => {
+    const restore = stubLocalStorage()
+    let hold: ReturnType<typeof holdNextPublication> | undefined
+    try {
+      const { service, alice, bob, backupProvider } = await rootWithBackup()
+      hold = holdNextPublication()
+      const committing = service.commitSecret({
+        secretKey: alice.secretKey,
+        authProvider: backupProvider(),
+      })
+      await hold.published
+      expect(getActiveCredentialId()).toBe(bob.credentialId)
+      // The root's signer is the one in memory; the answer waits for the commit's turn to end.
+      const asked = service.getAuthProvider()
+      hold.release()
+      await committing
+      expect(await pubkeyOf((await asked)!)).toBe(bob.pubkey)
+    } finally {
+      hold?.restore()
+      restore()
+    }
+  })
+
+  it("the cache source read while the backup's pointers are saved, before its commit returns, is the backup's", async () => {
+    const restore = stubLocalStorage()
+    let hold: ReturnType<typeof holdNextPublication> | undefined
+    try {
+      const { service, alice, bob, passkeys, backupProvider } = await rootWithBackup()
+      hold = holdNextPublication()
+      const committing = service.commitSecret({
+        secretKey: alice.secretKey,
+        authProvider: backupProvider(),
+      })
+      await hold.published
+      const cached = service.recoverFromCache()
+      // The record lands while the commit's turn is still open.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      hold.release()
+      await committing
+      const held = await cached
+      expect(held).toMatchObject({ credentialId: bob.credentialId, pubkey: bob.pubkey, passkeys })
+      expect(await pubkeyOf(held!.authProvider)).toBe(bob.pubkey)
+    } finally {
+      hold?.restore()
+      restore()
+    }
+  })
+
+  /** Alice's root session, and Bob's own account with its own key, ready to commit over it. */
+  const twoAccounts = async () => {
+    const { service, ceremony } = laptop()
+    const alice = await service.createPasskey("@alice")
+    await recordWith(service, alice)
+    await service.commitSecret({ secretKey: alice.secretKey, authProvider: alice.authProvider })
+    const bob = await freshOver(ceremony).createPasskey("@bob")
+    await recordWith(service, bob)
+    const bobProvider = () =>
+      service.providerFor({
+        credentialId: bob.credentialId,
+        pubkeyHex: bob.pubkey,
+        passkeys: [bob.pubkey],
+      })
+    return { service, alice, bob, bobProvider }
+  }
+
+  it("the pair read while another account's pointers are saved is the newcomer's key with the newcomer's signer", async () => {
+    const restore = stubLocalStorage()
+    let hold: ReturnType<typeof holdNextPublication> | undefined
+    try {
+      const { service, bob, bobProvider } = await twoAccounts()
+      hold = holdNextPublication()
+      const committing = service.commitSecret({
+        secretKey: bob.secretKey,
+        authProvider: bobProvider(),
+      })
+      await hold.published
+      const asked = service.sessionKeys()
+      hold.release()
+      await committing
+      const keys = await asked
+      expect(keys!.secretKey.toString()).toBe(bob.secretKey.toString())
+      expect(await pubkeyOf(keys!.authProvider)).toBe(bob.pubkey)
+    } finally {
+      hold?.restore()
+      restore()
+    }
+  })
+
+  it("a session is held until the pointers of another are saved, and never again after", async () => {
+    const restore = stubLocalStorage()
+    let hold: ReturnType<typeof holdNextPublication> | undefined
+    try {
+      const { service, alice, bob, bobProvider } = await twoAccounts()
+      const generation = await service.commitSecret(
+        { secretKey: alice.secretKey, authProvider: alice.authProvider },
+        () => true,
+      )
+      if (generation === false) throw new Error("not committed")
+      expect(service.sessionHeld(generation)).toBe(true)
+      hold = holdNextPublication()
+      const committing = service.commitSecret({
+        secretKey: bob.secretKey,
+        authProvider: bobProvider(),
+      })
+      await hold.published
+      expect(service.sessionHeld(generation)).toBe(false)
+      hold.release()
+      await committing
+      expect(service.sessionHeld(generation)).toBe(false)
+    } finally {
+      hold?.release()
+      hold?.restore()
       restore()
     }
   })
