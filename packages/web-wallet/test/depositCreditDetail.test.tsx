@@ -94,54 +94,92 @@ const sweep = (
   tokenDecimals: 18,
 })
 
+const SWEPT_TWICE: Partial<SIPADepositRecord> = {
+  phase: "claimed",
+  tokenAddress: SUSDS,
+  tokenSymbol: "sUSDS",
+  tokenDecimals: 18,
+  amount: "2",
+  netAmount: (2n * 10n ** 18n).toString(),
+  inboxIndex: "8",
+  claimedInboxIndexes: ["7", "8"],
+  sweeps: [sweep("7", DAI, "DAI", 5n * 10n ** 18n), sweep("8", SUSDS, "sUSDS", 2n * 10n ** 18n)],
+}
+
+const save = (patch: Partial<SIPADepositRecord>) =>
+  deposits.upsert(
+    SIPA,
+    { phase: "claimed", ...patch },
+    {
+      recipientL2Address: `0x${"01".repeat(32)}`,
+      messageSecret: "0x01",
+      recipientHash: "0x02",
+      recoveryAddress: `0x${"03".repeat(20)}`,
+      l1ChainId: 31337,
+      amount: "0",
+      tokenSymbol: "sUSDS",
+      startTime: 2_000,
+    },
+  )
+
+async function settle() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
+}
+
+async function render() {
+  await act(async () => {
+    root.render(
+      <MemoryRouter>
+        <Feed />
+      </MemoryRouter>,
+    )
+  })
+  await settle()
+  return [...container.querySelectorAll<HTMLButtonElement>('[data-testid="row"]')]
+}
+
+const detail = () => container.querySelector('[data-testid="detail"]')?.textContent
+
 describe("a deposit address that credited two tokens", () => {
   it("opens each token's row on that token's detail", async () => {
-    await deposits.upsert(
-      SIPA,
-      {
-        phase: "claimed",
-        tokenAddress: SUSDS,
-        tokenSymbol: "sUSDS",
-        tokenDecimals: 18,
-        amount: "2",
-        netAmount: (2n * 10n ** 18n).toString(),
-        inboxIndex: "8",
-        claimedInboxIndexes: ["7", "8"],
-        sweeps: [
-          sweep("7", DAI, "DAI", 5n * 10n ** 18n),
-          sweep("8", SUSDS, "sUSDS", 2n * 10n ** 18n),
-        ],
-      },
-      {
-        recipientL2Address: `0x${"01".repeat(32)}`,
-        messageSecret: "0x01",
-        recipientHash: "0x02",
-        recoveryAddress: `0x${"03".repeat(20)}`,
-        l1ChainId: 31337,
-        amount: "0",
-        tokenSymbol: "sUSDS",
-        startTime: 2_000,
-      },
-    )
-    await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <Feed />
-        </MemoryRouter>,
-      )
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    await save(SWEPT_TWICE)
+    const rows = await render()
+    expect(rows).toHaveLength(2)
 
     const opened: string[] = []
-    const rows = [...container.querySelectorAll<HTMLButtonElement>('[data-testid="row"]')]
-    expect(rows).toHaveLength(2)
     for (const row of rows) {
       await act(async () => row.click())
-      opened.push(container.querySelector('[data-testid="detail"]')?.textContent ?? "")
+      opened.push(detail() ?? "")
     }
 
     expect(opened.sort()).toEqual(["DAI 5", "sUSDS 2"])
+  })
+
+  it("keeps a token's detail open when another sweep makes it the address's latest", async () => {
+    await save(SWEPT_TWICE)
+    const rows = await render()
+    for (const row of rows) {
+      await act(async () => row.click())
+      if (detail() === "DAI 5") break
+    }
+    expect(detail()).toBe("DAI 5")
+
+    await act(async () => {
+      await save({
+        ...SWEPT_TWICE,
+        tokenAddress: DAI,
+        tokenSymbol: "DAI",
+        amount: "3",
+        netAmount: (3n * 10n ** 18n).toString(),
+        inboxIndex: "9",
+        claimedInboxIndexes: ["7", "8", "9"],
+        sweeps: [...SWEPT_TWICE.sweeps!, sweep("9", DAI, "DAI", 3n * 10n ** 18n)],
+      })
+    })
+    await settle()
+
+    expect(detail()).toBe("DAI 3")
   })
 })

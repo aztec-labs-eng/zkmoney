@@ -373,11 +373,37 @@ function bridgeItemTime(item: BridgeActivityItem): number {
   return item.record.endTime ?? item.record.startTime
 }
 
+type SipaDepositItem = Extract<BridgeActivityItem, { kind: "bridge.sipaDeposit" }>
+
 /** A deposit row's ID: its address, plus the token when the row is another token the address credited. */
-function depositRowId(item: Extract<BridgeActivityItem, { kind: "bridge.sipaDeposit" }>): string {
+function depositRowId(item: SipaDepositItem): string {
   return item.credit
     ? `${item.record.sipaAddress}:${item.credit.toLowerCase()}`
     : item.record.sipaAddress
+}
+
+/** The token a deposit row shows: the one it splits out, else the record's own. */
+function depositRowToken(item: SipaDepositItem): string | undefined {
+  return (item.credit ?? item.record.rowToken ?? item.record.tokenAddress)?.toLowerCase()
+}
+
+/**
+ * The row an open deposit detail shows: `address:token` picks that token's row, whether it is split out or the
+ * address's own by now; an address alone, or a token it no longer shows, picks the address's own row.
+ */
+function depositDetailRow(
+  items: readonly ActivityItem[],
+  id: string | null,
+): SipaDepositItem | undefined {
+  const [address, token] = id?.toLowerCase().split(":") ?? []
+  const rows = items.filter(
+    (item): item is SipaDepositItem =>
+      item.kind === "bridge.sipaDeposit" && item.record.sipaAddress.toLowerCase() === address,
+  )
+  return (
+    (token ? rows.find((item) => depositRowToken(item) === token) : undefined) ??
+    rows.find((item) => !item.credit)
+  )
 }
 
 /** What each recovery calls itself, in the words the detail sheet's button uses. */
@@ -1018,11 +1044,7 @@ export function useActivityEntries(): ActivityEntriesState {
       .map((r) => r.recipient.toLowerCase()),
   )
 
-  const depositDetailItem = items.find(
-    (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
-      item.kind === "bridge.sipaDeposit" &&
-      depositRowId(item).toLowerCase() === depositDetailId?.toLowerCase(),
-  )
+  const depositDetailItem = depositDetailRow(items, depositDetailId)
   const depositDetail = depositDetailItem?.record ?? null
   const tagDetail = items.find(
     (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
@@ -1285,9 +1307,12 @@ export function useActivityEntries(): ActivityEntriesState {
             ? Math.max(pending ? 0 : bridgeItemTime(item), exitTime + 1)
             : bridgeItemTime(item)
         const rowId = depositRowId(item)
+        const token = depositRowToken(item)
         const openDetail = () => {
           setNotice(undefined)
-          setDepositDetailId(rowId)
+          setDepositDetailId(
+            token ? `${item.record.sipaAddress}:${token}` : item.record.sipaAddress,
+          )
         }
         const tag = registrationTagForDeposit(item.record.sipaAddress)
         // The tag's price came out of the deposit before it reached L2; its own row says where it went.
