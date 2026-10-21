@@ -16,7 +16,7 @@ import { REQUESTS_PATH } from "../requests/nonContactView"
 import { requestFromContact } from "../contacts/contactPay"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
-import { codeLogo, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
+import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
 import { parseRequestAmount } from "./receiveView"
 import { RequestContactPicker } from "./RequestContactPicker"
 import { useCodeForm } from "./useCodeForm"
@@ -36,7 +36,7 @@ export function ReceiveScreen() {
     !awaitingActivation,
   )
   const shortLink = useShortRequestLink(code)
-  const logo = codeLogo(shortLink.status === "publishing")
+  const publishing = shortLink.status === "publishing"
   const { copied, copy, share } = useLinkSharing(
     shortLink.url,
     "Pay me",
@@ -217,7 +217,8 @@ export function ReceiveScreen() {
               {code && (
                 <StyledQr
                   value={shortLink.qrUrl ?? code.url}
-                  icon={logo}
+                  icon={CODE_LOGO}
+                  busy={publishing}
                   label="Your pay code"
                   size={128}
                 />
@@ -295,7 +296,7 @@ export function ReceiveScreen() {
               <BrandLockup />
               <TopNavIconButton icon="x" ariaLabel="Close full screen" onClick={exitFull} />
             </div>
-            <ReceiveCodeCard tag={tag} code={code} url={shortLink.qrUrl} icon={logo} />
+            <ReceiveCodeCard tag={tag} code={code} url={shortLink.qrUrl} busy={publishing} />
             <div className="ww-receive-full__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton
