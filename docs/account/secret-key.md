@@ -401,8 +401,10 @@ wallet does not promise one. A phone's creation names its own passkey and a secu
 A security key is told from a phone at creation by those transports: another device's answer listing
 only physical transports (USB, NFC, Bluetooth, smart card) is a key, skips the backup gate because
 it holds the only copy by design, must still return PRF, and binds `first` like any cross-device
-answer. Anything less certain — a transport the wallet does not know, an empty list, no list at all
-— counts as a phone and meets the gate. An assertion carries no transports, so at sign-in a passkey
+answer. An empty list beside an id attested as all zeros is also a key: that is the shape Chrome
+reported for a Trezor under `none` attestation (2026-10-21), and the rule is a compatibility
+heuristic bounded by the browsers measured. Anything less certain — a transport the wallet does not
+know, no list at all, an empty list beside a reported id — counts as a phone and meets the gate. An assertion carries no transports, so at sign-in a passkey
 from another device that cannot be backed up is accepted when PRF works and the anchors below decide
 what, if anything, it opens; the device's own answer is still refused. That same answer shape
 (another device, no backup) is what a browser that never created the key has to go on, so every
@@ -681,6 +683,7 @@ detect-and-fail-closed**.
 | **Google Password Manager**                                         | ✅ Supported             | With an iPhone, the account's value is `G(K²(C))` on both routes: `second` in the phone's browser, `first` over QR. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), which on the web only touches a sign-in on this computer: a copy that has not arrived answers nothing, and the user picks the phone instead. An Android-made passkey read back the same on a Windows PC's own copy and over QR in one run (2026-10-09); over QR an Android phone returns its own pair, so a phone-made account is found in `second`. |
 | **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. On a computer its browser extension returns **PRF**: a laptop sign-in through it opened a phone-made account on staging (2026-09-18, 2026-10-12), and a Mac extension, an Android app and an iPhone app returned the same pair for one passkey (2026-10-12). Its Windows app, answering in the Windows passkey window, returns **no PRF** (2026-10-10). On a Mac the macOS passkey sheet with 1Password as its provider returned PRF on a wallet sign-in (2026-10-07) and, in Safari 26.4, a creation with both slots that the same Mac read back (2026-10-13); the Safari extension's creation read the same on an Android phone and an iPhone the same day. In Firefox 153 (2026-10-15, production's related origin) the sheet made a passkey with both slots that the same Mac read back and an iPhone's 1Password read over QR. The Safari sheet's phone read is a release gate; Chromium reaching the sheet is unmeasured. The Mac-browser reads without PRF recorded in 2026-06 and on 2026-10-08 were a harness misread. A laptop sign-in lets either surface answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
 | **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
+| **FIDO2 security keys (Trezor)**                                    | 🧪 Measured              | Chrome 155 on macOS 26.4 reports it as another device with **no transports**, an all-zero attested AAGUID, BE false and PRF on the chained assertion (key probe, 2026-10-21). That shape is admitted as a key; a wallet sign-up with it is not yet verified — see [below](#security-keys-yubikey).                        |
 | **Proton Pass / LastPass**                                          | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
 | **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
 | **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed) | Unmeasured → fail closed. Windows Hello is also device-bound and would fail the backup gate.                                                                                                                                                                                                                                  |
@@ -709,6 +712,10 @@ What's true about the security-key path on the web:
   sheet opens, so a key already plugged in is never detected. Earlier, off the web, `prf-compat`
   tester `loud-ember` round-tripped a YubiKey 5 NFC on **iOS 26.4+**, matching on the once-hashed
   value.
+- **Measured, not yet signed up (2026-10-21):** a **Trezor** on Mac Chrome 155 (macOS 26.4.1)
+  answers as another device with no transports, an all-zero attested AAGUID, BE false and 32 bytes
+  of PRF on the chained assertion (the `prf-compat` key probe). The wallet reads that shape as a key
+  (below); a wallet sign-up with it is still owed.
 - **Two gestures at create.** CTAP2 `hmac-secret` (FIDO 2.1) only evaluates PRF on _assertion_ — at
   create it just provisions the secret. So a security-key signup is **create → immediate chained
   assertion** (touch + PIN twice), not one tap. (Only YubiKey fw 5.8's `hmac-secret-mc` returns PRF
@@ -717,10 +724,13 @@ What's true about the security-key path on the web:
 - **UV must stay `required`.** `hmac-secret` keeps two secrets keyed on whether the assertion did
   user verification — same key + different UV ⇒ different PRF. Every ceremony pins
   `userVerification: "required"`; never relax it.
-- **The class comes from the transports, not the AAGUID.** A cross-device answer listing only
-  physical transports is a key; the YubiKey 5 AAGUID set is then a best-effort **device-acceptance**
-  gate (a manager id on a key, or a key id on a phone passkey, is refused), not the fund-safety
-  oracle. Chromium zeros every roaming key's id, so an absent id passes.
+- **The class comes from the transports, then the AAGUID.** A cross-device answer listing only
+  physical transports is a key. An empty list beside an id attested as all zeros is also a key —
+  the shape Chrome reported for a Trezor, a heuristic bounded by the browsers measured — while an
+  empty list beside a reported id stays a phone.
+  The YubiKey 5 AAGUID set is then a best-effort **device-acceptance** gate (a manager id on a key,
+  or a key id on a phone passkey, is refused), not the fund-safety oracle. Chromium zeros every
+  roaming key's id, so an absent id passes.
 - **A key that answers with no PRF** gets its own refusal (`SecurityKeyNoPrfError`) rather than the
   "pick another provider" copy. Known causes: an iPhone below iOS 26.4 as the browser, a YubiKey
   Bio, an Android below the Play Services floor. None is detectable before the credential is
@@ -950,8 +960,8 @@ What bounds it:
 - **The AAGUID is a self-reported hint** under `attestation: "none"`, absent on assertions and
   withheld by some browsers — adequate as steering, not a cryptographic control;
   `attestation: "direct"` (x5c chain) is the lever if it ever needs to be one.
-- **Security-key evidence is n=1** (one `prf-compat` tester, one YubiKey 5 firmware, not on the
-  web) — see the security-keys section.
+- **Security-key evidence is thin** — one YubiKey 5 NFC signed up on the web, one Trezor measured
+  by the key probe but not yet signed up — see the security-keys section.
 
 ---
 

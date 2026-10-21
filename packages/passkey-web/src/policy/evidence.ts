@@ -45,7 +45,7 @@ function checkBackup(
 /**
  * The PRF output the account binds to: the backup gate first, then the slot. A value in the other
  * slot only is a provider that evaluated one salt, and it is not the one this route binds to.
- * `securityKey` exempts a hardware key from the backup gate; creation decides it from transports.
+ * `securityKey` exempts a hardware key from the backup gate; creation decides it from its response.
  * `localManagers` marks a laptop's own route, so each refusal names the managers it admits.
  */
 export function prfOutputFor(

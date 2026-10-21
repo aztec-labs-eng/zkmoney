@@ -4,6 +4,7 @@ import {
   GPM_AAGUID,
   ONEPASSWORD_AAGUID,
   YUBIKEY_5_USB_A_AAGUID,
+  ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
@@ -133,6 +134,35 @@ describe("runBackupPasskeyCreation", () => {
       deviceBound: true,
       prfAtCreate: false,
     })
+  })
+
+  it("takes a key the browser lists no transports for on its zero id, and asks it again pinned", async () => {
+    const { ceremony, run } = backup(
+      key({ transports: [], aaguid: ZERO_AAGUID, prfAtCreate: false }),
+    )
+    const result = await run
+    expect(result.securityKey).toBe(true)
+    expect(result.slot).toBe("first")
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(ceremony.assertRequests[0]).toMatchObject({
+      credentialIds: [result.created.credentialId],
+      hints: ["security-key"],
+    })
+    expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+    expect(result.facts).toMatchObject({ provider: "not_reported", deviceBound: true })
+  })
+
+  it("keeps an empty list a manager's when it carries an id, or when nothing was attested", async () => {
+    const manager = await backup({
+      route: "cross-device",
+      manager: "gpm",
+      aaguid: GPM_AAGUID,
+      transports: [],
+      backupEligible: false,
+    }).run
+    expect(manager.securityKey).toBe(false)
+    const unnamed = await backup(key({ transports: [], aaguid: undefined })).run
+    expect(unnamed.securityKey).toBe(false)
   })
 
   it("admits a device-bound local passkey, and a one-salt provider on the slot it filled", async () => {

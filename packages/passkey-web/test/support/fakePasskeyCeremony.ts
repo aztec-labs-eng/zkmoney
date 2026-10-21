@@ -2,7 +2,7 @@ import { p256 } from "@noble/curves/p256"
 import { hmac } from "@noble/hashes/hmac"
 import { encodeUserHandle } from "../../src/ceremony/userHandle.js"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
-import { MSK_PRF_SALT } from "@obsidion/core/constants"
+import { MSK_PRF_SALT, ZERO_AAGUID } from "@obsidion/core/constants"
 import { bytesToBase64Url } from "../../src/ceremony/bytes.js"
 import type {
   PasskeyAssertRequest,
@@ -239,7 +239,8 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       authenticatorAttachment: this.attachment(false, this.route),
       backupEligible: authData ? this.backupEligible() : undefined,
       userVerified: authData ? this.userVerified() : undefined,
-      ...(this.opts.aaguid ? { aaguid: this.opts.aaguid } : {}),
+      // As the real ceremony reports them: zeros stay attested and drop out of `aaguid`.
+      ...(this.opts.aaguid && this.opts.aaguid !== ZERO_AAGUID ? { aaguid: this.opts.aaguid } : {}),
       ...(authData && this.opts.aaguid ? { attestedAaguid: this.opts.aaguid } : {}),
       transports: this.opts.transports,
       userHandle: handle,
@@ -251,7 +252,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       evidence: {
         authenticatorAttachment: result.authenticatorAttachment,
         backupEligible: result.backupEligible,
-        aaguid: result.aaguid,
+        aaguid: result.attestedAaguid ?? result.aaguid,
         transports: result.transports,
       },
     })

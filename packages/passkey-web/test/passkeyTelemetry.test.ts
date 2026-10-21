@@ -174,6 +174,13 @@ describe("passkeyRouteFor", () => {
     ).toBe("phone_qr")
   })
 
+  it("reads a creation listing no transports as a security key only on an all-zero attested id", () => {
+    const empty = { authenticatorAttachment: "cross-platform" as const, transports: [] }
+    expect(passkeyRouteFor("create", { ...empty, aaguid: ZERO_AAGUID })).toBe("security_key")
+    expect(passkeyRouteFor("create", { ...empty, aaguid: APPLE_ICLOUD_AAGUID })).toBe("unknown")
+    expect(passkeyRouteFor("create", empty)).toBe("unknown")
+  })
+
   it("reads an assertion's route from its attachment and backup flag", () => {
     expect(passkeyRouteFor("assert", evidence({ authenticatorAttachment: "platform" }))).toBe(
       "same_device",
