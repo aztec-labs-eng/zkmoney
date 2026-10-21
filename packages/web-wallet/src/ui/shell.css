@@ -7284,10 +7284,10 @@ details[open] .ww-withdraw__warning-chevron {
 }
 
 /* Pot view (links/pot): centered glass card inside the shell; /link keeps the onboarding card. */
+/* Left-aligned in the content column, like every other panel. */
 .ww-pot-page {
   flex: 1;
   display: flex;
-  justify-content: center;
 }
 .ww-pot-card {
   width: min(480px, 100%);
@@ -8382,7 +8382,6 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 24px;
   width: min(904px, 100%);
   align-self: flex-start;
-  margin: 0 auto;
 }
 @media (min-width: 1180px) {
   .ww-group-desk {
