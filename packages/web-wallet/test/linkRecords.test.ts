@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest"
 import {
   forgetLink,
+  hideLink,
   LINK_RECORDS_KEY,
   listLinkRecords,
   rememberLink,
@@ -56,6 +57,14 @@ describe("linkRecords", () => {
     rememberLink(s, { fragment: "a", flavor: "email", role: "created", detail: "$9" }, 1000)
     forgetLink(s, "a")
     expect(listLinkRecords(s)).toEqual([])
+  })
+
+  it("keeps a hidden record hidden when the link is opened again", () => {
+    const s = fakeStorage()
+    rememberLink(s, { fragment: "a", flavor: "split", role: "opened", detail: "3 members" }, 1000)
+    hideLink(s, "a")
+    rememberLink(s, { fragment: "a", flavor: "split", role: "opened", detail: "3 members" }, 2000)
+    expect(listLinkRecords(s)).toEqual([expect.objectContaining({ fragment: "a", hidden: true })])
   })
 
   it("fails closed on malformed storage", () => {

@@ -21,7 +21,7 @@ import {
   type PotPayoutEvidence,
 } from "@obsidion/front-core"
 import type { PaylinkParams, PotProposal } from "@obsidion/sdk"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -71,6 +71,8 @@ export interface GroupPotSummary {
   /** Everything members added and the pot still has, counted on chain or not. In DAI, at the vault's
    * price for a pot that saves. */
   raised: bigint
+  /** What the viewer added that the pot still holds, valued the same way. */
+  mine: bigint
   goal?: bigint
   /** The goal date, unix seconds. */
   date?: number
@@ -315,6 +317,7 @@ async function summarise(entry: GroupPot): Promise<GroupPotSummary | undefined> 
     fragment,
     name,
     raised,
+    mine: meIdx >= 0 ? dai(perMember[meIdx] ?? 0n) : 0n,
     ...(params.potGoal ? { goal: params.potGoal } : {}),
     ...(params.potDate ? { date: params.potDate } : {}),
     saves,
@@ -402,15 +405,22 @@ export function GroupPotCard({ groupId, pot }: { groupId: string; pot?: GroupPot
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   if (!pot || pot.ended) {
     return (
-      <div className="ww-group-pot">
-        <span className="ww-group-pot__line">
-          <b>{pot ? `${potTitle(pot.name)} has ended` : "No pot yet"}</b>
+      <div className="ww-group-slot">
+        <span className="ww-group-slot__icon">
+          <Icon name="lock" size={14} />
         </span>
-        <span className="ww-pot-hint">Pool money with the group, then pay from it together.</span>
-        <PrimaryGradientButton
-          title="Start a pot"
+        <span className="ww-links__text">
+          <b>{pot ? `${potTitle(pot.name)} has ended` : "No pot yet"}</b>
+          <span className="ww-links__sub">Pool money, then pay from it together</span>
+        </span>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-pot-pill"
+          data-primary=""
           onClick={() => navigate(groupRoute(groupId, "pot"))}
-        />
+        >
+          Start a pot
+        </button>
       </div>
     )
   }

@@ -1,0 +1,71 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=ski",
+  "splitLinks": true,
+  "path": "/",
+  "fixtureTime": "2026-09-02T01:30:00.000Z",
+  "ready": {
+    "role": "button",
+    "name": "Notifications",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close notifications",
+      "exact": true
+    },
+    {
+      "action": "goto",
+      "path": "/pots"
+    },
+    {
+      "action": "waitFor",
+      "text": "Ski trip",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "Ski trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "placeholder": "Message the group"
+    },
+    {
+      "action": "waitFor",
+      "text": "No pot yet",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Waiting on @maya to join. Nothing they add counts until they do.",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Remove Beer and pizza",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "GroupNoPotSlotPhone.png",
+      "state": "Group home with no pot: the slot, the waiting line and the viewer's own cost"
+    }
+  ]
+}

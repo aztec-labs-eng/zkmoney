@@ -142,7 +142,8 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { PotsScreen } = await import("../src/ui/screens/PotsScreen")
 const { resetLinkTotalsForTests } = await import("../src/features/paylink/linkTotals")
-const { rememberGroup } = await import("../src/features/group/groupStore")
+const { forgetGroup, rememberGroup } = await import("../src/features/group/groupStore")
+const { groupManifestUrl } = await import("../src/features/group/groupManifest")
 
 const GROUP_ID = "1700000000-ab12cd"
 
@@ -330,6 +331,37 @@ describe("PotsScreen", () => {
     expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
   })
 
+  it("keeps a group this device left off the list, and its pot on its own row", async () => {
+    seedGroup("Ski trip")
+    forgetGroup(accountLocalStorage, GROUP_ID)
+    groupPots.byGroup[GROUP_ID] = ["p1"]
+    records.rows = [{ ...record("p1", "split", "4 members"), name: "Flights" }]
+    requests.rows = [
+      {
+        id: `pot-invite-${GROUP_ID}-me`,
+        contactTag: "alice",
+        direction: "incoming",
+        status: "accepted",
+        createdAt: 5,
+        invite: "split-pot",
+        potKind: "group",
+        potName: "Ski trip",
+        link: groupManifestUrl("https://wallet.test", {
+          groupId: GROUP_ID,
+          name: "Ski trip",
+          members: [{ tag: "alice" }, { tag: "me" }],
+        }),
+      },
+    ]
+    await render()
+    expect(container.textContent).not.toContain("Ski trip")
+    const sections = [...container.querySelectorAll(".ww-contacts__section")].map(
+      (el) => el.textContent ?? "",
+    )
+    expect(sections).toHaveLength(1)
+    expect(sections[0]).toMatch(/^Pots.*Flights/)
+  })
+
   it("shows a pot invited but not yet created, with this member's own state", async () => {
     requests.rows = [
       {
@@ -390,6 +422,24 @@ describe("PotsScreen", () => {
     ]
     await render()
     expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
+  })
+
+  it("keeps a pot taken off the list off it, even as chat delivers it again", async () => {
+    records.rows = [{ ...record("p1", "split", "4 members"), name: "Poker night", hidden: true }]
+    requests.rows = [
+      {
+        id: "pot-link-1700000000-ab12ce",
+        contactTag: "alice",
+        direction: "incoming",
+        status: "pending",
+        createdAt: 9,
+        link: "https://w/link#p1",
+        potName: "Poker night",
+      },
+    ]
+    await render()
+    expect(container.textContent).not.toContain("Poker night")
+    expect(container.querySelectorAll(".ww-links__row")).toHaveLength(0)
   })
 
   it("offers a group and a pot to start", async () => {

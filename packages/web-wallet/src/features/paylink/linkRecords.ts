@@ -29,6 +29,8 @@ export interface LinkRecord {
   /** Pots: the name their members gave it. Display only, and often absent. */
   name?: string
   createdAt: number
+  /** Off the Pots list on this device. Kept, so Activity still names the pot's payments. */
+  hidden?: true
 }
 
 function isRecord(value: unknown): value is LinkRecord {
@@ -41,6 +43,7 @@ function isRecord(value: unknown): value is LinkRecord {
     (r.role === "created" || r.role === "opened") &&
     typeof r.detail === "string" &&
     (r.name === undefined || typeof r.name === "string") &&
+    (r.hidden === undefined || r.hidden === true) &&
     typeof r.createdAt === "number" &&
     Number.isFinite(r.createdAt)
   )
@@ -60,8 +63,9 @@ export function listLinkRecords(storage: DraftStorage): LinkRecord[] {
 }
 
 /**
- * Insert or refresh one record, deduped by fragment. An existing record keeps its createdAt and
- * its "created" role (opening a link you created must not demote it); everything else updates.
+ * Insert or refresh one record, deduped by fragment. An existing record keeps its createdAt, its
+ * "created" role (opening a link you created must not demote it) and its hidden flag; everything
+ * else updates.
  */
 export function rememberLink(
   storage: DraftStorage,
@@ -74,8 +78,17 @@ export function rememberLink(
     ...record,
     role: existing?.role === "created" ? "created" : record.role,
     createdAt: existing?.createdAt ?? now,
+    ...(existing?.hidden ? { hidden: true as const } : {}),
   }
   storage.setItem(LINK_RECORDS_KEY, JSON.stringify([merged, ...rest].slice(0, MAX_RECORDS)))
+}
+
+/** Takes a link off the Pots list for good: reopening it or a sync leaves it off. */
+export function hideLink(storage: DraftStorage, fragment: string): void {
+  const records = listLinkRecords(storage).map((r) =>
+    r.fragment === fragment ? { ...r, hidden: true as const } : r,
+  )
+  storage.setItem(LINK_RECORDS_KEY, JSON.stringify(records))
 }
 
 export function forgetLink(storage: DraftStorage, fragment: string): void {

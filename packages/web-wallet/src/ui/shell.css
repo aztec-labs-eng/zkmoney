@@ -8024,6 +8024,131 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-group-pot .ww-pot-bar {
   height: 8px;
 }
+/* No open pot: a dashed slot in the pot card's place. */
+.ww-group-slot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 20px;
+  line-height: 1.2;
+}
+.ww-group-slot__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  background: rgba(160, 0, 255, 0.2);
+  color: #d3a8ff;
+}
+.ww-group-slot b {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.ww-group-slot .ww-links__sub,
+.ww-pot-hint.ww-group-wait {
+  color: #8d90a3;
+}
+.ww-pot-hint.ww-group-wait {
+  display: block;
+  margin-top: 12px;
+  text-align: center;
+}
+/* A short confirm sheet: leaving a group, removing a pot. */
+.ww-modal.ww-confirm-sheet {
+  --flow-pad-x: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 20px calc(34px + var(--ww-safe-area-bottom));
+  border-radius: 24px;
+  background: #141416;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.ww-confirm-sheet > .zkm-sheet-handle {
+  display: none;
+  align-self: center;
+  width: 40px;
+}
+.ww-confirm-sheet > h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: normal;
+  color: var(--text-primary);
+}
+.ww-confirm-sheet > p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #bfc2d7;
+}
+.ww-confirm-sheet > .ww-pot-hint {
+  color: #8d90a3;
+  text-align: center;
+}
+.ww-group-leave__note {
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: rgba(255, 181, 71, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 181, 71, 0.4);
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+.ww-group-leave__note b {
+  color: #ffb547;
+}
+.ww-group-leave__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-group-leave__lines > span {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  color: #bfc2d7;
+}
+.ww-group-leave__lines svg {
+  flex: none;
+  width: 18px;
+  margin-top: 1px;
+  color: #8d90a3;
+}
+.ww-confirm-sheet__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+.ww-confirm-sheet .zkm-primary-btn {
+  height: 50px;
+}
+.ww-confirm-sheet .zkm-primary-btn__label {
+  font-size: 16px;
+}
+.ww-confirm-sheet .ww-confirm-sheet__ghost,
+.ww-group-leave .zkm-primary-btn--danger {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.ww-group-leave .zkm-primary-btn--danger {
+  color: #ff9b8f;
+}
+@media (max-width: 640px) {
+  .ww-modal.ww-confirm-sheet {
+    border-radius: 24px 24px 0 0;
+  }
+  .ww-confirm-sheet > .zkm-sheet-handle {
+    display: block;
+  }
+}
 .ww-group-pot__buttons {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -8099,7 +8224,7 @@ details[open] .ww-withdraw__warning-chevron {
   padding-bottom: 12px;
 }
 /* Reactions and delivery notes hug their item; one author's run of items sits close. */
-.ww-group-feed > :is(.ww-group-reactions, .ww-pot-hint),
+.ww-group-feed > :is(.ww-group-reactions, .ww-pot-hint, .ww-group-remove),
 .ww-group-item[data-side="left"]:not([data-lead]) + .ww-group-item,
 .ww-group-item[data-side="left"]:not([data-lead]) + .ww-group-reactions + .ww-group-item,
 .ww-group-item[data-side="right"] + .ww-group-item[data-side="right"],
@@ -8169,6 +8294,22 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-group-row[data-cost] > .ww-links__text,
 .ww-group-row[data-cost] > .ww-links__sub {
   font-size: 13px;
+}
+.ww-group-row[data-cost] > .ww-links__sub {
+  color: #8d90a3;
+}
+.ww-group-item[data-side="right"] > .ww-group-row[data-cost] {
+  border-radius: 16px 16px 4px 16px;
+}
+.zkm-btn-reset.ww-group-remove {
+  align-self: flex-end;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8d90a3;
+}
+.zkm-btn-reset.ww-group-remove[data-side="left"] {
+  align-self: flex-start;
+  margin-left: 36px;
 }
 .ww-group-item > .ww-group-row[data-accent] {
   min-width: 220px;

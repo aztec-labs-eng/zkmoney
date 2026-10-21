@@ -22,7 +22,14 @@ import { Modal } from "../../ui/Modal"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack } from "../../ui/hooks"
 import { AddCostModal } from "./AddCostModal"
-import { balanceRows, heroPosition, heroSub, plural, type BalanceRow } from "./balanceRows"
+import {
+  balanceRows,
+  heroPosition,
+  heroSub,
+  nameList,
+  plural,
+  type BalanceRow,
+} from "./balanceRows"
 import type { UnsignedExpense } from "./expenseForm"
 import { addExpense, sendMessage, setReaction, voidExpense } from "./groupActions"
 import { groupChatRows } from "./groupChatRows"
@@ -32,7 +39,8 @@ import { GROUP_PATH, groupRoute } from "./groupManifest"
 import { GroupPotCard, pickPot, useGroupPotList } from "./groupPot"
 import { memberJoinStates, needsSetup } from "./groupSetup"
 import { unverifiableMembers } from "./groupInvites"
-import { normalizeTag } from "./groupStore"
+import { forgetGroup, normalizeTag } from "./groupStore"
+import { LeaveGroupSheet } from "./LeaveGroupSheet"
 import { useUndelivered } from "./messageOutbox"
 import { useGroup } from "./useGroup"
 
@@ -55,6 +63,8 @@ export function GroupScreen() {
   const [draft, setDraft] = useState("")
   const [sending, setSending] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [leaveOpen, setLeaveOpen] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const [seenAt] = useState(() => chatSeenAt(accountLocalStorage, groupId))
   useMarkChatSeen(groupId, chat.messages)
 
@@ -118,6 +128,20 @@ export function GroupScreen() {
     setSending(false)
   }
 
+  // The others learn from a signed chat line; the outbox holds it until messaging is up.
+  const leave = async () => {
+    setLeaving(true)
+    try {
+      await sendMessage(group, myTag, "Left the group")
+    } catch (e) {
+      setLeaving(false)
+      showReportableError(e, "group:message")
+      return
+    }
+    forgetGroup(accountLocalStorage, groupId)
+    navigate("/pots", { replace: true })
+  }
+
   const react = (targetId: string) => (symbol: GroupReactionSymbol, action: "add" | "remove") =>
     void attempt("group:reaction", () => setReaction(group, myTag, targetId, symbol, action))
 
@@ -164,8 +188,8 @@ export function GroupScreen() {
       trailing={
         <TopNavIconButton
           icon="ellipsis"
-          ariaLabel="Group details"
-          onClick={() => setShowMembers(true)}
+          ariaLabel="Group settings"
+          onClick={() => setLeaveOpen(true)}
         />
       }
     >
@@ -212,13 +236,12 @@ export function GroupScreen() {
           group.
         </span>
       )}
+      <GroupPotCard groupId={groupId} pot={pot} />
       {waiting.length > 0 && (
-        <span className="ww-pot-hint" style={{ display: "block", marginTop: 12 }}>
-          Waiting on {plural(waiting.length, "member")} to join. Nothing they add counts until they
-          do.
+        <span className="ww-pot-hint ww-group-wait">
+          Waiting on {nameList(waiting.map(label))} to join. Nothing they add counts until they do.
         </span>
       )}
-      <GroupPotCard groupId={groupId} pot={pot} />
 
       <div className="ww-group-feed">
         {feed.length === 0 && (
@@ -310,6 +333,19 @@ export function GroupScreen() {
           busy={saving}
           onAdd={(expense) => void add(expense)}
           onClose={() => setAdding(false)}
+        />
+      )}
+
+      {leaveOpen && (
+        <LeaveGroupSheet
+          {...(group.name ? { name: group.name } : {})}
+          net={nets?.find((n) => n.tag === myTag)?.net ?? 0n}
+          decimals={decimals}
+          {...(open ? { pot: open } : {})}
+          busy={leaving}
+          onSettle={() => navigate(groupRoute(groupId, "settle"))}
+          onLeave={() => void leave()}
+          onClose={() => setLeaveOpen(false)}
         />
       )}
 

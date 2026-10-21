@@ -135,7 +135,7 @@ vi.mock("../src/features/group/groupPot", () => ({
   useGroupPots: () => new Map(),
   pickPot: (pots: { ended?: boolean }[]) => pots.find((p) => !p.ended) ?? pots[0],
   potTitle: (name: string) => (/\bpot$/i.test(name) ? name : `${name} pot`),
-  GroupPotCard: () => null,
+  GroupPotCard: () => <div className="ww-group-pot-stub" />,
   ProgressBar: () => null,
 }))
 vi.mock("../src/features/group/groupActions", () => ({
@@ -238,6 +238,7 @@ vi.mock("@obsidion/web-ds", () => {
       />
     ),
     Icon: () => null,
+    SheetDragHandle: () => null,
     GradientInitialAvatar: () => null,
     avatarColors: () => [],
     GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -374,6 +375,28 @@ describe("group home", () => {
     expect(voidExpense).toHaveBeenCalledOnce()
   })
 
+  it("sets the viewer's own cost on the right with no avatar, Remove under it", async () => {
+    ledgerState.view = ledger({ expenses: [expense({ payerTag: "me", recordedBy: "me" })] })
+    await home()
+    const item = container.querySelector(".ww-group-item")!
+    expect(item.getAttribute("data-side")).toBe("right")
+    expect(item.hasAttribute("data-lead")).toBe(false)
+    expect(item.textContent).toContain("you paid")
+    const remove = button("Remove Dinner")
+    expect(remove.closest(".ww-group-row")).toBeNull()
+    expect(remove.getAttribute("data-side")).toBe("right")
+    expect(remove.textContent).toBe("Remove")
+  })
+
+  it("keeps a cost someone else paid on the left under their avatar", async () => {
+    ledgerState.view = ledger({ expenses: [expense({ recordedBy: "me" })] })
+    await home()
+    const item = container.querySelector(".ww-group-item")!
+    expect(item.getAttribute("data-side")).toBe("left")
+    expect(item.hasAttribute("data-lead")).toBe(true)
+    expect(button("Remove Dinner").getAttribute("data-side")).toBe("left")
+  })
+
   it("says the balances do not add up rather than rendering nonsense", async () => {
     ledgerState.view = ledger({
       expenses: [expense({ payerTag: "mallory", between: ["mallory"] })],
@@ -472,11 +495,75 @@ describe("group home", () => {
     expect(container.textContent).toContain("is owed $40")
   })
 
-  it("opens the same member list from the title bar", async () => {
-    ledgerState.view = ledger({ expenses: [expense()] })
-    await home()
-    await act(async () => button("Group details").click())
-    expect(container.textContent).toContain("is owed $40")
+  describe("leaving", () => {
+    const sheet = () => container.querySelector(".ww-group-leave")
+    const openSheet = async () => {
+      await home()
+      await act(async () => button("Group settings").click())
+    }
+
+    it("names what the viewer owes and holds in the pot before they leave", async () => {
+      ledgerState.view = ledger({ expenses: [expense()] })
+      groupPots.list = [
+        {
+          fragment: "frag",
+          name: "Flights",
+          mine: usd(250),
+          ended: false,
+          proposals: [],
+          events: [],
+        },
+      ]
+      await openSheet()
+      expect(sheet()!.querySelector("h2")?.textContent).toBe("Leave Ski trip?")
+      expect(sheet()!.textContent).toContain(
+        "You still owe $20.00 on the tab. Settle up first, or leave and it stays on the tab for the others.",
+      )
+      const lines = [...sheet()!.querySelectorAll(".ww-group-leave__lines > span")]
+      expect(lines.map((l) => l.textContent)).toEqual([
+        "Ski trip goes from this device",
+        "The others see that you left",
+        "Your $250 in Flights pot stays yours: it pays out to you with everyone else's",
+      ])
+      await act(async () => button("Settle up first").click())
+      expect(navigate).toHaveBeenCalledWith(`/groups/settle#${GROUP_ID}`)
+      expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it("says what the viewer is owed", async () => {
+      ledgerState.view = ledger({ expenses: [expense({ payerTag: "me" })] })
+      await openSheet()
+      expect(sheet()!.textContent).toContain("You are still owed $40.00 on the tab.")
+    })
+
+    it("offers only Leave group when the viewer is square and holds nothing in a pot", async () => {
+      await openSheet()
+      expect(sheet()!.querySelector(".ww-group-leave__note")).toBeNull()
+      expect(sheet()!.textContent).not.toContain("stays yours")
+      expect(button("Settle up first")).toBeUndefined()
+    })
+
+    it("tells the others in the chat, then drops the group from this device", async () => {
+      await openSheet()
+      await act(async () => button("Leave group").click())
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ groupId: GROUP_ID }),
+        "me",
+        "Left the group",
+      )
+      expect(loadGroup(accountLocalStorage, GROUP_ID)).toBeNull()
+      expect(navigate).toHaveBeenCalledWith("/pots", { replace: true })
+    })
+
+    it("stays in the group when the line cannot be signed", async () => {
+      sendMessage.mockRejectedValueOnce(new Error("wallet is locked"))
+      await openSheet()
+      await act(async () => button("Leave group").click())
+      expect(reportError).toHaveBeenCalledOnce()
+      expect(loadGroup(accountLocalStorage, GROUP_ID)).not.toBeNull()
+      expect(navigate).not.toHaveBeenCalledWith("/pots", { replace: true })
+      expect(sheet()).toBeTruthy()
+    })
   })
 
   it("keeps the same single column on a wide screen", async () => {
@@ -509,8 +596,22 @@ describe("group home", () => {
   it("holds no invite controls", async () => {
     seed({ members: [{ tag: "me", signerPubkey: PUBKEY }, { tag: "alice" }] })
     await home()
-    expect(container.textContent).toContain("Waiting on 1 member to join")
+    expect(container.textContent).toContain(
+      "Waiting on @alice to join. Nothing they add counts until they do.",
+    )
     expect(button("Resend")).toBeUndefined()
+  })
+
+  it("names who has not joined, under the pot", async () => {
+    seed({ members: [{ tag: "me", signerPubkey: PUBKEY }, { tag: "alice" }, { tag: "bob" }] })
+    await home()
+    const wait = container.querySelector(".ww-group-pot-stub + .ww-group-wait")
+    expect(wait?.textContent).toContain("Waiting on @alice and @bob to join")
+  })
+
+  it("says nothing about joining once everyone has", async () => {
+    await home()
+    expect(container.textContent).not.toContain("Waiting on")
   })
 
   it("sends the creator to setup while members are still joining", async () => {
