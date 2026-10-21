@@ -97,3 +97,10 @@ describe("a Savings source beside the fee-token bridge", () => {
     expect(chain.ordinary).toHaveBeenLastCalledWith(undefined, f.depositDestination)
   })
 })
+
+it("quotes the Savings approvals beside a queued registration update", async () => {
+  const f = service("frozen", false, true)
+  const quote = await f.service.quote({ registrationPrepared: true })
+  expect(quote.movable).toBe(1n)
+  expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
+})

@@ -83,6 +83,7 @@ function fixture(options: object = {}) {
     owner: OWNER,
     record: { rollupVersion: 7n },
     destination: {
+      token: "0x00000000000000000000000000000000000000b0",
       rollupVersion: 7n,
       metadataRegistry: REGISTRY,
       namePortal: NAME_PORTAL,
@@ -372,4 +373,22 @@ it("prepares Savings recovery without a fee-token bootstrap after registration s
     expect.objectContaining({ depositFee: 2n }),
   )
   expect(chain.bootstrap).not.toHaveBeenCalled()
+})
+
+it("collects Savings approvals before registration without signing another metadata consent", async () => {
+  const f = fixture({ depositDestination: { token: "0x00000000000000000000000000000000000000b1" } })
+  const record = JSON.parse(await f.service.prepare())
+  expect(record).toMatchObject({
+    recoveryOnly: true,
+    sourceState: "frozen",
+    intentData: "0x",
+    proofs: "0x",
+  })
+  expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
+  expect(chain.bootstrap).not.toHaveBeenCalled()
+  expect(f.source.prepare).not.toHaveBeenCalled()
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
+    3n,
+    expect.objectContaining({ depositFee: 2n }),
+  )
 })

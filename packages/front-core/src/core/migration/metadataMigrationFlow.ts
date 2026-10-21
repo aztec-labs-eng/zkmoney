@@ -176,6 +176,7 @@ export async function advanceMetadataMigration(
     observeOnly = false,
     promptless = false,
     onPrepared,
+    prepareOnly = false,
     summary,
     exclusive = (step) => step(),
   }: {
@@ -184,6 +185,8 @@ export async function advanceMetadataMigration(
     observeOnly?: boolean
     promptless?: boolean
     onPrepared?: () => void
+    /** Persist approvals and return before observing or sending. */
+    prepareOnly?: boolean
     summary?: MetadataMigrationSummary
     exclusive?: <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
   } = {},
@@ -230,6 +233,7 @@ export async function advanceMetadataMigration(
       signal?.throwIfAborted()
     }
     if (start && !observeOnly) onPrepared?.()
+    if (prepareOnly) return record
     const plan = record.plan!
     const observed = await steps.observe(record)
     await save({
