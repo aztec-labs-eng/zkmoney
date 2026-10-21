@@ -98,7 +98,10 @@ export function buildPaidLinkRows(
         id: r.id,
         counterparty: "Requested via link",
         amount: paidAmount(r, receive, deposit),
-        timestampMs: deposit ? deposit.endTime ?? deposit.startTime : r.createdAt,
+        // When it was paid: the row stands in for the payment, which can land long after the ask.
+        timestampMs: deposit
+          ? deposit.endTime ?? deposit.startTime
+          : receive?.timestamp ?? r.createdAt,
         fulfillmentTxHash: r.fulfillmentTxHash,
       }
     })

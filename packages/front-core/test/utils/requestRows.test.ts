@@ -270,6 +270,24 @@ describe("buildPaidLinkRows", () => {
     expect(row.amount).toBe("+$15.00")
   })
 
+  it("dates an L2-paid link at its payment, which can land long after the ask", () => {
+    const [row] = buildPaidLinkRows(
+      [
+        req({
+          direction: "outgoing",
+          kind: "link",
+          status: "fulfilled",
+          contactTag: "",
+          createdAt: NOW - 3 * 3_600_000,
+          fulfillmentTxHash: TX,
+        }),
+      ],
+      [],
+      [receive("bob", TX, 15)],
+    )
+    expect(row.timestampMs).toBe(NOW)
+  })
+
   it("falls back to the requested amount and createdAt when nothing has landed locally", () => {
     const [row] = buildPaidLinkRows(
       [

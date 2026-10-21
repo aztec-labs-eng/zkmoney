@@ -35,8 +35,11 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { shortRequestUrl } from "../shortLinks"
 import type { ReceiveCode } from "../receive/receiveCode"
 
+/** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
+export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
+
 /** A code's fragment as the bytes its short link announces, or undefined when they don't fit. */
-function codePayload(code: ReceiveCode): Uint8Array | undefined {
+function codePayload(code: ShareableRequest): Uint8Array | undefined {
   const fragment = code.url.slice(code.url.indexOf("#") + 1)
   const bytes = base64UrlToBytes(fragment)
   return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
@@ -139,12 +142,12 @@ interface ShortLink {
 }
 
 /**
- * The short link to share for a Receive code, and the hand-out that publishes it. Each request gets
+ * The short link to share for a request, and the hand-out that publishes it. Each request gets
  * one seed, and its announce tx goes out once, on the first hand-out: codes re-mint unseen, so only
  * a tap may send it. The code's own link stands in while the wallet can't publish, and in the QR
  * until the short one resolves.
  */
-export function useShortRequestLink(code: ReceiveCode | undefined) {
+export function useShortRequestLink(code: ShareableRequest | undefined) {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()

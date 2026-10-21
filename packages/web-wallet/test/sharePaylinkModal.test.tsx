@@ -62,6 +62,12 @@ vi.mock("../src/errors/errorModal", () => ({
   showReportableError: vi.fn(),
 }))
 
+// Publishing needs the wallet; test/shortRequestLink.test.tsx covers it. The full link stands in.
+const publish = vi.hoisted(() => vi.fn())
+vi.mock("../src/features/requests/shortRequestLink", () => ({
+  useShortRequestLink: (request?: { url: string }) => ({ url: request?.url, publish }),
+}))
+
 const { SharePaylinkModal } = await import("../src/features/requests/SharePaylinkModal")
 const { RequestRow } = await import("../src/ui/screens/useActivityEntries")
 
@@ -149,6 +155,19 @@ describe("SharePaylinkModal", () => {
     await render()
     expect(container.textContent).toContain("Request link")
     expect(container.textContent).not.toContain("is ready")
+  })
+
+  it("copies a request's saved short link, and publishes one for a request without", async () => {
+    publish.mockClear()
+    await render({ shortLink: "https://zk.money/r#short" })
+    const copy = () =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === "Copy link")
+    await act(async () => copy()?.click())
+    expect(writeText).toHaveBeenLastCalledWith("https://zk.money/r#short")
+
+    await render()
+    await act(async () => copy()?.click())
+    expect(publish).toHaveBeenCalled()
   })
 
   it("reopens a stored link request and copies its reconstructed URL", async () => {

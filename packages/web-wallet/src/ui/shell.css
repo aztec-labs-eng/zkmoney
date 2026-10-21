@@ -9302,9 +9302,10 @@ details[open] .ww-withdraw__warning-chevron {
   pointer-events: none;
   contain: strict;
 }
+/* will-change alone lifts it to a layer: a static transform here would become the rotation's
+   start and turn 0 -> 360deg into identity -> identity, so it would never move. */
 .ww-qr-busy__spin .zkm-spinner-icon {
   will-change: transform;
-  transform: translateZ(0);
   backface-visibility: hidden;
 }
 .ww-receive__qr .ww-qr-busy__spin svg {
