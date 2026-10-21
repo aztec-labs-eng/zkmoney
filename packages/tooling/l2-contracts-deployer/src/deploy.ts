@@ -377,9 +377,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   // ─── The step graph ───
 
-  const l1 = isSandbox
-    ? {}
-    : { l1FunderKey: env.l1FunderKey, l1RpcUrl: env.l1RpcUrl, l1ChainId: env.l1ChainId }
+  const l1 = {
+    l1FunderKey: env.l1FunderKey,
+    l1RpcUrl: env.l1RpcUrl,
+    l1ChainId: env.l1ChainId,
+  }
 
   const oidcRegistryAt = (ctx: Ctx) =>
     OidcKeyRegistryContract.at(ctx.contract("oidcKeyRegistry"), oidcKeyRegistryArtifact, ctx.wallet)
