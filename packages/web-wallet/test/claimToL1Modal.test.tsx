@@ -497,7 +497,7 @@ describe("external-wallet claim — the per-withdrawal limit", () => {
       ),
     )
     expect(notice()).toBe(REFUSAL)
-    await click("Claim to zk.money instead. No fee.")
+    await click("Claim privately to zk.money instead.")
     expect(claimInstead).toHaveBeenCalledTimes(1)
   })
 
