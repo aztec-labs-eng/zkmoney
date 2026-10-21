@@ -81,11 +81,10 @@ function fakeInbox(
 }
 
 /**
- * A node that has synced the message at leaf 42, whose latest block has inserted it when `imported`,
- * and in which the given siloed nullifiers already exist (a consumed message leaves one). It
- * answers no chain id: the target carries it.
+ * A node that has synced the message at leaf 42, whose latest block has inserted it when `imported`.
+ * It answers no chain id: the target carries it.
  */
-function fakeNode(imported: boolean, consumed = false): RegistrationMessageNode {
+function fakeNode(imported: boolean): RegistrationMessageNode {
   return {
     getChainId: async () => {
       throw new Error("the node was asked for the chain id")
@@ -94,8 +93,6 @@ function fakeNode(imported: boolean, consumed = false): RegistrationMessageNode 
     getBlockData: async () => ({
       header: { state: { l1ToL2MessageTree: { nextAvailableLeafIndex: imported ? 43 : 42 } } },
     }),
-    getL1ToL2MessageMembershipWitness: async () => (imported ? [42n, []] : undefined),
-    findLeavesIndexes: async () => [consumed ? { index: 7n } : undefined],
   } as never
 }
 
@@ -224,17 +221,8 @@ describe("where a found message stands", () => {
     expect((await findRegistrationMessage(inbox, fakeNode(false), target))?.status).toBe("pending")
   })
 
-  it("is consumable once imported and not yet spent by this FPC", async () => {
+  it("is ready once imported, and stays ready: the gate never consumes it", async () => {
     const inbox = fakeInbox([await inboxLeaf({ index: 42n })])
-    expect((await findRegistrationMessage(inbox, fakeNode(true), target))?.status).toBe(
-      "consumable",
-    )
-  })
-
-  it("is consumed once the FPC's nullifier for it exists", async () => {
-    const inbox = fakeInbox([await inboxLeaf({ index: 42n })])
-    expect((await findRegistrationMessage(inbox, fakeNode(true, true), target))?.status).toBe(
-      "consumed",
-    )
+    expect((await findRegistrationMessage(inbox, fakeNode(true), target))?.status).toBe("ready")
   })
 })

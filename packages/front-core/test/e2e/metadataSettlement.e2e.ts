@@ -6,7 +6,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/sdk"
+import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
 import { SipaIntent, setResolverOperator } from "@oxide/l1-contracts"
 import { createWalletClient, erc20Abi, getContractAddress, http, keccak256, toBytes, toHex, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -339,7 +339,10 @@ describe("funded metadata migration through the real relayer", () => {
         },
         bootstrap: { ...commonFpc, railId: bootstrapRail.railId, policy: bootstrapRail.policy },
         nameClaim: async () => nameClaimGate(witness),
-        bindingWitness: async () => witness,
+        registrationKeyProof: () => ({
+          nameHash: toBytes(nameHash),
+          ...bootstrapKeyProof(BigInt(bootstrapKey)),
+        }),
         signConsent,
         source: source ?? {
           identity: "registered-without-source-funds",

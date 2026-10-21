@@ -24,7 +24,10 @@ import {
   signMetadataConsent,
   type MetadataConsentSigner,
 } from "../../oxide/metadataConsent"
-import { metadataMigrationBinding } from "../../oxide/metadataMigrationBinding"
+import {
+  metadataMigrationBinding,
+  registrationKeyProof,
+} from "../../oxide/metadataMigrationBinding"
 import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import { sipaSweepsReceived, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
@@ -169,7 +172,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       publicKey: selfResolver.userPublicKey,
       resolverOperator: resolver.owner,
     },
-    bindingWitness,
+    registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
     nameClaim: async () => {
       const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)
       if (!claim) throw new Error("No existing name claim is available for migration")

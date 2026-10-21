@@ -19,6 +19,7 @@ import {
   buildSponsoredCallBatch,
   padIntentHashes,
 } from "./sponsoredCall.js"
+import type { BootstrapKeyProof } from "./bootstrapKeyWitness.js"
 
 /** Mirrors claim_fpc's fixed binary policy tree. */
 export const CLAIM_FPC_POLICY_DEPTH = 6
@@ -206,8 +207,7 @@ export function gateArgs(user: AztecAddress, gate: ClaimFpcGateWitness): unknown
       Array.from(gate.nameHash),
       Array.from(gate.bootstrapPubKeyX),
       Array.from(gate.bootstrapPubKeyY),
-      Array.from(gate.bindingSig),
-      gate.secret,
+      Array.from(gate.keyWitness),
       gate.leafIndex,
     ]
   }
@@ -513,13 +513,13 @@ export interface NameClaimWitness extends OxideAccountBinding {
 }
 
 /**
- * The registration gate's witnesses: the binding, plus the NamePortal message naming the same
- * account and name. Both message witnesses are public — the secret by design, the leaf index from
- * the Inbox's logs — so `findRegistrationMessage` (services/registrationMessage.ts) rebuilds them
- * for a wallet restored on a fresh device.
+ * The registration gate's witnesses: the bootstrap key proof, plus the leaf of the NamePortal
+ * message naming that key's address and the name. The key derives from the master secret and the
+ * leaf index comes from the Inbox's logs (`findRegistrationMessage`, services/registrationMessage.ts),
+ * so a wallet restored on a fresh device rebuilds them.
  */
-export interface RegistrationWitness extends OxideAccountBinding {
-  secret: Fr
+export interface RegistrationWitness extends BootstrapKeyProof {
+  nameHash: Uint8Array // 32
   leafIndex: Fr
 }
 

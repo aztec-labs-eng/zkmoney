@@ -106,11 +106,11 @@ describe("ClaimFPC gas derivation", () => {
     expect({ daGas: strict.daGas - bare.daGas, l2Gas: strict.l2Gas - bare.l2Gas }).toEqual(gate)
   })
 
-  it("charges a registration subscribe the overhead plus the message gate's own reported gas", () => {
-    // The registration gate consumes an L1->L2 message, so unlike the NameClaim gate it emits one
-    // side effect — the consumption nullifier — and the receipt reports it. The same subscribe
-    // shape as the NameClaim case above, measured on chain, is that much dearer.
+  it("charges a registration subscribe the overhead alone: the gate emits nothing", () => {
+    // The registration gate proves the L1->L2 message exists without consuming it, so like the
+    // NameClaim gate it emits no side effect and reports zero.
     const gate = claimFpcGateGas("registration")
+    expect(gate).toEqual({ daGas: 0, l2Gas: 0 })
     expect(gate).toEqual(claimFpcGateMarginal("registration"))
 
     const { base } = deriveClaimFpcGasBudgets()

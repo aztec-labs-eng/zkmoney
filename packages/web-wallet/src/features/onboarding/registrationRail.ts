@@ -1,15 +1,16 @@
 /**
  * The witness a subscribe on the open (sponsored) rail rides: oxide's NamePortal message attesting
- * that this wallet's OxideAccount holds a name, plus the bootstrap key that binds the L2 address.
+ * that the account of this wallet's bootstrap key holds a name, plus a proof that the wallet holds
+ * that key.
  *
- * Nothing is stored. The caller supplies the account and the name it holds, the message witnesses
- * are recovered by scanning the Inbox's `MessageSent` logs, and the binding signature re-derives
- * from the master secret — so a wallet restored on a fresh device rebuilds the whole set. A
- * subscription note already held makes the scan unnecessary.
+ * Nothing is stored. The caller supplies the name the account holds, the message's leaf index is
+ * recovered by scanning the Inbox's `MessageSent` logs, and the key proof re-derives from the master
+ * secret — so a wallet restored on a fresh device rebuilds the whole set. A subscription note
+ * already held makes the scan unnecessary.
  *
- * A subscribe cannot be built while no name is registered, no message has been emitted, one is in
- * the Inbox but the rollup has not imported it, or this FPC already consumed the only one with the
- * note still syncing; the route gate holds sponsored flows on those states.
+ * A subscribe cannot be built while no name is registered, no message has been emitted, or one is
+ * in the Inbox but the rollup has not imported it; the route gate holds sponsored flows on those
+ * states.
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -18,15 +19,18 @@ import {
   findRegistrationMessage,
   readPortalChainIdentity,
   registrationInbox,
-  REGISTRATION_MESSAGE_SECRET,
   type ClaimFpcGateWitness,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { deriveBootstrapKey, type VerifiedOxideIdentity } from "@obsidion/front-core"
+import {
+  deriveBootstrapKey,
+  registrationKeyProof,
+  type VerifiedOxideIdentity,
+} from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { buildOxideAccountBinding, type OnboardingKeys } from "./oxideOnboarding"
+import type { OnboardingKeys } from "./oxideOnboarding"
 
 export interface RegistrationRailDeps {
   wallet: ObsidionWallet
@@ -47,14 +51,12 @@ export interface RegistrationRailDeps {
 /**
  * Why the sponsored rail cannot bill this account yet: this wallet's OxideAccount holds no name, or
  * the portal has sent no message about it (the registration is still being swept), or the message
- * is in the Inbox but the rollup has not imported it (`messageHash` is what to wait on), or this
- * FPC consumed the only one — only this account could have — and the PXE has not synced the note.
+ * is in the Inbox but the rollup has not imported it (`messageHash` is what to wait on).
  * `read-error` is none of those: a read failed, and the answer is unknown rather than negative.
  */
 export type RegistrationPending =
   | { pending: "message" }
   | { pending: "import"; messageHash: Fr }
-  | { pending: "note" }
   | { pending: "read-error" }
 
 /** The registration gate's witness, or the wait for a message the rollup can prove against. */
@@ -70,7 +72,7 @@ export class RegistrationPendingError extends Error {
 
 export async function registrationGateWitness(
   deps: RegistrationRailDeps,
-  keys: Pick<OnboardingKeys, "account" | "secretKey">,
+  keys: Pick<OnboardingKeys, "secretKey">,
 ): Promise<RegistrationGate> {
   if (!deps.identity) return { pending: "message" }
   const { nameHash } = deps.identity
@@ -100,12 +102,10 @@ export async function registrationGateWitness(
   )
   if (!message) return { pending: "message" }
   if (message.status === "pending") return { pending: "import", messageHash: message.messageHash }
-  if (message.status === "consumed") return { pending: "note" }
   return {
     gate: {
       kind: "registration",
-      ...(await buildOxideAccountBinding(keys, nameHash)),
-      secret: REGISTRATION_MESSAGE_SECRET,
+      ...registrationKeyProof(keys.secretKey, nameHash),
       leafIndex: new Fr(message.leafIndex),
     },
   }

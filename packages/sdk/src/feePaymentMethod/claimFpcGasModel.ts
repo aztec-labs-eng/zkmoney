@@ -203,10 +203,10 @@ export const authorizeIntentsEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** The registration gate: the consumed message's nullifier. Its two signature checks, like the
- * whole NameClaim gate, emit nothing. */
+/** The registration gate: nothing. It proves the message exists without consuming it and checks the
+ * key in-circuit, like the NameClaim gate. */
 export const registrationGateEffects = (): SideEffects => ({
-  nullifiers: 1,
+  nullifiers: 0,
   noteHashes: 0,
   privateLogEmittedLengths: [],
   l2ToL1Msgs: 0,
@@ -273,8 +273,9 @@ export function operationAvmExecutionGas(
 /**
  * What enqueuing `publicCalls` public calls adds to a batch whose calls already price their own
  * effects at AVM rates: the public per-tx overhead and AVM startup, the calls' execution, and the
- * AVM rates on the base's and the gate's effects, which the contract charges at private rates. The
- * registration gate is the dearest gate. DA is floored at zero: the base's DA covers a public tx's.
+ * AVM rates on the base's and the gate's effects, which the contract charges at private rates. No
+ * gate emits anything, so the registration gate stands for every gate. DA is floored at zero: the
+ * base's DA covers a public tx's.
  */
 function publicCallSurcharge(
   execution: ClaimFpcMeasuredTx,

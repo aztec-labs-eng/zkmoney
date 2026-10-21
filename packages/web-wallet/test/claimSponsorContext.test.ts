@@ -164,7 +164,7 @@ const DEPLOYED_RAILS = [
 ]
 
 const NAME_CLAIM = { nameHash: new Uint8Array(32) }
-const REGISTRATION_GATE = { kind: "registration", secret: "0x0", leafIndex: "0x9" }
+const REGISTRATION_GATE = { kind: "registration", keyWitness: "0x1", leafIndex: "0x9" }
 
 function manifestDeps(fpc: string, account: string) {
   vi.clearAllMocks()

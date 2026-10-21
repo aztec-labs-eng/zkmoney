@@ -59,6 +59,7 @@ import {
   padClaimFpcRails,
   railByName,
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
+import { bootstrapKeyProof } from "../../src/feePaymentMethod/bootstrapKeyWitness.js"
 import {
   REGISTRATION_MESSAGE_SECRET,
   nameOwnershipMessageContent,
@@ -130,20 +131,25 @@ export function makeTestRegistrant(nameHash?: Uint8Array): TestRegistrant {
 }
 
 /**
- * The registration gate's witness: the message's public witnesses plus the registrant's binding
- * over `user`. `signBindingWith` swaps in another key's signature while keeping the registrant's
- * pubkey, which is how a test reaches the binding assert instead of failing on the message.
+ * The registration gate's witness: the registrant's key proof plus the message's leaf index.
+ * `proveWith` swaps in another key's witness while keeping the registrant's pubkey, which is how a
+ * test reaches the key assert instead of failing on the message.
  */
-export async function registrationGate(
-  user: AztecAddress,
+export function registrationGate(
   registrant: TestRegistrant,
-  message: { leafIndex: bigint; secret?: Fr },
-  opts?: { signBindingWith?: Hex },
-): Promise<ClaimFpcGateWitness> {
+  message: { leafIndex: bigint },
+  opts?: { proveWith?: Hex },
+): ClaimFpcGateWitness {
+  const proof = bootstrapKeyProof(BigInt(registrant.bootstrapPk))
+  const keyWitness = opts?.proveWith
+    ? bootstrapKeyProof(BigInt(opts.proveWith)).keyWitness
+    : proof.keyWitness
   return {
     kind: "registration",
-    ...(await bindingFor(user, registrant, opts?.signBindingWith)),
-    secret: message.secret ?? REGISTRATION_MESSAGE_SECRET,
+    nameHash: registrant.nameHash,
+    bootstrapPubKeyX: proof.bootstrapPubKeyX,
+    bootstrapPubKeyY: proof.bootstrapPubKeyY,
+    keyWitness,
     leafIndex: new Fr(message.leafIndex),
   }
 }
@@ -264,7 +270,7 @@ function sigToRS(sig: Hex): Uint8Array {
 }
 
 /**
- * What both gates rest on: the registrant's bootstrap pubkey, and its signature over
+ * What the NameClaim gate rests on: the registrant's bootstrap pubkey, and its signature over
  * keccak("OBSIDION_L2_BINDING_V1" || l2_address_be32) — signed raw, so the digest is the message.
  */
 async function bindingFor(
