@@ -6,9 +6,10 @@ import {
   readWithdrawalExecutor,
   SkyTipExceedsFundingError,
   type WithdrawalExecutor,
+  type WithdrawalExecutorKind,
 } from "@obsidion/sdk"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import { erc4626Abi, type PublicClient } from "viem"
+import { erc4626Abi, type Address, type PublicClient } from "viem"
 import {
   savingsSourceExecutor,
   tupleField,
@@ -27,24 +28,38 @@ export class SavingsFeeError extends Error {
 export const savingsRoute = (direction: SavingsDirection): SkyRoute =>
   direction === "in" ? SkyRoute.Stake : SkyRoute.Unstake
 
+/** Reads of an executor's immutables. A front passes session-cached ones; every quote reads them. */
+export interface SavingsExecutorReads {
+  executor(address: Address, kind: WithdrawalExecutorKind): Promise<WithdrawalExecutor>
+  subsidy(address: Address): Promise<Address>
+}
+
 export interface SavingsQuoteDeps {
   client: PublicClient
   deployments: SavingsDeployments
   factory: SkyFactory
+  /** Uncached reads through `client` when absent. */
+  executorReads?: SavingsExecutorReads
 }
+
+export const directExecutorReads = (
+  client: Pick<PublicClient, "readContract">,
+): SavingsExecutorReads => ({
+  executor: (address, kind) => readWithdrawalExecutor(client, address, kind),
+  subsidy: (address) => readExecutorSubsidy(client, address),
+})
 
 /**
  * The source's withdrawal executor, checked to serve its portal. A move in releases through Main's plain executor,
  * which charges its fee in DAI; a move out through the Sky withdrawal executor, which charges none.
  */
 export async function readSavingsExecutor(
-  client: Pick<PublicClient, "readContract">,
+  reads: SavingsExecutorReads,
   deployments: SavingsDeployments,
   direction: SavingsDirection,
 ): Promise<WithdrawalExecutor> {
   const source = direction === "in" ? deployments.main : deployments.savings
-  const executor = await readWithdrawalExecutor(
-    client,
+  const executor = await reads.executor(
     savingsSourceExecutor(deployments, direction),
     direction === "in" ? "plain" : "sky",
   )
@@ -55,6 +70,7 @@ export async function readSavingsExecutor(
 /** The burn's value, the executor's fee, the subsidy its release claims and the tip the release offers. */
 async function releaseLeg(deps: SavingsQuoteDeps, direction: SavingsDirection, amount: bigint) {
   const { client, factory } = deps
+  const reads = deps.executorReads ?? directExecutorReads(client)
   const route = savingsRoute(direction)
   const toDai = (shares: bigint) =>
     client.readContract({
@@ -63,13 +79,13 @@ async function releaseLeg(deps: SavingsQuoteDeps, direction: SavingsDirection, a
       functionName: "convertToAssets",
       args: [shares],
     })
-  const subsidy = readExecutorSubsidy(client, savingsSourceExecutor(deps.deployments, direction))
+  const subsidy = reads.subsidy(savingsSourceExecutor(deps.deployments, direction))
   const [releaseTip, value, executor] = await Promise.all([
     subsidy
       .then((address) => quoteSkyReleaseTip(client, address, route))
       .then((release) => release.relayerTip),
     direction === "in" ? amount : toDai(amount),
-    readSavingsExecutor(client, deps.deployments, direction),
+    readSavingsExecutor(reads, deps.deployments, direction),
   ])
   return { route, releaseTip, value, executor, subsidy: await subsidy }
 }

@@ -9,6 +9,7 @@ import {
   type SavingsQuote,
 } from "@obsidion/front-core"
 import { InMemoryStorageAdapter } from "./support/memoryStorage"
+import { executorSubsidyAt, withdrawalExecutorAt } from "../src/features/withdraw/withdrawalFee"
 
 const h = vi.hoisted(() => ({
   signerLoad: vi.fn(),
@@ -155,6 +156,17 @@ beforeEach(async () => {
   h.runBurn.mockResolvedValue({
     record: { localId: "w1", startTime: 1 },
     result: undefined,
+  })
+})
+
+describe("createSavingsSource quote", () => {
+  it("quotes through the session's cached executor reads", async () => {
+    h.quote.mockResolvedValue(quoteOf(90n))
+    await source().quote("in", 100n)
+    expect(h.quote.mock.calls[0][0].executorReads).toEqual({
+      executor: withdrawalExecutorAt,
+      subsidy: executorSubsidyAt,
+    })
   })
 })
 

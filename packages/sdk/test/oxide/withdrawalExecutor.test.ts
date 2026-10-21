@@ -67,7 +67,20 @@ describe("executor kinds", () => {
   const functions = (abi: Abi) =>
     abi.flatMap((item) => (item.type === "function" ? [item.name] : []))
 
-  // The model gives a Sky executor no fee; this fails once oxide's contract gains one.
+  // The model gives a Sky executor no fee. Any change to its interface fails here, so a fee under any name is caught.
+  it("pin the Sky executor's whole interface", () => {
+    expect(functions(SkyWithdrawalExecutorAbi).sort()).toEqual([
+      "ASSET",
+      "DAI_USDS",
+      "PORTAL",
+      "SUBSIDY",
+      "SUSDS",
+      "USDS",
+      "execute",
+      "withdrawInShares",
+    ])
+  })
+
   it("match the fee and subsidy terms oxide's contracts expose", () => {
     expect(functions(PlainWithdrawalExecutorAbi)).toEqual(
       expect.arrayContaining(["PORTAL", "FEE", "BENEFICIARY"]),
