@@ -137,6 +137,7 @@ const LOCK_RETRY_MS = 12_000
 
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
+const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
 
 /** The upgrade stopped for the user: the dialog and the bell say why. */
 class UpgradeStopped extends Error {}
@@ -169,7 +170,7 @@ export function MigrationDetectionMount() {
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
   const [destinations, setDestinations] = useState<ReadonlyMap<string, ResidualDestination>>(
-    new Map(),
+    NO_DESTINATIONS,
   )
   const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [migrating, setMigrating] = useState(false)
@@ -282,7 +283,7 @@ export function MigrationDetectionMount() {
       return
     }
     setCurrent(found.current)
-    setDestinations(found.destinations ?? new Map())
+    setDestinations(found.destinations ?? NO_DESTINATIONS)
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
     setChainTimeUnknown(!!found.chainTimeUnknown)
@@ -303,7 +304,7 @@ export function MigrationDetectionMount() {
       setProbed(true)
       if (!found) return
       setCurrent(found.current)
-      setDestinations(found.destinations ?? new Map())
+      setDestinations(found.destinations ?? NO_DESTINATIONS)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
       setChainTimeUnknown(!!found.chainTimeUnknown)
@@ -596,8 +597,6 @@ export function MigrationDetectionMount() {
     const price = destination ? quoted?.prices.get(destination.portal.toLowerCase()) : undefined
     return price === undefined ? amount : savingsValue(amount, price)
   }
-  const symbolOf = (r: HistoricResidualSummary) =>
-    destinations.get(r.tuple.portal.toLowerCase())?.symbol ?? "DAI"
   // Without the metadata flow a live balance moves whole, and nothing moves a frozen source.
   // Without the metadata flow a live balance moves whole, and nothing moves a frozen source. With it,
   // only a frozen source moves: the old portal is frozen before this version reaches users.

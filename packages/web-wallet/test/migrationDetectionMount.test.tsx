@@ -791,7 +791,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
   })
 
-  it("totals DAI and sUSDS sources in dollars and moves each into its paired destination", async () => {
+  it("values sUSDS sources in dollars and moves each source into its paired destination", async () => {
     withTokenService()
     const DAI = 10n ** 18n
     const savings = { ...current, portal: "0x" + "03".repeat(20), l2Token: "0x" + "04".repeat(32) }
@@ -807,6 +807,8 @@ describe("MigrationDetectionMount — frozen sources", () => {
           movable: historic.portal === dai.tuple.portal ? 100n * DAI : 10n * DAI,
           stranded: 0n,
           waiting: 0n,
+          fees: DAI,
+          approvals: 1,
         }),
         needsMigration: async () => false,
       },
@@ -825,8 +827,8 @@ describe("MigrationDetectionMount — frozen sources", () => {
     })
     await render()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Amount $100.00")
-    expect(text).toContain("Total $112.00100.00 DAI · 10.00 sUSDS")
+    expect(text).toContain("Costs $1.00 in network fees")
+    expect(text).toContain("Approvals 1")
     expect(text).toContain("Also there: $12.00 on another old version.")
     expect(h.metadataSession).toHaveBeenCalledWith(
       expect.objectContaining({ historic: dai.tuple, current, toTokenService: {} }),
