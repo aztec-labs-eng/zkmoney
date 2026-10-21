@@ -862,6 +862,19 @@ jobs:
             echo "Shared E2E produced no summary." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Upload shared E2E results
+        if: always() && matrix.shard.mode
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shared-e2e-results-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.E2E_RESULTS_DIR }}/${{ env.E2E_RUN_KEY }}/summary.json
+            ${{ env.E2E_RESULTS_DIR }}/${{ env.E2E_RUN_KEY }}/summary.md
+            ${{ env.E2E_RESULTS_DIR }}/${{ env.E2E_RUN_KEY }}/*/result.json
+          retention-days: 7
+          if-no-files-found: warn
+
       # always(), not !cancelled(): the job-level timeout above cancels the job, so a shard that
       # runs long is exactly the one that needs its report and would otherwise upload nothing.
       # continue-on-error: the report is diagnostic. When the account's artifact storage quota is
@@ -881,6 +894,7 @@ jobs:
 
       - name: Upload shared suite reports
         if: always() && matrix.shard.mode
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shared-e2e-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}

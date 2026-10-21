@@ -58,6 +58,8 @@ The shared stack uses `--no-ticker`; suites request only the block progress they
 
 ## Results
 
+Shared jobs upload `summary.json`, `summary.md`, and each available suite `result.json` as `shared-e2e-results-<group>-<run>-<attempt>`. This small artifact supports timing analysis without downloading traces. The existing `shared-e2e-<group>-<run>-<attempt>` artifact retains diagnostics and report copies for compatibility. Both uploads run independently on failure. Upload errors warn without changing test outcomes.
+
 Each suite writes one `result.json` plus its Playwright or Vitest artifacts. The runner writes `summary.json` and `summary.md` with suite, phase, lane, result and duration; GitHub merely publishes the Markdown file. Missing results, failed setup/preflight/health/cleanup, or failed suites make the command fail. Signer keys and PXE state are removed before upload.
 
 The coordinator's mining, warp, exclusivity and idempotency rules, the manifest and the matrix it emits are covered by the package's canonical `test`, which the package runner collects whenever the harness or one of its dependents changes:
