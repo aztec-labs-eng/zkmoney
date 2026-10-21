@@ -30,6 +30,7 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
+  retryableStop,
   runMetadataMigration,
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
@@ -61,6 +62,7 @@ import { migrationSummary } from "./migrationArrival"
 import { loadMigrationFee, migrationAmounts } from "./migrationFee"
 import {
   isFlowCancelled,
+  runBackgroundOperation,
   runOperation,
   useBusyLabel,
   useLeavingLosesTransaction,
@@ -275,15 +277,22 @@ export function MigrationDetectionMount() {
     }
   }, [obsidionWallet, obsidionAccount, checks])
 
+  // Follows a source's saved run to its end, one follower per source; the dialog's start hands its
+  // run here once what is left needs no user.
+  const followRun = useRef<(source: OxideEnvTuple, promptless: boolean) => void>(() => {})
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !current || !historic) return
     let cancelled = false
     const observing = new AbortController()
-    // Every batch of an arriving upgrade is sent: its run finishes from chain evidence with no
-    // click, no prompt and no send. It asks for the dialog only if it stops for the user.
-    const observe = async (source: OxideEnvTuple) => {
+    const followed = new Set<string>()
+    // An arriving run finishes from chain evidence with no click, no prompt and no send. A
+    // `promptless` one also sends what needs no prompt, one step at a time in the background, and
+    // is the run the dialog shows. Either asks for the dialog only if it stops for the user.
+    const follow = async (source: OxideEnvTuple, promptless: boolean) => {
       if (!contractService || !tokenService) return
       const portal = source.portal.toLowerCase()
+      if (followed.has(portal)) return
+      followed.add(portal)
       const count = (by: number) => (now: ReadonlyMap<string, number>) =>
         new Map(now).set(portal, (now.get(portal) ?? 0) + by)
       setFollowing(count(1))
@@ -296,23 +305,65 @@ export function MigrationDetectionMount() {
           historic: source,
           current,
         })
-        await session.controller.load()
-        const record = await runMetadataMigration(session.controller, {
-          signal: observing.signal,
-          observeOnly: true,
-        })
-        if (observing.signal.aborted || !record) return
-        if (record.phase === "done") {
-          await loadAssets()
-          await refresh()
-          return
+        const unsubscribe = promptless
+          ? session.controller.subscribe(() => {
+              if (observing.signal.aborted) return
+              setResumeSource(source)
+              setMetadataRecord(session.controller.getSnapshot())
+            })
+          : () => {}
+        try {
+          await session.controller.load()
+          const record = await runMetadataMigration(
+            session.controller,
+            promptless
+              ? {
+                  signal: observing.signal,
+                  promptless: true,
+                  exclusive: (step) =>
+                    runBackgroundOperation(
+                      {
+                        operationId: `migration_${crypto.randomUUID()}`,
+                        flow: "migration",
+                        summary: "Upgrade",
+                      },
+                      (op) => step(op.operationId),
+                    ),
+                  onProgress: fundingProgress(session, observing.signal, setFunding),
+                }
+              : { signal: observing.signal, observeOnly: true },
+          )
+          if (observing.signal.aborted || !record) return
+          if (record.phase === "done") {
+            if (promptless) setResumeSource(null)
+            await loadAssets()
+            await refresh()
+            return
+          }
+          setResumeSource(source)
+          setMetadataRecord(record)
+        } finally {
+          unsubscribe()
         }
-        setResumeSource(source)
-        setMetadataRecord(record)
       } finally {
+        followed.delete(portal)
         setFollowing(count(-1))
       }
     }
+    followRun.current = (source, promptless) =>
+      void follow(source, promptless).catch((error) => {
+        console.warn("[migration] upgrade follow failed:", error)
+        if (cancelled) return
+        // Not known to be paused: the failed check's retry reads the run again.
+        if (promptless) {
+          setResumeSource(null)
+          setMetadataRecord(null)
+        }
+        setCheckFailed(true)
+      })
+    // With nothing on an old version to move, the run's source is this version: the user funds it.
+    const isCurrent = (source: OxideEnvTuple) =>
+      source.portal.toLowerCase() === current.portal.toLowerCase()
     void (async () => {
       for (const source of [...historic, current]) {
         const raw = await webStorage.getItem(
@@ -322,11 +373,8 @@ export function MigrationDetectionMount() {
         if (!raw) continue
         const record = JSON.parse(raw) as MetadataMigrationRecord
         if (record.phase === "done") continue
-        if (record.phase === "arriving") {
-          void observe(source).catch((error) => {
-            console.warn("[migration] arriving upgrade check failed:", error)
-            if (!cancelled) setCheckFailed(true)
-          })
+        if (record.phase === "arriving" || (isCurrent(source) && unattended(record))) {
+          followRun.current(source, record.phase !== "arriving")
           continue
         }
         setResumeSource(source)
@@ -341,6 +389,7 @@ export function MigrationDetectionMount() {
     return () => {
       cancelled = true
       observing.abort()
+      followRun.current = () => {}
     }
   }, [obsidionWallet, obsidionAccount, current, historic, contractService, tokenService])
 
@@ -662,9 +711,15 @@ export function MigrationDetectionMount() {
     })().catch(console.warn)
   }, [scanComplete, description])
 
+  // The run the dialog shows goes on without the user, from before its saved record is read.
+  const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0
   // A stopped or interrupted upgrade waits for the user: the bell keeps it until the run moves on.
   const waiting =
-    !runActive && !!resumeSource && metadataRecord && !SENT.has(metadataRecord.phase)
+    !runActive &&
+    !sourceFollowed &&
+    !!resumeSource &&
+    metadataRecord &&
+    !SENT.has(metadataRecord.phase)
       ? metadataRecord.phase
       : undefined
   // A run the boot follows to the end, with no dialog.
@@ -699,10 +754,10 @@ export function MigrationDetectionMount() {
                   ? "none"
                   : "checking"
   // A stop while the run is going is one it is trying again: the user sees only the one it ends on.
-  const retrying = runActive && metadataRecord?.phase === "needsAttention"
+  const retrying = (runActive || sourceFollowed) && metadataRecord?.phase === "needsAttention"
   const runPhase =
     state === "running"
-      ? runActive
+      ? runActive || sourceFollowed
         ? retrying
           ? undefined
           : metadataRecord?.phase
@@ -776,7 +831,7 @@ export function MigrationDetectionMount() {
   }, [])
 
   const onMigrate = async () => {
-    if (migrationRun.current || figurePending) return
+    if (migrationRun.current || sourceFollowed || figurePending) return
     if (
       !source ||
       !current ||
@@ -812,26 +867,18 @@ export function MigrationDetectionMount() {
         try {
           await session.controller.load()
           setResumeSource(source)
-          let shownPlan: string | undefined
           const progress = {
             signal: run.signal,
             summary: quotedSummary,
-            // Display only: a failed read never stops the run, and the next pass reads again.
-            onProgress: async () => {
-              const plan = session.controller.getSnapshot()?.plan
-              if (plan && plan !== shownPlan) {
-                try {
-                  const funding = await session.service.funding(plan)
-                  if (!run.signal.aborted) setFunding(funding)
-                  shownPlan = plan
-                } catch (error) {
-                  console.warn("[migration] funding read failed:", error)
-                }
-              }
-            },
+            onProgress: fundingProgress(session, run.signal, setFunding),
           }
           const sent = !handsOff
-            ? await runUserFlow(() => runMetadataMigration(session.controller, progress))
+            ? await runUserFlow(() =>
+                runMetadataMigration(session.controller, {
+                  ...progress,
+                  until: external ? unattended : undefined,
+                }),
+              )
             : await runOperation(
                 {
                   operationId: `migration_${crypto.randomUUID()}`,
@@ -862,6 +909,7 @@ export function MigrationDetectionMount() {
                 })
               : sent
           if (run.signal.aborted) return
+          if (external && record && unattended(record)) followRun.current(source, true)
           if (record?.phase === "done") {
             setResumeSource(null)
             await loadAssets()
@@ -1133,7 +1181,7 @@ export function MigrationDetectionMount() {
             {offer ? (
               <PrimaryGradientButton
                 title={
-                  runActive
+                  runActive || sourceFollowed
                     ? "Upgrading…"
                     : busy
                       ? busyLabel
@@ -1141,7 +1189,7 @@ export function MigrationDetectionMount() {
                         ? continueLabel(metadataRecord)
                         : "Upgrade now"
                 }
-                isDisabled={busy || runActive || figurePending}
+                isDisabled={busy || runActive || sourceFollowed || figurePending}
                 onClick={() => void onMigrate()}
               />
             ) : (
@@ -1154,7 +1202,7 @@ export function MigrationDetectionMount() {
               )
             )}
             <button type="button" className="zkm-btn-reset ww-migration__later" onClick={close}>
-              {runActive || !offer ? "Close" : "Maybe later"}
+              {runActive || sourceFollowed || !offer ? "Close" : "Maybe later"}
             </button>
           </>
         )}
@@ -1173,6 +1221,42 @@ function firstRefundSettled(record: MetadataMigrationRecord | null): boolean {
     (["subscribing", "recovering", "arriving", "done"].includes(record.phase) ||
       (record.phase === "needsApproval" && !!record.subscriptionTx))
   )
+}
+
+/**
+ * What is left of an externally funded run, whose source is this version, needs no user once its
+ * consent is signed and its bootstrap sent, unless it stopped for the user. No other run is left to
+ * itself: an old version's recovery may withdraw, which asks a passkey.
+ */
+function unattended(record: MetadataMigrationRecord): boolean {
+  return (
+    !!record.bootstrapTx &&
+    record.phase !== "needsApproval" &&
+    (record.phase !== "needsAttention" || retryableStop(record))
+  )
+}
+
+/**
+ * Reads where an externally funded run's funds go, once per plan. Display only: a failed read never
+ * stops the run, and the next pass reads again.
+ */
+function fundingProgress(
+  session: Awaited<ReturnType<typeof createWebMetadataMigration>>,
+  signal: AbortSignal,
+  show: (funding: Awaited<ReturnType<MetadataMigrationService["funding"]>>) => void,
+): () => Promise<void> {
+  let shownPlan: string | undefined
+  return async () => {
+    const plan = session.controller.getSnapshot()?.plan
+    if (!plan || plan === shownPlan) return
+    try {
+      const funding = await session.service.funding(plan)
+      if (!signal.aborted) show(funding)
+      shownPlan = plan
+    } catch (error) {
+      console.warn("[migration] funding read failed:", error)
+    }
+  }
 }
 
 /** Every batch is sent: what is left needs no tab and no user. */

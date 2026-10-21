@@ -291,6 +291,171 @@ describe("MigrationDetectionMount — metadata external funding", () => {
   })
 })
 
+describe("MigrationDetectionMount — an externally funded run", () => {
+  const current = {
+    ...incomplete.tuple,
+    portal: "0x" + "02".repeat(20),
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const external = (over: Record<string, unknown> = {}) => ({
+    phase: "awaitingMessages",
+    plan: JSON.stringify({ sourceState: "empty" }),
+    bootstrapTx: "0x" + "b0".repeat(32),
+    ...over,
+  })
+  let snapshot: Record<string, unknown> | null
+  let publish: () => void
+  let restore = () => {}
+  const saved = (record: Record<string, unknown> | null) => {
+    const read = webStorage.getItem.bind(webStorage)
+    const spy = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-test" ? (record ? JSON.stringify(record) : null) : read(key),
+      )
+    restore = () => spy.mockRestore()
+  }
+  type RunOptions = {
+    signal: AbortSignal
+    promptless?: boolean
+    observeOnly?: boolean
+    until?: (record: unknown) => boolean
+    exclusive?: <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
+    onProgress?: () => Promise<void>
+  }
+  const runs = () => h.runMetadata.mock.calls.map(([, opts]) => opts as RunOptions)
+  const untilAborted = (signal: AbortSignal) =>
+    new Promise((resolve) => signal.addEventListener("abort", () => resolve(snapshot)))
+  beforeEach(async () => {
+    withTokenService()
+    snapshot = null
+    publish = () => {}
+    await notes.store.remove("migration:run")
+    h.metadataSession.mockResolvedValue({
+      controller: {
+        load: async () => publish(),
+        getSnapshot: () => snapshot,
+        subscribe: (listener: () => void) => {
+          publish = listener
+          return () => {}
+        },
+      },
+      service: {
+        needsMigration: async () => true,
+        funding: async () => ({
+          address: "0x" + "12".repeat(20),
+          token: "0x" + "34".repeat(20),
+          fee: 5n * 10n ** 17n,
+          minimumAmount: 5n * 10n ** 17n + 1n,
+          symbol: "DAI",
+          decimals: 18,
+          external: true,
+        }),
+      },
+    })
+    h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
+  })
+  afterEach(() => restore())
+
+  it("carries a run left at boot to the end with no click and no prompt, each step in the background", async () => {
+    snapshot = external()
+    saved(snapshot)
+    let step: unknown
+    h.runMetadata.mockImplementationOnce(async (_c: unknown, opts: RunOptions) => {
+      await opts.exclusive!(async (operationId) => {
+        step = getOperationStore().get(operationId!)
+      })
+      return { ...snapshot, phase: "done" }
+    })
+    const loadAssets = vi.fn(async () => {})
+    h.asset.current = { tokenService: {}, loadAssets }
+    await render({ request: false })
+    expect(runs()).toHaveLength(1)
+    expect(runs()[0]).toMatchObject({ promptless: true })
+    expect(runs()[0]!.observeOnly).toBeUndefined()
+    expect(step).toMatchObject({ flow: "migration", state: "local", background: true })
+    expect(loadAssets).toHaveBeenCalled()
+    expect(notes.store.get("migration:run")).toBeNull()
+  })
+
+  it("shows the followed run in the dialog, where to send funds, and never starts it again", async () => {
+    snapshot = external()
+    saved(snapshot)
+    h.runMetadata.mockImplementationOnce(async (_c: unknown, opts: RunOptions) => {
+      await opts.onProgress?.()
+      return untilAborted(opts.signal)
+    })
+    await render()
+    expect(upgradeStatus()).toMatchObject({ state: "running", phase: "awaitingMessages" })
+    expect(detectedModal()?.textContent).toContain("Send at least 0.500000000000000001 DAI")
+    expect(button("Upgrading…")?.disabled).toBe(true)
+    expect(notes.store.get("migration:run")).toBeNull()
+    expect(runs()).toHaveLength(1)
+  })
+
+  // Its recovery may withdraw from the old version, which asks a passkey.
+  it("leaves an old version's run to the user, even one prepared with nothing there", async () => {
+    snapshot = external()
+    saved(snapshot)
+    const old = { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) }
+    h.probe.mockResolvedValue({ current, historic: [old], residuals: [], pendingWithdrawals: 0 })
+    await render({ request: false })
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    expect(upgradeStatus().state).toBe("stopped")
+  })
+
+  it("reads a follower that failed as a failed check, never as a paused run", async () => {
+    snapshot = external()
+    saved(snapshot)
+    h.runMetadata.mockRejectedValueOnce(new Error("session lost"))
+    await render({ request: false })
+    expect(upgradeStatus().state).toBe("failed")
+  })
+
+  it("never offers to start a run its follower is still opening", async () => {
+    snapshot = external()
+    saved(snapshot)
+    h.metadataSession.mockImplementation(async () => ({
+      controller: {
+        load: () => new Promise(() => {}),
+        getSnapshot: () => snapshot,
+        subscribe: () => () => {},
+      },
+      service: { needsMigration: async () => true },
+    }))
+    await render()
+    expect(button("Upgrade now")).toBeUndefined()
+    expect(button("Upgrading…")?.disabled).toBe(true)
+  })
+
+  it("leaves a run that stopped for the user to the user", async () => {
+    snapshot = external({ phase: "needsApproval", error: "needs you" })
+    saved(snapshot)
+    await render({ request: false })
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    expect(upgradeStatus().state).toBe("stopped")
+  })
+
+  it("hands the user's own start to the follower once its bootstrap is sent", async () => {
+    saved(null)
+    h.runMetadata
+      .mockImplementationOnce(async (_c: unknown, opts: RunOptions) => {
+        snapshot = external({ phase: "broadcasting" })
+        publish()
+        expect(opts.until?.(snapshot)).toBe(true)
+        return snapshot
+      })
+      .mockImplementationOnce((_c: unknown, opts: RunOptions) => untilAborted(opts.signal))
+    await render()
+    await act(async () => button("Upgrade now")!.click())
+    expect(runs()).toHaveLength(2)
+    expect(runs()[0]!.promptless).toBeUndefined()
+    expect(runs()[1]).toMatchObject({ promptless: true })
+    expect(upgradeStatus().state).toBe("running")
+    expect(button("Upgrading…")?.disabled).toBe(true)
+  })
+})
+
 describe("MigrationDetectionMount — frozen sources", () => {
   const current = {
     ...incomplete.tuple,
