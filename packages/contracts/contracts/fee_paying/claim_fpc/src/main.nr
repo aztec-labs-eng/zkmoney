@@ -303,19 +303,8 @@ pub contract ClaimFPC {
         GateReceipt { user, identity: eth_address_to_field(oxide_account), gas: NAME_CLAIM_GATE_GAS }
     }
 
-    /// The registration gate: oxide's NamePortal attested on L1 that an OxideAccount holds a name,
-    /// and the account's bootstrap key binds THIS L2 address to it. The message names an L1 address
-    /// and nothing else, so it admits nobody on its own -- the binding signature is what makes it
-    /// this user's, exactly as in the NameClaim gate. The identity it reports is that account.
-    ///
-    /// `notify` is permissionless and repeatable, so the message is not the limiter: a second one
-    /// for the same owner is consumable, and the rail's one-subscription-per-identity nullifier is
-    /// what bounds admission. That repeatability is also how the rail re-opens after an FPC roll or
-    /// a rollup migration, and how an already-registered account is back-filled.
-    ///
-    /// Every witness is public (the message secret by design, the leaf index from the Inbox's logs)
-    /// except the bootstrap signature, which the master secret re-derives -- so a wallet restored on
-    /// a fresh device rebuilds the whole set by scanning. See `registrationMessage.ts`.
+    /// Consumes the portal's bootstrap attestation and verifies its signature over the L2 user.
+    /// The derived OxideAccount remains the subscription identity.
     #[external("private")]
     #[only_self]
     fn _gate_registration(
@@ -336,9 +325,12 @@ pub contract ClaimFPC {
             binding_sig,
         );
 
-        // The portal attested that this account holds this name.
+        // The portal binds this bootstrap key to the registered name.
         self.context.consume_l1_to_l2_message(
-            name_ownership_content_hash(oxide_account, name_hash),
+            name_ownership_content_hash(
+                eth_address_from_pubkey(bootstrap_pub_key_x, bootstrap_pub_key_y),
+                name_hash,
+            ),
             [secret],
             EthAddress::from_field(config.name_portal_address),
             message_leaf_index,

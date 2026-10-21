@@ -816,7 +816,7 @@ export async function ensureSandboxResolver(params: {
     publicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
     l2Address,
     url: params.resolverGatewayUrl,
-    forwardingTable: params.forwardingTable,
+    oxidePortal: params.forwardingTable,
   }
   // The record is keyed by msg.sender and written as a whole struct, so there is no enumeration to
   // check membership against: an unwritten record reads back with an empty url.
@@ -828,18 +828,18 @@ export async function ensureSandboxResolver(params: {
   if (existing.url.length > 0) {
     const matches =
       existing.url === desired.url &&
-      sameAddress(existing.forwardingTable, desired.forwardingTable) &&
+      sameAddress(existing.oxidePortal, desired.oxidePortal) &&
       existing.l2Address.toLowerCase() === l2Address.toLowerCase()
     if (matches) {
       console.log(`Sandbox resolver-operator record already registered for ${account.address}.`)
       return
     }
     const staticFieldsMatch =
-      existing.url === desired.url && sameAddress(existing.forwardingTable, desired.forwardingTable)
+      existing.url === desired.url && sameAddress(existing.oxidePortal, desired.oxidePortal)
     if (!staticFieldsMatch && !params.adoptingShared) {
       throw new Error(
         `Sandbox resolver-operator record for ${account.address} already exists but does not match the manifest ` +
-          `(url=${existing.url}, forwardingTable=${existing.forwardingTable}). ` +
+          `(url=${existing.url}, forwardingTable=${existing.oxidePortal}). ` +
           "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
       )
     }
@@ -1014,7 +1014,13 @@ async function deployNameRelay(c: {
     transport: http(c.l1RpcUrl),
   })
   const domainOwner = privateKeyToAccount(c.domainOwnerKey)
-  const namePortal = await deployNamePortal(walletClient, publicClient, c.registry, c.aztecRegistry)
+  const namePortal = await deployNamePortal(
+    walletClient,
+    publicClient,
+    c.registry,
+    c.aztecRegistry,
+    c.accountFactory,
+  )
   const registrationController = await deployRegistrationController(
     walletClient,
     publicClient,
@@ -1035,30 +1041,24 @@ async function deployNameRelay(c: {
     c.registry,
     registrationController,
   )
-  await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
+  await seedFeeBeneficiary(walletClient, publicClient, registrationController)
   return { namePortal, registrationController }
 }
 
 /**
  * Registrations commit to `SANDBOX_REGISTRATION_BENEFICIARY_ID` (1, the first operator-added funder),
  * but construction seeds only id 0; with a non-zero fee every sweep would revert on the missing
- * beneficiary. Add it right after deploy (domain-owner gated), asserting it lands on the expected id.
+ * beneficiary. Add it right after deploy (registry-owner gated), asserting it lands on the expected id.
  * Override the address with OXIDE_SANDBOX_FEE_BENEFICIARY.
  */
 async function seedFeeBeneficiary(
+  registryOwnerClient: ReturnType<typeof createWalletClient>,
   publicClient: ReturnType<typeof createPublicClient>,
-  l1RpcUrl: string,
-  domainOwner: ReturnType<typeof privateKeyToAccount>,
   registrationController: Address,
 ): Promise<void> {
   const beneficiary = env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
-  const domainOwnerClient = createWalletClient({
-    account: domainOwner,
-    chain: foundry,
-    transport: http(l1RpcUrl),
-  })
   const { request, result } = await publicClient.simulateContract({
-    account: domainOwner,
+    account: registryOwnerClient.account,
     address: registrationController,
     abi: RegistrationControllerAbi,
     functionName: "addBeneficiary",
@@ -1070,7 +1070,7 @@ async function seedFeeBeneficiary(
       `fee beneficiary landed on id ${id}, expected ${SANDBOX_REGISTRATION_BENEFICIARY_ID}`,
     )
   }
-  const hash = await domainOwnerClient.writeContract(request as any)
+  const hash = await registryOwnerClient.writeContract(request as any)
   await publicClient.waitForTransactionReceipt({ hash })
   console.log(`  Fee beneficiary ${id}: ${beneficiary}`)
 }

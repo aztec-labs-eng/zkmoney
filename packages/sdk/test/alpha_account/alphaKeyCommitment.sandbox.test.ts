@@ -23,11 +23,11 @@ import {
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 
-/** `KEY_COMMITMENT_VECTOR` in `contracts/alpha/lib/src/keys.nr`: x[i] = i + 1, y[i] = 0xff - i. */
+/** `singleton_set_matches_oxide` in `contracts/alpha/lib/src/keys.nr`: x[i] = i + 1, y[i] = 0xff - i. */
 const VECTOR_KEY_HEX =
   Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)).toString("hex") +
   Buffer.from(Array.from({ length: 32 }, (_, i) => 0xff - i)).toString("hex")
-const VECTOR_COMMITMENT = "0x2ec7aa3dafb41e9b61288d8d83d3e22f82b044ac7ad4ad606f1bf7a110e3dc49"
+const VECTOR_COMMITMENT = "0x2b26bbaa93a12de1cf583828e2668c7f889da325cf98385e66390859a1c14d6b"
 
 const randomSigningKey = () => new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 

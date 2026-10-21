@@ -157,7 +157,7 @@ describe("funded metadata migration through the real relayer", () => {
         publicKey: deriveStealthKey(new Fr(654321n)).publicKey,
         l2Address: admin.getAddress().toString() as Hex,
         url: "http://localhost:9999",
-        forwardingTable: d.forwardingTable,
+        oxidePortal: d.forwardingTable,
       })
     await operator(d.accountMetadataRegistry)
     const bootstrapKey = toHex(Fr.random().toBigInt(), { size: 32 })

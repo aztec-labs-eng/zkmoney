@@ -76,7 +76,7 @@ export async function fetchSipaResolverOperators(
       const {
         l2Address,
         url,
-        forwardingTable,
+        oxidePortal: forwardingTable,
         publicKey: resolverPublicKey,
       } = await readResolverOperator(publicClient, accountMetadataRegistry, owner)
       return { owner, l2Address, url, forwardingTable, resolverPublicKey }
@@ -119,7 +119,7 @@ export async function readAccountResolution(
       owner: user.resolverOperator,
       l2Address: entry.l2Address,
       url: entry.url,
-      forwardingTable: entry.forwardingTable,
+      forwardingTable: entry.oxidePortal,
       resolverPublicKey: entry.publicKey,
     },
   }

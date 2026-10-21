@@ -11,14 +11,13 @@ import type {
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
+import { assertRefundOwner } from "@oxide/oxide-client/refund_signature.js"
+import { alphaPasskeySlots } from "../obsidion/alpha/account/alphaKeyCommitment.js"
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
-import {
-  deriveRefundOwnerAddress,
-  type RefundOwner,
-} from "@oxide/oxide-lib/refund_authorization.js"
+import { type RefundOwner } from "@oxide/oxide-lib/refund_authorization.js"
 import { keccak256, toHex, type Address } from "viem"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -93,6 +92,7 @@ export async function passkeyRefundOwner(
     },
     authorizer: {
       kind: "passkey",
+      passkeySet: await alphaPasskeySlots(Buffer.concat([x, y]).toString("hex")),
       signer: {
         publicKey: { x, y },
         sign: async (message) => {
@@ -106,8 +106,7 @@ export async function passkeyRefundOwner(
       },
     },
   }
-  if (!(await deriveRefundOwnerAddress(owner)).equals(address))
-    throw new Error("The account's passkey does not derive its address")
+  await assertRefundOwner(owner)
   return owner
 }
 

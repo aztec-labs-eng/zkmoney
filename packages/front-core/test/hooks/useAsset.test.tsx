@@ -48,7 +48,7 @@ const {
       tokens: [] as any[],
       /** Seeded rows read as cache-hydrated (no `updatedAt`); `updateBalance` writes stamp one. */
       balances: {} as Record<string, bigint>,
-      liveKeys: new Set<string>(),
+      updatedAt: new Map<string, number>(),
       listeners: new Set<(records: unknown[]) => void>(),
       contractAddress: undefined as { toString(): string } | undefined,
     },
@@ -105,7 +105,7 @@ vi.mock("src/core", async () => {
           scope: key.slice(0, sep),
           tokenAddress: key.slice(sep + 1),
           balance: balance.toString(),
-          updatedAt: mockStorageState.liveKeys.has(key) ? Date.now() : undefined,
+          updatedAt: mockStorageState.updatedAt.get(key),
         }
       }),
     ),
@@ -116,7 +116,7 @@ vi.mock("src/core", async () => {
     updateBalance: vi.fn(async (scope: string, addr: string, balance: bigint) => {
       const key = `${scope}:${addr}`
       mockStorageState.balances[key] = balance
-      mockStorageState.liveKeys.add(key)
+      mockStorageState.updatedAt.set(key, Date.now())
       const records = balanceStorageStub.list()
       mockStorageState.listeners.forEach((l) => l(records))
     }),
@@ -212,6 +212,7 @@ function makeFakeSource(overrides: Partial<TeeSignerSource> = {}) {
 describe("useAsset background-connect", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(Date, "now").mockReturnValue(Date.now())
     setTeeSignerMock.mockReset()
     mockAztecState.obsidionWallet = mockObsidionWallet
     mockAztecState.currentNetwork = { type: "sandbox" }
@@ -219,7 +220,7 @@ describe("useAsset background-connect", () => {
     mockStorageState.completeAddress = "0xcomplete"
     mockStorageState.tokens = []
     mockStorageState.balances = {}
-    mockStorageState.liveKeys.clear()
+    mockStorageState.updatedAt.clear()
     mockStorageState.listeners.clear()
     mockStorageState.contractAddress = undefined
     tokenServiceStub.tokenAddress = undefined
@@ -489,7 +490,7 @@ describe("useAsset background-connect", () => {
     mockAztecState.obsidionWallet = null
     mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
     mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
-    mockStorageState.liveKeys.add("sandbox:0xcomplete:0xtok")
+    mockStorageState.updatedAt.set("sandbox:0xcomplete:0xtok", Date.now())
 
     const { result, rerender, unmount } = renderHook()
     await waitFor(() => expect(result.current.assets).not.toBeNull())
@@ -508,12 +509,12 @@ describe("useAsset background-connect", () => {
     async (balanceState) => {
       mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
       mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
-      mockStorageState.liveKeys.add("sandbox:0xcomplete:0xtok")
+      mockStorageState.updatedAt.set("sandbox:0xcomplete:0xtok", Date.now())
       if (balanceState !== "empty") {
         mockStorageState.balances["sandbox:0xother-account:0xtok"] = 999n
       }
       if (balanceState === "live") {
-        mockStorageState.liveKeys.add("sandbox:0xother-account:0xtok")
+        mockStorageState.updatedAt.set("sandbox:0xother-account:0xtok", Date.now())
       }
 
       const { result, rerender, unmount } = renderHook()
@@ -585,6 +586,7 @@ describe("useAsset background-connect", () => {
     await act(async () => {
       await BalanceStorage.get().updateBalance("sandbox:0xcomplete", "0xtok", 777n, 12)
     })
+    vi.mocked(Date.now).mockReturnValue(Date.now() + 1)
     const written = BalanceStorage.get().list()[0]!.updatedAt!
 
     await waitFor(() => expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0))

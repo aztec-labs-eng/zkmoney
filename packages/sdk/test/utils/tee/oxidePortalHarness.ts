@@ -275,6 +275,7 @@ export async function deploySandboxOxidePortalStack(
       publicClient,
       nameRegistry,
       aztec.registry.toString() as Address,
+      accountFactory ?? account.address,
     )
     registrationController = await deployRegistrationController(
       walletClient,

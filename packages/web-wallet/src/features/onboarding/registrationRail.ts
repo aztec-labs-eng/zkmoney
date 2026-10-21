@@ -22,7 +22,7 @@ import {
   type ClaimFpcGateWitness,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import type { VerifiedOxideIdentity } from "@obsidion/front-core"
+import { deriveBootstrapKey, type VerifiedOxideIdentity } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -73,7 +73,7 @@ export async function registrationGateWitness(
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
 ): Promise<RegistrationGate> {
   if (!deps.identity) return { pending: "message" }
-  const { account: oxideAccount, nameHash } = deps.identity
+  const { nameHash } = deps.identity
   const publicClient = l1PublicClient(deps.config)
   // The message binds chain id and rollup version: the wallet's pinned identity. The Inbox to scan
   // is the portal's word on L1, not the node's.
@@ -92,7 +92,7 @@ export async function registrationGateWitness(
     {
       fpc: AztecAddress.fromStringUnsafe(deps.generation.fpcAddress),
       namePortal: EthAddress.fromString(deps.generation.namePortal),
-      owner: EthAddress.fromString(oxideAccount),
+      bootstrap: EthAddress.fromString(deriveBootstrapKey(keys.secretKey).address),
       nameHash: Buffer.from(nameHash.replace(/^0x/, ""), "hex"),
       rollupVersion,
       l1ChainId,

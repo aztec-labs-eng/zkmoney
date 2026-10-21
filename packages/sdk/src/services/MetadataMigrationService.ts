@@ -11,6 +11,7 @@ import {
   predictSIPA,
   readMetadataStateHash,
   readNameOf,
+  getBootstrapOwner,
   userRecordStateHash,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
@@ -615,7 +616,7 @@ export class MetadataMigrationService {
       {
         fpc: o.registered.fpcAddress,
         namePortal: EthAddress.fromString(o.destination.namePortal),
-        owner: EthAddress.fromString(o.owner),
+        bootstrap: EthAddress.fromString(await getBootstrapOwner(o.client, o.owner)),
         nameHash: Buffer.from(nameHash.slice(2), "hex"),
         rollupVersion: info.rollupVersion,
         l1ChainId: Number(o.destination.chainId),

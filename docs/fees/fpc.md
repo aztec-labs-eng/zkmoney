@@ -119,24 +119,11 @@ funds and no prior tx. See
 
 ### 1.4 The registration gate
 
-The open rail's gate is the NameClaim gate's structure over a different L1 fact. `NamePortal.notify`
-reads the `NameRegistry`'s `nameOf` and sends an L1→L2 message attesting that an L1 OxideAccount
-holds a name. That message names **no L2 address**, so consuming one admits nobody by itself; the
-gate derives the same OxideAccount from a bootstrap key by CREATE2, consumes the message for it, and
-then requires that key's signature over the L2 address being subscribed. Deriving the owner rather
-than taking it is what stops a caller pointing the content at somebody else's registration; the
-binding signature is what stops an observer of the (public) message subscribing an address of their
-own. The identity the receipt reports is the OxideAccount, so a holder's allowance is one
-subscription per rail however many L2 addresses they point it at.
+`NamePortal.notify` verifies that the registered OxideAccount belongs to its configured factory. The portal sends the account's bootstrap address and registered name to ClaimFPC.
 
-`config.name_portal_address` is the only sender the gate accepts — the content is public and
-`notify` is permissionless, so any other L1 address could emit the same bytes, and pinning the
-sender is the whole difference between that and the registry's own state.
+The gate verifies the bootstrap key's signature over the L2 address. It consumes the portal's message for that bootstrap address and name. The derived OxideAccount remains the subscription identity.
 
-The message layout is
-`abi.encodeWithSignature("name_ownership_verified(address,bytes32)", owner, nameHash)`,
-sha256-compressed to a field, with the published zero secret. Noir and TypeScript pin the same
-cross-language vector.
+`config.name_portal_address` selects the accepted sender. The message content is `sha256ToField(abi.encodePacked(bootstrap, nameHash))`, with the published zero secret. Noir and TypeScript pin the same 52-byte input and expected hash.
 
 **The message is not the limiter.** `notify` is permissionless and repeatable, and an Inbox leaf
 commits its own index, so a second `notify` for the same owner mints a second consumable message.

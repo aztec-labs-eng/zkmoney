@@ -90,7 +90,7 @@ import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
 import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
-import { ensureFunderBeneficiary, resolveDomainOwnerSigner } from "./registrationBeneficiary.js"
+import { ensureFunderBeneficiary } from "./registrationBeneficiary.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
@@ -312,6 +312,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
     )
   }
+  await ensureFunderBeneficiary({
+    l1RpcUrl: env.l1RpcUrl,
+    nameRegistry: oxideRegistry as Address,
+    fpcFunder: oxideTuple.fpcFunder,
+  })
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
   // What a per-call rail's policy names on this network — the product surface it commits entries
   // for (claimFpcConfig.ts). Every deployment resolves it, since the shape is a deploy-time choice.
@@ -596,11 +601,4 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   }
 
   await runDeployment(spec)
-  await ensureFunderBeneficiary({
-    l1RpcUrl: env.l1RpcUrl,
-    l1ChainId: env.l1ChainId,
-    nameRegistry: oxideRegistry as Address,
-    fpcFunder: oxideTuple.fpcFunder,
-    signer: () => resolveDomainOwnerSigner({}),
-  })
 }

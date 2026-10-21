@@ -1,14 +1,10 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
+import {
+  computePasskeyHash,
+  computePasskeySetImmutablesHash,
+  passkeySetSlots,
+} from "@oxide/oxide-lib/account_address.js"
 import type { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
-
-/** `DOM_SEP__ALPHA_KEY_ID` in `contracts/alpha/lib/src/keys.nr`. Wider than a JS number, so it is prepended as a field. */
-const DOM_SEP_ALPHA_KEY_ID = new Fr(0x414c5048415f4b4559n)
-
-/** A 16-byte big-endian half of a coordinate, as `pack_bytes_to_field` folds it. */
-function packHalf(bytes: Uint8Array, offset: number): Fr {
-  return new Fr(BigInt(`0x${Buffer.from(bytes.subarray(offset, offset + 16)).toString("hex")}`))
-}
 
 /** The 64-byte x‖y key as lowercase hex without a prefix; throws on anything else. */
 export function normalizePubkeyHex(pubkeyHex: string): string {
@@ -24,20 +20,15 @@ export async function pubkeyHexOf(provider: AlphaAuthProvider): Promise<string> 
   return Buffer.concat([x, y]).toString("hex")
 }
 
-/**
- * The account's `immutables_hash`: `compute_key_commitment(x, y)` in the contract, the commitment
- * of the one signing key the account is bound to. `pubkeyHex` is the 64-byte `x‖y` key, with or
- * without a `0x` prefix.
- */
-export async function alphaKeyCommitment(pubkeyHex: string): Promise<Fr> {
+/** Oxide's eight-slot account format with only the wallet's signing key populated. */
+export async function alphaPasskeySlots(pubkeyHex: string): Promise<Fr[]> {
   const raw = Buffer.from(normalizePubkeyHex(pubkeyHex), "hex")
-  const x = raw.subarray(0, 32)
-  const y = raw.subarray(32, 64)
-  return poseidon2Hash([
-    DOM_SEP_ALPHA_KEY_ID,
-    packHalf(x, 0),
-    packHalf(x, 16),
-    packHalf(y, 0),
-    packHalf(y, 16),
+  return passkeySetSlots([
+    await computePasskeyHash({ x: raw.subarray(0, 32), y: raw.subarray(32) }),
   ])
+}
+
+/** The account's immutable commitment to its singleton passkey set. */
+export async function alphaKeyCommitment(pubkeyHex: string): Promise<Fr> {
+  return computePasskeySetImmutablesHash(await alphaPasskeySlots(pubkeyHex))
 }

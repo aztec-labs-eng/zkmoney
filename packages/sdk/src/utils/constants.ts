@@ -31,6 +31,10 @@ export const DEFAULT_WAIT_OPTS: WaitOpts = {
  */
 export const MAX_WITNESS_LEN = 500
 
+/** The eight passkey slots follow the 319-byte client-data window. */
+export const PASSKEY_SET_INDEX = 485
+export const MAX_CLIENT_DATA_JSON_LEN = 319
+
 /**
  * Slot used by alpha account entrypoint when pushing intent capsules.
  * Single in-tree consumer: ObsidionAccountEntrypoint.

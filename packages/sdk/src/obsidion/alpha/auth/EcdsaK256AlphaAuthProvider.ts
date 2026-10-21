@@ -2,7 +2,8 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import { Ecdsa } from "@aztec-labs/foundation/crypto/ecdsa"
 import { AlphaAuthProvider } from "./AlphaAuthProvider.js"
-import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
+import { MAX_WITNESS_LEN, PASSKEY_SET_INDEX } from "../../../utils/constants.js"
+import { alphaPasskeySlots, pubkeyHexOf } from "../account/alphaKeyCommitment.js"
 
 const PUBKEY_X_INDEX = 0
 const PUBKEY_Y_INDEX = 32
@@ -38,6 +39,9 @@ export class EcdsaK256AlphaAuthProvider implements AlphaAuthProvider {
     for (let i = 0; i < 64; i++) {
       witness[SIGNATURE_INDEX + i] = new Fr(signatureBytes[i]!)
     }
+
+    const slots = await alphaPasskeySlots(await pubkeyHexOf(this))
+    for (let i = 0; i < slots.length; i++) witness[PASSKEY_SET_INDEX + i] = slots[i]!
 
     return new AuthWitness(messageHash, witness)
   }
