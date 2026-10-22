@@ -1,5 +1,10 @@
 /** Why something failed, as data. Copy for each code lives with the views. */
-export type ErrorCode = "tx.interrupted" | "tx.failed" | "unknown"
+export type ErrorCode =
+  | "tx.interrupted"
+  | "tx.failed"
+  | "balance.unread"
+  | "scan.incomplete"
+  | "unknown"
 
 /** What a record keeps of a failure. `detail` is debug text and is never rendered. */
 export interface Failure {

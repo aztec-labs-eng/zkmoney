@@ -81,7 +81,7 @@ import { MigrationDetectionMount } from "./features/migration/MigrationDetection
 import { CutoverLogoutMount } from "./features/cutover/account"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
-import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
+import { useWalletRuntime } from "./platform/useWalletRuntime"
 import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
@@ -312,6 +312,8 @@ function WalletGate() {
   const location = useLocation()
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const claimPending = useNameClaimPending()
+  // Background work, the chain sync among it, runs once the account is unlocked.
+  useWalletRuntime(!isDemoMode())
   if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
@@ -326,8 +328,6 @@ function WalletGate() {
       {!isDemoMode() && <XmtpMount />}
       {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
-      {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
-      {!isDemoMode() && <TransferScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <WebSavingsProvider>

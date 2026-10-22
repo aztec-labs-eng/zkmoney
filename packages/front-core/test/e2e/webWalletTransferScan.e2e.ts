@@ -114,18 +114,18 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
         symbol: "BOLD",
         decimals: tokenDecimals,
       },
-      // Only explicit tickNow() calls scan, so "one poll" is literal per assertion.
-      pollIntervalMs: 600_000,
     })
-    await scanner.start({
-      accountAddress: bob.getAddress().toString(),
-      accountTag: "bob",
-      networkId: NETWORK_ID,
-    })
+    // Only explicit passes scan, so "one poll" is literal per assertion.
+    await scanner.pass(scanContext(), { full: true })
   }, TIMEOUT)
 
+  const scanContext = () => ({
+    accountAddress: bob.getAddress().toString(),
+    accountTag: "bob",
+    networkId: NETWORK_ID,
+  })
+
   afterAll(() => {
-    scanner?.stop()
     stopReconciler?.()
     setActiveNetworkId(undefined)
   })
@@ -166,7 +166,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       const memo = "coffee ☕ thanks!"
       const sent = await pay({ senderTag: "alice", memo })
 
-      await scanner.tickNow()
+      await scanner.pass(scanContext(), { full: true })
 
       const row = transactions.byHash(sent.txHash) as TokenTransaction | undefined
       expect(row).toBeDefined()
@@ -186,7 +186,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       await requests.add(row)
 
       const sent = await pay({ requestId: row.id })
-      await scanner.tickNow()
+      await scanner.pass(scanContext(), { full: true })
 
       expect((transactions.byHash(sent.txHash) as TokenTransaction | undefined)?.requestId).toBe(
         row.id.toLowerCase(),
@@ -208,7 +208,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       contactsByAddr.clear()
       const sent = await pay({ senderTag: "mallory", memo: "it's me, mallory" })
 
-      await scanner.tickNow()
+      await scanner.pass(scanContext(), { full: true })
 
       const row = transactions.byHash(sent.txHash) as TokenTransaction | undefined
       expect(row).toBeDefined()
