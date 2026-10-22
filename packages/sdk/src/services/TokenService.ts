@@ -36,13 +36,15 @@ import type {
   SpendMetadataResolver,
 } from "../oxide/index.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
-import {
-  publishAndLockOxideTokenWithArtifact,
-  registerOxideTokenWithArtifact,
-} from "@oxide/oxide-client/token_registration.js"
+import { publishAndLockOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { buildTokenOperationCall } from "./tokenOperationCall.js"
-import type { OxideTokenImmutablesSource } from "../oxide/tokenRegistration.js"
+import {
+  type OxideTokenImmutablesSource,
+  predictOxideTokenInstanceWithArtifact,
+  registerOxideTokenWithArtifact,
+} from "../oxide/tokenRegistration.js"
 
 /** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
 export interface SponsoredExitPlanOptions {
@@ -145,13 +147,7 @@ export class TokenService extends ServiceContractBase {
 
     if (contractAddress) {
       // Another asset's token, or a retired deployment's, can be new to this PXE.
-      await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, contractAddress, () =>
-        service.contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oxideToken,
-          contractAddress,
-          wallet,
-        ),
-      )
+      await TokenService.registerToken(wallet, service.contractService, contractAddress)
       service.contractAddress = contractAddress
     } else {
       // Try to resolve existing address
@@ -295,6 +291,42 @@ export class TokenService extends ServiceContractBase {
       stored = pending
     }
     await stored
+  }
+
+  /**
+   * Registers `token` in `wallet`'s PXE with the node's instance. A token the node does not hold was never published,
+   * so it takes the instance its immutables commit to.
+   */
+  private static async registerToken(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    token: AztecAddress,
+  ): Promise<void> {
+    // No instance names an unpublished token's class, so it is the class the wallet pins.
+    let pinned: ContractArtifact | undefined
+    const instances = {
+      getContract: async (address: AztecAddress) => {
+        const published = await wallet.node.getContract(address)
+        const source = TokenService.immutablesSource
+        if (published || !source) return published
+        pinned = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
+        const predicted = await predictOxideTokenInstanceWithArtifact(pinned, await source(address))
+        if (!predicted.address.equals(address)) {
+          throw new Error(
+            `Token ${address} is not published, and its immutables give ${predicted.address}`,
+          )
+        }
+        return predicted
+      },
+    }
+    await ensureContractRegisteredInPXE(
+      wallet.pxe,
+      instances,
+      token,
+      async () =>
+        pinned ??
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken, token, wallet),
+    )
   }
 
   /** The token contract, with its immutables stored so its private functions can run. */
