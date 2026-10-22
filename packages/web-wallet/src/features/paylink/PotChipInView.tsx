@@ -11,6 +11,8 @@ import type { PaylinkParams } from "@obsidion/sdk"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
+import { useActionVerdict } from "../actionGate"
+import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { Modal } from "../../ui/Modal"
 import { runUserFlow } from "../provingGate"
 import { SavingsQuoteChangedError } from "../savings/quoteChanged"
@@ -29,6 +31,8 @@ import { paylinkEscrowAddress } from "./potRoster"
 import { addToSavingPot, potSaves } from "./potSavingsSync"
 import { decodeSplitFragment, type SplitLinkDeps } from "./splitLink"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+
+const REGISTERING_NOTE = "Your name is still reaching the network. You can chip in once it lands."
 
 /**
  * A pot open to its link, for someone outside the roster: its numbers and owners, and a donation from
@@ -50,6 +54,9 @@ export function PotChipInView({
   // Read as the card reads it, so the page and an X card always agree.
   const { numbers, error } = usePotCard(params, deps?.wallet.node)
   const { walletBalance } = useBalance()
+  // Held like Send: a donation rides the sponsored rail, which waits on the account's registration.
+  const verdict = useActionVerdict("send")
+  const held = !!deps && verdict !== "open"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const [amount, setAmount] = useState("")
   const [busy, setBusy] = useState(false)
@@ -78,6 +85,7 @@ export function PotChipInView({
       setNote(done)
     } catch (e) {
       if (e instanceof SavingsQuoteChangedError) setNote(e.message)
+      else if (e instanceof RegistrationPendingError) setNote(REGISTERING_NOTE)
       else showReportableError(e, "paylink:split-chip-in")
     } finally {
       setBusy(false)
@@ -137,12 +145,12 @@ export function PotChipInView({
         <PrimaryGradientButton
           title={busy ? "Sending…" : "Pay with zk.money"}
           isLoading={busy}
-          isDisabled={!!deps && (!atomic || atomic <= 0n)}
+          isDisabled={!!deps && (held || !atomic || atomic <= 0n)}
           onClick={() => (deps ? pay() : onSignIn())}
         />
-        {note && (
+        {(note || held) && (
           <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-            {note}
+            {note ?? (verdict === "registering" ? REGISTERING_NOTE : "Checking your account…")}
           </span>
         )}
       </div>
