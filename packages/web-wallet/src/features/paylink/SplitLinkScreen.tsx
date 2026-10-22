@@ -1354,5 +1354,9 @@ function Shell({
       </div>
     )
   }
-  return <div className="ww-flow">{inner}</div>
+  return (
+    <div className="ww-flow" style={{ marginInline: "auto" }}>
+      {inner}
+    </div>
+  )
 }
