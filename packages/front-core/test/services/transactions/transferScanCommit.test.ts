@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { seededActivity } from "../../utils/activityFixture"
@@ -13,8 +13,7 @@ describe("transfer scan: rows and cursor save together", () => {
   it("a failed save keeps neither the receive nor the cursor, and the next pass files both", async () => {
     const disk = diskKv()
     const { kv } = disk
-    const onIncoming = vi.fn()
-    const activity = seededActivity([], { kv, onIncoming })
+    const activity = seededActivity([], { kv })
     const event: ScannedTransferEvent = {
       txHash: HASH,
       from: ALICE,
@@ -41,13 +40,11 @@ describe("transfer scan: rows and cursor save together", () => {
     expect(activity.hasTxHash(HASH)).toBe(false)
     expect(kv.getItem(CURSOR)).toBeNull()
     expect(kv.keys().filter((k) => k.startsWith("acct/activity/"))).toEqual([])
-    expect(onIncoming).not.toHaveBeenCalled()
 
     disk.fail(false)
     await scanner.pass(ctx, { full: true })
     expect(activity.hasTxHash(HASH)).toBe(true)
     expect(kv.getItem(CURSOR)).toBe("100")
     expect(kv.getItem(`acct/activity/${HASH}`)).not.toBeNull()
-    expect(onIncoming).toHaveBeenCalledTimes(1)
   })
 })

@@ -41,8 +41,6 @@ export interface ActivityDeps {
   kv: KvStore
   /** The network a row is stamped with when its writer names none. */
   networkId: () => string | undefined
-  /** A scanned receive, once its row is saved. */
-  onIncoming?: (tx: TokenTransaction) => void
 }
 
 /**
@@ -165,18 +163,6 @@ export function createActivity(deps: ActivityDeps): Activity {
     if (next) put(next.id, next)
     return next
   }
-  /** Scanned receives not yet saved, announced as they land. */
-  const arriving = new Map<string, TokenTransaction>()
-  if (deps.onIncoming) {
-    const onIncoming = deps.onIncoming
-    saved.subscribe(() => {
-      for (const [id, tx] of arriving) {
-        if (!saved.get().has(id)) continue
-        arriving.delete(id)
-        onIncoming(tx)
-      }
-    })
-  }
 
   return {
     rows,
@@ -229,8 +215,6 @@ export function createActivity(deps: ActivityDeps): Activity {
         blockNumber: input.blockNumber,
         requestId: input.requestId,
       }
-      // Before the put: a write that lands at once is announced as it lands.
-      if (deps.onIncoming && tx.action === TokenActionEnum.RECEIVE) arriving.set(tx.id, tx)
       put(tx.id, tx)
       return { tx, inserted: true }
     },
