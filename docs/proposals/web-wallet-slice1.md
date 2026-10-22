@@ -86,8 +86,8 @@ This is the first in-place slice of [the rewrite plan](./web-wallet-rewrite.md#1
 
 **Lint**
 
-- ESLint arrives in this slice, applied only to converted directories, which grow slice by slice.
-- The CI planner runs only `build`/`test`/`typecheck`, so ESLint runs inside each package's `typecheck` script (`tsc && eslint <converted dirs>`). `scripts/ci-plan.mjs` is not touched.
+- One criterion for all migrated code: `@obsidion/lint-config` holds the ESLint rules and runs the repo's Prettier as a rule, so one `eslint` run enforces both. It applies only to migrated paths, listed in each package's `eslint.config.mjs` and growing slice by slice.
+- The CI planner runs only `build`/`test`/`typecheck`, so `eslint` runs inside each package's `typecheck` script. `scripts/ci-plan.mjs` is not touched.
 - Rules:
   - `react/jsx-no-literals`;
   - no `.catch(() => {})`;

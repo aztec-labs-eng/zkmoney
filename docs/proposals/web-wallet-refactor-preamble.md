@@ -53,7 +53,9 @@ Stop, and report back without implementing, when any of these applies:
 - Every user-visible string comes from the colocated `*.copy.json`. Edit the JSON, then import the generated `*.copy.ts` and render it through `fmt`.
 - No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`.
 
-**Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 120. US spelling.
+**Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
+
+**Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint enforces the rules above and the repo's Prettier format in one run, inside the package's `typecheck`. Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migrated file to get it to pass.
 
 ## Invariants that must survive
 
@@ -135,7 +137,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 - Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `next`.
 - Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.
-- Before pushing, run `./node_modules/.bin/tsc` for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/next` first.
+- Before pushing, run `pnpm typecheck` (types, lint and format) for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/next` first.
 - PRs are drafts (`gh pr create --draft`).
 - Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
 
