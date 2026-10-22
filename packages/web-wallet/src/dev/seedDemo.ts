@@ -15,7 +15,6 @@ import {
   AccountStorage,
   BalanceStorage,
   ContactStorage,
-  RequestStorage,
   SIPADepositStore,
   TokenStorage,
   type SIPADepositRecord,
@@ -29,7 +28,8 @@ import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/wal
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
-import { contactsWriteLock, requestsWriteLock } from "../platform/storage/contactsLock"
+import { contactsWriteLock } from "../platform/storage/contactsLock"
+import { getRequests } from "../platform/storage/requests"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
@@ -157,7 +157,7 @@ async function seedContactsAndRequests(
   const contacts = ContactStorage.get(adapter, contactsWriteLock)
   await contacts.initialize()
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
-  const requests = RequestStorage.get(adapter, requestsWriteLock)
+  const requests = getRequests()
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 

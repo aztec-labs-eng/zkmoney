@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   ContactStorage,
   RequestReceiver,
-  RequestStorage,
+  createRequests,
   TagValidationError,
   TransferEventScanner,
   createActivity,
@@ -230,8 +230,8 @@ describe("createContactsByL2", () => {
 })
 
 describe("createRequestStoreWrites", () => {
-  it("lands an incoming request in RequestStorage and applies status flips", async () => {
-    const requests = new RequestStorage(memStorage())
+  it("lands an incoming request in the requests store and applies a decline", async () => {
+    const requests = createRequests(createMemoryKv())
     const receiver = new RequestReceiver(createRequestStoreWrites(requests))
     const announce = {
       kind: "request" as const,
@@ -248,7 +248,7 @@ describe("createRequestStoreWrites", () => {
     // Duplicate delivery is a no-op.
     expect((await receiver.process({ content: announce })).status).toBe("duplicate")
 
-    const rows = await requests.list()
+    const rows = requests.list.get()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       id: "req-1",
@@ -271,13 +271,13 @@ describe("createRequestStoreWrites", () => {
       networkId: "aztec-dev",
     }
     expect((await receiver.process({ content: declined })).status).toBe("accepted")
-    const [row] = await requests.list()
+    const [row] = requests.list.get()
     expect(row.status).toBe("declined")
   })
 
-  it("payment-request messages route through the driver into RequestStorage", async () => {
+  it("payment-request messages route through the driver into the requests store", async () => {
     const storage = memStorage()
-    const requests = new RequestStorage(storage)
+    const requests = createRequests(createMemoryKv())
     const requestMessage: InboxMessage = {
       id: "r1",
       sentNs: 2_000n,
@@ -300,7 +300,7 @@ describe("createRequestStoreWrites", () => {
       asyncStorage: storage,
     })
     await driver.pollOnce()
-    expect(await requests.findById("req-2")).toMatchObject({ id: "req-2", contactTag: "alice" })
+    expect(requests.get("req-2")).toMatchObject({ id: "req-2", contactTag: "alice" })
   })
 })
 
@@ -349,7 +349,7 @@ describe("requests from a sender added from a transfer", () => {
     ContactStorage.resetForTests()
     const storage = memStorage()
     const contacts = ContactStorage.get(storage)
-    const requests = new RequestStorage(storage)
+    const requests = createRequests(createMemoryKv())
     const receiver = new RequestReceiver(
       createRequestStoreWrites(requests),
       undefined,
@@ -364,7 +364,7 @@ describe("requests from a sender added from a transfer", () => {
     /** Whether Activity and the inbox read the stored request as from a non-contact. */
     const listedAsNonContact = async () => {
       const rows = (await contacts.getEntries()).filter(isPaymentContactEntry)
-      const request = (await requests.findById(announce.requestId))!
+      const request = requests.get(announce.requestId)!
       return isFromNonContact(request, approvedContactTags(rows.map(contactRowFromEntry)))
     }
     return { contacts, receiver, listedAsNonContact }

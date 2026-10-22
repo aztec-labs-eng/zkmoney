@@ -9,20 +9,24 @@ import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbo
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import type { TokenService } from "../../../sdk/src/index.js"
 
-import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
+import {
+  createRequests,
+  resolveRequests,
+  type Requests,
+  type StoredRequest,
+} from "../../src/engine/requests"
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { createMemoryKv } from "../../src/engine/kv"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
-import { startRequestFulfillmentReconciler } from "../../src/xmtp/requestFulfillmentReconciler"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 /**
  * Sandbox e2e for the on-chain payment-request join: B requests from A (a contact request and a
  * link request), A pays through the RequestPay rail's service leg — `TokenService.sendToken` with
- * the `requestId` option — and B's rows flip via the `Transfer.meta` reference entry alone. **No XMTP anywhere in
+ * the `requestId` option — and B's rows read paid via the `Transfer.meta` reference entry alone. **No XMTP anywhere in
  * this file**: B's ingest is exactly what the receive pipeline writes after verification
- * (`verifyTransferClaims` → `upsertScanned` → `incomingTransfer` → reconciler).
+ * (`verifyTransferClaims` → `upsertScanned`), and `resolveRequests` reads the payment from the row.
  * A plain send of the same amount without a `requestId` leaves a pending row untouched.
  *
  * Needs `aztec start --local-network`; run via `pnpm test:e2e:requests`.
@@ -39,6 +43,10 @@ const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_
   return true
 }
 
+/** B's row as screens read it: paid once a receive carrying its id is stored. */
+const resolved = (requests: Requests, rows: Activity) =>
+  resolveRequests(requests.list.get(), { rows: rows.rows.get(), deposits: [] })
+
 describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", () => {
   // A = payer (funded), B = requester.
   let alice: BaseAccount
@@ -50,9 +58,10 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
   let rawAmount: bigint
 
   // B's device state.
-  let requests: RequestStorage
+  let requests: Requests
   let transactions: Activity
-  let stopReconciler: () => void
+  const findRequest = (id: string) =>
+    resolved(requests, transactions).find((r) => r.id === id)
 
   beforeAll(async () => {
     const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "100" })
@@ -65,21 +74,19 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
     setActiveNetworkId("aztec-sandbox-e2e")
-    requests = new RequestStorage(new InMemoryStorageAdapter())
+    requests = createRequests(createMemoryKv())
     transactions = createActivity({
       kv: createMemoryKv(),
       networkId: () => undefined,
       onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
     })
-    stopReconciler = startRequestFulfillmentReconciler(requests, transactions.rows)
   }, TIMEOUT)
 
   afterAll(() => {
-    stopReconciler?.()
     setActiveNetworkId(undefined)
   })
 
-  function pendingRow(overrides: Partial<PaymentRequest> = {}): PaymentRequest {
+  function pendingRow(overrides: Partial<StoredRequest> = {}): StoredRequest {
     return {
       id: Fr.random().toString(),
       contactTag: "alice",
@@ -161,9 +168,9 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
       expect(decodedId).toBe(row.id.toLowerCase())
 
       expect(
-        await waitUntil(async () => (await requests.findById(row.id))?.status === "fulfilled"),
+        await waitUntil(async () => findRequest(row.id)?.status === "fulfilled"),
       ).toBe(true)
-      expect((await requests.findById(row.id))?.fulfillmentTxHash).toBe(sent.txHash.toString())
+      expect(findRequest(row.id)?.fulfillmentTxHash).toBe(sent.txHash.toString())
     },
     TIMEOUT,
   )
@@ -179,7 +186,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
       await verifyAndIngest(sent, "stranger")
 
       expect(
-        await waitUntil(async () => (await requests.findById(row.id))?.status === "fulfilled"),
+        await waitUntil(async () => findRequest(row.id)?.status === "fulfilled"),
       ).toBe(true)
     },
     TIMEOUT,
@@ -195,11 +202,11 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
       const decodedId = await verifyAndIngest(sent, "alice")
       expect(decodedId).toBeUndefined()
 
-      // Give the reconciler a beat to (wrongly) act, then assert nothing moved.
+      // Give the ingest a beat, then assert the row still reads unpaid.
       expect(
-        await waitUntil(async () => (await requests.findById(row.id))?.status !== "pending", 2_000),
+        await waitUntil(async () => findRequest(row.id)?.status !== "pending", 2_000),
       ).toBe(false)
-      expect((await requests.findById(row.id))?.status).toBe("pending")
+      expect(findRequest(row.id)?.status).toBe("pending")
     },
     TIMEOUT,
   )

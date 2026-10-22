@@ -3,7 +3,7 @@
  * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
  * send folds the subscription (and account setup) into its own batch; the recipient discovers the
  * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
- * announce, persisted to RequestStorage only on confirmed delivery.
+ * announce, persisted to the requests store only on confirmed delivery.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -16,7 +16,6 @@ import {
 } from "@obsidion/sdk"
 import {
   ContactStorage,
-  RequestStorage,
   getActiveNetworkId,
   RequestBroadcaster,
   toFailure,
@@ -28,6 +27,7 @@ import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
 import { isFlowCancelled, runOperation } from "../operations/operations"
 import { getActivity } from "../../platform/storage/activity"
+import { getRequests } from "../../platform/storage/requests"
 import {
   getXmtpSender,
   getXmtpUiState,
@@ -38,7 +38,6 @@ import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsors
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
-import { markRequestPaidById } from "./requestActions"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -283,7 +282,7 @@ export async function requestFromContact(
     )
   }
 
-  await RequestStorage.get().add({
+  await getRequests().add({
     id: requestId,
     contactTag: args.tag,
     amount: Number(args.amountDisplay),
@@ -345,10 +344,6 @@ export async function runContactPay(
       },
       onStage,
     )
-    // Fire-and-forget: flip the local row (a link request has none). The
-    // requester's row flips from the on-chain meta. An in-flight send throws past this on purpose:
-    // `fulfilled` is terminal, so only a landed send may write it.
-    if (args.request) void markRequestPaidById(args.request.id, txHash).catch(console.warn)
     return { txHash }
   }
   onStage("submitting")

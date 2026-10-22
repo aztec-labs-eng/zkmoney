@@ -1,5 +1,10 @@
-import { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
-import type { RequestDirection, RequestStatus } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
+import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
+import {
+  createRequests,
+  resolveRequests,
+  type RequestDirection,
+  type RequestStatus,
+} from "@obsidion/front-core/dist/engine/requests.js"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
@@ -14,13 +19,16 @@ export interface ListRequestsOptions {
 }
 
 /**
- * Print payment-request rows from the bot's local RequestStorage.
- * Incoming rows only appear after `listen` has received them.
+ * Print payment-request rows from the bot's local store, each paid once a transfer carrying its id
+ * is stored. Incoming rows only appear after `listen` has received them.
  */
 export async function runListRequests(opts: ListRequestsOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
-  const requests = new RequestStorage(storage)
-  let rows = await requests.list()
+  const activity = createActivity({ kv: storage.kv, networkId: () => undefined })
+  let rows = resolveRequests(createRequests(storage.kv).list.get(), {
+    rows: activity.rows.get(),
+    deposits: [],
+  })
 
   if (opts.status) rows = rows.filter((r) => r.status === opts.status)
   if (opts.direction) rows = rows.filter((r) => r.direction === opts.direction)

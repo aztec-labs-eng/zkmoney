@@ -353,13 +353,13 @@ describe("recovery scenario", () => {
     await seed("recovery")
     const { SIPADepositStore } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
-    const { recoveryReasonFor } = await import("../src/features/deposit/sipaRecovery")
+    const { recoveryReasonFor } = await import("@obsidion/front-core")
     await SIPADepositStore.get(new WebStorageAdapter()).load()
     const records = SIPADepositStore.get().list()
     expect(records).toHaveLength(7)
     // d1 under the fee floor, d2 stuck, d3 too young, d4 recovered, d5 claimed, d7 has a self-sweep
     // already in flight, d8 is over the per-transaction cap.
-    expect(bySeed(records, recoveryReasonFor)).toEqual([
+    expect(bySeed(records, (r) => recoveryReasonFor(r, Date.now()))).toEqual([
       "unsweepable",
       "stuck",
       null,
@@ -390,10 +390,10 @@ describe("recovery scenario", () => {
     await seed("recovery")
     const { SIPADepositStore } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
-    const { canSelfSweep } = await import("../src/features/deposit/sipaSweep")
+    const { canSelfSweep } = await import("@obsidion/front-core")
     await SIPADepositStore.get(new WebStorageAdapter()).load()
     // Only d2: d1/d8 are unsweepable, d3 is young, d4/d5 are settled, d7 is submitted.
-    expect(bySeed(SIPADepositStore.get().list(), canSelfSweep)).toEqual([
+    expect(bySeed(SIPADepositStore.get().list(), (r) => canSelfSweep(r, Date.now()))).toEqual([
       false,
       true,
       false,
@@ -448,7 +448,6 @@ describe("activity scenario", () => {
     await seed("activity")
     const {
       ContactStorage,
-      RequestStorage,
       SIPADepositStore,
       WithdrawalStorage,
       SEND_SUBMIT_TIMEOUT_MS,
@@ -476,7 +475,8 @@ describe("activity scenario", () => {
     expect(SIPADepositStore.get().list().length).toBeGreaterThan(0)
     expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
 
-    const requests = await RequestStorage.get(adapter).list()
+    const { requestsView } = await import("../src/platform/storage/requests")
+    const requests = requestsView().get()
     expect(
       new Set(
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
@@ -518,7 +518,7 @@ describe("activity scenario", () => {
   it("seeds a creator link row for every recovery the detail modal can offer", async () => {
     await seed("activity")
     const { paylinkStatusFor } = await import("@obsidion/front-core")
-    const { creatorLinkAction } = await import("../src/features/paylink/creatorLinkActions")
+    const { creatorLinkAction } = await import("@obsidion/front-core")
     const { DEMO_L2_ADDRESS } = await import("../src/dev/demoFixtures")
 
     const rows = (await import("../src/platform/storage/activity")).getActivity().rows.get().filter(
@@ -560,8 +560,8 @@ describe("activity scenario", () => {
     const { SIPADepositStore, depositAmounts, isSettledSipaPhase, isUnfundedSipaDeposit } =
       await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
-    const { recoveryReasonFor } = await import("../src/features/deposit/sipaRecovery")
-    const { canSelfSweep } = await import("../src/features/deposit/sipaSweep")
+    const { recoveryReasonFor } = await import("@obsidion/front-core")
+    const { canSelfSweep } = await import("@obsidion/front-core")
     const { DEMO_TX_AMOUNT_CAP } = await import("../src/dev/fakeL1Rpc")
     await SIPADepositStore.get(new WebStorageAdapter()).load()
     const records = SIPADepositStore.get().list()
@@ -575,10 +575,10 @@ describe("activity scenario", () => {
     )
     // One row per exit affordance: the stuck sweep offers both exits, each unsweepable deposit
     // recovery alone — and the two of those sit at opposite ends of the sweep window.
-    expect(visible.filter((r) => canSelfSweep(r))).toHaveLength(1)
-    expect(visible.filter((r) => recoveryReasonFor(r) === "stuck")).toHaveLength(1)
+    expect(visible.filter((r) => canSelfSweep(r, Date.now()))).toHaveLength(1)
+    expect(visible.filter((r) => recoveryReasonFor(r, Date.now()) === "stuck")).toHaveLength(1)
     const unsweepable = visible
-      .filter((r) => recoveryReasonFor(r) === "unsweepable")
+      .filter((r) => recoveryReasonFor(r, Date.now()) === "unsweepable")
       .map((r) => depositAmounts(r))
     expect(unsweepable.filter((a) => a.grossAtomic <= a.feeAtomic)).toHaveLength(1)
     // The cap meets the amount the pool would forward, so the fee comes off before the comparison.
@@ -589,12 +589,12 @@ describe("activity scenario", () => {
     // Settled with no exit left to offer.
     const recovered = visible.find((r) => r.phase === "recovered")!
     expect(isSettledSipaPhase(recovered.phase)).toBe(true)
-    expect(recoveryReasonFor(recovered)).toBeNull()
+    expect(recoveryReasonFor(recovered, Date.now())).toBeNull()
     // Unsettled, and still no exit: the sweep has landed, so there is nothing left to push or pull.
     const pending = visible.find((r) => r.phase === "pendingClaim")!
     expect(isSettledSipaPhase(pending.phase)).toBe(false)
-    expect(recoveryReasonFor(pending)).toBeNull()
-    expect(canSelfSweep(pending)).toBe(false)
+    expect(recoveryReasonFor(pending, Date.now())).toBeNull()
+    expect(canSelfSweep(pending, Date.now())).toBe(false)
     // The claim scan stamps the net, the fee and the sweep's inbox index together.
     expect(depositAmounts(pending).netAtomic).toBeGreaterThan(0n)
     expect(depositAmounts(pending).grossAtomic - depositAmounts(pending).netAtomic).toBe(

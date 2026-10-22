@@ -9,8 +9,6 @@ import {
   createTransferScan,
   createWalletSyncSource,
   getActiveNetworkId,
-  RequestStorage,
-  startRequestFulfillmentReconciler,
   startRuntime,
   useAccountContext,
   useAssetContext,
@@ -60,11 +58,6 @@ export function useWalletRuntime(enabled: boolean): void {
 
     const activity = getActivity()
     const kv = getAccountKv()
-    const stopReconciler = startRequestFulfillmentReconciler(
-      RequestStorage.get(),
-      activity.rows,
-      ContactStorage.get(),
-    )
     const scan = createTransferScan({
       context: {
         accountAddress: identity.address,
@@ -147,7 +140,6 @@ export function useWalletRuntime(enabled: boolean): void {
     return () => {
       runtime.stop()
       scan.dispose()
-      stopReconciler()
     }
   }, [enabled, tokenService, obsidionWallet, obsidionAccount, currentNetwork, contractService])
 }

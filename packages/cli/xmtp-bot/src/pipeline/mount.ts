@@ -10,7 +10,6 @@ import { createPublicClient, http, type PublicClient } from "viem"
 import { XmtpInboxReceiverDriver } from "@obsidion/front-core/dist/xmtp/inboxDriver.js"
 import { ConnectBackReceiver } from "@obsidion/front-core/dist/xmtp/ConnectBackReceiver.js"
 import { RequestReceiver } from "@obsidion/front-core/dist/xmtp/RequestReceiver.js"
-import { startRequestFulfillmentReconciler } from "@obsidion/front-core/dist/xmtp/requestFulfillmentReconciler.js"
 import type {
   ITagForwardResolver,
   NewIncomingTokenTx,
@@ -21,13 +20,18 @@ import { createTransferEventSource } from "@obsidion/sdk"
 import type {
   IncomingRequestInput,
   RequestStoreWrites,
-  RequestTerminalStatus,
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 import { createActivity, type Activity } from "@obsidion/front-core/dist/engine/activity.js"
 import { globalEventEmitter } from "@obsidion/front-core/dist/core/services/GlobalEventEmitter.js"
 import { getActiveNetworkId } from "@obsidion/front-core/dist/core/activeNetworkId.js"
-import { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
+import {
+  createRequests,
+  resolveRequests,
+  type PaymentRequest,
+  type RequestStatus,
+  type Requests,
+} from "@obsidion/front-core/dist/engine/requests.js"
 import { IssuedConnectStorage } from "@obsidion/front-core/dist/core/storages/IssuedConnectStorage.js"
 import { resolveTagViaRegistry } from "@obsidion/front-core/dist/oxide/registryTagResolution.js"
 import {
@@ -47,8 +51,8 @@ export interface PipelineHooks {
   onTransferStored?(input: NewIncomingTokenTx): void
   /** An incoming payment request was stored (freshly inserted only). */
   onIncomingRequest?(input: IncomingRequestInput): void
-  /** A request flipped to a terminal status (fulfilled / declined). */
-  onRequestStatus?(requestId: string, status: RequestTerminalStatus, txHash?: string): void
+  /** A request turned paid or declined. */
+  onRequestStatus?(requestId: string, status: RequestStatus, txHash?: string): void
 }
 
 export interface InboxPipeline {
@@ -56,7 +60,9 @@ export interface InboxPipeline {
   scanner: TransferEventScanner
   contacts: ContactStorage
   transactions: Activity
-  requests: RequestStorage
+  requests: Requests
+  /** Every request with its payment read from the bot's rows. */
+  resolvedRequests(): PaymentRequest[]
   issuedConnects: IssuedConnectStorage
   resolveTag(tag: string): Promise<RegistryTagResolution>
 }
@@ -102,22 +108,25 @@ function tagForwardResolver(
 /** The scan's activity writes; `onStored` hears each transfer once its row is saved. */
 function scanWrites(
   activity: Activity,
-  onStored: (input: NewIncomingTokenTx) => void,
+  onStored: (input: NewIncomingTokenTx, inserted: boolean) => void,
 ): TransactionStoreWrites {
-  const waiting = new Map<string, NewIncomingTokenTx>()
+  const waiting = new Map<string, { input: NewIncomingTokenTx; inserted: boolean }>()
   activity.rows.subscribe(() => {
-    for (const [hash, input] of waiting) {
+    for (const [hash, { input, inserted }] of waiting) {
       if (!activity.hasTxHash(hash)) continue
       waiting.delete(hash)
-      onStored(input)
+      onStored(input, inserted)
     }
   })
   return {
     hasTxHash: (txHash) => activity.hasTxHash(txHash),
     upsertScanned(input) {
       // Before the write: one that lands at once is heard as it lands.
-      waiting.set(input.txHash.toLowerCase(), input)
-      return activity.upsertScanned(input)
+      const entry = { input, inserted: true }
+      waiting.set(input.txHash.toLowerCase(), entry)
+      const row = activity.upsertScanned(input)
+      entry.inserted = row.inserted
+      return row
     },
   }
 }
@@ -142,7 +151,9 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     networkId: getActiveNetworkId,
     onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
   })
-  const requests = new RequestStorage(storage)
+  const requests = createRequests(storage.kv)
+  const resolvedRequests = () =>
+    resolveRequests(requests.list.get(), { rows: transactions.rows.get(), deposits: [] })
   const issuedConnects = IssuedConnectStorage.get(storage)
 
   const connectBackReceiver = new ConnectBackReceiver(
@@ -161,7 +172,16 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       accountAddress: wallet.l2Address,
     }),
     kv: storage.kv,
-    transactionStore: scanWrites(transactions, (input) => hooks?.onTransferStored?.(input)),
+    transactionStore: scanWrites(transactions, (input, inserted) => {
+      hooks?.onTransferStored?.(input)
+      const paid = resolvedRequests().find(
+        (r) =>
+          r.direction === "outgoing" &&
+          r.status === "fulfilled" &&
+          r.fulfillmentTxHash?.toLowerCase() === input.txHash.toLowerCase(),
+      )
+      if (inserted && paid) hooks?.onRequestStatus?.(paid.id, "fulfilled", input.txHash)
+    }),
     tags: tagForwardResolver(resolveTag),
     contacts: {
       async findByL2Address(addr: string) {
@@ -208,23 +228,12 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       if (result.inserted) hooks?.onIncomingRequest?.(input)
       return result
     },
-    applyStatus: async (requestId, status: RequestTerminalStatus, txHash?: string) => {
-      const result = await requests.applyStatus(requestId, status, txHash)
-      hooks?.onRequestStatus?.(requestId, status, txHash)
+    decline: async (requestId) => {
+      const result = await requests.decline(requestId)
+      hooks?.onRequestStatus?.(requestId, "declined")
       return result
     },
   }
-
-  // Flips the bot's outgoing `send-request` rows when a verified receive carries the id in meta.
-  // The reverse join heals receives that landed while the process was down or before the row.
-  startRequestFulfillmentReconciler(
-    {
-      list: () => requests.list(),
-      applyStatus: (id, status, txHash) =>
-        requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
-    },
-    transactions.rows,
-  )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp,
@@ -239,5 +248,14 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     asyncStorage: storage,
   })
 
-  return { driver, scanner, contacts, transactions, requests, issuedConnects, resolveTag }
+  return {
+    driver,
+    scanner,
+    contacts,
+    transactions,
+    requests,
+    resolvedRequests,
+    issuedConnects,
+    resolveTag,
+  }
 }

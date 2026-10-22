@@ -12,7 +12,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@obsidion/front-core", () => ({
   SIPADepositStore: { get: () => ({}) },
-  RequestStorage: { get: () => ({}) },
   bootPriority: {
     whenReady: (reader: string) => (reader === "deposits" ? h.booted : h.watching),
     depositProgress: () => undefined,

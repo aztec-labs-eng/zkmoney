@@ -9,14 +9,17 @@ import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.
 import { createTransferEventSource, type TokenService } from "../../../sdk/src/index.js"
 
 import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
-import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
+import {
+  createRequests,
+  resolveRequests,
+  type Requests,
+  type StoredRequest,
+} from "../../src/engine/requests"
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { createMemoryKv } from "../../src/engine/kv"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
-import { startRequestFulfillmentReconciler } from "../../src/xmtp/requestFulfillmentReconciler"
 import type { TokenTransaction } from "../../src/types/transactions"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 /**
  * Sandbox e2e for the chain-native web-wallet receive path: two wallets with no prior contact,
@@ -43,6 +46,10 @@ const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_
   return true
 }
 
+/** B's row as screens read it: paid once a receive carrying its id is stored. */
+const resolved = (requests: Requests, rows: Activity) =>
+  resolveRequests(requests.list.get(), { rows: rows.rows.get(), deposits: [] })
+
 describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () => {
   // A = payer (funded), B = recipient running the scanner.
   let alice: BaseAccount
@@ -54,9 +61,10 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   let rawAmount: bigint
 
   // B's device state.
-  let requests: RequestStorage
+  let requests: Requests
   let transactions: Activity
-  let stopReconciler: () => void
+  const findRequest = (id: string) =>
+    resolved(requests, transactions).find((r) => r.id === id)
   let scanner: TransferEventScanner
   const contactsByAddr = new Map<string, string>()
   const registry = new Map<string, string>()
@@ -72,14 +80,13 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
     setActiveNetworkId(NETWORK_ID)
-    requests = new RequestStorage(new InMemoryStorageAdapter())
     const kv = createMemoryKv()
+    requests = createRequests(createMemoryKv())
     transactions = createActivity({
       kv,
       networkId: () => undefined,
       onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
     })
-    stopReconciler = startRequestFulfillmentReconciler(requests, transactions.rows)
 
     // The registry knows alice's real tag; "mallory" is registered to bob — so alice claiming
     // "mallory" is a forgery (tag resolves, but not to the on-chain sender).
@@ -126,7 +133,6 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   })
 
   afterAll(() => {
-    stopReconciler?.()
     setActiveNetworkId(undefined)
   })
 
@@ -143,7 +149,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     return { txHash: result.txHash }
   }
 
-  function pendingLinkRow(): PaymentRequest {
+  function pendingLinkRow(): StoredRequest {
     return {
       id: Fr.random().toString(),
       contactTag: "",
@@ -192,9 +198,9 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
         row.id.toLowerCase(),
       )
       expect(
-        await waitUntil(async () => (await requests.findById(row.id))?.status === "fulfilled"),
+        await waitUntil(async () => findRequest(row.id)?.status === "fulfilled"),
       ).toBe(true)
-      expect((await requests.findById(row.id))?.fulfillmentTxHash?.toLowerCase()).toBe(
+      expect(findRequest(row.id)?.fulfillmentTxHash?.toLowerCase()).toBe(
         sent.txHash.toLowerCase(),
       )
     },

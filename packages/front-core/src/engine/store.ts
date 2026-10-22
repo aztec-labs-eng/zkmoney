@@ -86,6 +86,32 @@ export function memoryStore<T>(initial: T): Store<T> {
   return { ...readonly, set, update: (change) => set(change(value)), readonly }
 }
 
+/** The value of whichever store `current` names now, following it when `current` changes. */
+export function switched<S, T>(
+  current: ReadonlyStore<S>,
+  pick: (source: S) => ReadonlyStore<T>,
+): ReadonlyStore<T> {
+  return {
+    get: () => pick(current.get()).get(),
+    subscribe(listener) {
+      let inner = pick(current.get())
+      let off = inner.subscribe(listener)
+      const offCurrent = current.subscribe(() => {
+        const next = pick(current.get())
+        if (next === inner) return
+        off()
+        inner = next
+        off = inner.subscribe(listener)
+        listener()
+      })
+      return () => {
+        offCurrent()
+        off()
+      }
+    },
+  }
+}
+
 type Values<S extends readonly ReadonlyStore<unknown>[]> = {
   [K in keyof S]: S[K] extends ReadonlyStore<infer V> ? V : never
 }

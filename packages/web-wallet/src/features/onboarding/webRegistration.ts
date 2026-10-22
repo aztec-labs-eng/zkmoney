@@ -121,7 +121,7 @@ export function forgetReplacedRegistration(sipaAddress: string): void {
   walletStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
 }
 
-function replacedRegistrations(): PendingRegistrationRecord[] {
+export function replacedRegistrations(): PendingRegistrationRecord[] {
   try {
     const raw = walletStorage.getItem(REPLACED_KEY)
     return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []

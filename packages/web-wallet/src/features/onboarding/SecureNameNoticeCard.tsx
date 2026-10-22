@@ -17,6 +17,7 @@ import {
   STUCK_SWEEP_MS,
   sipaDepositInflightLabel,
   sipaReasonShown,
+  depositDetailOffer,
   depositOwed,
   fundsIn,
 } from "@obsidion/front-core"
@@ -24,7 +25,8 @@ import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
-import { depositDetailOffer } from "../../ui/screens/useActivityEntries"
+import rowCopy from "../../ui/activity/ActivityRow.copy"
+import { registrationRecordForSipa } from "./webRegistration"
 import { DepositExitModal } from "../deposit/DepositExitModal"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -146,14 +148,22 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
       />
     )
   }
-  const offer = depositDetailOffer(deposit, processing)
+  const offer = depositDetailOffer(deposit, {
+    processing,
+    registration: registrationRecordForSipa(deposit.sipaAddress) ?? undefined,
+    now: Date.now(),
+  })
   return (
     <DepositDetailModal
       record={deposit}
       registrationTag={props.tag}
       exit={
         offer
-          ? { title: offer.title, sweep: offer.canSweep, onStart: () => setExit(offer) }
+          ? {
+              title: offer.action === "sweep" ? rowCopy.action.sweep : rowCopy.action.recover,
+              sweep: offer.canSweep,
+              onStart: () => setExit(offer),
+            }
           : undefined
       }
       onClose={props.onClose}

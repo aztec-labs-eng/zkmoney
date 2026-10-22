@@ -1,5 +1,4 @@
 import {
-  RequestStorage,
   SIPADepositStore,
   receivesForRequest,
   isUnfundedSipaDeposit,
@@ -14,7 +13,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getActivity } from "../../platform/storage/activity"
+import { activityRows } from "../../platform/storage/activity"
+import { findRequest, getRequests, requestsView } from "../../platform/storage/requests"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { useDepositWatch } from "../onboarding/useDepositWatch"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -100,13 +100,12 @@ export function useReceiveCode(enabled: boolean) {
             baseUrl: requestLinkOrigin(),
             ...args,
           },
-          RequestStorage.get(),
+          getRequests(),
         )
       },
-      cancel: (requestId) => RequestStorage.get().applyStatus(requestId, "cancelled"),
+      cancel: (requestId) => getRequests().cancel(requestId),
       paid: async (code) => {
-        const row = await RequestStorage.get().findById(code.requestId)
-        if (row?.status === "fulfilled") return true
+        if (findRequest(code.requestId)?.status === "fulfilled") return true
         if (!code.address) return false
         const store = SIPADepositStore.get(webStorage)
         await store.load()
@@ -205,20 +204,20 @@ export function useReceiveCode(enabled: boolean) {
     return () => clearInterval(timer)
   }, [code, payment, demo, refresh])
 
-  // Private: the fulfillment reconciler marks the code's request paid.
+  // Private: a receive carrying the code's request id pays it.
   useEffect(() => {
     if (!code || payment) return
-    const store = RequestStorage.get()
+    const view = requestsView()
     let done = false
     const check = async () => {
-      const row = await store.findById(code.requestId)
+      const row = view.get().find((r) => r.id === code.requestId)
       if (done || row?.status !== "fulfilled") return
       done = true
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const receives = receivesForRequest(getActivity().rows.get(), code.requestId)
+      const receives = receivesForRequest(activityRows.get(), code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) return paid(code, { via: "ethereum", amount: await sweptAmount(code, row.amount) })
-      const payer = payerForPaidLink(row, receives, directory.current)
+      const payer = payerForPaidLink(row, receives, directory.current.contacts)
       paid(code, {
         via: "private",
         amount: tx.token.amount * (tx.token.price || 1),
@@ -229,7 +228,7 @@ export function useReceiveCode(enabled: boolean) {
     const onChange = () =>
       void check().catch((err) => console.warn("[receive] payment read failed:", err))
     onChange()
-    const unsubscribe = store.subscribe(onChange)
+    const unsubscribe = view.subscribe(onChange)
     return () => {
       done = true
       unsubscribe()

@@ -2,7 +2,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
+import { createRequests } from "@obsidion/front-core/dist/engine/requests.js"
 import { RequestBroadcaster } from "@obsidion/front-core/dist/xmtp/RequestBroadcaster.js"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { getOrCreateWallet } from "../aztec.ts"
@@ -82,8 +82,8 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
     throw new Error(`request announce ${status.status}: ${JSON.stringify(status)}`)
   }
 
-  // Outgoing row so listen's request-status hook flips it on fulfilled/declined.
-  await new RequestStorage(storage).addIfAbsent({
+  // Outgoing row: listen reads it paid once a receive carrying its id lands, or declined.
+  await createRequests(storage.kv).addIfAbsent({
     id: requestId,
     contactTag: opts.recipient,
     amount: Number(opts.amount),

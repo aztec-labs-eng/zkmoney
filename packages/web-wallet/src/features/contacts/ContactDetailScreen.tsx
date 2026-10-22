@@ -4,15 +4,14 @@ import { useNavigate, useParams } from "react-router-dom"
 import { useActionGuard } from "../actionGate"
 import {
   ContactStorage,
-  RequestStorage,
   getActiveNetworkId,
   contactRowFromEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
+  selectContactChat,
   updateSavedL1WalletContact,
   useAssetContext,
-  useContactsDirectory,
-  type ChatMessage,
+  useStore,
   type Contact,
   type SIPADepositRecord,
   type WithdrawalRecord,
@@ -35,10 +34,10 @@ import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { useBack } from "../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../ui/keyboardInset"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { getSipaDepositGateway } from "../deposit/sipaGateway"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { useActivityRows } from "../../platform/storage/activity"
+import { findRequest, getRequests } from "../../platform/storage/requests"
+import { wallClock } from "../../lib/clock"
+import { useFeed } from "../../ui/activity/useFeed"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -50,13 +49,8 @@ import { ChatBubble } from "./ChatBubble"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
-import { buildActivityRows, txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
-import {
-  buildContactChat,
-  chatMessageSource,
-  selectedContactOf,
-  type ContactChatSources,
-} from "./contactChat"
+import { txNoteFor, txRowView, type ActivityRowView } from "../../ui/screens/activityView"
+import { chatContactOf, chatMessageOf, type ChatMessage } from "./contactChat"
 import {
   addressKindLabel,
   findContactEntry,
@@ -85,7 +79,6 @@ export function ContactDetailScreen() {
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const { tokenService } = useAssetContext()
-  const directory = useContactsDirectory()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [saved, setSaved] = useState(true)
   const [lookingUp, setLookingUp] = useState(false)
@@ -101,15 +94,13 @@ export function ContactDetailScreen() {
   const [requestDraft, setRequestDraft] = useState<{ amount: string; note: string }>()
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
-  const transactions = useActivityRows()
-  const [others, setOthers] = useState<Omit<ContactChatSources, "transactions">>()
-  const sources = useMemo<ContactChatSources>(
-    () => (others ? { ...others, transactions } : {}),
-    [others, transactions],
-  )
+  const { feed } = useFeed()
+  const now = useStore(wallClock)
+  const requests = feed.csv.requests
   const messages = useMemo<ChatMessage[]>(
-    () => (entry && others ? buildContactChat(entry, sources) : []),
-    [entry, others, sources],
+    () =>
+      entry ? selectContactChat(feed, requests, chatContactOf(entry), now).map(chatMessageOf) : [],
+    [entry, feed, requests, now],
   )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
@@ -206,34 +197,6 @@ export function ContactDetailScreen() {
       unsubscribe()
     }
   }, [idOrTag])
-
-  // Assemble the chat from the live web sources; rebuild on any source change. Paylink rows are
-  // activity rows, so they flow through `transactions`.
-  useEffect(() => {
-    if (!entry) return
-    let cancelled = false
-    const rebuild = async () => {
-      const requests = await RequestStorage.get()
-        .list()
-        .catch(() => [])
-      const sipaDeposits = getSipaDepositGateway().records()
-      const withdrawalStore = getWithdrawalStore()
-      await withdrawalStore.load().catch(() => {})
-      if (cancelled) return
-      setOthers({ requests, sipaDeposits, withdrawals: withdrawalStore.list() })
-    }
-    void rebuild()
-    const onUpdate = () => void rebuild()
-    const unsubRequests = RequestStorage.get().subscribe(onUpdate)
-    const unsubSipa = getSipaDepositGateway().subscribe(onUpdate)
-    const unsubWithdrawals = getWithdrawalStore().onListChanged(onUpdate)
-    return () => {
-      cancelled = true
-      unsubRequests()
-      unsubSipa()
-      unsubWithdrawals()
-    }
-  }, [entry])
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return
@@ -341,7 +304,7 @@ export function ContactDetailScreen() {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
       }
-      await RequestStorage.get().add(row)
+      await getRequests().add(row)
       fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(row.amount),
@@ -371,7 +334,7 @@ export function ContactDetailScreen() {
   // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
   // signals the requester over XMTP once the transfer lands.
   const payRequest = async (m: ChatMessage) => {
-    const row = await RequestStorage.get().findById(m.id)
+    const row = findRequest(m.id)
     if (!row) return
     guard("send", () =>
       navigate(`/contacts/${idOrTag}/send`, {
@@ -389,19 +352,20 @@ export function ContactDetailScreen() {
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
-    const source = chatMessageSource(m, sources)
-    if (!source) return
-    if (source.kind === "request") return setRequestDetail({ id: source.id, step: "detail" })
+    const { source } = m.item
+    if (source.kind === "chatRequest")
+      return setRequestDetail({ id: source.request.id, step: "detail" })
     if (source.kind === "deposit")
       return setDepositDetail({ record: source.record, amount: m.amount })
     if (source.kind === "withdrawal")
       return setWithdrawalDetail({ record: source.record, amount: m.amount })
-    if (!entry || !isPaymentContactEntry(entry)) return
-    const row = buildActivityRows([source.transaction], directory)[0]
-    if (!row) return
+    if (source.kind === "withdrawalGroup")
+      return setWithdrawalDetail({ record: source.head, amount: m.amount })
+    if (source.kind !== "tx" || !entry || !isPaymentContactEntry(entry)) return
+    const row = txRowView(source)
     setTxDetail({
       row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
-      note: txNoteFor(row, sources.requests ?? []),
+      note: txNoteFor(row, [...requests]),
     })
   }
 
@@ -418,7 +382,7 @@ export function ContactDetailScreen() {
       return [decline, { label: "Send", onClick: () => void payRequest(m).catch(console.warn) }]
     }
     if (m.role === "request-out") {
-      const state = remindStateOf(m.id, sources.requests?.find((r) => r.id === m.id)?.remindedAt)
+      const state = remindStateOf(m.id, requests.find((r) => r.id === m.id)?.remindedAt)
       return [
         { label: "Cancel", onClick: () => setRequestDetail({ id: m.id, step: "confirm" }) },
         {
@@ -467,9 +431,9 @@ export function ContactDetailScreen() {
   const ownHandle = loadWalletIdentity()?.handle ?? "me"
   // Payment rails need a completed handshake (payable L2 address) and a tag registered on the
   // current zk.money. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
-  const selected = selectedContactOf(entry)
+  const chat = chatContactOf(entry)
   const payable =
-    !notUpgraded && selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
+    !notUpgraded && chat.addressKind === "aztec-l2" && Boolean(chat.address && entry.tag)
   const parsedAmount = parseAmount(requestDraft?.amount ?? "")
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   const inlineCard = confirmingDelete || renaming || !!requestDraft

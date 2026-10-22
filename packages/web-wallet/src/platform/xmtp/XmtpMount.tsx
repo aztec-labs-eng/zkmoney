@@ -17,7 +17,6 @@ import {
   IssuedConnectStorage,
   PendingConnectBackStorage,
   RequestReceiver,
-  RequestStorage,
   XmtpInboxReceiverDriver,
   contactAddedNotificationInput,
   createClaimedTagVerifier,
@@ -33,6 +32,7 @@ import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
+import { getRequests } from "../storage/requests"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,
@@ -133,7 +133,7 @@ async function mountReceivePipeline(
 
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(RequestStorage.get()),
+    createRequestStoreWrites(getRequests()),
     receiverLogger,
     createRequestBindingResolver(),
     createRequestSenderPolicy(contactStorage, allowNonContactRequests),

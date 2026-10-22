@@ -1,6 +1,6 @@
 /**
  * The note typed on the pay form must reach its carriers — for a request the XMTP announce +
- * RequestStorage, for a send the on-chain `Transfer.meta` (via sendTokenSponsored's memo option)
+ * the requests store, for a send the on-chain `Transfer.meta` (via sendTokenSponsored's memo option)
  * and the activity row the rail writes before proving and advances in place.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -13,7 +13,6 @@ const h = vi.hoisted(() => ({
   requestAdd: vi.fn(async (_row: object) => {}),
   activity: undefined as unknown as Activity,
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
-  markRequestPaidById: vi.fn(async (_id: string, _txHash: string) => true),
   addEntry: vi.fn(async (_entry: object) => {}),
   addOrMergeContact: vi.fn(async (entry: object) => entry),
   approveAutoAdded: vi.fn(async (_address: string) => undefined),
@@ -37,7 +36,6 @@ vi.mock("@obsidion/front-core", () => ({
   RequestBroadcaster: class {
     announce = h.announce
   },
-  RequestStorage: { get: () => ({ add: h.requestAdd }) },
   toFailure,
   ContactStorage: {
     get: () => ({
@@ -95,9 +93,7 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
       : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
   resolveTagViaRegistry: async () => ({ status: "resolved" }),
 }))
-vi.mock("../src/features/contacts/requestActions", () => ({
-  markRequestPaidById: h.markRequestPaidById,
-}))
+vi.mock("../src/platform/storage/requests", () => ({ getRequests: () => ({ add: h.requestAdd }) }))
 
 const { runContactPay, RecipientNotUpgradedError } = await import(
   "../src/features/contacts/contactPay"
@@ -212,7 +208,6 @@ describe("contact pay note", () => {
       () => {},
     )
     expect(sendTokenSponsored.mock.calls[0][3]).toMatchObject({ requestId: REQ })
-    await vi.waitFor(() => expect(h.markRequestPaidById).toHaveBeenCalledWith(REQ, "0xhash"))
     // The pending row carries the request id so the feed hides the request it pays.
     expect(inserted()).toMatchObject({ requestId: REQ })
   })
@@ -306,7 +301,6 @@ describe("approving an unsaved requester", () => {
     expect(h.addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ autoAdded: true }))
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
     expect(h.addEntry).not.toHaveBeenCalled()
-    expect(h.markRequestPaidById).not.toHaveBeenCalled()
   })
 
   it("does not approve them when the send fails", async () => {
@@ -329,7 +323,7 @@ describe("approving an unsaved requester", () => {
     }
   })
 
-  it("still marks the request paid when saving the contact fails", async () => {
+  it("still sends when saving the contact fails", async () => {
     vi.clearAllMocks()
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
@@ -337,7 +331,6 @@ describe("approving an unsaved requester", () => {
       h.addEntry.mockRejectedValueOnce(new Error("contacts unavailable"))
       await expect(runContactPay(send, () => {})).resolves.toEqual({ txHash: "0xhash" })
       expect(h.addEntry).toHaveBeenCalledOnce()
-      expect(h.markRequestPaidById).toHaveBeenCalledWith("req-1", "0xhash")
     } finally {
       warn.mockRestore()
     }
@@ -463,23 +456,6 @@ describe("contact send cancellation and failure identity", () => {
       expect(thrown).toMatchObject({ txHash: "0xsubmitted", message: rejection.message })
       // Neither failed nor dropped: the chain settles it.
       expect(h.activity.rows.get()).toEqual([expect.objectContaining({ status: "pending" })])
-    } finally {
-      h.survivingHash = undefined
-    }
-  })
-
-  // `fulfilled` is terminal, and a send that only reached the node may still be dropped: marking
-  // it here would strand the request paid and unpayable. The pending row speaks for it instead.
-  it("does not mark a request paid while the send is unconfirmed", async () => {
-    vi.clearAllMocks()
-    const requestId = "0x" + "0d".repeat(32)
-    h.survivingHash = "0xsubmitted"
-    try {
-      h.sendTokenSponsored.mockRejectedValueOnce(new Error("socket closed"))
-      await expect(
-        runContactPay({ ...send, request: { id: requestId } }, () => {}),
-      ).rejects.toBeInstanceOf(h.TxInFlightError)
-      expect(h.markRequestPaidById).not.toHaveBeenCalled()
     } finally {
       h.survivingHash = undefined
     }

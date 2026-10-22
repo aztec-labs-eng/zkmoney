@@ -8,28 +8,38 @@
  * contract decides the branch itself; this only picks the copy. Between the refund window closing
  * and expiry only the recipient can move the funds.
  *
- * The window arithmetic and every material/lifecycle guard come from front-core's shared
+ * The window arithmetic and every material/lifecycle guard come from the shared
  * `isPaylinkInRefundWindow` / `paylinkRefundEligibility`.
  */
-import {
-  getActiveNetworkId,
-  isPaylinkInRefundWindow,
-  paylinkRefundEligibility,
-} from "@obsidion/front-core"
-import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
-import { canCancelAt } from "./claimWindow"
+import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
+import type { PaylinkTransaction } from "../../../types/transactions"
+import type { PaylinkStatusKind } from "./paylinkStatus"
+import { isPaylinkInRefundWindow, paylinkRefundEligibility } from "./refundParamsFromRow"
 
 export type CreatorLinkAction = "reclaim" | "cancel"
+
+/**
+ * True while a creator's cancel can still land before `refundable_until`. The refund tx expires
+ * there, and proof + inclusion must finish first, so the offer closes a margin early.
+ */
+export function canCancelAt(refundableUntil: number, chainNow: number): boolean {
+  return chainNow + Number(PAYLINK_CANCEL_MARGIN_SECONDS) < refundableUntil
+}
 
 /** Statuses that still hold spendable escrow; anything else has already consumed the nullifier. */
 export function paylinkStatusIsUnspent(status: PaylinkStatusKind): boolean {
   return status === "awaitingClaim" || status === "expired"
 }
 
-/** A link made on another rollup. This build can't act on it there; the upgrade refunds it. */
-export function isOtherRollupLink(row: Pick<PaylinkTransaction, "networkId">): boolean {
-  const network = getActiveNetworkId()?.toLowerCase()
-  return !!network && !!row.networkId && row.networkId.toLowerCase() !== network
+/**
+ * A link made on another rollup than `network`, the active one. This build can't act on it there;
+ * the upgrade refunds it.
+ */
+export function isOtherRollupLink(
+  row: Pick<PaylinkTransaction, "networkId">,
+  network: string | undefined,
+): boolean {
+  return !!network && !!row.networkId && row.networkId.toLowerCase() !== network.toLowerCase()
 }
 
 export function creatorLinkAction(
