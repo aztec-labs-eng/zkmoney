@@ -791,6 +791,142 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
   })
 
+  it.each([false, true])(
+    "assigns one registration leader to two DAI-bound sources (reverse=%s)",
+    async (reverse) => {
+      withTokenService()
+      const dai = frozen({ sweptDeposits: 1 })
+      const sky = frozen({
+        tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+        sweptDeposits: 1,
+      })
+      const sources = reverse ? [sky, dai] : [dai, sky]
+      const quotes: boolean[] = []
+      h.metadataSession.mockImplementation(async () => ({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: {
+          quote: async ({ registrationPrepared }: { registrationPrepared: boolean }) => {
+            quotes.push(registrationPrepared)
+            return {
+              movable: 10n ** 18n,
+              stranded: 0n,
+              waiting: 0n,
+              fees: registrationPrepared ? 2n : 5n,
+              approvals: registrationPrepared ? 1 : 2,
+            }
+          },
+        },
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        historic: sources.map((r) => r.tuple),
+        destinations: new Map(),
+        residuals: sources,
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(quotes).toEqual([false, true])
+      expect(detectedModal()?.textContent).toContain("Approvals 3")
+      h.runMetadata.mockImplementation(async (_controller, options) => ({
+        plan: "signed",
+        phase: options.prepareOnly ? "broadcasting" : "done",
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        historic: [],
+        destinations: new Map(),
+        residuals: [],
+        pendingWithdrawals: 0,
+      })
+      h.metadataSession.mockClear()
+      await act(async () => button("Upgrade now")!.click())
+      expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({
+        historic: sources[0]!.tuple,
+        current,
+      })
+      expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBeUndefined()
+      expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
+        historic: sources[1]!.tuple,
+        current,
+        recoveryOnly: true,
+      })
+    },
+  )
+
+  it.each([
+    ["no DAI", 0n, 0n, 0],
+    ["DAI dust", 10n ** 17n, 0n, 0],
+    ["affordable DAI notes", 100n * 10n ** 18n, 100n * 10n ** 18n, 0],
+    ["an affordable unclaimed DAI deposit", 0n, 100n * 10n ** 18n, 1],
+  ])(
+    "checks the registration funding prerequisite with %s",
+    async (_, balance, movable, deposits) => {
+      withTokenService()
+      const savings = {
+        ...current,
+        portal: "0x" + "03".repeat(20),
+        l2Token: "0x" + "04".repeat(32),
+      }
+      const dai = frozen({ balance, sweptDeposits: deposits })
+      const susds = frozen({
+        tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+        balance: 10n ** 18n,
+      })
+      const savingsQuote = vi.fn(async ({ registrationPrepared }) => ({
+        movable: registrationPrepared ? 10n ** 18n : 0n,
+        stranded: 0n,
+        waiting: registrationPrepared ? 0n : 10n ** 18n,
+        fees: 1n,
+        approvals: 1,
+      }))
+      h.tokenCreate.mockResolvedValue("savings-token-service")
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: {
+          quote:
+            historic.portal === susds.tuple.portal
+              ? savingsQuote
+              : async () => ({
+                  movable,
+                  stranded: balance > movable ? balance - movable : 0n,
+                  waiting: 0n,
+                  fees: 1n,
+                  approvals: 1,
+                }),
+          needsMigration: async () => true,
+          fundingTerms: async () => ({
+            fee: 1n,
+            minimumAmount: 2n,
+            token: "0x" + "34".repeat(20),
+            symbol: "DAI",
+            decimals: 18,
+          }),
+        },
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        // Savings can occur before DAI in the manifest.
+        historic: [susds.tuple, dai.tuple],
+        destinations: new Map([
+          [susds.tuple.portal.toLowerCase(), { tuple: savings, symbol: "sUSDS" }],
+        ]),
+        residuals: [susds, dai],
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(savingsQuote).toHaveBeenCalledWith(
+        expect.objectContaining({ registrationPrepared: movable > 0n }),
+      )
+      if (movable === 0n) {
+        expect(button("Deposit funds & upgrade")).toBeDefined()
+        expect(button("Upgrade now")).toBeUndefined()
+      } else {
+        expect(button("Upgrade now")).toBeDefined()
+      }
+      expect(h.runMetadata).not.toHaveBeenCalled()
+    },
+  )
+
   it("values sUSDS sources in dollars and moves each source into its paired destination", async () => {
     withTokenService()
     const DAI = 10n ** 18n
@@ -858,7 +994,9 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
       historic: susds.tuple,
       current: savings,
+      recoveryOnly: true,
     })
+    expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBeUndefined()
     const steps = h.runMetadata.mock.calls
       .filter(([, options]) => !options.observeOnly)
       .map(([, options]) => ({ prepare: !!options.prepareOnly, prompts: options.prompts }))

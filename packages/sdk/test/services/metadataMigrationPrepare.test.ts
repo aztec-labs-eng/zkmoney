@@ -392,3 +392,48 @@ it("collects Savings approvals before registration without signing another metad
     expect.objectContaining({ depositFee: 2n }),
   )
 })
+
+it("prepares a DAI-bound queue follower without a metadata consent or excluded first batch", async () => {
+  const f = fixture({ recoveryOnly: true })
+  const raw = await f.service.prepare()
+  expect(JSON.parse(raw)).toMatchObject({
+    recoveryOnly: true,
+    sourceState: "frozen",
+    intentData: "0x",
+    proofs: "0x",
+  })
+  expect(JSON.parse(raw).sourceBatch).toBeUndefined()
+  expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
+  expect(chain.bootstrap).not.toHaveBeenCalled()
+  expect(f.source.prepare).not.toHaveBeenCalled()
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
+    3n,
+    expect.objectContaining({ depositFee: 2n, exclude: undefined }),
+  )
+  // Registration can change before the follower starts without invalidating an unused consent.
+  chain.state = "0xcurrent"
+  chain.uses = 1
+  await f.service.ready(raw)
+  expect(f.source.restore).not.toHaveBeenCalled()
+})
+
+it("rejects an unfrozen ordinary-recovery follower", async () => {
+  const f = fixture({ recoveryOnly: true })
+  f.source.state.mockResolvedValue("live" as never)
+  await expect(f.service.prepare()).rejects.toThrow("requires a frozen source")
+})
+
+it("quotes a follower funding address at the ordinary deposit fee", async () => {
+  const f = fixture({
+    recoveryOnly: true,
+    client: {
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "decimals" ? 18 : "DAI",
+    },
+  })
+  expect(await f.service.fundingTerms()).toMatchObject({
+    fee: 2n,
+    minimumAmount: 3n,
+    symbol: "DAI",
+  })
+})

@@ -104,3 +104,17 @@ it("quotes the Savings approvals beside a queued registration update", async () 
   expect(quote.movable).toBe(1n)
   expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
 })
+
+it("quotes a DAI-bound follower at ordinary fees with no metadata consent approval", async () => {
+  const f = service("frozen", false)
+  f.quote.mockResolvedValue({
+    movable: 30n,
+    stranded: 0n,
+    waiting: 0n,
+    batches: 2,
+    tip: 1n,
+  } as never)
+  const quote = await f.service.quote({ registrationPrepared: true })
+  expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
+  expect(quote).toMatchObject({ approvals: 2, fees: 6n })
+})

@@ -55,6 +55,7 @@ export async function createWebMetadataMigration(params: {
   toTokenService: TokenService
   historic: OxideEnvTuple
   current: OxideEnvTuple
+  recoveryOnly?: boolean
 }) {
   const config = getConfig()
   const client = l1PublicClient(config)
@@ -101,6 +102,7 @@ export async function createWebMetadataMigration(params: {
     tokenService: params.toTokenService,
     current: params.current,
     metadataCurrent: await getFeeTokenBridgeTuple(config),
+    ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
     network: config.network,
     client,
     secretKey: keys.secretKey,

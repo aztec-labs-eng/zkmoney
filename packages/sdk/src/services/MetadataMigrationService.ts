@@ -134,6 +134,8 @@ export interface MetadataMigrationServiceOptions
   wallet: MigrationBootstrapOptions["wallet"]
   /** Ordinary deposits can preserve an asset after the fee-token registration update. */
   depositDestination?: MigrationDestinationContext["destination"]
+  /** Another queued source establishes registration; prepare only ordinary deposits. */
+  recoveryOnly?: boolean
   /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
   record: UserRecordArg
@@ -203,15 +205,15 @@ export class MetadataMigrationService {
   }
 
   /** What funding the update takes, before any plan: its sweep's fee and the least it sweeps. */
-  async fundingTerms() {
+  async fundingTerms(recoveryOnly = !!this.options.recoveryOnly) {
     const o = this.options
     const assetRecovery =
       !!o.depositDestination &&
       o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
     const token = assetRecovery ? o.depositDestination!.token : o.destination.token
     const [fee, decimals, symbol] = await Promise.all([
-      assetRecovery
-        ? readOrdinaryDepositFee(o.client, o.depositDestination!)
+      recoveryOnly || assetRecovery
+        ? readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
         : readMetadataUpdateFee(o.client, o.destination),
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
@@ -224,7 +226,7 @@ export class MetadataMigrationService {
     if (!plan.recoveryOnly) await this.options.seedFunding?.(sipa, resolution)
     return {
       address: sipa,
-      ...(await this.fundingTerms()),
+      ...(await this.fundingTerms(!!plan.recoveryOnly)),
       external: plan.sourceState === "empty",
     }
   }
@@ -281,8 +283,9 @@ export class MetadataMigrationService {
     const resolution = await this.resolve(day, nonce)
     const sourceState = await o.source.state()
     if (
-      o.depositDestination &&
-      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
+      o.recoveryOnly ||
+      (o.depositDestination &&
+        o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase())
     ) {
       if (sourceState !== "frozen") throw new Error("Asset recovery requires a frozen source")
       await this.prepareLater(saved, signal, onApproval)
@@ -451,10 +454,10 @@ export class MetadataMigrationService {
     const resolution = await this.resolve(plan.day, plan.nonce)
     if (plan.recoveryOnly) {
       if (
-        !o.depositDestination ||
-        o.depositDestination.token.toLowerCase() === o.destination.token.toLowerCase() ||
         plan.sourceState !== "frozen" ||
-        plan.sourceBatch
+        plan.sourceBatch ||
+        plan.intentData !== "0x" ||
+        plan.proofs !== "0x"
       ) {
         throw new Error("Stored asset recovery does not match the destination")
       }
@@ -562,6 +565,7 @@ export class MetadataMigrationService {
       o.depositDestination &&
       o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase() &&
       !opts.registrationPrepared &&
+      !o.recoveryOnly &&
       !(await this.bootstrapSkipped())
     ) {
       const quote = await o.source.quote({ first: later, later })
@@ -575,8 +579,10 @@ export class MetadataMigrationService {
       }
     }
     const assetRecovery =
-      !!o.depositDestination &&
-      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
+      opts.registrationPrepared ||
+      o.recoveryOnly ||
+      (!!o.depositDestination &&
+        o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase())
     const first =
       opts.firstBatchSettled || assetRecovery
         ? later

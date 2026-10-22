@@ -513,7 +513,14 @@ export function MigrationDetectionMount() {
         }
       }
       let unread = false
-      for (const tuple of historic) {
+      // Only an affordable fee-token source can establish registration for later sources.
+      let registrationPrepared = false
+      const quoteOrder = [...historic].sort(
+        (a, b) =>
+          Number(destinationOf(b) === current) - Number(destinationOf(a) === current) ||
+          Number(b.portal === resumeSource?.portal) - Number(a.portal === resumeSource?.portal),
+      )
+      for (const tuple of quoteOrder) {
         const portal = tuple.portal.toLowerCase()
         const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
         const quoting = !!r && holdsFunds(r)
@@ -555,16 +562,15 @@ export function MigrationDetectionMount() {
             current: destination,
           })
           if (!(await session.holdings())) unread = true
-          if (quoting)
-            next.set(
-              portal,
-              await session.service.quote({
-                firstBatchSettled: portal === settledPortal,
-                registrationPrepared: funded.some(
-                  (source) => source.frozen && destinationOf(source.tuple) === current,
-                ),
-              }),
-            )
+          if (quoting) {
+            const quote = await session.service.quote({
+              firstBatchSettled: portal === settledPortal,
+              registrationPrepared,
+            })
+            next.set(portal, quote)
+            if (r.frozen && !r.incomplete && destination === current && quote.movable > 0n)
+              registrationPrepared = true
+          }
         } catch (error) {
           unread = true
           if (quoting) failed = true
@@ -586,6 +592,7 @@ export function MigrationDetectionMount() {
     destinationOf,
     metadataFlow,
     settledPortal,
+    resumeSource,
     migrating,
     obsidionWallet,
     obsidionAccount,
@@ -1053,7 +1060,7 @@ export function MigrationDetectionMount() {
         await acquireUpgradeLock(address, heldMain)
         if (upgradeSources.length > 1) {
           const jobs: (MigrationQueueJob & { tuple: OxideEnvTuple })[] = []
-          for (const tuple of upgradeSources) {
+          for (const [index, tuple] of upgradeSources.entries()) {
             const destination = destinationOf(tuple)!
             const session = await createWebMetadataMigration({
               wallet: obsidionWallet,
@@ -1068,6 +1075,7 @@ export function MigrationDetectionMount() {
               ),
               historic: tuple,
               current: destination,
+              ...(index > 0 ? { recoveryOnly: true } : {}),
             })
             await session.controller.load()
             const residual = residuals.find(
