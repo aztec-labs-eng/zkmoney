@@ -918,6 +918,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       store: WithdrawalStorage,
       reader: SwapEscrowReader,
       fields: Partial<WithdrawalRecord> = swapFields(),
+      now?: () => number,
     ) {
       await store.create({ ...submittingRecord("w1"), ...fields })
       await store.markMined("w1", L2TX_1, 100, "1000000")
@@ -928,6 +929,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
         portalContext: PORTAL_CONTEXT,
         swapEscrowReader: reader,
         scheduler: NOOP_SCHEDULER,
+        ...(now ? { now } : {}),
       })
       await tracker.watch(store.get("w1")!)
       await tracker.syncOnce() // derive + proven → finalizing_l1
@@ -1035,13 +1037,40 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(reader.recoveredTxHash).toHaveBeenCalledWith(ESCROW)
     })
 
-    it("a recoverable escrow emptied with no log of either kind settles done", async () => {
+    it.each(["swapping", "recoverable"])(
+      "a %s escrow emptied before its log is visible waits for the log, never settling hashless",
+      async (phase) => {
+        const store = await seedStore()
+        let now = 1_000_000
+        const reader = makeEscrowReader({
+          deploySimulates: vi.fn(async () => phase === "swapping"),
+        })
+        const tracker = await releasedSwap(store, reader, swapFields(), () => now)
+        expect(store.get("w1")?.phase).toBe(phase)
+        ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+        ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+        await tracker.syncOnce()
+        expect(store.get("w1")?.phase).toBe(phase)
+        ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+        now += 60_000
+        await tracker.syncOnce()
+        expect(store.get("w1")?.phase).toBe("done")
+        expect(store.get("w1")?.swapExecuteTxHash).toBe(EXEC_TX)
+      },
+    )
+
+    it("an escrow emptied with no log of either kind a day after its release settles done", async () => {
       const store = await seedStore()
+      let now = 1_000_000
       const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const tracker = await releasedSwap(store, reader)
+      const tracker = await releasedSwap(store, reader, swapFields(), () => now)
 
       ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
       ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      now += 24 * 60 * 60 * 1000 - 1
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("recoverable")
+      now += 1
       await tracker.syncOnce()
       expect(store.get("w1")?.phase).toBe("done")
       expect(store.get("w1")?.swapExecuteTxHash).toBeUndefined()
@@ -1099,6 +1128,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(warnSpy).toHaveBeenCalled()
       ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
       ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
       await tracker.syncOnce()
       expect(store.get("w1")?.phase).toBe("done")
     })

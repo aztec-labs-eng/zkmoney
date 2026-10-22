@@ -8,8 +8,15 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   HttpRequestError,
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  encodeEventTopics,
   getAbiItem,
+  hexToBigInt,
   toEventSelector,
+  toHex,
+  type Hex,
 } from "viem"
 import {
   LegacySwapEscrowEventsAbi,
@@ -245,5 +252,48 @@ describe("the legacy swap-escrow events", () => {
     const current = getAbiItem({ abi: abi as never, name: currentName }) as { inputs: Input[] }
     expect(toEventSelector(legacy)).toBe(topic)
     expect(shape(legacy.inputs)).toEqual(shape(current.inputs))
+  })
+})
+
+// A real viem client caches the head for a polling interval; the tracker reads the escrow emptied at
+// the latest block and then scans for the log that emptied it.
+describe("L1SwapEscrowReader head", () => {
+  const EXECUTED_AT = 105n
+  const TX = `0x${"cd".repeat(32)}` as const
+
+  function chainClient() {
+    let head = 100n
+    const executed = getAbiItem({ abi: SwapEscrowFactoryAbi, name: "EscrowExecuted" })
+    const log = {
+      address: FACTORY,
+      topics: encodeEventTopics({ abi: [executed], args: { escrow: ESCROW } }),
+      data: encodeAbiParameters([{ type: "address" }], [ARGS.recipient]),
+      blockNumber: toHex(EXECUTED_AT),
+      blockHash: `0x${"0b".repeat(32)}`,
+      transactionHash: TX,
+      transactionIndex: "0x0",
+      logIndex: "0x0",
+      removed: false,
+    }
+    const request = async ({ method, params }: { method: string; params?: unknown[] }) => {
+      if (method === "eth_blockNumber") return toHex(head)
+      if (method === "eth_getLogs") {
+        const [filter] = params as [{ toBlock: Hex; topics: (Hex | null)[] }]
+        const current = filter.topics[0] === log.topics[0]
+        return current && hexToBigInt(filter.toBlock) >= EXECUTED_AT ? [log] : []
+      }
+      throw new Error(`unexpected ${method}`)
+    }
+    const client = createPublicClient({ transport: custom({ request }) })
+    return { client, advance: (to: bigint) => void (head = to) }
+  }
+
+  it("finds an execution mined after the client last read the head", async () => {
+    const { client, advance } = chainClient()
+    await client.getBlockNumber() // the cached head, from before the execution
+    advance(EXECUTED_AT)
+    await expect(client.getBlockNumber()).resolves.toBe(100n)
+    const reader = new L1SwapEscrowReader(client as never, { dai: DAI })
+    await expect(reader.executedTxHash(FACTORY, ESCROW)).resolves.toBe(TX)
   })
 })

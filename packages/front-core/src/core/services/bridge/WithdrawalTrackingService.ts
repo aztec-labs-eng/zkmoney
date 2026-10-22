@@ -151,6 +151,12 @@ export const WITHDRAWAL_DELAYED_THRESHOLD_MS = 60 * 60 * 1000
  */
 export const SWAP_STUCK_THRESHOLD_MS = 5 * 60 * 1000
 
+/**
+ * How long, from entering its phase, a live record whose escrow emptied with neither log visible
+ * waits for one. Past this the log may lie beyond the reader's lookback, so it settles without one.
+ */
+const SWAP_LOG_VISIBLE_MS = 24 * 60 * 60 * 1000
+
 /** Post-mine phases that keep advancing toward `done` (i.e. can be `delayed`). */
 const POST_MINE_NONTERMINAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "l2_mined",
@@ -672,6 +678,10 @@ export class WithdrawalTrackingService {
         factory ? reader.executedTxHash(factory, record.swapEscrow) : undefined,
         reader.recoveredTxHash(record.swapEscrow),
       ])
+      // Emptied with neither log visible yet: a live record waits for one, never settling hashless.
+      const unseen = factory && !executed && !recovered && !record.swapExecuteTxHash
+      const enteredAt = record.phaseEnteredAt ?? record.startTime
+      if (unseen && !record.rebuilt && this.now() - enteredAt < SWAP_LOG_VISIBLE_MS) return
       if (recovered && !executed) {
         await this.store.patch(l2TxHash, {
           phase: "recovered",
