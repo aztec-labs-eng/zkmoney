@@ -24,10 +24,10 @@ export type ActivityEvent =
   | { type: "demoted"; at: number; terminal?: "failed" }
   | { type: "anchored"; tier: Transaction["tier"]; blockNumber?: number; blockHash?: string }
   /**
-   * A claim spent the link's escrow, seen at `at`. `ownClaim`: this device claimed it, so the link
-   * goes.
+   * A claim spent the link's escrow, seen at `at`. `by`: this account claimed it (`self`), so the
+   * link goes, or the chain showed another's claim.
    */
-  | { type: "claimed"; at: number; epoch?: number; refundInFlight: boolean; ownClaim?: boolean }
+  | { type: "claimed"; at: number; epoch?: number; refundInFlight: boolean; by: "self" | "chain" }
   /** A reorg unspent a claimed escrow. */
   | { type: "unclaimed"; epoch?: number }
   | { type: "refundSubmitted"; refundTxHash: string; refundKind: RefundKind }
@@ -134,7 +134,8 @@ function claimTransition(row: Transaction, event: ActivityEvent): Transaction | 
         ...link,
         isClaimed: true,
         claimedAt: link.claimedAt ?? event.at,
-        ...(event.ownClaim ? { paylink: undefined } : {}),
+        claimedBy: link.claimedBy ?? event.by,
+        ...(event.by === "self" ? { paylink: undefined } : {}),
       }
     case "unclaimed":
       if (!link.isClaimed) return undefined
@@ -177,6 +178,7 @@ const OWNED = [
   "blockHash",
   "isClaimed",
   "claimedAt",
+  "claimedBy",
   "isRefunded",
   "refundTxHash",
   "refundKind",

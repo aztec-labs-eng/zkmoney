@@ -26,6 +26,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   BalanceStorage,
+  bestEffort,
   checkSpentViaPaylinkService,
   useAccountContext,
   useAssetContext,
@@ -1182,14 +1183,18 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!scanComplete) return
     const notifications = getNotifications()
-    if (!description) return notifications.retract(RESIDUALS_NOTIFICATION_ID)
+    if (!description)
+      return void bestEffort("unknown", notifications.retract(RESIDUALS_NOTIFICATION_ID))
     // Unchanged notes keep their time, so a row the user dismissed stays dismissed.
-    notifications.report({
-      id: RESIDUALS_NOTIFICATION_ID,
-      at: Date.now(),
-      kind: "migrationResiduals",
-      data: { items: stuck },
-    })
+    void bestEffort(
+      "unknown",
+      notifications.report({
+        id: RESIDUALS_NOTIFICATION_ID,
+        at: Date.now(),
+        kind: "migrationResiduals",
+        data: { items: stuck },
+      }),
+    )
     // `stuck` is read whenever its notes change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scanComplete, description])
@@ -1351,19 +1356,22 @@ export function MigrationDetectionMount() {
     const notifications = getNotifications()
     if (!needsYou) {
       if (movedOn && notifications.has(RUN_NOTIFICATION_ID))
-        notifications.retract(RUN_NOTIFICATION_ID)
+        void bestEffort("unknown", notifications.retract(RUN_NOTIFICATION_ID))
       return
     }
     const stop =
       needsYou === "failed" || needsYou === "needsApproval" || needsYou === "needsAttention"
         ? needsYou
         : "paused"
-    notifications.report({
-      id: RUN_NOTIFICATION_ID,
-      at: Date.now(),
-      kind: "migrationRun",
-      data: { stop },
-    })
+    void bestEffort(
+      "unknown",
+      notifications.report({
+        id: RUN_NOTIFICATION_ID,
+        at: Date.now(),
+        kind: "migrationRun",
+        data: { stop },
+      }),
+    )
   }, [needsYou, movedOn])
 
   // Past the hand-off the migration outlives the modal: its activity rows and the bell report it.

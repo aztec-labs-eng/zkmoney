@@ -64,6 +64,7 @@ vi.mock("../src/features/notifications/notifications", async () => {
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [] },
+    loaded: true,
   }
   const get = (id: string) => {
     const entry = core
@@ -77,17 +78,18 @@ vi.mock("../src/features/notifications/notifications", async () => {
   notes.store = {
     get,
     upsert: () => {},
-    remove: (id) => retract(id),
+    remove: (id) => void retract(id),
     dismiss(id) {
-      bell.observe([{ id }], [], Date.now())
-      bell.dismiss([id])
+      void bell.observe([{ id }], [], Date.now(), true)
+      void bell.dismiss([id])
     },
   }
   bell.report = (event) => {
-    report(event)
+    const saved = report(event)
     notes.store.upsert(get(event.id)!)
+    return saved
   }
-  bell.retract = (id) => notes.store.remove(id)
+  bell.retract = async (id) => notes.store.remove(id)
   notes.bell = bell
   return { getNotifications: () => bell }
 })

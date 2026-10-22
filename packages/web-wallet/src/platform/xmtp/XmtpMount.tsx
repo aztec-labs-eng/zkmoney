@@ -11,6 +11,7 @@
 
 import { useEffect } from "react"
 import {
+  bestEffort,
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
@@ -112,7 +113,6 @@ async function mountReceivePipeline(
   const warnLog = { log: (message: string, ...args: unknown[]) => console.warn(message, ...args) }
 
   const contactStorage = ContactStorage.get()
-  const notifications = getNotifications()
   const connectBackReceiver = new ConnectBackReceiver(
     IssuedConnectStorage.get(storage),
     {
@@ -121,16 +121,19 @@ async function mountReceivePipeline(
         // The add is silent otherwise — nothing else tells the sharer their link was redeemed.
         // Keyed on the XMTP address: a tag-less connect-back is stored handle-only.
         const address = contact.address.toLowerCase()
-        notifications.record({
-          id: `contact:added:${address}`,
-          at: Date.now(),
-          kind: "contactAdded",
-          data: {
-            address,
-            contactId: navigateIdFor(contact),
-            ...(contact.tag && { tag: contact.tag }),
-          },
-        })
+        void bestEffort(
+          "unknown",
+          getNotifications().record({
+            id: `contact:added:${address}`,
+            at: Date.now(),
+            kind: "contactAdded",
+            data: {
+              address,
+              contactId: navigateIdFor(contact),
+              ...(contact.tag && { tag: contact.tag }),
+            },
+          }),
+        )
         return contact
       },
     },

@@ -183,10 +183,10 @@ const linkStates: Record<string, Partial<PaylinkTransaction>> = {
 }
 
 const claimEvents: Record<string, ActivityEvent> = {
-  "claimed": { type: "claimed", at: 5, refundInFlight: false },
-  "claimed in flight": { type: "claimed", at: 5, refundInFlight: true },
-  "claimed own": { type: "claimed", at: 5, refundInFlight: false, ownClaim: true },
-  "claimed@1": { type: "claimed", at: 5, epoch: 1, refundInFlight: false },
+  "claimed": { type: "claimed", at: 5, refundInFlight: false, by: "chain" },
+  "claimed in flight": { type: "claimed", at: 5, refundInFlight: true, by: "chain" },
+  "claimed own": { type: "claimed", at: 5, refundInFlight: false, by: "self" },
+  "claimed@1": { type: "claimed", at: 5, epoch: 1, refundInFlight: false, by: "chain" },
   "unclaimed": { type: "unclaimed" },
   "refundSubmitted": { type: "refundSubmitted", refundTxHash: "0xr2", refundKind: "reclaim" },
   "refunded": { type: "refunded", refundTxHash: "0xr" },
@@ -299,14 +299,22 @@ describe("activity transition: a created link's claim state", () => {
   }
 })
 
-describe("activity transition: claimedAt", () => {
-  it("stamps the first claim, and a claim after a reorg keeps it", () => {
-    const claim = (at: number, epoch?: number) =>
-      ({ type: "claimed", at, epoch, refundInFlight: false } as const)
-    const own = activityTransition(link, { ...claim(5), ownClaim: true }) as PaylinkTransaction
-    expect(own.claimedAt).toBe(5)
+describe("activity transition: claimedAt and claimedBy", () => {
+  const claim = (at: number, epoch?: number) =>
+    ({ type: "claimed", at, epoch, refundInFlight: false, by: "chain" } as const)
+
+  it("stamps the first claim and its claimer, and a claim after a reorg keeps both", () => {
+    const own = activityTransition(link, { ...claim(5), by: "self" }) as PaylinkTransaction
+    expect(own).toMatchObject({ claimedAt: 5, claimedBy: "self" })
     const reverted = activityTransition(own, { type: "unclaimed" }) as PaylinkTransaction
-    expect((activityTransition(reverted, claim(9, 1)) as PaylinkTransaction).claimedAt).toBe(5)
+    expect(activityTransition(reverted, claim(9, 1))).toMatchObject({
+      claimedAt: 5,
+      claimedBy: "self",
+    })
+  })
+
+  it("stamps a claim the chain showed as the chain's", () => {
+    expect(activityTransition(link, claim(5))).toMatchObject({ claimedBy: "chain" })
   })
 })
 

@@ -27,6 +27,7 @@ import type {
   NotificationState,
   Stampable,
 } from "./notifications"
+import { bestEffort } from "./errors"
 import { derived, type ReadonlyStore } from "./store"
 
 export type NotificationSeverity = "info" | "success" | "error"
@@ -87,6 +88,8 @@ export interface NotificationSources extends BridgeSources {
   account?: string
   /** Ended operations the panel lists, and the ones still running. */
   operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
+  /** Every source above has loaded, so an entry missing from the list is gone. */
+  loaded: boolean
 }
 
 /** An entry before the join; `timestampMs` unset takes its first sighting. */
@@ -102,6 +105,8 @@ export interface DerivedNotification extends Stampable {
 const lower = (hash: string) => hash.toLowerCase()
 
 export const claimedNotificationId = (txHash: string) => `paylink:claimed:${lower(txHash)}`
+
+const reorgFailedId = (txHash: string, epoch = 0) => `reorg:failed:${lower(txHash)}:${epoch}`
 
 const isPaylinkRow = (tx: Transaction): tx is PaylinkTransaction =>
   (tx as PaylinkTransaction).emailPaymentAction !== undefined
@@ -196,8 +201,13 @@ function rowEntries(
         settledAt: tx.timestamp,
       })
     }
-    // A claim a reorg reverted keeps its entry beside the reversal.
-    if (isPaylinkRow(tx) && (tx.isClaimed || reversed.has(lower(tx.txHash)))) {
+    // A claim a reorg reverted keeps its entry beside the reversal. The creator's own claim is not
+    // news to them.
+    if (
+      isPaylinkRow(tx) &&
+      tx.claimedBy !== "self" &&
+      (tx.isClaimed || reversed.has(lower(tx.txHash)))
+    ) {
       out.push({
         id: claimedNotificationId(tx.txHash),
         about: { kind: "paylinkClaimed", tx },
@@ -360,8 +370,16 @@ export function selectNotifications(
   return entries.sort((a, b) => b.timestampMs - a.timestampMs)
 }
 
-/** The event a reorg outcome reports, keyed per episode; null where the bell stays quiet. */
-export function reorgEvent(outcome: ConfirmationOutcome, at: number): NotificationEvent | null {
+/**
+ * The event a reorg outcome reports, keyed per episode; null where the bell stays quiet. `known`:
+ * the bell holds this id, so a re-inclusion answers the failure it reported, even from a page
+ * load before.
+ */
+export function reorgEvent(
+  outcome: ConfirmationOutcome,
+  at: number,
+  known: (id: string) => boolean,
+): NotificationEvent | null {
   const hash = lower(outcome.txHash)
   const { txHash } = outcome
   switch (outcome.type) {
@@ -371,13 +389,13 @@ export function reorgEvent(outcome: ConfirmationOutcome, at: number): Notificati
     // falls through
     case "grace-expired":
       return {
-        id: `reorg:failed:${hash}:${outcome.reorgEpoch ?? 0}`,
+        id: reorgFailedId(hash, outcome.reorgEpoch),
         at,
         kind: "reorg",
         data: { outcome: "failed", txHash, incoming: !!outcome.incoming },
       }
     case "re-confirmed":
-      if (!outcome.hadAlerted) return null
+      if (!outcome.hadAlerted && !known(reorgFailedId(hash, outcome.reorgEpoch))) return null
       return {
         id: `reorg:reconfirmed:${hash}:${outcome.reorgEpoch ?? 0}`,
         at,
@@ -402,10 +420,11 @@ export function watchNotifications(
   const inputs = derived([sources, clock, notifications.events] as const, (s, now, events) => ({
     listed: deriveNotifications(s, events, now),
     retired: retiredNotifications(s),
+    complete: s.loaded,
   }))
   const write = () => {
-    const { listed, retired } = inputs.get()
-    notifications.observe(listed, retired, Date.now())
+    const { listed, retired, complete } = inputs.get()
+    void bestEffort("unknown", notifications.observe(listed, retired, Date.now(), complete))
   }
   const off = inputs.subscribe(write)
   write()

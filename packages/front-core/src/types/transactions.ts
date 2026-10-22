@@ -125,6 +125,8 @@ export type PaylinkTransaction = BaseTransaction & {
   isClaimed?: boolean
   /** When this device first saw the link claimed. */
   claimedAt?: number
+  /** Who claimed it: this account (`self`) or someone the chain showed (`chain`, and unset). */
+  claimedBy?: "self" | "chain"
   // Escrow returned on L1 by an upgrade off a retired deployment. Its L2 note stays unspent there, so
   // no nullifier read ever settles this row.
   isMigrated?: boolean

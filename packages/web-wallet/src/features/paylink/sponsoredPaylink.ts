@@ -395,7 +395,7 @@ export function markCreateRowClaimed(secret: string, flavor: LinkFlavor, account
     at: Date.now(),
     epoch: activity.rows.get().find(match)?.reorgEpoch,
     refundInFlight: isRefundInFlight(secret),
-    ownClaim: true,
+    by: "self",
   })
 }
 

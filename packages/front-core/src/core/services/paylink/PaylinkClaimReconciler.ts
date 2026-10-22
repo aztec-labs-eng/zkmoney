@@ -210,6 +210,7 @@ export class PaylinkClaimReconciler {
             at: Date.now(),
             epoch: epochAtRead.get(row.txHash),
             refundInFlight: isRefundInFlight(row.payToEmailSecret ?? ""),
+            by: "chain",
           },
         )
         if (flipped) globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash })

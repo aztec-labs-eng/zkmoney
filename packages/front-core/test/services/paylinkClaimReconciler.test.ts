@@ -223,7 +223,12 @@ describe("demotePaylinkClaim (reorg)", () => {
     const storage = makeStorage([row()])
     const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
       // Reorg demote lands between the candidate read and the write loop.
-      storage.apply((r) => r.id === "0xrow", { type: "claimed", at: 1, refundInFlight: false })
+      storage.apply((r) => r.id === "0xrow", {
+        type: "claimed",
+        at: 1,
+        refundInFlight: false,
+        by: "chain",
+      })
       await demotePaylinkClaim("0xrow", storage)
       return new Map(rows.map((r) => [r.txHash, true]))
     })

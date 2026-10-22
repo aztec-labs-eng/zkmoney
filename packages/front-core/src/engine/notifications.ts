@@ -1,13 +1,12 @@
 import { persistentStore } from "./persistentStore"
-import { bestEffort } from "./errors"
 import type { KvStore } from "./kv"
 import { legacyNotificationEvents, legacyNotificationState } from "./notificationsLegacy"
-import { batch, type ReadonlyStore } from "./store"
+import type { ReadonlyStore } from "./store"
 
 /** How long after its record settles an entry still rings when first seen; older ones never show. */
 export const NOTIFICATION_WINDOW_MS = 24 * 60 * 60 * 1000
 
-/** How many state rows, and how many events, are kept. Unread and pending rows are never dropped. */
+/** State rows past which the oldest read rows that nothing lists any more are dropped. */
 export const NOTIFICATION_LIMIT = 200
 
 /** What the user did with a bell entry. An entry is listed only once it has a row here. */
@@ -63,33 +62,111 @@ export interface Stampable {
   seenWith?: string
 }
 
-export interface Notifications {
-  readonly state: ReadonlyStore<ReadonlyMap<string, NotificationState>>
-  readonly events: ReadonlyStore<ReadonlyMap<string, NotificationEvent>>
-  readonly ready: Promise<void>
-  /** A state row or an event holds this id. */
-  has(id: string): boolean
-  markRead(ids: readonly string[], at?: number): void
-  dismiss(ids: readonly string[], at?: number): void
-  /** Fire-once: an event under a known id is left as it is. */
-  record(event: NotificationEvent): void
-  /**
-   * The latest word on an id: unchanged data keeps its time. Changed data takes the new time and
-   * brings back a dismissed entry, still read.
-   */
-  report(event: NotificationEvent): void
-  /** Forgets the id, so a later report rings anew. */
-  retract(id: string): void
-  /**
-   * The one writer of `firstSeenAt`: stamps every listed id first seen within its window, forgets
-   * `retired`, and keeps the limits.
-   */
-  observe(listed: readonly Stampable[], retired: readonly string[], now: number): void
+/** Everything stored under one bell id. Neither part: the id is unknown, and rings when listed. */
+export interface NotificationRecord {
+  id: string
+  state?: NotificationState
+  event?: NotificationEvent
 }
+
+/** What happens to a bell id. `listed`: the records list it now. */
+export type NotificationChange =
+  /** The records list it. `old`: it settled before the window, so it never rings. */
+  | { type: "listed"; at: number; old: boolean }
+  | { type: "read"; at: number }
+  | { type: "dismissed"; at: number }
+  /** A fact reported once. */
+  | { type: "recorded"; event: NotificationEvent }
+  /** The latest word on a fact. */
+  | { type: "reported"; event: NotificationEvent }
+  /** The fact no longer holds. */
+  | { type: "retracted" }
+  /** A failure its record recovered from. */
+  | { type: "retired"; listed: boolean }
+  /** Past the limit. */
+  | { type: "capped"; listed: boolean }
 
 const bigints = (_key: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v)
 const sameData = (a: unknown, b: unknown) =>
   JSON.stringify(a, bigints) === JSON.stringify(b, bigints)
+
+/** A fact reaching a row carried over without one keeps the row's time. */
+const carried = (event: NotificationEvent, state?: NotificationState): NotificationEvent =>
+  state ? { ...event, at: state.firstSeenAt } : event
+
+/**
+ * The one place a bell id changes; `undefined` leaves it as it is.
+ * - An id rings only by gaining a state row, and gains one only when listed with none, unless old.
+ * - A known id is forgotten only when retracted, or when nothing lists it and it is retired or,
+ *   read, capped. So an id that is still listed or still reported never rings twice.
+ * - A recorded fact keeps its first word. A reported one takes a changed word, which brings a
+ *   dismissed entry back, still read.
+ */
+export function notificationTransition(
+  record: NotificationRecord,
+  change: NotificationChange,
+): NotificationRecord | undefined {
+  const { id, state, event } = record
+  switch (change.type) {
+    case "listed":
+      if (state || change.old) return undefined
+      return { ...record, state: { id, firstSeenAt: change.at } }
+    case "read":
+      if (!state || state.readAt !== undefined) return undefined
+      return { ...record, state: { ...state, readAt: change.at } }
+    case "dismissed":
+      if (!state || state.dismissedAt !== undefined) return undefined
+      return {
+        ...record,
+        state: { ...state, readAt: state.readAt ?? change.at, dismissedAt: change.at },
+      }
+    case "recorded":
+      if (event) return undefined
+      return { ...record, event: carried(change.event, state) }
+    case "reported": {
+      if (event && sameData(event.data, change.event.data)) return undefined
+      if (!event) return { ...record, event: carried(change.event, state) }
+      if (state?.dismissedAt === undefined) return { ...record, event: change.event }
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { dismissedAt, ...shown } = state
+      return { id, state: shown, event: change.event }
+    }
+    case "retracted":
+      return state || event ? { id } : undefined
+    case "retired":
+      return state && !change.listed ? { id } : undefined
+    case "capped":
+      return state?.readAt !== undefined && !change.listed ? { id } : undefined
+  }
+}
+
+/**
+ * The bell's stored state. Every write goes through `notificationTransition` and saves in one
+ * transaction, which resolves once durable; `state` and `events` hold only what has landed.
+ */
+export interface Notifications {
+  readonly state: ReadonlyStore<ReadonlyMap<string, NotificationState>>
+  readonly events: ReadonlyStore<ReadonlyMap<string, NotificationEvent>>
+  readonly ready: Promise<void>
+  /** The id has a state row or an event. */
+  has(id: string): boolean
+  markRead(ids: readonly string[], at?: number): Promise<void>
+  dismiss(ids: readonly string[], at?: number): Promise<void>
+  record(event: NotificationEvent): Promise<void>
+  report(event: NotificationEvent): Promise<void>
+  retract(id: string): Promise<void>
+  /**
+   * The one writer of `firstSeenAt`: stamps every listed id, forgets `retired` ids nothing lists,
+   * and keeps the limit. `complete`: every source has loaded, so an unlisted id is really gone; only
+   * then does the limit drop anything.
+   */
+  observe(
+    listed: readonly Stampable[],
+    retired: readonly string[],
+    now: number,
+    complete: boolean,
+  ): Promise<void>
+}
 
 export function createNotifications(kv: KvStore): Notifications {
   const state = persistentStore<NotificationState>(kv, {
@@ -117,82 +194,57 @@ export function createNotifications(kv: KvStore): Notifications {
     },
   })
 
-  const patch = (ids: readonly string[], change: (row: NotificationState) => NotificationState) => {
-    for (const id of ids) {
-      const row = state.get(id)
-      if (row) state.put(id, change(row))
-    }
+  /** Returns whether the id changed. */
+  const change = (id: string, next: NotificationChange): boolean => {
+    const after = notificationTransition({ id, state: state.get(id), event: events.get(id) }, next)
+    if (!after) return false
+    if (after.state) state.put(id, after.state)
+    else state.remove(id)
+    if (after.event) events.put(id, after.event)
+    else events.remove(id)
+    return true
   }
-  /** One sqlite transaction and one notification for every write `write` makes. */
-  const together = (write: () => void) =>
-    void bestEffort(
-      "unknown",
-      kv.batch(() => batch(write)),
-    )
-  const forget = (id: string) => {
-    state.remove(id)
-    events.remove(id)
-  }
-
-  /** Drops the oldest read rows past the limit, events with their rows. */
-  const keepLimits = (pending: ReadonlySet<string>) => {
-    const rows = [...state.records.get().values()]
-    if (rows.length > NOTIFICATION_LIMIT) {
-      const spare = rows
-        .filter((r) => r.readAt !== undefined && !pending.has(r.id))
-        .sort((a, b) => a.firstSeenAt - b.firstSeenAt)
-      for (const row of spare.slice(0, rows.length - NOTIFICATION_LIMIT)) forget(row.id)
-    }
-    const all = [...events.records.get().values()]
-    if (all.length > NOTIFICATION_LIMIT) {
-      const spare = all
-        .filter((e) => state.get(e.id)?.readAt !== undefined)
-        .sort((a, b) => a.at - b.at)
-      for (const event of spare.slice(0, all.length - NOTIFICATION_LIMIT)) forget(event.id)
-    }
-  }
+  /** Saves `write`'s changes in one transaction; listeners hear them once it lands. */
+  const apply = (write: () => void): Promise<void> => kv.batch(write)
+  const each = (ids: readonly string[], next: NotificationChange) =>
+    apply(() => {
+      for (const id of ids) change(id, next)
+    })
 
   return {
     state: state.records,
     events: events.records,
     ready: Promise.all([state.ready, events.ready]).then(() => undefined),
     has: (id) => !!state.get(id) || !!events.get(id),
-    markRead: (ids, at = Date.now()) =>
-      patch(ids, (row) => (row.readAt === undefined ? { ...row, readAt: at } : row)),
-    dismiss: (ids, at = Date.now()) =>
-      patch(ids, (row) =>
-        row.dismissedAt === undefined ? { ...row, readAt: row.readAt ?? at, dismissedAt: at } : row,
-      ),
-    record(event) {
-      if (!events.get(event.id)) events.put(event.id, event)
-    },
-    report(event) {
-      const known = events.get(event.id)
-      if (known && sameData(known.data, event.data)) return
-      const row = state.get(event.id)
-      // A row carried over without its event keeps its time and its dismissal.
-      if (!known && row) return events.put(event.id, { ...event, at: row.firstSeenAt })
-      events.put(event.id, event)
-      if (row?.dismissedAt !== undefined) {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { dismissedAt, ...shown } = row
-        state.put(event.id, shown)
-      }
-    },
-    retract: forget,
-    observe: (listed, retired, now) =>
-      together(() => {
+    markRead: (ids, at = Date.now()) => each(ids, { type: "read", at }),
+    dismiss: (ids, at = Date.now()) => each(ids, { type: "dismissed", at }),
+    record: (event) => each([event.id], { type: "recorded", event }),
+    report: (event) => each([event.id], { type: "reported", event }),
+    retract: (id) => each([id], { type: "retracted" }),
+    observe: (listed, retired, now, complete) =>
+      apply(() => {
         const live = new Set(listed.map((entry) => entry.id))
-        for (const id of retired) if (!live.has(id)) state.remove(id)
+        for (const id of retired) change(id, { type: "retired", listed: live.has(id) })
         for (const entry of listed) {
-          if (state.get(entry.id)) continue
           const old =
             entry.settledAt !== undefined &&
             entry.settledAt < now - NOTIFICATION_WINDOW_MS &&
             !(entry.seenWith && state.get(entry.seenWith))
-          if (!old) state.put(entry.id, { id: entry.id, firstSeenAt: now })
+          change(entry.id, { type: "listed", at: now, old })
         }
-        keepLimits(new Set(listed.filter((entry) => entry.pending).map((entry) => entry.id)))
+        if (!complete) return
+        // Events are always listed, so the limit drops only rows whose records are gone. Rows as
+        // last written: the saved ones and those this pass stamps.
+        const ids = new Set([...state.records.get().keys(), ...live])
+        const rows = [...ids].flatMap((id) => state.get(id) ?? [])
+        let over = rows.length - NOTIFICATION_LIMIT
+        const oldest = rows
+          .filter((row) => !live.has(row.id))
+          .sort((a, b) => a.firstSeenAt - b.firstSeenAt)
+        for (const row of oldest) {
+          if (over <= 0) break
+          if (change(row.id, { type: "capped", listed: false })) over--
+        }
       }),
   }
 }

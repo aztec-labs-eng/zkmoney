@@ -2,6 +2,7 @@ import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  bestEffort,
   derived,
   selectNotifications,
   useStore,
@@ -207,7 +208,7 @@ export function useNotificationList(scope?: NotificationScope) {
   const loaded = useStore(operationsLoaded)
   const dismiss = useCallback((id: string) => {
     const operationId = operationIdOf(id)
-    if (!operationId) return getNotifications().dismiss([id])
+    if (!operationId) return void bestEffort("unknown", getNotifications().dismiss([id]))
     void getOperationStore().dismiss(operationId).catch(console.warn)
   }, [])
   /**
@@ -218,14 +219,17 @@ export function useNotificationList(scope?: NotificationScope) {
     const operationId = operationIdOf(entry.id)
     if (operationId) void getOperationStore().markRead([operationId]).catch(console.warn)
     else if (entry.target.type === "migration.residuals" || entry.target.type === "migration.run")
-      getNotifications().markRead([entry.id])
-    else if (!entry.pending) getNotifications().dismiss([entry.id])
+      void bestEffort("unknown", getNotifications().markRead([entry.id]))
+    else if (!entry.pending) void bestEffort("unknown", getNotifications().dismiss([entry.id]))
   }, [])
   const markAllRead = useCallback(() => {
     const unread = scope
       ? entries.filter((e) => !e.read).map((e) => e.id)
       : [...entries.filter((e) => !e.read).map((e) => e.id), ...state.keys()]
-    getNotifications().markRead(unread.filter((id) => !operationIdOf(id)))
+    void bestEffort(
+      "unknown",
+      getNotifications().markRead(unread.filter((id) => !operationIdOf(id))),
+    )
     const ops = unread.map(operationIdOf).filter((id) => id !== undefined)
     if (ops.length) void getOperationStore().markRead(ops).catch(console.warn)
   }, [scope, entries, state])

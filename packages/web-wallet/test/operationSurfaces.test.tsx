@@ -202,6 +202,7 @@ function operationEntry(record: OperationRecord) {
       processing: new Map(),
       registrations: [],
       operations: { ended: [record], running: [] },
+      loaded: true,
     },
     new Map(),
     new Map(),

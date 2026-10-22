@@ -5,11 +5,16 @@ import {
   createNotifications,
   NOTIFICATION_LIMIT,
   NOTIFICATION_WINDOW_MS,
+  notificationTransition,
+  type NotificationChange,
   type NotificationEvent,
+  type NotificationRecord,
+  type NotificationState,
 } from "../../src/engine/notifications"
 import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/engine/notificationsLegacy"
 import { memoryStore } from "../../src/engine/store"
 import type { Transaction } from "../../src/types/transactions"
+import { diskKv } from "./diskKv"
 
 const NOW = 1_800_000_000_000
 const OLD = NOW - NOTIFICATION_WINDOW_MS - 1
@@ -27,99 +32,199 @@ const residuals = (count: number, at = NOW): NotificationEvent => ({
   data: { items: [{ kind: "transit", count }] },
 })
 
+const reclaimable = (at = NOW): NotificationEvent => ({
+  id: "paylink:reclaimable:0xp",
+  at,
+  kind: "reclaimable",
+  data: { txHash: "0xP" },
+})
+
+describe("notificationTransition", () => {
+  const id = "migration:residuals"
+  const row = (over: Partial<NotificationState> = {}) => ({ id, firstSeenAt: NOW, ...over })
+  const records: Record<string, NotificationRecord> = {
+    "none": { id },
+    "unread": { id, state: row() },
+    "read": { id, state: row({ readAt: NOW }) },
+    "dismissed": { id, state: row({ readAt: NOW, dismissedAt: NOW }) },
+    "fact": { id, event: residuals(1) },
+    "unread fact": { id, state: row(), event: residuals(1) },
+    "dismissed fact": { id, state: row({ readAt: NOW, dismissedAt: NOW }), event: residuals(1) },
+  }
+  const changes: Record<string, NotificationChange> = {
+    "listed": { type: "listed", at: NOW, old: false },
+    "listed old": { type: "listed", at: NOW, old: true },
+    "read": { type: "read", at: NOW },
+    "dismissed": { type: "dismissed", at: NOW },
+    "recorded same": { type: "recorded", event: residuals(1, NOW + 1) },
+    "recorded other": { type: "recorded", event: residuals(2, NOW + 1) },
+    "reported same": { type: "reported", event: residuals(1, NOW + 1) },
+    "reported other": { type: "reported", event: residuals(2, NOW + 1) },
+    "retracted": { type: "retracted" },
+    "retired listed": { type: "retired", listed: true },
+    "retired": { type: "retired", listed: false },
+    "capped listed": { type: "capped", listed: true },
+    "capped": { type: "capped", listed: false },
+  }
+  // State: U unread, R read, D dismissed, _ none. Event: its count, _ none. "=" leaves it.
+  const expected: Record<string, string[]> = {
+    // none, unread, read, dismissed, fact, unread fact, dismissed fact
+    "listed": ["U_", "=", "=", "=", "U1", "=", "="],
+    "listed old": ["=", "=", "=", "=", "=", "=", "="],
+    "read": ["=", "R_", "=", "=", "=", "R1", "="],
+    "dismissed": ["=", "D_", "D_", "=", "=", "D1", "="],
+    "recorded same": ["_1", "U1", "R1", "D1", "=", "=", "="],
+    "recorded other": ["_2", "U2", "R2", "D2", "=", "=", "="],
+    "reported same": ["_1", "U1", "R1", "D1", "=", "=", "="],
+    "reported other": ["_2", "U2", "R2", "D2", "_2", "U2", "R2"],
+    "retracted": ["=", "__", "__", "__", "__", "__", "__"],
+    "retired listed": ["=", "=", "=", "=", "=", "=", "="],
+    "retired": ["=", "__", "__", "__", "=", "__", "__"],
+    "capped listed": ["=", "=", "=", "=", "=", "=", "="],
+    "capped": ["=", "=", "__", "__", "=", "=", "__"],
+  }
+  const summary = (r: NotificationRecord | undefined) => {
+    if (!r) return "="
+    const { state, event } = r
+    const s = !state ? "_" : state.dismissedAt ? "D" : state.readAt ? "R" : "U"
+    const e =
+      event?.kind === "migrationResiduals" ? (event.data.items[0] as { count: number }).count : "_"
+    return `${s}${e}`
+  }
+  for (const [changeName, change] of Object.entries(changes)) {
+    Object.entries(records).forEach(([recordName, record], i) => {
+      it(`${changeName} on ${recordName}`, () => {
+        expect(summary(notificationTransition(record, change))).toBe(expected[changeName][i])
+      })
+    })
+  }
+
+  it("dates a fact reaching a row carried over without one by the row", () => {
+    const next = notificationTransition(records.read, changes["reported other"])
+    expect(next?.event?.at).toBe(NOW)
+  })
+})
+
 describe("the firstSeenAt writer", () => {
-  it("stamps an entry first seen within its window, and never one that settled before", () => {
+  it("stamps an entry first seen within its window, and never one that settled before", async () => {
     const n = createNotifications(createMemoryKv())
-    n.observe(
+    await n.observe(
       [{ id: "a", settledAt: NOW - 1000 }, { id: "b", settledAt: OLD }, { id: "c" }],
       [],
       NOW,
+      true,
     )
     expect([...n.state.get().keys()]).toEqual(["a", "c"])
     expect(n.state.get().get("a")).toEqual({ id: "a", firstSeenAt: NOW })
-    n.observe([{ id: "a", settledAt: NOW - 1000 }], [], NOW + 5)
+    await n.observe([{ id: "a", settledAt: NOW - 1000 }], [], NOW + 5, true)
     expect(n.state.get().get("a")?.firstSeenAt).toBe(NOW)
   })
 
-  it("stamps an old ending whose live row it saw", () => {
+  it("stamps an old ending whose live row it saw", async () => {
     const n = createNotifications(createMemoryKv())
-    n.observe([{ id: "live", pending: true }], [], NOW)
-    n.observe([{ id: "done", settledAt: OLD, seenWith: "live" }], [], NOW)
+    await n.observe([{ id: "live", pending: true }], [], NOW, true)
+    await n.observe([{ id: "done", settledAt: OLD, seenWith: "live" }], [], NOW, true)
     expect(n.has("done")).toBe(true)
   })
 
-  it("forgets a retired id, unless it is listed again", () => {
+  it("forgets a retired id, unless it is listed again", async () => {
     const n = createNotifications(createMemoryKv())
-    n.observe([{ id: "failed" }, { id: "kept" }], [], NOW)
-    n.observe([{ id: "kept" }], ["failed", "kept"], NOW)
+    await n.observe([{ id: "failed" }, { id: "kept" }], [], NOW, true)
+    await n.observe([{ id: "kept" }], ["failed", "kept"], NOW, true)
     expect([...n.state.get().keys()]).toEqual(["kept"])
   })
+})
 
-  it("keeps the limit, dropping the oldest read rows, never unread or pending ones", () => {
+describe("the limit", () => {
+  const entries = (count: number, from = 0) =>
+    Array.from({ length: count }, (_, i) => ({ id: `e${from + i}` }))
+  /** `count` read rows, the oldest first. */
+  const filled = async (count: number) => {
     const n = createNotifications(createMemoryKv())
-    const listed = Array.from({ length: NOTIFICATION_LIMIT + 2 }, (_, i) => ({ id: `e${i}` }))
-    for (const [i, entry] of listed.entries()) n.observe([entry], [], NOW + i)
-    expect(n.state.get().size).toBe(NOTIFICATION_LIMIT + 2)
-    n.markRead(["e0", "e1", "e2"])
-    n.observe([{ id: "e0", pending: true }], [], NOW)
-    expect(n.has("e0")).toBe(true)
-    expect(n.has("e1")).toBe(false)
-    expect(n.has("e2")).toBe(false)
+    for (const [i, entry] of entries(count).entries()) await n.observe([entry], [], NOW + i, true)
+    await n.markRead(entries(count).map((e) => e.id))
+    return n
+  }
+
+  it("drops the oldest read rows nothing lists, never unread ones", async () => {
+    const n = await filled(NOTIFICATION_LIMIT + 3)
+    await n.observe([{ id: "fresh" }], [], NOW, true)
     expect(n.state.get().size).toBe(NOTIFICATION_LIMIT)
+    for (const id of ["e0", "e1", "e2", "e3"]) expect(n.has(id)).toBe(false)
+    expect(n.state.get().get("fresh")?.readAt).toBeUndefined()
   })
 
-  it("drops an event with its row", () => {
+  it("never drops a listed id, so a listed entry never rings twice", async () => {
+    const n = await filled(NOTIFICATION_LIMIT + 3)
+    const listed = entries(NOTIFICATION_LIMIT + 3)
+    await n.observe(listed, [], NOW + 1000, true)
+    expect(n.state.get().size).toBe(NOTIFICATION_LIMIT + 3)
+    await n.observe(listed, [], NOW + 2000, true)
+    expect([...n.state.get().values()].filter((row) => row.readAt === undefined)).toEqual([])
+  })
+
+  it("drops nothing until every source has loaded", async () => {
+    const n = await filled(NOTIFICATION_LIMIT + 3)
+    await n.observe([], [], NOW, false)
+    expect(n.state.get().size).toBe(NOTIFICATION_LIMIT + 3)
+  })
+
+  it("keeps a read fact past the limit, so recording it again does not ring", async () => {
     const n = createNotifications(createMemoryKv())
-    for (let i = 0; i <= NOTIFICATION_LIMIT; i++) {
-      n.record(contact(`0x${i}`, NOW + i))
-      n.observe([{ id: `contact:added:0x${i}` }], [], NOW + i)
-    }
-    n.markRead(["contact:added:0x0"])
-    n.observe([], [], NOW)
-    expect(n.events.get().has("contact:added:0x0")).toBe(false)
-    expect(n.events.get().size).toBe(NOTIFICATION_LIMIT)
+    await n.record(reclaimable(NOW - 10))
+    await n.observe([{ id: reclaimable().id }], [], NOW - 10, true)
+    await n.markRead([reclaimable().id])
+    const listed = [{ id: reclaimable().id }, ...entries(NOTIFICATION_LIMIT + 3)]
+    await n.observe(listed, [], NOW, true)
+    await n.markRead(listed.map((e) => e.id))
+    await n.observe(listed, [], NOW + 1, true)
+    expect(n.has(reclaimable().id)).toBe(true)
+    await n.record(reclaimable(NOW + 2))
+    await n.observe(listed, [], NOW + 2, true)
+    expect(n.state.get().get(reclaimable().id)?.readAt).toBeDefined()
+    expect(n.events.get().get(reclaimable().id)?.at).toBe(NOW - 10)
   })
 })
 
 describe("read and dismissed", () => {
-  it("marks read once, and a dismissal reads it too", () => {
+  it("marks read once, and a dismissal reads it too", async () => {
     const n = createNotifications(createMemoryKv())
-    n.observe([{ id: "a" }, { id: "b" }], [], NOW)
-    n.markRead(["a"], NOW + 1)
-    n.markRead(["a"], NOW + 2)
-    n.dismiss(["b"], NOW + 3)
+    await n.observe([{ id: "a" }, { id: "b" }], [], NOW, true)
+    await n.markRead(["a"], NOW + 1)
+    await n.markRead(["a"], NOW + 2)
+    await n.dismiss(["b"], NOW + 3)
     expect(n.state.get().get("a")).toMatchObject({ readAt: NOW + 1 })
     expect(n.state.get().get("b")).toMatchObject({ readAt: NOW + 3, dismissedAt: NOW + 3 })
   })
 })
 
 describe("events", () => {
-  it("records a fact once", () => {
+  it("records a fact once", async () => {
     const n = createNotifications(createMemoryKv())
-    n.record(contact("0xa", NOW))
-    n.record(contact("0xa", NOW + 9))
+    await n.record(contact("0xa", NOW))
+    await n.record(contact("0xa", NOW + 9))
     expect(n.events.get().get("contact:added:0xa")?.at).toBe(NOW)
   })
 
-  it("keeps an unchanged report's time and dismissal, and brings a changed one back, read", () => {
+  it("keeps an unchanged report's time and dismissal, and brings a changed one back, read", async () => {
     const n = createNotifications(createMemoryKv())
-    n.report(residuals(2, NOW))
-    n.observe([{ id: "migration:residuals" }], [], NOW)
-    n.dismiss(["migration:residuals"], NOW + 1)
-    n.report(residuals(2, NOW + 2))
+    await n.report(residuals(2, NOW))
+    await n.observe([{ id: "migration:residuals" }], [], NOW, true)
+    await n.dismiss(["migration:residuals"], NOW + 1)
+    await n.report(residuals(2, NOW + 2))
     expect(n.events.get().get("migration:residuals")?.at).toBe(NOW)
     expect(n.state.get().get("migration:residuals")?.dismissedAt).toBe(NOW + 1)
-    n.report(residuals(3, NOW + 3))
+    await n.report(residuals(3, NOW + 3))
     expect(n.events.get().get("migration:residuals")?.at).toBe(NOW + 3)
     expect(n.state.get().get("migration:residuals")).toMatchObject({ readAt: NOW + 1 })
     expect(n.state.get().get("migration:residuals")?.dismissedAt).toBeUndefined()
   })
 
-  it("forgets a retracted one, so its next report rings anew", () => {
+  it("forgets a retracted one, so its next report rings anew", async () => {
     const n = createNotifications(createMemoryKv())
-    n.report(residuals(1))
-    n.observe([{ id: "migration:residuals" }], [], NOW)
-    n.retract("migration:residuals")
+    await n.report(residuals(1))
+    await n.observe([{ id: "migration:residuals" }], [], NOW, true)
+    await n.retract("migration:residuals")
     expect(n.has("migration:residuals")).toBe(false)
   })
 
@@ -127,14 +232,57 @@ describe("events", () => {
     const kv = createMemoryKv()
     const n = createNotifications(kv)
     await n.ready
-    n.record(contact("0xa"))
-    n.observe([{ id: "contact:added:0xa" }], [], NOW)
+    await n.record(contact("0xa"))
+    await n.observe([{ id: "contact:added:0xa" }], [], NOW, true)
     const again = createNotifications(kv)
     expect(again.events.get().get("contact:added:0xa")).toEqual(contact("0xa"))
     expect(again.state.get().get("contact:added:0xa")).toEqual({
       id: "contact:added:0xa",
       firstSeenAt: NOW,
     })
+  })
+})
+
+describe("saving", () => {
+  it("saves a report's event and its state row in one transaction", async () => {
+    const disk = diskKv()
+    const n = createNotifications(disk.kv)
+    await n.ready
+    await n.report(residuals(1))
+    await n.observe([{ id: "migration:residuals" }], [], NOW, true)
+    await n.dismiss(["migration:residuals"], NOW + 1)
+    const writes: (readonly (readonly [string, string | null])[])[] = []
+    disk.kv.onCommit((ops) => writes.push(ops))
+    await n.report(residuals(2))
+    expect(writes).toHaveLength(1)
+    expect(writes[0].map(([key]) => key).sort()).toEqual([
+      "acct/notificationEvents/migration:residuals",
+      "acct/notificationState/migration:residuals",
+    ])
+  })
+
+  it("shows nothing of a failed save, so a fire-once fact is recorded again", async () => {
+    const disk = diskKv()
+    const n = createNotifications(disk.kv)
+    await n.ready
+    disk.fail(true)
+    await expect(n.record(reclaimable())).rejects.toThrow("disk")
+    expect(n.has(reclaimable().id)).toBe(false)
+    disk.fail(false)
+    await n.record(reclaimable())
+    expect(createNotifications(disk.kv).has(reclaimable().id)).toBe(true)
+  })
+
+  it("keeps no row a failed pass stamped", async () => {
+    const disk = diskKv()
+    const n = createNotifications(disk.kv)
+    await n.ready
+    disk.fail(true)
+    await expect(n.observe([{ id: "a" }, { id: "b" }], [], NOW, true)).rejects.toThrow()
+    expect(n.state.get().size).toBe(0)
+    disk.fail(false)
+    await n.observe([{ id: "a" }, { id: "b" }], [], NOW, true)
+    expect(n.state.get().size).toBe(2)
   })
 })
 
@@ -216,7 +364,7 @@ describe("the legacy bell", () => {
 })
 
 describe("watchNotifications", () => {
-  it("stamps entries as the records change, until unsubscribed", () => {
+  it("stamps entries as the records and facts change, until unsubscribed", async () => {
     const n = createNotifications(createMemoryKv())
     const receive = (hash: string) =>
       ({
@@ -235,12 +383,16 @@ describe("watchNotifications", () => {
       processing: new Map(),
       registrations: [],
       operations: { ended: [], running: [] },
+      loaded: true,
     })
     const clock = memoryStore(Date.now())
     const stop = watchNotifications(sources.readonly, clock.readonly, n)
     expect(n.has("transfer:receive:0xa")).toBe(true)
     sources.update((s) => ({ ...s, rows: [...s.rows, receive("0xb")] }))
     expect(n.has("transfer:receive:0xb")).toBe(true)
+    // The writer stamps a recorded fact from inside the record's own change.
+    await n.record(contact("0xd"))
+    expect(n.state.get().has("contact:added:0xd")).toBe(true)
     stop()
     sources.update((s) => ({ ...s, rows: [...s.rows, receive("0xc")] }))
     expect(n.has("transfer:receive:0xc")).toBe(false)

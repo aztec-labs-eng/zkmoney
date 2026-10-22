@@ -4,6 +4,7 @@
  * stamps each new entry, over the records the entries are read from.
  */
 import {
+  bestEffort,
   claimedNotificationId,
   createNotifications,
   derived,
@@ -24,7 +25,7 @@ import { getAccountKv } from "../../platform/storage/activity"
 import { getActiveStorageId, onActiveStorageIdChange } from "../../platform/storage/activeStorage"
 import { walletStoreGeneration } from "../../platform/storage/walletStorage"
 import { feedSources } from "../../ui/activity/feedSources"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { walletIdentity } from "../identity/walletIdentity"
 import { getPendingStore } from "../onboarding/webRegistration"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
@@ -48,7 +49,7 @@ export function getNotifications(): Notifications {
     observe: (...args) =>
       walletStoreGeneration() === generation && getActiveStorageId() === scope
         ? notifications.observe(...args)
-        : void getNotifications(),
+        : Promise.resolve(void getNotifications()),
   }
   opened.stop = watchNotifications(notificationSources(), wallClock, writer)
   watchClaimReversals()
@@ -64,19 +65,23 @@ function watchClaimReversals(): void {
   globalEventEmitter.onPaylinkClaimDemoted(({ txHash }) => {
     const notifications = getNotifications()
     if (!notifications.has(claimedNotificationId(txHash))) return
-    notifications.record({
-      id: `paylink:claim-reversed:${txHash.toLowerCase()}`,
-      at: Date.now(),
-      kind: "claimReversed",
-      data: { txHash },
-    })
+    void bestEffort(
+      "unknown",
+      notifications.record({
+        id: `paylink:claim-reversed:${txHash.toLowerCase()}`,
+        at: Date.now(),
+        kind: "claimReversed",
+        data: { txHash },
+      }),
+    )
   })
 }
 
 /** Where the reorg monitor's outcomes go. */
 export function recordReorgOutcome(outcome: ConfirmationOutcome): void {
-  const event = reorgEvent(outcome, Date.now())
-  if (event) getNotifications().record(event)
+  const notifications = getNotifications()
+  const event = reorgEvent(outcome, Date.now(), notifications.has)
+  if (event) void bestEffort("unknown", notifications.record(event))
 }
 
 let sources: ReadonlyStore<NotificationSources> | undefined
@@ -87,10 +92,11 @@ export function notificationSources(): ReadonlyStore<NotificationSources> {
     [
       feedSources(),
       legacyRecords(getPendingStore()),
+      walletIdentity(),
       endedOperations,
       runningOperations,
     ] as const,
-    (feed, registrations, ended, running) => ({
+    (feed, registrations, identity, ended, running) => ({
       rows: feed.rows,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
@@ -98,7 +104,7 @@ export function notificationSources(): ReadonlyStore<NotificationSources> {
       upgrades: feed.upgrades,
       processing: feed.processing,
       registrations: registrations.records,
-      account: loadWalletIdentity()?.address,
+      account: identity.value?.address,
       operations: {
         ended: ended.filter(listsEnding),
         // A sent withdrawal is already its own record's live row.
@@ -106,6 +112,12 @@ export function notificationSources(): ReadonlyStore<NotificationSources> {
           (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
         ),
       },
+      loaded:
+        feed.deposits.hydrated &&
+        feed.withdrawals.hydrated &&
+        feed.upgrades.loaded &&
+        registrations.hydrated &&
+        identity.loaded,
     }),
   ))
 }

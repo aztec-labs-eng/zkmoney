@@ -42,6 +42,7 @@ vi.mock("../src/features/onboarding/openRegistration", () => ({
 vi.mock("@obsidion/front-core", async () => ({
   ...(await import("@obsidion/front-core/dist/engine/store.js")),
   ...(await import("@obsidion/front-core/dist/engine/clock.js")),
+  ...(await import("@obsidion/front-core/dist/engine/errors.js")),
   ...(await import("@obsidion/front-core/dist/engine/notificationFeed.js")),
   ...(await import("@obsidion/front-core/dist/hooks/useStore.js")),
   INTERRUPTED_ERRORS: {},

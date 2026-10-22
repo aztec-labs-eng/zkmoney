@@ -112,7 +112,7 @@ export class PendingPaylinkMigrationService {
         this.assertOwner()
         await store.remove(txHash)
         this.assertOwner()
-        notifications.retract(paylinkReclaimableNotificationId(txHash))
+        await notifications.retract(paylinkReclaimableNotificationId(txHash))
       }
     }, undefined)
   }
@@ -203,7 +203,12 @@ export class PendingPaylinkMigrationService {
       await store.set(this.resolved(record, "claimed"))
       return
     }
-    notifications.record({ id, at: this.now(), kind: "reclaimable", data: { txHash: row.txHash } })
+    await notifications.record({
+      id,
+      at: this.now(),
+      kind: "reclaimable",
+      data: { txHash: row.txHash },
+    })
   }
 
   private derive(

@@ -107,6 +107,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   processing: new Map(),
   registrations: [],
   operations: { ended: [], running: [] },
+  loaded: true,
   ...over,
 })
 
@@ -302,6 +303,14 @@ describe("row entries", () => {
     expect(select(s).find((e) => e.id === "paylink:claimed:0xp1")?.timestampMs).toBe(NOW - 1000)
   })
 
+  it("leaves out the creator's own claim, and counts a claim without a claimer as the chain's", () => {
+    const claimed = (claimedBy?: "self" | "chain") =>
+      ids(sources({ rows: [paylink({ isClaimed: true, claimedBy } as never)] }))
+    expect(claimed("self")).toEqual([])
+    expect(claimed("chain")).toEqual(["paylink:claimed:0xp1"])
+    expect(claimed()).toEqual(["paylink:claimed:0xp1"])
+  })
+
   it("keeps a claim a reorg reverted beside its reversal", () => {
     const reversed = eventMap({
       id: "paylink:claim-reversed:0xp1",
@@ -372,12 +381,27 @@ describe("the join", () => {
 })
 
 describe("reorg notices", () => {
-  const failed = reorgEvent({ type: "failed", txHash: "0xS1", reorgEpoch: 1 }, NOW)!
+  const none = () => false
+  const failed = reorgEvent({ type: "failed", txHash: "0xS1", reorgEpoch: 1 }, NOW, none)!
 
   it("keys an outcome per episode and stays quiet where the record reports it", () => {
     expect(failed.id).toBe("reorg:failed:0xs1:1")
-    expect(reorgEvent({ type: "failed", txHash: "0xS1", source: "withdrawal" }, NOW)).toBeNull()
-    expect(reorgEvent({ type: "re-confirmed", txHash: "0xS1", hadAlerted: false }, NOW)).toBeNull()
+    expect(
+      reorgEvent({ type: "failed", txHash: "0xS1", source: "withdrawal" }, NOW, none),
+    ).toBeNull()
+    expect(
+      reorgEvent({ type: "re-confirmed", txHash: "0xS1", hadAlerted: false }, NOW, none),
+    ).toBeNull()
+  })
+
+  it("answers a failure the bell holds, though the monitor that reported it was another page's", () => {
+    const reconfirmed = { type: "re-confirmed", txHash: "0xS1", hadAlerted: false, reorgEpoch: 1 }
+    const held = new Set([failed.id])
+    expect(reorgEvent(reconfirmed as never, NOW, (id) => held.has(id))?.id).toBe(
+      "reorg:reconfirmed:0xs1:1",
+    )
+    const otherEpoch = { ...reconfirmed, reorgEpoch: 2 }
+    expect(reorgEvent(otherEpoch as never, NOW, (id) => held.has(id))).toBeNull()
   })
 
   it("rings a dropped send once: the operation's entry stands", () => {
