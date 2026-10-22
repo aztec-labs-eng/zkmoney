@@ -4,7 +4,8 @@ import type { Hex } from "viem"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import { selectFeed, type FeedSources } from "../../src/engine/activityFeed"
-import { selectContactChat } from "../../src/engine/contactChat"
+import { sameChat, selectContactChat } from "../../src/engine/contactChat"
+import { memoryStore, derived } from "../../src/engine/store"
 import { resolveRequests, type StoredRequest } from "../../src/engine/requests"
 import type { Transaction } from "../../src/types/transactions"
 
@@ -44,6 +45,36 @@ const request = (over: Partial<StoredRequest>): StoredRequest => ({
   ...over,
 })
 
+function feedAt(
+  sources: {
+    rows?: Transaction[]
+    deposits?: SIPADepositRecord[]
+    withdrawals?: WithdrawalRecord[]
+  },
+  requests: ReturnType<typeof resolveRequests>,
+  now: number,
+) {
+  return selectFeed(
+    {
+      rows: sources.rows ?? [],
+      requests,
+      deposits: { records: sources.deposits ?? [], hydrated: true },
+      withdrawals: { records: sources.withdrawals ?? [], hydrated: true },
+      upgrades: { items: [], recipients: new Set(), loaded: true },
+      moves: { records: [], hydrated: true },
+      oldVersionWithdrawals: [],
+      processing: new Map(),
+      refunding: new Set(),
+      catchingUp: false,
+      now,
+    } satisfies FeedSources,
+    {
+      contacts: { rows: [], hydrated: true, failed: false },
+      registrations: { records: [] },
+    },
+  )
+}
+
 function chat(
   sources: {
     rows?: Transaction[]
@@ -57,25 +88,7 @@ function chat(
     rows: sources.rows ?? [],
     deposits: sources.deposits ?? [],
   })
-  const feed = selectFeed(
-    {
-      rows: sources.rows ?? [],
-      requests,
-      deposits: { records: sources.deposits ?? [], hydrated: true },
-      withdrawals: { records: sources.withdrawals ?? [], hydrated: true },
-      upgrades: { items: [], recipients: new Set(), loaded: true },
-      moves: { records: [], hydrated: true },
-      oldVersionWithdrawals: [],
-      processing: new Map(),
-      refunding: new Set(),
-      catchingUp: false,
-      now: NOW,
-    } satisfies FeedSources,
-    {
-      contacts: { rows: [], hydrated: true, failed: false },
-      registrations: { records: [] },
-    },
-  )
+  const feed = feedAt(sources, requests, NOW)
   return selectContactChat(feed, requests, contact, NOW).map((m) => [m.id, m.role, m.status])
 }
 
@@ -171,5 +184,38 @@ describe("selectContactChat", () => {
       ["0x1", "received-pending", "needsRecovery"],
       [groupId, "sent-failed", "failed"],
     ])
+  })
+})
+
+describe("sameChat", () => {
+  const ada = { tag: "ada", address: ADA, addressKind: "aztec-l2" as const }
+  const rows = [
+    tx({ action: "receive", senderL2Address: ADA, from: "ada", txHash: "0xr", timestamp: 2 }),
+  ]
+
+  function chatStore(stored: StoredRequest[]) {
+    const requests = resolveRequests(stored, { rows, deposits: [] })
+    const clock = memoryStore(NOW)
+    const messages = derived(
+      [clock],
+      (now) => selectContactChat(feedAt({ rows }, requests, now), requests, ada, now),
+      sameChat,
+    )
+    return { clock, messages }
+  }
+
+  it("keeps the chat's reference across a clock tick that changes nothing", () => {
+    const { clock, messages } = chatStore([request({ expiresAt: NOW + 60_000 })])
+    const before = messages.get()
+    clock.set(NOW + 30_000)
+    expect(messages.get()).toBe(before)
+  })
+
+  it("gives a new chat when a tick expires a request", () => {
+    const { clock, messages } = chatStore([request({ expiresAt: NOW + 10_000 })])
+    const before = messages.get()
+    clock.set(NOW + 30_000)
+    expect(messages.get()).not.toBe(before)
+    expect(messages.get().map((m) => m.id)).toEqual(["0xr"])
   })
 })

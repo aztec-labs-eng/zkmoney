@@ -244,3 +244,47 @@ export function selectContactChat(
     (a, b) => a.ts - b.ts,
   )
 }
+
+/** The records a bubble shows: a bubble over the same records says the same thing. */
+function recordsOf(source: ChatItem["source"]): readonly unknown[] {
+  switch (source.kind) {
+    case "chatRequest":
+      return [source.request]
+    case "tx":
+      return [source.tx]
+    case "deposit":
+    case "withdrawal":
+      return [source.record]
+    case "withdrawalGroup":
+      return source.group.records
+    default:
+      return [source]
+  }
+}
+
+const sameAmount = (a: ChatItem["amount"], b: ChatItem["amount"]) =>
+  a === "detecting" || b === "detecting"
+    ? a === b
+    : a.sign === b.sign &&
+      a.money.atomic === b.money.atomic &&
+      a.money.decimals === b.money.decimals
+
+const sameItem = (a: ChatItem, b: ChatItem) => {
+  const records = recordsOf(a.source)
+  const others = recordsOf(b.source)
+  return (
+    a.id === b.id &&
+    a.ts === b.ts &&
+    a.role === b.role &&
+    a.status === b.status &&
+    a.memo === b.memo &&
+    sameAmount(a.amount, b.amount) &&
+    records.length === others.length &&
+    records.every((record, i) => record === others[i])
+  )
+}
+
+/** Whether two chats show the same bubbles over the same records, so the older one can be kept. */
+export function sameChat(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
+  return a.length === b.length && a.every((item, i) => sameItem(item, b[i]))
+}

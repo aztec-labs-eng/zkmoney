@@ -8,13 +8,13 @@ import {
   contactRowFromEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
+  sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
   useAssetContext,
   useStore,
   type Contact,
   type SIPADepositRecord,
-  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -37,7 +37,7 @@ import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { findRequest, getRequests } from "../../platform/storage/requests"
 import { wallClock } from "../../lib/clock"
-import { useFeed } from "../../ui/activity/useFeed"
+import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -48,7 +48,6 @@ import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
-import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../ui/screens/activityView"
 import { chatContactOf, chatMessageOf, type ChatMessage } from "./contactChat"
 import {
@@ -73,6 +72,14 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
  *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
  *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
+  return (
+    <ActivityDetailHost>
+      <ContactDetail />
+    </ActivityDetailHost>
+  )
+}
+
+function ContactDetail() {
   const navigate = useNavigate()
   const guard = useActionGuard()
   const phone = usePhoneLayout()
@@ -94,21 +101,22 @@ export function ContactDetailScreen() {
   const [requestDraft, setRequestDraft] = useState<{ amount: string; note: string }>()
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
-  const { feed } = useFeed()
-  const now = useStore(wallClock)
+  const host = useActivityHost()
+  const { feed } = host
   const requests = feed.csv.requests
-  const messages = useMemo<ChatMessage[]>(
-    () =>
-      entry ? selectContactChat(feed, requests, chatContactOf(entry), now).map(chatMessageOf) : [],
-    [entry, feed, requests, now],
+  // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
+  const thread = useStore(
+    wallClock,
+    (now) => ({
+      day: new Date(now).toDateString(),
+      items: entry ? selectContactChat(feed, requests, chatContactOf(entry), now) : [],
+    }),
+    (a, b) => a.day === b.day && sameChat(a.items, b.items),
   )
+  const messages = useMemo(() => thread.items.map(chatMessageOf), [thread])
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
     record: SIPADepositRecord
-    amount: string
-  }>()
-  const [withdrawalDetail, setWithdrawalDetail] = useState<{
-    record: WithdrawalRecord
     amount: string
   }>()
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
@@ -117,6 +125,8 @@ export function ContactDetailScreen() {
   // Route visit count. Add contact reads it when it starts and checks it before each state write,
   // so a late result cannot change a later route, including a return to the same person.
   const routeVisit = useRef(0)
+  // Only a new message scrolls the chat to its end.
+  const latestMessage = messages.at(-1)?.id
   useEffect(() => {
     const el = chatBody.current
     if (phone) {
@@ -124,7 +134,7 @@ export function ContactDetailScreen() {
       const latest = footer?.getClientRects().length ? footer : el?.lastElementChild
       latest?.scrollIntoView({ block: "end" })
     } else if (el) el.scrollTop = el.scrollHeight
-  }, [messages, phone])
+  }, [messages.length, latestMessage, phone])
 
   // Phones scroll the page, so the request form and its error can open below the fold.
   const requestAmountError = amountError(requestDraft?.amount ?? "")
@@ -358,9 +368,9 @@ export function ContactDetailScreen() {
     if (source.kind === "deposit")
       return setDepositDetail({ record: source.record, amount: m.amount })
     if (source.kind === "withdrawal")
-      return setWithdrawalDetail({ record: source.record, amount: m.amount })
+      return host.open({ kind: "withdrawal", id: source.record.localId })
     if (source.kind === "withdrawalGroup")
-      return setWithdrawalDetail({ record: source.head, amount: m.amount })
+      return host.open({ kind: "withdrawal", id: source.group.groupId })
     if (source.kind !== "tx" || !entry || !isPaymentContactEntry(entry)) return
     const row = txRowView(source)
     setTxDetail({
@@ -773,13 +783,6 @@ export function ContactDetailScreen() {
         <DepositDetailModal
           record={depositDetail.record}
           onClose={() => setDepositDetail(undefined)}
-        />
-      )}
-      {withdrawalDetail && (
-        <WithdrawalDetailModal
-          record={withdrawalDetail.record}
-          amount={withdrawalDetail.amount}
-          onClose={() => setWithdrawalDetail(undefined)}
         />
       )}
     </div>
