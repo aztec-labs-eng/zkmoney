@@ -853,6 +853,61 @@ describe("MigrationDetectionMount — frozen sources", () => {
     },
   )
 
+  it.each([false, true])(
+    "keeps the registration leader first when a follower stops before sending (reverse=%s)",
+    async (reverse) => {
+      withTokenService()
+      const dai = frozen({ sweptDeposits: 1 })
+      const sky = frozen({
+        tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+        sweptDeposits: 1,
+      })
+      const sources = reverse ? [sky, dai] : [dai, sky]
+      h.metadataSession.mockImplementation(async ({ historic }: { historic: unknown }) => ({
+        controller: {
+          historic,
+          load: async () => {},
+          getSnapshot: () => null,
+          subscribe: () => () => {},
+        },
+        service: {
+          quote: async ({ registrationPrepared }: { registrationPrepared: boolean }) => ({
+            movable: 10n ** 18n,
+            stranded: 0n,
+            waiting: 0n,
+            fees: registrationPrepared ? 2n : 5n,
+            approvals: registrationPrepared ? 1 : 2,
+          }),
+        },
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        historic: sources.map((r) => r.tuple),
+        destinations: new Map(),
+        residuals: sources,
+        pendingWithdrawals: 0,
+      })
+      await render()
+      h.runMetadata.mockImplementation(async (controller: { historic: unknown }) => ({
+        plan: "signed",
+        phase: controller.historic === sources[0]!.tuple ? "broadcasting" : "needsApproval",
+      }))
+      await act(async () => button("Upgrade now")!.click())
+      h.metadataSession.mockClear()
+      h.runMetadata.mockImplementation(async (_controller, options) => ({
+        plan: "signed",
+        phase: options.prepareOnly ? "broadcasting" : "done",
+      }))
+      await act(async () => button("Approve and continue")!.click())
+      expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({ historic: sources[0]!.tuple })
+      expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBeUndefined()
+      expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
+        historic: sources[1]!.tuple,
+        recoveryOnly: true,
+      })
+    },
+  )
+
   it.each([
     ["no DAI", 0n, 0n, 0],
     ["DAI dust", 10n ** 17n, 0n, 0],
