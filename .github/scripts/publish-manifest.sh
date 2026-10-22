@@ -309,16 +309,16 @@ if [ "${ACTION}" = seed-envelope ]; then
     { echo "seed-envelope: cannot read ${MANIFEST_URL}" >&2; exit 1; }
 
   profile_rollup="$(jq -r '.shared.rollupVersion // empty' "${prev}")"
-  pinned_rollup="$(printf '%s' "${manifest}" | jq -r --arg p "${PORTAL_PIN}" '
-    first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) | .rollupVersion // empty')"
+  pinned_rollup="$(printf '%s' "${manifest}" | jq -L "${HERE}" -r --arg p "${PORTAL_PIN}" '
+    include "oxide_manifest"; manifest_entry($p) | .rollupVersion // empty')"
   [ -n "${pinned_rollup}" ] ||
     { echo "seed-envelope: ${MANIFEST_URL} has no entry for the pinned portal ${PORTAL_PIN} (live entry pins ${prior_portal})" >&2; exit 1; }
   [ "${profile_rollup}" = "${pinned_rollup}" ] ||
     { echo "seed-envelope: ${PROFILE_ID} (live portal ${prior_portal}) is on rollup ${profile_rollup:-<unset>} but the pinned deployment ${PORTAL_PIN} is on rollup ${pinned_rollup} — a seed across rollups is refused" >&2; exit 1; }
 
   if [ "$(lower "${prior_portal}")" != "$(lower "${PORTAL_PIN}")" ]; then
-    verdict="$(printf '%s' "${manifest}" | jq -r --arg a "${prior_portal}" --arg b "${PORTAL_PIN}" '
-      def find($p): first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) // null;
+    verdict="$(printf '%s' "${manifest}" | jq -L "${HERE}" -r --arg a "${prior_portal}" --arg b "${PORTAL_PIN}" '
+      include "oxide_manifest"; def find($p): manifest_entry($p);
       find($a) as $x | find($b) as $y
       | if $x == null then "no entry for the live portal \($a)"
         elif $y == null then "no entry for the pinned portal \($b)"
@@ -591,15 +591,13 @@ case "${ACTION}" in
         { echo "cannot read ${OXIDE_MANIFEST} to pin ${TARGET}'s assets" >&2; exit 1; }
       # Their cuts come from this read, so it must still hold the DAI entry the contracts deploy
       # read: a republish since then would put two manifests' cuts in one profile.
-      jq -e --slurpfile envelope "${SLICE_FILE}" '$envelope[0].oxide as $read
-        | .deployments // [] | map(select((.portal // "" | ascii_downcase)
-            == ($read.portal | ascii_downcase))) | first
+      jq -L "${HERE}" -e --slurpfile envelope "${SLICE_FILE}" 'include "oxide_manifest";
+        $envelope[0].oxide as $read | manifest_entry($read.portal)
         | . != null and .updatedAt == $read.timestamp' <<< "${oxide_doc}" >/dev/null ||
         { echo "${OXIDE_MANIFEST} republished ${OXIDE_PORTAL_VAL} since the contracts deploy read it — rerun the contracts layer" >&2; exit 1; }
-      extra_assets="$(jq -c --argjson manifest "${oxide_doc}" '
+      extra_assets="$(jq -L "${HERE}" -c --argjson manifest "${oxide_doc}" 'include "oxide_manifest";
         map(. as $asset
-          | ($manifest.deployments // [] | map(select((.portal // "" | ascii_downcase)
-              == ($asset.portal | ascii_downcase))) | first) as $entry
+          | ($manifest | manifest_entry($asset.portal)) as $entry
           | if $entry == null then error("no manifest entry for \($asset.symbol) at \($asset.portal)")
             elif ($entry.gitSha // "" | test("^[0-9a-f]{40}$") and (test("^0+$") | not)) | not
             then error("the manifest entry for \($asset.symbol) names no commit to pin")
