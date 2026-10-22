@@ -9,7 +9,6 @@ import {
   isL2ContractEntry,
   isSupportedVersion,
   parseConfigProfile,
-  retiredRollupNodes,
 } from "@obsidion/config-client"
 import {
   type SandboxEndpoints,
@@ -295,16 +294,29 @@ describe("a cutover onto another rollup", () => {
     return build({ envelope, manifest })
   }
 
-  it("keeps the retired versions and names the next version current", async () => {
+  it("references the retired snapshot and names the next version current", async () => {
     const source = await retired()
+    const retiredProfileReference = {
+      profileUrl: "http://localhost:8083/profiles/sandbox-history-0-0-1.json",
+      expectedProfileId: source.profileId,
+      expectedVersion: source.current,
+    }
     const profile = await build({
       retired: source,
+      retiredProfileReference,
       endpoints: { ...ENDPOINTS, nodeUrl: "http://localhost:8081" },
     })
     expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
     expect(profile.current).toBe("0.0.2")
-    expect(profile.versions[SANDBOX_VERSION_ID]).toEqual(source.versions[SANDBOX_VERSION_ID])
-    expect(retiredRollupNodes(profile)).toEqual(new Map([[SOURCE_PORTAL, "http://localhost:8080"]]))
+    expect(Object.keys(profile.versions)).toEqual(["0.0.2"])
+    expect(profile.shared.previousGenerationProfile).toEqual(retiredProfileReference)
+    expect(profile.versions[profile.current]).toMatchObject({
+      predecessorProfile: retiredProfileReference,
+    })
+  })
+
+  it("requires the immutable snapshot when retiring a profile", async () => {
+    await expect(build({ retired: await retired() })).rejects.toThrow(/immutable profile reference/)
   })
 })
 

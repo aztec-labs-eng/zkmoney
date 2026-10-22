@@ -57,7 +57,14 @@ version_key() { echo "${STORE_PREFIX}/$1.json"; }
 
 OUT_DIR="${MANIFEST_DIR:-packages/backend/config-service/profiles}"
 OUT_FILE="${OUT_DIR}/${PROFILE_ID}.json"
+LINEAGE_FILE="${OUT_DIR}/${PROFILE_ID}.lineage.json"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+[[ "${GENERATION}" =~ ^v(0|[1-9][0-9]*)$ ]] || {
+  echo "MANIFEST_AZTEC_VERSION must be vN, got '${GENERATION}'" >&2
+  exit 1
+}
+GENERATION_NUMBER="${BASH_REMATCH[1]}"
 
 if [ "${ACTION}" = preflight ]; then
   shift 2
@@ -116,12 +123,16 @@ head_key() {
   rm -f "${err}"; return 2
 }
 
-# Capture the pointer before a deployment mutates anything. Promotion compares this token with the
-# destination atomically; reading current immediately before the copy would still let an older run
-# overwrite a newer run that had already finished.
+# Capture the pointer and immutable lineage references before a deployment mutates anything.
 if [ "${ACTION}" = snapshot-current ]; then
+  bootstrap="${BOOTSTRAP_GENERATION:-false}"
+  [ "${bootstrap}" = true ] || [ "${bootstrap}" = false ] || {
+    echo "BOOTSTRAP_GENERATION must be true or false" >&2
+    exit 1
+  }
   if [ "${CS_BUCKET}" = NONE ]; then
     current_etag=ABSENT
+    lineage='{"previousGenerationProfile":null,"predecessorProfile":null}'
   else
     rc=0; meta="$(head_key "${CURRENT_KEY}")" || rc=$?
     case "${rc}" in
@@ -129,7 +140,71 @@ if [ "${ACTION}" = snapshot-current ]; then
       1) current_etag=ABSENT ;;
       *) exit 1 ;;
     esac
+
+    domain="$(aws cloudfront get-distribution --id "${CS_DISTRIBUTION}" \
+      --query 'Distribution.DomainName' --output text)"
+    [ -n "${domain}" ] && [ "${domain}" != None ] || {
+      echo "cannot resolve config-service CloudFront domain for ${CS_DISTRIBUTION}" >&2
+      exit 1
+    }
+
+    reference_for_current() {
+      local generation="$1" key="profiles/$1/current.json" expected_id="${TARGET}-$1" tmp ver actual_id
+      tmp="$(mktemp)"
+      if ! fetch_key "${key}" "${tmp}"; then
+        rm -f "${tmp}"
+        echo "snapshot-current: no promoted profile at ${key}" >&2
+        return 1
+      fi
+      actual_id="$(jq -er '.profileId' "${tmp}")" || { rm -f "${tmp}"; return 1; }
+      ver="$(jq -er '.current as $v | select(.versions[$v] != null) | $v' "${tmp}")" || {
+        rm -f "${tmp}"
+        echo "snapshot-current: ${key} has no resolvable current version" >&2
+        return 1
+      }
+      rm -f "${tmp}"
+      [ "${actual_id}" = "${expected_id}" ] || {
+        echo "snapshot-current: ${key} identifies as ${actual_id}, expected ${expected_id}" >&2
+        return 1
+      }
+      jq -cn --arg url "https://${domain}/profiles/${generation}/${ver}.json" \
+        --arg id "${actual_id}" --arg ver "${ver}" \
+        '{profileUrl: $url, expectedProfileId: $id, expectedVersion: $ver}'
+    }
+
+    if [ "${bootstrap}" = true ]; then
+      [ "${current_etag}" = ABSENT ] || {
+        echo "snapshot-current: --bootstrap-generation requires ${CURRENT_KEY} to be absent" >&2
+        exit 1
+      }
+      if [ "${GENERATION_NUMBER}" = 0 ]; then
+        lineage='{"previousGenerationProfile":null,"predecessorProfile":null}'
+      else
+        previous_generation="v$((GENERATION_NUMBER - 1))"
+        previous="$(reference_for_current "${previous_generation}")" || exit 1
+        lineage="$(jq -cn --argjson previous "${previous}" \
+          '{previousGenerationProfile: $previous, predecessorProfile: $previous}')"
+      fi
+    else
+      [ "${current_etag}" != ABSENT ] || {
+        echo "snapshot-current: ${CURRENT_KEY} is absent; use --bootstrap-generation" >&2
+        exit 1
+      }
+      predecessor="$(reference_for_current "${GENERATION}")" || exit 1
+      current_tmp="$(mktemp)"
+      fetch_key "${CURRENT_KEY}" "${current_tmp}" || {
+        rm -f "${current_tmp}"
+        echo "snapshot-current: ${CURRENT_KEY} vanished after it was read" >&2
+        exit 1
+      }
+      previous="$(jq -c '.shared.previousGenerationProfile // null' "${current_tmp}")"
+      rm -f "${current_tmp}"
+      lineage="$(jq -cn --argjson previous "${previous}" --argjson predecessor "${predecessor}" \
+        '{previousGenerationProfile: $previous, predecessorProfile: $predecessor}')"
+    fi
   fi
+  mkdir -p "${OUT_DIR}"
+  jq . <<< "${lineage}" > "${LINEAGE_FILE}"
   [ -z "${GITHUB_OUTPUT:-}" ] || echo "current_etag=${current_etag}" >> "${GITHUB_OUTPUT}"
   echo "${current_etag}"
   exit 0
@@ -424,11 +499,22 @@ else
   ver="0.1.0"
 fi
 if [ -z "${doc}" ]; then
+  if [ -f "${LINEAGE_FILE}" ]; then
+    lineage="$(cat "${LINEAGE_FILE}")"
+  elif [ "${CS_BUCKET}" = NONE ]; then
+    lineage='{"previousGenerationProfile":null,"predecessorProfile":null}'
+  else
+    echo "no lineage snapshot at ${LINEAGE_FILE} — run snapshot-current before composing" >&2
+    exit 1
+  fi
   doc="$(jq -n \
     --arg profileId "${PROFILE_ID}" --arg network "${NETWORK}" --arg ver "${ver}" \
     --arg sha "${SHA}" --arg now "${NOW}" --argjson shared "${SHARED}" \
-    '{profileId: $profileId, network: $network, publishedAt: $now, shared: $shared, current: $ver,
-      versions: {($ver): {schemaVersion: "1", gitSha: $sha, deployedAt: $now}}}')"
+    --argjson lineage "${lineage}" \
+    '{profileId: $profileId, network: $network, publishedAt: $now,
+      shared: ($shared + {previousGenerationProfile: $lineage.previousGenerationProfile}), current: $ver,
+      versions: {($ver): {schemaVersion: "1", gitSha: $sha, deployedAt: $now,
+        predecessorProfile: $lineage.predecessorProfile}}}')"
   echo "entry: new version ${ver} for ${SHA:0:8}"
 fi
 

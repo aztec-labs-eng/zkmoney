@@ -122,6 +122,35 @@ describe("profile mode", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
+  it("warns and boots when a historical migration profile is unavailable", async () => {
+    const profile = sandboxProfile() as Record<string, any>
+    const historicalUrl = "https://config.example/profiles/v5/0.0.1.json"
+    profile.versions[profile.current].predecessorProfile = {
+      profileUrl: historicalUrl,
+      expectedProfileId: "sandbox-v5",
+      expectedVersion: "0.0.1",
+    }
+    const fetchImpl = vi.fn(async (request: string | URL | Request) => {
+      const url =
+        typeof request === "string"
+          ? request
+          : request instanceof URL
+          ? request.toString()
+          : request.url
+      return url === PROFILE_URL
+        ? { ok: true, status: 200, json: async () => profile }
+        : { ok: false, status: 404, json: async () => ({}) }
+    }) as unknown as typeof fetch
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    const result = await boot(PROFILE_ENV, fetchImpl)
+
+    expect(result.config.nodeUrl).toBe("http://profile-node.test")
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(`migration source unavailable at ${historicalUrl} (NOT_FOUND:`),
+    )
+  })
+
   it("exposes the version's assets, and none where the document lists none", async () => {
     expect((await boot(PROFILE_ENV, serve(sandboxProfile()))).config.assets).toEqual([])
     const profile = sandboxProfile()

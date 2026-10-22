@@ -244,27 +244,35 @@ export interface RetiredRollupVersion {
   pins: { portal: string; expectedGitSha?: string }[]
 }
 
+/** Turn one referenced deployment into the source-rollup shape consumed by migration readers. */
+export function retiredRollupVersion(
+  versionId: string,
+  version: ConfigVersion,
+  activeNodeUrl: string,
+): RetiredRollupVersion | undefined {
+  if (version.nodeUrl === activeNodeUrl) return undefined
+  const pins = new Map<string, RetiredRollupVersion["pins"][number]>()
+  for (const { portal, expectedGitSha } of [version.oxide, ...(version.assets ?? [])]) {
+    if (pins.has(portal.toLowerCase())) continue
+    pins.set(portal.toLowerCase(), {
+      portal,
+      ...(expectedGitSha ? { expectedGitSha } : {}),
+    })
+  }
+  return {
+    versionId,
+    nodeUrl: version.nodeUrl,
+    manifestUrl: version.oxide.manifestUrl,
+    pins: [...pins.values()],
+  }
+}
+
 export function retiredRollupVersions(profile: ConfigProfile): RetiredRollupVersion[] {
   const { nodeUrl } = resolveVersion(profile).version
   return Object.entries(profile.versions).flatMap(([versionId, version]) => {
     if (versionId === profile.current || !isSupportedVersion(version)) return []
-    if (version.nodeUrl === nodeUrl) return []
-    const pins = new Map<string, RetiredRollupVersion["pins"][number]>()
-    for (const { portal, expectedGitSha } of [version.oxide, ...(version.assets ?? [])]) {
-      if (pins.has(portal.toLowerCase())) continue
-      pins.set(portal.toLowerCase(), {
-        portal,
-        ...(expectedGitSha ? { expectedGitSha } : {}),
-      })
-    }
-    return [
-      {
-        versionId,
-        nodeUrl: version.nodeUrl,
-        manifestUrl: version.oxide.manifestUrl,
-        pins: [...pins.values()],
-      },
-    ]
+    const retired = retiredRollupVersion(versionId, version, nodeUrl)
+    return retired ? [retired] : []
   })
 }
 
