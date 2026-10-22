@@ -36,8 +36,7 @@ export function chipIn(url: string) {
 }
 
 function PotCard({ fragment, params }: { fragment: string; params: PaylinkParams }) {
-  // A DAI pot's total lives in notes only a PXE reads, so the card shows it in the app instead.
-  const { numbers, error } = usePotCard(params.potArrivalPortal ? params : undefined)
+  const { numbers, error } = usePotCard(params)
   const [firstMs, setFirstMs] = useState<number>()
   useEffect(() => {
     if (!numbers || firstMs !== undefined) return
@@ -48,13 +47,7 @@ function PotCard({ fragment, params }: { fragment: string; params: PaylinkParams
   const url = `${location.origin}/link#${fragment}`
   return (
     <div className="ww-pot-card-frame" data-first-amount-ms={firstMs}>
-      <PotCardView
-        params={params}
-        numbers={numbers}
-        error={error}
-        compact
-        {...(!params.potArrivalPortal && { unread: "Open to see" })}
-      >
+      <PotCardView params={params} numbers={numbers} error={error} compact>
         <div className="ww-pot-card-frame__cta">
           <PrimaryGradientButton title="Chip in" onClick={() => chipIn(url)} />
         </div>
@@ -66,7 +59,7 @@ function PotCard({ fragment, params }: { fragment: string; params: PaylinkParams
   )
 }
 
-/** The card's own boot: the config profile only. No wallet database, PXE or passkey. */
+/** The card's own boot: the config profile, and for a DAI pot a PXE in memory. No wallet database or passkey. */
 export default function PotCardBoot() {
   const fragment = location.hash.replace(/^#/, "")
   const [params] = useState(() => readParams(fragment))

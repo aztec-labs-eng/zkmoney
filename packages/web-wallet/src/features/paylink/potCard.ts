@@ -1,7 +1,8 @@
 /**
- * A saving pot's public numbers, read from its link alone: no wallet, no PXE, no key prompt. Every
- * add to a pot that saves is a portal deposit on L1 under an arrival commitment the link derives,
- * so what it raised is the sum of those deposits at the vault's share price.
+ * A pot's public numbers, read from its link alone: no wallet, no key prompt. Every add to a pot that
+ * saves is a portal deposit on L1 under an arrival commitment the link derives, so what it raised is
+ * the sum of those deposits at the vault's share price. A DAI pot's adds are notes, which a PXE of the
+ * card's own reads with the link's keys.
  */
 import { useEffect, useState } from "react"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
@@ -24,7 +25,6 @@ const SCAN_CALLS_PER_READ = 20
 export interface PotCardNumbers {
   /** Everything ever added, in DAI base units at today's share price. */
   raised: bigint
-  /** Unknown for a DAI pot, whose donations leave no trace a count can be read from. */
   contributions?: number
   apy?: number
 }
@@ -74,6 +74,13 @@ export function createPotCardReader(params: PaylinkParams) {
   }
 }
 
+function createReader(params: PaylinkParams): () => Promise<PotCardNumbers> {
+  if (params.potArrivalPortal) return createPotCardReader(params)
+  const opened = import("./potLedgerReader").then((m) => m.openPotLedgerReader(params))
+  opened.catch(() => {})
+  return async () => (await opened)()
+}
+
 /** A pot's numbers, read now and every {@link POT_CARD_REFRESH_MS} while mounted. */
 export function usePotCard(params: PaylinkParams | undefined): {
   numbers?: PotCardNumbers
@@ -82,8 +89,8 @@ export function usePotCard(params: PaylinkParams | undefined): {
   const [numbers, setNumbers] = useState<PotCardNumbers>()
   const [error, setError] = useState<string>()
   useEffect(() => {
-    if (!params?.potArrivalPortal) return
-    const read = createPotCardReader(params)
+    if (!params) return
+    const read = createReader(params)
     let live = true
     let running = false
     const tick = () => {
@@ -95,7 +102,10 @@ export function usePotCard(params: PaylinkParams | undefined): {
           setNumbers(next)
           setError(undefined)
         })
-        .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)))
+        .catch((e: unknown) => {
+          console.warn("[pot-card] read failed", e)
+          if (live) setError(e instanceof Error ? e.message : String(e))
+        })
         .finally(() => {
           running = false
         })

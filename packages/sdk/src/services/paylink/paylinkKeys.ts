@@ -145,7 +145,8 @@ export async function findPaylinkKeysForDay(
       [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)],
       PAYLINK_SECRET_SEPARATOR,
     )
-    if (candidate.equals(secret)) return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
+    if (candidate.equals(secret))
+      return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
   }
   return undefined
 }
@@ -257,7 +258,7 @@ export async function registerEscrowTagSecret(args: {
 }
 
 export async function registerPaylinkContractWithKeys(args: {
-  wallet: ObsidionWallet
+  wallet: Pick<ObsidionWallet, "pxe">
   instance: ContractInstanceWithAddress
   artifact: ContractArtifact
   keyMaterial: PaylinkKeyMaterial
@@ -285,6 +286,30 @@ export async function registerPaylinkContractWithKeys(args: {
   return completeAddress
 }
 
+/**
+ * Runs `fn` with `address`'s link keys out of this PXE. A note to an account the PXE holds is tagged as
+ * a self-send, which only a reader who knows the sender finds; out, it opens a handshake that anyone
+ * holding the recipient's keys finds.
+ */
+export async function withPaylinkKeysHidden<T>(
+  wallet: Pick<ObsidionWallet, "pxe">,
+  address: AztecAddress,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const accounts = (wallet.pxe as unknown as { keyStore?: PatchedKeyStore }).keyStore?.[
+    PAYLINK_KEY_ACCOUNTS
+  ]
+  const key = address.toString()
+  const keySet = accounts?.get(key)
+  if (!keySet) return fn()
+  accounts!.delete(key)
+  try {
+    return await fn()
+  } finally {
+    accounts!.set(key, keySet)
+  }
+}
+
 async function buildPaylinkKeySet(
   completeAddress: CompleteAddress,
   keyMaterial: PaylinkKeyMaterial,
@@ -293,7 +318,10 @@ async function buildPaylinkKeySet(
   const masterIncomingViewingSecretKey = deriveMasterIncomingViewingSecretKey(keyMaterial.secretKey)
   const masterOutgoingViewingSecretKey = deriveMasterOutgoingViewingSecretKey(keyMaterial.secretKey)
   // stdlib has no standalone derivation for tsk_m; this mirrors `deriveKeys`.
-  const masterTaggingSecretKey = sha512ToGrumpkinScalar([keyMaterial.secretKey, DomainSeparator.TSK_M])
+  const masterTaggingSecretKey = sha512ToGrumpkinScalar([
+    keyMaterial.secretKey,
+    DomainSeparator.TSK_M,
+  ])
 
   // v5 PublicKeys stores hashes for npk/ovpk/tpk and the raw point only for ivpk.
   const pk = keyMaterial.publicKeys

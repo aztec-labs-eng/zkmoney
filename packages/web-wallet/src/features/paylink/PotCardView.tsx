@@ -22,7 +22,6 @@ export function PotCardView({
   numbers,
   error,
   compact,
-  unread,
   children,
 }: {
   params: PaylinkParams
@@ -30,8 +29,6 @@ export function PotCardView({
   error?: string
   /** The 480px card: owners as one avatar row. */
   compact?: boolean
-  /** Shown for the amount where this view cannot read it. */
-  unread?: string
   children?: ReactNode
 }) {
   const decimals = tokenDecimalsForNetwork(getConfig().network)
@@ -47,7 +44,7 @@ export function PotCardView({
         <span className="ww-pot-hero__label">{title}</span>
         {tags[0] && <span className="ww-pot-hero__sub">Raising for @{tags[0]}</span>}
         <span className="ww-pot-hero__amount" data-testid="pot-card-raised">
-          {raised === undefined ? (error ? "Unavailable" : unread ?? "…") : money(raised, decimals)}
+          {raised === undefined ? (error ? "Unavailable" : "…") : money(raised, decimals)}
         </span>
         {goal && (
           <span

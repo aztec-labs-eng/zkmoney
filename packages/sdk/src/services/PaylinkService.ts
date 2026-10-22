@@ -161,6 +161,7 @@ import {
   findPaylinkKeysForDay,
   MAX_PAYLINK_NONCES_PER_DAY,
   type PaylinkKeyMaterial,
+  withPaylinkKeysHidden,
 } from "./paylink/paylinkKeys.js"
 import { deriveDonationRelay } from "./paylink/donationRelay.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
@@ -2042,7 +2043,7 @@ export class PaylinkService extends ServiceBase {
     return PaylinkService.splitRoster(params)
   }
 
-  private static splitRoster(params: PaylinkParams): {
+  public static splitRoster(params: PaylinkParams): {
     members: AztecAddress[]
     signerPubkeys: PublicKey[]
   } {
@@ -3158,7 +3159,8 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Transaction 2: the relay pays `pot` the `amount` it holds, tagged as the relay, with empty meta.
-   * It carries no signature: the relay is both the token's caller and `from`.
+   * It carries no signature: the relay is both the token's caller and `from`. The pot's keys sit out
+   * of this PXE meanwhile, so the payment opens a handshake every link holder finds.
    */
   public async releaseDonation(
     secret: Fr,
@@ -3169,15 +3171,17 @@ export class PaylinkService extends ServiceBase {
   ): Promise<string> {
     const { instance, keys, artifact } = await this.registerDonationRelay(secret)
     const relay = Contract.at(instance.address, artifact, this.wallet)
-    return this.sendSponsoredEscrowBatch({
-      sponsor,
-      instance,
-      interaction: relay.methods.donate!(this.tokenService.tokenAddress, pot, amount),
-      escrowSpendKeys: keys,
-      messagesFromEscrow: true,
-      kind: "send",
-      operationId: options.operationId,
-    })
+    return withPaylinkKeysHidden(this.wallet, pot, () =>
+      this.sendSponsoredEscrowBatch({
+        sponsor,
+        instance,
+        interaction: relay.methods.donate!(this.tokenService.tokenAddress, pot, amount),
+        escrowSpendKeys: keys,
+        messagesFromEscrow: true,
+        kind: "send",
+        operationId: options.operationId,
+      }),
+    )
   }
 
   /** What the relay `secret` makes holds now: a donation whose first transaction landed holds its amount. */
@@ -3215,17 +3219,12 @@ export class PaylinkService extends ServiceBase {
     return { instance, keys, artifact }
   }
 
-  /**
-   * A saving pot's address and arrival commitments from its link alone, for a reader with no wallet:
-   * every add is a public portal deposit under one of these commitments.
-   */
-  public static async splitArrivalView(
+  /** A pot's instance and keys from its link alone; `token` stands in when the link names none. */
+  public static async splitFromLink(
     params: PaylinkParams,
     artifact: ContractArtifact,
-  ): Promise<{ pot: AztecAddress; commitments: Fr[] }> {
-    const token = params.potToken
-    const portal = params.potArrivalPortal
-    assert(token && portal && !portal.isZero(), "only a pot that saves takes arrivals")
+    token: AztecAddress,
+  ): Promise<{ instance: ContractInstanceWithAddress; keys: PaylinkKeyMaterial }> {
     const { members, signerPubkeys } = PaylinkService.splitRoster(params)
     const keys = await derivePaylinkKeys({
       secretKey: params.secret,
@@ -3238,11 +3237,27 @@ export class PaylinkService extends ServiceBase {
         members,
         signerPubkeys,
         packSplitConfigData(PaylinkService.splitConfig(params)),
-        token,
-        portal,
+        params.potToken ?? token,
+        params.potArrivalPortal ?? EthAddress.ZERO,
       ),
     })
     assertLinkClass(params, instance)
+    return { instance, keys }
+  }
+
+  /**
+   * A saving pot's address and arrival commitments from its link alone, for a reader with no wallet:
+   * every add is a public portal deposit under one of these commitments.
+   */
+  public static async splitArrivalView(
+    params: PaylinkParams,
+    artifact: ContractArtifact,
+  ): Promise<{ pot: AztecAddress; commitments: Fr[] }> {
+    const token = params.potToken
+    const portal = params.potArrivalPortal
+    assert(token && portal && !portal.isZero(), "only a pot that saves takes arrivals")
+    const { members } = PaylinkService.splitRoster(params)
+    const { instance, keys } = await PaylinkService.splitFromLink(params, artifact, token)
     const nhkApp = await computeAppNullifierHidingKey(
       deriveMasterNullifierHidingSecretKey(keys.secretKey),
       instance.address,

@@ -38,11 +38,14 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     return h.scans.shift() ?? { arrivals: [], scanFrom: args.fromBlock }
   },
 }))
+vi.mock("../src/features/paylink/potLedgerReader", () => ({
+  openPotLedgerReader: async () => async () => ({ raised: 5n * SHARE, contributions: 1 }),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: ({ name }: { name: string }) => <i data-avatar={name} />,
 }))
 
-const { createPotCardReader } = await import("../src/features/paylink/potCard")
+const { createPotCardReader, usePotCard } = await import("../src/features/paylink/potCard")
 const { PotCardView } = await import("../src/features/paylink/PotCardView")
 const { chipIn } = await import("../src/potCardBoot")
 
@@ -128,6 +131,23 @@ describe("PotCardView", () => {
       ),
     )
     expect(host.querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow")).toBe("25")
+  })
+})
+
+describe("usePotCard", () => {
+  it("reads a DAI pot's total and count from its ledger", async () => {
+    const dai = { ...(params as object), potArrivalPortal: undefined } as never
+    function Card() {
+      const { numbers } = usePotCard(dai)
+      return <PotCardView params={dai} numbers={numbers} />
+    }
+    const host = document.createElement("div")
+    const root = createRoot(host)
+    await act(async () => root.render(<Card />))
+    await act(async () => {})
+    expect(host.querySelector('[data-testid="pot-card-raised"]')!.textContent).toBe("$5")
+    expect(host.textContent).toContain("1 contribution · Donations are private")
+    act(() => root.unmount())
   })
 })
 

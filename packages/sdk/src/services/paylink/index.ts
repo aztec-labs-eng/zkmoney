@@ -163,6 +163,7 @@ export {
   MAX_PAYLINK_NONCES_PER_DAY,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,
+  withPaylinkKeysHidden,
   type PaylinkDerivedKeyMaterial,
   type PaylinkKeyMaterial,
 } from "./paylinkKeys.js"
@@ -186,3 +187,4 @@ export type {
   ClaimTransactionResult,
 } from "./types.js"
 export * from "./goldenTicket.js"
+export { openPotLedger, type PotLedger } from "./potLedger.js"
