@@ -464,3 +464,27 @@ describe("frozen migration quote", () => {
     })
   })
 })
+
+it("uses converted DAI to fund registration while preserving source shares in saved proofs", async () => {
+  const f = fixture([note("medium")])
+  f.runtime.fundingAmount = async (shares) => (shares * 5n) / 4n
+  f.runtime.sourceAmount = async (dai) => (dai * 4n + 4n) / 5n
+  const service = f.make()
+  // Eight source shares yield ten DAI units. Nine remain after the tip.
+  await expect(service.movable(9n * TIP)).resolves.toBe(true)
+  await expect(service.movable(9n * TIP + 1n)).resolves.toBe(false)
+  await expect(service.holdings()).resolves.toBe(10n * TIP)
+  await expect(service.quote({ first: 9n * TIP, later: 9n * TIP })).resolves.toMatchObject({
+    movable: 10n * TIP,
+    stranded: 0n,
+    batches: 1,
+  })
+  const prepared = await service.prepare(f.recipient, 9n * TIP)
+  expect(prepared.netAmount).toBe(9n * TIP)
+  expect(f.saved.get(prepared.id)?.amount).toBe(String(8n * TIP))
+  // A later share price changes the funding quote, not the signed source selection.
+  f.runtime.fundingAmount = async (shares) => (shares * 3n) / 2n
+  await expect(f.make().restore(prepared.id, f.recipient)).resolves.toMatchObject({
+    netAmount: 11n * TIP,
+  })
+})

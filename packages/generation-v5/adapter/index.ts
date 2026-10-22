@@ -29,7 +29,14 @@ import {
   type ObsidionAccount,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts"
-import { createPublicClient, http, type Address, type Chain, type PublicClient } from "viem"
+import {
+  createPublicClient,
+  http,
+  parseAbi,
+  type Address,
+  type Chain,
+  type PublicClient,
+} from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
 import { createPxeStore } from "../src/platform/storage/createPxeStore"
 import {
@@ -294,6 +301,44 @@ function session(o: {
         ),
         portal.getInbox(),
       ])
+      const underlying = (await portal.getUnderlying()).toString() as Address
+      const executor = tuple.plainWithdrawalExecutor as Address
+      const abi = parseAbi([
+        "function ASSET() view returns (address)",
+        "function PORTAL() view returns (address)",
+        "function SUSDS() view returns (address)",
+        "function convertToAssets(uint256) view returns (uint256)",
+        "function convertToShares(uint256) view returns (uint256)",
+      ])
+      const asset = await client.readContract({ address: executor, abi, functionName: "ASSET" })
+      const sky = asset.toLowerCase() !== underlying.toLowerCase()
+      if (sky) {
+        const [boundPortal, vault] = await Promise.all([
+          client.readContract({ address: executor, abi, functionName: "PORTAL" }),
+          client.readContract({ address: executor, abi, functionName: "SUSDS" }),
+        ])
+        if (
+          boundPortal.toLowerCase() !== tuple.portal.toLowerCase() ||
+          vault.toLowerCase() !== underlying.toLowerCase()
+        )
+          throw new Error("Sky refund executor does not match its source portal and vault")
+      }
+      const fundingAmount = (amount: bigint) =>
+        client.readContract({
+          address: underlying,
+          abi,
+          functionName: "convertToAssets",
+          args: [amount],
+        })
+      const sourceAmount = async (amount: bigint) => {
+        const shares = await client.readContract({
+          address: underlying,
+          abi,
+          functionName: "convertToShares",
+          args: [amount],
+        })
+        return (await fundingAmount(shares)) >= amount ? shares : shares + 1n
+      }
       return plainRuntime(
         new FrozenRefundMigrationRuntime({
           node: wallet.node,
@@ -311,11 +356,15 @@ function session(o: {
           depositDescriptors,
           teeSigner,
           executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
+          ...(sky
+            ? { payoutAsset: EthAddress.fromString(asset), payoutAmount: fundingAmount }
+            : {}),
           withdrawalSubsidy: tuple.withdrawalSubsidy
             ? EthAddress.fromString(tuple.withdrawalSubsidy)
             : undefined,
           tipRecipient: EthAddress.fromString(tipRecipient),
         }),
+        sky ? { fundingAmount, sourceAmount } : undefined,
       )
     },
   }
@@ -326,9 +375,20 @@ async function depositInbox(client: ViemClient, portal: OxidePortalContract) {
   return new InboxContract(client, await portal.getInbox())
 }
 
-function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntime {
+function plainRuntime(
+  runtime: FrozenRefundMigrationRuntime,
+  conversion?: {
+    fundingAmount(amount: bigint): Promise<bigint>
+    sourceAmount(amount: bigint): Promise<bigint>
+  },
+): SourceRefundRuntime {
   return {
     identity: runtime.identity,
+    ...(conversion && {
+      fundingAmount: async (amount: string) =>
+        String(await conversion.fundingAmount(BigInt(amount))),
+      sourceAmount: async (amount: string) => String(await conversion.sourceAmount(BigInt(amount))),
+    }),
     validate: (destinationAsset) => runtime.validate(destinationAsset as Address),
     candidates: async (opts) => {
       const read = await runtime.candidates(opts)

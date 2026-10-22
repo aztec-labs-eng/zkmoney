@@ -74,15 +74,15 @@ describe("checkedModule", () => {
   const bundle = (protocol: number, aztecVersion: string) => ({ protocol, aztecVersion } as never)
 
   it("takes a bundle of this protocol and major version", () => {
-    const module = bundle(4, "5.2.0")
+    const module = bundle(5, "5.2.0")
     expect(checkedModule("5", module)).toBe(module)
   })
 
   it("refuses a bundle of another protocol", () => {
-    expect(() => checkedModule("5", bundle(1, "5.2.0"))).toThrow(/speaks protocol 1, not 4/)
+    expect(() => checkedModule("5", bundle(1, "5.2.0"))).toThrow(/speaks protocol 1, not 5/)
   })
 
   it("refuses a bundle of another major version", () => {
-    expect(() => checkedModule("5", bundle(4, "6.0.0"))).toThrow(/built for Aztec 6.0.0/)
+    expect(() => checkedModule("5", bundle(5, "6.0.0"))).toThrow(/built for Aztec 6.0.0/)
   })
 })

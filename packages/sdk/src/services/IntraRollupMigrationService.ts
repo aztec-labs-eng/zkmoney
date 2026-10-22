@@ -8,6 +8,7 @@ import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { retryUntil } from "@aztec-labs/foundation/retry"
 import {
   OxidePortalAbi,
+  PlainWithdrawalExecutorAbi,
   OxidePortalContract,
   type SipaDeployArgs,
   getSipaSweeps,
@@ -281,16 +282,30 @@ export class IntraRollupMigrationService {
     ).map((u) => u.toLowerCase())
     const [pinned, ...rest] = underlyings
     const productUnderlyings = rest.slice(0, products.length)
+    const fundingAssets = await Promise.all(
+      candidates.map(async (tuple, i) => {
+        const underlying = rest[products.length + i]!
+        if (underlying === pinned || tuple.rollupVersion === current.rollupVersion)
+          return underlying
+        return (
+          await args.publicClient.readContract({
+            address: tuple.plainWithdrawalExecutor as Address,
+            abi: PlainWithdrawalExecutorAbi,
+            functionName: "ASSET",
+          })
+        ).toLowerCase()
+      }),
+    )
     const historic: OxideEnvTuple[] = []
     const destinations = new Map<string, OxideEnvTuple>()
     candidates.forEach((tuple, i) => {
-      const underlying = rest[products.length + i]
+      const underlying = fundingAssets[i]
       const destination =
         underlying === pinned
           ? current
           : tuple.rollupVersion !== current.rollupVersion
-            ? products[productUnderlyings.indexOf(underlying!)]
-            : undefined
+          ? products[productUnderlyings.indexOf(underlying!)]
+          : undefined
       if (!destination) return
       historic.push(tuple)
       destinations.set(tuple.portal.toLowerCase(), destination)

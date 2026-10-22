@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 4
+export const SOURCE_GENERATION_PROTOCOL = 5
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -53,6 +53,10 @@ export interface SourceL1Operation {
 /** `FrozenMigrationRuntime` in plain data. */
 export interface SourceRefundRuntime {
   identity: string
+  /** Convert source units to destination funding units. */
+  fundingAmount?(amount: string): Promise<string>
+  /** Source units required for this destination funding amount. Round up. */
+  sourceAmount?(amount: string): Promise<string>
   validate(destinationAsset: string): Promise<void>
   candidates(opts?: { fresh?: boolean }): Promise<SourceRefundCandidates>
   build(

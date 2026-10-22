@@ -47,6 +47,8 @@ export interface FrozenRefundCandidates {
 export interface FrozenMigrationRuntime {
   /** Pins the source account, chain, portal, asset, executor and proof generation. */
   identity: string
+  fundingAmount?(amount: bigint): Promise<bigint>
+  sourceAmount?(amount: bigint): Promise<bigint>
   /** Validate the source deployment, freeze state, and destination funding asset on chain. */
   validate(destinationAsset: Address): Promise<void>
   /**
@@ -214,17 +216,29 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return quoteFrozenRefundTip(this.o.client, this.o.destination.chainId)
   }
 
+  private fundingAmount(amount: bigint): Promise<bigint> {
+    return this.o.runtime.fundingAmount?.(amount) ?? Promise.resolve(amount)
+  }
+
+  private async sourceMinimum(minimumNetAmount: bigint, tip: bigint): Promise<bigint> {
+    return this.o.runtime.sourceAmount?.(minimumNetAmount + tip) ?? minimumNetAmount + tip
+  }
+
   /** Whether one batch nets more than `minimumNetAmount` after the relayer tip. */
   async movable(minimumNetAmount: bigint, fresh = false): Promise<boolean> {
     const candidates = await this.inventory(fresh)
     const { relayerTip: tip } = await this.quoteTip()
-    return !!selectFrozenBatch({ ...candidates, minimumNetAmount, tip })
+    return !!selectFrozenBatch({
+      ...candidates,
+      minimumNetAmount: await this.sourceMinimum(minimumNetAmount, tip),
+      tip: 0n,
+    })
   }
 
   /** Everything the source holds for the account, dust and waiting deposits included. */
   async holdings(): Promise<bigint> {
     const { candidates, waiting = 0n } = await this.inventory(true)
-    return candidates.reduce((sum, c) => sum + BigInt(c.amount), waiting)
+    return this.fundingAmount(candidates.reduce((sum, c) => sum + BigInt(c.amount), waiting))
   }
 
   /** Nothing more arrives for a batch: it is received, or its refund's deposit settled. */
@@ -249,16 +263,16 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       const batch = selectFrozenBatch({
         ...limits,
         candidates: left,
-        minimumNetAmount,
-        tip,
+        minimumNetAmount: await this.sourceMinimum(minimumNetAmount, tip),
+        tip: 0n,
       })
       if (!batch) break
-      movable += batch.amount
+      movable += await this.fundingAmount(batch.amount)
       batches++
       left = left.filter((c) => !batch.ids.includes(c.id))
     }
-    const stranded = left.reduce((sum, c) => sum + BigInt(c.amount), 0n)
-    return { movable, stranded, waiting, batches, tip }
+    const stranded = await this.fundingAmount(left.reduce((sum, c) => sum + BigInt(c.amount), 0n))
+    return { movable, stranded, waiting: await this.fundingAmount(waiting), batches, tip }
   }
 
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */
@@ -276,7 +290,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       !batch.sourceSelection?.length ||
       (recipient && batch.recipient.toLowerCase() !== recipient.toLowerCase()) ||
       BigInt(batch.exitFee) < 0n ||
-      BigInt(batch.amount) <= BigInt(batch.exitFee)
+      (await this.fundingAmount(BigInt(batch.amount))) <= BigInt(batch.exitFee)
     ) {
       throw new StalePlanError("Stored frozen batch does not match this migration")
     }
@@ -295,8 +309,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const { relayerTip: tip } = await this.quoteTip()
     const selected = selectFrozenBatch({
       ...(await o.runtime.candidates()),
-      minimumNetAmount,
-      tip,
+      minimumNetAmount: await this.sourceMinimum(minimumNetAmount, tip),
+      tip: 0n,
     })
     if (!selected)
       throw new Error(
@@ -322,7 +336,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     if (built.amount !== amount) throw new Error("Source proof amount differs from the selection")
     await this.validateOperation(built.operation, recipient)
     this.prepared.set(id, built)
-    return { id, netAmount: amount - tip, operation: built.operation }
+    return { id, netAmount: (await this.fundingAmount(amount)) - tip, operation: built.operation }
   }
 
   async restore(id: string, recipient: Address) {
@@ -358,7 +372,10 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       throw new Error("Restored source proof amount changed")
     await this.validateOperation(built.operation, recipient)
     this.prepared.set(key, built)
-    return { netAmount: built.amount - BigInt(batch.exitFee), operation: built.operation }
+    return {
+      netAmount: (await this.fundingAmount(built.amount)) - BigInt(batch.exitFee),
+      operation: built.operation,
+    }
   }
 
   private async validateOperation(
@@ -443,8 +460,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       const selected = selectFrozenBatch({
         ...limits,
         candidates: left,
-        minimumNetAmount,
-        tip,
+        minimumNetAmount: await this.sourceMinimum(minimumNetAmount, tip),
+        tip: 0n,
       })
       if (!selected) break
       left = left.filter((c) => !selected.ids.includes(c.id))

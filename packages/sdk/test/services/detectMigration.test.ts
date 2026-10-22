@@ -61,11 +61,11 @@ const DAI = "0x" + "cc".repeat(20)
 const SUSDS = "0x" + "5d".repeat(20)
 
 /** L1 reads answering each portal's UNDERLYING; unlisted portals escrow DAI. */
-function underlyings(byPortal: Record<string, string> = {}): PublicClient {
+function underlyings(byPortal: Record<string, string> = {}, byExecutor = byPortal): PublicClient {
   return {
     readContract: async ({ address, functionName }: { address: string; functionName: string }) => {
-      expect(functionName).toBe("UNDERLYING")
-      return byPortal[address] ?? DAI
+      expect(["UNDERLYING", "ASSET"]).toContain(functionName)
+      return (functionName === "ASSET" ? byExecutor[address] : byPortal[address]) ?? DAI
     },
   } as unknown as PublicClient
 }
@@ -295,8 +295,8 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
         portal,
         l2Token: L2_TOKEN_C,
         rollupVersion: "5",
-        plainWithdrawalExecutor: "0x" + "ab".repeat(20),
-      }) as OxideEnvTuple
+        plainWithdrawalExecutor: portal,
+      } as OxideEnvTuple)
     const V5_DAI = "0x" + "c5".repeat(20)
     const V5_SUSDS = "0x" + "d5".repeat(20)
     const V5_OTHER = "0x" + "f5".repeat(20)
@@ -332,6 +332,23 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       expect(found.destinations.get(V5_SUSDS)).toBe(product)
       expect(found.destinations.get(V5_DAI)).toBe(found.current)
       expect(found.destinations.get(PORTAL_A.toLowerCase())).toBe(found.current)
+    })
+
+    it("routes a Sky refund into Main even when a Savings product exists", async () => {
+      const { found: previous, product } = await detect()
+      const source = previous.historic.find((tuple) => tuple.portal === V5_SUSDS)!
+      const found = await IntraRollupMigrationService.detectHistoricDeployments({
+        publicClient: underlyings({ [PORTAL_C]: SUSDS, [V5_SUSDS]: SUSDS }, { [V5_SUSDS]: DAI }),
+        manifestUrl: MANIFEST_URL,
+        portal: PORTAL_B,
+        network: Network.SANDBOX,
+        fetchImpl: fetchReturning(manifest(TUPLE_B)),
+        reachable: new Set([V5_SUSDS]),
+        otherSources: [source],
+        products: [product],
+      })
+      expect(found.historic).toEqual([source])
+      expect(found.destinations.get(V5_SUSDS)).toBe(found.current)
     })
 
     it("never lists the product, and drops an asset no product holds", async () => {

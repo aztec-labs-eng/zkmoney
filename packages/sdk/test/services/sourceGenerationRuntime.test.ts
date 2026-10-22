@@ -62,3 +62,15 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     ).rejects.toThrow(/malformed calldata/)
   })
 })
+
+it("converts funding quotes across the generation boundary without changing proof amounts", async () => {
+  const plain = source()
+  plain.fundingAmount = async (amount) => String((BigInt(amount) * 5n) / 4n)
+  plain.sourceAmount = async (amount) => String((BigInt(amount) * 4n + 4n) / 5n)
+  const runtime = frozenRuntimeFromSourceGeneration(plain)
+  await expect(runtime.fundingAmount!(8n)).resolves.toBe(10n)
+  await expect(runtime.sourceAmount!(11n)).resolves.toBe(9n)
+  const built = await runtime.build({ kind: "note", ids: ["0x01"] }, PORTAL as never, 3n)
+  expect(built.amount).toBe(5n)
+  expect(built.operation.payoutToken.toString()).toBe(DAI)
+})

@@ -11,6 +11,12 @@ export function frozenRuntimeFromSourceGeneration(
 ): FrozenMigrationRuntime {
   return {
     identity: source.identity,
+    ...(source.fundingAmount && {
+      fundingAmount: async (amount: bigint) => BigInt(await source.fundingAmount!(String(amount))),
+    }),
+    ...(source.sourceAmount && {
+      sourceAmount: async (amount: bigint) => BigInt(await source.sourceAmount!(String(amount))),
+    }),
     validate: (destinationAsset) => source.validate(destinationAsset),
     candidates: async (opts) => {
       const read = await source.candidates(opts)
