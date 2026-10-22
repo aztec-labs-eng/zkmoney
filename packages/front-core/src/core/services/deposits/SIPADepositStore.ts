@@ -58,6 +58,8 @@ export interface SIPASweep {
   fee?: string
   /** Credited on L2, raw units of the credited token. */
   netAmount: string
+  /** The L1→L2 message the sweep sent, when the entry carries it. */
+  messageKey?: Hex
   /**
    * What the sweep took out of the SIPA, raw units of `fundingTokenDecimals`: every funding
    * transfer it settled. Unset when the sweep tx moved more than one token out.
@@ -126,9 +128,10 @@ export interface SIPADepositRecord {
   resolvedName?: string
   /**
    * Set when the SIPA is not a plain deposit — the intent its address commits to. `metadata` is an
-   * upgrade's first refund, paid to the SIPA that updates the account's registration.
+   * upgrade's first refund, paid to the SIPA that updates the account's registration. `user-op` is a
+   * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
    */
-  intent?: "registration" | "metadata"
+  intent?: "registration" | "metadata" | "user-op"
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /**
@@ -203,6 +206,9 @@ export interface SIPADepositRecord {
 const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
 const KEY_OBSERVED_THROUGH = "@obsidion/sipa-deposits/observed-through/"
 
+const cursorKey = (portal: Address, recipient: string) =>
+  `${KEY_OBSERVED_THROUGH}${portal.toLowerCase()}/${recipient.toLowerCase()}`
+
 /** The record schema {@link SIPADepositStore} writes: version 2 stamps each sweep with the row it settled on. */
 export const SIPA_DEPOSIT_RECORD_VERSION = 2
 
@@ -250,6 +256,14 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
     !record.sweepTxHash &&
     !record.inboxIndex
   )
+}
+
+/**
+ * A SIPA the account pays itself, not a deposit from someone else: an upgrade's first refund or a
+ * backup passkey rotation's funding. The wallet reports it as the account's own move.
+ */
+export function isAccountMoveSipa(record: Pick<SIPADepositRecord, "intent">): boolean {
+  return record.intent === "metadata" || record.intent === "user-op"
 }
 
 type SIPADepositPatch = Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">
@@ -448,14 +462,31 @@ export class SIPADepositStore {
     await this.store.clearAll()
   }
 
-  /** The block through which every observed SIPA of the deployment at `portal` has been read. */
-  async observedThrough(portal: Address): Promise<bigint | undefined> {
-    const stored = await this.storage.getItem(KEY_OBSERVED_THROUGH + portal.toLowerCase())
+  /**
+   * The block through which every observed SIPA of `recipient` at the deployment at `portal` has
+   * been read. One cursor per account: a pass reads only its own recipient's SIPAs.
+   */
+  async observedThrough(portal: Address, recipient: string): Promise<bigint | undefined> {
+    const stored = await this.storage.getItem(cursorKey(portal, recipient))
     return stored ? BigInt(stored) : undefined
   }
 
-  async setObservedThrough(portal: Address, block: bigint): Promise<void> {
-    await this.storage.setItem(KEY_OBSERVED_THROUGH + portal.toLowerCase(), block.toString())
+  async setObservedThrough(portal: Address, recipient: string, block: bigint): Promise<void> {
+    await this.storage.setItem(cursorKey(portal, recipient), block.toString())
+  }
+
+  /**
+   * Moves a portal-wide cursor (one keyed by no account) to `recipient` and deletes it. Call it for
+   * the one account whose passes wrote it; `recipient` keeps its own cursor when it has one, and
+   * any other account starts from its history.
+   */
+  async adoptObservedThrough(portal: Address, recipient: string): Promise<void> {
+    const legacyKey = KEY_OBSERVED_THROUGH + portal.toLowerCase()
+    const legacy = await this.storage.getItem(legacyKey)
+    if (legacy === null) return
+    if ((await this.storage.getItem(cursorKey(portal, recipient))) === null)
+      await this.storage.setItem(cursorKey(portal, recipient), legacy)
+    await this.storage.removeItem(legacyKey)
   }
 
   onUpdated(listener: UpdatedListener): () => void {

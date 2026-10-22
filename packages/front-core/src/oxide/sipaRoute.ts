@@ -15,7 +15,7 @@ const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
   [SipaIntent.Deposit]: "deposit",
   [SipaIntent.Registration]: "registration",
   [SipaIntent.UpdateMetadata]: "metadata",
-  [SipaIntent.UserOp]: undefined,
+  [SipaIntent.UserOp]: "user-op",
 }
 
 /** The row intent of a factory intent. */
@@ -27,7 +27,7 @@ export function sipaIntentName(intent: SipaIntent): SipaIntentName {
 
 /**
  * The deployment table's row for `intent` and `token`, by the one fee-token rule: a deposit settles on the row of the
- * token it funds, the bridge's own by default; a registration or metadata update on the fee token's row.
+ * token it funds, the bridge's own by default; every other intent on the fee token's row.
  */
 export function deploymentSipaRoute(
   tuple: Pick<OxideEnvTuple, "forwardingTable" | "token" | "underlying" | "feeToken">,
@@ -47,10 +47,17 @@ export function deploymentSipaRoute(
 /** A recorded SIPA's forwarding-table row, less the token: the deployment's settlement token keys every one. */
 export type SipaRecordRoute = Omit<SipaRoute, "token">
 
+/** The record intent of a factory intent; a deposit's is the record's default. */
+export function sipaRecordIntentOf(intent: SipaIntent): SIPADepositRecord["intent"] {
+  const name = sipaIntentName(intent)
+  return name === "deposit" ? undefined : name
+}
+
 /** The factory intent a recorded SIPA commits to. */
 export function sipaRecordIntent(intent: SIPADepositRecord["intent"]): SipaIntent {
   if (intent === "registration") return SipaIntent.Registration
   if (intent === "metadata") return SipaIntent.UpdateMetadata
+  if (intent === "user-op") return SipaIntent.UserOp
   return SipaIntent.Deposit
 }
 

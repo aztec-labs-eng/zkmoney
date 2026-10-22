@@ -47,6 +47,7 @@ export type ActivityCsvType =
   | "Deposit"
   | "Withdrawal"
   | "Name registration"
+  | "Backup passkey added"
   | "Upgrade out"
   | "Upgrade in"
   | "Savings deposit"
@@ -210,11 +211,12 @@ function withdrawalKind(record: WithdrawalRecord): WithdrawalKind {
 type DepositKind = NonNullable<SIPADepositRecord["intent"]> | "migration" | "request" | "deposit"
 
 const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
-  deposit: "Deposit",
-  request: "Payment request paid",
-  registration: "Name registration",
-  migration: "Upgrade in",
-  metadata: "Upgrade in",
+  "deposit": "Deposit",
+  "request": "Payment request paid",
+  "registration": "Name registration",
+  "migration": "Upgrade in",
+  "metadata": "Upgrade in",
+  "user-op": "Backup passkey added",
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]

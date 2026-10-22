@@ -17,7 +17,7 @@ import { depositAmounts } from "../deposits/depositAmounts"
 import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
 import { savingsMoveLabel } from "../savings/savingsMoveCopy"
 import { depositPhaseCopy } from "../deposits/depositCopy"
-import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
+import { isAccountMoveSipa, type SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { SIPA_PROCESSING_COPY, sipaReasonShown } from "../deposits/sipaProcessing"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
@@ -130,7 +130,7 @@ function groupAsItem(group: WithdrawalGroup): BridgeActivityItem {
 /**
  * A migration is one exit (a withdrawal record with `intent: "migration"`, or an upgrade's refund
  * batch) and one arrival (the SIPA that exit pays), reported as one move of funds rather than a
- * withdrawal and a deposit. An upgrade's first refund arrives at its update-metadata SIPA.
+ * withdrawal and a deposit. A SIPA the account pays itself is an arrival on its own.
  */
 function migrationMatcher(
   items: BridgeActivityItem[],
@@ -147,7 +147,7 @@ function migrationMatcher(
   return (item) =>
     item.kind === "bridge.withdrawal"
       ? item.record.intent === "migration"
-      : item.record.intent === "metadata" || arrivals.has(item.record.sipaAddress.toLowerCase())
+      : isAccountMoveSipa(item.record) || arrivals.has(item.record.sipaAddress.toLowerCase())
 }
 
 /** A grouped leg keys its rows by its group, so the pair keeps one live row across the hand-off. */

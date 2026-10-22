@@ -184,6 +184,15 @@ describe("arrivingFunds beside an upgrade", () => {
     expect(funds.main).toBe(0n)
   })
 
+  it("counts no deposit a backup passkey rotation pays itself", () => {
+    const funds = arrivingFunds({
+      ...none,
+      deposits: [swept({ sipaAddress: `0x${"c3".repeat(20)}`, intent: "user-op" })],
+    })
+
+    expect(funds.main).toBe(0n)
+  })
+
   it("counts an ordinary deposit and what old versions hold", () => {
     expect(
       arrivingFunds({ ...none, deposits: [swept({})], oldVersions: { main: E18, savings: 0n } })

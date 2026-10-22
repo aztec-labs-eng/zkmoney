@@ -15,9 +15,10 @@ import {
 } from "@obsidion/core/oxide"
 
 const SIPA_INTENTS: Record<SipaIntentName, SipaIntent> = {
-  deposit: SipaIntent.Deposit,
-  registration: SipaIntent.Registration,
-  metadata: SipaIntent.UpdateMetadata,
+  "deposit": SipaIntent.Deposit,
+  "registration": SipaIntent.Registration,
+  "metadata": SipaIntent.UpdateMetadata,
+  "user-op": SipaIntent.UserOp,
 }
 
 /** The factory intent of a row intent. */

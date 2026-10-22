@@ -1,6 +1,7 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import {
+  isAccountMoveSipa,
   isSettledSipaPhase,
   savingsValue,
   type SIPADepositRecord,
@@ -58,9 +59,9 @@ export function arrivingFunds({
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
-  // An upgrade's first deposit pays the SIPA that updates the registration.
+  // A SIPA the account pays itself is not a deposit the user waits on.
   const upgradeDeposit = (record: SIPADepositRecord) =>
-    record.intent === "metadata" || upgradeRecipients.has(record.sipaAddress.toLowerCase())
+    isAccountMoveSipa(record) || upgradeRecipients.has(record.sipaAddress.toLowerCase())
 
   for (const record of deposits)
     if (swept(record) && !upgradeDeposit(record)) main += BigInt(record.netAmount!)
