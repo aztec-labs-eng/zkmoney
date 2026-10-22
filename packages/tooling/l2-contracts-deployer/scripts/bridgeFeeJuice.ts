@@ -133,7 +133,7 @@ async function main() {
     ? AZTEC_NODE_URL
     : isMainnet
     ? process.env.NODE_URL_MAINNET || ""
-    : TESTNET_NODE_URL
+    : process.env.NODE_URL_TESTNET || TESTNET_NODE_URL
   const l1RpcUrl =
     values.l1RpcUrl ||
     process.env.L1_RPC_URL ||
