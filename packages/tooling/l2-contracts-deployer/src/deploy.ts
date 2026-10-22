@@ -28,10 +28,10 @@ import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
 import { runDeployment } from "@aztec-labs/aztec/deploy"
 import type {
-  ContractClass,
   Ctx,
   DeploymentSpec,
   FeePolicy,
+  GeneratedContractClass,
   StepSpec,
   Steps,
 } from "@aztec-labs/aztec/deploy"
@@ -146,7 +146,7 @@ export function slotSalt(version: string): Fr {
 function generated<T extends ContractBase>(
   artifact: ContractArtifact,
   at: (address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) => T,
-): ContractClass<T> {
+): GeneratedContractClass<T> {
   return { artifact, at: (address, wallet) => at(address, artifact, wallet) }
 }
 
@@ -553,9 +553,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const spec: DeploymentSpec<Steps> = {
     // Sandbox passes the URL so the framework can reach the debug API for time-warping while
     // bridges settle; testnet+ passes a connected client so the node API key applies.
-    ...(isSandbox
-      ? { nodeUrl: env.nodeUrl }
-      : { node: createNode(env.nodeUrl, AZTEC_NODE_API_KEY) }),
+    node: isSandbox ? env.nodeUrl : createNode(env.nodeUrl, AZTEC_NODE_API_KEY),
     local: isSandbox,
     label: `${network}/${version}`,
     salt: slotSalt(version),

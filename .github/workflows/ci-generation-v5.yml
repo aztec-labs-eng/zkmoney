@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 env:
-  AZTEC_VERSION: 6.0.0-nightly.20261014
+  AZTEC_VERSION: 6.0.0
 
 jobs:
   bundle:

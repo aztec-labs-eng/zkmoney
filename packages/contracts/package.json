@@ -20,12 +20,12 @@
     "recompile:paylinks": "tsx scripts/recompile-paylinks.ts"
   },
   "dependencies": {
-    "@aztec-labs/aztec.js": "v6.0.0-nightly.20261014",
-    "@aztec-labs/accounts": "v6.0.0-nightly.20261014",
-    "@aztec-labs/foundation": "v6.0.0-nightly.20261014",
-    "@aztec-labs/pxe": "v6.0.0-nightly.20261014",
-    "@aztec-labs/stdlib": "v6.0.0-nightly.20261014",
-    "@aztec-labs/wallet-sdk": "v6.0.0-nightly.20261014",
+    "@aztec-labs/aztec.js": "v6.0.0",
+    "@aztec-labs/accounts": "v6.0.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/pxe": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/wallet-sdk": "v6.0.0",
     "@obsidion/core": "workspace:*"
   },
   "devDependencies": {

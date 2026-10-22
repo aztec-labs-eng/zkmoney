@@ -1406,6 +1406,9 @@ export async function deployLocalOxideSandbox(params: {
       forwardingTable,
       nameRegistry: shared.registry as Address,
     })
+    // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
+    // manifest entry at boot.
+    const operationExecutor = await deployOperationExecutor(extendedClient)
     // One per row. The subsidies stay unconfigured and unfunded on sandbox, so they pay nothing (the relayer runs
     // --allow-unprofitable and eats the gas itself).
     const depositSubsidyOf = (portal: EthAddress) =>
@@ -1413,6 +1416,7 @@ export async function deployLocalOxideSandbox(params: {
         extendedClient,
         owner,
         portal,
+        operationExecutor,
         priceFeed,
         EthAddress.fromString(shared.sipaFactory),
       )
@@ -1430,9 +1434,6 @@ export async function deployLocalOxideSandbox(params: {
         priceFeed,
       )
     const proverSubsidy = await deployProverSubsidy(extendedClient, owner, portalContract.address)
-    // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
-    // manifest entry at boot.
-    const operationExecutor = await deployOperationExecutor(extendedClient)
     const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(
       extendedClient,
       publicClient,

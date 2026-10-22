@@ -55,6 +55,7 @@ import {
 } from "../../src/feePaymentMethod/index.js"
 import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
@@ -407,7 +408,7 @@ describe.skipIf(!dockerAvailable())(
         await holder.registerContract(
           await fresh.getContractInstance(),
           await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
-          secret,
+          deriveAccountSecretKey(secret),
         )
         await ensureContractRegisteredInPXE(holder.pxe, node, tokenAddress, () =>
           contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),

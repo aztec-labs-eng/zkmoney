@@ -171,14 +171,15 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
   const { relayerWallet, l1Deployment: d } = sandbox.oxideStack
   const client = l1Client(sandbox)
   const feed = await installEthUsdFeed(sandbox)
+  const operationExecutor = await deployOperationExecutor(client)
   const depositSubsidy = await deployDepositSubsidy(
     client,
     EthAddress.fromString(relayerWallet.account!.address),
     EthAddress.fromString(d.tokenPortal),
+    operationExecutor,
     feed.address,
     EthAddress.fromString(d.sipaFactory),
   )
-  const operationExecutor = await deployOperationExecutor(client)
   return {
     depositSubsidy: depositSubsidy.toString() as Address,
     operationExecutor: operationExecutor.toString() as Address,

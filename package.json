@@ -8,7 +8,7 @@
   "scripts": {
     "prepare": "if [ -z \"$CI\" ] && git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v6.0.0-nightly.20261013 --newVersion v6.0.0-nightly.20261014",
+    "update-versions": "scripts/update_versions.sh --oldVersion v6.0.0-nightly.20261014 --newVersion v6.0.0",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",

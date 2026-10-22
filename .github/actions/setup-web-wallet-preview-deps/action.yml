@@ -5,7 +5,7 @@ inputs:
   aztec-version:
     description: Aztec version pinning the Noir package cache and, on a miss, the compile.
     required: false
-    default: "6.0.0-nightly.20261014"
+    default: "6.0.0"
 
 runs:
   using: composite
