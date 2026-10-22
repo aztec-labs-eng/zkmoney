@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" /><script>(function lockNativePasskeyApi(scope, pattern, key) {
+    const record = {};
+    try {
+        const credentials = scope.navigator && scope.navigator.credentials;
+        // The instance never owns create or get, so an own value there is a script's. The constructor
+        // owns its probes, and its parent Credential carries some of the same names.
+        const targets = [
+            [credentials, ["create", "get"], false],
+            [
+                scope.PublicKeyCredential,
+                [
+                    "isUserVerifyingPlatformAuthenticatorAvailable",
+                    "isConditionalMediationAvailable",
+                    "getClientCapabilities",
+                ],
+                true,
+            ],
+        ];
+        const supported = !!credentials && !!scope.PublicKeyCredential;
+        const native = (name, value) => typeof value === "function" &&
+            new RegExp(pattern.replace("NAME", name)).test(Function.prototype.toString.call(value).trim());
+        for (const target of targets) {
+            const container = target[0];
+            const ownIsTheirs = target[2];
+            for (const name of target[1]) {
+                if (!supported || !container) {
+                    record[name] = "unsupported";
+                    continue;
+                }
+                try {
+                    const own = Object.getOwnPropertyDescriptor(container, name);
+                    let accessor = own !== undefined && !("value" in own);
+                    let inherited;
+                    let proto = Object.getPrototypeOf(container);
+                    while (proto) {
+                        const found = Object.getOwnPropertyDescriptor(proto, name);
+                        if (found) {
+                            if (!("value" in found))
+                                accessor = true;
+                            if (!inherited)
+                                inherited = found;
+                        }
+                        proto = Object.getPrototypeOf(proto);
+                    }
+                    // An accessor anywhere on the chain is another script's (1Password's) and stays.
+                    if (accessor) {
+                        record[name] = "skipped_accessor";
+                        continue;
+                    }
+                    const desc = own || inherited;
+                    if (!desc)
+                        continue;
+                    // An own value that is not the prototype's is a script's, whatever it prints (Firefox's
+                    // exportFunction prints as a named native). The prototype's method goes back over it
+                    // where it still can.
+                    if (!ownIsTheirs && own && inherited && inherited.value !== own.value) {
+                        if (own.configurable && native(name, inherited.value)) {
+                            Object.defineProperty(container, name, {
+                                value: inherited.value,
+                                writable: false,
+                                configurable: false,
+                                enumerable: inherited.enumerable,
+                            });
+                            record[name] = "restored";
+                        }
+                        else {
+                            record[name] = "lost_race";
+                        }
+                        continue;
+                    }
+                    if (typeof desc.value !== "function")
+                        continue;
+                    if (!native(name, desc.value)) {
+                        record[name] = "lost_race";
+                        continue;
+                    }
+                    Object.defineProperty(container, name, {
+                        value: desc.value,
+                        writable: false,
+                        configurable: false,
+                        enumerable: desc.enumerable,
+                    });
+                    record[name] = "applied";
+                }
+                catch (_error) {
+                    record[name] = "lost_race";
+                }
+            }
+        }
+        Object.defineProperty(scope, key, {
+            value: Object.freeze(record),
+            writable: false,
+            configurable: false,
+            enumerable: false,
+        });
+    }
+    catch (_error) {
+        // The lock never breaks page load.
+    }
+    return record;
+})(globalThis, "^function NAME\\(\\)\\s*\\{\\s*\\[native code\\]\\s*\\}$", "__zkMoneyNativeLock")</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>zk.money pot</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #070707;
+      }
+    </style>
+    <script type="module" crossorigin src="/xcard/pot/assets/index-C_JEK5-s.js"></script>
+    <link rel="modulepreload" crossorigin href="/xcard/pot/assets/rolldown-runtime-BgaNhQyE.js">
+    <link rel="modulepreload" crossorigin href="/xcard/pot/assets/utils-D47r19Aw.js">
+    <link rel="modulepreload" crossorigin href="/xcard/pot/assets/localBatchGatewayRequest-p2aKrt_U.js">
+    <link rel="modulepreload" crossorigin href="/xcard/pot/assets/secp256k1-iGGdTw0Y.js">
+    <link rel="modulepreload" crossorigin href="/xcard/pot/assets/oxideTuple-CJM_dmRW.js">
+    <link rel="stylesheet" crossorigin href="/xcard/pot/assets/index-BKVk21Hg.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
