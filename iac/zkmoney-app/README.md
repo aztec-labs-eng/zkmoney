@@ -52,6 +52,7 @@ Every difference is a ternary in [`environment.tf`](environment.tf). Staging is 
 | --- | --- | --- | --- |
 | Zone | `dev.zk.money` | `staging.zk.money` | `zk.money` |
 | L2 network, L1 chain | testnet, Sepolia | testnet, Sepolia | mainnet, Ethereum |
+| Config profile generation, expected id | `v6`, `dev-v6` | `v5`, `staging-v5` | `v5`, `prod-v5` |
 | NAT gateways | 1 | 1 | 2 (one per AZ) |
 | RDS | `db.t4g.micro`, single-AZ | `db.t4g.micro`, single-AZ | `db.m7g.large`, Multi-AZ, applies immediately |
 | Fargate Spot | allowed | allowed | off |
@@ -67,7 +68,7 @@ Every difference is a ternary in [`environment.tf`](environment.tf). Staging is 
 | Tag redirect `*.zk.money` | no | no | yes |
 | Alarm notifications | off | off | Slack, via `iac/accounts/prod` topics |
 
-Same on every tier: all services enabled, config profile generation `v5` with expected id `<env>-v5`, account-service test mode off, basic auth not required (`web_wallet_basic_auth_required = false`).
+Same on every tier: all services enabled, account-service test mode off, basic auth not required (`web_wallet_basic_auth_required = false`).
 
 ## Operator variables
 
