@@ -428,21 +428,33 @@ export async function readAccountStorage<T>(page: Page, key: string): Promise<T 
     }) as Promise<T | null>
 }
 
-/** The bell's listed entries, as rendered: open the panel, read each row, close it again. */
+/**
+ * The bell's listed entries, as rendered: open the panel, read each row, close it again. The
+ * analytics prompt is modal and opens once the name is confirmed, whenever that lands; it is
+ * declined, as onboarding declines it, so it never covers the bell.
+ */
 export async function bellEntries(page: Page): Promise<{ title: string; description: string }[]> {
-  const bell = page.getByRole("button", { name: "Notifications" })
-  const opened = (await bell.getAttribute("aria-expanded")) !== "true"
-  if (opened) await bell.click()
-  const panel = page.getByRole("dialog", { name: "Notifications" })
-  await panel.waitFor()
-  const entries = await panel.locator(".ww-notifications__row").evaluateAll((rows) =>
-    rows.map((row) => ({
-      title: row.querySelector(".ww-notifications__title")?.textContent ?? "",
-      description: row.querySelector(".ww-notifications__desc")?.textContent ?? "",
-    })),
+  const consent = page.locator("dialog.ww-consent-dialog")
+  await page.addLocatorHandler(consent, () =>
+    consent.getByRole("button", { name: "No thanks" }).click(),
   )
-  if (opened) await bell.click()
-  return entries
+  try {
+    const bell = page.getByRole("button", { name: "Notifications" })
+    const opened = (await bell.getAttribute("aria-expanded")) !== "true"
+    if (opened) await bell.click()
+    const panel = page.getByRole("dialog", { name: "Notifications" })
+    await panel.waitFor()
+    const entries = await panel.locator(".ww-notifications__row").evaluateAll((rows) =>
+      rows.map((row) => ({
+        title: row.querySelector(".ww-notifications__title")?.textContent ?? "",
+        description: row.querySelector(".ww-notifications__desc")?.textContent ?? "",
+      })),
+    )
+    if (opened) await bell.click()
+    return entries
+  } finally {
+    await page.removeLocatorHandler(consent)
+  }
 }
 
 /** The account's activity rows: one record per key under `acct/activity/`. */

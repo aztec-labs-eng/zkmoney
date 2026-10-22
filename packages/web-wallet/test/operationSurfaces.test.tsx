@@ -13,12 +13,14 @@ import { provingProgress } from "@obsidion/proving-progress"
 import {
   INTERRUPTED_ERRORS,
   OPERATIONS_STORAGE_KEY,
+  reorgEvent,
   selectNotifications,
   type OperationRecord,
 } from "@obsidion/front-core"
 import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../src/features/paylink/claimWindow"
 import { getOperationStore } from "../src/features/operations/operations"
+import { getNotifications } from "../src/features/notifications/notifications"
 import { listsEnding, operationText } from "../src/features/operations/operationEntries"
 import { NotificationsPanel, useNotificationList } from "../src/ui/NotificationsPanel"
 
@@ -164,6 +166,20 @@ describe("the panel", () => {
     await act(async () => getOperationStore().remove("op-still-running"))
   })
 
+  it("keeps a reorg notice its failed send covers hidden once the send is cleared", async () => {
+    await begin("op-dropped")
+    await act(async () => getOperationStore().markSent("op-dropped", hash))
+    await act(async () => getOperationStore().fail("op-dropped", "boom"))
+    const notice = reorgEvent({ type: "failed", txHash: hash }, Date.now(), () => false)!
+    await act(async () => getNotifications().record(notice))
+    await renderPanel()
+    expect(items()).toHaveLength(1)
+    await click(items()[0].querySelector('[aria-label="Dismiss"]'))
+    expect(getOperationStore().get("op-dropped")?.dismissedAt).toBeDefined()
+    expect(items()).toHaveLength(0)
+    await act(async () => getNotifications().retract(notice.id))
+  })
+
   it("never lists another account's operations", async () => {
     setActiveStorageId("acct-b")
     await begin("op-of-a", "send", "acct-a")
@@ -196,9 +212,10 @@ function operationEntry(record: OperationRecord) {
   const [entry] = selectNotifications(
     {
       rows: [],
+      oldVersionWithdrawals: [],
       deposits: none,
       withdrawals: none,
-      upgrades: { items: [] },
+      upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       processing: new Map(),
       registrations: [],
       operations: { ended: [record], running: [] },

@@ -31,6 +31,7 @@ import {
   isUnfundedSipaDeposit,
   type SIPADepositPhase,
   type SIPADepositRecord,
+  type SIPASweep,
 } from "../core/services/deposits/SIPADepositStore"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import type { Loaded } from "./recordSource"
@@ -193,6 +194,36 @@ export function bridgeLiveId(item: BridgeActivityItem): string {
     : `bridge:sipaDeposit:${item.record.sipaAddress.toLowerCase()}:inflight`
 }
 
+/** One claim of a re-used address, from its sweep ledger. */
+function claimOf(record: SIPADepositRecord, sweep: SIPASweep): BridgeActivityItem {
+  return {
+    kind: "bridge.sipaDeposit",
+    record: {
+      ...record,
+      phase: "claimed",
+      inboxIndex: sweep.inboxIndex,
+      sweepTxHash: sweep.sweepTxHash,
+      netAmount: sweep.netAmount,
+      fee: undefined,
+      registrationFee: undefined,
+      fundingTokenSymbol: sweep.fundingTokenSymbol,
+      endTime: sweep.settledAt ?? record.startTime,
+    },
+  }
+}
+
+/**
+ * Every ending a record reports: a deposit address paid more than once ends once per claim, so an
+ * earlier claim keeps its entry when the address is paid again.
+ */
+function endings(item: BridgeActivityItem): BridgeActivityItem[] {
+  if (item.kind !== "bridge.sipaDeposit") return [item]
+  const { record } = item
+  const current = record.phase === "claimed" ? record.inboxIndex : undefined
+  const earlier = (record.sweeps ?? []).filter((sweep) => sweep.inboxIndex !== current)
+  return [...earlier.map((sweep) => claimOf(record, sweep)), item]
+}
+
 /** A grouped leg sent again is a new record, so its failure reports anew; a re-used SIPA per claim. */
 function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   if (item.kind === "bridge.withdrawal") {
@@ -313,7 +344,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       ...(run.inferred ? {} : { seenWith: live }),
     })
   }
-  for (const item of bridge) {
+  for (const item of bridge.flatMap(endings)) {
     const outcome = terminalPhase(item)
     const endTime = item.record.endTime
     if (!outcome || endTime == null) continue

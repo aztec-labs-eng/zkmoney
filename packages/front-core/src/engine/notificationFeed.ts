@@ -86,7 +86,10 @@ export interface NotificationSources extends BridgeSources {
   registrations: readonly PendingRegistrationRecord[]
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
-  /** Ended operations the panel lists, and the ones still running. */
+  /**
+   * Ended operations, dismissed ones included, and the ones still running. An entry another one
+   * covers stays hidden whatever the user did with the cover.
+   */
   operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
   /** Every source above has loaded, so an entry missing from the list is gone. */
   loaded: boolean

@@ -164,8 +164,8 @@ async function operate<T>(
 
 /** This scope's operations that have not ended, newest first. */
 const inProgress = createExternalState<OperationRecord[]>([])
-/** This scope's ended operations the notifications panel still lists, newest first. */
-const endedShown = createExternalState<OperationRecord[]>([])
+/** This scope's ended operations, dismissed ones included, newest first. */
+const endedRecords = createExternalState<OperationRecord[]>([])
 /** The store has been read, so an empty list means none. */
 const loadedState = createExternalState(false)
 /** The operations flows in this page run, in any scope. */
@@ -184,8 +184,8 @@ function watchOperations(): void {
     // Background operations are the wallet's own bookkeeping: no notification lists them.
     const scoped = store.list().filter((r) => r.scope === scope && !r.background)
     const next = scoped.filter((r) => r.state === "local" || r.state === "sent")
-    const ended = scoped.filter((r) => r.endedAt !== undefined && r.dismissedAt === undefined)
-    if (JSON.stringify(ended) !== JSON.stringify(endedShown.get())) endedShown.set(ended)
+    const ended = scoped.filter((r) => r.endedAt !== undefined)
+    if (JSON.stringify(ended) !== JSON.stringify(endedRecords.get())) endedRecords.set(ended)
     const current = inProgress.get()
     const live = next.map((r) => store.isLive(r.operationId)).join()
     const same =
@@ -228,8 +228,11 @@ const watched = <T>(state: { get(): T; subscribe(listener: () => void): () => vo
 /** This scope's unfinished operations, newest first. */
 export const runningOperations: ReadonlyStore<OperationRecord[]> = watched(inProgress)
 
-/** This scope's ended operations, not cleared from the notifications panel. */
-export const endedOperations: ReadonlyStore<OperationRecord[]> = watched(endedShown)
+/**
+ * This scope's ended operations, dismissed ones included: an entry one covers stays hidden after the
+ * user clears it.
+ */
+export const endedOperations: ReadonlyStore<OperationRecord[]> = watched(endedRecords)
 
 /** The store has been read, so an empty list means none. */
 export const operationsLoaded: ReadonlyStore<boolean> = watched(loadedState)

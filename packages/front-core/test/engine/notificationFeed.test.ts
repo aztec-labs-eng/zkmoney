@@ -189,6 +189,43 @@ describe("bridge entries", () => {
     expect(failed).toMatchObject({ pending: false, severity: "error" })
   })
 
+  it("keeps an earlier claim's unread ending when the address is paid and claimed again", () => {
+    const first = {
+      inboxIndex: "3",
+      sweepTxHash: "0xs3",
+      netAmount: (20n * E18).toString(),
+      settledAt: NOW - 2 * HOUR,
+    }
+    const second = { ...first, inboxIndex: "4", sweepTxHash: "0xs4", settledAt: NOW - 5 }
+    const done = (index: string) => `bridge:sipaDeposit:${addr("d1")}:${index}:done`
+    const once = sources({ deposits: loaded([deposit({ sweeps: [first] } as never)]) })
+    expect(ids(once)).toEqual([done("3")])
+    const unread = seenAll(once)
+
+    const paidAgain = sources({
+      deposits: loaded([deposit({ phase: "sweeping", sweeps: [first] } as never)]),
+    })
+    expect(ids(paidAgain)).toEqual([`bridge:sipaDeposit:${addr("d1")}:inflight`, done("3")])
+
+    const claimedAgain = sources({
+      deposits: loaded([
+        deposit({ inboxIndex: "4", endTime: NOW - 5, sweeps: [first, second] } as never),
+      ]),
+    })
+    expect(ids(claimedAgain)).toEqual([done("3"), done("4")])
+    const shown = select(claimedAgain, new Map([...unread, ...seenAll(claimedAgain)]))
+    expect(shown.map((e) => [e.id, e.read])).toEqual([
+      [done("4"), false],
+      [done("3"), false],
+    ])
+    const earlier = shown.find((e) => e.id === done("3"))!
+    expect(earlier.timestampMs).toBe(NOW - 2 * HOUR)
+    expect(earlier.about).toMatchObject({
+      kind: "bridgeEnded",
+      item: { record: { inboxIndex: "3", sweepTxHash: "0xs3" } },
+    })
+  })
+
   it("states a waiting deposit's reason on its live row once shown", () => {
     const processing = new Map([[addr("d1"), { reason: { kind: "capacity" } }]]) as never
     const [live] = select(
@@ -414,6 +451,14 @@ describe("reorg notices", () => {
     ])
     const settled = sources({ operations: { ended: [op({ state: "settled" })], running: [] } })
     expect(select(settled, seenAll(settled, events), events).map((e) => e.id)).toContain(failed.id)
+  })
+
+  it("keeps a covered reorg notice hidden after its operation is read or cleared", () => {
+    const events = eventMap(failed)
+    for (const over of [{ readAt: NOW }, { readAt: NOW, dismissedAt: NOW }]) {
+      const s = sources({ operations: { ended: [op(over)], running: [] } })
+      expect(select(s, seenAll(s, events), events).map((e) => e.id)).not.toContain(failed.id)
+    }
   })
 
   it("drops a failure notice once its withdrawal burn is live again", () => {
