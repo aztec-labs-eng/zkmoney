@@ -1,6 +1,4 @@
 import { useEffect, useLayoutEffect, useState, useRef } from "react"
-import { parseUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   Icon,
   LiquidGlassPill,
@@ -257,7 +255,9 @@ export function HomeScreen() {
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
   const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
 
-  const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
+  const { walletAsset, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
+  // Exact, so funds on their way fold into it without moving a cent.
+  const mainAtomic = walletAsset?.balanceAtomic ?? 0n
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
   const address = loadWalletIdentity()?.address
@@ -295,7 +295,7 @@ export function HomeScreen() {
   const mainKnown =
     lock.checked && (frozen || (balanceKnown && !oldHoldings.pending && upgradesLoaded))
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const mainShown = frozen ? lock.main : parseUnits(walletBalance, DEFAULT_DECIMALS) + arriving.main
+  const mainShown = frozen ? lock.main : mainAtomic + arriving.main
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
@@ -698,7 +698,7 @@ export function HomeScreen() {
           apy={apy}
           balances={{
             savings: savings.position?.value,
-            main: balanceKnown ? parseUnits(walletBalance, DEFAULT_DECIMALS) : undefined,
+            main: balanceKnown ? mainAtomic : undefined,
           }}
           onMove={(amount) => openMove("in", String(amount))}
           onClose={() => setSheet(null)}

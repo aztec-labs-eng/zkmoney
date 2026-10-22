@@ -25,9 +25,11 @@ import {
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { historicChain } from "./historicTokenContext"
+import { sourceFrozenEscrows } from "./sourceFrozenEscrows"
 import { sourceSipaSources } from "./sourceSipaSources"
 import {
   countPendingWithdrawals,
@@ -35,7 +37,7 @@ import {
   type HistoricResidualSummary,
 } from "./historicResiduals"
 
-function pendingPaylinkService(checkSpent?: CheckSpent) {
+function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent) {
   const transactions = TransactionStorage.get(webStorage)
   return {
     transactions,
@@ -44,6 +46,7 @@ function pendingPaylinkService(checkSpent?: CheckSpent) {
       notificationStore: AppNotificationStore.get(webStorage),
       accountTransactions: () => transactions.getTransactions(),
       checkSpent,
+      ownsStorage: () => getActiveStorageId() === storageId,
     }),
   }
 }
@@ -54,8 +57,9 @@ export async function reconcilePendingPaylinks(
   wallet: ObsidionWallet,
   checkSpent?: CheckSpent,
 ): Promise<void> {
+  const storageId = getActiveStorageId()
   const sec = await chainSeconds(wallet)
-  if (sec != null) await pendingPaylinkService(checkSpent).pendingPaylinks.reconcile(sec)
+  if (sec != null) await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(sec)
 }
 
 export async function probeAccountResiduals(
@@ -72,6 +76,7 @@ export async function probeAccountResiduals(
 } | null> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
+  const storageId = getActiveStorageId()
   const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
@@ -83,11 +88,16 @@ export async function probeAccountResiduals(
     return { current, historic, residuals: [], pendingWithdrawals: 0, chainTimeUnknown: false }
   }
 
-  const { transactions, pendingPaylinks } = pendingPaylinkService()
+  const { transactions, pendingPaylinks } = pendingPaylinkService(storageId)
   const chainSec = await chainSeconds(wallet)
   const msk = await getAuthService().getSecretKey()
-  if (!msk) {
+  if (!msk || !storageId) {
     console.info("[migration] wallet locked — probe skipped")
+    return null
+  }
+  // The key and the link rows must be the account the probe started for.
+  if (getActiveStorageId() !== storageId) {
+    console.info("[migration] account changed — probe skipped")
     return null
   }
   const recipient = account.getAddress()
@@ -106,13 +116,16 @@ export async function probeAccountResiduals(
     historic,
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
-    frozenSource: async (tuple, depositDescriptors) =>
-      frozenSourceSummary({
+    frozenSource: async (tuple, depositDescriptors) => {
+      const chain = await chainFor(tuple)
+      return frozenSourceSummary({
         client: publicClient,
-        ...(await chainFor(tuple)),
+        ...chain,
         tuple,
         depositDescriptors,
-      }),
+        escrows: () => sourceFrozenEscrows({ chain, tuple, current, masterSecret: msk, storageId }),
+      })
+    },
     sipaDiscovery: {
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) =>
@@ -137,9 +150,22 @@ export async function probeAccountResiduals(
         ),
     },
   })
+  // A scan that outlived its account writes nothing; the next account's probe reads its own.
+  if (getActiveStorageId() !== storageId) {
+    console.info("[migration] account changed — probe results dropped")
+    return null
+  }
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
-  await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
+  const pending = found.flatMap((r) => r.paylinkCandidates)
+  await pendingPaylinks.recordPending(pending)
+  // A legacy row without a token matches every retired deployment: a live one's claim keeps it.
+  const claimed = new Set(pending.map((row) => row.txHash))
+  await pendingPaylinks.retire(
+    found.flatMap((r) =>
+      r.frozenLinks.flatMap((row) => (row.txHash && !claimed.has(row.txHash) ? [row.txHash] : [])),
+    ),
+  )
   return {
     current,
     historic,
