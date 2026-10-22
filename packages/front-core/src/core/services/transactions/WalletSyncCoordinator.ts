@@ -89,19 +89,24 @@ export class WalletSyncCoordinator {
   static refresh(): Promise<void> {
     const live = WalletSyncCoordinator.live()
     if (live) return live.link.wake()
-    if (!WalletSyncCoordinator.pending) {
-      let resolve!: () => void
-      const promise = new Promise<void>((r) => (resolve = r))
-      const timer = setTimeout(() => WalletSyncCoordinator.takePending()?.settle(), REFRESH_WAIT_MS)
-      WalletSyncCoordinator.pending = {
-        promise,
-        settle: () => {
-          clearTimeout(timer)
-          resolve()
-        },
-      }
-    }
+    WalletSyncCoordinator.pending ??= WalletSyncCoordinator.request()
     return WalletSyncCoordinator.pending.promise
+  }
+
+  /** A waiting `refresh()`: a pass that takes it settles it, and so does its own cap. */
+  private static request(): { promise: Promise<void>; settle: () => void } {
+    let resolve!: () => void
+    const promise = new Promise<void>((r) => (resolve = r))
+    const request = {
+      promise,
+      settle: () => {
+        clearTimeout(timer)
+        if (WalletSyncCoordinator.pending === request) WalletSyncCoordinator.pending = null
+        resolve()
+      },
+    }
+    const timer = setTimeout(request.settle, REFRESH_WAIT_MS)
+    return request
   }
 
   /** The balance alone at a fresh anchor; without a running task, same as `refresh()`. */

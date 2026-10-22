@@ -118,6 +118,31 @@ describe("transfer scan run lifecycle", () => {
   })
 
   it.each([
+    ["before the runtime starts", false],
+    ["while hidden", true],
+  ])(
+    "a refresh issued %s settles at its cap while the pass that took it hangs",
+    async (_, hide) => {
+      const h = harness()
+      h.reads.hang = true
+      if (hide) {
+        h.visible.set(false)
+        run(h)
+        await flush()
+      }
+      const early = WalletSyncCoordinator.refresh()
+      if (hide) h.visible.set(true)
+      else run(h)
+      await flush()
+      expect(h.reads.count).toBe(1)
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(await settled(early)).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await settled(early)).toBe(true)
+    },
+  )
+
+  it.each([
     ["hidden", (h: Harness, rt: Runtime) => (void rt, h.visible.set(false))],
     ["stopped", (_h: Harness, rt: Runtime) => rt.stop()],
   ])("a pass %s mid-read lets go of everything it holds at once", async (_, end) => {
