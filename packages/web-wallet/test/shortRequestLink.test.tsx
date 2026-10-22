@@ -21,7 +21,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  registerSponsorFpc: async () => ({}),
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   // Barretenberg's hash does not run under jsdom; the seed stands in for its secret.

@@ -23,7 +23,6 @@ import {
   linkSecret,
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkSeed,
-  registerSponsorFpc,
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
@@ -60,23 +59,17 @@ async function announceCode(
 ) {
   const { wallet, account, contractService } = deps
   const user = account.getAddress()
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  const fpcArtifact = await registerSponsorFpc(wallet, sponsor)
+  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
+    deps,
+    RAIL_REGISTERED,
+  )
   const secret = await linkSecret(LinkKind.Request, seed)
   const announce = await linkAnnounceInteraction(wallet, contractService, secret, bytes)
   const innerCalls = (await announce.request()).calls
-  const common = {
-    fpcAddress: sponsor.fpcAddress,
-    fpcArtifact,
-    railId: sponsor.railId,
-    policy: sponsor.policy,
-    user,
-    innerCalls,
-    // The locator matches the rail's `ByAny` entry: no class witness.
-    classWitnesses: [],
-  }
-  const payload = sponsor.subscribe
-    ? await buildClaimSubscribePayload({ ...common, gate: sponsor.subscribe.gate })
+  // The locator matches the rail's `ByAny` entry: no class witness.
+  const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
+  const payload = subscribe
+    ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
   // The operation is this tx's only record, and holds its hash once sent.
   const submission = trackSubmission(operationId, () => {})
@@ -86,7 +79,7 @@ async function announceCode(
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [user],
-      fee: claimFpcSponsoredFee(sponsor.policy, innerCalls),
+      fee: claimFpcSponsoredFee(policy, innerCalls),
       operationId,
     })
   } catch (e) {
@@ -96,7 +89,7 @@ async function announceCode(
   } finally {
     await submission.stop()
   }
-  if (sponsor.subscribe) noteSubscribed(account, sponsor.fpcAddress, sponsor.railId)
+  if (subscribe) noteSubscribed(account, fpcAddress, railId)
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */
