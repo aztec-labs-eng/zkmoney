@@ -20,6 +20,10 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({ oxideProfile: { portal: "0xcurrent" } }),
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({}),
