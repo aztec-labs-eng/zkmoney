@@ -73,15 +73,6 @@ vi.mock("../src/config/oxideTuple", async (original) => ({
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   readPaylinkNote: h.note,
-  TxLifecycleService: {
-    getInstance: () => ({
-      startTrackingTx: async () => "claim-row",
-      recordPreSubmitPaylinkRow: async () => {},
-      patchTxHashForQueue: async () => {},
-      completeTransaction: () => {},
-      failTransaction: () => {},
-    }),
-  },
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorRail: async () => ({ sponsor: { railId: 2, fpcAddress: {}, fpcArtifact: {} } }),

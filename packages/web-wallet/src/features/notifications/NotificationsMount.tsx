@@ -13,7 +13,6 @@ import {
   RegistrationNotificationProducer,
   ReorgNotificationProducer,
   SIPADepositStore,
-  TransactionStorage,
   TransferReceiveNotificationProducer,
   createReorgMonitor,
   getActiveNetworkId,
@@ -25,6 +24,7 @@ import {
   type UpgradePricing,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { getActivity } from "../../platform/storage/activity"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
@@ -48,10 +48,7 @@ export function NotificationsMount(): null {
 
   useEffect(() => {
     const notificationStore = AppNotificationStore.get(webStorage)
-    const accountTransactions = () =>
-      TransactionStorage.get(webStorage)
-        .getTransactions()
-        .catch(() => null)
+    const accountTransactions = async () => getActivity().rows.get()
     const producers = NotificationProducerRegistry.get()
     producers.register(
       BridgeNotificationProducer.get(bridgeActivityFeed(), notificationStore, {
@@ -96,7 +93,11 @@ export function NotificationsMount(): null {
 
   useEffect(() => {
     if (!obsidionWallet) return
-    const monitor = createReorgMonitor({ wallet: obsidionWallet, storage: webStorage })
+    const monitor = createReorgMonitor({
+      wallet: obsidionWallet,
+      storage: webStorage,
+      activity: getActivity(),
+    })
     // A pass costs a receipt read per watched payment, and nothing reads the result until the tab
     // is looked at again; returning to it runs a side-effect pass before the loop resumes.
     const unwatch = whenVisibilityChanges({

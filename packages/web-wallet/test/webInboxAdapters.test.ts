@@ -10,8 +10,11 @@ import {
   RequestReceiver,
   RequestStorage,
   TagValidationError,
-  TransactionStorage,
   TransferEventScanner,
+  createActivity,
+  createMemoryKv,
+  type Activity,
+  type TokenTransaction,
   XmtpInboxReceiverDriver,
   approvedContactTags,
   contactRowFromEntry,
@@ -55,11 +58,9 @@ function memStorage(): IStorageAdapter {
   }
 }
 
-/** Fresh TransactionStorage over in-memory storage, pre-seeded to skip the legacy migration. */
-async function freshTxStorage(storage: IStorageAdapter): Promise<TransactionStorage> {
-  ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
-  await storage.setItem("obsidion_transactions", "[]")
-  return TransactionStorage.get(storage)
+/** A fresh activity store over memory. */
+async function freshTxStorage(_storage: IStorageAdapter): Promise<Activity> {
+  return createActivity({ kv: createMemoryKv(), networkId: () => undefined })
 }
 
 const tags = { resolveL2: async () => ({ l2Address: SENDER_L2 }) }
@@ -77,7 +78,7 @@ function scannedEvent(overrides: Partial<ScannedTransferEvent> = {}): ScannedTra
 }
 
 function scannerOver(
-  txStorage: TransactionStorage,
+  txStorage: Activity,
   contacts: ReturnType<typeof createContactsByL2>,
   events: ScannedTransferEvent[],
   storage: IStorageAdapter,
@@ -152,8 +153,8 @@ describe("web chain-native transfer ingest", () => {
     await scanner.start(scanContext)
     scanner.stop()
 
-    const row = await txStorage.findByTxHash(TX_HASH)
-    expect(row).not.toBeNull()
+    const row = txStorage.byHash(TX_HASH) as TokenTransaction | undefined
+    expect(row).toBeDefined()
     expect(row!.to).toBe("bob")
     // Unknown sender attributes by the registry-verified meta tag and auto-adds to the contact book.
     expect(row!.from).toBe("alice")
@@ -182,8 +183,7 @@ describe("web chain-native transfer ingest", () => {
     await scanner.start(scanContext)
     await scanner.tickNow()
     scanner.stop()
-    const rows = JSON.parse((await storage.getItem("obsidion_transactions"))!) as unknown[]
-    expect(rows).toHaveLength(1)
+    expect(txStorage.rows.get()).toHaveLength(1)
   })
 })
 
@@ -228,7 +228,7 @@ describe("createContactsByL2", () => {
     )
     await scanner.start(scanContext)
     scanner.stop()
-    expect((await txStorage.findByTxHash(TX_HASH))!.from).toBe("ally")
+    expect((txStorage.byHash(TX_HASH) as TokenTransaction).from).toBe("ally")
   })
 })
 

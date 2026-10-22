@@ -22,7 +22,7 @@ import type {
 } from "@obsidion/sdk"
 import type { PaylinkTransaction } from "src/types"
 import type { IStorageAdapter } from "../../storages/adapter"
-import type { TransactionStorage } from "../../storages/TransactionStorage"
+import type { Activity } from "../../../engine/activity"
 import {
   buildTokenInTxService,
   TRANSFER_SCAN_REORG_MARGIN,
@@ -54,12 +54,8 @@ export interface PaylinkRescanDeps {
   /** The share URL the platform writes on a created row, so a rebuilt row opens the same way. */
   linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
   store: Pick<
-    TransactionStorage,
-    | "hasTxHash"
-    | "findByTxHash"
-    | "updateTransaction"
-    | "addRecoveredPaylinkTransaction"
-    | "addRecoveredPaylinkPayout"
+    Activity,
+    "hasTxHash" | "byHash" | "updateWhere" | "addRecoveredPaylink" | "addRecoveredPayout"
   >
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan when no cursor is stored. Default 1, the lowest PXE accepts. */
@@ -99,8 +95,8 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     if (!event.paylinkCreated || event.from.toLowerCase() !== me) continue
     const payout = payouts.get(event.to.toLowerCase())
     if (
-      (await deps.store.hasTxHash(event.txHash)) &&
-      (await deps.store.findByTxHash(event.txHash))?.action !== TokenActionEnum.SEND
+      deps.store.hasTxHash(event.txHash) &&
+      deps.store.byHash(event.txHash)?.action !== TokenActionEnum.SEND
     ) {
       // A PAY row from an earlier pass or another device: its payout may be newer than the row.
       if (payout && !deps.signal?.aborted) await settlePayout(deps, event, payout)
@@ -129,11 +125,12 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     if (deps.signal?.aborted) break
     const paylink = await deps.linkFor(params)
     if (deps.signal?.aborted) break
-    const { tx, inserted } = await deps.store.addRecoveredPaylinkTransaction({
+    const { tx, inserted } = deps.store.addRecoveredPaylink({
       networkId: deps.networkId,
       txHash: event.txHash,
       flavor: event.paylinkCreated.flavor,
       token: usdToken(deps, event.amount),
+      amountAtomic: BigInt(event.amount),
       timestamp,
       blockNumber: event.blockNumber,
       to: params.email,
@@ -189,19 +186,19 @@ async function settlePayout(
   const outcome = spentOutcome(funding, payout)
   const txHash = funding.txHash.toLowerCase()
   if (outcome === "refunded") {
-    await deps.store.updateTransaction(
+    deps.store.updateWhere(
       (tx) =>
         tx.action === PaylinkActionEnum.PAY &&
         tx.txHash?.toLowerCase() === txHash &&
         !(tx as PaylinkTransaction).isRefunded &&
         !(tx as PaylinkTransaction).isMigrated,
-      (tx) => {
-        const row = tx as PaylinkTransaction
-        row.isRefunded = true
-        row.isClaimed = false
-        row.refundTxHash = payout.txHash
-        row.paylink = undefined
-      },
+      (tx) => ({
+        ...(tx as PaylinkTransaction),
+        isRefunded: true,
+        isClaimed: false,
+        refundTxHash: payout.txHash,
+        paylink: undefined,
+      }),
     )
   }
   await writePayout(deps, funding, payout, outcome)
@@ -215,12 +212,13 @@ async function writePayout(
 ): Promise<void> {
   const timestamp = await blockTime(deps, payout.blockNumber)
   if (deps.signal?.aborted) return
-  await deps.store.addRecoveredPaylinkPayout({
+  deps.store.addRecoveredPayout({
     action: outcome === "refunded" ? PaylinkActionEnum.CLAIM_BACK : PaylinkActionEnum.CLAIM,
     networkId: deps.networkId,
     txHash: payout.txHash,
     flavor: funding.paylinkCreated!.flavor,
     token: usdToken(deps, payout.amount),
+    amountAtomic: BigInt(payout.amount),
     timestamp,
     blockNumber: payout.blockNumber,
     memo: payout.memo,

@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
+import type { KvOp, KvStore } from "@obsidion/front-core/dist/engine/kv.js"
 import type { ResolvedConfig } from "../config.ts"
 
 /**
  * File-backed `IStorageAdapter`: one JSON map per identity, atomic rename on write.
- * Backs every front-core store the bot mounts (contacts, transactions, requests,
- * issued connects, driver cursors).
+ * Backs every front-core store the bot mounts (contacts, activity, requests,
+ * issued connects, driver cursors). `kv` is a synchronous view of the same map.
  */
 /** The bot's per-identity store file (same layout as the identity dir). */
 export function botStorage(config: ResolvedConfig, tag: string): FileStorageAdapter {
@@ -15,9 +16,11 @@ export function botStorage(config: ResolvedConfig, tag: string): FileStorageAdap
 
 export class FileStorageAdapter implements IStorageAdapter {
   private map: Record<string, string>
+  readonly kv: KvStore
 
   constructor(private readonly path: string) {
     this.map = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {}
+    this.kv = this.createKv()
   }
 
   async getItem(key: string): Promise<string | null> {
@@ -25,17 +28,60 @@ export class FileStorageAdapter implements IStorageAdapter {
   }
 
   async setItem(key: string, value: string): Promise<void> {
-    this.map[key] = value
-    this.flush()
+    this.apply([[key, value]])
   }
 
   async removeItem(key: string): Promise<void> {
-    delete this.map[key]
-    this.flush()
+    this.apply([[key, null]])
   }
 
   async clear(): Promise<void> {
     this.map = {}
+    this.flush()
+  }
+
+  /** Writes land in the file before the call returns, so every write is durable. */
+  private createKv(): KvStore {
+    let staged: Map<string, string | null> | undefined
+    const write = (ops: readonly KvOp[]) => {
+      if (!staged) return this.apply(ops)
+      for (const [key, value] of ops) staged.set(key, value)
+    }
+    return {
+      getItem: (key) => (staged?.has(key) ? (staged.get(key) as string | null) : (this.map[key] ?? null)),
+      keys: () => {
+        const keys = new Set(Object.keys(this.map))
+        for (const [key, value] of staged ?? []) {
+          if (value === null) keys.delete(key)
+          else keys.add(key)
+        }
+        return [...keys]
+      },
+      setItem: (key, value) => write([[key, value]]),
+      removeItem: (key) => write([[key, null]]),
+      commitTransaction: async (ops) => write(ops),
+      batch: (fn) => {
+        if (staged) {
+          fn()
+          return Promise.resolve()
+        }
+        staged = new Map()
+        try {
+          fn()
+          this.apply([...staged])
+        } finally {
+          staged = undefined
+        }
+        return Promise.resolve()
+      },
+    }
+  }
+
+  private apply(ops: readonly KvOp[]): void {
+    for (const [key, value] of ops) {
+      if (value === null) delete this.map[key]
+      else this.map[key] = value
+    }
     this.flush()
   }
 

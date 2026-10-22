@@ -1,5 +1,5 @@
 import type { PaylinkTransaction, Transaction } from "src/types"
-import { TransactionStorage } from "../../storages/TransactionStorage"
+import type { Activity } from "../../../engine/activity"
 import { getActiveNetworkId } from "../../activeNetworkId"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isRefundInFlight } from "./refundInFlight"
@@ -13,13 +13,13 @@ import { logger } from "src/utils/logger"
  * The on-chain primitive (`isPaylinkClaimed`) only proves the paylink note's
  * nullifier was SPENT — claim, refund-pre-claim, and refund-post-claim all spend
  * the same note. So a spent candidate is treated as a recipient claim ONLY when
- * no local refund signal is present. The candidate filter (and the serialized
+ * no local refund signal is present. The candidate filter (and the
  * write predicate) exclude rows that are already refunded or have a refund in
  * flight; completed refunds are excluded for free because the refund flow scrubs
  * the row's `paylink` (and a candidate must carry a decodable `paylink`).
  *
  * `isClaimed` is written monotonically and the `paylinkClaimed` event fires only
- * on the genuine unclaimed -> claimed transition (the serialized update returns
+ * on the genuine unclaimed -> claimed transition (the update returns
  * `true` exactly once). The one reverse path is `demotePaylinkClaim` (reorg),
  * which bumps the row's `reorgEpoch` so an in-flight sweep cannot re-flip it.
  * `reconcile()` drives it via a reverse leg over claimed rows: an UNSPENT read
@@ -30,20 +30,13 @@ import { logger } from "src/utils/logger"
 /** Maps a candidate row's `txHash` to whether its note is spent on-chain. */
 export type CheckSpent = (rows: PaylinkTransaction[]) => Promise<Map<string, boolean>>
 
-/** Storage surface the reconciler needs — satisfied by `TransactionStorage`. */
-export interface ReconcilerStorage {
-  getTransactions(): Promise<Transaction[]>
-  updateTransaction(
-    predicate: (tx: Transaction) => boolean,
-    updater: (tx: Transaction) => void,
-  ): Promise<boolean>
-}
+/** The activity surface the reconciler needs. */
+export type ReconcilerStorage = Pick<Activity, "rows" | "updateWhere">
 
 export interface PaylinkClaimReconcilerDeps {
   /** Injected on-chain spend check (one batched read per call). */
   checkSpent: CheckSpent
-  /** Defaults to the `TransactionStorage` singleton. */
-  storage?: ReconcilerStorage
+  storage: ReconcilerStorage
   /** Active account at the time of the sweep; used to drop writes after a switch. */
   getActiveAccount?: () => string | undefined
 }
@@ -93,20 +86,14 @@ function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
 
 /**
  * Monotonic migrated flip for a row whose escrow the migration exited and whose refund landed on
- * L1. Same serialized shape as the claim flip: the predicate re-checks live state inside the
- * storage mutex, so a claim/refund that won the race aborts it. Emits NO `paylinkClaimed`.
- * Returns `true` exactly once, on the genuine transition.
+ * L1. The predicate re-checks live state, so a claim/refund that won the race aborts it. Emits NO
+ * `paylinkClaimed`. Returns `true` exactly once, on the genuine transition.
  */
-export async function markPaylinkMigrated(
-  txHash: string,
-  storage: ReconcilerStorage = TransactionStorage.get(),
-): Promise<boolean> {
-  return storage.updateTransaction(
+export function markPaylinkMigrated(txHash: string, storage: ReconcilerStorage): boolean {
+  return storage.updateWhere(
     (tx) =>
       isPaylinkRow(tx) && tx.txHash === txHash && !tx.isMigrated && !tx.isClaimed && !tx.isRefunded,
-    (tx) => {
-      ;(tx as PaylinkTransaction).isMigrated = true
-    },
+    (tx) => ({ ...(tx as PaylinkTransaction), isMigrated: true }),
   )
 }
 
@@ -118,24 +105,20 @@ export async function markPaylinkMigrated(
  * claimed -> unclaimed transition, which also emits `paylinkClaimDemoted` so the
  * notification layer can issue a corrective notice.
  */
-export async function demotePaylinkClaim(
+export function demotePaylinkClaim(
   txHash: string,
-  storage: ReconcilerStorage = TransactionStorage.get(),
+  storage: ReconcilerStorage,
   /** When set, the demote only lands if the row's epoch still matches — the
    * reverse leg's stale-observation fence. */
   expectedEpoch?: number,
-): Promise<boolean> {
-  const demoted = await storage.updateTransaction(
+): boolean {
+  const demoted = storage.updateWhere(
     (tx) =>
       isPaylinkRow(tx) &&
       tx.txHash === txHash &&
       tx.isClaimed === true &&
       (expectedEpoch === undefined || (tx.reorgEpoch ?? 0) === expectedEpoch),
-    (tx) => {
-      const row = tx as PaylinkTransaction
-      row.isClaimed = false
-      row.reorgEpoch = (row.reorgEpoch ?? 0) + 1
-    },
+    (tx) => ({ ...tx, isClaimed: false, reorgEpoch: (tx.reorgEpoch ?? 0) + 1 }) as Transaction,
   )
   if (demoted) globalEventEmitter.emitPaylinkClaimDemoted({ txHash })
   return demoted
@@ -148,7 +131,7 @@ export class PaylinkClaimReconciler {
 
   constructor(deps: PaylinkClaimReconcilerDeps) {
     this.checkSpent = deps.checkSpent
-    this.storage = deps.storage ?? TransactionStorage.get()
+    this.storage = deps.storage
     this.getActiveAccount = deps.getActiveAccount
   }
 
@@ -156,9 +139,9 @@ export class PaylinkClaimReconciler {
    * reorg recheck over claimed rows. Never throws. */
   public async reconcile(): Promise<void> {
     try {
-      const all = await this.storage.getTransactions()
+      const all = this.storage.rows.get()
       const rows = all.filter(isPaylinkRow)
-      await this.settleSubmittedRefunds(rows, all)
+      this.settleSubmittedRefunds(rows, all)
       await this.reconcileCandidates(
         rows.filter(isCandidate),
         rows.filter(isClaimedRecheckCandidate),
@@ -173,31 +156,22 @@ export class PaylinkClaimReconciler {
    * other. This carries that outcome back, so a refund whose tab closed mid-flight still reads as
    * refunded — or as refundable again if it was dropped.
    */
-  private async settleSubmittedRefunds(
-    rows: PaylinkTransaction[],
-    all: Transaction[],
-  ): Promise<void> {
+  private settleSubmittedRefunds(rows: PaylinkTransaction[], all: readonly Transaction[]): void {
     for (const row of rows) {
       if (!row.refundTxHash || row.isRefunded || row.isMigrated) continue
       const refund = all.find((tx) => tx !== row && tx.txHash === row.refundTxHash)
       if (!refund || refund.status === "pending") continue
       const landed = refund.status === "success"
-      await this.storage.updateTransaction(
+      this.storage.updateWhere(
         (tx) =>
           isPaylinkRow(tx) &&
           tx.txHash === row.txHash &&
           tx.refundTxHash === row.refundTxHash &&
           !tx.isRefunded,
-        (tx) => {
-          const ptx = tx as PaylinkTransaction
-          if (landed) {
-            ptx.isRefunded = true
-            ptx.paylink = undefined
-          } else {
-            ptx.refundTxHash = undefined
-            ptx.refundKind = undefined
-          }
-        },
+        (tx) =>
+          landed
+            ? { ...(tx as PaylinkTransaction), isRefunded: true, paylink: undefined }
+            : { ...(tx as PaylinkTransaction), refundTxHash: undefined, refundKind: undefined },
       )
     }
   }
@@ -205,7 +179,8 @@ export class PaylinkClaimReconciler {
   /** Recheck a single row by `txHash` (the detail-open / tap path). Never throws. */
   public async reconcileTxHash(txHash: string): Promise<void> {
     try {
-      const row = (await this.storage.getTransactions())
+      const row = this.storage.rows
+        .get()
         .filter(isPaylinkRow)
         .find((r) => r.txHash === txHash && isCandidate(r))
       if (row) await this.reconcileCandidates([row])
@@ -240,10 +215,10 @@ export class PaylinkClaimReconciler {
       // the active account changed out from under it.
       if (accountAtStart !== undefined && this.getActiveAccount?.() !== accountAtStart) return
       try {
-        // The serialized update re-checks the live row, so a refund that started
+        // The update re-checks the live row, so a refund that started
         // between the read and this write (the claim-vs-refund race) aborts the
         // flip. Returns `true` only on the genuine unclaimed -> claimed transition.
-        const flipped = await this.storage.updateTransaction(
+        const flipped = this.storage.updateWhere(
           (tx) =>
             isPaylinkRow(tx) &&
             tx.txHash === row.txHash &&
@@ -252,9 +227,7 @@ export class PaylinkClaimReconciler {
             !tx.isMigrated &&
             (tx.reorgEpoch ?? 0) === epochAtRead.get(row.txHash) &&
             !isRefundInFlight(tx.payToEmailSecret ?? ""),
-          (tx) => {
-            ;(tx as PaylinkTransaction).isClaimed = true
-          },
+          (tx) => ({ ...(tx as PaylinkTransaction), isClaimed: true }),
         )
         if (flipped) globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash })
       } catch (error) {
@@ -268,7 +241,7 @@ export class PaylinkClaimReconciler {
       if (spent.get(row.txHash) !== false) continue
       if (accountAtStart !== undefined && this.getActiveAccount?.() !== accountAtStart) return
       try {
-        await demotePaylinkClaim(row.txHash, this.storage, epochAtRead.get(row.txHash))
+        demotePaylinkClaim(row.txHash, this.storage, epochAtRead.get(row.txHash))
       } catch (error) {
         console.warn("[PaylinkClaimReconciler] row demote failed:", row.txHash, error)
       }

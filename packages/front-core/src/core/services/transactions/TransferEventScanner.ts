@@ -452,15 +452,16 @@ export class TransferEventScanner {
     if (
       action === "receive" &&
       event.paylinkPayout &&
-      this.opts.transactionStore.addRecoveredPaylinkPayout
+      this.opts.transactionStore.addRecoveredPayout
     ) {
       const timestamp = await this.timestampOf(event)
       if (!this.running || this.context !== ctx) return
-      const written = await this.opts.transactionStore.addRecoveredPaylinkPayout({
+      const written = await this.opts.transactionStore.addRecoveredPayout({
         action: PaylinkActionEnum.CLAIM,
         txHash: event.txHash,
         flavor: event.paylinkPayout.flavor,
         token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+        amountAtomic: BigInt(event.amount),
         timestamp,
         blockNumber: event.blockNumber,
         memo: event.memo,
@@ -490,7 +491,7 @@ export class TransferEventScanner {
     const timestamp = await this.timestampOf(event)
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
     if (!this.running || this.context !== ctx) return
-    const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
+    const { inserted } = await this.opts.transactionStore.upsertScanned({
       action,
       txHash: event.txHash,
       from: action === "receive" ? counterparty : ctx.accountTag,
@@ -501,7 +502,7 @@ export class TransferEventScanner {
       memo: event.memo,
       blockNumber: event.blockNumber,
       requestId: event.requestId,
-      amountAtomic: event.amount,
+      amountAtomic: BigInt(event.amount),
       networkId: ctx.networkId,
     })
     if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)

@@ -23,7 +23,9 @@ import type {
   RequestTerminalStatus,
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import { TransactionStorage } from "@obsidion/front-core/dist/core/storages/TransactionStorage.js"
+import { createActivity, type Activity } from "@obsidion/front-core/dist/engine/activity.js"
+import { globalEventEmitter } from "@obsidion/front-core/dist/core/services/GlobalEventEmitter.js"
+import { getActiveNetworkId } from "@obsidion/front-core/dist/core/activeNetworkId.js"
 import { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
 import { IssuedConnectStorage } from "@obsidion/front-core/dist/core/storages/IssuedConnectStorage.js"
 import { resolveTagViaRegistry } from "@obsidion/front-core/dist/oxide/registryTagResolution.js"
@@ -52,7 +54,7 @@ export interface InboxPipeline {
   driver: XmtpInboxReceiverDriver
   scanner: TransferEventScanner
   contacts: ContactStorage
-  transactions: TransactionStorage
+  transactions: Activity
   requests: RequestStorage
   issuedConnects: IssuedConnectStorage
   resolveTag(tag: string): Promise<RegistryTagResolution>
@@ -111,7 +113,11 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const resolveTag = makeResolveTag(config)
 
   const contacts = ContactStorage.get(storage)
-  const transactions = TransactionStorage.get(storage)
+  const transactions = createActivity({
+    kv: storage.kv,
+    networkId: getActiveNetworkId,
+    onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
+  })
   const requests = new RequestStorage(storage)
   const issuedConnects = IssuedConnectStorage.get(storage)
 
@@ -133,8 +139,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     storage,
     transactionStore: {
       hasTxHash: (txHash) => transactions.hasTxHash(txHash),
-      addIncomingTokenTransaction: async (input) => {
-        const row = await transactions.addIncomingTokenTransaction(input)
+      upsertScanned: (input) => {
+        const row = transactions.upsertScanned(input)
         hooks?.onTransferStored?.(input)
         return row
       },
@@ -200,7 +206,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       applyStatus: (id, status, txHash) =>
         requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
     },
-    transactions,
+    transactions.rows,
   )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({

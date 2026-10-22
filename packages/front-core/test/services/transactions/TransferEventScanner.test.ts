@@ -85,14 +85,14 @@ function harness(opts: {
     transactionStore: {
       hasTxHash: async (h) =>
         (opts.otherRowHashes ?? []).includes(h.toLowerCase()) || rows.has(h.toLowerCase()),
-      addIncomingTokenTransaction: async (input) => {
+      upsertScanned: async (input) => {
         if (opts.addThrows?.()) throw new Error("store write failed")
         adds.push(input)
         const tx = fakeIncomingTokenTx(input)
         rows.set(input.txHash.toLowerCase(), tx)
         return { tx, inserted: true }
       },
-      addRecoveredPaylinkPayout: async (input) => {
+      addRecoveredPayout: async (input) => {
         payouts.push(input)
         rows.set(
           input.txHash.toLowerCase(),
@@ -217,7 +217,7 @@ describe("TransferEventScanner", () => {
       to: "me",
       memo: "hi",
       requestId: "0x" + "0c".repeat(32),
-      amountAtomic: "5000000",
+      amountAtomic: 5_000_000n,
       blockNumber: 10,
       timestamp: 10_000,
     })
@@ -309,7 +309,7 @@ describe("TransferEventScanner", () => {
       to: ALICE,
       senderL2Address: ME,
       memo: "rent",
-      amountAtomic: "5000000",
+      amountAtomic: 5_000_000n,
       blockNumber: 10,
     })
     expect(h.registered).toEqual([])

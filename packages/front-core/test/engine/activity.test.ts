@@ -1,0 +1,304 @@
+import { describe, expect, it, vi } from "vitest"
+import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
+import { createActivity } from "../../src/engine/activity"
+import { createMemoryKv, type KvStore } from "../../src/engine/kv"
+import { TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
+import type { PaylinkTransaction, TokenTransaction } from "../../src/types/transactions"
+
+const token = {
+  address: "0xtoken",
+  name: "USD",
+  symbol: "USD",
+  decimals: 6,
+  logo: "",
+  amount: 1.5,
+  price: 1,
+}
+
+const pendingSend = (over: Partial<TokenTransaction> = {}): TokenTransaction => ({
+  id: "op-1",
+  operationId: "op-1",
+  action: "send",
+  token,
+  amountAtomic: 1_500_000n,
+  timestamp: 1_000,
+  status: "pending",
+  txHash: "",
+  ...over,
+})
+
+const scanned = (over: Record<string, unknown> = {}) => ({
+  txHash: "0xAA",
+  from: "@alice",
+  senderL2Address: "0xalice",
+  to: "@me",
+  token,
+  amountAtomic: 1_500_000n,
+  timestamp: 2_000,
+  ...over,
+})
+
+const link = {
+  flavor: "direct" as const,
+  token,
+  amountAtomic: 1n,
+  timestamp: 1,
+  blockNumber: 1,
+  payToEmailSecret: "s",
+  obsidionAccountAddress: "0xme",
+  tokenAddress: "0xtoken",
+  paylink: "url",
+  fallbackSecret: "f",
+  networkId: "net",
+}
+
+function open(kv: KvStore = createMemoryKv(), onIncoming = vi.fn()) {
+  return { activity: createActivity({ kv, networkId: () => "net", onIncoming }), kv, onIncoming }
+}
+
+/** Commits wait for `release`; background writes do not. */
+function gatedKv() {
+  const inner = createMemoryKv()
+  const waiting: (() => void)[] = []
+  const kv: KvStore = {
+    ...inner,
+    commitTransaction: (ops) =>
+      new Promise((resolve) => waiting.push(() => void inner.commitTransaction(ops).then(resolve))),
+  }
+  return { kv, inner, release: () => waiting.splice(0).forEach((go) => go()) }
+}
+
+async function isSettled(p: Promise<unknown>): Promise<boolean> {
+  let done = false
+  void p.then(() => (done = true))
+  await new Promise((r) => setTimeout(r, 0))
+  return done
+}
+
+describe("activity: the submit boundary", () => {
+  it("resolves insertPending only once durable, with the row readable at once", async () => {
+    const gate = gatedKv()
+    const { activity } = open(gate.kv)
+    gate.release()
+    const insert = activity.insertPending(pendingSend())
+    expect(activity.get("op-1")?.networkId).toBe("net")
+    expect(await isSettled(insert)).toBe(false)
+    gate.release()
+    expect(await isSettled(insert)).toBe(true)
+    expect(gate.inner.getItem("acct/activity/op-1")).not.toBeNull()
+  })
+
+  it("resolves setHash only once durable and stamps the hash once", async () => {
+    const gate = gatedKv()
+    const { activity } = open(gate.kv)
+    gate.release()
+    const insert = activity.insertPending(pendingSend())
+    gate.release()
+    await insert
+    const stamp = activity.setHash("op-1", "0xBEEF")
+    expect(activity.byHash("0xbeef")?.id).toBe("op-1")
+    expect(activity.get("op-1")?.detailedStatus).toBe(QueueStatus.MINING)
+    expect(await isSettled(stamp)).toBe(false)
+    gate.release()
+    expect(await stamp).toBe(true)
+    expect(await activity.setHash("op-1", "0xOTHER")).toBe(true)
+    expect(activity.get("op-1")?.txHash).toBe("0xBEEF")
+    expect(await activity.setHash("missing", "0x1")).toBe(false)
+  })
+})
+
+describe("activity: rows by hash", () => {
+  it("files a scanned transfer once, and never beside the row this device started", async () => {
+    const { activity, onIncoming } = open()
+    await activity.insertPending(pendingSend())
+    await activity.setHash("op-1", "0xAA")
+    expect(activity.upsertScanned(scanned({ action: "send" })).inserted).toBe(false)
+    const receive = activity.upsertScanned(scanned({ txHash: "0xBB" }))
+    expect(receive).toMatchObject({ inserted: true, tx: { id: "0xbb", amountAtomic: 1_500_000n } })
+    const replay = activity.upsertScanned(scanned({ txHash: "0xbb", from: "@mallory" }))
+    expect(replay.tx.from).toBe("@alice")
+    expect(onIncoming).toHaveBeenCalledTimes(1)
+    expect(activity.rows.get().map((r) => r.id)).toEqual(["op-1", "0xbb"])
+  })
+
+  it("knows a refund's hash, and fills a missing memo", () => {
+    const { activity } = open()
+    activity.addRecoveredPaylink({
+      ...link,
+      txHash: "0xPAY",
+      isRefunded: true,
+      refundTxHash: "0xR",
+    })
+    expect(activity.hasTxHash("0xr")).toBe(true)
+    expect((activity.byHash("0xpay") as PaylinkTransaction).paylink).toBeUndefined()
+    expect(activity.backfillMemo("0xpay", "hi")).toBe(true)
+    expect(activity.backfillMemo("0xpay", "again")).toBe(false)
+  })
+
+  it("upgrades a scanned send to a recovered link and a scanned receive to a payout, in place", () => {
+    const { activity } = open()
+    activity.upsertScanned(scanned({ action: "send", txHash: "0x01" }))
+    activity.upsertScanned(scanned({ txHash: "0x02" }))
+    const created = activity.addRecoveredPaylink({ ...link, txHash: "0x01" })
+    expect(created).toMatchObject({
+      inserted: true,
+      tx: { id: "0x01", action: PaylinkActionEnum.PAY },
+    })
+    expect(activity.addRecoveredPaylink({ ...link, txHash: "0x01" }).inserted).toBe(false)
+    const payout = { ...link, action: PaylinkActionEnum.CLAIM as const }
+    expect(activity.addRecoveredPayout({ ...payout, txHash: "0x02" })).toBe(true)
+    expect(activity.addRecoveredPayout({ ...payout, txHash: "0x01" })).toBe(false)
+    expect(activity.rows.get().map((r) => r.action)).toEqual([
+      PaylinkActionEnum.PAY,
+      PaylinkActionEnum.CLAIM,
+    ])
+  })
+})
+
+describe("activity: lifecycle", () => {
+  it("fails only this device's hashless rows older than the cutoff", async () => {
+    const { activity } = open()
+    await activity.insertPending(pendingSend({ timestamp: 100 }))
+    await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2", timestamp: 900 }))
+    await activity.insertPending(pendingSend({ id: "op-3", operationId: "op-3", timestamp: 100 }))
+    await activity.setHash("op-3", "0x3")
+    activity.upsertScanned(scanned({ timestamp: 100 }))
+    expect(activity.failInterrupted(1_000, 500).map((r) => r.id)).toEqual(["op-1"])
+    expect(activity.get("op-1")).toMatchObject({
+      status: "failed",
+      failure: { code: "tx.interrupted" },
+    })
+  })
+
+  it("settles and fails rows", async () => {
+    const { activity } = open()
+    await activity.insertPending(pendingSend())
+    activity.settle("op-1", "0x9")
+    expect(activity.get("op-1")).toMatchObject({ status: "success", txHash: "0x9" })
+    activity.fail("op-1", { code: "tx.failed", detail: "boom" })
+    expect(activity.get("op-1")).toMatchObject({ status: "failed", failure: { code: "tx.failed" } })
+  })
+
+  it("fences a stale settle after a reorg demote", () => {
+    const { activity } = open()
+    activity.upsertScanned(scanned())
+    const { reorgEpoch } = activity.demoteByTxHash("0xaa")
+    expect(activity.byHash("0xaa")?.status).toBe("pending")
+    activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5)
+    expect(activity.byHash("0xaa")?.status).toBe("pending")
+    activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
+    expect(activity.byHash("0xaa")).toMatchObject({ status: "success", endTime: 5 })
+    expect(activity.demoteByTxHash("0xaa", { terminal: "failed" })).toEqual({
+      matched: true,
+      reorgEpoch: 2,
+    })
+    expect(activity.byHash("0xaa")?.status).toBe("failed")
+  })
+
+  it("keeps its rows across a reopen", async () => {
+    const kv = createMemoryKv()
+    const first = open(kv).activity
+    await first.insertPending(pendingSend())
+    first.upsertScanned(scanned())
+    expect(open(kv).activity.rows.get()).toEqual(first.rows.get())
+  })
+})
+
+describe("activity: migration from the legacy blob", () => {
+  const interrupted =
+    "This payment was interrupted before it was sent. The amount is still in your balance."
+  const legacy = [
+    {
+      action: "send",
+      token,
+      timestamp: 1,
+      status: "failed",
+      txHash: "",
+      queueId: "op-a",
+      error: interrupted,
+    },
+    {
+      action: "send",
+      token,
+      timestamp: 2,
+      status: "failed",
+      txHash: "",
+      queueId: "op-b",
+      error: "boom",
+    },
+    {
+      action: "receive",
+      token,
+      timestamp: 3,
+      status: "success",
+      txHash: "0xC",
+      amountAtomic: "42",
+    },
+    {
+      action: "send",
+      token: { ...token, amount: 0.1, decimals: 18 },
+      timestamp: 4,
+      status: "success",
+      txHash: "0xD",
+      toTag: "bob",
+      kind: "send",
+    },
+    {
+      action: PaylinkActionEnum.PAY,
+      emailPaymentAction: PaylinkActionEnum.PAY,
+      token,
+      timestamp: 5,
+      status: "pending",
+      txHash: "",
+      to: "a@b.co",
+      operationId: "op-e",
+      queueId: "q-e",
+    },
+    { action: "contract_call", timestamp: 6, status: "success", txHash: "" },
+  ]
+
+  it("carries every row, keyed and converted, and leaves the legacy key in place", async () => {
+    const kv = createMemoryKv()
+    kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
+    const { activity } = open(kv)
+    await activity.ready
+    const byId = new Map(activity.rows.get().map((r) => [r.id, r]))
+    expect([...byId.keys()]).toEqual(["op-a", "op-b", "0xc", "0xd", "op-e", "legacy-6-5"])
+    expect(byId.get("op-a")).toMatchObject({
+      operationId: "op-a",
+      failure: { code: "tx.interrupted" },
+    })
+    expect(byId.get("op-b")?.failure).toEqual({ code: "tx.failed", detail: "boom" })
+    expect(byId.get("0xc")?.amountAtomic).toBe(42n)
+    expect(byId.get("0xd")).toMatchObject({ amountAtomic: 10n ** 17n, toTag: "bob" })
+    expect(byId.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
+    expect(byId.get("legacy-6-5")?.amountAtomic).toBe(0n)
+    for (const row of byId.values()) expect(row).not.toHaveProperty("queueId")
+    expect(kv.getItem(TRANSACTIONS_STORAGE_KEY)).not.toBeNull()
+    expect(kv.getItem("acct/meta/activity")).toBe("1")
+  })
+
+  it("reads the legacy key once", () => {
+    const kv = createMemoryKv()
+    kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
+    open(kv)
+    kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([{ ...legacy[2], txHash: "0xNEW" }]))
+    expect(open(kv).activity.byHash("0xnew")).toBeUndefined()
+  })
+
+  it("keeps saved rows when the import runs again after its version write was lost", () => {
+    const kv = createMemoryKv()
+    kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
+    const first = open(kv).activity
+    first.settle("op-e", "0xE")
+    kv.removeItem("acct/meta/activity")
+    expect(open(kv).activity.get("op-e")).toMatchObject({ status: "success", txHash: "0xE" })
+  })
+
+  it("opens empty from a malformed or missing blob", () => {
+    const kv = createMemoryKv()
+    kv.setItem(TRANSACTIONS_STORAGE_KEY, "{not json")
+    expect(open(kv).activity.rows.get()).toEqual([])
+    expect(open().activity.rows.get()).toEqual([])
+  })
+})

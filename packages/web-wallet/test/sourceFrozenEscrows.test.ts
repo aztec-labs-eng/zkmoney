@@ -27,17 +27,19 @@ vi.mock("@obsidion/sdk", () => ({
   PaylinkService: class {},
   TokenService: { create: async () => ({}) },
 }))
-vi.mock("@obsidion/front-core", () => ({
-  TRANSACTIONS_STORAGE_KEY: "obsidion_transactions",
-  TransactionStorage: {
-    get: () => ({
-      getTransactions: async () => {
+vi.mock("../src/platform/storage/activity", () => ({
+  getActivity: () => ({
+    rows: {
+      get: () => {
         h.reads++
         return h.rows
       },
-    }),
-  },
-  markPaylinkMigrated: async (txHash: string) => {
+    },
+  }),
+}))
+vi.mock("@obsidion/front-core", () => ({
+  TRANSACTIONS_STORAGE_KEY: "obsidion_transactions",
+  markPaylinkMigrated: (txHash: string) => {
     h.marked.push(txHash)
     return true
   },

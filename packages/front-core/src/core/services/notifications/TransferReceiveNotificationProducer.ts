@@ -8,8 +8,8 @@
  *     (multiple events per record).
  *   - Receives are one event per record by design — the producer
  *     subscribes directly to `globalEventEmitter.incomingTransfer`,
- *     emitted from `TransactionStore.addIncomingTokenTransaction`
- *     after the lock-protected write. `AppNotificationStore.createIfAbsent`
+ *     emitted when the activity store first files a receive.
+ *     `AppNotificationStore.createIfAbsent`
  *     id-keyed dedup keeps duplicate emissions idempotent.
  *
  * Startup reconciliation: on `start()`, scans the active account's
@@ -51,7 +51,7 @@ export interface TransferReceiveNotificationProducerOptions {
    * reconciliation. Returning `null` / empty is fine — the producer
    * skips reconciliation and just subscribes to the event stream.
    */
-  accountTransactions: () => Promise<Transaction[] | null>
+  accountTransactions: () => Promise<readonly Transaction[] | null>
   /** Where this device first scanned the account; undefined hides nothing. */
   joined?: () => Promise<TransferScanJoined | undefined>
   /** Test seam; defaults to `Date.now`. */
@@ -200,7 +200,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
   }
 
   private async reconcile(): Promise<void> {
-    let transactions: Transaction[] | null
+    let transactions: readonly Transaction[] | null
     try {
       transactions = await this.opts.accountTransactions()
     } catch (err) {

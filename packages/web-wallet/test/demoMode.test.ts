@@ -242,27 +242,24 @@ describe("seeded session", () => {
 
   it("seeds the empty scenario with a known zero balance and no transactions", async () => {
     await seed("empty")
-    const { BalanceStorage, TransactionStorage } = await import("@obsidion/front-core")
+    const { BalanceStorage } = await import("@obsidion/front-core")
     const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../src/dev/demoFixtures")
     const { getConfig } = await import("../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
-    const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
-    expect(await TransactionStorage.get(new WebStorageAdapter()).getTransactions()).toEqual([])
+    expect((await import("../src/platform/storage/activity")).getActivity().rows.get()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
     await seed("fresh")
-    const { SIPADepositStore, TransactionStorage, WithdrawalStorage } = await import(
-      "@obsidion/front-core"
-    )
+    const { SIPADepositStore, WithdrawalStorage } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const adapter = new WebStorageAdapter()
     await SIPADepositStore.get(adapter).load()
     await WithdrawalStorage.get(adapter).load()
     expect(SIPADepositStore.get().list()).toEqual([])
     expect(WithdrawalStorage.get().list()).toEqual([])
-    expect(await TransactionStorage.get(adapter).getTransactions()).toEqual([])
+    expect((await import("../src/platform/storage/activity")).getActivity().rows.get()).toEqual([])
   })
 })
 
@@ -453,22 +450,23 @@ describe("activity scenario", () => {
       ContactStorage,
       RequestStorage,
       SIPADepositStore,
-      TransactionStorage,
       WithdrawalStorage,
+      SEND_SUBMIT_TIMEOUT_MS,
     } = await import("@obsidion/front-core")
+    const { getActivity } = await import("../src/platform/storage/activity")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const adapter = new WebStorageAdapter()
     await SIPADepositStore.get(adapter).load()
     await WithdrawalStorage.get(adapter).load()
 
-    const transactions = await TransactionStorage.get(adapter).getTransactions()
+    const transactions = getActivity().rows.get()
     expect(transactions.map((tx) => tx.status)).toContain("pending")
     expect(transactions.map((tx) => tx.status)).toContain("failed")
     // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
-    const failed = await TransactionStorage.get(adapter).failInterruptedSends()
-    expect(failed.map((tx) => tx.queueId)).toEqual(["demo-send-interrupted"])
+    const failed = getActivity().failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
+    expect(failed.map((tx) => tx.operationId)).toEqual(["demo-send-interrupted"])
     expect(
-      (await TransactionStorage.get(adapter).getTransactions()).filter(
+      getActivity().rows.get().filter(
         (tx) => tx.status === "pending" && !tx.txHash,
       ),
     ).toHaveLength(1)
@@ -495,9 +493,8 @@ describe("activity scenario", () => {
 
   it("writes a sender tag, never an address, on every receive", async () => {
     await seed("activity")
-    const { TransactionStorage, validateAddress } = await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
-    const rows = (await TransactionStorage.get(new WebStorageAdapter()).getTransactions()).filter(
+    const { validateAddress } = await import("@obsidion/front-core")
+    const rows = (await import("../src/platform/storage/activity")).getActivity().rows.get().filter(
       (tx) => tx.action === "receive",
     ) as { from?: string; senderL2Address?: string }[]
 
@@ -518,12 +515,11 @@ describe("activity scenario", () => {
 
   it("seeds a creator link row for every recovery the detail modal can offer", async () => {
     await seed("activity")
-    const { TransactionStorage, paylinkStatusFor } = await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
+    const { paylinkStatusFor } = await import("@obsidion/front-core")
     const { creatorLinkAction } = await import("../src/features/paylink/creatorLinkActions")
     const { DEMO_L2_ADDRESS } = await import("../src/dev/demoFixtures")
 
-    const rows = (await TransactionStorage.get(new WebStorageAdapter()).getTransactions()).filter(
+    const rows = (await import("../src/platform/storage/activity")).getActivity().rows.get().filter(
       (tx) => tx.action === "Pay To Email",
     ) as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)

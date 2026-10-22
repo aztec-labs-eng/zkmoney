@@ -6,9 +6,8 @@
  * recovery events (`WebSavingsProvider` rebuilds Savings' with its moves), and the one-shot import
  * of the activity this browser kept for the account on retired rollups. Independent of XMTP.
  * Exactly one tab scans transfers at a time: the visible tab holds the `transfer-scan` Web Lock
- * while scanning, so two tabs can never interleave TransactionStorage's read-modify-write or
- * advance the shared cursor past each other's rows (browsers without Web Locks fall back to
- * scanning per-tab). Pauses while the tab is hidden; re-acquires on visibility return.
+ * while scanning, so two tabs can never advance the shared cursor past each other's rows (browsers
+ * without Web Locks fall back to scanning per-tab). Pauses while the tab is hidden; re-acquires on visibility return.
  *
  * The withdrawal rescan and the historic import each wait for their boot stage (see `bootPriority`).
  *
@@ -30,7 +29,6 @@ import {
   getActiveNetworkId,
   RequestStorage,
   startRequestFulfillmentReconciler,
-  TransactionStorage,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -46,6 +44,7 @@ import { upgradeFirst } from "../../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../../features/savings/savingsGateway"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
+import { getActivity } from "../storage/activity"
 import { createContactsByL2 } from "../xmtp/adapters"
 
 const TRANSFER_SCAN_LOCK = "transfer-scan"
@@ -73,10 +72,10 @@ export function TransferScannerMount(): null {
     )
       return
 
-    const transactionStore = TransactionStorage.get(webStorage)
+    const activity = getActivity()
     const stopReconciler = startRequestFulfillmentReconciler(
       RequestStorage.get(),
-      transactionStore,
+      activity.rows,
       ContactStorage.get(),
     )
 
@@ -170,7 +169,7 @@ export function TransferScannerMount(): null {
             contractService: contractService ?? undefined,
           }),
           storage: webStorage,
-          transactionStore,
+          transactionStore: activity,
           // Always the Registry with a fresh manifest — the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
           contacts: createContactsByL2(ContactStorage.get()),
@@ -183,7 +182,7 @@ export function TransferScannerMount(): null {
             ),
             tokenAddress: token.address,
           },
-          transactions: transactionStore,
+          transactions: activity.rows,
           withdrawals: WithdrawalStorage.get(webStorage),
         })
         const context = {

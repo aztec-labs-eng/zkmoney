@@ -55,9 +55,9 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   parseEscrowAmount,
   PaylinkWindowClosedError,
-  TransactionStorage,
-  TxLifecycleService,
+  toFailure,
   type PaylinkTransaction,
+  type Transaction,
   newWithdrawalLocalId,
   upsertSavedL1WalletContact,
   type AddressScreener,
@@ -85,6 +85,7 @@ import {
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { getActivity } from "../../platform/storage/activity"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -254,27 +255,26 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
 }
 
 /**
- * Activity rows ride the shared TxLifecycleService → TransactionStorage path: a
- * Pending PaylinkTransaction row before sign/prove, its txHash written at the submit boundary
- * (`saveRowTxHash`), paylink fields patched after. No lifecycle poller runs on web, so the row is
- * terminalized here as soon as the sponsored call resolves, or by the chain after a reload.
+ * A link's activity row: pending before sign/prove, keyed by its operation, its txHash written at
+ * the submit boundary (`saveRowTxHash`), paylink fields patched after. The flow settles it as soon
+ * as the sponsored call resolves, or the chain does after a reload.
  */
 export async function startPaylinkRow(
   deps: SponsoredPaylinkDeps,
-  svc: PaylinkService,
   kind: "paylink-create" | "paylink-claim" | "paylink-refund",
   action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK,
-  amountHuman: number | undefined,
+  amount: { atomic: bigint; human: number } | undefined,
   opts?: { flavor?: LinkFlavor; to?: string; memo?: string; operationId?: string },
-): Promise<{ queueId: string; operationId: string }> {
-  TransactionStorage.get(webStorage)
-  const lifecycle = TxLifecycleService.getInstance()
-  const queueId = await lifecycle.startTrackingTx(action, 240_000, svc)
+): Promise<{ operationId: string }> {
   const token = await deps.tokenService.fetchTokenInformation()
   // One id for the row and the wallet call both: the submit boundary's hash is matched by it.
   const operationId = opts?.operationId ?? nextOperationId(kind)
-  await lifecycle.recordPreSubmitPaylinkRow(queueId, operationId, {
+  const now = Date.now()
+  await getActivity().insertPending({
+    id: operationId,
+    operationId,
     action,
+    emailPaymentAction: action,
     flavor: opts?.flavor ?? "direct",
     kind,
     ...(opts?.to !== undefined ? { to: opts.to } : {}),
@@ -284,16 +284,23 @@ export async function startPaylinkRow(
       name: token.name,
       address: token.address,
       logo: "",
-      amount: amountHuman ?? 0,
+      amount: amount?.human ?? 0,
       decimals: token.decimals,
       // Single USD-pegged asset; the activity feed multiplies amount × price.
       price: 1,
-      hasUnknownAmount: amountHuman === undefined,
+      hasUnknownAmount: amount === undefined,
     },
+    amountAtomic: amount?.atomic ?? 0n,
+    timestamp: now,
+    status: "pending",
+    txHash: "",
+    detailedStatus: QueueStatus.PENDING,
+    progress: 0,
+    startTime: now,
     obsidionAccountAddress: deps.account.getAddress().toString(),
     tokenAddress: token.address,
   })
-  return { queueId, operationId }
+  return { operationId }
 }
 
 /** The operation's one-line name, e.g. "$25 paylink". */
@@ -302,38 +309,44 @@ function linkSummary(amount: string | number | null | undefined): string {
 }
 
 /** Writes the submitted hash onto the row, so the chain settles it even if this tab closes. */
-function saveRowTxHash(queueId: string) {
-  return (txHash: string) => TxLifecycleService.getInstance().patchTxHashForQueue(queueId, txHash)
+function saveRowTxHash(operationId: string) {
+  return (txHash: string) => getActivity().setHash(operationId, txHash)
 }
 
-export async function finishPaylinkRow(
-  queueId: string,
+type PaylinkRowFields = Partial<
+  Pick<
+    PaylinkTransaction,
+    | "payToEmailSecret"
+    | "paylink"
+    | "fallbackSecret"
+    | "fromClaimable"
+    | "untilClaimable"
+    | "refundableUntil"
+  >
+>
+
+function patchPaylinkRow(operationId: string, fields: PaylinkRowFields): void {
+  getActivity().patch(operationId, (row) => ({ ...row, ...fields }) as Transaction)
+}
+
+export function finishPaylinkRow(
+  operationId: string,
   txHash: string,
-  paylinkFields?: Parameters<TxLifecycleService["patchPaylinkSynthRow"]>[1],
-): Promise<void> {
-  const lifecycle = TxLifecycleService.getInstance()
-  await lifecycle.patchTxHashForQueue(queueId, txHash)
-  if (paylinkFields) await lifecycle.patchPaylinkSynthRow(queueId, paylinkFields)
-  lifecycle.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+  paylinkFields?: PaylinkRowFields,
+): void {
+  const activity = getActivity()
+  activity.patch(operationId, (row) => ({ ...row, txHash: row.txHash || txHash, ...paylinkFields }) as Transaction)
+  activity.settle(operationId)
 }
 
-export async function failPaylinkRow(queueId: string, error: unknown): Promise<void> {
-  if (isPasskeyCancelled(error)) {
-    // Completion clears queueId, so remove the pre-submit row before releasing its tracking.
-    const removed = await TransactionStorage.get(webStorage)
-      .removeTransaction((tx) => tx.queueId === queueId && !tx.txHash)
-      .catch(console.warn)
-    if (removed) {
-      TxLifecycleService.getInstance().completeTransaction(queueId, QueueStatus.CANCELLED)
-      return
-    }
+export function failPaylinkRow(operationId: string, error: unknown): void {
+  const activity = getActivity()
+  // A closed passkey prompt before submit sent nothing: the row goes.
+  if (isPasskeyCancelled(error) && !activity.get(operationId)?.txHash) {
+    activity.remove(operationId)
+    return
   }
-  TxLifecycleService.getInstance().completeTransaction(
-    queueId,
-    QueueStatus.FAILED,
-    undefined,
-    error instanceof Error ? error.message : String(error),
-  )
+  activity.fail(operationId, toFailure(error, "tx.failed"))
 }
 
 /**
@@ -342,14 +355,14 @@ export async function failPaylinkRow(queueId: string, error: unknown): Promise<v
  * to report as such; otherwise the row is failed and the transport error stands.
  */
 export async function paylinkFailure(
-  queueId: string,
+  operationId: string,
   error: unknown,
   submission: Pick<SubmissionTracker, "survived">,
   node: Parameters<SubmissionTracker["survived"]>[0],
 ): Promise<unknown> {
   const inFlight = await submission.survived(node)
   if (inFlight) return new TxInFlightError(inFlight, error)
-  await failPaylinkRow(queueId, error)
+  failPaylinkRow(operationId, error)
   return error
 }
 
@@ -370,87 +383,64 @@ function createRowMatcher(secret: string, flavor: LinkFlavor, account?: string) 
 }
 
 /** When this account created the link, flip its PAY row to claimed. */
-export async function markCreateRowClaimed(
-  secret: string,
-  flavor: LinkFlavor,
-  account: string,
-): Promise<void> {
-  try {
-    await TransactionStorage.get(webStorage).updateTransaction(
-      createRowMatcher(secret, flavor, account),
-      (tx) => {
-        const ptx = tx as PaylinkTransaction
-        ptx.isClaimed = true
-        ptx.paylink = undefined
-      },
-    )
-  } catch (e) {
-    console.warn("marking own paylink row claimed failed:", e)
-  }
+export function markCreateRowClaimed(secret: string, flavor: LinkFlavor, account: string): void {
+  getActivity().updateWhere(createRowMatcher(secret, flavor, account), (tx) => ({
+    ...(tx as PaylinkTransaction),
+    isClaimed: true,
+    paylink: undefined,
+  }))
 }
 
 /**
  * Flip the creator's PAY row to refunded, stamping the refund
  * transaction on it — that row is the only record of the round trip, so it carries both hashes.
  */
-export async function markCreateRowRefunded(
+export function markCreateRowRefunded(
   secret: string,
   flavor: LinkFlavor,
   account: string,
   refundTxHash?: string,
   refundKind?: PaylinkRecovery,
-): Promise<void> {
-  try {
-    await TransactionStorage.get(webStorage).updateTransaction(
-      createRowMatcher(secret, flavor, account),
-      (tx) => {
-        const ptx = tx as PaylinkTransaction
-        ptx.isRefunded = true
-        ptx.paylink = undefined
-        if (refundTxHash) ptx.refundTxHash = refundTxHash
-        if (refundKind) ptx.refundKind = refundKind
-      },
-    )
-  } catch (e) {
-    console.warn("marking own paylink row refunded failed:", e)
-  }
+): void {
+  getActivity().updateWhere(createRowMatcher(secret, flavor, account), (tx) => ({
+    ...(tx as PaylinkTransaction),
+    isRefunded: true,
+    paylink: undefined,
+    ...(refundTxHash ? { refundTxHash } : {}),
+    ...(refundKind ? { refundKind } : {}),
+  }))
 }
 
 /** Stamp the submitted refund on the creator's PAY row; the claim reconciler settles it from chain. */
-export async function markCreateRowRefundSubmitted(
+export function markCreateRowRefundSubmitted(
   secret: string,
   flavor: LinkFlavor,
   account: string,
   refundTxHash: string,
   refundKind: PaylinkRecovery,
-): Promise<void> {
-  await TransactionStorage.get(webStorage).updateTransaction(
-    createRowMatcher(secret, flavor, account),
-    (tx) => {
-      const ptx = tx as PaylinkTransaction
-      ptx.refundTxHash = refundTxHash
-      ptx.refundKind = refundKind
-    },
-  )
+): void {
+  getActivity().updateWhere(createRowMatcher(secret, flavor, account), (tx) => ({
+    ...(tx as PaylinkTransaction),
+    refundTxHash,
+    refundKind,
+  }))
 }
 
 /**
  * This device's create row for a link, keyed by the fragment's secret + flavor — presence marks
  * the viewer as the creator; the full row feeds front-core's `paylinkRefundEligibility`.
  */
-export async function creatorRowFor(fragment: string): Promise<PaylinkTransaction | null> {
+export function creatorRowFor(fragment: string): PaylinkTransaction | null {
+  let params
   try {
-    const params = decodePaylinkInline(fragment)
-    const flavor: LinkFlavor =
-      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-    const rows = await TransactionStorage.get(webStorage).getTransactions()
-    const row = rows.find(createRowMatcher(params.secret.toString(), flavor)) as
-      | PaylinkTransaction
-      | undefined
-    return row ?? null
+    params = decodePaylinkInline(fragment)
   } catch {
     return null
   }
+  const flavor: LinkFlavor =
+    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+  const row = getActivity().rows.get().find(createRowMatcher(params.secret.toString(), flavor))
+  return (row as PaylinkTransaction | undefined) ?? null
 }
 
 /**
@@ -667,12 +657,11 @@ async function createSponsoredLinkFlow(
   }
   const windows = paylinkWindows(chainNow, windowSeconds, graceSeconds)
 
-  const { queueId, operationId } = await startPaylinkRow(
+  const { operationId } = await startPaylinkRow(
     deps,
-    svc,
     "paylink-create",
     PaylinkActionEnum.PAY,
-    human,
+    { atomic: amount, human },
     { flavor, to: email, memo, operationId: op.operationId },
   )
   const rowFields = (p: { secret: Fr; fallbackSecret: Fr }, url: string) => ({
@@ -685,7 +674,7 @@ async function createSponsoredLinkFlow(
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined
-  const submission = trackSubmission(operationId, saveRowTxHash(queueId))
+  const submission = trackSubmission(operationId, saveRowTxHash(operationId))
   try {
     // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
     // proving marker around it (the fine-grained sheet is the passkey prompt itself).
@@ -716,10 +705,7 @@ async function createSponsoredLinkFlow(
             ...linkShape(encodePaylinkInline(prepared), amount, decimals, flavor, email),
             memo,
           }
-          await TxLifecycleService.getInstance().patchPaylinkSynthRow(
-            queueId,
-            rowFields(prepared, link.url),
-          )
+          patchPaylinkRow(operationId, rowFields(prepared, link.url))
           opts.onLink?.(link)
         },
       },
@@ -730,9 +716,9 @@ async function createSponsoredLinkFlow(
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The row now carries the tx-bearing link: later copies let a claimer read the memo.
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
-    await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
+    finishPaylinkRow(operationId, params.txHash, rowFields(params, link.url))
   } catch (e) {
-    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
+    throw await paylinkFailure(operationId, e, submission, deps.wallet.node)
   } finally {
     await submission.stop()
   }
@@ -822,12 +808,11 @@ async function claimSponsoredLinkFlow(
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
-  const { queueId, operationId } = await startPaylinkRow(
+  const { operationId } = await startPaylinkRow(
     deps,
-    svc,
     "paylink-claim",
     PaylinkActionEnum.CLAIM,
-    note && Number(formatUnits(note.amount, decimals)),
+    note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
     { flavor, operationId: op.operationId },
   )
   onStage?.("proving")
@@ -836,7 +821,7 @@ async function claimSponsoredLinkFlow(
   let publish: Awaited<ReturnType<typeof registrationPublish>> | undefined
   // The claim is saved once its row holds the hash, and the burn riding it its record.
   const submission = trackSubmission(operationId, async (hash) => {
-    await saveRowTxHash(queueId)(hash)
+    await saveRowTxHash(operationId)(hash)
     if (burn && !(await burn.saved())) throw new Error("registration burn hash not saved")
   })
   try {
@@ -895,15 +880,11 @@ async function claimSponsoredLinkFlow(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
-    await finishPaylinkRow(queueId, txHash)
-    await markCreateRowClaimed(
-      params.secret.toString(),
-      flavor,
-      deps.account.getAddress().toString(),
-    )
+    finishPaylinkRow(operationId, txHash)
+    markCreateRowClaimed(params.secret.toString(), flavor, deps.account.getAddress().toString())
   } catch (e) {
     if (e instanceof TxInFlightError) throw e
-    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
+    throw await paylinkFailure(operationId, e, submission, deps.wallet.node)
   } finally {
     await submission.stop()
   }
@@ -1483,11 +1464,7 @@ async function claimLinkToL1Flow(
     }
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
-    await markCreateRowClaimed(
-      params.secret.toString(),
-      flavor,
-      deps.account.getAddress().toString(),
-    )
+    markCreateRowClaimed(params.secret.toString(), flavor, deps.account.getAddress().toString())
     void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
   } catch (e) {
     console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
@@ -1560,10 +1537,8 @@ async function recoverSponsoredLinkFlow(
   // The offer was made from a polled tip that may be seconds old; the refund tx expires at
   // `refundable_until` unless the link is already past expiry. Re-read once before anything is
   // proven or recorded.
-  const [row, now] = await Promise.all([
-    creatorRowFor(fragment),
-    latestChainSeconds(liveDeps.wallet.node),
-  ])
+  const row = creatorRowFor(fragment)
+  const now = await latestChainSeconds(liveDeps.wallet.node)
   const { deps, tuple } = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
@@ -1576,12 +1551,11 @@ async function recoverSponsoredLinkFlow(
   // The link carries no amount; the create row does.
   const rowAmount = row?.token?.amount
   op.describe(linkSummary(rowAmount))
-  const { queueId, operationId } = await startPaylinkRow(
+  const { operationId } = await startPaylinkRow(
     deps,
-    svc,
     "paylink-refund",
     PaylinkActionEnum.CLAIM_BACK,
-    rowAmount,
+    row && rowAmount !== undefined ? { atomic: row.amountAtomic, human: rowAmount } : undefined,
     { flavor, operationId: op.operationId },
   )
   onStage?.("proving")
@@ -1590,8 +1564,8 @@ async function recoverSponsoredLinkFlow(
   // The creator row learns of the refund at submit too: after a reload the claim reconciler would
   // otherwise read the spent note as a recipient's claim.
   const submission = trackSubmission(operationId, async (txHash) => {
-    await saveRowTxHash(queueId)(txHash)
-    await markCreateRowRefundSubmitted(secret, flavor, account, txHash, refundKind)
+    await saveRowTxHash(operationId)(txHash)
+    markCreateRowRefundSubmitted(secret, flavor, account, txHash, refundKind)
   })
   let txHash: string
   try {
@@ -1601,10 +1575,10 @@ async function recoverSponsoredLinkFlow(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
-    await finishPaylinkRow(queueId, txHash)
-    await markCreateRowRefunded(secret, flavor, account, txHash, refundKind)
+    finishPaylinkRow(operationId, txHash)
+    markCreateRowRefunded(secret, flavor, account, txHash, refundKind)
   } catch (e) {
-    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
+    throw await paylinkFailure(operationId, e, submission, deps.wallet.node)
   } finally {
     await submission.stop()
   }
