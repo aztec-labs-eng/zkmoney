@@ -41,6 +41,7 @@ const h = vi.hoisted(() => ({
   resolve: vi.fn(),
   ticketRows: [] as { memberIndex: number; ticket: unknown }[],
   potPaid: vi.fn(async () => undefined),
+  member: 1,
 }))
 
 vi.mock("../src/platform/storage/walletStorage", () => ({
@@ -83,7 +84,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 }))
 vi.mock("../src/features/paylink/splitLink", () => ({
   decodeSplitFragment: () => h.params,
-  splitMemberIndex: () => 1,
+  splitMemberIndex: () => h.member,
   ownPotKeyMatches: async () => true,
   potJoinStore: () => ({ list: async () => [] }),
   WRONG_POT_KEY: "This pot has the wrong key for you.",
@@ -178,6 +179,7 @@ beforeEach(() => {
   h.potPaid.mockClear()
   h.landPotPaid.mockReset()
   h.refreshBalance.mockClear()
+  h.member = 1
   h.params = {
     name: "Flights",
     potToken: AztecAddress.fromStringUnsafe(SAVINGS.l2Token),
@@ -224,6 +226,20 @@ describe("adding to a pot that saves", () => {
     expect(first![0].nonce).toBe(potEscrowNonce(MSK, POT, 1, 0))
     expect(second![0].nonce).toBe(potEscrowNonce(MSK, POT, 1, 1))
     expect(first![1]).toBe(50n * SHARE)
+  })
+
+  it("credits a chip-in from outside the roster to the creator's slot, only on a pot open to its link", async () => {
+    h.member = -1
+    await expect(sync.addToSavingPot(deps, "frag", SHARE)).rejects.toThrow("not a member")
+    expect(h.moveToPot).not.toHaveBeenCalled()
+    h.params = { ...h.params, potOpen: true }
+    await sync.addToSavingPot(deps, "frag", 5n * SHARE)
+    const [[target, amount]] = h.moveToPot.mock.calls as unknown as [
+      [{ memberIndex: number; arrivalSalt: Fr; nonce: string }, bigint],
+    ]
+    expect(target.memberIndex).toBe(sync.CHIP_IN_SLOT)
+    expect(target.nonce).toBe(potEscrowNonce(MSK, POT, sync.CHIP_IN_SLOT, 0))
+    expect(amount).toBe(5n * SHARE)
   })
 
   it("refuses a pot made on another profile's tokens", async () => {

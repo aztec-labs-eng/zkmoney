@@ -9,6 +9,7 @@ const FRAGMENT = "splitfrag"
 const navigate = vi.fn()
 const depsState: { deps?: unknown } = {}
 const memberIndex = vi.fn(() => -1)
+const pot = vi.hoisted(() => ({ open: false }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -28,8 +29,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/savings/savingsGateway", () => ({
   useLiveSavingsApy: () => ({ settled: false }),
 }))
+vi.mock("../src/features/paylink/PotChipInView", () => ({
+  PotChipInView: ({ deps, onSignIn }: { deps?: unknown; onSignIn: () => void }) => (
+    <button onClick={onSignIn}>{deps ? "chip in with wallet" : "chip in signed out"}</button>
+  ),
+}))
 vi.mock("../src/features/paylink/potSavingsSync", () => ({
-  potSaves: () => false,
+  potSaves: () => pot.open,
   potVersionGate: async () => null,
   usePotPendingArrivals: () => [],
 }))
@@ -78,6 +84,7 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
 vi.mock("../src/features/paylink/splitLink", () => ({
   decodeSplitFragment: () => ({
     members: [{ toString: () => "0xa" }, { toString: () => "0xb" }],
+    ...(pot.open && { potOpen: true }),
   }),
   splitMemberIndex: (...args: unknown[]) => memberIndex(...(args as [])),
   splitLinkStatus: vi.fn(async () => ({ status: {} })),
@@ -146,6 +153,7 @@ describe("SplitLinkScreen access gates", () => {
     navigate.mockClear()
     memberIndex.mockReturnValue(-1)
     delete depsState.deps
+    pot.open = false
   })
 
   afterEach(async () => {
@@ -171,6 +179,25 @@ describe("SplitLinkScreen access gates", () => {
     expect(container.textContent).not.toContain("Add to the pot")
     expect(container.textContent).not.toContain("Propose")
     expect(container.textContent).not.toContain("watch")
+  })
+
+  it("shows a pot open to its link to anyone, and signs a visitor in to chip in", async () => {
+    pot.open = true
+    await render()
+    expect(container.textContent).not.toContain("Open your wallet")
+    const cta = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "chip in signed out",
+    )!
+    await act(async () => cta.click())
+    expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })
+
+    depsState.deps = { account: { getAddress: () => ({ toString: () => "0xoutsider" }) } }
+    await render()
+    // A signed-in outsider chips in from a sheet over Home.
+    expect(sessionStorage.getItem("obsidion.pending-pot")).toBe(FRAGMENT)
+    expect(navigate).toHaveBeenLastCalledWith("/", { replace: true })
+    expect(container.textContent).not.toContain("This pot isn't shared with your wallet")
+    expect(container.textContent).not.toContain("Propose")
   })
 
   it("in-app host waits for deps instead of offering /enter (already behind the unlock gate)", async () => {

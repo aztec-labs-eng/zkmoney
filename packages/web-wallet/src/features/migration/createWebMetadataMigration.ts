@@ -26,6 +26,7 @@ import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { historicChain, historicTokenContext } from "./historicTokenContext"
+import { sourceFrozenEscrows } from "./sourceFrozenEscrows"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 
@@ -177,6 +178,14 @@ export async function createWebMetadataMigration(params: {
               scanHead: await client.getBlockNumber({ cacheTime: 0 }),
             })
           ).descriptors,
+        escrows: () =>
+          sourceFrozenEscrows({
+            chain: sourceChain ?? { wallet: params.wallet, account: params.account },
+            tuple: params.historic,
+            current: params.current,
+            masterSecret: keys.secretKey,
+            storageId,
+          }),
         sourceSponsor: () =>
           claimSponsorContext(
             {

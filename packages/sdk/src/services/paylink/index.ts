@@ -116,6 +116,7 @@ export {
   type PotArrival,
   type PotOutDestination,
 } from "./potArrivals.js"
+export { deriveDonationRelay, donationRelaySecret } from "./donationRelay.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
 export { paylinkL1Caller } from "./paylinkL1Claim.js"
 export type { PaylinkL1Payout, PaylinkL1Proof } from "./paylinkL1Claim.js"
@@ -146,6 +147,7 @@ export {
   type PotBatchEstimate,
   type PotFrameEffects,
 } from "./potBatch.js"
+export { discoverFrozenEscrows, paylinkRefundOwner } from "./frozenEscrows.js"
 export {
   buildPaylinkNoteView,
   unpackPaylinkData,
@@ -162,6 +164,7 @@ export {
   MAX_PAYLINK_NONCES_PER_DAY,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,
+  withPaylinkKeysHidden,
   type PaylinkDerivedKeyMaterial,
   type PaylinkKeyMaterial,
 } from "./paylinkKeys.js"
@@ -185,3 +188,4 @@ export type {
   ClaimTransactionResult,
 } from "./types.js"
 export * from "./goldenTicket.js"
+export { openPotLedger, type PotLedger } from "./potLedger.js"

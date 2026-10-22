@@ -1231,7 +1231,7 @@ export function MigrationDetectionMount() {
                 <UpgradeFee label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}>
                   {upgradeFeeTip}
                 </UpgradeFee>
-                {/* Each batch the frozen portal refunds asks its own passkey approval. */}
+                {/* Each batch of the account's own funds asks its own passkey approval. */}
                 <div className="ww-pay__summary">
                   <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
                 </div>

@@ -260,6 +260,20 @@ describe("buildActivityRows — row projection", () => {
       })
     })
 
+    it("names the pot a private donation's relay paid, not the relay", () => {
+      const RELAY = "0x" + "4d".repeat(32)
+      const donated = [
+        ...pots,
+        { potAddress: RELAY, fragment: "frag", name: "Ski trip", secret: "", donation: true },
+      ]
+      const [row] = buildActivityRows([send(RELAY)], directory([]), undefined, { pots: donated })
+      expect(row).toMatchObject({
+        counterparty: "Ski trip",
+        line: "Donated privately",
+        amount: "-$25",
+      })
+    })
+
     it("opens the pot from a settled row only; a pending one opens its detail", () => {
       const [settled] = buildActivityRows([send(POT)], directory([]), undefined, { pots })
       const pending = { ...settled, status: "pending" as const }

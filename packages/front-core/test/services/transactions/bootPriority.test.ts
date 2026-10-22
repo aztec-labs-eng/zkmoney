@@ -177,6 +177,37 @@ describe("BootPriority", () => {
     expect(boot.isBalanceSyncing()).toBe(false)
   })
 
+  it("keeps a boot sync open past the deposits backstop until the replays end", async () => {
+    const catchUp = catchUpSource()
+    const boot = new BootPriority({ depositsWaitMs: 1_000, catchUp })
+    catchUp.set(true)
+    let balance = false
+    void boot.whenReady("migrationProbe").then(() => (balance = true))
+    boot.notesSynced()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(balance).toBe(true)
+    expect(boot.isBalanceSyncing()).toBe(true)
+    expect(catchUp.ownHolds()).toBe(1)
+
+    boot.depositsReplayed()
+    boot.movesReplayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(boot.isBalanceSyncing()).toBe(false)
+    expect(catchUp.ownHolds()).toBe(0)
+  })
+
+  it("closes a boot sync whose replays never end on its own backstop after notes", async () => {
+    const catchUp = catchUpSource()
+    const boot = new BootPriority({ depositsWaitMs: 1_000, syncWaitMs: 3_000, catchUp })
+    catchUp.set(true)
+    boot.notesSynced()
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(boot.isBalanceSyncing()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(boot.isBalanceSyncing()).toBe(false)
+    expect(catchUp.ownHolds()).toBe(0)
+  })
+
   it("closes a boot sync whose balance never settles after the bound, for good", async () => {
     const catchUp = catchUpSource()
     const boot = new BootPriority({ waitMs: 1_000, catchUp })

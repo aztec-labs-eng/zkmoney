@@ -117,14 +117,36 @@ export function usePotLinks(account: string | undefined, refreshOn: unknown) {
     }
   }, [account])
 
+  // A donation's send went to its one-time relay, so the relay stands in for the pot it paid.
+  const donated = useMemo<PotRef[]>(
+    () =>
+      records.flatMap((r) =>
+        r.kind === "donation" && r.fragment
+          ? [
+              {
+                potAddress: r.relay,
+                fragment: r.fragment,
+                name: r.potName,
+                secret: "",
+                donation: true,
+              },
+            ]
+          : [],
+      ),
+    [records],
+  )
   const links = useMemo<ActivityLinks>(
-    () => ({ pots, settled, potRunReason: (txHash) => store.reasonFor(txHash) }),
+    () => ({
+      pots: [...pots, ...donated],
+      settled,
+      potRunReason: (txHash) => store.reasonFor(txHash),
+    }),
     // A new run record changes what a payout says.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pots, settled, store, records],
+    [pots, donated, settled, store, records],
   )
   const money = useMemo(
-    () => records.filter((r): r is PotMoneyRecord => r.kind !== "run"),
+    () => records.filter((r): r is PotMoneyRecord => r.kind === "ethAdd" || r.kind === "payout"),
     [records],
   )
   const fragmentOf = useCallback(

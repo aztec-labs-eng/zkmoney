@@ -58,6 +58,7 @@ type PaylinkKeySet = {
 
 const PAYLINK_KEY_ACCOUNTS = Symbol.for("obsidion.paylinkKeyAccounts")
 const PAYLINK_KEY_ORIGINALS = Symbol.for("obsidion.paylinkKeyOriginals")
+const PAYLINK_KEY_HIDDEN = Symbol.for("obsidion.paylinkKeyHidden")
 
 type KeyStoreMethods = {
   getAccounts: () => Promise<AztecAddress[]>
@@ -79,6 +80,8 @@ type KeyStoreMethods = {
 type PatchedKeyStore = KeyStoreMethods & {
   [PAYLINK_KEY_ACCOUNTS]?: Map<string, PaylinkKeySet>
   [PAYLINK_KEY_ORIGINALS]?: KeyStoreMethods
+  /** Link accounts the PXE reports as not its own, with how many callers hide each. */
+  [PAYLINK_KEY_HIDDEN]?: Map<string, number>
 }
 
 const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
@@ -145,7 +148,8 @@ export async function findPaylinkKeysForDay(
       [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)],
       PAYLINK_SECRET_SEPARATOR,
     )
-    if (candidate.equals(secret)) return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
+    if (candidate.equals(secret))
+      return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
   }
   return undefined
 }
@@ -231,8 +235,8 @@ export async function computeEscrowTagSecret(args: {
 
 /**
  * Register a link-borne escrow tag secret so this PXE discovers the escrow's token note. Adding a
- * source clears the contract-sync cache, so every contract re-syncs against it -- a claim pays one
- * extra sweep, which is why this is called on claim paths only.
+ * source clears the contract-sync cache, so every contract re-syncs against it -- each new source
+ * costs one extra sweep, which is why only paths that read the escrow's note call this.
  */
 export async function registerEscrowTagSecret(args: {
   wallet: ObsidionWallet
@@ -257,7 +261,7 @@ export async function registerEscrowTagSecret(args: {
 }
 
 export async function registerPaylinkContractWithKeys(args: {
-  wallet: ObsidionWallet
+  wallet: Pick<ObsidionWallet, "pxe">
   instance: ContractInstanceWithAddress
   artifact: ContractArtifact
   keyMaterial: PaylinkKeyMaterial
@@ -285,6 +289,32 @@ export async function registerPaylinkContractWithKeys(args: {
   return completeAddress
 }
 
+/**
+ * Runs `fn` with `address`'s link keys out of this PXE. A note to an account the PXE holds is tagged as
+ * a self-send, which only a reader who knows the sender finds; out, it opens a handshake that anyone
+ * holding the recipient's keys finds.
+ */
+export async function withPaylinkKeysHidden<T>(
+  wallet: Pick<ObsidionWallet, "pxe">,
+  address: AztecAddress,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const keyStore = (wallet.pxe as unknown as { keyStore?: PatchedKeyStore }).keyStore
+  if (!keyStore) return fn()
+  patchKeyStore(keyStore)
+  // Hidden rather than removed, so a registration of the same link meanwhile cannot bring it back.
+  const hidden = keyStore[PAYLINK_KEY_HIDDEN]!
+  const key = address.toString()
+  hidden.set(key, (hidden.get(key) ?? 0) + 1)
+  try {
+    return await fn()
+  } finally {
+    const left = hidden.get(key)! - 1
+    if (left > 0) hidden.set(key, left)
+    else hidden.delete(key)
+  }
+}
+
 async function buildPaylinkKeySet(
   completeAddress: CompleteAddress,
   keyMaterial: PaylinkKeyMaterial,
@@ -293,7 +323,10 @@ async function buildPaylinkKeySet(
   const masterIncomingViewingSecretKey = deriveMasterIncomingViewingSecretKey(keyMaterial.secretKey)
   const masterOutgoingViewingSecretKey = deriveMasterOutgoingViewingSecretKey(keyMaterial.secretKey)
   // stdlib has no standalone derivation for tsk_m; this mirrors `deriveKeys`.
-  const masterTaggingSecretKey = sha512ToGrumpkinScalar([keyMaterial.secretKey, DomainSeparator.TSK_M])
+  const masterTaggingSecretKey = sha512ToGrumpkinScalar([
+    keyMaterial.secretKey,
+    DomainSeparator.TSK_M,
+  ])
 
   // v5 PublicKeys stores hashes for npk/ovpk/tpk and the raw point only for ivpk.
   const pk = keyMaterial.publicKeys
@@ -331,6 +364,7 @@ async function assertHashMatches(label: string, derived: PublicKey, expectedHash
 }
 
 function patchKeyStore(keyStore: PatchedKeyStore) {
+  keyStore[PAYLINK_KEY_HIDDEN] ??= new Map()
   if (keyStore[PAYLINK_KEY_ACCOUNTS]) return
 
   keyStore[PAYLINK_KEY_ACCOUNTS] = new Map()
@@ -351,7 +385,8 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
   keyStore.getAccounts = async function (this: PatchedKeyStore) {
     const originals = this[PAYLINK_KEY_ORIGINALS]!
     const accounts = await originals.getAccounts.call(this)
-    for (const keySet of this[PAYLINK_KEY_ACCOUNTS]!.values()) {
+    for (const [key, keySet] of this[PAYLINK_KEY_ACCOUNTS]!) {
+      if (this[PAYLINK_KEY_HIDDEN]!.has(key)) continue
       if (!accounts.some((account) => account.equals(keySet.completeAddress.address))) {
         accounts.push(keySet.completeAddress.address)
       }
@@ -360,6 +395,7 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
   }
 
   keyStore.hasAccount = async function (this: PatchedKeyStore, account: AztecAddress) {
+    if (this[PAYLINK_KEY_HIDDEN]!.has(account.toString())) return false
     if (findByAddress(this, account)) return true
     return this[PAYLINK_KEY_ORIGINALS]!.hasAccount.call(this, account)
   }

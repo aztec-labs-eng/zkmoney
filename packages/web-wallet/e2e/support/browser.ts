@@ -264,8 +264,10 @@ export async function assertionCount({
  * long as the app is mounted. Clearing `localStorage` out from under a LIVE PXE leaves a torn
  * pair — records gone, database still open and half-written — and the next boot fails with
  * `SQLITE_CORRUPT: database disk image is malformed`, which no amount of Retry recovers because
- * every attempt reopens the same corrupt file. So navigate away first (unmounting the app releases
- * the handles), then clear the origin over CDP, which reaches OPFS and IndexedDB as well.
+ * every attempt reopens the same corrupt file. So navigate away first, wait on a same-origin page
+ * that runs no wallet code until the old page's Web Locks are gone (each open store holds one, and
+ * they drop only once its handles do), then clear the origin over CDP, which reaches OPFS and
+ * IndexedDB as well.
  *
  * The analytics question stays answered: the shell asks it on any signed-in screen, and its dialog
  * would block every click of the recovery the wipe sets up.
@@ -273,6 +275,12 @@ export async function assertionCount({
 export async function wipeBrowserData(context: BrowserContext, page: Page): Promise<void> {
   const origin = new URL(page.url()).origin
   await page.goto("about:blank")
+  await page.goto(`${origin}/favicon.png`)
+  await page.waitForFunction(
+    async () => (await navigator.locks.query()).held?.length === 0,
+    undefined,
+    { timeout: 30_000, polling: 250 },
+  )
   const cdp = await context.newCDPSession(page)
   await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
   await page.addInitScript(() => {

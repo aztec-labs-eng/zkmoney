@@ -122,6 +122,7 @@ describe("paylinkInlineCodec", () => {
         potGoal: 50_000_000n,
         potDate: 1_800_000_000,
         potGroupId: "group-1",
+        potOpen: true,
       }),
     )
     expect(pot.potExpiresAt).toBe(0n)
@@ -131,6 +132,7 @@ describe("paylinkInlineCodec", () => {
       potGoal: 50_000_000n,
       potDate: 1_800_000_000,
       potGroupId: "group-1",
+      potOpen: true,
     })
     const bare = expectRoundTrip(makeParams(roster))
     for (const key of [
@@ -139,6 +141,7 @@ describe("paylinkInlineCodec", () => {
       "potGoal",
       "potDate",
       "potGroupId",
+      "potOpen",
     ] as const) {
       expect(bare[key], key).toBeUndefined()
     }
@@ -152,7 +155,7 @@ describe("paylinkInlineCodec", () => {
     )
   })
 
-  it("fails closed on a malformed pot display, token or portal key (16-22)", async () => {
+  it("fails closed on a malformed pot display, token or portal key (16-23)", async () => {
     const m = cborDecode(
       Buffer.from(fromBase64Url(encodePaylinkInline(makeParams(await splitRoster(2)))), "base64"),
     ) as Map<number, unknown>
@@ -163,6 +166,8 @@ describe("paylinkInlineCodec", () => {
       [20, ""],
       [21, new Uint8Array(32)],
       [22, new Uint8Array(20)],
+      [23, false],
+      [23, 1],
     ] as const) {
       const bad = new Map(m)
       bad.set(key, value)

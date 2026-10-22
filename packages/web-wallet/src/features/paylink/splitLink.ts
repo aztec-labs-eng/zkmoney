@@ -143,6 +143,8 @@ export interface PotSettings {
   refundIfMissed: boolean
   /** The pot saves: it holds sUSDS from its first add to its last payout. Fixed at creation. */
   savings: boolean
+  /** Anyone holding the link can add: to a DAI pot through a one-time relay, to a saving pot by Sky. */
+  anyoneCanAdd?: boolean
   groupId?: string
 }
 
@@ -181,6 +183,7 @@ export async function createSplitLink(
   })
   params.memberTags = roster.memberTags
   params.name = roster.name
+  if (settings.anyoneCanAdd) params.potOpen = true
 
   onStage?.("submitting")
   const fragment = encodePaylinkInline(params)
