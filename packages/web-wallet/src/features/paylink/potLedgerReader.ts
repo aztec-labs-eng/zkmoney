@@ -12,7 +12,7 @@ export async function openPotLedgerReader(
   params: PaylinkParams,
 ): Promise<() => Promise<PotCardNumbers>> {
   const config = getConfig()
-  const node = createNode(config.nodeUrl)
+  const node = createNode(config.nodeUrl, config.nodeApiKey)
   const [tuple, splitArtifact, tokenArtifact, store] = await Promise.all([
     getOxideTuple(config),
     getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkSplit),
