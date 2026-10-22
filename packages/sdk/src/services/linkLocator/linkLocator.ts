@@ -14,7 +14,12 @@ import {
 } from "@aztec/stdlib/contract"
 import { computeSiloedPrivateLogFirstField } from "@aztec/stdlib/hash"
 import { SiloedTag } from "@aztec/stdlib/logs"
-import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@obsidion/contracts"
+import {
+  type ContractService,
+  DEFAULT_CONTRACTS,
+  getHardcodedArtifact,
+  registerContractInPXE,
+} from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { escrowInstancesForClasses } from "../paylink/paylinkEscrow.js"
 
@@ -133,6 +138,17 @@ export function decodeLinkFragment(
 /** Salt 0, no initializer, no keys: the locator's address is a function of its class. */
 function locatorInstance(artifact: ContractArtifact): Promise<ContractInstanceWithAddress> {
   return getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
+}
+
+/** The bundled class alone, for a reader with no contract service, such as a browser with no account. */
+export const bundledLinkLocator: LinkLocatorClasses = {
+  getArtifactForClass: () => getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator),
+  getKnownClassIds: async () => {
+    const instance = await locatorInstance(
+      await getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator),
+    )
+    return [instance.currentContractClassId.toString().toLowerCase()]
+  },
 }
 
 /**

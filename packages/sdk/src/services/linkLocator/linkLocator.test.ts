@@ -6,6 +6,7 @@ import {
 } from "@aztec/stdlib/contract"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
+  bundledLinkLocator,
   bytesToBase64Url,
   decodeLinkFragment,
   encodeLinkFragment,
@@ -98,6 +99,13 @@ describe("LinkLocator classes", () => {
     expect(addresses).toHaveLength(2)
     expect(addresses[0]!.equals(bundled.address)).toBe(true)
     expect(addresses[1]!.equals(bundled.address)).toBe(false)
+  })
+
+  it("reads the bundled instance alone with no contract service", async () => {
+    const [bundled] = await linkLocatorAddresses(await locatorService())
+    const addresses = await linkLocatorAddresses(bundledLinkLocator)
+    expect(addresses).toHaveLength(1)
+    expect(addresses[0]!.equals(bundled!)).toBe(true)
   })
 
   it("announces only on a deployment that states a locator", async () => {

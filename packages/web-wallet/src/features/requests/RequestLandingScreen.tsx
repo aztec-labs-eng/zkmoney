@@ -25,7 +25,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { decodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
   Card,
   Icon,
@@ -108,10 +108,11 @@ export function RequestLandingScreen(props: { node: AztecNode; chainIdentity?: C
 function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const { contractService } = useContractServiceContext()
+  // A browser with no account has no contract service; the bundled class still finds the link.
+  const classes = useContractServiceContext().contractService ?? bundledLinkLocator
   const resolve = useMemo(
-    () => (contractService ? () => resolveShortRequest(node, contractService, seed) : undefined),
-    [node, contractService, seed],
+    () => () => resolveShortRequest(node, classes, seed),
+    [node, classes, seed],
   )
   useShortLinkLookup(resolve, (fragment) =>
     navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
