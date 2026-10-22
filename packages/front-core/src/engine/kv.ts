@@ -12,18 +12,27 @@ export interface KvStore {
   commitTransaction(ops: readonly KvOp[]): Promise<void>
   /** Runs `write` synchronously and saves every write it makes as one transaction. */
   batch(write: () => void): Promise<void>
+  /** Hears each transaction's writes once they are saved, before its promise resolves. */
+  onCommit(listener: (ops: readonly KvOp[]) => void): () => void
 }
 
 export type KvOp = readonly [key: string, value: string | null]
 
 /** A `KvStore` that keeps nothing past the process. `entries` is shared, so a test can inspect it. */
 export function createMemoryKv(entries: Map<string, string> = new Map()): KvStore {
-  let batching = false
+  /** The open batch's writes, heard once it ends. */
+  let batched: KvOp[] | undefined
+  const listeners = new Set<(ops: readonly KvOp[]) => void>()
+  const notify = (ops: readonly KvOp[]) => {
+    for (const listener of [...listeners]) listener(ops)
+  }
   const apply = (ops: readonly KvOp[]) => {
     for (const [key, value] of ops) {
       if (value === null) entries.delete(key)
       else entries.set(key, value)
     }
+    if (batched) batched.push(...ops)
+    else notify(ops)
   }
   return {
     getItem: (key) => entries.get(key) ?? null,
@@ -35,12 +44,13 @@ export function createMemoryKv(entries: Map<string, string> = new Map()): KvStor
       return Promise.resolve()
     },
     batch(write) {
-      if (batching) {
+      if (batched) {
         write()
         return Promise.resolve()
       }
       const before = new Map(entries)
-      batching = true
+      const ops: KvOp[] = []
+      batched = ops
       try {
         write()
       } catch (e) {
@@ -48,9 +58,14 @@ export function createMemoryKv(entries: Map<string, string> = new Map()): KvStor
         for (const [key, value] of before) entries.set(key, value)
         throw e
       } finally {
-        batching = false
+        batched = undefined
       }
+      if (ops.length > 0) notify(ops)
       return Promise.resolve()
+    },
+    onCommit(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
     },
   }
 }
@@ -69,5 +84,12 @@ export function prefixedKv(kv: KvStore, prefix: string): KvStore {
     removeItem: (key) => kv.removeItem(at(key)),
     commitTransaction: (ops) => kv.commitTransaction(ops.map(([key, value]) => [at(key), value])),
     batch: (write) => kv.batch(write),
+    onCommit: (listener) =>
+      kv.onCommit((ops) => {
+        const mine = ops.flatMap(([key, value]): KvOp[] =>
+          key.startsWith(prefix) ? [[key.slice(prefix.length), value]] : [],
+        )
+        if (mine.length > 0) listener(mine)
+      }),
   }
 }

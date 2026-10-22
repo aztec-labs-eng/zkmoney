@@ -43,8 +43,13 @@ export class FileStorageAdapter implements IStorageAdapter {
   /** Writes land in the file before the call returns, so every write is durable. */
   private createKv(): KvStore {
     let staged: Map<string, string | null> | undefined
+    const listeners = new Set<(ops: readonly KvOp[]) => void>()
+    const save = (ops: readonly KvOp[]) => {
+      this.apply(ops)
+      for (const listener of [...listeners]) listener(ops)
+    }
     const write = (ops: readonly KvOp[]) => {
-      if (!staged) return this.apply(ops)
+      if (!staged) return save(ops)
       for (const [key, value] of ops) staged.set(key, value)
     }
     return {
@@ -68,11 +73,15 @@ export class FileStorageAdapter implements IStorageAdapter {
         staged = new Map()
         try {
           fn()
-          this.apply([...staged])
+          save([...staged])
         } finally {
           staged = undefined
         }
         return Promise.resolve()
+      },
+      onCommit: (listener) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
       },
     }
   }

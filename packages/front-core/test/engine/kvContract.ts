@@ -62,6 +62,41 @@ export function kvContract(
       expect(kv.getItem("c")).toBeNull()
     })
 
+    it("tells listeners each saved write, a batch's in one call, and nothing of a throwing batch", async () => {
+      const kv = await open()
+      const heard: (readonly (readonly [string, string | null])[])[] = []
+      const off = kv.onCommit((ops) => heard.push(ops.filter(([key]) => key.startsWith("n/"))))
+      kv.setItem("n/a", "1")
+      await kv.commitTransaction([
+        ["n/b", "2"],
+        ["n/a", null],
+      ])
+      await kv.batch(() => {
+        kv.setItem("n/c", "3")
+        kv.setItem("n/d", "4")
+      })
+      expect(() =>
+        kv.batch(() => {
+          kv.setItem("n/e", "5")
+          throw new Error("boom")
+        }),
+      ).toThrow("boom")
+      off()
+      kv.setItem("n/f", "6")
+      await kv.commitTransaction([])
+      expect(heard.filter((ops) => ops.length > 0)).toEqual([
+        [["n/a", "1"]],
+        [
+          ["n/b", "2"],
+          ["n/a", null],
+        ],
+        [
+          ["n/c", "3"],
+          ["n/d", "4"],
+        ],
+      ])
+    })
+
     if (reopen) {
       it("keeps saved writes across a reopen", async () => {
         const kv = await open()
