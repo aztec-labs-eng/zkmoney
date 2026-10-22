@@ -354,7 +354,7 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     h.balance = { walletBalance: "0.00", balanceKnown: false }
     try {
       await render()
-      expect(button("Deposit funds & upgrade")!.disabled).toBe(true)
+      expect(button("Checking balances…")!.disabled).toBe(true)
 
       h.balance = { walletBalance: "0.00", balanceKnown: true }
       await render()
@@ -3101,7 +3101,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
         return null
       })
       await render()
-      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Checking balances…")!.disabled).toBe(true)
       expect(h.runMetadata).not.toHaveBeenCalled()
       h.savings.position = { value: 3n * wad }
       await render()
@@ -3133,8 +3133,8 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     })
     h.runMetadata.mockImplementation(async () => null)
     await render()
-    await act(async () => button("Upgrade now")!.click())
-    expect(button("Upgrade now")!.disabled).toBe(true)
+    await act(async () => button("Checking balances…")!.click())
+    expect(button("Checking balances…")!.disabled).toBe(true)
     expect(h.runMetadata).not.toHaveBeenCalled()
     expect(lock()).toEqual({ state: "pending" })
 

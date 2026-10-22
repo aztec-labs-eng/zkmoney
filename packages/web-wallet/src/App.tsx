@@ -328,10 +328,9 @@ function WalletGate() {
       <SipaDepositsMount />
       <WebSavingsProvider>
         <Outlet />
+        {/* Last so the upgrade dialog stacks above route-level sheets. */}
+        <MigrationDetectionMount />
       </WebSavingsProvider>
-      {/* Where the account's upgrade stands, and its dialog on request. Last so the dialog stacks
-          above any route-level sheet (same z-index, later in DOM). */}
-      <MigrationDetectionMount />
     </UnlockGate>
   )
 }

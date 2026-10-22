@@ -1538,7 +1538,7 @@ export function MigrationDetectionMount() {
             )}
             {offer && external && !waiting && !swept ? (
               <PrimaryGradientButton
-                title={depositToUpgradeCopy.button}
+                title={figurePending ? "Checking balances…" : depositToUpgradeCopy.button}
                 isDisabled={figurePending}
                 onClick={() => setDepositing(true)}
               />
@@ -1549,6 +1549,8 @@ export function MigrationDetectionMount() {
                     ? "Upgrading…"
                     : busy
                     ? busyLabel
+                    : figurePending
+                    ? "Checking balances…"
                     : resumeSource && metadataRecord
                     ? continueLabel(metadataRecord)
                     : "Upgrade now"
