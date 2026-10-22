@@ -2786,8 +2786,10 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     await webStorage.removeItem(run)
   })
 
-  it("holds Main at what will land, before the run sends anything", async () => {
+  it.each([false, true])("holds Main (already current: %s)", async (alreadyCurrent) => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    if (alreadyCurrent)
+      walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
     markOldHoldingsRead("0xabc")
     h.balance = { walletBalance: "2.00", balanceKnown: true }
     await BalanceStorage.get(webStorage).updateBalance(

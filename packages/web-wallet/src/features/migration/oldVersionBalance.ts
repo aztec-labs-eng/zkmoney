@@ -60,21 +60,27 @@ export function releaseOldHoldingsWait(release: boolean): void {
 
 /**
  * What the signed-in account holds on old versions, and whether Home waits for it: no check has
- * read every old version yet. Nothing once the upgrade lock is taken. A record a partial check wrote
- * can be one source of several. The demo has no wallet to check.
+ * read every old version yet. Home hides the total once the upgrade lock is taken.
+ * `recordedTotal` keeps those holdings available for an upgrade's balance snapshot.
  */
-export function useOldVersionHoldings(): { total: bigint; pending: boolean } {
+export function useOldVersionHoldings(): {
+  total: bigint
+  recordedTotal: bigint
+  pending: boolean
+} {
   const { records } = useCachedRecords(useMemo(() => BalanceStorage.get(webStorage), []))
   const changed = useSyncExternalStore(changes.subscribe, changes.get)
   const free = useSyncExternalStore(released.subscribe, released.get)
   const account = loadWalletIdentity()?.address
   const lock = useUpgradeLock(account).state
   return useMemo(() => {
-    if (lock !== "pending") return { total: 0n, pending: false }
     const held = account ? oldVersionRecords(records, account) : []
+    const recordedTotal = held.reduce((sum, r) => sum + BigInt(r.balance), 0n)
     return {
-      total: held.reduce((sum, r) => sum + BigInt(r.balance), 0n),
-      pending: !!account && !isDemoMode() && !free && !oldHoldingsRead(account),
+      total: lock === "pending" ? recordedTotal : 0n,
+      recordedTotal,
+      pending:
+        lock === "pending" && !!account && !isDemoMode() && !free && !oldHoldingsRead(account),
     }
     // `changed` re-reads the mark.
     // eslint-disable-next-line react-hooks/exhaustive-deps
