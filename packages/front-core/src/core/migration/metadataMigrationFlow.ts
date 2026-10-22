@@ -231,6 +231,10 @@ export async function advanceMetadataMigration(
     } else if (start && !observeOnly) {
       await steps.ready(record.plan, signal, !unpublished, progress)
       signal?.throwIfAborted()
+      // A prepare-only pass returns before observing, so it clears a stop the user has now resolved.
+      if (record.phase === "needsApproval" || (record.phase === "needsAttention" && !record.halt)) {
+        await save({ phase: "broadcasting", error: undefined, refused: undefined })
+      }
     }
     if (start && !observeOnly) onPrepared?.()
     if (prepareOnly) return record
