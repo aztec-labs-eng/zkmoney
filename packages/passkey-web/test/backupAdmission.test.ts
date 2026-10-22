@@ -24,7 +24,7 @@ import {
   BackupPasskeyRefusedError,
   PasskeyPolicyError,
 } from "../src/policy/passkeyErrors.js"
-import type { OsFamily } from "../src/policy/userAgentInfo.js"
+import { type OsFamily, parseUserAgent } from "../src/policy/userAgentInfo.js"
 
 const ICLOUD_MANAGED = "dd4ec289-e01d-41c9-bb89-70fa845d4bf2"
 const WINDOWS_HELLO_IDS = [
@@ -121,9 +121,9 @@ describe("backupProviderAllowed", () => {
     }
   })
 
-  it("admits Proton Pass with the shipped table on every OS, only from this device's manager", () => {
+  it("admits Proton Pass with the shipped table everywhere but iOS, from this device's manager", () => {
     for (const osFamily of OS_FAMILIES) {
-      expect(backupProviderAllowed(answer(PROTON_PASS, { osFamily }))).toBe(true)
+      expect(backupProviderAllowed(answer(PROTON_PASS, { osFamily }))).toBe(osFamily !== "ios")
     }
     expect(backupProviderAllowed(answer(PROTON_PASS, { attachment: "cross-platform" }))).toBe(false)
     expect(backupProviderAllowed(answer(PROTON_PASS, { attachment: undefined }))).toBe(false)
@@ -151,7 +151,7 @@ describe("backupProviderAllowed", () => {
       backupProviderAllowed(answer(id, { osFamily, attachment }), { candidates: allMeasured })
     const expectations: [string[], OsFamily[]][] = [
       [WINDOWS_HELLO_IDS, ["windows"]],
-      [[PROTON_PASS], [...OS_FAMILIES]],
+      [[PROTON_PASS], OS_FAMILIES.filter((osFamily) => osFamily !== "ios")],
       [[SAMSUNG_PASS], ["android"]],
     ]
     for (const [ids, families] of expectations) {
@@ -309,5 +309,45 @@ describe("BackupPasskeyRefusedError", () => {
     expect(error.providerName).toBe("Windows Hello")
     expect(error.message).toMatch(/^Windows Hello can't hold a backup passkey yet\./)
     expect(new BackupPasskeyRefusedError("provider").message).toMatch(/^This passkey manager/)
+  })
+
+  const iphone = parseUserAgent({
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, " +
+      "like Gecko) CriOS/155.0.8059.37 Mobile/15E148 Safari/604.1",
+  })
+  const windowsChrome =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+    "Chrome/155.0.0.0 Safari/537.36"
+  const windows = (platformVersion?: string) =>
+    parseUserAgent({
+      userAgent: windowsChrome,
+      ...(platformVersion ? { userAgentData: { platform: "Windows", platformVersion } } : {}),
+    })
+
+  it("says Proton Pass's iPhone app can't make one, and nothing of the sort elsewhere", () => {
+    const proton = (userAgent: ReturnType<typeof parseUserAgent>) =>
+      new BackupPasskeyRefusedError("provider", { providerName: "Proton Pass", userAgent }).message
+    expect(proton(iphone)).toMatch(/^Proton Pass's iPhone app can't make a backup passkey/)
+    expect(proton(iphone)).toMatch(/delete it in the app\.$/)
+    expect(proton(windows())).toMatch(/^Proton Pass can't hold a backup passkey yet\./)
+  })
+
+  it("names the manager that returned no key material", () => {
+    const error = new BackupPasskeyRefusedError("no-prf", { providerName: "Proton Pass" })
+    expect(error.message).toMatch(/^Proton Pass can't make a backup key on this device\./)
+    expect(new BackupPasskeyRefusedError("no-prf").message).toMatch(/^This passkey manager/)
+  })
+
+  it("tells Windows Hello on Windows 10 to use another manager, and otherwise to update", () => {
+    const hello = (userAgent?: ReturnType<typeof parseUserAgent>) =>
+      new BackupPasskeyRefusedError("no-prf", { providerName: "Windows Hello", userAgent }).message
+    expect(hello(windows("10.0.0"))).toMatch(/^Windows Hello on Windows 10 can't make a backup/)
+    for (const userAgent of [windows("19.0.0"), windows(), undefined]) {
+      expect(hello(userAgent)).toMatch(/^Windows Hello on this PC .* February 2026 update/)
+    }
+    for (const userAgent of [windows("10.0.0"), windows("19.0.0")]) {
+      expect(hello(userAgent)).toMatch(/remove it in Settings > Accounts > Passkeys\.$/)
+    }
   })
 })

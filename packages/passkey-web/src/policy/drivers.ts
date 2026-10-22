@@ -426,11 +426,8 @@ export async function runBackupPasskeyCreation(
       },
       { extraProviders: options.extraProviders, candidates: options.candidates },
     )
-    if (!admitted) {
-      throw new BackupPasskeyRefusedError("provider", {
-        providerName: providerNameFor(created.aaguid),
-      })
-    }
+    const refusal = { providerName: providerNameFor(created.aaguid), userAgent: options.userAgent }
+    if (!admitted) throw new BackupPasskeyRefusedError("provider", refusal)
 
     let read = backupPrfFrom(created)
     let userVerified = created.userVerified
@@ -456,7 +453,7 @@ export async function runBackupPasskeyCreation(
         throw new BackupPasskeyRefusedError("other-credential")
       }
       read = backupPrfFrom(chained)
-      if (!read) throw new BackupPasskeyRefusedError(securityKey ? "key-no-prf" : "no-prf")
+      if (!read) throw new BackupPasskeyRefusedError(securityKey ? "key-no-prf" : "no-prf", refusal)
       userVerified = chained.userVerified
     }
     if (userVerified !== true) throw new BackupPasskeyRefusedError("unverified")

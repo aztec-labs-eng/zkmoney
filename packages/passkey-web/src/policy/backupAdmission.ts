@@ -32,10 +32,9 @@ export type BackupCandidates = Readonly<Record<BackupCandidateProvider, BackupCa
 export const BACKUP_CANDIDATES: BackupCandidates = {
   windows_hello: { osFamilies: ["windows"], measured: false },
   // Measured with its browser extension in Chrome 155 on macOS 26.4.1 and its Android app in Chrome
-  // 155 on Android 16 (2026-10-22), admitted on every OS. Its iOS app returns no PRF, so the PRF
-  // gate refuses it there.
+  // 155 on Android 16 (2026-10-22), admitted everywhere but iOS, where its app returns no PRF.
   proton_pass: {
-    osFamilies: ["macos", "windows", "linux", "chromeos", "android", "ios", "unknown"],
+    osFamilies: ["macos", "windows", "linux", "chromeos", "android", "unknown"],
     measured: true,
   },
   // Measured in Chrome 155 on Android 17, a Galaxy SM-F971B (2026-10-22): PRF on the read after

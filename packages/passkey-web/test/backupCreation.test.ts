@@ -30,6 +30,7 @@ import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePas
 
 const WINDOWS_HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"
 const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"
+const PROTON_PASS = "50726f74-6f6e-5061-7373-50726f746f6e"
 const CHALLENGE = new Uint8Array(32).fill(9)
 
 const MAC = parseUserAgent({
@@ -234,6 +235,33 @@ describe("runBackupPasskeyCreation", () => {
       expect(passkeyWritten(error)).toBe(true)
       const made = [...ceremony.creds.keys()][0]!
       expect(signalled).toEqual([{ rpId: "localhost", credentialId: made }])
+    })
+
+    it("Proton Pass on an iPhone in its own words, with no second prompt", async () => {
+      const { ceremony, run } = backup(
+        { route: "local", aaguid: PROTON_PASS, prfAtCreate: false },
+        { posture: "phone", userAgent: IPHONE },
+      )
+      const error = await run.catch((e: unknown) => e)
+      expect(error).toEqual(refused("provider"))
+      expect((error as Error).message).toMatch(/^Proton Pass's iPhone app can't make a backup/)
+      expect(ceremony.assertRequests).toHaveLength(0)
+      expect(signalled).toHaveLength(1)
+    })
+
+    it("a measured Windows Hello that returns no PRF, naming it", async () => {
+      const candidates: BackupCandidates = {
+        ...BACKUP_CANDIDATES,
+        windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: true },
+      }
+      const { run } = backup(
+        { route: "local", aaguid: WINDOWS_HELLO, prfAtCreate: false, prfAtAssert: false },
+        { userAgent: WINDOWS, candidates },
+      )
+      const error = await run.catch((e: unknown) => e)
+      expect(error).toEqual(refused("no-prf"))
+      expect((error as BackupPasskeyRefusedError).providerName).toBe("Windows Hello")
+      expect((error as Error).message).toMatch(/^Windows Hello on this PC didn't give the key/)
     })
 
     it("nothing once a candidate's measurement is set, on the OS it covers", async () => {

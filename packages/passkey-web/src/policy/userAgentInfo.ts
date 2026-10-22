@@ -256,3 +256,15 @@ export function iosBelowFloor(
 ): boolean {
   return info.osFamily === "ios" && versionBelow(info.osVersionReported, IOS_PASSKEY_FLOOR)
 }
+
+/**
+ * Windows 10 or 11 by Client Hints, whose Windows `platformVersion` is 13 or more on Windows 11.
+ * Undefined without hints: every user-agent string says "Windows NT 10.0" on both.
+ */
+export function windowsReleaseFromHints(
+  info: Pick<UserAgentInfo, "osFamily" | "osVersionReported" | "osVersionFromHints">,
+): "10" | "11" | undefined {
+  if (info.osFamily !== "windows" || !info.osVersionFromHints) return undefined
+  if (atLeast(info.osVersionReported, "13")) return "11"
+  return atLeast(info.osVersionReported, "1") ? "10" : undefined
+}
