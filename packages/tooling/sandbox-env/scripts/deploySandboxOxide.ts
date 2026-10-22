@@ -1620,8 +1620,8 @@ for the DAI bridge from those supplied addresses.`)
   const hostUrl = String(values.hostUrl || env("OXIDE_SANDBOX_HOST_URL", "http://localhost"))
   // Per-generation port band (dual-rollup harness): the frozen/non-canonical stack deploys with
   // PORT_OFFSET=100 so its services coexist with the canonical stack on base ports. Every port
-  // stamped into the manifest and the generated .env.sandbox files must ride the same offset —
-  // must match GENERATIONS[<gen>].services (@obsidion/core) and the launcher's computed ports.
+  // stamped into the manifest and the generated .env.sandbox files must ride the same offset as
+  // the launcher's computed ports.
   const portOffset = Number(env("PORT_OFFSET", "0"))
   const port = (base: number) => String(base + portOffset)
   const l1RpcUrl = env("L1_RPC_URL", DEFAULT_L1_RPC_URL)

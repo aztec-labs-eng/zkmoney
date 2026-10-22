@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
-import { depositValuation } from "../deposit/depositValuation"
 import { useDepositTokens } from "../deposit/loadDepositFacts"
 import type { SipaCapacityKey } from "@obsidion/front-core"
 import { sipaProcessingObserver } from "../deposit/sipaProcessing"
@@ -17,6 +16,7 @@ import type {
   SponsorshipFacts,
 } from "./aboutLimitsView"
 import { InfoButton } from "./InfoButton"
+import { SHEET_TITLE } from "./limitsCopy"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
@@ -27,6 +27,7 @@ export function AboutLimitsSheet({
   onRetryCapacity,
   onRetrySponsorship,
   format,
+  showCapacity,
 }: {
   facts: AboutLimitsFacts
   /** The section to open first; without one, every section is expanded. */
@@ -37,9 +38,10 @@ export function AboutLimitsSheet({
   onRetryCapacity?: () => void
   onRetrySponsorship?: () => void
   format?: AboutLimitsFormat
+  showCapacity?: boolean
 }) {
   return (
-    <Modal title="About limits" onClose={onClose}>
+    <Modal title={SHEET_TITLE} onClose={onClose}>
       <div data-testid="about-limits-sheet">
         <AboutLimitsContent
           facts={facts}
@@ -48,6 +50,7 @@ export function AboutLimitsSheet({
           onRetryCapacity={onRetryCapacity}
           onRetrySponsorship={onRetrySponsorship}
           format={format}
+          showCapacity={showCapacity}
         />
       </div>
     </Modal>
@@ -58,12 +61,13 @@ interface WalletSheetProps {
   onClose: () => void
   topic?: LimitsTopic
   details?: LimitsDetails
-  capacity?: CapacitySource
+  /** `false` leaves the capacity section out, for Settings, where no deposit is in view. */
+  capacity?: CapacitySource | false
   /** The token the bucket is metered in; defaults to the deployment's settlement token. */
   settlementSymbol?: string
 }
 
-/** The product policy, the token valuation matched by address and the bucket `capacity` names. */
+/** The product policy and the bucket `capacity` names. */
 function PolicyAndCapacitySheet({
   onClose,
   topic,
@@ -74,17 +78,12 @@ function PolicyAndCapacitySheet({
   onRetrySponsorship,
 }: WalletSheetProps & { sponsorship: SponsorshipFacts; onRetrySponsorship?: () => void }) {
   const depositTokens = useDepositTokens()
-  const shared = useAboutLimitsCapacity(
-    capacity,
-    settlementSymbol ?? depositTokens?.settlement.symbol ?? WALLET_TOKEN_SYMBOL,
-  )
-
+  const symbol = settlementSymbol ?? depositTokens?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
+  // An unresolved source reads no store.
+  const shared = useAboutLimitsCapacity(capacity || { kind: "unresolved" }, symbol)
   const facts: AboutLimitsFacts = {
-    product: productLimitFacts({
-      tokens: depositTokens?.offered ?? [],
-      valuationOf: depositTokens ? (token) => depositValuation(token, depositTokens) : undefined,
-    }),
-    capacity: shared.facts,
+    product: productLimitFacts(),
+    capacity: capacity ? shared.facts : undefined,
     sponsorship,
   }
   return (
@@ -95,6 +94,7 @@ function PolicyAndCapacitySheet({
       onClose={onClose}
       onRetryCapacity={shared.retry}
       onRetrySponsorship={onRetrySponsorship}
+      showCapacity={capacity !== false}
     />
   )
 }

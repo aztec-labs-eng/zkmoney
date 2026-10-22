@@ -128,14 +128,13 @@ receipt walk as any reorg, exercised here at prune-like depth.
   producer consumes these; entries dedupe via `createIfAbsent`, so re-running a scenario must not
   duplicate alerts.
 - **Notification center**: alert only on `failed` / `grace-expired`; corrective notice after a
-  re-confirm that had alerted; freeze routes to the exit flow instead of a retry alert. A domain record's own producer owns its outcome: a dropped withdrawal burn is reported once, as "Withdrawal failed" by the bridge producer, and the reorg producer stays silent for `source: "withdrawal"`; the corrective for a re-confirmed burn reads "Withdrawal resumed".
+  re-confirm that had alerted. A domain record's own producer owns its outcome: a dropped withdrawal burn is reported once, as "Withdrawal failed" by the bridge producer, and the reorg producer stays silent for `source: "withdrawal"`; the corrective for a re-confirmed burn reads "Withdrawal resumed".
 - **Logs**: the happy path is silent by design — the services log via `console.warn` on error paths
-  only. Grep-able tags: `[ReorgMonitor]` (pass/record/listener/L1-re-check/PXE-kick failures),
-  and `[runFreezeSweep]`. Visible in the browser console.
+  only. Grep-able tag: `[ReorgMonitor]` (pass/record/listener/L1-re-check/PXE-kick failures).
+  Visible in the browser console.
 - **Coverage split**: Scenario A covers demote/self-heal with no false alert (plus the backgrounded
   variant), drops best-effort; Scenario B covers the app-closed reconcile and the deep-unwind path.
-  Deterministic drops and the remaining edges (recipient rows, migrated rows, foreign networks,
-  freeze) are covered by the front-core unit suites, not this recipe.
+  Deterministic drops and the remaining edges (recipient rows, migrated rows, foreign networks) are covered by the front-core unit suites, not this recipe.
 
 ## Limitations
 

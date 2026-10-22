@@ -141,11 +141,11 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { DepositScreen, QUOTE_PENDING } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
-const { MAX_SEND_UNAVAILABLE } = await import("../src/features/deposit/AddressLimits")
 const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 import { seedBootConfig } from "./seedBootConfig"
 import { ROW_USDC } from "./support/depositTokens"
+import * as copy from "../src/features/limits/limitsCopy"
 
 const FACTS = {
   fee: "0.25",
@@ -163,7 +163,7 @@ describe("DepositScreen limits in the address sheet", () => {
   const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
   const limits = () => byTestId("address-limits")
   const copyButton = () => byTestId("deposit-copy") as HTMLButtonElement | null
-  const aboutLimits = () => document.querySelector("dialog[aria-label='About limits']")
+  const aboutLimits = () => document.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)
   const warningDialog = () =>
     document.querySelector("dialog[aria-label='One-time deposit address']")
   /** Opens the sheet for the one coin the sandbox lists, or the named one in the demo. */
@@ -256,7 +256,7 @@ describe("DepositScreen limits in the address sheet", () => {
     await openDrawer()
     expect(limitNow()).toBe("$2,500 incl. fees")
     const details = await openLimit()
-    expect(details.textContent).toContain("counts 1 TEST as $1")
+    expect(details.textContent).toContain(copy.LIMIT_NOTE)
     expect(maxSend(details)).toBe("2,500 TEST")
     // Net of the current 0.25 sweep fee.
     expect(maxCredit(details)).toBe("2,499.75 TEST")
@@ -302,8 +302,8 @@ describe("DepositScreen limits in the address sheet", () => {
     expect(document.querySelector("[aria-label='Deposit address QR code']")).toBeNull()
     await openDrawer()
     const details = await openLimit()
-    expect(maxSend(details)).toBe(MAX_SEND_UNAVAILABLE)
-    expect(maxCredit(details)).toBe(MAX_SEND_UNAVAILABLE)
+    expect(maxSend(details)).toBe(copy.UNAVAILABLE)
+    expect(maxCredit(details)).toBe(copy.UNAVAILABLE)
   })
 
   it("names the swap for a token the portal does not settle in", async () => {
@@ -320,8 +320,8 @@ describe("DepositScreen limits in the address sheet", () => {
     const details = await openLimit()
     expect(maxSend(details)).toBe("2,500 USDC")
     // The swap sets the DAI credited, so no credit is stated.
-    expect(maxCredit(details)).toBe(MAX_SEND_UNAVAILABLE)
-    expect(details.textContent).toContain("USDC is swapped to DAI at the market rate")
+    expect(maxCredit(details)).toBe(copy.UNAVAILABLE)
+    expect(details.textContent).toContain(copy.swapCreditNote("USDC", "DAI"))
   })
 
   describe("shared capacity", () => {
@@ -388,7 +388,7 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet()
       await openDrawer()
       expect(limitNow()).toBe("Could not check")
-      expect(capacityNote()?.textContent).toContain("Capacity could not be checked.")
+      expect(capacityNote()?.textContent).toContain(copy.CAPACITY_UNAVAILABLE)
       await act(async () => copyButton()!.click())
       expect(warningDialog()).toBeNull()
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
@@ -424,9 +424,7 @@ describe("DepositScreen limits in the address sheet", () => {
       for (let i = 0; i < 3; i++) await act(async () => {})
       expect(
         aboutLimits()!.querySelector("[data-testid='address-capacity-swap']")?.textContent,
-      ).toBe(
-        "Maximum send amount for current capacity unavailable: the DAI credited from USDC is set by the swap.",
-      )
+      ).toBe(copy.swapCapacityNote("DAI", "USDC"))
     })
   })
 
@@ -456,8 +454,8 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(sheet().textContent).not.toContain("DAI")
       const details = await openLimit()
       expect(maxCredit(details)).toBe("2,499.9 USDC")
-      // The valuation note lists every accepted token; nothing says a USDC deposit is converted.
-      expect(details.textContent).toContain("counts 1 DAI or USDC as $1")
+      // Nothing says a USDC deposit is converted.
+      expect(details.textContent).toContain(copy.LIMIT_NOTE)
       expect(details.textContent).not.toContain("converted")
       expect(details.textContent).not.toContain("swapped")
       // The quote, the cap and the capacity bucket are the USDC row's.
@@ -470,7 +468,7 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("a table with a Savings row", () => {
-    it("offers and values only Main's DAI, never sUSDS", async () => {
+    it("offers only Main's DAI, never sUSDS", async () => {
       demo.savings = true
       loadDepositFacts()
       await render()
@@ -481,7 +479,7 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet("DAI")
       await openDrawer()
       const details = await openLimit()
-      expect(details.textContent).toContain("counts 1 DAI as $1")
+      expect(details.textContent).toContain(copy.LIMIT_NOTE)
       expect(details.textContent).not.toContain("sUSDS")
     })
 

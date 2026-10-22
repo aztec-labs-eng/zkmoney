@@ -17,6 +17,7 @@ import {
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../HighGasNotice"
+import { MaintenanceNotice } from "../MaintenanceNotice"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
@@ -594,6 +595,7 @@ export function HomeScreen() {
 
   return (
     <>
+      <MaintenanceNotice />
       <HighL2FeeNotice />
       <HighGasNotice />
       <LostRegistrationNoticeCard />

@@ -26,7 +26,6 @@ const mocks = vi.hoisted(() => ({
   computeAccountSIPAAddress: vi.fn(),
   deriveRecoveryCommitment: vi.fn(),
   isL1ToL2MessageReady: vi.fn(),
-  canonicalGenerationStack: vi.fn(() => "v5"),
   readSipaDepositsConsumed: vi.fn(),
 }))
 
@@ -210,9 +209,6 @@ vi.mock("@oxide/oxide-lib/sipa_recovery.js", () => ({
 vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
   computeStealthRecipientHash: mocks.computeStealthRecipientHash,
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
-}))
-vi.mock("src/core", () => ({
-  canonicalGenerationStack: mocks.canonicalGenerationStack,
 }))
 vi.mock("@aztec-labs/aztec.js/messaging", () => ({
   isL1ToL2MessageReady: mocks.isL1ToL2MessageReady,
@@ -1054,30 +1050,6 @@ describe("syncSipaDeposits", () => {
       netAmount: "990000",
       amount: "0.99",
     })
-  })
-
-  it("on the v4 generation, checks readiness via getBlock/checkpoint instead of the v5 helper", async () => {
-    mocks.canonicalGenerationStack.mockReturnValue("v4")
-    try {
-      const store = makeStore()
-      const { deps, tokenService } = makeDeps(store)
-      ;(deps as { node: unknown }).node = {
-        getL1ToL2MessageCheckpoint: vi.fn(async () => 5),
-        getBlock: vi.fn(async () => ({ checkpointNumber: 6 })),
-      }
-      mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
-      mocks.readSweepEvents.mockResolvedValue([
-        { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
-      ])
-
-      const result = await syncSipaDeposits(deps)
-
-      expect(result).toMatchObject({ claimed: 1, failed: 0 })
-      expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
-      expect(mocks.isL1ToL2MessageReady).not.toHaveBeenCalled()
-    } finally {
-      mocks.canonicalGenerationStack.mockReturnValue("v5")
-    }
   })
 
   it("skips inbox indexes already claimed; a NEW sweep on the same SIPA claims independently", async () => {
