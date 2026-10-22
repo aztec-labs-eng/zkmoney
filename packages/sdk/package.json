@@ -48,7 +48,7 @@
     "@aztec-labs/ethereum": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/kv-store": "v6.0.0",
-    "@aztec-foundation/l1-artifacts": "v6.0.0-rc.6",
+    "@aztec-foundation/l1-artifacts": "v6.0.0",
     "@aztec-labs/noir-contracts.js": "v6.0.0",
     "@aztec-labs/noir-protocol-circuits-types": "v6.0.0",
     "@aztec-labs/protocol-contracts": "v6.0.0",
@@ -86,8 +86,8 @@
     "@oxide/refund-proof": "workspace:*"
   },
   "devDependencies": {
-    "@aztec-foundation/bb.js": "v6.0.0-rc.6",
-    "@aztec-foundation/noir-noir_js": "v6.0.0-rc.6",
+    "@aztec-foundation/bb.js": "v6.0.0",
+    "@aztec-foundation/noir-noir_js": "v6.0.0",
     "@aztec-labs/standard-contracts": "v6.0.0",
     "@obsidion/account-service": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",

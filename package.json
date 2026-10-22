@@ -54,7 +54,17 @@
       "react-dom": "19.2.0",
       "zod": "^4.4.3",
       "qr": "0.5.5",
-      "@walletconnect/ethereum-provider": "2.23.10"
+      "@walletconnect/ethereum-provider": "2.23.10",
+      "@aztec-labs/accounts": "6.0.0",
+      "@aztec-labs/aztec.js": "6.0.0",
+      "@aztec-labs/blob-lib": "6.0.0",
+      "@aztec-labs/constants": "6.0.0",
+      "@aztec-labs/ethereum": "6.0.0",
+      "@aztec-labs/foundation": "6.0.0",
+      "@aztec-labs/stdlib": "6.0.0",
+      "@aztec-foundation/bb.js": "6.0.0",
+      "@aztec-foundation/l1-artifacts": "6.0.0",
+      "@aztec-foundation/noir-noir_js": "6.0.0"
     },
     "packageExtensions": {
       "@vercel/static-build": {
