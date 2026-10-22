@@ -60,7 +60,7 @@ export async function republishRotationAddress(
   await ledger.load()
   const job = ledger.get(sipa)
   if (!job) {
-    await oweRotationBroadcast(owner, sipa)
+    await oweRotationBroadcast(owner, sipa, await sinceBlock())
     return true
   }
   if (job.state !== "landed") return false

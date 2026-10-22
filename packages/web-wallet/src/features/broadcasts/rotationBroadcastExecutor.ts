@@ -14,6 +14,7 @@ import {
   BroadcastDeferred,
   isFailedSubmission,
   persistedRotation,
+  PUBLISH_BOUND,
   publishLanded,
   recordPublishHash,
   recordPublishLanded,
@@ -78,6 +79,8 @@ export function rotationExecutor(
     send: async (job, attempt) => {
       const record = await recordOf(job)
       if (!record?.plan) throw new BroadcastAbandoned(ENDED)
+      // The flow gives a funded, unswept address up at this count; nothing more is proved for it.
+      if ((record.publish?.count ?? 0) >= PUBLISH_BOUND) throw new BroadcastAbandoned(ENDED)
       const rotation = signedRotation(record)
       const keys = await unlockedSessionKeys(wallet)
       if (!keys) throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_UNLOCK)

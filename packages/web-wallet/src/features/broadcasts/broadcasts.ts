@@ -81,13 +81,21 @@ export async function oweRegistrationBroadcast(
   if (opts.now) await ledger.retryNow(address)
 }
 
-/** Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it. */
-export async function oweRotationBroadcast(owner: string, sipaAddress: string): Promise<void> {
+/**
+ * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
+ * `republishSince`, for an address paid again: only a landing at or past that block settles the job.
+ */
+export async function oweRotationBroadcast(
+  owner: string,
+  sipaAddress: string,
+  republishSince?: number,
+): Promise<void> {
   await getBroadcastLedger().enqueue({
     address: sipaAddress.toLowerCase(),
     kind: "deposit",
     scope: getActiveStorageId(),
     source: { type: "rotation", owner },
+    ...(republishSince === undefined ? {} : { republishSince }),
   })
 }
 

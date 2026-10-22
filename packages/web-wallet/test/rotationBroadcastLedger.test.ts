@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   OperationStore,
   persistedRotation,
+  PUBLISH_BOUND,
   publishLanded,
   SIPADepositStore,
 } from "@obsidion/front-core"
@@ -231,7 +232,21 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
     await getBroadcastLedger().remove(address)
     const record = (await getBackupRotationStore().get(OWNER))!
     expect(await republishRotationAddress(OWNER, record, async () => 100)).toBe(true)
-    expect(job()).toMatchObject({ state: "queued", source: { type: "rotation", owner: OWNER } })
+    expect(job()).toMatchObject({
+      state: "queued",
+      republishSince: 100,
+      source: { type: "rotation", owner: OWNER },
+    })
+  })
+
+  it("sends nothing more once the attempt's count reached the flow's bound", async () => {
+    const store = getBackupRotationStore()
+    const record = (await store.get(OWNER))!
+    await store.put({ ...record, publish: { count: PUBLISH_BOUND, history: [] } })
+    await owe()
+    start()
+    await vi.waitFor(() => expect(job()).toBeNull())
+    expect(h.sent).toEqual([])
   })
 
   it("sends a republished broadcast again and counts its landing from the new block", async () => {

@@ -63,7 +63,7 @@ const keyOf = (address: string) => address.toLowerCase()
 
 /** `txHash`: a broadcast an earlier page already sent, which the chain decides. */
 export type NewBroadcastJob = Pick<BroadcastJob, "address" | "kind" | "scope" | "source"> &
-  Partial<Pick<BroadcastJob, "shownAt" | "fundedAt" | "operationId" | "txHash">>
+  Partial<Pick<BroadcastJob, "shownAt" | "fundedAt" | "operationId" | "txHash" | "republishSince">>
 
 export class BroadcastLedger {
   private store: RecordStorage<BroadcastJob>
