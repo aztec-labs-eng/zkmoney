@@ -60,7 +60,7 @@ function PotCard({
           <PrimaryGradientButton title="Chip in" onClick={() => chipIn(url)} />
         </div>
         <span className="ww-pot-hint" style={{ textAlign: "center" }}>
-          Private pot on zk.money
+          {numbers || error ? "Private pot on zk.money" : "Reading the total privately…"}
         </span>
       </PotCardView>
     </div>
