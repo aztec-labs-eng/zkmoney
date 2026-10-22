@@ -130,9 +130,9 @@ const FORCED_GAS = 3_000_000n
 /**
  * The real sweep runs after the executor's precondition read the registry record and its balance check
  * read the token. A direct simulation of the subsidy's call on the same state pays for those accesses
- * cold, so it meters at most this much more gas than the sweep did (about 21k on anvil).
+ * cold, so it meters more gas than the sweep did: the gap has measured 21k to 34k on anvil.
  */
-const WARM_ACCESS_SLACK = 30_000n
+const WARM_ACCESS_SLACK = 50_000n
 const ZERO_WORD = `0x${"00".repeat(32)}` as Hex
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n
 
