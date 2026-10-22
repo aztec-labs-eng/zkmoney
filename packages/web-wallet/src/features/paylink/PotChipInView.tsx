@@ -9,7 +9,7 @@ import { runUserFlow } from "../provingGate"
 import { SavingsQuoteChangedError } from "../savings/quoteChanged"
 import { HeroAmountInput } from "./NewPotForm"
 import { PotCardView } from "./PotCardView"
-import { usePotCard, type PotCardNumbers } from "./potCard"
+import { usePotCard } from "./potCard"
 import {
   donationSteps,
   pendingDonations,
@@ -20,7 +20,7 @@ import {
 import { POT_MOVE_ETA } from "./potProposals"
 import { paylinkEscrowAddress } from "./potRoster"
 import { addToSavingPot, potSaves } from "./potSavingsSync"
-import { splitLinkStatus, type SplitLinkDeps } from "./splitLink"
+import type { SplitLinkDeps } from "./splitLink"
 
 /**
  * A pot open to its link, for someone outside the roster: its numbers and owners, and a donation from
@@ -39,13 +39,8 @@ export function PotChipInView({
   onSignIn: () => void
 }) {
   const saves = potSaves(params)
-  const card = usePotCard(saves ? params : undefined)
-  const held = useDaiHeld(saves ? undefined : deps, fragment)
-  const numbers: PotCardNumbers | undefined = saves
-    ? card.numbers
-    : held === undefined
-    ? undefined
-    : { raised: held, contributions: undefined }
+  // Read as the card reads it, so the page and an X card always agree.
+  const { numbers, error } = usePotCard(params)
   const { walletBalance } = useBalance()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const [amount, setAmount] = useState("")
@@ -106,7 +101,7 @@ export function PotChipInView({
     )
 
   return (
-    <PotCardView params={params} numbers={numbers} error={card.error}>
+    <PotCardView params={params} numbers={numbers} error={error}>
       <div className="ww-pay__form" style={{ marginTop: 16, gap: 12 }}>
         {deps &&
           halfway.map((plan) => (
@@ -145,24 +140,4 @@ export function PotChipInView({
       </div>
     </PotCardView>
   )
-}
-
-/** A DAI pot's balance, read through this wallet's PXE with the link's keys. */
-function useDaiHeld(deps: SplitLinkDeps | undefined, fragment: string): bigint | undefined {
-  const [held, setHeld] = useState<bigint>()
-  useEffect(() => {
-    if (!deps) return
-    let live = true
-    const read = () =>
-      splitLinkStatus(deps, fragment)
-        .then(({ status }) => live && setHeld(status.held))
-        .catch(() => undefined)
-    void read()
-    const timer = setInterval(read, 10_000)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [deps, fragment])
-  return held
 }

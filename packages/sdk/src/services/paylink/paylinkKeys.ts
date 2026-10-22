@@ -58,6 +58,7 @@ type PaylinkKeySet = {
 
 const PAYLINK_KEY_ACCOUNTS = Symbol.for("obsidion.paylinkKeyAccounts")
 const PAYLINK_KEY_ORIGINALS = Symbol.for("obsidion.paylinkKeyOriginals")
+const PAYLINK_KEY_HIDDEN = Symbol.for("obsidion.paylinkKeyHidden")
 
 type KeyStoreMethods = {
   getAccounts: () => Promise<AztecAddress[]>
@@ -79,6 +80,8 @@ type KeyStoreMethods = {
 type PatchedKeyStore = KeyStoreMethods & {
   [PAYLINK_KEY_ACCOUNTS]?: Map<string, PaylinkKeySet>
   [PAYLINK_KEY_ORIGINALS]?: KeyStoreMethods
+  /** Link accounts the PXE reports as not its own, with how many callers hide each. */
+  [PAYLINK_KEY_HIDDEN]?: Map<string, number>
 }
 
 const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
@@ -296,17 +299,19 @@ export async function withPaylinkKeysHidden<T>(
   address: AztecAddress,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const accounts = (wallet.pxe as unknown as { keyStore?: PatchedKeyStore }).keyStore?.[
-    PAYLINK_KEY_ACCOUNTS
-  ]
+  const keyStore = (wallet.pxe as unknown as { keyStore?: PatchedKeyStore }).keyStore
+  if (!keyStore) return fn()
+  patchKeyStore(keyStore)
+  // Hidden rather than removed, so a registration of the same link meanwhile cannot bring it back.
+  const hidden = keyStore[PAYLINK_KEY_HIDDEN]!
   const key = address.toString()
-  const keySet = accounts?.get(key)
-  if (!keySet) return fn()
-  accounts!.delete(key)
+  hidden.set(key, (hidden.get(key) ?? 0) + 1)
   try {
     return await fn()
   } finally {
-    accounts!.set(key, keySet)
+    const left = hidden.get(key)! - 1
+    if (left > 0) hidden.set(key, left)
+    else hidden.delete(key)
   }
 }
 
@@ -359,6 +364,7 @@ async function assertHashMatches(label: string, derived: PublicKey, expectedHash
 }
 
 function patchKeyStore(keyStore: PatchedKeyStore) {
+  keyStore[PAYLINK_KEY_HIDDEN] ??= new Map()
   if (keyStore[PAYLINK_KEY_ACCOUNTS]) return
 
   keyStore[PAYLINK_KEY_ACCOUNTS] = new Map()
@@ -379,7 +385,8 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
   keyStore.getAccounts = async function (this: PatchedKeyStore) {
     const originals = this[PAYLINK_KEY_ORIGINALS]!
     const accounts = await originals.getAccounts.call(this)
-    for (const keySet of this[PAYLINK_KEY_ACCOUNTS]!.values()) {
+    for (const [key, keySet] of this[PAYLINK_KEY_ACCOUNTS]!) {
+      if (this[PAYLINK_KEY_HIDDEN]!.has(key)) continue
       if (!accounts.some((account) => account.equals(keySet.completeAddress.address))) {
         accounts.push(keySet.completeAddress.address)
       }
@@ -388,6 +395,7 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
   }
 
   keyStore.hasAccount = async function (this: PatchedKeyStore, account: AztecAddress) {
+    if (this[PAYLINK_KEY_HIDDEN]!.has(account.toString())) return false
     if (findByAddress(this, account)) return true
     return this[PAYLINK_KEY_ORIGINALS]!.hasAccount.call(this, account)
   }

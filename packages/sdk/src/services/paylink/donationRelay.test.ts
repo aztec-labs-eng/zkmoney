@@ -50,6 +50,12 @@ describe("donation relays", () => {
       (keyStore.hasAccount as (a: AztecAddress) => Promise<boolean>)(instance.address)
     expect(await has()).toBe(true)
     expect(await withPaylinkKeysHidden(wallet, instance.address, has)).toBe(false)
+    // A pot page re-reads the pot every few seconds, registering its keys again mid-send.
+    const reRegistered = withPaylinkKeysHidden(wallet, instance.address, async () => {
+      await registerPaylinkContractWithKeys({ wallet, instance, artifact, keyMaterial: keys })
+      return has()
+    })
+    expect(await reRegistered).toBe(false)
     expect(await has()).toBe(true)
     await expect(
       withPaylinkKeysHidden(wallet, instance.address, () =>
