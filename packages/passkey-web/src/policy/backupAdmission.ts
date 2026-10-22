@@ -38,7 +38,9 @@ export const BACKUP_CANDIDATES: BackupCandidates = {
     osFamilies: ["macos", "windows", "linux", "chromeos", "android", "ios", "unknown"],
     measured: true,
   },
-  samsung_pass: { osFamilies: ["android"], measured: false },
+  // Measured in Chrome 155 on Android 17, a Galaxy SM-F971B (2026-10-22): PRF on the read after
+  // creation, and the same pair on a read naming the passkey.
+  samsung_pass: { osFamilies: ["android"], measured: true },
 }
 
 /** This device's own manager, then a security key; never another phone over QR. */

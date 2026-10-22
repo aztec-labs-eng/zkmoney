@@ -687,7 +687,8 @@ detect-and-fail-closed**.
 | **FIDO2 security keys (Ledger)**                                    | ❌ Cannot sign up        | Ledger's Security Key app makes no resident (discoverable) passkey, and every wallet creation asks for one, so no Ledger model can hold a zk.money passkey, first or backup — see [below](#security-keys-yubikey). |
 | **Proton Pass**                                                     | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on every OS, after its browser extension in Chrome on a Mac and its Android app each gave the same PRF on a read naming the passkey as at creation (2026-10-22) — see [Backup passkeys](#backup-passkeys).                              |
 | **LastPass**                                                        | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
-| **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
+| **Bitwarden, Dashlane, NordPass**                                   | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
+| **Samsung Pass**                                                    | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on Android, after it gave the same PRF on a read naming the passkey as on the read after creation (Chrome, 2026-10-22) — see [Backup passkeys](#backup-passkeys).                                                                      |
 | **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed) | Unmeasured → fail closed. Windows Hello is also device-bound and would fail the backup gate.                                                                                                                                                                                                                                  |
 
 The refusal names the provider when its id is known (the display-name table in `@obsidion/passkey-web`
@@ -797,8 +798,11 @@ back when the same manager reads it again, and that changes which rules apply
   (Pixel 7 Pro), each returned 32 bytes in both slots at creation, user-verified and
   backup-eligible, and a read naming the passkey returned the same pair. Its iOS app (iOS 27.0.1,
   Chrome) made the passkey but returned no PRF at creation or on the read after it, so the PRF gate
-  refuses it. The extension on Windows and Linux is unmeasured. Windows Hello and Samsung Pass are
-  not yet measured.
+  refuses it. The extension on Windows and Linux is unmeasured. **Samsung Pass is measured on
+  Android** (2026-10-22): in Chrome 155 on Android 17 (a Galaxy SM-F971B) it made the passkey
+  user-verified and backup-eligible with no PRF at creation, the chained assertion returned 32 bytes
+  in both slots, and a read naming the passkey returned the same pair. Samsung Internet is
+  unmeasured. Windows Hello is not yet measured.
 - **Steering.** The add request asks for no attachment, since asking for this device would hide
   security keys in browsers that ignore hints, and names `client-device` and `security-key`, never
   `hybrid`. With a security key named, 1Password's extension stands aside, so on Windows a 1Password

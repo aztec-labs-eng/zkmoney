@@ -109,9 +109,9 @@ describe("backupProviderAllowed", () => {
     expect(backupProviderAllowed(answer(YUBIKEY_5_NFC_AAGUID))).toBe(false)
   })
 
-  it("refuses the unmeasured candidates with the shipped table, and unmeasured managers", () => {
+  it("refuses the unmeasured candidate with the shipped table, and unmeasured managers", () => {
     for (const osFamily of OS_FAMILIES) {
-      for (const id of [...WINDOWS_HELLO_IDS, SAMSUNG_PASS]) {
+      for (const id of WINDOWS_HELLO_IDS) {
         expect(backupProviderAllowed(answer(id, { osFamily }))).toBe(false)
       }
     }
@@ -127,6 +127,19 @@ describe("backupProviderAllowed", () => {
     }
     expect(backupProviderAllowed(answer(PROTON_PASS, { attachment: "cross-platform" }))).toBe(false)
     expect(backupProviderAllowed(answer(PROTON_PASS, { attachment: undefined }))).toBe(false)
+  })
+
+  it("admits Samsung Pass with the shipped table only from an Android phone's own manager", () => {
+    for (const osFamily of OS_FAMILIES) {
+      expect(backupProviderAllowed(answer(SAMSUNG_PASS, { osFamily }))).toBe(osFamily === "android")
+    }
+    const android = { osFamily: "android" as const }
+    expect(
+      backupProviderAllowed(answer(SAMSUNG_PASS, { ...android, attachment: "cross-platform" })),
+    ).toBe(false)
+    expect(backupProviderAllowed(answer(SAMSUNG_PASS, { ...android, attachment: undefined }))).toBe(
+      false,
+    )
   })
 
   it("admits an extra id for the browser-test build", () => {
