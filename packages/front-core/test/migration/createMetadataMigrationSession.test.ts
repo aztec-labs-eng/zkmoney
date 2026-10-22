@@ -84,7 +84,7 @@ async function compose(storage: ReturnType<typeof memory>, who: ReturnType<typeo
     account: { getAddress: () => "0xl2" } as never,
     contracts: {} as never,
     tokenService: {} as never,
-    current: {} as never,
+    current: { portal: "0xportal" } as never,
     network: "sandbox" as never,
     secretKey: {} as never,
     client: {} as never,
