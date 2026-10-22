@@ -109,9 +109,9 @@ describe("backupProviderAllowed", () => {
     expect(backupProviderAllowed(answer(YUBIKEY_5_NFC_AAGUID))).toBe(false)
   })
 
-  it("refuses every candidate with the shipped table, and unmeasured managers", () => {
+  it("refuses the unmeasured candidates with the shipped table, and unmeasured managers", () => {
     for (const osFamily of OS_FAMILIES) {
-      for (const id of [...WINDOWS_HELLO_IDS, PROTON_PASS, SAMSUNG_PASS]) {
+      for (const id of [...WINDOWS_HELLO_IDS, SAMSUNG_PASS]) {
         expect(backupProviderAllowed(answer(id, { osFamily }))).toBe(false)
       }
     }
@@ -119,6 +119,14 @@ describe("backupProviderAllowed", () => {
     for (const id of [ICLOUD_MANAGED, BITWARDEN, DASHLANE, CHROME_PROFILE, UNLISTED]) {
       expect(backupProviderAllowed(answer(id))).toBe(false)
     }
+  })
+
+  it("admits Proton Pass with the shipped table on every OS, only from this device's manager", () => {
+    for (const osFamily of OS_FAMILIES) {
+      expect(backupProviderAllowed(answer(PROTON_PASS, { osFamily }))).toBe(true)
+    }
+    expect(backupProviderAllowed(answer(PROTON_PASS, { attachment: "cross-platform" }))).toBe(false)
+    expect(backupProviderAllowed(answer(PROTON_PASS, { attachment: undefined }))).toBe(false)
   })
 
   it("admits an extra id for the browser-test build", () => {
@@ -130,7 +138,7 @@ describe("backupProviderAllowed", () => {
       backupProviderAllowed(answer(id, { osFamily, attachment }), { candidates: allMeasured })
     const expectations: [string[], OsFamily[]][] = [
       [WINDOWS_HELLO_IDS, ["windows"]],
-      [[PROTON_PASS], ["macos", "windows", "linux"]],
+      [[PROTON_PASS], [...OS_FAMILIES]],
       [[SAMSUNG_PASS], ["android"]],
     ]
     for (const [ids, families] of expectations) {

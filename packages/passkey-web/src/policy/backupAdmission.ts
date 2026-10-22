@@ -21,8 +21,8 @@ import type { OsFamily } from "./userAgentInfo.js"
 export type BackupCandidateProvider = "windows_hello" | "proton_pass" | "samsung_pass"
 
 /**
- * A manager admitted only after a create-then-get measurement on the production origin passes, and
- * only for an answer from this device's own manager on the OS families that measurement covers.
+ * A manager admitted only after a create-then-get measurement of the wallet's backup request passes,
+ * and only for an answer from this device's own manager on the OS families that measurement covers.
  */
 export type BackupCandidate = { osFamilies: readonly OsFamily[]; measured: boolean }
 
@@ -31,7 +31,12 @@ export type BackupCandidates = Readonly<Record<BackupCandidateProvider, BackupCa
 /** Set a candidate's `measured` to true once its measurement passes. */
 export const BACKUP_CANDIDATES: BackupCandidates = {
   windows_hello: { osFamilies: ["windows"], measured: false },
-  proton_pass: { osFamilies: ["macos", "windows", "linux"], measured: false },
+  // Measured with its browser extension in Chrome 155 on macOS 26.4.1 (2026-10-22), admitted on
+  // every OS. On iOS it returns no PRF, so the PRF gate refuses it there.
+  proton_pass: {
+    osFamilies: ["macos", "windows", "linux", "chromeos", "android", "ios", "unknown"],
+    measured: true,
+  },
   samsung_pass: { osFamilies: ["android"], measured: false },
 }
 
