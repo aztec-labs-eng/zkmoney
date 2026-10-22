@@ -35,14 +35,15 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
 import {
-  type OxideTokenContract,
   type ContractService,
   type WithdrawalOptions,
   BroadcasterContract,
   DEFAULT_CONTRACTS,
   getBroadcasterArtifact,
   Network,
+  OxideTokenContract,
   TokenService,
+  predictOxideTokenInstanceWithArtifact,
   readOxideTokenImmutables,
 } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -260,6 +261,30 @@ export function publishThrough(
   }
 }
 
+/**
+ * A {@link PublishL2Token} that publishes nothing: the token stays counterfactual at the address its immutables give,
+ * and no PXE knows it. `published` reads the unregistered binding.
+ */
+export function predictWithoutPublishing(
+  contractService: ContractService,
+  wallet: ObsidionWalletTest,
+): { publishL2Token: PublishL2Token; published: () => OxideTokenContract } {
+  let token: OxideTokenContract | undefined
+  return {
+    publishL2Token: async (immutables) => {
+      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
+      const { address } = await predictOxideTokenInstanceWithArtifact(artifact, immutables)
+      shareSandboxTokenImmutables(address, immutables)
+      token = OxideTokenContract.at(address, artifact, wallet)
+      return address
+    },
+    published: () => {
+      if (!token) throw new Error("The sandbox L2 token is not predicted")
+      return token
+    },
+  }
+}
+
 /** Minimal ERC20 surface for `approve` beside {@link mintTestTokens}. */
 const mockErc20ApproveAbi = [
   {
@@ -434,6 +459,11 @@ export type OxideTokenSandboxOptions = {
   simulatedSimulations?: boolean
   /** Deploy a real register()-capable AccountRegistry (+ OxideAccountFactory); see {@link RegistrationDeployOpts}. */
   registration?: RegistrationDeployOpts
+  /**
+   * Leave the token unpublished and unregistered, and skip the initial fund: the caller registers the token from its
+   * immutables, then funds it.
+   */
+  counterfactual?: boolean
   /** The portal's deposit bucket; see {@link PortalCapsOpts}. The initial fund draws from it. */
   caps?: PortalCapsOpts
 }
@@ -476,7 +506,9 @@ export async function setupOxideTokenSandbox(
     l2Token: AztecAddress.ZERO,
     teeRegistry: EthAddress.ZERO,
   })
-  const publisher = publishThrough(tokenService, relayerAccount)
+  const publisher = opts.counterfactual
+    ? predictWithoutPublishing(contractService, wallet)
+    : publishThrough(tokenService, relayerAccount)
   const oxideStack = await tryDeploySandboxTeePortalStack(node, unlinked, {
     publishL2Token: publisher.publishL2Token,
     existingTestToken: opts.existingTestToken,
@@ -494,7 +526,9 @@ export async function setupOxideTokenSandbox(
   }
   const tokenContract = publisher.published()
   await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenContract.address)
-  const tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
+  const tokenDecimals = opts.counterfactual
+    ? oxideStack.l1Deployment.immutables.decimals
+    : (await tokenService.fetchTokenInformation()).decimals
   await awaitTeeRegistrationMessage({
     wallet,
     registration: oxideStack.teeRegistration,
@@ -560,7 +594,9 @@ export async function setupOxideTokenSandbox(
     })
   }
 
-  await fundPrivateBalance({ amount: parseUnits(initialFundHuman, tokenDecimals) })
+  if (!opts.counterfactual) {
+    await fundPrivateBalance({ amount: parseUnits(initialFundHuman, tokenDecimals) })
+  }
 
   const broadcasterArtifact = await getBroadcasterArtifact()
   const { contract: broadcaster } = await BroadcasterContract.deploy(
