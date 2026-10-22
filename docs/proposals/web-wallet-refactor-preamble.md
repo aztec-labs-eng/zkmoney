@@ -10,14 +10,14 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10) and the doc for the current slice (e.g. `docs/proposals/web-wallet-slice1.md`). The goal is less code with the same product: every change must delete more than it adds in its area, and must not change behavior beyond what the slice doc lists.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10). The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: every change must delete more than it adds in its area, and must not change behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
 Stop, and report back without implementing, when any of these applies:
 
-- A change would alter user-visible behavior, stored data meaning, analytics event names or `flow` values, or an e2e assertion, and the slice doc does not list it.
-- A design choice is not settled by this preamble or the slice doc.
+- A change would alter user-visible behavior, stored data meaning, analytics event names or `flow` values, or an e2e assertion, and the task does not approve it.
+- A design choice is not settled by this preamble or the task.
 - An invariant below seems to block the refactor. Do not work around it.
 - You would need to copy, port or patch `@oxide/*` or `@aztec/*` logic. Upstream it instead (CLAUDE.md rule).
 - An environment failure (build outputs, sandbox, OPFS) is not caused by your change. Report it; do not repair it.
@@ -146,5 +146,5 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 1. What changed, per PR.
 2. LOC delta for source and tests separately, from `scripts/slice-loc.mjs`.
 3. Every invariant above your change touched, and how it is preserved.
-4. Any behavior change. It must match one listed in the slice doc; otherwise you should have stopped.
+4. Any behavior change. It must match one the task approves; otherwise you should have stopped.
 5. What failed or was not run, with the output.

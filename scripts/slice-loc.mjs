@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Measures a refactor slice against its frozen baseline (docs/proposals/web-wallet-slice1.md, "Measurement").
+// Measures slice 1 of the web wallet refactor against its frozen baseline.
 // Baseline: the files the slice owns, at the commit the slice started from. Result: the net line change of every
 // source and test file in the wallet packages since that commit, committed or not, so call-site edits count too.
 import { execFileSync } from "node:child_process"

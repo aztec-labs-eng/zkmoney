@@ -225,7 +225,7 @@ These are the things that cost real time to learn. Several of them are not visib
 
 **Product**
 
-- **Copy decisions are Grego's, and QA'd copy wins over small gains.**
+- **Copy decisions come from humans, and QA'd copy wins over small gains.**
 - **The wording for an undone transaction is "reverted".**
 - **Background work lives in the notification area.** Follow the mockups and add no new surfaces.
 - **One transaction runs at a time.** A transaction queue was declined.
