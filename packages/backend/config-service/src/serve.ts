@@ -25,7 +25,7 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
   const profilesDir = resolve(options.profilesDir ?? DEFAULT_PROFILES_DIR)
 
   // Boot-time gate: any invalid document refuses startup.
-  const bootProfiles = loadProfilesDir(profilesDir)
+  const bootProfiles = loadProfilesDir(profilesDir, { requireCanonicalFilename: false })
 
   const app = express()
   app.use(cors())
@@ -48,7 +48,7 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
     }
     // Re-read + re-validate per request so sandbox launchers can rewrite documents in place.
     try {
-      const { raw } = loadProfileFile(path)
+      const { raw } = loadProfileFile(path, { requireCanonicalFilename: false })
       res.type("application/json").set("Cache-Control", "no-cache").send(raw)
     } catch (e) {
       res.status(500).json({ ok: false, error: (e as Error).message })
