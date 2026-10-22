@@ -225,8 +225,7 @@ echo "Starting PostgreSQL + Redis..."
 (cd "$SANDBOX_ENV_DIR/resolver-service" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
-# Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
-# GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
+# Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0).
 # config-service is deliberately UNOFFSET: one document server on the base band, serving the
 # profile and oxide manifest this tree just generated (each band lives in its own tree).
 PORT_OFFSET="${PORT_OFFSET:-0}"

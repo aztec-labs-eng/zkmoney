@@ -107,8 +107,6 @@ const notificationIdFor = (o: ConfirmationOutcome): string | null => {
       return `reorg:failed:${o.txHash}:${o.reorgEpoch ?? 0}`
     case "re-confirmed":
       return o.hadAlerted ? `reorg:reconfirmed:${o.txHash}:${o.reorgEpoch ?? 0}` : null
-    case "exit-required":
-      return `reorg:exit:${o.txHash}`
     default:
       return null
   }

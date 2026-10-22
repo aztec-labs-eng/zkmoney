@@ -16,6 +16,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     .ensureContractRegisteredInPXE,
   fetchSipaResolverOperators: fetchRecordsMock,
   selectManifestResolverOperator: selectResolverMock,
+  getBroadcasterArtifact: () => FAKE_ARTIFACT,
   resolverSelectionPolicy: (network: string) =>
     network === "mainnet"
       ? { failOnAmbiguousMatch: true }
@@ -29,9 +30,6 @@ vi.mock("@aztec/aztec.js/addresses", () => ({
   AztecAddress: {
     fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
   },
-}))
-vi.mock("../../src/oxide/generationBroadcasterArtifact", () => ({
-  getGenerationBroadcasterArtifact: () => FAKE_ARTIFACT,
 }))
 import { Network } from "@obsidion/sdk"
 import { setupSipaDiscovery } from "../../src/oxide/sipaDiscovery"
