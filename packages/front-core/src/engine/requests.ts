@@ -67,9 +67,10 @@ export interface PaymentRequest extends Omit<StoredRequest, "status"> {
 }
 
 export interface Requests {
-  /** Every request with its status as the chain has it, oldest first. */
+  /** Every saved request with its status as the chain has it, oldest first. */
   readonly view: ReadonlyStore<readonly PaymentRequest[]>
   readonly ready: Promise<void>
+  /** The latest write, saved or not. */
   get(id: string): StoredRequest | undefined
   /** Every write resolves once durable. */
   add(request: StoredRequest): Promise<void>
@@ -174,16 +175,19 @@ export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): 
       return { records: withUnlisted(records, new Set(legacyUnlisted?.() ?? [])) }
     },
   })
-  const { records } = collection
+  const { records, get } = collection
   const list = derived([records], (map) =>
     [...map.values()].sort((a, b) => a.createdAt - b.createdAt),
   )
   const view = derived([list, payments], resolveRequests)
   const save = (request: StoredRequest) => kv.batch(() => collection.put(request.id, request))
   const apply = async (id: string, event: RequestEvent) => {
-    const row = records.get().get(id)
-    const resolved = view.get().find((r) => r.id === id)
-    const next = row && resolved && requestTransition(row, event, resolved.status)
+    const row = get(id)
+    // The chain's word comes from the saved view; the user's from the latest write.
+    const paid =
+      row?.status === "paid" || view.get().find((r) => r.id === id)?.status === "fulfilled"
+    const next =
+      row && requestTransition(row, event, paid ? "fulfilled" : (row.status as RequestAction))
     if (!next) return { applied: false }
     await save(next)
     return { applied: true }
@@ -192,10 +196,10 @@ export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): 
   return {
     view,
     ready: collection.ready,
-    get: (id) => records.get().get(id),
+    get,
     add: save,
     async addIfAbsent(request) {
-      if (records.get().has(request.id)) return { inserted: false }
+      if (get(request.id)) return { inserted: false }
       await save(request)
       return { inserted: true }
     },

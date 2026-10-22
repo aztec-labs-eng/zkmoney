@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import { REQUEST_STORAGE_KEY } from "../../src/core/storages/storage-constants"
+import { createActivity } from "../../src/engine/activity"
 import { createMemoryKv, type KvStore } from "../../src/engine/kv"
 import {
   createRequests,
@@ -14,9 +15,10 @@ import {
   type RequestStatus,
   type StoredRequest,
 } from "../../src/engine/requests"
-import { memoryStore } from "../../src/engine/store"
+import { memoryStore, derived } from "../../src/engine/store"
 import type { Sourced } from "../../src/engine/legacyStore"
 import type { TokenTransaction, Transaction } from "../../src/types/transactions"
+import { diskKv } from "./diskKv"
 
 const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)
@@ -364,5 +366,65 @@ describe("watchPayerApprovals", () => {
     book(true)
     expect(approve).toHaveBeenCalledTimes(2)
     warn.mockRestore()
+  })
+
+  it("approves only from a saved payment: a receive whose save failed names no one until saved", async () => {
+    const disk = diskKv()
+    const activity = createActivity({ kv: disk.kv, networkId: () => "net" })
+    const payments = derived([activity.rows], (rows) => ({ rows, deposits: [] }))
+    const requests = createRequests({ kv: disk.kv, payments })
+    await requests.add(request())
+    const approve = vi.fn(async () => undefined)
+    watchPayerApprovals({
+      requests: requests.view,
+      rows: activity.rows,
+      contacts: memoryStore({ loaded: true, value: [{ address: "0xalice", autoAdded: true }] })
+        .readonly,
+      approve,
+    })
+    const { txHash, from, senderL2Address, requestId, amountAtomic, token, timestamp } = receive()
+    const payment = {
+      txHash,
+      from,
+      senderL2Address,
+      to: "me",
+      requestId,
+      amountAtomic,
+      token,
+      timestamp,
+    }
+    const scan = () => disk.kv.batch(() => activity.upsertScanned(payment))
+    disk.fail(true)
+    await expect(scan()).rejects.toThrow("disk")
+    expect(approve).not.toHaveBeenCalled()
+    disk.fail(false)
+    await scan()
+    expect(approve).toHaveBeenCalledWith("0xalice")
+  })
+})
+
+describe("requests: writes in flight", () => {
+  it("moves a request from its latest write, and shows it once saved", async () => {
+    const disk = diskKv()
+    const { requests } = open(disk.kv)
+    await requests.add(request())
+    disk.hold(true)
+    const declining = requests.decline(REQ)
+    expect(requests.get(REQ)?.status).toBe("declined")
+    expect(requests.view.get()[0].status).toBe("pending")
+    expect(await requests.cancel(REQ)).toEqual({ applied: false })
+    await disk.land()
+    expect(await declining).toEqual({ applied: true })
+    expect(requests.view.get()[0].status).toBe("declined")
+  })
+
+  it("keeps nothing of a failed write: the request reads as it was saved", async () => {
+    const disk = diskKv()
+    const { requests } = open(disk.kv)
+    await requests.add(request())
+    disk.fail(true)
+    await expect(requests.decline(REQ)).rejects.toThrow("disk")
+    expect(requests.get(REQ)?.status).toBe("pending")
+    expect(requests.view.get()[0].status).toBe("pending")
   })
 })

@@ -135,8 +135,8 @@ export function botRequests(kv: KvStore, activity: Activity): Requests {
   })
 }
 
-/** Calls `onStatus` for each request that comes to read paid or declined. */
-function watchRequestStatus(
+/** Calls `onStatus` for each request that comes to read paid or declined, once saved. */
+export function watchRequestStatus(
   requests: Requests,
   onStatus: NonNullable<PipelineHooks["onRequestStatus"]>,
 ): () => void {

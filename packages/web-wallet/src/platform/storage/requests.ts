@@ -7,7 +7,6 @@ import {
   SIPADepositStore,
   createRequests,
   derived,
-  prefixedKv,
   legacyRecords,
   switched,
   type Loaded,
@@ -17,9 +16,8 @@ import {
   type Requests,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
-import { activityRows } from "./activity"
+import { activityRows, getAccountKv } from "./activity"
 import { getActiveStorageId, onActiveStorageIdChange } from "./activeStorage"
-import { WEB_STORAGE_PREFIX } from "./storageKeys"
 import { webStorage } from "./WebStorageAdapter"
 import { walletStorage, walletStoreGeneration } from "./walletStorage"
 
@@ -57,7 +55,8 @@ export function getRequests(): Requests {
   const scope = getActiveStorageId()
   if (open?.generation === generation && open.scope === scope) return open.requests
   const requests = createRequests({
-    kv: prefixedKv(walletStorage, WEB_STORAGE_PREFIX + (scope ? `${scope}.` : "")),
+    // The account's namespace: its subscriptions end with the account.
+    kv: getAccountKv(),
     payments: requestPayments(),
     legacyUnlisted,
   })
