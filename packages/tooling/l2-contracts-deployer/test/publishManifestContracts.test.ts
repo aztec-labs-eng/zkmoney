@@ -105,6 +105,7 @@ beforeEach(() => {
   writeFileSync(
     manifest,
     JSON.stringify({
+      schemaVersion: "4",
       deployments: [
         { label: "v12", portal: PORTAL, updatedAt: TIMESTAMP },
         { label: "v12-sky", portal: SKY_PORTAL, gitSha: SKY_SHA },
