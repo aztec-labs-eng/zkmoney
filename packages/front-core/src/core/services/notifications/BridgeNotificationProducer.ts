@@ -531,12 +531,14 @@ export class BridgeNotificationProducer implements NotificationProducer {
     // A registration's deposit and the burn that funds it (a ticket signup's claim) are carried
     // by RegistrationNotificationProducer as one claim story. Excluding both here is what stops a
     // duplicate row for the deposit, and what stops the funding burn reading as a cash-out
-    // withdrawal to Ethereum. Each fresh-address group stands in for its legs.
+    // withdrawal to Ethereum. Each fresh-address group stands in for its legs. A backup passkey
+    // rotation's SIPA is followed by the settings panel that drives it, not by the bell.
     const bridgeItems = allBridgeItems
       .filter(
         (item) =>
           item.record.intent !== "registration" &&
-          !(item.kind === "bridge.withdrawal" && item.record.groupId),
+          !(item.kind === "bridge.withdrawal" && item.record.groupId) &&
+          !(item.kind === "bridge.sipaDeposit" && item.record.intent === "user-op"),
       )
       .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))
     const runs = upgradeRunsOf(items)
