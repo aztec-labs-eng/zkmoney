@@ -20,7 +20,8 @@ export function nodeAztecMajor(nodeUrl: string): Promise<string> {
   let major = majors.get(nodeUrl)
   if (!major) {
     const config = getConfig()
-    major = createNode(nodeUrl, config.nodeApiKey)
+    const apiKey = nodeUrl === config.nodeUrl ? config.nodeApiKey : config.sourceRollupApiKey
+    major = createNode(nodeUrl, apiKey)
       .getNodeInfo()
       .then((info) => majorOf(info.nodeVersion))
     majors.set(nodeUrl, major)
@@ -116,7 +117,7 @@ async function open(nodeUrl: string, account: ObsidionAccount) {
   return module.open({
     account: await sourceAccountKeys(account),
     nodeUrl,
-    nodeApiKey: config.nodeApiKey,
+    nodeApiKey: config.sourceRollupApiKey,
     l1RpcUrl: config.l1RpcUrl,
     l1ChainId: config.l1ChainId,
     network: config.network,

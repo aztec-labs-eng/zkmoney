@@ -12,7 +12,11 @@ vi.mock("@obsidion/sdk", () => ({
   WebAuthnAlphaAuthProvider: class {},
 }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ nodeUrl: "https://v6.rpc.example", nodeApiKey: "key" }),
+  getConfig: () => ({
+    nodeUrl: "https://v6.rpc.example",
+    nodeApiKey: "key",
+    sourceRollupApiKey: "build-key",
+  }),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 
@@ -53,14 +57,14 @@ describe("isOtherGeneration", () => {
   })
 })
 
-describe("the active node's probe", () => {
-  it("carries the active node's API key, and no source node gets it", async () => {
+describe("the probe's API key", () => {
+  it("sends the active node its own key and a source node the build's", async () => {
     vi.resetModules()
     const fresh = await import("../src/platform/sourceGeneration")
     h.versions.set("https://v5.rpc.example", "5.2.0")
     await fresh.isOtherGeneration("https://v5.rpc.example")
     expect(h.getNodeInfo).toHaveBeenCalledWith("https://v6.rpc.example", "key")
-    expect(h.getNodeInfo).toHaveBeenCalledWith("https://v5.rpc.example", undefined)
+    expect(h.getNodeInfo).toHaveBeenCalledWith("https://v5.rpc.example", "build-key")
   })
 })
 

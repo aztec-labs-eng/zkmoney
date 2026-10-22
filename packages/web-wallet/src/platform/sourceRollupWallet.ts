@@ -31,7 +31,7 @@ export function openSourceRollupWallet(
 async function open(nodeUrl: string, account: ObsidionAccount): Promise<SourceRollupWallet> {
   const secretKey = await getAuthService().getSecretKey()
   if (!secretKey) throw new Error("Unlock the wallet to read the old network")
-  const node = createNode(nodeUrl, getConfig().nodeApiKey)
+  const node = createNode(nodeUrl, getConfig().sourceRollupApiKey)
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), undefined)
   try {

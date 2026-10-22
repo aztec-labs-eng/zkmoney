@@ -59,6 +59,11 @@ export type WebWalletConfig = {
    */
   nodeApiKey?: string
   /**
+   * The build's key alone, for the profile's retired rollup nodes: they sit behind the same gateway
+   * as the default node, and a Settings key never leaves the node it was saved beside.
+   */
+  sourceRollupApiKey?: string
+  /**
    * Per endpoint, provenance and default-equality. `source` drives the recovery actions; the
    * node's `isDefault` also decides its PXE store and scan cursors, and whether it takes the build's
    * API key.
@@ -297,6 +302,7 @@ export function loadConfig(
     network,
     nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
+    sourceRollupApiKey: env.VITE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     rpId: selectWebPasskeyRpId(env),
@@ -416,6 +422,7 @@ function mergeProfileConfig(
     nodeApiKey:
       (node.provenance.source === "settings" ? stored.nodeApiKey : undefined) ??
       (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
+    sourceRollupApiKey: env.VITE_NODE_API_KEY || undefined,
     l1RpcUrl: l1Rpc.url,
     enclaveUrl: enclave.url,
     endpoints: { node: node.provenance, l1Rpc: l1Rpc.provenance, enclave: enclave.provenance },
