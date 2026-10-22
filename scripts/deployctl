@@ -226,9 +226,8 @@ case "${layer} ${action}" in
       publish_layers=()
       [ "${skip_infra}" = true ] || publish_layers+=(infra)
       [ "${skip_contracts}" = true ] || publish_layers+=(contracts)
-      [ ${#publish_layers[@]} -eq 0 ] ||
+      if [ ${#publish_layers[@]} -gt 0 ]; then
         .github/scripts/publish-manifest.sh preflight "${target}" "${publish_layers[@]}"
-      if [ "${promote}" = true ]; then
         phase "snapshot — config-service current (${target})"
         expected_current_etag="$(.github/scripts/publish-manifest.sh snapshot-current "${target}")"
       fi

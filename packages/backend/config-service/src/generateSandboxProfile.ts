@@ -12,6 +12,7 @@ import { feeTokenBridge, oxideManifestGroups, pinnedOxideDeployment } from "@obs
 import {
   type ConfigContractEntry,
   type ConfigProfile,
+  type ConfigProfileReference,
   NETWORK_L1_CHAIN_IDS,
   formatProfileIssues,
   parseConfigProfile,
@@ -74,8 +75,10 @@ export interface SandboxProfileInputs {
   endpoints: SandboxEndpoints
   /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
   readSymbol?: (token: string) => Promise<string>
-  /** A profile whose versions stay beside the new current one: the deployments a cutover retired. */
+  /** The profile a cutover retired. */
   retired?: ConfigProfile
+  /** Immutable local snapshot of `retired`. */
+  retiredProfileReference?: ConfigProfileReference
   now?: () => Date
   warn?: (message: string) => void
 }
@@ -226,9 +229,15 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   ]
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
+  if (input.retired && !input.retiredProfileReference) {
+    throw new Error("a retired sandbox profile requires its immutable profile reference")
+  }
   const versionId = input.retired
     ? nextVersionId(Object.keys(input.retired.versions))
     : SANDBOX_VERSION_ID
+  const predecessorProfile = input.retiredProfileReference ?? null
+  const previousGenerationProfile =
+    input.retired?.shared.previousGenerationProfile ?? predecessorProfile
   const document = {
     profileId: SANDBOX_PROFILE_ID,
     network: Network.SANDBOX,
@@ -239,16 +248,17 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       // "local" would point messaging at an address no launcher binds.
       xmtpEnv: "dev",
       rollupVersion: tuple.rollupVersion,
+      previousGenerationProfile,
     },
     current: versionId,
     versions: {
-      ...input.retired?.versions,
       [versionId]: {
         schemaVersion: "1",
         // The deploy's own commit — never HEAD, which a warm relaunch would misattribute.
         gitSha: envelope.gitSha,
         // Generation time is deploy time here — the one case where the two genuinely coincide.
         deployedAt: new Date(publishedAt).toISOString(),
+        predecessorProfile,
         nodeUrl: input.endpoints.nodeUrl,
         l1RpcUrl: input.endpoints.l1RpcUrl,
         accountServiceUrl: input.endpoints.accountServiceUrl,
@@ -338,13 +348,30 @@ async function main() {
   const path = join(outDir, `${SANDBOX_PROFILE_ID}.json`)
   const endpoints = sandboxEndpoints()
   const l1 = createPublicClient({ transport: http(endpoints.l1RpcUrl) })
+  const retired = retirePrevious ? parseConfigProfile(readJson(path, "sandbox profile")) : undefined
+  const historyFile = retired
+    ? `sandbox-history-${retired.current.replaceAll(".", "-")}.json`
+    : undefined
+  const historyPath = historyFile ? join(outDir, historyFile) : undefined
+  const portOffset = Number(process.env.PORT_OFFSET || "0")
+  const configServiceHost = process.env.OXIDE_SANDBOX_HOST_URL || "http://localhost"
+  const retiredProfileReference = retired
+    ? {
+        profileUrl: `${configServiceHost}:${
+          SERVICE_PORTS.configService + portOffset
+        }/profiles/${historyFile}`,
+        expectedProfileId: retired.profileId,
+        expectedVersion: retired.current,
+      }
+    : undefined
+  if (retired && historyPath) writeProfileFile(historyPath, retired)
   const profile = await buildSandboxProfile({
     envelope: readJson(envelopePath, "deployment manifest envelope"),
     manifest: readJson(manifestPath, "sandbox oxide manifest"),
     endpoints,
     readSymbol: (token) =>
       l1.readContract({ address: token as Address, abi: erc20Abi, functionName: "symbol" }),
-    ...(retirePrevious ? { retired: parseConfigProfile(readJson(path, "sandbox profile")) } : {}),
+    ...(retired ? { retired, retiredProfileReference } : {}),
   })
   writeProfileFile(path, profile)
   console.log(`wrote ${profile.profileId} profile → ${path} (expires ${profile.expiresAt})`)
