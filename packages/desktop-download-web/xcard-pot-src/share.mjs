@@ -6,7 +6,8 @@ import { writeFileSync } from "node:fs"
 import path from "node:path"
 
 const HOST = "https://desktop-download-web-pr-2796-zkpassport.vercel.app"
-const DESCRIPTION = "Tap to watch the total climb live, then chip in privately with zk.money. Your gift stays private."
+const DESCRIPTION =
+  "Tap to watch the total climb live, then chip in privately with zk.money. Your gift stays private."
 
 const [input, title = "See how much this pot has raised"] = process.argv.slice(2)
 const f = (input ?? "").replace(/^.*[#?](f=)?/, "")
