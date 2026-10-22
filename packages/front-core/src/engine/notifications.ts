@@ -90,15 +90,21 @@ const bigints = (_key: string, v: unknown) => (typeof v === "bigint" ? v.toStrin
 const sameData = (a: unknown, b: unknown) =>
   JSON.stringify(a, bigints) === JSON.stringify(b, bigints)
 
-/** A fact reaching a row carried over without one keeps the row's time. */
-const carried = (event: NotificationEvent, state?: NotificationState): NotificationEvent =>
-  state ? { ...event, at: state.firstSeenAt } : event
+/**
+ * A new fact and its first state row are one write. A fact reaching a row carried over without one
+ * keeps the row's time.
+ */
+const arrived = (id: string, event: NotificationEvent, state?: NotificationState) =>
+  state
+    ? { id, state, event: { ...event, at: state.firstSeenAt } }
+    : { id, state: { id, firstSeenAt: event.at }, event }
 
 /**
  * The one place a bell id changes; `undefined` leaves it as it is.
  * - An id rings only by gaining a state row, and gains one only when listed with none, unless old.
  * - A known id is forgotten only when retracted, or when nothing lists it and it is retired or,
  *   read, capped. So an id that is still listed or still reported never rings twice.
+ * - A fact rings as it arrives: its event and its first state row save together.
  * - A recorded fact keeps its first word. A reported one takes a changed word, which brings a
  *   dismissed entry back, still read.
  */
@@ -122,10 +128,10 @@ export function notificationTransition(
       }
     case "recorded":
       if (event) return undefined
-      return { ...record, event: carried(change.event, state) }
+      return arrived(id, change.event, state)
     case "reported": {
       if (event && sameData(event.data, change.event.data)) return undefined
-      if (!event) return { ...record, event: carried(change.event, state) }
+      if (!event) return arrived(id, change.event, state)
       if (state?.dismissedAt === undefined) return { ...record, event: change.event }
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { dismissedAt, ...shown } = state
@@ -148,8 +154,10 @@ export interface Notifications {
   readonly state: ReadonlyStore<ReadonlyMap<string, NotificationState>>
   readonly events: ReadonlyStore<ReadonlyMap<string, NotificationEvent>>
   readonly ready: Promise<void>
-  /** The id has a state row or an event. */
+  /** The fact under this id is saved. */
   has(id: string): boolean
+  /** The entry under this id has a saved state row: the bell has listed it. */
+  seen(id: string): boolean
   markRead(ids: readonly string[], at?: number): Promise<void>
   dismiss(ids: readonly string[], at?: number): Promise<void>
   record(event: NotificationEvent): Promise<void>
@@ -215,7 +223,8 @@ export function createNotifications(kv: KvStore): Notifications {
     state: state.records,
     events: events.records,
     ready: Promise.all([state.ready, events.ready]).then(() => undefined),
-    has: (id) => !!state.get(id) || !!events.get(id),
+    has: (id) => events.records.get().has(id),
+    seen: (id) => state.records.get().has(id),
     markRead: (ids, at = Date.now()) => each(ids, { type: "read", at }),
     dismiss: (ids, at = Date.now()) => each(ids, { type: "dismissed", at }),
     record: (event) => each([event.id], { type: "recorded", event }),

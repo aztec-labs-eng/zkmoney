@@ -64,7 +64,7 @@ function watchClaimReversals(): void {
   reversals = true
   globalEventEmitter.onPaylinkClaimDemoted(({ txHash }) => {
     const notifications = getNotifications()
-    if (!notifications.has(claimedNotificationId(txHash))) return
+    if (!notifications.seen(claimedNotificationId(txHash))) return
     void bestEffort(
       "unknown",
       notifications.record({

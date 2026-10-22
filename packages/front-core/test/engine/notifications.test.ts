@@ -73,10 +73,10 @@ describe("notificationTransition", () => {
     "listed old": ["=", "=", "=", "=", "=", "=", "="],
     "read": ["=", "R_", "=", "=", "=", "R1", "="],
     "dismissed": ["=", "D_", "D_", "=", "=", "D1", "="],
-    "recorded same": ["_1", "U1", "R1", "D1", "=", "=", "="],
-    "recorded other": ["_2", "U2", "R2", "D2", "=", "=", "="],
-    "reported same": ["_1", "U1", "R1", "D1", "=", "=", "="],
-    "reported other": ["_2", "U2", "R2", "D2", "_2", "U2", "R2"],
+    "recorded same": ["U1", "U1", "R1", "D1", "=", "=", "="],
+    "recorded other": ["U2", "U2", "R2", "D2", "=", "=", "="],
+    "reported same": ["U1", "U1", "R1", "D1", "=", "=", "="],
+    "reported other": ["U2", "U2", "R2", "D2", "_2", "U2", "R2"],
     "retracted": ["=", "__", "__", "__", "__", "__", "__"],
     "retired listed": ["=", "=", "=", "=", "=", "=", "="],
     "retired": ["=", "__", "__", "__", "=", "__", "__"],
@@ -124,7 +124,7 @@ describe("the firstSeenAt writer", () => {
     const n = createNotifications(createMemoryKv())
     await n.observe([{ id: "live", pending: true }], [], NOW, true)
     await n.observe([{ id: "done", settledAt: OLD, seenWith: "live" }], [], NOW, true)
-    expect(n.has("done")).toBe(true)
+    expect(n.seen("done")).toBe(true)
   })
 
   it("forgets a retired id, unless it is listed again", async () => {
@@ -150,7 +150,7 @@ describe("the limit", () => {
     const n = await filled(NOTIFICATION_LIMIT + 3)
     await n.observe([{ id: "fresh" }], [], NOW, true)
     expect(n.state.get().size).toBe(NOTIFICATION_LIMIT)
-    for (const id of ["e0", "e1", "e2", "e3"]) expect(n.has(id)).toBe(false)
+    for (const id of ["e0", "e1", "e2", "e3"]) expect(n.seen(id)).toBe(false)
     expect(n.state.get().get("fresh")?.readAt).toBeUndefined()
   })
 
@@ -273,6 +273,35 @@ describe("saving", () => {
     expect(createNotifications(disk.kv).has(reclaimable().id)).toBe(true)
   })
 
+  it("leaves no row behind a fact whose save failed, so a retry records it", async () => {
+    const disk = diskKv()
+    const n = createNotifications(disk.kv)
+    await n.ready
+    const sources = memoryStore<NotificationSources>({
+      rows: [],
+      deposits: { records: [], hydrated: true },
+      withdrawals: { records: [], hydrated: true },
+      upgrades: { items: [] },
+      processing: new Map(),
+      registrations: [],
+      operations: { ended: [], running: [] },
+      loaded: true,
+    })
+    const stop = watchNotifications(sources.readonly, memoryStore(NOW).readonly, n)
+    disk.fail(true)
+    await expect(n.record(reclaimable())).rejects.toThrow("disk")
+    disk.fail(false)
+    await n.observe([], [], NOW, true)
+    expect(n.has(reclaimable().id)).toBe(false)
+    expect(n.seen(reclaimable().id)).toBe(false)
+    expect(createNotifications(disk.kv).state.get().has(reclaimable().id)).toBe(false)
+    await n.record(reclaimable())
+    const reopened = createNotifications(disk.kv)
+    expect(reopened.has(reclaimable().id)).toBe(true)
+    expect(reopened.seen(reclaimable().id)).toBe(true)
+    stop()
+  })
+
   it("keeps no row a failed pass stamped", async () => {
     const disk = diskKv()
     const n = createNotifications(disk.kv)
@@ -387,14 +416,14 @@ describe("watchNotifications", () => {
     })
     const clock = memoryStore(Date.now())
     const stop = watchNotifications(sources.readonly, clock.readonly, n)
-    expect(n.has("transfer:receive:0xa")).toBe(true)
+    expect(n.state.get().has("transfer:receive:0xa")).toBe(true)
     sources.update((s) => ({ ...s, rows: [...s.rows, receive("0xb")] }))
-    expect(n.has("transfer:receive:0xb")).toBe(true)
+    expect(n.state.get().has("transfer:receive:0xb")).toBe(true)
     // The writer stamps a recorded fact from inside the record's own change.
     await n.record(contact("0xd"))
     expect(n.state.get().has("contact:added:0xd")).toBe(true)
     stop()
     sources.update((s) => ({ ...s, rows: [...s.rows, receive("0xc")] }))
-    expect(n.has("transfer:receive:0xc")).toBe(false)
+    expect(n.state.get().has("transfer:receive:0xc")).toBe(false)
   })
 })
