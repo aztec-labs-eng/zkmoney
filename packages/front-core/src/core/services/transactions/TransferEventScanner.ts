@@ -141,6 +141,8 @@ export interface TransferEventScannerOptions {
   token: { address: string; symbol: string; decimals: number }
   /** Publishes each chunk's validated snapshot before event attribution or persistence. */
   onSynced?: (anchorBlock: number, balances?: WalletBalances) => Promise<void>
+  /** Each pass that read every chunk up to head. */
+  onCaughtUp?: () => void
   pollIntervalMs?: number
   sourceTimeoutMs?: number
   catchUpTimeoutMs?: number
@@ -212,6 +214,11 @@ export class TransferEventScanner {
     if (this.passes >= wanted) return
     this.idleTicks = IDLE_TICKS_PER_FULL_PASS
     return this.runTick()
+  }
+
+  /** Settles once no pass is in flight: every pass begun before the call has published. */
+  async drained(): Promise<void> {
+    while (this.inFlight) await this.inFlight
   }
 
   private runTick(): Promise<void> {
@@ -335,6 +342,7 @@ export class TransferEventScanner {
       from = chunkEnd + 1
     }
     this.lastScannedHead = head
+    this.opts.onCaughtUp?.()
     return true
   }
 

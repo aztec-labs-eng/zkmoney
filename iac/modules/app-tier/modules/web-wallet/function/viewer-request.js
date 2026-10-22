@@ -34,6 +34,10 @@
 // host the wildcard alias catches (a typo, a stray subdomain, one whose left-most label happens to
 // be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
 //
+// Passkey RP host: when the tier lists Android apps, its zone apex (the passkey RP ID) is an alias
+// too, and answers only GET/HEAD /.well-known/assetlinks.json, publicly: Credential Manager reads
+// it to accept those apps' passkeys for the RP. Every other path on it 404s.
+//
 // SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html, except
 // exactly /link, /request and /pay/<tag>, which rewrite to link.html, request.html and pay.html:
 // copies of index.html whose card describes a shared link (packages/web-wallet/socialPreview.ts). Paths that look like
@@ -49,6 +53,8 @@ const PREVIEW_LABEL = /^wallet-pr-\d+$/;
 const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const WALLET_HOSTNAME = '${wallet_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
+const RP_HOSTNAME = '${rp_hostname}';
+const ASSET_LINKS = ${asset_links};
 const CREDENTIAL_KEY = 'basic-auth';
 // Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
 const REMEMBER_COOKIE = '__Host-basic-auth';
@@ -118,6 +124,18 @@ function robotsTxt(request) {
   };
 }
 
+function assetLinks(request) {
+  const read = request.method === 'GET' || request.method === 'HEAD';
+  if (!read || request.uri !== '/.well-known/assetlinks.json') {
+    return { statusCode: 404, statusDescription: 'Not Found' };
+  }
+  return {
+    statusCode: 200,
+    headers: { 'content-type': { value: 'application/json' } },
+    body: request.method === 'HEAD' ? '' : ASSET_LINKS,
+  };
+}
+
 function remembered(request, credential) {
   const cookie = request.cookies[REMEMBER_COOKIE];
   if (!cookie) return false;
@@ -131,6 +149,8 @@ async function handler(event) {
   const label = host ? host.split('.')[0] : '';
   const uri = request.uri;
   const preview = PREVIEW_LABEL.test(label);
+
+  if (!!RP_HOSTNAME && host === RP_HOSTNAME) return assetLinks(request);
 
   if (host === WALLET_HOSTNAME && uri === '/robots.txt' &&
     (request.method === 'GET' || request.method === 'HEAD')) {

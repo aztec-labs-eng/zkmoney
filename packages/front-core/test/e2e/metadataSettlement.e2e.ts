@@ -245,7 +245,7 @@ describe("funded metadata migration through the real relayer", () => {
       tokenService: sandbox.tokenService,
       broadcaster,
       registered,
-      received: sandboxDepositRail(sandbox, {
+      ...sandboxDepositRail(sandbox, {
         wallet,
         recipient: user.getAddress(),
         recoveryAccount: owner,
@@ -515,7 +515,13 @@ describe("funded metadata migration through the real relayer", () => {
             tuple: frozenSource.tuple,
             depositDescriptors: async () => frozenSource.descriptors,
           }),
-        ).toEqual({ notes: 0n, deposits: 0, waiting: 0, waitingAmount: 0n })
+        ).toEqual({
+          notes: 0n,
+          links: 0n,
+          deposits: 0,
+          waiting: 0,
+          waitingAmount: 0n,
+        })
       }
     }
     expect(controller.getSnapshot()).toMatchObject({ phase: "done", allowance: "registered" })

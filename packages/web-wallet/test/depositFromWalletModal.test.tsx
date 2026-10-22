@@ -378,6 +378,56 @@ describe("DepositFromWalletModal", () => {
     expect(container.textContent).toContain("$10")
   })
 
+  it("shows the wallet balance, and MAX enters it less the fee", async () => {
+    await render("0.5")
+    expect(container.textContent).toContain("Balance: $10")
+    await act(async () => button("MAX").click())
+    expect(container.querySelector("input")!.value).toBe("9.5")
+    expect(button("Deposit funds").disabled).toBe(false)
+  })
+
+  it("caps MAX at the published limit", async () => {
+    balance.current = holds("5000")
+    await render("0.5")
+    await act(async () => button("MAX").click())
+    expect(container.querySelector("input")!.value).toBe("2499.5")
+  })
+
+  it("offers no MAX when the balance does not cover the fee", async () => {
+    balance.current = holds("0")
+    await render("0.5")
+    expect(container.textContent).toContain("Balance: $0")
+    expect(button("MAX")).toBeUndefined()
+  })
+
+  it("unblocks once a later read finds the funds", async () => {
+    balance.current = holds("0")
+    await render("0.5")
+    await type("5")
+    expect(button("Deposit funds").disabled).toBe(true)
+    balance.current = holds("1000")
+    await render("0.5")
+    expect(container.textContent).toContain("Balance: $1,000")
+    expect(button("Deposit funds").disabled).toBe(false)
+  })
+
+  it("clears a rejected transfer's balance on the next read, even one that reads the same", async () => {
+    const { InsufficientL1BalanceError } = await import(
+      "../src/features/deposit/l1DepositTokenBalance"
+    )
+    deposit.mockRejectedValueOnce(new InsufficientL1BalanceError(holds("2")))
+    await render("0.5")
+    await type("5")
+    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Confirm deposit").click())
+    await settleReads()
+    expect(container.textContent).toContain("Not enough funds")
+    expect(button("Deposit funds").disabled).toBe(true)
+    balance.current = holds("10")
+    await render("0.5")
+    expect(button("Deposit funds").disabled).toBe(false)
+  })
+
   it("stays enabled when the balance could not be read", async () => {
     balance.current = undefined
     await render("0.5")

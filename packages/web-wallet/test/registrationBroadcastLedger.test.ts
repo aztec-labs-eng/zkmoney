@@ -69,7 +69,7 @@ const {
 } = await import("../src/features/broadcasts/broadcasts")
 const { registrationExecutor } = await import("../src/features/broadcasts/registrationExecutor")
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
-const { runUserFlow } = await import("../src/features/provingGate")
+const { runUserFlow, trackBackgroundProve } = await import("../src/features/provingGate")
 
 const payload = (deadlineSec = Math.floor(Date.now() / 1000) + 3600, termsDeadlineSec = 0) =>
   ({
@@ -198,6 +198,21 @@ describe("a registration's broadcast on the ledger", () => {
     expect(h.sent).toEqual([])
     finish()
     await flow
+    await vi.waitFor(() => expect(job()?.state).toBe("landed"))
+    expect(h.sent).toHaveLength(1)
+  })
+
+  // A user flow raised meanwhile waits on an attempt that is proving, so none may wait its turn.
+  it("holds while a background proof runs, never proving behind it, and goes once it ends", async () => {
+    let finish!: () => void
+    const step = trackBackgroundProve(() => new Promise<void>((resolve) => (finish = resolve)))
+    await oweRegistrationBroadcast(getPendingStore().get(ACCOUNT)!, { payload: payload() })
+    start()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(job()?.state).toBe("queued")
+    expect(h.sent).toEqual([])
+    finish()
+    await step
     await vi.waitFor(() => expect(job()?.state).toBe("landed"))
     expect(h.sent).toHaveLength(1)
   })

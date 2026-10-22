@@ -81,6 +81,7 @@ import {
 } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
+import { useActionGuard, useActionVerdict } from "../actionGate"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -195,6 +196,8 @@ export function useClaimLinkFlow(
   const { contractService } = useContractServiceContext()
   const claimDeps = usePaylinkDeps()
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
+  const guard = useActionGuard()
+  const upgradeFirst = useActionVerdict("claim") !== "open"
 
   // Claim-funnel top for the Home handoff surface — /link redirects signed-in visitors here
   // without emitting. Once per fragment, as soon as the network identity (part of the join key)
@@ -517,6 +520,8 @@ export function useClaimLinkFlow(
   const autoHeld =
     fragment === null
       ? "no link"
+      : upgradeFirst
+      ? "upgrade first"
       : continuation?.activation.state !== "ready"
       ? `ticket ${continuation?.activation.state ?? (claimDeps ? "not this account's" : "unread")}`
       : !link
@@ -888,7 +893,7 @@ export function useClaimLinkFlow(
           offeredWait === 0 &&
           !running
         }
-        onClaim={() => claim()}
+        onClaim={() => guard("claim", () => void claim())}
         onClose={autoDue && onReviewClosed ? onReviewClosed : onDone}
       />
     ) : detecting ? null : !fundRefused ? (
@@ -923,8 +928,8 @@ export function useClaimLinkFlow(
         loading={loading}
         onRetryRead={offerRetry ? retryRead : undefined}
         onClose={dismiss}
-        onClaim={() => claim()}
-        onClaimToL1={() => setL1Open(true)}
+        onClaim={() => guard("claim", () => void claim())}
+        onClaimToL1={() => guard("claim", () => setL1Open(true))}
       />
     )
 

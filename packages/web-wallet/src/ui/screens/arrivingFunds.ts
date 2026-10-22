@@ -12,7 +12,7 @@ import { migrationAmounts } from "../../features/migration/migrationFee"
 import { isSavingsMoveSettled } from "../../features/savings/SavingsMoveRow"
 import { neverCreditsL2 } from "./activityView"
 
-/** Funds on their way into each balance, in base units. */
+/** Funds each balance is owed but does not hold yet, in base units. */
 export interface ArrivingFunds {
   main: bigint
   savings: bigint
@@ -24,7 +24,8 @@ export interface ArrivingFunds {
  * once its burn has left the source balance, at its quote, then at its deposit once the escrow has
  * run, until its destination's balance is read after this device stored the claim. A move rebuilt
  * from a rescan has no quote and counts only from its deposit: its funds may already be in the
- * balance, claimed and spent before this device existed.
+ * balance, claimed and spent before this device existed. An upgrade's own deposits never count: the
+ * upgrade lock holds Home's figure until the balance holds them.
  */
 export function arrivingFunds({
   deposits,
@@ -33,6 +34,8 @@ export function arrivingFunds({
   sharePrice,
   transactions,
   balanceReadAt = {},
+  upgradeRecipients = new Set(),
+  oldVersions = 0n,
 }: {
   deposits: readonly SIPADepositRecord[]
   burns: readonly WithdrawalRecord[]
@@ -42,6 +45,10 @@ export function arrivingFunds({
   transactions: readonly Transaction[]
   /** When each balance was last written, ms. */
   balanceReadAt?: { main?: number; savings?: number }
+  /** Every deposit address an upgrade's batches pay. */
+  upgradeRecipients?: ReadonlySet<string>
+  /** What the account holds on old versions. */
+  oldVersions?: bigint
 }): ArrivingFunds {
   let main = 0n
   let savings = 0n
@@ -51,8 +58,14 @@ export function arrivingFunds({
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
+  // An upgrade's first deposit pays the SIPA that updates the registration.
+  const upgradeDeposit = (record: SIPADepositRecord) =>
+    record.intent === "metadata" || upgradeRecipients.has(record.sipaAddress.toLowerCase())
 
-  for (const record of deposits) if (swept(record)) main += BigInt(record.netAmount!)
+  for (const record of deposits)
+    if (swept(record) && !upgradeDeposit(record)) main += BigInt(record.netAmount!)
+
+  main += oldVersions
 
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue

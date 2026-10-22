@@ -239,7 +239,7 @@ describe("settleSavingsMoves", () => {
     expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
   })
 
-  it("runs one pass at a time: a caller during a pass joins it", async () => {
+  it("runs one pass at a time: callers during a pass share one more, on the latest withdrawals", async () => {
     const { store, deps, claims } = harness()
     let release!: () => void
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -253,13 +253,19 @@ describe("settleSavingsMoves", () => {
     await store.put(move())
     const first = settleSavingsMoves(store, deps)
     const second = settleSavingsMoves(store, deps)
-    expect(second).toBe(first)
+    // A burn rebuilt while the first pass runs: the queued pass adopts it.
+    const third = settleSavingsMoves(store, deps, [burn({ localId: "w2" })])
+    expect(second).not.toBe(first)
+    expect(third).toBe(second)
+    expect(store.get("w2")).toBeNull()
     release()
-    await Promise.all([first, second])
+    await Promise.all([first, second, third])
     expect(claims.savings).toHaveBeenCalledTimes(1)
     expect(store.get("w1")?.deposit?.claimed).toBe(true)
-    // The next call after the pass is a new pass.
-    await store.put(move({ withdrawalLocalId: "w2" }))
+    expect(claims.main).toHaveBeenCalledTimes(1)
+    expect(store.get("w2")?.deposit?.claimed).toBe(true)
+    // The next call after the passes is a new pass.
+    await store.put(move({ withdrawalLocalId: "w3" }))
     await settleSavingsMoves(store, deps)
     expect(claims.savings).toHaveBeenCalledTimes(2)
   })

@@ -1,6 +1,7 @@
 import { amountError, decimalInput, parseAmount } from "../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
+import { useActionGuard } from "../actionGate"
 import {
   ContactStorage,
   TransactionStorage,
@@ -79,6 +80,7 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
  *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
+  const guard = useActionGuard()
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
@@ -363,14 +365,16 @@ export function ContactDetailScreen() {
   const payRequest = async (m: ChatMessage) => {
     const row = await RequestStorage.get().findById(m.id)
     if (!row) return
-    navigate(`/contacts/${idOrTag}/send`, {
-      state: {
-        request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
-        from: "detail",
-        contact: entry,
-        saved,
-      },
-    })
+    guard("send", () =>
+      navigate(`/contacts/${idOrTag}/send`, {
+        state: {
+          request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
+          from: "detail",
+          contact: entry,
+          saved,
+        },
+      }),
+    )
   }
 
   const { remind, stateOf: remindStateOf } = useRemind(tokenService?.tokenAddress?.toString())
@@ -566,7 +570,7 @@ export function ContactDetailScreen() {
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-              onClick={() => navigate("/deposit")}
+              onClick={() => guard("deposit", () => navigate("/deposit"))}
             >
               Receive
             </button>
@@ -574,9 +578,11 @@ export function ContactDetailScreen() {
               title="Send"
               style={{ flex: 1 }}
               onClick={() =>
-                navigate("/withdraw/existing", {
-                  state: { recipient: entry.address, alias: entry.name },
-                })
+                guard("withdraw", () =>
+                  navigate("/withdraw/existing", {
+                    state: { recipient: entry.address, alias: entry.name },
+                  }),
+                )
               }
             />
           </>
@@ -587,7 +593,7 @@ export function ContactDetailScreen() {
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-              onClick={() => setRequestDraft({ amount: "", note: "" })}
+              onClick={() => guard("receive", () => setRequestDraft({ amount: "", note: "" }))}
             >
               Request
             </button>
@@ -595,9 +601,11 @@ export function ContactDetailScreen() {
               title="Send"
               style={{ flex: 1 }}
               onClick={() =>
-                navigate(`/contacts/${idOrTag}/send`, {
-                  state: { from: "detail", contact: entry, saved },
-                })
+                guard("send", () =>
+                  navigate(`/contacts/${idOrTag}/send`, {
+                    state: { from: "detail", contact: entry, saved },
+                  }),
+                )
               }
             />
           </>

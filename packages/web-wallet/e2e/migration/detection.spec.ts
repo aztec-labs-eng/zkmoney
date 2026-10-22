@@ -66,7 +66,7 @@ const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 // Actions default to no timeout; a missing control must fail, not hang the 1h flow.
 test.use({ actionTimeout: 120_000 })
 
-test("portal roll A → B → C: residuals on A pop the dialog, Upgrade now moves the balance to C", async ({
+test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves the balance to C", async ({
   context,
   page,
 }) => {
@@ -215,10 +215,14 @@ test("portal roll A → B → C: residuals on A pop the dialog, Upgrade now move
     )
 
     // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
-    await page.reload()
+    // Home's banner offers the upgrade; a reload would keep the route the test is on.
+    await page.goto("/")
     const modal = page.getByTestId("migration-detected-modal")
-    await unlockIfLocked(page, modal, 240_000)
-    await expect(modal).toBeVisible({ timeout: 240_000 })
+    const banner = page.getByTestId("upgrade-banner")
+    await unlockIfLocked(page, banner, 240_000)
+    // Home offers the upgrade; the dialog opens only from the banner.
+    await banner.click({ timeout: 240_000 })
+    await expect(modal).toBeVisible({ timeout: 60_000 })
     await expect(modal.getByText("Upgrade to a faster zk.money", { exact: true })).toBeVisible()
     await expect(modal.getByText(/Your balance stays safe/)).toBeVisible()
     await expect(modal.getByText(/unclaimed deposit|in transit/)).toBeVisible()
@@ -273,8 +277,7 @@ test("portal roll A → B → C: residuals on A pop the dialog, Upgrade now move
       85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - cutA - depositFee - cutC,
     )
     expect(Number(forwarded / 10n ** 16n) / 100).toBeGreaterThanOrEqual(quoted - 0.01)
-    // The reload restored the Withdraw route the pre-roll burn left the app on. The deposit rail
-    // claims the arrival once its L1→L2 message ripens, which also needs blocks.
+    // The deposit rail claims the arrival once its L1→L2 message ripens, which also needs blocks.
     await navigateTo(page, "Home")
     await expect
       .poll(
