@@ -259,7 +259,7 @@ Automated:
   ```
   `QA_REFUSE_SECOND=1` refuses the second prompt, `QA_RELOAD_PREPARING=1` reloads while approving, and `QA_CLOSE_PREPARING=1` closes the dialog during the last proof; each run checks that no approval is asked twice.
 - The SDK-level equivalent is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2.
-- `METADATA_V5_SOURCE=1` on the same command migrates from Oxide's v5 release instead. Oxide's v5 source runner starts its own Aztec 5.2.0 rollup on the sandbox's anvil, and the wallet's v5 bundle refunds it in a headless browser. Only `aztec start --local-network` must run.
+- `METADATA_V5_SOURCE=1` on the same command migrates from Oxide's v5 release instead. Oxide's v5 source runner starts its own Aztec 5.2.0 rollup on the sandbox's anvil, and the wallet's v5 bundle refunds it in a headless browser. Fetch or build that bundle first ([generation-v5](../packages/generation-v5/README.md)). Only `aztec start --local-network` must run.
 
 ## 6d. Email paylink withdrawals
 
@@ -297,3 +297,5 @@ Teardown exits non-zero while a sandbox port still has a listener. It polls for 
 | Deposits and messages hang with no error | nothing produces L2 blocks | [A] `pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks` (`AZTEC_NODE_URL=http://localhost:8081` for rollup 2) |
 | Onboarding reverts `AA23` | anvil without the P256 precompile | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale generated manifest | [A] §2 step 1 |
+| After login to a v5 source, `Failed to fetch dynamically imported module` for `generations/v5/index.js`; vite warned `The Aztec v5 source generation is not built` | no v5 bundle in this checkout, so the dev server returns the HTML page for the import | fetch or build the bundle, then restart [B] with `REQUIRE_SOURCE_GENERATIONS=true` (the dev server reads the bundle only at startup); see [Local migration setup](../packages/tooling/sandbox-env/README.md#local-migration-setup) |
+| `oxide:sandbox:deploy` fails `ERR_MODULE_NOT_FOUND` for `noir-contracts.js/dest/Broadcaster.js` | the generated Oxide bindings are absent; `build:tooling` does not build them | [A] `pnpm sandbox:up`, whose step 3 builds them |
