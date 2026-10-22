@@ -22,6 +22,11 @@ export function moveDeposits(
   return sum === shape.depositTotal ? { kind: "exact", amounts: [...amounts] } : { kind: "unknown" }
 }
 
+/** The deposit set before it is read: exact and empty while the shape holds nothing in deposits. */
+export function unreadDeposits(shape: Pick<SpendShape, "depositTotal">): MoveDeposits {
+  return shape.depositTotal === 0n ? { kind: "exact", amounts: [] } : { kind: "unknown" }
+}
+
 export interface MoveChunk {
   amount: bigint
   /** The planner can prove the transfer's envelope covers it; an unproven chunk is one attempt. */

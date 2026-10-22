@@ -636,6 +636,8 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
           intent: "user-op",
           endTime: 1_200,
         }),
+        withdrawal({ localId: "backup", intent: "backup", phase: "l2_mined", endTime: undefined }),
+        withdrawal({ localId: "backup-done", intent: "backup", phase: "done" }),
       ])
       await producer.flush()
       expect(notifications.list()).toEqual([])

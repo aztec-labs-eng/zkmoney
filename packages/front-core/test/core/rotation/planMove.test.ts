@@ -5,6 +5,7 @@ import {
   moveDeposits,
   planMove,
   provableChunk,
+  unreadDeposits,
   type MoveDeposits,
 } from "../../../src/core/rotation/planMove"
 
@@ -137,5 +138,10 @@ describe("the funding preflight", () => {
       kind: "short",
       chunk: CAP,
     })
+  })
+
+  it("knows an unread set is empty while nothing is held in deposits", () => {
+    expect(unreadDeposits({ depositTotal: 0n })).toEqual({ kind: "exact", amounts: [] })
+    expect(unreadDeposits({ depositTotal: DAI })).toEqual({ kind: "unknown" })
   })
 })

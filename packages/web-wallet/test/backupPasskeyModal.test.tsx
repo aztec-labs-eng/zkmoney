@@ -36,6 +36,9 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(),
   allowance: { status: "loading", scope: "s" } as unknown,
   deps: undefined as unknown,
+  flowDeps: undefined as unknown,
+  facts: undefined as unknown,
+  factsRefresh: vi.fn(),
   depsFailures: 0,
   depsBuilt: 0,
   identity: null as { address: string; handle?: string } | null,
@@ -65,14 +68,18 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: h.allowance, refresh: h.refresh }),
 }))
 vi.mock("../src/features/backupPasskey/backupPasskeyRuntime", () => ({
-  buildBackupAddDeps: async () => {
+  buildBackupAddDeps: async () => h.deps,
+  buildBackupFlowDeps: async () => {
     h.depsBuilt++
     if (h.depsFailures > 0) {
       h.depsFailures--
       throw new Error("locked")
     }
-    return h.deps
+    return h.flowDeps
   },
+}))
+vi.mock("../src/features/backupPasskey/backupPasskeyFacts", () => ({
+  useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 
 import { BACKUP_ROTATION_STORAGE_KEY, credentialIdToMetadata } from "@obsidion/front-core"
@@ -81,7 +88,14 @@ import {
   resetBackupRotationStoreForTests,
 } from "../src/features/backupPasskey/backupRotationStore"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
-import { OWNER, createdRecord, makeBackupAddDeps, sent, signedRecord } from "./support/backupAdd"
+import {
+  OWNER,
+  createdRecord,
+  makeBackupAddDeps,
+  makeFlowDeps,
+  sent,
+  signedRecord,
+} from "./support/backupAdd"
 const { PasskeysModal } = await import("../src/ui/PasskeysModal")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
@@ -101,8 +115,19 @@ const ready = {
   status: "ready",
   scope: "s",
   read: {},
-  state: { kind: "available" },
+  state: { kind: "available", available: 10 },
   refreshing: false,
+}
+const DAI = 10n ** 18n
+const FACTS = {
+  routeLive: true,
+  balance: 10n * DAI,
+  fundingAmount: 2n * DAI,
+  chunk: { kind: "fits" },
+  plan: true,
+  moves: 2,
+  withdrawalInFlight: false,
+  historicBalance: false,
 }
 
 let root: Root
@@ -146,6 +171,8 @@ beforeEach(() => {
   h.depsFailures = 0
   h.depsBuilt = 0
   h.allowance = ready
+  h.facts = FACTS
+  h.factsRefresh.mockReset()
   h.resolveOxideIdentity.mockResolvedValue({
     kind: "verified",
     identity: { account: OWNER, nameHash: "0x", generations: [] },
@@ -155,6 +182,7 @@ beforeEach(() => {
     store: getBackupRotationStore(),
     seal: async () => new Uint8Array(62).fill(1),
   }).deps
+  h.flowDeps = makeFlowDeps({ store: getBackupRotationStore() }).deps
 })
 
 afterEach(async () => {

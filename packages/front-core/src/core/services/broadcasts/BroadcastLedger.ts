@@ -16,6 +16,7 @@ export type BroadcastKind = "registration" | "deposit" | "pool"
 export type BroadcastSource =
   | { type: "registration"; account: string }
   | { type: "slot"; cacheKey: string; day: number; nonce: number }
+  | { type: "rotation"; owner: string }
 
 /**
  * `queued`: owed, and waiting for its turn or its retry time. `proving`: a page is building it.

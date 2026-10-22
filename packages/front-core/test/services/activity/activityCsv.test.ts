@@ -164,6 +164,7 @@ const WITHDRAWAL_KINDS: Record<string, [Partial<WithdrawalRecord>, ActivityCsvRo
   "paylink": [{ source: "paylink" }, "Payment link paid to Ethereum"],
   "registration": [{ intent: "registration", source: "paylink" }, "Name registration"],
   "migration": [{ intent: "migration" }, "Upgrade out"],
+  "backup": [{ intent: "backup" }, "Backup passkey added"],
   "savings-in": [
     { skyMove: { direction: "in" } as WithdrawalRecord["skyMove"] },
     "Savings deposit",

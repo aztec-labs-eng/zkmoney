@@ -3,6 +3,7 @@ import { GradientText } from "@obsidion/web-ds"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import {
   MAX_PASSKEY_CANDIDATES,
+  allowanceCovers,
   authKeyPubkeyHex,
   createOxideL1Reader,
   deriveBootstrapKey,
@@ -18,7 +19,7 @@ import { getConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
-import { startBackupAdd, type BackupAddDeps } from "../features/backupPasskey/backupPasskeyAdd"
+import { startBackupAdd } from "../features/backupPasskey/backupPasskeyAdd"
 import { entryCopy, panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
 import {
   entryBlock,
@@ -31,12 +32,16 @@ import {
   formatDai,
   warnFailure,
 } from "../features/backupPasskey/BackupPasskeyPanel"
-import { buildBackupAddDeps } from "../features/backupPasskey/backupPasskeyRuntime"
+import { useBackupEntryFacts, type EntryFacts } from "../features/backupPasskey/backupPasskeyFacts"
+import {
+  buildBackupAddDeps,
+  buildBackupFlowDeps,
+  type BackupFlowDeps,
+} from "../features/backupPasskey/backupPasskeyRuntime"
 import {
   rereadBackupRotation,
   useBackupRotation,
 } from "../features/backupPasskey/backupRotationStore"
-import { demoEntryFacts } from "../features/backupPasskey/demoRotation"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { generationAddresses } from "../features/onboarding/generationAddresses"
 import { loadOxideGenerations } from "../features/onboarding/oxideGenerations"
@@ -113,6 +118,9 @@ const actionLabel: Record<EntryAction, string> = {
 
 type EntryState = "checking" | "unreadable" | "ready" | EntryBlock
 
+/** The sponsored sends the whole flow takes besides the moves: the publish and the funding. */
+const FIXED_USES = 2
+
 /**
  * The add entry for a one-key account, or one not registered yet: a row that presses only once
  * every condition holds, the first unmet one named under it, and the line for a device with no
@@ -121,18 +129,21 @@ type EntryState = "checking" | "unreadable" | "ready" | EntryBlock
 function BackupEntry({
   keys,
   wallet,
+  contractService,
   attempt,
   onStarted,
   onAction,
 }: {
   keys: AccountKeys | "unverified"
   wallet: ObsidionWallet
+  contractService: ContractService | null
   /** The modal's slot for the add in flight; the modal aborts it when it closes. */
   attempt: { current: AbortController | undefined }
-  onStarted: (deps: BackupAddDeps) => void
+  onStarted: () => void
   onAction?: (action: EntryAction) => void
 }) {
   const allowance = useSponsoredAllowance()
+  const chain = useBackupEntryFacts(wallet, contractService, keys !== "unverified")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -143,16 +154,18 @@ function BackupEntry({
   const sessionIsRoot = keys === "unverified" || keys.rows.some((row) => row.signsHere)
   let entry: EntryState
   const snapshot = allowance.snapshot
-  if (snapshot.status === "unavailable") entry = "unreadable"
-  else if (snapshot.status !== "ready") entry = "checking"
+  const facts = keys === "unverified" ? UNREGISTERED_FACTS : chain.facts
+  if (snapshot.status === "unavailable" || facts === "unreadable") entry = "unreadable"
+  else if (snapshot.status !== "ready" || facts === "checking") entry = "checking"
   else
     entry =
       entryBlock(
         {
-          ...demoEntryFacts,
+          ...facts,
           sessionIsRoot,
           verified: keys !== "unverified",
           registered: snapshot.state.kind !== "not-subscribed",
+          usesLeft: allowanceCovers(snapshot.state, FIXED_USES + facts.moves),
         },
         formatDai,
       ) ?? "ready"
@@ -166,7 +179,7 @@ function BackupEntry({
     try {
       const deps = await buildBackupAddDeps({ wallet, owner: keys.owner })
       await startBackupAdd(deps, abort.signal)
-      onStarted(deps)
+      onStarted()
     } catch (err) {
       if (abort.signal.aborted) return
       warnFailure("add failed", err)
@@ -221,7 +234,10 @@ function BackupEntry({
         <button
           type="button"
           className="zkm-btn-reset ww-deposit__link"
-          onClick={() => allowance.refresh()}
+          onClick={() => {
+            allowance.refresh()
+            chain.refresh()
+          }}
           data-testid="backup-entry-retry"
         >
           {panelCopy.tryAgain}
@@ -235,6 +251,18 @@ function BackupEntry({
       )}
     </section>
   )
+}
+
+/** Stands in for the chain facts on an account not registered yet: that condition is named first. */
+const UNREGISTERED_FACTS: EntryFacts = {
+  routeLive: true,
+  balance: 0n,
+  fundingAmount: 0n,
+  chunk: { kind: "fits" },
+  plan: true,
+  moves: 0,
+  withdrawalInFlight: false,
+  historicBalance: false,
 }
 
 /** The passkeys installed on the account, read from L1, with the one signing this session marked. */
@@ -254,7 +282,7 @@ export function PasskeysModal({
   // Any account's record stands in only once the key read has failed; while it is out, no record
   // is acted on, so another account's attempt is never advanced here.
   const record = keys !== undefined && pending && typeof pending === "object" ? pending : null
-  const deps = useRef<BackupAddDeps | undefined>(undefined)
+  const deps = useRef<{ owner: string; flow: BackupFlowDeps } | undefined>(undefined)
   const [depsReady, setDepsReady] = useState(false)
   const [depsFailed, setDepsFailed] = useState(false)
   const [depsRun, setDepsRun] = useState(0)
@@ -285,17 +313,17 @@ export function PasskeysModal({
 
   const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-  // A record saved on an earlier page needs its dependencies built before the panel can act. They
-  // come from the record and the session, so the panel stands whether or not the key list was read.
+  // A saved record needs the flow's dependencies before the panel can act. They come from the
+  // record and the session, so the panel stands whether or not the key list was read.
   useEffect(() => {
     if (!record || !obsidionWallet) return
     if (deps.current && sameOwner(deps.current.owner, record.owner)) return
     let stale = false
     setDepsFailed(false)
-    buildBackupAddDeps({ wallet: obsidionWallet, owner: record.owner as Address }).then(
+    buildBackupFlowDeps({ wallet: obsidionWallet, owner: record.owner as Address }).then(
       (built) => {
         if (stale) return
-        deps.current = built
+        deps.current = { owner: record.owner, flow: built }
         setDepsReady(true)
       },
       (err) => {
@@ -318,7 +346,7 @@ export function PasskeysModal({
     pending === null
   const panelDeps =
     depsReady && record && deps.current && sameOwner(deps.current.owner, record.owner)
-      ? deps.current
+      ? deps.current.flow
       : undefined
 
   return (
@@ -423,12 +451,9 @@ export function PasskeysModal({
             <BackupEntry
               keys={keys}
               wallet={obsidionWallet}
+              contractService={contractService}
               attempt={attempt}
-              onStarted={(built) => {
-                deps.current = built
-                setDepsReady(true)
-                setCancelled(false)
-              }}
+              onStarted={() => setCancelled(false)}
               onAction={onAction}
             />
           </>

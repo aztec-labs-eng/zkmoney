@@ -81,6 +81,26 @@ export async function oweRegistrationBroadcast(
   if (opts.now) await ledger.retryNow(address)
 }
 
+/** Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it. */
+export async function oweRotationBroadcast(owner: string, sipaAddress: string): Promise<void> {
+  await getBroadcastLedger().enqueue({
+    address: sipaAddress.toLowerCase(),
+    kind: "deposit",
+    scope: getActiveStorageId(),
+    source: { type: "rotation", owner },
+  })
+}
+
+/**
+ * Resolves once the address's broadcast landed, through however many failed attempts; rejects once
+ * the job is gone without landing.
+ */
+export async function broadcastLanded(address: string): Promise<void> {
+  while (!(await broadcastSettled(address))) {
+    if (!getBroadcastLedger().get(address)) throw new Error("the address's broadcast was dropped")
+  }
+}
+
 /**
  * Resolves true once the address's broadcast landed, false once an attempt at it fails or the job
  * ends without one.
@@ -149,7 +169,11 @@ export function startBroadcasts(
     describe: (job) =>
       job.kind === "pool"
         ? undefined
-        : { flow: "deposit", summary: "Deposit address", background: true },
+        : {
+            flow: "deposit",
+            summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
+            background: true,
+          },
   })
   let stopped = false
   let stop: (() => void) | undefined

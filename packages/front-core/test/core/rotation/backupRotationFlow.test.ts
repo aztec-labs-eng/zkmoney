@@ -35,6 +35,7 @@ import {
   BackupRotationStore,
   moveProgress,
   persistedRotation,
+  type BackupPublish,
 } from "../../../src/core/storages/BackupRotationStore"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
@@ -125,6 +126,7 @@ function harness(over: Partial<World> = {}) {
     },
     sign: vi.fn(async () => "0x26" as const),
     publish: vi.fn(async () => undefined),
+    republish: vi.fn(async () => undefined),
     fund: vi.fn(async (_r, _f, onTxHash) => {
       const hash = nextHash()
       world.receipts.set(hash, receipt(TxStatus.PENDING))
@@ -1249,6 +1251,33 @@ describe("the watch", () => {
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
     const swept = (await resumeRotation(deps, parked)).record
     expect(swept).toMatchObject({ phase: "swept", attention: undefined, suspended: undefined })
+  })
+
+  it("publishes a funded, unswept address again once the interval passed, under the bound", async () => {
+    const { deps, store, world } = harness()
+    world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
+    const landed = { txHash: word(0x55), l2Block: 7, at: 1 }
+    const publish = (count: number, lastAt: number) => ({ count, lastAt, history: [landed] })
+    const funded = (publish: BackupPublish) =>
+      signedRecord("funded", { fundings: [funding()], publish })
+
+    await store.put(funded(publish(1, world.clock.t - PUBLISH_INTERVAL_MS)))
+    expect(await watchRotation(deps, (await store.get(OWNER))!)).toMatchObject({ wait: "sweep" })
+    expect(deps.republish).toHaveBeenCalledTimes(1)
+    expect(deps.republish).toHaveBeenCalledWith(expect.objectContaining({ phase: "funded" }))
+
+    await store.put(funded(publish(2, world.clock.t - 1)))
+    await watchRotation(deps, (await store.get(OWNER))!)
+    expect(deps.republish).toHaveBeenCalledTimes(1)
+
+    await store.put(funded(publish(PUBLISH_BOUND, world.clock.t - PUBLISH_INTERVAL_MS)))
+    await watchRotation(deps, (await store.get(OWNER))!)
+    expect(deps.republish).toHaveBeenCalledTimes(1)
+
+    // Never landed: the first publication is still the ledger's to make.
+    await store.put(funded({ count: 1, lastAt: 1, history: [] }))
+    await watchRotation(deps, (await store.get(OWNER))!)
+    expect(deps.republish).toHaveBeenCalledTimes(1)
   })
 
   it("reports a route that died after the funding", async () => {

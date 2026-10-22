@@ -1,44 +1,57 @@
 import { useEffect, useRef, useState } from "react"
 import { ConfirmationSheetDetailRow, PrimaryGradientButton } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { fundingStarted, type BackupRotationRecord } from "@obsidion/front-core"
+import {
+  cancelRotation,
+  cancellable,
+  fundingLanding,
+  fundRotation,
+  resumeRotation,
+  RotationFlowError,
+  signRotation,
+  type BackupRotationRecord,
+  type FlowRefusal,
+  type FlowResult,
+  type FlowWait,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
+import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { tokenFigure } from "../../ui/format"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import {
   BackupStepError,
   LeftoverPasskeyError,
-  approveBackupAdd,
-  cancelBackupAdd,
-  cancellable,
-  checkBackupRoute,
-  fundBackupAdd,
-  inFlight,
-  watchBackupAdd,
-  type BackupAddDeps,
+  RotationStepUnavailableError,
 } from "./backupPasskeyAdd"
 import {
   attentionCopy,
+  entryCopy,
   fundCopy,
   panelCopy,
   rotationSteps,
   stepDetail,
   stepIndex,
 } from "./backupPasskeyCopy"
+import type { BackupFlowDeps } from "./backupPasskeyRuntime"
 import "./backupPasskey.css"
+
+/** How long the panel waits before asking the chain again while a step is pending on it. */
+export const RESUME_POLL_MS = 15_000
 
 export const formatDai = (atomic: bigint) =>
   tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), "DAI")
 
 /**
  * Logs a failure by its name and, for a step the record refused, its code. No message, cause or
- * field reaches the console: the driver's and the settlement's errors are not a secrecy boundary.
+ * field reaches the console: the driver's and the flow's errors are not a secrecy boundary.
  */
 export function warnFailure(what: string, error: unknown): void {
   if (error instanceof LeftoverPasskeyError)
     return warnFailure(`${what} after creation`, error.cause)
   const name = error instanceof Error ? error.name : typeof error
-  const code = error instanceof BackupStepError ? ` ${error.code}` : ""
+  const code =
+    error instanceof BackupStepError || error instanceof RotationFlowError ? ` ${error.code}` : ""
   console.warn(`[backup-passkey] ${what}: ${name}${code}`)
 }
 
@@ -61,7 +74,16 @@ function written(error: unknown): boolean {
   }
 }
 
+/** What a refusal of the flow's says; `phase` and `gone` are shown by the record itself. */
+const refusalLine: Partial<Record<FlowRefusal, string>> = {
+  "funding-open": panelCopy.fundingOnItsWay,
+  "not-cancellable": panelCopy.notCancellable,
+}
+
 function failureLine(error: unknown): string {
+  if (error instanceof RotationStepUnavailableError) return panelCopy.notYet
+  if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
+  if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
   try {
     if (isPasskeyCancelled(error)) return panelCopy.declined
   } catch {
@@ -69,6 +91,24 @@ function failureLine(error: unknown): string {
   }
   return panelCopy.unverifiable
 }
+
+/** A refusal the record already shows: the step ran elsewhere, or the attempt is gone. */
+const alreadyShown = (error: unknown) =>
+  error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
+
+/** A failure another resume cannot change: the chain is not asked again until the user acts. */
+const settled = (error: unknown) => error instanceof RotationStepUnavailableError
+
+/** What a resume reads off the record: a record whose key changed is resumed again. */
+const resumeKey = (record: BackupRotationRecord) =>
+  [
+    record.attemptId,
+    record.phase,
+    record.attention,
+    record.suspended,
+    record.publish?.count,
+    ...record.fundings.map((funding) => `${funding.localId}:${funding.outcome}`),
+  ].join("|")
 
 function Steps({ record }: { record: BackupRotationRecord }) {
   const current =
@@ -142,92 +182,141 @@ function FundScreen({
   )
 }
 
+function LinkButton({
+  label,
+  onClick,
+  disabled,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-deposit__link"
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {label}
+    </button>
+  )
+}
+
 /**
  * A pending rotation from its saved record: the step it is on, what the user can do there, and
- * the side states. Runs the next step itself where none needs the user, and follows a funded
- * attempt through to done.
+ * the side states. The flow is resumed over the record whenever it changes and polled while a step
+ * waits on the chain or a resume failed; the approval and the funding wait for the user.
  */
 export function BackupPasskeyPanel({
   record,
   deps,
   onCancelled,
   onFinished,
+  pollMs = RESUME_POLL_MS,
 }: {
   record: BackupRotationRecord
-  deps: BackupAddDeps
+  deps: BackupFlowDeps
   /** The attempt was dropped; the caller shows the leftover-passkey line. */
   onCancelled: () => void
   onFinished: () => void
+  pollMs?: number
 }) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
-  const [route, setRoute] = useState<"checking" | "ok" | "unreadable">()
-  const [quoteRun, setQuoteRun] = useState(0)
-  const [watchRun, setWatchRun] = useState(0)
+  const [stepError, setStepError] = useState<string>()
+  const [resume, setResume] = useState<{ wait?: FlowWait; error?: string; again: boolean }>()
+  const [resumeRun, setResumeRun] = useState(0)
   const latest = useRef(record)
   latest.current = record
+  const resuming = useRef<{ key: string; promise: Promise<FlowResult> }>(undefined)
 
   const run = async (step: () => Promise<unknown>) => {
     setBusy(true)
-    setError(undefined)
+    setStepError(undefined)
     try {
       await step()
     } catch (err) {
+      if (alreadyShown(err)) return
       warnFailure("step failed", err)
-      setError(errorLine(err))
+      setStepError(errorLine(err))
     } finally {
       setBusy(false)
     }
   }
 
-  // The quote runs on each visit to the Fund screen and on "Check again"; a route that stopped
-  // paying parks the record, and one paying again returns it.
-  const quoting =
-    !fundingStarted(record) && (record.phase === "signed" || record.attention === "route")
+  // One resume at a time, over the record as it stands. The record a resume writes re-runs this
+  // effect while that resume is still settling: its result is for the record it read, so the new
+  // record is resumed once it ends.
+  const resumable = record.phase !== "created"
+  const key = resumeKey(record)
   useEffect(() => {
-    if (!quoting) return
-    setRoute("checking")
-    let cancelled = false
-    checkBackupRoute(deps, latest.current).then(
-      (next) => {
-        if (!cancelled) setRoute(next.phase === "signed" ? "ok" : undefined)
+    if (!resumable) return
+    let stale = false
+    setResume(undefined)
+    const inFlight = resuming.current
+    if (inFlight && inFlight.key !== key) {
+      const again = () => {
+        if (!stale) setResumeRun((n) => n + 1)
+      }
+      inFlight.promise.then(again, again)
+      return () => {
+        stale = true
+      }
+    }
+    const flight = inFlight ?? {
+      key,
+      promise: resumeRotation(deps, latest.current).finally(() => {
+        resuming.current = undefined
+      }),
+    }
+    resuming.current = flight
+    flight.promise.then(
+      (result) => {
+        if (!stale) setResume({ wait: result.wait, again: false })
       },
       (err) => {
-        warnFailure("quote failed", err)
-        if (!cancelled) setRoute("unreadable")
+        if (stale || alreadyShown(err)) return
+        warnFailure("resume failed", err)
+        setResume({ error: errorLine(err), again: !settled(err) })
       },
     )
     return () => {
-      cancelled = true
+      stale = true
     }
-  }, [deps, quoting, record.attemptId, quoteRun])
+  }, [deps, resumable, key, resumeRun])
 
-  // A funded attempt is followed from the phase it was reloaded at until it ends, the panel goes
-  // away, or the user retries a watch that failed.
-  const following = inFlight(record)
+  // A step waiting on the chain, a resume that failed, and a park the chain alone can lift are asked
+  // again after a while; the funding waits for the user.
+  const wait = resume?.wait
+  const parked = record.attention === "route" || record.attention === "stranded"
+  const again =
+    resume !== undefined && (resume.again || (wait !== undefined && wait !== "funding") || parked)
   useEffect(() => {
-    if (!following) return
-    const abort = new AbortController()
-    watchBackupAdd(deps, latest.current, abort.signal).catch((err) => {
-      if (abort.signal.aborted) return
-      warnFailure("watch failed", err)
-      setError(errorLine(err))
-    })
-    return () => abort.abort()
-  }, [deps, following, record.attemptId, watchRun])
-  const retryWatch = () => {
-    setError(undefined)
-    setWatchRun((n) => n + 1)
-  }
+    if (!again) return
+    const timer = setTimeout(() => setResumeRun((n) => n + 1), pollMs)
+    return () => clearTimeout(timer)
+  }, [again, pollMs, resumeRun])
 
+  const checking = resumable && resume === undefined
+  const error = stepError ?? resume?.error
+  const checkAgain = () => {
+    setStepError(undefined)
+    setResumeRun((n) => n + 1)
+  }
   const cancel = () =>
     run(async () => {
-      await cancelBackupAdd(deps, record)
+      await cancelRotation(deps, record)
       onCancelled()
     })
-  const startOver = cancel
-  const checkAgain = () => setQuoteRun((n) => n + 1)
+  const finish = () =>
+    run(async () => {
+      await deps.store.remove(record.owner)
+      onFinished()
+    })
 
+  const landing = record.fundings.some(fundingLanding)
+  // The error is part of the line where the step itself is the check.
+  let errorInline = false
   let body: React.ReactNode
   if (record.phase === "created") {
     body = (
@@ -235,70 +324,63 @@ export function BackupPasskeyPanel({
         <PrimaryGradientButton
           title={busy ? panelCopy.approving : panelCopy.approve}
           isLoading={busy}
-          onClick={() => run(() => approveBackupAdd(deps, record))}
+          onClick={() => run(async () => signRotation(deps, record, await deps.prepare(record)))}
           testId="backup-approve"
         />
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          onClick={cancel}
-          disabled={busy}
-        >
-          {panelCopy.cancel}
-        </button>
+        <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
       </div>
     )
-  } else if (record.phase === "signed" && !fundingStarted(record)) {
-    body =
-      route === "ok" ? (
+  } else if (record.phase === "signed" && record.rotation) {
+    body = (
+      <>
+        <BroadcastStatusRow address={record.rotation.sipa.toLowerCase()} />
+        <div className="ww-backup__actions">
+          {error && (
+            <PrimaryGradientButton
+              title={panelCopy.tryAgain}
+              isLoading={checking}
+              onClick={checkAgain}
+              testId="backup-watch-retry"
+            />
+          )}
+          <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
+        </div>
+      </>
+    )
+  } else if (record.phase === "published" && !landing) {
+    if (wait === "funding") {
+      body = (
         <FundScreen
           record={record}
           busy={busy}
-          onFund={() => run(() => fundBackupAdd(deps, record))}
+          onFund={() => run(() => fundRotation(deps, record))}
           onCancel={cancel}
         />
-      ) : (
+      )
+    } else {
+      errorInline = true
+      body = (
         <>
           <p className="ww-supportid__note" aria-live="polite">
-            {route === "unreadable" ? (
+            {error ? (
               <>
-                {panelCopy.unverifiable}{" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit__link"
-                  onClick={checkAgain}
-                >
-                  {panelCopy.tryAgain}
-                </button>
+                {error} <LinkButton label={panelCopy.tryAgain} onClick={checkAgain} />
               </>
             ) : (
-              "Checking…"
+              entryCopy.checking
             )}
           </p>
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
-            onClick={cancel}
-            disabled={busy}
-          >
-            {panelCopy.cancel}
-          </button>
+          <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
         </>
       )
-  } else if (record.phase === "done") {
+    }
+  } else if (record.phase === "done" || record.phase === "recovered") {
     body = (
       <>
-        <p className="ww-supportid__note">{panelCopy.doneLine}</p>
-        <PrimaryGradientButton
-          title={panelCopy.done}
-          onClick={() =>
-            run(async () => {
-              await deps.store.remove(record.owner)
-              onFinished()
-            })
-          }
-          testId="backup-done"
-        />
+        <p className="ww-supportid__note">
+          {record.phase === "done" ? panelCopy.doneLine : panelCopy.recoveredLine}
+        </p>
+        <PrimaryGradientButton title={panelCopy.done} onClick={finish} testId="backup-done" />
       </>
     )
   } else if (record.phase === "conflict") {
@@ -306,22 +388,15 @@ export function BackupPasskeyPanel({
       <>
         <p className="ww-supportid__note">{panelCopy.conflict}</p>
         {cancellable(record) && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
-            onClick={startOver}
-            disabled={busy}
-          >
-            {panelCopy.startOver}
-          </button>
+          <LinkButton label={panelCopy.startOver} onClick={cancel} disabled={busy} />
         )}
       </>
     )
   } else if (record.phase === "attention" && record.attention) {
     const copy = attentionCopy(record.attention, record)
     // A recheck that could not complete says so; the parked verdict is not repeated as current.
-    const line =
-      record.attention === "route" && route === "unreadable" ? panelCopy.unverifiable : copy.line
+    errorInline = record.attention === "route"
+    const line = errorInline && error ? panelCopy.unverifiable : copy.line
     body = (
       <>
         <p className="ww-supportid__note">{line}</p>
@@ -331,43 +406,37 @@ export function BackupPasskeyPanel({
               <PrimaryGradientButton
                 key={action}
                 title={panelCopy.checkAgain}
-                isLoading={route === "checking"}
+                isLoading={busy || checking}
                 onClick={checkAgain}
               />
             ) : (
-              <button
+              <LinkButton
                 key={action}
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                onClick={action === "cancel" ? cancel : startOver}
+                label={action === "cancel" ? panelCopy.cancel : panelCopy.startOver}
+                onClick={cancel}
                 disabled={busy}
-              >
-                {action === "cancel" ? panelCopy.cancel : panelCopy.startOver}
-              </button>
+              />
             ),
           )}
         </div>
       </>
     )
-  } else if (following && error) {
+  } else if (error) {
     body = (
-      <PrimaryGradientButton
-        title={panelCopy.tryAgain}
-        onClick={retryWatch}
-        testId="backup-watch-retry"
-      />
+      <div className="ww-backup__actions">
+        <PrimaryGradientButton
+          title={panelCopy.tryAgain}
+          isLoading={checking}
+          onClick={checkAgain}
+          testId="backup-watch-retry"
+        />
+        {cancellable(record) && (
+          <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
+        )}
+      </div>
     )
   } else if (cancellable(record)) {
-    body = (
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit__link"
-        onClick={cancel}
-        disabled={busy}
-      >
-        {panelCopy.cancel}
-      </button>
-    )
+    body = <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
   }
 
   return (
@@ -379,7 +448,7 @@ export function BackupPasskeyPanel({
         <p className="ww-supportid__note">{panelCopy.approvalStays}</p>
       )}
       <p className="ww-search__error" aria-live="assertive" data-testid="backup-error">
-        {error}
+        {errorInline ? undefined : error}
       </p>
     </section>
   )

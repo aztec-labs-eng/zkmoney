@@ -1062,8 +1062,9 @@ async function readConsumed(
  * A sweep to settle, with what an earlier pass saw it take when its window is gone. A sweep an earlier
  * pass saved before sweeps named their portal has none.
  */
-type PassSweep = Omit<ObservedSweep, "portal"> & {
+type PassSweep = Omit<ObservedSweep, "portal" | "blockHash"> & {
   portal?: Address
+  blockHash?: Hex
   funding?: { token: Address; gross: bigint }
 }
 

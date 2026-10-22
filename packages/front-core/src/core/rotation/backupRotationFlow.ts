@@ -174,6 +174,8 @@ export interface RotationFlowDeps {
   sign(rotation: Omit<PersistedRotation, "signature">): Promise<Hex>
   /** Writes the deposit address's rail record and enqueues its broadcast. */
   publish(record: BackupRotationRecord, rotation: PersistedRotation): Promise<void>
+  /** Sends the landed broadcast again from the current block, so the relayer takes the sweep up again. */
+  republish(record: BackupRotationRecord): Promise<void>
   /** The funding withdrawal to the deposit address; `onTxHash` is awaited before the node takes it. */
   fund(
     record: BackupRotationRecord,
@@ -595,6 +597,14 @@ export async function watchRotation(
       ),
     }
   }
+  // The relayer drops a waiting sweep on its own clock; a funded address is published again on the interval.
+  if (
+    record.phase === "funded" &&
+    count < PUBLISH_BOUND &&
+    publishLanded(record, 0) &&
+    publishDue(record.publish, deps.now()).due
+  )
+    await deps.republish(record)
   return { record, wait: "sweep" }
 }
 
