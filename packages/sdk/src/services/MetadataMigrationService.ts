@@ -16,7 +16,6 @@ import {
 } from "@oxide/l1-contracts"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { erc20Abi, keccak256, toHex, type Address, type Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   prepareMetadataUpdate,
   assertMetadataUpdateFresh,
@@ -121,15 +120,11 @@ export interface MigrationSourceQuote {
   waiting: bigint
   /** How many refund batches move it. */
   batches?: number
-  /** Each batch's relayer tip, when the source quotes it; otherwise `WITHDRAW_RELAYER_TIP`. */
-  tip?: bigint
   /**
    * Approvals a run asks for: the consent until the first refund settles, and one per batch that
    * asks one. A source's own quote counts only its batches.
    */
   approvals?: number
-  /** What the batches pay: each one's relayer tip and its deposit's fee. */
-  fees?: bigint
 }
 
 type FpcOptions = MigrationBootstrapOptions["fpc"]
@@ -564,8 +559,8 @@ export class MetadataMigrationService {
   ): Promise<MigrationSourceQuote> {
     const o = this.options
     if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
-    const ordinary = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
-    const later = ordinary + 1n
+    const later =
+      (await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)) + 1n
     if (
       o.depositDestination &&
       o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase() &&
@@ -580,7 +575,6 @@ export class MetadataMigrationService {
         waiting: quote.waiting + quote.movable,
         batches: 0,
         approvals: 0,
-        fees: 0n,
       }
     }
     const assetRecovery =
@@ -594,16 +588,11 @@ export class MetadataMigrationService {
         : (await this.firstBatch(() => o.source.state())).minimum
     const quote = await o.source.quote({ first, later })
     if (quote.batches === undefined) return quote
-    const batches = BigInt(quote.batches)
     return {
       ...quote,
       approvals:
         (quote.approvals ?? quote.batches) +
         (opts.firstBatchSettled || assetRecovery ? 0 : await this.consentApprovals()),
-      // The first deposit pays the fee its minimum covers; every later one the ordinary fee.
-      fees:
-        batches &&
-        batches * (quote.tip ?? WITHDRAW_RELAYER_TIP) + first - 1n + (batches - 1n) * ordinary,
     }
   }
 

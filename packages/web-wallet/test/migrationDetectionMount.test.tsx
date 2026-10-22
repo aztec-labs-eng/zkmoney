@@ -671,42 +671,31 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(button("Upgrade now")).toBeDefined()
   })
 
-  // Home's balances show what moves; the sheet shows what it costs (Figma 12709:36185).
-  it("sums up what the upgrade pays and the approvals it asks for, not what it moves", async () => {
+  // Home's balances show what moves, and the upgrade costs nothing (Figma 12709:36185).
+  it("sums up the approvals the upgrade asks for, with no fee and not what it moves", async () => {
     withTokenService()
-    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
+    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4 })
     probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
     await render()
     const text = detectedModal()?.textContent
     expect(text).toContain("It takes about 40 minutes, and your balance stays safe.")
-    expect(text).toContain("Costs $1.50 in network fees")
     expect(text).toContain("Approvals 4")
-    for (const dropped of ["Amount", "Fees $", "You'll receive", "About an hour", "Keep this tab"])
+    expect(document.querySelector('[data-testid="upgrade-fee"]')).toBeNull()
+    for (const dropped of [
+      "network fees",
+      "Amount",
+      "Fees $",
+      "You'll receive",
+      "About an hour",
+      "Keep this tab",
+    ])
       expect(text).not.toContain(dropped)
-  })
-
-  it("says why the fee is charged behind its pill, only on a press", async () => {
-    withTokenService()
-    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
-    probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
-    await render()
-    const fee = document.querySelector<HTMLElement>('[data-testid="upgrade-fee"]')!
-    const pill = fee.querySelector("button")!
-    const tip = fee.querySelector('[role="tooltip"]')!
-    expect(pill.getAttribute("aria-describedby")).toBe(tip.id)
-    expect(tip.textContent).toBe(
-      "Moving your funds onto the new network works as a deposit, and every deposit pays a small network fee that comes out of your balance.",
-    )
-    expect(fee.dataset.open).toBeUndefined()
-    await act(async () => pill.click())
-    expect(fee.dataset.open).toBeDefined()
-    expect(pill.getAttribute("aria-expanded")).toBe("true")
   })
 
   // Its saved batches keep their selections, which the quote can't see.
   it("shows a resumed run what its start was quoted, not a fresh quote", async () => {
     withTokenService()
-    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
+    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4 })
     probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
     const record = { phase: "needsAttention", plan: "p", error: "x" }
     const read = webStorage.getItem.bind(webStorage)
@@ -718,15 +707,15 @@ describe("MigrationDetectionMount — frozen sources", () => {
     try {
       await render()
       let text = detectedModal()?.textContent
-      expect(text).not.toContain("network fees")
       expect(text).not.toContain("Approvals")
       act(() => root.unmount())
       root = createRoot(container)
+      // A summary saved with `fees` shows only its approvals.
       Object.assign(record, { summary: { fees: (2n * 10n ** 18n).toString(), approvals: 6 } })
       await render()
       text = detectedModal()?.textContent
-      expect(text).toContain("Costs $2.00 in network fees")
       expect(text).toContain("Approvals 6")
+      expect(text).not.toContain("network fees")
     } finally {
       saved.mockRestore()
     }
@@ -815,7 +804,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
               movable: 10n ** 18n,
               stranded: 0n,
               waiting: 0n,
-              fees: registrationPrepared ? 2n : 5n,
               approvals: registrationPrepared ? 1 : 2,
             }
           },
@@ -879,7 +867,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
             movable: 10n ** 18n,
             stranded: 0n,
             waiting: 0n,
-            fees: registrationPrepared ? 2n : 5n,
             approvals: registrationPrepared ? 1 : 2,
           }),
         },
@@ -935,7 +922,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
         movable: registrationPrepared ? 10n ** 18n : 0n,
         stranded: 0n,
         waiting: registrationPrepared ? 0n : 10n ** 18n,
-        fees: 1n,
         approvals: 1,
       }))
       h.tokenCreate.mockResolvedValue("savings-token-service")
@@ -949,7 +935,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
                   movable,
                   stranded: balance > movable ? balance - movable : 0n,
                   waiting: 0n,
-                  fees: 1n,
                   approvals: 1,
                 }),
           needsMigration: async () => true,
@@ -1002,7 +987,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
           movable: historic.portal === dai.tuple.portal ? 100n * DAI : 10n * DAI,
           stranded: 0n,
           waiting: 0n,
-          fees: DAI,
           approvals: 1,
         }),
         needsMigration: async () => false,
@@ -1022,7 +1006,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
     })
     await render()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Costs $2.20 in network fees")
     expect(text).toContain("Approvals 2")
     expect(text).not.toContain("Also there: $12.00 on another old version.")
     expect(h.metadataSession).toHaveBeenCalledWith(
@@ -1718,7 +1701,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       waiting: 0n,
       batches: 2,
       approvals: 3,
-      fees: 10n ** 18n,
     })
     const keep = "Keep this tab open until your funds are sent, usually a few minutes."
     runTo(null, false)
@@ -1727,7 +1709,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Upgrade now")!.click())
     expect(detectedModal()?.textContent).toContain(keep)
     expect(h.runMetadata.mock.calls[0]![1]).toMatchObject({
-      summary: { fees: (10n ** 18n).toString(), approvals: 3 },
+      summary: { approvals: 3 },
     })
   })
 
@@ -1913,13 +1895,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       waiting: 0n,
       batches: 2,
       approvals: 3,
-      fees: 10n ** 18n,
     })
     runTo({ phase: "arriving", plan: "p" })
     runTo({ phase: "done", plan: "p" }, false)
     await move()
     await act(async () => openMigrationDialog())
-    expect(detectedModal()?.textContent).toContain("Costs $1.00 in network fees")
     expect(detectedModal()?.textContent).toContain("Approvals 3")
   })
 
@@ -3014,7 +2994,6 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
           waiting: 2n * 10n ** 17n,
           batches: 2,
           approvals: 2,
-          fees: 15n * 10n ** 17n,
         }),
         needsMigration: () => needed,
       },
@@ -3034,9 +3013,9 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     await render()
     await act(async () => button("Upgrade now")!.click())
 
-    // $2 live and $20.50 on the old version, less $1.50 in fees, $0.30 too small to move and $0.20
-    // still waiting on the old network.
-    expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n })
+    // $2 live and $20.50 on the old version, less $0.30 too small to move and $0.20 still waiting on
+    // the old network.
+    expect(atStart).toEqual({ state: "held", main: 22n * 10n ** 18n })
   })
 
   it.each([false, true])(
@@ -3074,8 +3053,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
         service: {
           quote: async () => ({
             movable: historic.portal === savingsSource.tuple.portal ? 45n * wad : 19n * wad,
-            fees: historic.portal === savingsSource.tuple.portal ? 5n * wad : wad,
-            stranded: 0n,
+            stranded: historic.portal === savingsSource.tuple.portal ? 5n * wad : wad,
             waiting: 0n,
             approvals: 1,
           }),

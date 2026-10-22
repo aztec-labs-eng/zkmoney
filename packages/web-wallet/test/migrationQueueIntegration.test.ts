@@ -111,9 +111,6 @@ vi.mock("../../front-core/dist/core/migration/runMetadataMigration", async (orig
       real.runMetadataMigration(controller, { ...options, pollMs: 0 }),
   }
 })
-vi.mock("../../sdk/dist/oxide/frozenRefundTip.js", () => ({
-  quoteFrozenRefundTip: async () => ({ relayerTip: 1n, minPayout: 1n }),
-}))
 vi.mock("../../sdk/dist/services/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => ({ day: 1, nonce: ++nonce }),
   resolveMigrationDeposit: async (_c: unknown, day: number, n: number) => ({

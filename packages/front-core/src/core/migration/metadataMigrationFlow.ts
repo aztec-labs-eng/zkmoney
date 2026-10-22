@@ -50,9 +50,8 @@ export interface MetadataMigrationRecord {
   swept?: boolean
 }
 
-/** A run's network fees, in the token's base units, and the approvals it asks for. */
+/** The approvals a run asks for. */
 export interface MetadataMigrationSummary {
-  fees: string
   approvals: number
 }
 

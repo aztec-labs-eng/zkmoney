@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
-import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 
 const chain = vi.hoisted(() => ({
@@ -21,15 +20,6 @@ vi.mock("../../src/services/migrationDeposit.js", () => ({
   }),
   migrationDepositCalls: async () => [],
 }))
-vi.mock("../../src/oxide/frozenRefundTip.js", async () => {
-  const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
-  return {
-    quoteFrozenRefundTip: async () => ({
-      relayerTip: WITHDRAW_RELAYER_TIP,
-      minPayout: WITHDRAW_RELAYER_TIP,
-    }),
-  }
-})
 vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
   broadcastL1Operation: () => ({ request: async () => ({ calls: [] }) }),
 }))
@@ -45,7 +35,9 @@ const { FrozenMetadataMigrationSource } = await import(
 )
 const { ApprovalNeededError } = await import("../../src/services/metadataMigration.js")
 
-const deposit = (id: string, amount = 20n * TIP) => ({
+const UNIT = 10n ** 17n
+
+const deposit = (id: string, amount = 20n * UNIT) => ({
   id,
   amount: String(amount),
   kind: "frozen-deposit" as const,
@@ -53,7 +45,7 @@ const deposit = (id: string, amount = 20n * TIP) => ({
 
 const link = (id: string) => ({
   id,
-  amount: String(20n * TIP),
+  amount: String(20n * UNIT),
   kind: "escrow-note" as const,
   owner: "0x0a",
 })
@@ -91,7 +83,7 @@ function fixture(
     validate: async () => {},
     candidates: vi.fn(async () => ({
       maxNotesPerBatch: 2,
-      maxBatchAmount: 1000n * TIP,
+      maxBatchAmount: 1000n * UNIT,
       candidates: candidates.filter((c) => !spent.has(c.id)),
       waiting: 7n,
     })),
@@ -214,7 +206,7 @@ describe("proving every later batch up front", () => {
 })
 
 describe("keeping saved batches disjoint and complete", () => {
-  const note = (id: string) => ({ id, amount: String(20n * TIP), kind: "note" as const })
+  const note = (id: string) => ({ id, amount: String(20n * UNIT), kind: "note" as const })
 
   it("plans again what is left of a batch whose selection lost an id", async () => {
     const f = fixture([note("n1"), note("n2")])
@@ -439,9 +431,9 @@ describe("reconciling sent batches", () => {
 
 describe("counting what the source holds", () => {
   it("counts every refundable fund and waiting deposit", async () => {
-    const f = fixture([deposit("a"), deposit("dust", TIP)])
+    const f = fixture([deposit("a"), deposit("dust", UNIT)])
 
-    expect(await f.make().holdings()).toBe(21n * TIP + 7n)
+    expect(await f.make().holdings()).toBe(21n * UNIT + 7n)
   })
 })
 

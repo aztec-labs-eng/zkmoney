@@ -80,11 +80,6 @@ export const depositToUpgradeCopy = {
 /** Under a running upgrade, until it no longer needs the tab. */
 export const keepTabOpen = "Keep this tab open until your funds are sent, usually a few minutes."
 
-/** The sheet's fee, and why it is charged behind its "?" (Figma 12725:37307). */
-export const upgradeFeeLabel = (fees: string) => `Costs ${fees} in network fees`
-export const upgradeFeeTip =
-  "Moving your funds onto the new network works as a deposit, and every deposit pays a small network fee that comes out of your balance."
-
 /** The sheet when an action waits on the upgrade (Figma 12709:37036). */
 export const actionUpgradeTitle: Record<WalletAction, string> = {
   send: "Upgrade to send",

@@ -22,7 +22,6 @@ import {
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
 import { selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
-import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 
@@ -43,15 +42,6 @@ vi.mock("../../../sdk/src/feePaymentMethod/claimSponsoredCall.js", () => ({
 vi.mock("../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
-vi.mock("../../../sdk/src/oxide/frozenRefundTip.js", async () => {
-  const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
-  return {
-    quoteFrozenRefundTip: async () => ({
-      relayerTip: WITHDRAW_RELAYER_TIP,
-      minPayout: WITHDRAW_RELAYER_TIP,
-    }),
-  }
-})
 vi.mock("../../../sdk/src/services/claimSponsor.js", () => ({
   claimFpcSubscriptionUses: async () => (chain.recurring ? 10 : 0),
   hasClaimFpcSubscription: async () => chain.recurring,
@@ -63,6 +53,7 @@ vi.mock("../../../sdk/src/services/registrationMessage.js", () => ({
 }))
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 const field = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
+const UNIT = 10n ** 17n
 const token = addr(50),
   metadataSipa = addr(60),
   depositSipa = addr(61),
@@ -177,8 +168,8 @@ function fixture() {
   }
   const spent = new Set<string>()
   const candidates: FrozenRefundCandidate[] = [
-    { id: "first", amount: String(30n * TIP), kind: "note" },
-    { id: "last", amount: String(20n * TIP), kind: "note" },
+    { id: "first", amount: String(30n * UNIT), kind: "note" },
+    { id: "last", amount: String(20n * UNIT), kind: "note" },
   ]
   const runtime: FrozenMigrationRuntime = {
     identity: JSON.stringify({
@@ -190,7 +181,7 @@ function fixture() {
     validate: vi.fn(async () => {}),
     candidates: vi.fn(async () => ({
       maxNotesPerBatch: 1,
-      maxBatchAmount: 1000n * TIP,
+      maxBatchAmount: 1000n * UNIT,
       candidates: candidates.filter((c) => !spent.has(c.id)),
     })),
     build: vi.fn(async ({ ids }, _recipient, _tip) => ({
@@ -248,7 +239,7 @@ function fixture() {
     received,
     swept,
     nameClaim: async () => ({ kind: "nameClaim" }),
-    registrationKeyProof: () => ({}) as never,
+    registrationKeyProof: () => ({} as never),
     signConsent,
   }
   let raw: string | null = null
@@ -299,7 +290,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     let { controller } = f
     // What the quote says moves is what the run refunds below: both notes.
     const quoted = await f.service.quote()
-    expect(quoted).toMatchObject({ movable: 50n * TIP, stranded: 0n, waiting: 0n, batches: 2 })
+    expect(quoted).toMatchObject({ movable: 50n * UNIT, stranded: 0n, waiting: 0n, batches: 2 })
     await controller.advance(true)
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(f.sends).toHaveLength(1)
@@ -316,7 +307,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     })
     expect(decodeUserRecordMetadata(intent.metadata)).toEqual(f.options.record)
     // The bootstrap takes the smallest covering batch, so later batches stay affordable.
-    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["last"] }, metadataSipa, TIP)
+    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["last"] }, metadataSipa, 0n)
     // The source refund, the metadata SIPA's event, and its deploy-and-sweep through the subsidy.
     expect(f.sends[0].calls.map((call: any) => call.name)).toEqual([
       expect.stringContaining("broadcast_l1_operation"),
@@ -337,9 +328,9 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(controller.getSnapshot()?.phase).toBe("awaitingMessages")
     expect(chain.sponsor).not.toHaveBeenCalled()
     // The published refund is still on the source until it executes, and counts once.
-    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(50n * TIP)
+    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(50n * UNIT)
     f.spent.add("last")
-    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(30n * TIP)
+    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(30n * UNIT)
     f.state.hash = userRecordStateHash(f.options.record)
     chain.received.add(metadataSipa)
     await controller.advance()
@@ -356,7 +347,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     await controller.advance()
     expect(controller.getSnapshot()?.phase).toBe("recovering")
     expect(f.sends).toHaveLength(3)
-    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["first"] }, depositSipa, TIP)
+    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["first"] }, depositSipa, 0n)
     expect(f.sends[2].calls.map((call: any) => call.name)).toEqual([
       expect.stringContaining("broadcast_l1_operation"),
       "notify_sipa_recipient",
@@ -405,22 +396,22 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
   it("holds an unmigrated account to the metadata fee and a settled one to the ordinary fee", async () => {
     // Metadata fee 5, ordinary fee 2, read on chain: no local migration record exists.
     const f = fixture()
-    f.candidates.splice(0, 2, { id: "deposit", amount: String(TIP + 4n), kind: "frozen-deposit" })
+    f.candidates.splice(0, 2, { id: "deposit", amount: String(4n), kind: "frozen-deposit" })
     expect(await f.service.movable()).toBe(false)
     f.state.hash = userRecordStateHash(f.options.record)
     chain.recurring = true
     expect(await f.service.movable()).toBe(true)
     chain.recurring = false
-    f.candidates[0]!.amount = String(TIP + 6n)
+    f.candidates[0]!.amount = String(6n)
     expect(await f.service.movable()).toBe(true)
   })
 
   it("quotes a remainder between the two fees as movable once the first refund has settled", async () => {
     // Metadata fee 5, ordinary fee 2: recurring sponsorship is not active yet.
     const f = fixture()
-    f.candidates.splice(0, 2, { id: "rest", amount: String(TIP + 4n), kind: "note" })
-    expect(await f.service.quote()).toMatchObject({ movable: 0n, stranded: TIP + 4n, waiting: 0n })
-    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(TIP + 4n)
+    f.candidates.splice(0, 2, { id: "rest", amount: String(4n), kind: "note" })
+    expect(await f.service.quote()).toMatchObject({ movable: 0n, stranded: 4n, waiting: 0n })
+    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(4n)
   })
 
   it("rejects a destination node mismatch before consent or source proving", async () => {

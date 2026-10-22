@@ -40,7 +40,6 @@ vi.mock("@oxide/l1-contracts", async (original) => ({
   }),
 }))
 
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { StalePlanError } from "../../src/services/metadataMigration.js"
 import {
   MetadataMigrationService,
@@ -169,11 +168,10 @@ describe("preparing an upgrade", () => {
     ])
   })
 
-  it("quotes the approvals and fees preparing then asks for", async () => {
+  it("quotes the approvals preparing then asks for, the first batch at the metadata fee", async () => {
     const { service, source } = fixture()
-    Object.assign(source, {
-      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }),
-    })
+    const quoteSource = vi.fn(async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }))
+    Object.assign(source, { quote: quoteSource })
     const totals: number[] = []
 
     const quote = await service.quote()
@@ -186,23 +184,11 @@ describe("preparing an upgrade", () => {
       },
     )
 
-    // The metadata fee on the first deposit, the ordinary fee on the other two, a tip on each.
-    expect(quote).toMatchObject({ approvals: 4, fees: 3n * WITHDRAW_RELAYER_TIP + 5n + 2n * 2n })
+    expect(quote).toEqual({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3, approvals: 4 })
+    expect(quoteSource).toHaveBeenCalledWith({ first: 5n + 1n, later: 2n + 1n })
     expect(totals[0]).toBe(quote.approvals)
-    expect(await service.quote({ firstBatchSettled: true })).toMatchObject({
-      approvals: 3,
-      fees: 3n * WITHDRAW_RELAYER_TIP + 3n * 2n,
-    })
-  })
-
-  it("charges each batch the tip its source quotes", async () => {
-    const { service, source } = fixture()
-    Object.assign(source, {
-      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3, tip: 7n }),
-    })
-    expect(await service.quote({ firstBatchSettled: true })).toMatchObject({
-      fees: 3n * 7n + 3n * 2n,
-    })
+    expect(await service.quote({ firstBatchSettled: true })).toMatchObject({ approvals: 3 })
+    expect(quoteSource).toHaveBeenLastCalledWith({ first: 2n + 1n, later: 2n + 1n })
   })
 
   it("counts no approval for a batch that asks none", async () => {
@@ -269,9 +255,8 @@ describe("preparing an upgrade", () => {
     chain.uses = 1
     chain.state = "0xcurrent"
     const { service, source } = fixture()
-    Object.assign(source, {
-      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }),
-    })
+    const quoteSource = vi.fn(async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }))
+    Object.assign(source, { quote: quoteSource })
     const totals: number[] = []
 
     const quote = await service.quote()
@@ -284,7 +269,8 @@ describe("preparing an upgrade", () => {
       },
     )
 
-    expect(quote).toMatchObject({ approvals: 4, fees: 3n * WITHDRAW_RELAYER_TIP + 3n * 2n })
+    expect(quote).toMatchObject({ approvals: 4 })
+    expect(quoteSource).toHaveBeenCalledWith({ first: 2n + 1n, later: 2n + 1n })
     expect(totals[0]).toBe(quote.approvals)
   })
 

@@ -308,12 +308,12 @@ describe("shared metadata migration", () => {
 
   it("saves what a start was quoted, and keeps it through later passes", async () => {
     const { drive, stored } = fixture()
-    const summary = { fees: "1500000000000000000", approvals: 4 }
+    const summary = { approvals: 4 }
     await drive({ start: true, summary })
     expect(stored().summary).toEqual(summary)
     await drive()
     await drive({ start: true })
-    await drive({ observeOnly: true, summary: { fees: "1", approvals: 1 } })
+    await drive({ observeOnly: true, summary: { approvals: 1 } })
     expect(stored().summary).toEqual(summary)
   })
 
@@ -322,15 +322,15 @@ describe("shared metadata migration", () => {
     observed.metadataSettled = true
     observed.recurringSponsorship = true
     observed.complete = true
-    await drive({ start: true, summary: { fees: "1", approvals: 3 } })
+    await drive({ start: true, summary: { approvals: 3 } })
     expect(stored().phase).toBe("done")
     const cancel = new AbortController()
     steps.ready = vi.fn(async () => {
       cancel.abort()
       throw new Error("rpc down")
     })
-    await drive({ start: true, signal: cancel.signal, summary: { fees: "2", approvals: 5 } })
-    expect(stored().summary).toEqual({ fees: "2", approvals: 5 })
+    await drive({ start: true, signal: cancel.signal, summary: { approvals: 5 } })
+    expect(stored().summary).toEqual({ approvals: 5 })
   })
 
   it("carries a published external run to the end without the user, sending each step exclusively", async () => {

@@ -96,8 +96,6 @@ import {
   followingLead,
   keepTabOpen,
   offerCopy,
-  upgradeFeeLabel,
-  upgradeFeeTip,
   upgradePhaseLabel,
   upgradeStopText,
 } from "./upgradeCopy"
@@ -770,8 +768,8 @@ export function MigrationDetectionMount() {
   const external = !!source && source.portal.toLowerCase() === current?.portal.toLowerCase()
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
-  // What a fresh run's batches pay, and the approvals they ask for. A resumed run keeps the
-  // selections it saved, which the quote can't see, so it shows what its start was quoted.
+  // The approvals a fresh run's batches ask for. A resumed run keeps the selections it saved, which
+  // the quote can't see, so it shows what its start was quoted.
   const upgradeSources =
     handsOff && !external && source
       ? [
@@ -794,8 +792,8 @@ export function MigrationDetectionMount() {
       : []
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
   const singleSummary: MetadataMigrationSummary | undefined =
-    sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
-      ? { fees: valueOf(executing!, sourceQuote.fees).toString(), approvals: sourceQuote.approvals }
+    sourceQuote && sourceQuote.approvals !== undefined
+      ? { approvals: sourceQuote.approvals }
       : undefined
   const queueQuotes = upgradeSources
     .map((tuple) =>
@@ -803,28 +801,21 @@ export function MigrationDetectionMount() {
     )
     .map((r) => r && { r, quote: quoteOf(r) })
   const quotedSummary =
-    upgradeSources.length > 1 &&
-    queueQuotes.every(
-      (entry) => entry?.quote?.approvals !== undefined && entry.quote.fees !== undefined,
-    )
-      ? {
-          fees: queueQuotes
-            .reduce((total, entry) => total + valueOf(entry!.r, entry!.quote!.fees!), 0n)
-            .toString(),
-          approvals: queueQuotes.reduce((total, entry) => total + entry!.quote!.approvals!, 0),
-        }
+    upgradeSources.length > 1 && queueQuotes.every((entry) => entry?.quote?.approvals !== undefined)
+      ? { approvals: queueQuotes.reduce((total, entry) => total + entry!.quote!.approvals!, 0) }
       : singleSummary
   const summary =
     upgradeSources.length === 1 && resumeSource && metadataRecord
       ? metadataRecord.summary
       : quotedSummary
-  // Each account holds what will land, less its fees, dust and deposits waiting on the old network.
+  // Each account holds what retired versions hold, less its dust and deposits waiting on the old
+  // network. An arrival's row fee is left out.
   const lost = { main: 0n, savings: 0n }
   for (const r of residuals) {
     const q = quoteOf(r)
     if (q) {
       const account = destinationOf(r.tuple) === current ? "main" : "savings"
-      lost[account] += valueOf(r, (q.fees ?? 0n) + q.stranded + q.waiting)
+      lost[account] += valueOf(r, q.stranded + q.waiting)
     }
   }
   const landing =
@@ -1101,10 +1092,7 @@ export function MigrationDetectionMount() {
             jobs.push({
               tuple,
               controller: session.controller,
-              summary:
-                quote?.fees !== undefined && quote.approvals !== undefined
-                  ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }
-                  : undefined,
+              summary: quote?.approvals !== undefined ? { approvals: quote.approvals } : undefined,
               onProgress: fundingProgress(session, run.signal, setFunding),
             })
           }
@@ -1483,16 +1471,11 @@ export function MigrationDetectionMount() {
                 </p>
               </>
             )}
+            {/* Each batch of the account's own funds asks its own passkey approval. */}
             {offer && metadataFlow && summary && (
-              <>
-                <UpgradeFee label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}>
-                  {upgradeFeeTip}
-                </UpgradeFee>
-                {/* Each batch of the account's own funds asks its own passkey approval. */}
-                <div className="ww-pay__summary">
-                  <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
-                </div>
-              </>
+              <div className="ww-pay__summary">
+                <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
+              </div>
             )}
             {offer && migratable && !metadataFlow && (
               <div className="ww-pay__summary">

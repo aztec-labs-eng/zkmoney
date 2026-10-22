@@ -226,7 +226,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     console.log(`[qa] modal: ${shown.slice(0, 600)}`)
     await page.screenshot({ path: logPath("modal-before.png") })
     // OX-2000, OX-2159: Home counts the notes, every deposit and the open link (OX-1985) on A; the
-    // sheet names the tiny deposit apart and shows the fee, not the amount.
+    // sheet names the tiny deposit apart and shows neither a fee nor the amount.
     const [sweep] = await sweeps(l1, fundedSipa)
     const moreSweeps = await Promise.all(
       moreSipas.map(async (sipa) => (await sweeps(l1, sipa))[0]!),
@@ -248,7 +248,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .poll(async () => Math.abs((await walletBalance(page)) - onA), { timeout: 60_000 })
       .toBeLessThan(0.02)
     expect(shown).not.toMatch(/Amount\s*\$/)
-    expect(shown).toMatch(/Costs \$\d+\.\d{2} in network fees/)
+    expect(shown).not.toContain("network fees")
     const tinyLine = `$${dai(tinySweep!.args.amount!).toFixed(2)} too small to move`
     expect(shown).toContain(`Also there: ${tinyLine}`)
     // OX-2138: the sheet names the approvals: the consent, the notes and each of the four deposits.
@@ -439,7 +439,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     )
 
     await navigateTo(page, "Home")
-    // The notes, about $80, the four $10 deposits and the $20 link, less the tips and fees.
+    // The notes, about $80, the four $10 deposits and the $20 link, less the deposit fees.
     await pollBalance(page, 1_200_000).toBeGreaterThan(119)
     stamp("balance on B")
     // With the upgrade done, and the wallet past its last check, Send opens.

@@ -112,9 +112,8 @@ it("quotes a DAI-bound follower at ordinary fees with no metadata consent approv
     stranded: 0n,
     waiting: 0n,
     batches: 2,
-    tip: 1n,
-  } as never)
+  })
   const quote = await f.service.quote({ registrationPrepared: true })
   expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
-  expect(quote).toMatchObject({ approvals: 2, fees: 6n })
+  expect(quote).toMatchObject({ approvals: 2 })
 })

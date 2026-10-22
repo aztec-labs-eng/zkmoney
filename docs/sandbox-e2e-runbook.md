@@ -172,7 +172,7 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
 7. Browser: reload → **Upgrade now** → approve the passkey once for the metadata update and once per refund batch of the account's own funds (three here: the metadata update, the notes, the deposit). The link's refund needs no prompt.
 8. Browser: reload. There is no migration prompt.
 
-Expect the upgrade to settle about two and a half minutes after **Upgrade now**, and the funds to reach B about two minutes later. B receives the notes, the deposit and the open link's escrow, less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder.
+Expect the upgrade to settle about two and a half minutes after **Upgrade now**, and the funds to reach B about two minutes later. B receives the notes, the deposit and the open link's escrow, less the metadata fee and a deposit fee per remainder.
 
 **Verify the payout independently:** [A]
 ```shell
@@ -195,7 +195,7 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
-- Per refund batch, B's deposit = A's refund minus the relayer tip, minus the metadata fee for the first batch or the deposit fee for each later one.
+- Per refund batch, B's deposit = A's refund minus the metadata fee for the first batch or the deposit fee for each later one.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
 - No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
 
@@ -234,7 +234,7 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, with the **Faster zk.money available** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its network fee and its approvals, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
+8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, with the **Faster zk.money available** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its approvals and no fee, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
 9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. The link's refund asks none. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
 10. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches. Once that row is complete and the banner is gone, **Send** opens the Send screen.
 
