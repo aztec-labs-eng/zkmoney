@@ -26,7 +26,10 @@ vi.mock("@obsidion/sdk", () => ({
   frozenRuntimeFromSourceGeneration: vi.fn(),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
+vi.mock("../src/config/oxideTuple", () => ({
+  l1PublicClient: () => ({}),
+  getFeeTokenBridgeTuple: async () => ({ portal: `0x${"ab".repeat(20)}` }),
+}))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ signMetadataChallenge: h.sign }),
 }))
