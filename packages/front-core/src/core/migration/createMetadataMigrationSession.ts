@@ -48,6 +48,8 @@ export interface MetadataMigrationSessionOptions {
   current: OxideEnvTuple
   /** The fee-token bridge that updates registration before another asset moves. */
   metadataCurrent?: OxideEnvTuple
+  /** A preceding queued source establishes registration before this source sends. */
+  recoveryOnly?: boolean
   network: Network
   secretKey: Fr
   client: PublicClient
@@ -83,6 +85,8 @@ export interface MetadataMigrationSessionOptions {
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
+    /** A source-generation build may ask for a passkey before proving. */
+    beforeSourceApproval?: () => void,
   ): Promise<MetadataMigrationSource>
 }
 
@@ -170,6 +174,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     { ...context, destination: depositDestination, depositSettled },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
+    () => gate.check(),
   )
   const passkey = o.passkey && {
     ...o.passkey,
@@ -185,6 +190,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     ...context,
     destination,
     ...(separateAsset ? { depositDestination } : {}),
+    ...(o.recoveryOnly ? { recoveryOnly: true } : {}),
     owner,
     source,
     client: o.client,

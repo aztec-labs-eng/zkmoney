@@ -207,3 +207,17 @@ describe("asset and metadata destinations", () => {
     expect(options.metadataCurrent).toBe(current)
   })
 })
+
+it("passes an ordinary-recovery queue role through to the shared session", async () => {
+  h.sourceChain.mockResolvedValue({ kind: "generation", session: {} })
+  await createWebMetadataMigration({
+    wallet: {} as never,
+    account,
+    contractService: {} as never,
+    toTokenService: {} as never,
+    historic,
+    current,
+    recoveryOnly: true,
+  })
+  expect(h.session.mock.calls[0]![0]).toMatchObject({ recoveryOnly: true })
+})
