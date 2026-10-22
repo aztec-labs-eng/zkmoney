@@ -41,6 +41,10 @@ vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
   useRegistrationDepositEntry: () => null,
 }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () => undefined)
+})
 
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
