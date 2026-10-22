@@ -1,5 +1,7 @@
-import type { BalanceRecord } from "src/core/storages/BalanceStorage"
+import { balanceScope, type BalanceRecord } from "src/core/storages/BalanceStorage"
 import type { BalanceSync } from "src/core/services/transactions/bootPriority"
+import { isWalletTokenSymbol } from "src/utils/tokenIdentity"
+import type { Sourced } from "./legacyStore"
 import { memoryStore, derived, type ReadonlyStore } from "./store"
 
 /** One stored balance; `readAt` is wall-clock ms the read resolved, `updatedAt` of the write. */
@@ -25,7 +27,6 @@ export interface BalanceRecords {
   /** The persisted records were read, or the read failed. */
   hydrated: boolean
   entries: readonly BalanceEntry[]
-  wallet: WalletTokens | null
 }
 
 export interface BalanceView {
@@ -54,13 +55,24 @@ export interface BalanceSource {
   onListChanged(listener: (records: BalanceRecord[]) => void): () => void
 }
 
+type AccountRow = { completeAddress: string } | undefined
+type TokenRows = readonly { address: string; symbol: string; decimals: number }[]
+
+/** What names Main's records. */
+export interface WalletSources {
+  /** The session's network type; null before it is known. */
+  network: string | null
+  account: ReadonlyStore<Sourced<AccountRow>>
+  tokens: ReadonlyStore<Sourced<TokenRows>>
+  /** The live token address, or null before it resolves. */
+  active: ReadonlyStore<string | null>
+  /** The active token row's decimals are not yet checked against its immutables. */
+  decimalsPending: ReadonlyStore<boolean>
+}
+
 export interface Balances {
   records: ReadonlyStore<BalanceRecords>
   view: ReadonlyStore<BalanceView>
-  /** Names Main's records; the asset layer is its one caller. */
-  setWallet(wallet: WalletTokens | null): void
-  /** Mirrors the source until the returned stop is called. */
-  start(): () => void
 }
 
 function toEntry(r: BalanceRecord): BalanceEntry[] {
@@ -91,13 +103,32 @@ export function selectEntry(
   return records.entries.find((e) => e.scope === scope && e.token === token)
 }
 
+/** Main's records, once the account and the token rows are read. */
+export function selectWallet(
+  network: string | null,
+  account: Sourced<AccountRow>,
+  tokens: Sourced<TokenRows>,
+  active: string | null,
+  decimalsPending: boolean,
+): WalletTokens | null {
+  if (!network || !account.value || !tokens.loaded) return null
+  return {
+    scope: balanceScope(network, account.value.completeAddress),
+    tokens: tokens.value
+      .filter((t) => isWalletTokenSymbol(t.symbol))
+      .map(({ address, decimals }) => ({ address, decimals })),
+    active,
+    decimalsPending,
+  }
+}
+
 /** `sessionStart` tells a read from this session from one hydrated from cache. */
 export function selectBalanceView(
   records: BalanceRecords,
+  wallet: WalletTokens | null,
   sync: BalanceSync,
   sessionStart: number,
 ): BalanceView {
-  const { wallet } = records
   const scoped =
     wallet && records.hydrated ? records.entries.filter((e) => e.scope === wallet.scope) : []
   const held = (wallet?.tokens ?? []).flatMap((t) => {
@@ -151,6 +182,18 @@ export function selectHomeMain(
   }
 }
 
+const sameWallet = (a: WalletTokens | null, b: WalletTokens | null) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.scope === b.scope &&
+    a.active === b.active &&
+    a.decimalsPending === b.decimalsPending &&
+    a.tokens.length === b.tokens.length &&
+    a.tokens.every(
+      (t, i) => t.address === b.tokens[i].address && t.decimals === b.tokens[i].decimals,
+    ))
+
 const sameView = (a: BalanceView, b: BalanceView) =>
   a.main?.atomic === b.main?.atomic &&
   a.main?.decimals === b.main?.decimals &&
@@ -160,9 +203,10 @@ const sameView = (a: BalanceView, b: BalanceView) =>
   a.progress === b.progress &&
   a.readAt === b.readAt
 
-/** The balances store over persisted records, joined with the boot sync. */
+/** The balances store over persisted records, joined with the wallet's rows and the boot sync. */
 export function createBalances(
   source: BalanceSource,
+  wallet: WalletSources,
   sync: ReadonlyStore<BalanceSync>,
   now: () => number = Date.now,
 ): Balances {
@@ -170,31 +214,51 @@ export function createBalances(
   const store = memoryStore<BalanceRecords>({
     hydrated: false,
     entries: source.list().flatMap(toEntry),
-    wallet: null,
   })
+  const main = derived(
+    [wallet.account, wallet.tokens, wallet.active, wallet.decimalsPending],
+    (account, tokens, active, pending) =>
+      selectWallet(wallet.network, account, tokens, active, pending),
+    sameWallet,
+  )
   const mirror = (list: readonly BalanceRecord[], hydrated = store.get().hydrated) =>
     store.update((s) => ({ ...s, hydrated, entries: list.flatMap(toEntry) }))
-  return {
-    records: store.readonly,
-    view: derived(
-      [store.readonly, sync],
-      (records, s) => selectBalanceView(records, s, sessionStart),
-      sameView,
-    ),
-    setWallet: (wallet) => store.update((s) => ({ ...s, wallet })),
-    start() {
-      let stopped = false
-      const off = source.onListChanged((list) => mirror(list))
-      mirror(source.list())
-      // The source logs a failed read. It still hydrates: an empty list beats a stuck placeholder.
-      const hydrate = () => {
-        if (!stopped) mirror(source.list(), true)
+  let watchers = 0
+  let stop = () => {}
+  // Mirrors the source while anything watches: subscribe, then read, so no write is missed.
+  const records: ReadonlyStore<BalanceRecords> = {
+    get: store.get,
+    subscribe(listener) {
+      const off = store.subscribe(listener)
+      if (watchers++ === 0) {
+        let stopped = false
+        const unwatch = source.onListChanged((list) => mirror(list))
+        mirror(source.list())
+        // The source logs a failed read. It still hydrates: an empty list beats a stuck placeholder.
+        const hydrate = () => {
+          if (!stopped) mirror(source.list(), true)
+        }
+        void source.load().then(hydrate, hydrate)
+        stop = () => {
+          stopped = true
+          unwatch()
+        }
       }
-      void source.load().then(hydrate, hydrate)
+      let done = false
       return () => {
-        stopped = true
+        if (done) return
+        done = true
         off()
+        if (--watchers === 0) stop()
       }
     },
+  }
+  return {
+    records,
+    view: derived(
+      [records, main, sync],
+      (r, w, s) => selectBalanceView(r, w, s, sessionStart),
+      sameView,
+    ),
   }
 }

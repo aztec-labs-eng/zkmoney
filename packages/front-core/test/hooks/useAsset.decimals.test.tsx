@@ -75,10 +75,18 @@ vi.mock("src/contexts/useAztecContext", () => ({
 
 vi.mock("src/core", async () => {
   const actual = await vi.importActual<typeof import("src/core")>("src/core")
+  const { memoryStore } = await vi.importActual<typeof import("src/engine/store")>(
+    "src/engine/store",
+  )
+  const rows = memoryStore({ value: [] as any[], loaded: true })
   return {
     ...actual,
     TokenStorage: {
       get: () => ({
+        rows: {
+          get: () => ({ value: tokenStoreRef.current, loaded: true }),
+          subscribe: rows.subscribe,
+        },
         getTokens: vi.fn(async () => tokenStoreRef.current),
         addToken: vi.fn(async (t: any) => {
           if (addTokenDelayRef.current)
@@ -92,8 +100,14 @@ vi.mock("src/core", async () => {
     BalanceStorage: {
       get: () => ({
         load: vi.fn(async () => {}),
+        // Written after the session started, so it reads as live once the decimals are checked.
         list: vi.fn(() => [
-          { scope: "testnet:0xcomplete", tokenAddress: ACTIVE_ADDR, balance: BALANCE.toString() },
+          {
+            scope: "testnet:0xcomplete",
+            tokenAddress: ACTIVE_ADDR,
+            balance: BALANCE.toString(),
+            updatedAt: Date.now() + 60_000,
+          },
         ]),
         onListChanged: vi.fn(() => () => {}),
         updateBalance: vi.fn(async () => {}),
@@ -104,7 +118,10 @@ vi.mock("src/core", async () => {
       get: () => ({ list: vi.fn(() => []), onListChanged: vi.fn(() => () => {}) }),
     },
     AccountStorage: {
-      get: () => ({ getAccount: vi.fn(async () => ({ completeAddress: "0xcomplete" })) }),
+      get: () => ({
+        current: memoryStore({ value: { completeAddress: "0xcomplete" }, loaded: true }).readonly,
+        getAccount: vi.fn(async () => ({ completeAddress: "0xcomplete" })),
+      }),
     },
     globalEventEmitter: {
       onTransactionsUpdated: vi.fn(),
@@ -189,17 +206,22 @@ describe("useAsset persisted token-row refresh", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       tokenStubFetch.mockRejectedValueOnce(new Error("L1 unreachable"))
-      tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
+      // A wallet token row, so its balance names Main and only the decimals check holds it back.
+      tokenStoreRef.current = [{ ...legacyUsdcRow(ACTIVE_ADDR, 6), symbol: "DAI", name: "Dai" }]
       const { result, unmount } = renderUseAsset()
 
+      const watch = result.current.balances.view.subscribe(() => {})
       await waitFor(() => expect(tokenStubFetch).toHaveBeenCalledTimes(1))
       expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(6)
+      expect(result.current.balances.view.get()).toMatchObject({ main: { atomic: BALANCE } })
       expect(result.current.balances.view.get().live).toBe(false)
 
       await vi.advanceTimersByTimeAsync(4000)
       await waitFor(() =>
         expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(18),
       )
+      await waitFor(() => expect(result.current.balances.view.get().live).toBe(true))
+      watch()
       unmount()
     } finally {
       vi.useRealTimers()

@@ -3,6 +3,8 @@ import { assert } from "ts-essentials"
 import { ACCOUNT_STORAGE_KEY } from "./constants"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import type { IStorageAdapter } from "./adapter"
+import { memoryStore } from "src/engine/store"
+import { legacyStore } from "src/engine/legacyStore"
 
 /**
  * Single-account wallet storage.
@@ -15,8 +17,14 @@ import type { IStorageAdapter } from "./adapter"
 export class AccountStorage {
   private static instance: AccountStorage | null = null
   private storage: IStorageAdapter
+  private writes = memoryStore(0)
+  /** The stored account, read again after every write. */
+  readonly current = legacyStore<AccountState | undefined>(
+    { read: () => this.getAccount(), subscribe: (onChange) => this.writes.subscribe(onChange) },
+    undefined,
+  )
 
-  private constructor(storage: IStorageAdapter) {
+  constructor(storage: IStorageAdapter) {
     this.storage = storage
   }
 
@@ -172,6 +180,7 @@ export class AccountStorage {
   /** Overwrite the stored account. */
   public async setAccount(accountState: AccountState): Promise<void> {
     await this.storage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(accountState))
+    this.writes.update((n) => n + 1)
   }
 
   /** Persist an update to the current account. */

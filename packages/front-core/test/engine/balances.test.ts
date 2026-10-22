@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { AUTH_TYPE } from "@obsidion/sdk"
+import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { BalanceStorage } from "../../src/core/storages/BalanceStorage"
+import { TokenStorage } from "../../src/core/storages/TokenStorage"
 import type { BalanceSync } from "../../src/core/services/transactions/bootPriority"
 import {
   createBalances,
@@ -40,7 +44,7 @@ const wallet = (active: string | null, tokens = [MAIN], decimalsPending = false)
 })
 
 const view = (entries: BalanceEntry[], w: WalletTokens | null, sync = SETTLED) =>
-  selectBalanceView({ hydrated: true, entries, wallet: w }, sync, START)
+  selectBalanceView({ hydrated: true, entries }, w, sync, START)
 
 const live = (atomic: bigint, over: Partial<BalanceView> = {}): BalanceView => ({
   main: { atomic, decimals: 18 },
@@ -121,12 +125,8 @@ describe("selectBalanceView", () => {
   })
 
   it("shows nothing before the records are read", () => {
-    const records: BalanceRecords = {
-      hydrated: false,
-      entries: [entry(MAIN, 7n)],
-      wallet: wallet(MAIN),
-    }
-    expect(selectBalanceView(records, SETTLED, START).main).toBeNull()
+    const records: BalanceRecords = { hydrated: false, entries: [entry(MAIN, 7n)] }
+    expect(selectBalanceView(records, wallet(MAIN), SETTLED, START).main).toBeNull()
   })
 })
 
@@ -170,16 +170,43 @@ describe("selectHomeMain", () => {
   })
 })
 
+const ACCOUNT = {
+  name: "Account 1",
+  completeAddress: "0xacct",
+  signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: { credentialId: "c", pubkey: "p" } },
+}
+const ROW = { address: MAIN, name: "Main", symbol: WALLET_TOKEN_SYMBOL, decimals: 18 }
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
 describe("createBalances", () => {
-  async function setup() {
-    const storage = new BalanceStorage(new InMemoryStorageAdapter())
+  /** Seeds through other instances, so the stores under test must read what is stored. */
+  async function setup(seed: { account?: boolean; row?: boolean; active?: string | null } = {}) {
+    const adapter = new InMemoryStorageAdapter()
+    if (seed.account ?? true) await new AccountStorage(adapter).setAccount(ACCOUNT)
+    if (seed.row ?? true) await new TokenStorage(adapter).addToken(ROW)
+    const storage = new BalanceStorage(adapter)
+    const accounts = new AccountStorage(adapter)
+    const tokens = new TokenStorage(adapter)
     const sync = memoryStore<BalanceSync>(SETTLED)
+    const active = memoryStore<string | null>(seed.active === undefined ? MAIN : seed.active)
+    const decimalsPending = memoryStore(false)
     // Writes stamp the wall clock, long after this session start.
-    const balances = createBalances(storage, sync.readonly, () => START)
-    balances.setWallet(wallet(MAIN))
-    const stop = balances.start()
+    const balances = createBalances(
+      storage,
+      {
+        network: "sandbox",
+        account: accounts.current,
+        tokens: tokens.rows,
+        active,
+        decimalsPending,
+      },
+      sync.readonly,
+      () => START,
+    )
+    const stop = balances.view.subscribe(() => {})
     await storage.load()
-    return { storage, sync, balances, stop }
+    await settle()
+    return { storage, accounts, tokens, active, decimalsPending, sync, balances, stop }
   }
 
   it("hydrates from storage and mirrors every write as a live read", async () => {
@@ -194,10 +221,53 @@ describe("createBalances", () => {
     })
   })
 
+  it("counts a read as live once the token row's decimals are checked", async () => {
+    const { storage, decimalsPending, balances } = await setup()
+    decimalsPending.set(true)
+    await storage.updateBalance(SCOPE, MAIN, 5n, 10)
+    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, live: false })
+    decimalsPending.set(false)
+    expect(balances.view.get().live).toBe(true)
+  })
+
   it("dates a stored read by when it resolved", async () => {
     const { storage, balances } = await setup()
     await storage.updateBalance(SCOPE, MAIN, 5n, 10, { readAt: 7 })
     expect(balances.view.get()).toMatchObject({ live: true, readAt: 7 })
+  })
+
+  it("names Main when the token row is saved after the first balance read", async () => {
+    const { storage, tokens, balances } = await setup({ row: false })
+    await storage.updateBalance(SCOPE, MAIN, 5n, 10)
+    expect(balances.view.get()).toMatchObject({ main: null, known: false })
+    await tokens.addToken(ROW)
+    await settle()
+    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, live: true, known: true })
+  })
+
+  it("resolves when the token address arrives before the row exists", async () => {
+    const { storage, tokens, active, balances } = await setup({ row: false, active: null })
+    active.set(MAIN)
+    await storage.updateBalance(SCOPE, MAIN, 5n, 10)
+    await tokens.addToken(ROW)
+    await settle()
+    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, known: true })
+  })
+
+  it("resolves when the account is stored after the first balance read", async () => {
+    const { storage, accounts, balances } = await setup({ account: false })
+    await storage.updateBalance(SCOPE, MAIN, 5n, 10)
+    expect(balances.view.get()).toMatchObject({ main: null, known: false })
+    await accounts.setAccount(ACCOUNT)
+    await settle()
+    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, known: true })
+  })
+
+  it("follows a balance record change after hydration", async () => {
+    const { storage, balances } = await setup()
+    await storage.updateBalance(SCOPE, MAIN, 5n, 10)
+    await storage.updateBalance(SCOPE, MAIN, 7n, 11)
+    expect(balances.view.get().main?.atomic).toBe(7n)
   })
 
   it("never lets a read at an older anchor replace a newer one", async () => {
@@ -210,20 +280,28 @@ describe("createBalances", () => {
   })
 
   it("joins the boot sync, so a cached figure waits while it runs", async () => {
-    const { sync, balances } = await setup()
-    const records = new BalanceStorage(new InMemoryStorageAdapter())
-    await records.updateBalance(SCOPE, MAIN, 5n, 1)
-    const cached = createBalances(records, sync.readonly, () => Date.now() + 60_000)
-    cached.setWallet(wallet(MAIN))
-    cached.start()
-    await records.load()
+    const { storage, accounts, tokens, active, decimalsPending, sync } = await setup()
+    await storage.updateBalance(SCOPE, MAIN, 5n, 1)
+    const cached = createBalances(
+      storage,
+      {
+        network: "sandbox",
+        account: accounts.current,
+        tokens: tokens.rows,
+        active,
+        decimalsPending,
+      },
+      sync.readonly,
+      () => Date.now() + 60_000,
+    )
+    cached.view.subscribe(() => {})
+    await storage.load()
     expect(cached.view.get()).toMatchObject({ main: { atomic: 5n }, live: false, known: true })
     sync.set(SYNCING)
     expect(cached.view.get()).toMatchObject({ known: false, syncing: true, progress: 0.25 })
-    expect(balances.view.get().syncing).toBe(true)
   })
 
-  it("stops mirroring once stopped", async () => {
+  it("stops mirroring once nothing watches", async () => {
     const { storage, balances, stop } = await setup()
     stop()
     await storage.updateBalance(SCOPE, MAIN, 5n, 10)

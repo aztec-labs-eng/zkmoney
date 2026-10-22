@@ -23,6 +23,6 @@ export function balancesOf(
   }
   return {
     view: memoryStore(full).readonly,
-    records: memoryStore({ hydrated: true, entries: [], wallet: null }).readonly,
+    records: memoryStore({ hydrated: true, entries: [] }).readonly,
   }
 }

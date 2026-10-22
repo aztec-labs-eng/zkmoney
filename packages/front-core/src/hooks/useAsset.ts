@@ -4,11 +4,12 @@ import {
   BalanceStorage,
   TokenStorage,
   WalletSyncCoordinator,
-  balanceScope,
   bootPriority,
   getTokenServiceFactory,
 } from "src/core"
 import { createBalances } from "src/engine/balances"
+import { memoryStore, derived } from "src/engine/store"
+import { useStore } from "./useStore"
 import {
   TokenService,
   ContractService,
@@ -37,19 +38,18 @@ const withTimeout = <T>(promise: Promise<T>, ms: number, label: string): Promise
   ])
 }
 
-// Corrects the active token row's stale decimals from its immutables and says whether it rewrote the
-// row: an upgraded install can hold a 6-dp row for the current 18-dp address, which mis-scales
-// amounts by 10^12. Keyed on the active address only, so an old address keeps its real scale. Throws
-// when the metadata or storage cannot be read.
-async function refreshStalePersistedTokenDecimals(service: TokenService): Promise<boolean> {
+// Corrects the active token row's stale decimals from its immutables: an upgraded install can hold
+// a 6-dp row for the current 18-dp address, which mis-scales amounts by 10^12. Keyed on the active
+// address only, so an old address keeps its real scale. Throws when the metadata or storage cannot
+// be read.
+async function refreshStalePersistedTokenDecimals(service: TokenService): Promise<void> {
   const activeAddress = await ContractService.getInstance().getContractAddress("oxideToken")
-  if (!activeAddress) return false
+  if (!activeAddress) return
   const addressStr = activeAddress.toString()
   const liveDecimals = (await service.fetchTokenInformation()).decimals
   const persisted = (await TokenStorage.get().getTokens()).find((t) => t.address === addressStr)
-  if (!persisted || persisted.decimals === liveDecimals) return false
+  if (!persisted || persisted.decimals === liveDecimals) return
   await TokenStorage.get().addToken({ ...persisted, decimals: liveDecimals })
-  return true
 }
 
 export type UseAssetOptions = {
@@ -76,18 +76,15 @@ export const useAsset = (options?: UseAssetOptions) => {
   // placeholder for the pre-network render.
   const assetConstants = resolveAssetConstants(currentNetwork?.type ?? Network.SANDBOX)
 
-  const [tokenService, setTokenService] = useState<TokenService | null>(null)
+  // A store, so the balances read the token address the moment the service resolves.
+  const [tokenServiceStore] = useState(() => memoryStore<TokenService | null>(null))
+  const tokenService = useStore(tokenServiceStore)
+  // The service whose token row's decimals were checked against its immutables.
+  const [decimalsCheckedStore] = useState(() => memoryStore<TokenService | null>(null))
   const [teeSigner, setTeeSignerState] = useState<RegisteredTeeSigner | undefined>(undefined)
   // Last connect failure; cleared by the next successful connect so the UI can say why payments
   // are unavailable while the retry loop runs.
   const [teeSignerError, setTeeSignerError] = useState<Error | null>(null)
-
-  // Read through a nullable accessor: `tokenAddress` throws before the address
-  // resolves, and optional chaining does not guard a throwing getter.
-  const activeTokenAddress = useMemo(
-    () => tokenService?.tokenAddressOrNull?.toString() ?? null,
-    [tokenService],
-  )
 
   // Bumped when TokenService init fails so the effect below retries —
   // otherwise a rejected `TokenService.create` leaves `tokenService` null
@@ -96,48 +93,32 @@ export const useAsset = (options?: UseAssetOptions) => {
   const [tokenInitRetryTick, setTokenInitRetryTick] = useState(0)
   const retryAttemptRef = useRef(0)
 
-  // Bumped once the init effect has persisted the wallet token's row, so the effect below re-reads
-  // TokenStorage (web never populates it otherwise).
-  const [tokenRowsVersion, setTokenRowsVersion] = useState(0)
-
-  // The token service has not yet confirmed the active token's persisted decimals against its
-  // immutables. No balance counts as live meanwhile.
-  const [decimalsPending, setDecimalsPending] = useState(false)
-
-  // A session's balances: the coordinator's writes to BalanceStorage, from cache on cold start.
-  const balances = useMemo(() => createBalances(BalanceStorage.get(), bootPriority.balanceSync), [])
-  useEffect(() => balances.start(), [balances])
-
-
-  // Names Main's records. Nothing for a scope shows loading, never the previous scope's balance.
-  useEffect(() => {
-    if (!currentNetwork) return
-    let cancelled = false
-    void (async () => {
-      const account = await AccountStorage.get().getAccount()
-      if (!account || cancelled) return
-      const tokens = await TokenStorage.get().getTokens()
-      if (cancelled) return
-      balances.setWallet({
-        scope: balanceScope(currentNetwork.type, account.completeAddress),
-        tokens: tokens
-          .filter((t) => isWalletTokenSymbol(t.symbol))
-          .map(({ address, decimals }) => ({ address, decimals })),
-        active: activeTokenAddress,
-        decimalsPending,
-      })
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [
-    balances,
-    currentNetwork,
-    obsidionAccount,
-    tokenRowsVersion,
-    activeTokenAddress,
-    decimalsPending,
-  ])
+  // A session's balances: the coordinator's writes to BalanceStorage, from cache on cold start,
+  // named by the stored account and token rows. Every write to those lands in their stores.
+  const network = currentNetwork?.type ?? null
+  const balances = useMemo(
+    () =>
+      createBalances(
+        BalanceStorage.get(),
+        {
+          network,
+          account: AccountStorage.get().current,
+          tokens: TokenStorage.get().rows,
+          // Read through a nullable accessor: `tokenAddress` throws before the address resolves.
+          active: derived(
+            [tokenServiceStore],
+            (service) => service?.tokenAddressOrNull?.toString() ?? null,
+          ),
+          // No balance counts as live until the service has checked the row's decimals.
+          decimalsPending: derived(
+            [tokenServiceStore, decimalsCheckedStore],
+            (service, checked) => !!service && service !== checked,
+          ),
+        },
+        bootPriority.balanceSync,
+      ),
+    [network, tokenServiceStore, decimalsCheckedStore],
+  )
 
   // Initialize services and persist the wallet token's row
   useEffect(() => {
@@ -196,8 +177,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         })
       }
       // Published once the rows exist: the decimals repair it starts checks the row this loop writes.
-      setTokenService(newTokenService)
-      if (!cancelled) setTokenRowsVersion((v) => v + 1)
+      tokenServiceStore.set(newTokenService)
     }
 
     initializeTokenService()
@@ -302,19 +282,16 @@ export const useAsset = (options?: UseAssetOptions) => {
     return () => tokenService.setTeeSigner(undefined)
   }, [tokenService, teeSigner])
 
-  // The rows render without waiting on the token's metadata read; a repaired row re-renders. A
-  // failed read retries with the init effect's backoff.
+  // The rows render without waiting on the token's metadata read; a repaired row lands in the token
+  // rows' store. A failed read retries with the init effect's backoff.
   useEffect(() => {
-    setDecimalsPending(Boolean(tokenService))
     if (!tokenService) return
     let active = true
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const repair = (attempt: number) =>
       refreshStalePersistedTokenDecimals(tokenService).then(
-        (repaired) => {
-          if (!active) return
-          if (repaired) setTokenRowsVersion((v) => v + 1)
-          setDecimalsPending(false)
+        () => {
+          if (active) decimalsCheckedStore.set(tokenService)
         },
         (error) => {
           if (!active) return
@@ -331,13 +308,11 @@ export const useAsset = (options?: UseAssetOptions) => {
       active = false
       clearTimeout(retryTimer)
     }
-  }, [tokenService])
+  }, [tokenService, decimalsCheckedStore])
 
   return {
     // services
     tokenService,
-    /** The live token contract address, or null before it resolves. */
-    activeTokenAddress,
     /**
      * Connected TEE signer or `undefined` while loading / on connect
      * failure. Consumers that need to drive TEE-signed flows from a

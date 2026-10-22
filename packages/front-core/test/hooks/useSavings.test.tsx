@@ -62,8 +62,17 @@ const wrap =
 
 beforeEach(() => {
   storage = new BalanceStorage(new InMemoryStorageAdapter())
-  balances = createBalances(storage, memoryStore({ syncing: false, progress: null }).readonly)
-  balances.start()
+  balances = createBalances(
+    storage,
+    {
+      network: null,
+      account: memoryStore({ value: undefined, loaded: true }),
+      tokens: memoryStore({ value: [], loaded: true }),
+      active: memoryStore(null),
+      decimalsPending: memoryStore(false),
+    },
+    memoryStore({ syncing: false, progress: null }).readonly,
+  )
 })
 
 describe("useSavings", () => {
