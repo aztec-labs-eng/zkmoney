@@ -52,6 +52,7 @@ import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
+import { useShortLinkLookup } from "../shortLinks"
 
 /** `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`. */
 type PayProblem = RequestLinkProblem | "unknownPayee"
@@ -89,9 +90,6 @@ async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<P
   return (await payee).status === "resolved" ? null : "unknownPayee"
 }
 
-/** How often a short request link that isn't on chain yet is looked up again. */
-const SHORT_LINK_RETRY_MS = 5_000
-
 /** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
 export function RequestLandingScreen(props: { node: AztecNode; chainIdentity?: ChainIdentity }) {
   const location = useLocation()
@@ -111,33 +109,13 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
   const navigate = useNavigate()
   const location = useLocation()
   const { contractService } = useContractServiceContext()
-
-  useEffect(() => {
-    if (!contractService) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let stopped = false
-    const attempt = async () => {
-      try {
-        const fragment = await resolveShortRequest(node, contractService, seed)
-        if (stopped) return
-        if (fragment) {
-          navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state })
-          return
-        }
-      } catch (e) {
-        if (stopped) return
-        console.warn("[request] short link lookup failed:", e)
-      }
-      // The requester's announce tx may not have landed yet.
-      timer = setTimeout(() => void attempt(), SHORT_LINK_RETRY_MS)
-    }
-    void attempt()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [node, contractService, seed, navigate, location.pathname, location.state])
-
+  const resolve = useMemo(
+    () => (contractService ? () => resolveShortRequest(node, contractService, seed) : undefined),
+    [node, contractService, seed],
+  )
+  useShortLinkLookup(resolve, (fragment) =>
+    navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
+  )
   return <BootSplash />
 }
 

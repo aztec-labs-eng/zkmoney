@@ -23,9 +23,7 @@ import { seededLink, watchLink } from "./linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
-
-/** How often a short link that isn't on chain yet is looked up again. */
-const SHORT_LINK_RETRY_MS = 5_000
+import { useShortLinkLookup } from "../shortLinks"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -45,35 +43,19 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
-  const [refused, setRefused] = useState<string>()
-
-  useEffect(() => {
-    const node = obsidionWallet?.node
-    if (!node || !contractService) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let stopped = false
-    const attempt = async () => {
-      try {
-        const params = await resolveShortPaylink({ node, contractService }, seed)
-        if (stopped) return
-        if (params) {
-          navigate(`/link#${encodePaylinkInline(params)}`, { replace: true })
-          return
-        }
-      } catch (e) {
-        if (stopped) return
-        if (e instanceof Error && e.message === LINK_CLASS_REFUSAL) return setRefused(e.message)
-        console.warn("[paylink] short link lookup failed:", e)
-      }
-      // The create tx may not have landed yet.
-      timer = setTimeout(() => void attempt(), SHORT_LINK_RETRY_MS)
+  const node = obsidionWallet?.node
+  const resolve = useMemo(() => {
+    if (!node || !contractService) return undefined
+    return async () => {
+      const params = await resolveShortPaylink({ node, contractService }, seed)
+      return params && encodePaylinkInline(params)
     }
-    void attempt()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [obsidionWallet, contractService, seed, navigate])
+  }, [node, contractService, seed])
+  const refused = useShortLinkLookup(
+    resolve,
+    (fragment) => navigate(`/link#${fragment}`, { replace: true }),
+    (e) => (e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined),
+  )
 
   if (!refused) return <BootSplash />
   return (

@@ -1,7 +1,8 @@
 /**
  * Short links end to end: a sponsored create announces the paylink's locator log in the same batch
  * as its deposit, a wallet holding only the 16-byte seed finds the link on chain and spends it, the
- * creator's master-secret scan still finds the escrow, and a tag takes one announcement only.
+ * creator's master-secret scan still finds the escrow, a self-paid create announces in its own tx,
+ * and a tag takes one announcement only.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -22,7 +23,11 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import {
+  PaylinkService,
+  type PaylinkInitParams,
+  type PaylinkParams,
+} from "../../src/services/PaylinkService.js"
 import { TokenService } from "../../src/services/TokenService.js"
 import {
   findLinkPayloads,
@@ -234,6 +239,44 @@ describe("short links (e2e)", () => {
       })
       const hit = hits.find((h) => h.keys.secretKey.equals(params.secret))
       expect(hit?.keys.seed).toEqual(params.seed)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "announces a self-paid create in its own tx",
+    async () => {
+      const creator = sandbox.accounts[0]!
+      await sandbox.wallet.setAccounts([creator])
+      const service = new PaylinkService(
+        sandbox.wallet,
+        creator,
+        sandbox.tokenService,
+        sandbox.contractService,
+        undefined,
+        sandbox.teeSigner,
+      )
+      const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)
+      const created = await service.createPaylinkContract(
+        {
+          amount: PAYLINK_AMOUNT,
+          hash: 0n,
+          token: sandbox.tokenContract.address,
+          window: { fromClaimable: 0n, untilClaimable: until, refundableUntil: 0n },
+          masterSecret: Fr.random(),
+        } as PaylinkInitParams,
+        DEFAULT_CONTRACTS.paylinkDirect,
+        {
+          resolveSpendMetadata: sandbox.resolveSpendMetadata,
+          resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
+        },
+      )
+      await waitForPaylinkDepositMined(sandbox.node, created)
+      const resolved = await resolveShortPaylink(
+        { node: sandbox.node, contractService: sandbox.contractService },
+        created.seed!,
+      )
+      expect(resolved && encodePaylinkInline(resolved)).toBe(encodePaylinkInline(created))
     },
     TIMEOUT,
   )
