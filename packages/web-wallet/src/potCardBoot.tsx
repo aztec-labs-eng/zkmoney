@@ -35,7 +35,15 @@ export function chipIn(url: string) {
   link.click()
 }
 
-function PotCard({ fragment, params }: { fragment: string; params: PaylinkParams }) {
+function PotCard({
+  fragment,
+  params,
+  walletOrigin,
+}: {
+  fragment: string
+  params: PaylinkParams
+  walletOrigin: string
+}) {
   const { numbers, error } = usePotCard(params)
   const [firstMs, setFirstMs] = useState<number>()
   useEffect(() => {
@@ -44,7 +52,7 @@ function PotCard({ fragment, params }: { fragment: string; params: PaylinkParams
     setFirstMs(ms)
     console.info(`[pot-card] first amount after ${ms} ms`)
   }, [numbers, firstMs])
-  const url = `${location.origin}/link#${fragment}`
+  const url = `${walletOrigin}/link#${fragment}`
   return (
     <div className="ww-pot-card-frame" data-first-amount-ms={firstMs}>
       <PotCardView params={params} numbers={numbers} error={error} compact>
@@ -60,7 +68,8 @@ function PotCard({ fragment, params }: { fragment: string; params: PaylinkParams
 }
 
 /** The card's own boot: the config profile, and for a DAI pot a PXE in memory. No wallet database or passkey. */
-export default function PotCardBoot() {
+/** `walletOrigin`: where Chip in opens the pot, when the card is served from another host. */
+export default function PotCardBoot({ walletOrigin = location.origin }: { walletOrigin?: string }) {
   const fragment = location.hash.replace(/^#/, "")
   const [params] = useState(() => readParams(fragment))
   const [ready, setReady] = useState(false)
@@ -85,5 +94,5 @@ export default function PotCardBoot() {
       </div>
     )
   }
-  return ready ? <PotCard fragment={fragment} params={params} /> : null
+  return ready ? <PotCard fragment={fragment} params={params} walletOrigin={walletOrigin} /> : null
 }
