@@ -2,6 +2,7 @@ import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { balancesOf } from "./support/balances"
 import { provingProgress } from "@obsidion/proving-progress"
 
 const DEFAULT = { source: "default", isDefault: true }
@@ -54,8 +55,11 @@ vi.mock("../src/features/actionGate", () => ({
   },
   useActionVerdict: (action: string) => (state.upgrade.has(action) ? "upgrade" : "open"),
 }))
-vi.mock("@obsidion/front-core", () => ({
-  useBalance: () => ({ walletAsset: { balanceAtomic: state.walletBalance }, balanceKnown: true }),
+vi.mock("@obsidion/front-core", async () => ({
+  // The engine without the SDK this file mocks.
+  ...(await vi.importActual("@obsidion/front-core/dist/engine/balances.js")),
+  ...(await vi.importActual("@obsidion/front-core/dist/hooks/useStore.js")),
+  useAssetContext: () => ({ balances: balancesOf({ main: state.walletBalance, known: true }) }),
   useSavings: () => state.savings,
   useSavingsPosition: () => ({
     position: state.savings.position,

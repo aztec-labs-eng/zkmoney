@@ -6,8 +6,7 @@ import { parseUnits } from "viem"
 // ---------------------------------------------------------------------------
 // U5 — persisted token-row refresh. An upgraded install can carry a pre-cutover
 // TokenStorage row against the CURRENT token address: 6-dp decimals (left alone
-// it wins in createAssetWithBalance and mis-scales paylink escrow amounts by
-// 10^12) and/or the legacy "USDC" display identity. These tests render useAsset
+// the balances read it and mis-scale paylink escrow amounts by 10^12) and/or the legacy "USDC" display identity. These tests render useAsset
 // with a seeded stale row and assert the row is actually REWRITTEN to 18-dp
 // the current identity (a test that only checked the resolved asset value could pass without
 // the refresh existing), scoped to the active oxideToken address only.
@@ -158,7 +157,7 @@ describe("useAsset persisted token-row refresh", () => {
 
   it("repairs the active token's stale decimals without rewriting its stored identity", async () => {
     tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
-    const { result, unmount } = renderUseAsset()
+    const { unmount } = renderUseAsset()
 
     await waitFor(() =>
       expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(18),
@@ -170,10 +169,6 @@ describe("useAsset persisted token-row refresh", () => {
     const repaired = tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)
     expect(repaired?.symbol).toBe("USDC")
     expect(repaired?.name).toBe("USD Coin")
-
-    await waitFor(() =>
-      expect(result.current.assets?.find((a) => a.address === ACTIVE_ADDR)?.decimals).toBe(18),
-    )
     unmount()
   })
 
@@ -199,7 +194,7 @@ describe("useAsset persisted token-row refresh", () => {
 
       await waitFor(() => expect(tokenStubFetch).toHaveBeenCalledTimes(1))
       expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(6)
-      expect(result.current.liveAssetsLoaded).toBe(false)
+      expect(result.current.balances.view.get().live).toBe(false)
 
       await vi.advanceTimersByTimeAsync(4000)
       await waitFor(() =>
@@ -232,7 +227,8 @@ describe("useAsset persisted token-row refresh", () => {
     tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
     const { result, unmount } = renderUseAsset()
 
-    await waitFor(() => expect(result.current.assets).not.toBeNull())
+    await waitFor(() => expect(result.current.tokenService).not.toBeNull())
+    await new Promise((r) => setTimeout(r, 20))
     expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(6)
     unmount()
   })

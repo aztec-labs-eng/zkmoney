@@ -126,8 +126,8 @@ export function startResolverPaymentLoop(
  * on an interval. Records render cache-first — the persisted store hydrates
  * immediately and the sync pass overwrites it as fresh chain state lands.
  * Balance is NOT read here — a claim credits the shared asset layer, the pass
- * refreshes the chain view through `refreshBalance`, and `useBalance` renders
- * the result.
+ * refreshes the chain view through `refreshBalance`, and the balances store
+ * renders the result.
  * Sync is a no-op while the wallet is locked (the claim path needs the
  * unlocked key), so a refreshed session starts crediting deposits as soon as
  * it unlocks. The first pass runs right after the boot balance's note sync, and

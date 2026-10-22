@@ -170,8 +170,8 @@ function createAppServices(node: AztecNode) {
       : passThroughScreener,
     // The Main token's co-signer, following the manifest tuple; it shares every token's fleet signers.
     assetOptions: {
-      // Without this seed TokenStorage stays empty and
-      // every loadAssets short-circuits to an empty asset list — no balance.
+      // Without this seed TokenStorage stays empty and the balances name no wallet token: no
+      // balance.
       initialTokensToLoad: [WALLET_TOKEN_SYMBOL],
       teeSignerSource: createOxideTeeSignerSource({
         l1RpcUrl: config.l1RpcUrl,
