@@ -147,6 +147,7 @@ export {
   type PotBatchEstimate,
   type PotFrameEffects,
 } from "./potBatch.js"
+export { discoverFrozenEscrows, paylinkRefundOwner } from "./frozenEscrows.js"
 export {
   buildPaylinkNoteView,
   unpackPaylinkData,

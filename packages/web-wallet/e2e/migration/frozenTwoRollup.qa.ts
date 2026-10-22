@@ -47,18 +47,19 @@ const SOURCE_NODE = "http://localhost:8080"
 const DESTINATION_NODE = "http://localhost:8081"
 const DESTINATION_ADMIN = "http://localhost:8881"
 const FUND_AMOUNT = 100n * 10n ** 18n
+const LINK_AMOUNT = 20n * 10n ** 18n
 const L1_RPC = "http://127.0.0.1:8545"
 const HISTORIC_MANIFEST = resolve(
   REPO_ROOT,
   "packages/backend/config-service/generated/oxide/sandbox.historic.json",
 )
+/** `IExecutor.Flow.FrozenNotesRefund`. */
+const FROZEN_NOTES_REFUND = 1
 /** `IExecutor.Flow.FrozenDepositRefund`. */
 const FROZEN_DEPOSIT_REFUND = 2
 /** `IExecutor.Flow.UnprocessedDepositRefund`. */
 const UNPROCESSED_DEPOSIT_REFUND = 3
 const SWEEP_EVENT = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
-/** The smallest paylink `NewLinkScreen` creates. */
-const PAYLINK_MINIMUM = 1
 
 test.use({ actionTimeout: 120_000, headless: !process.env.QA_PAUSE })
 
@@ -85,7 +86,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     stamp(`onboarded ${address}`)
     await fundWalletBalance(page, address, FUND_AMOUNT)
     stamp("funded")
-    await createPaylink(page, "20")
+    await createPaylink(page, formatUnits(LINK_AMOUNT, 18))
     await pollBalance(page, 240_000).toBeGreaterThanOrEqual(80)
     // Read once the link's $20 has left the balance.
     await pollBalance(page, 240_000).toBeLessThan(Number(formatUnits(FUND_AMOUNT, 18)))
@@ -106,15 +107,10 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
           await signedRegistrationFloor(await storedRegistrationTerms(emptyPage)),
         ),
     })
-    // What the registration leaves is below any batch's fee, so nothing on A can move. A leftover a
-    // link can take goes into one, which a frozen portal does not refund: under a cent can stay.
+    // What the registration leaves stays as notes no frozen refund batch can afford: nothing on A
+    // can move.
     await pollBalance(emptyPage, 240_000).toBeGreaterThan(0.01)
-    const left = await walletBalance(emptyPage)
-    if (left >= PAYLINK_MINIMUM + 0.01) {
-      await createPaylink(emptyPage, (Math.floor(left * 100) / 100 - 0.01).toFixed(2))
-      await pollBalance(emptyPage, 240_000).toBeLessThan(0.02)
-    }
-    stamp(`onboarded the empty account @${emptyHandle} with $${left} left`)
+    stamp(`onboarded the empty account @${emptyHandle}, $${await walletBalance(emptyPage)} left`)
     // An ordinary SIPA deposit nothing spends before the freeze: it refunds as a frozen deposit.
     run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
       AZTEC_NODE_URL: SOURCE_NODE,
@@ -227,8 +223,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const shown = (await modal.textContent())?.replace(/\s+/g, " ") ?? ""
     console.log(`[qa] modal: ${shown.slice(0, 600)}`)
     await page.screenshot({ path: logPath("modal-before.png") })
-    // OX-2000, OX-2159: Home counts the notes and every deposit on A; the sheet names the tiny
-    // deposit apart and shows the fee, not the amount.
+    // OX-2000, OX-2159: Home counts the notes, every deposit and the open link (OX-1985) on A; the
+    // sheet names the tiny deposit apart and shows the fee, not the amount.
     const [sweep] = await sweeps(l1, fundedSipa)
     const moreSweeps = await Promise.all(
       moreSipas.map(async (sipa) => (await sweeps(l1, sipa))[0]!),
@@ -239,10 +235,12 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const onA =
       notesOnA +
       dai(
-        [...frozenAmounts, unprocessedSweep.args.amount!, tinySweep!.args.amount!].reduce(
-          (a, b) => a + b,
-          0n,
-        ),
+        [
+          ...frozenAmounts,
+          unprocessedSweep.args.amount!,
+          tinySweep!.args.amount!,
+          LINK_AMOUNT,
+        ].reduce((a, b) => a + b, 0n),
       )
     await expect
       .poll(async () => Math.abs((await walletBalance(page)) - onA), { timeout: 60_000 })
@@ -252,6 +250,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const tinyLine = `$${dai(tinySweep!.args.amount!).toFixed(2)} too small to move`
     expect(shown).toContain(`Also there: ${tinyLine}`)
     // OX-2138: the sheet names the approvals: the consent, the notes and each of the four deposits.
+    // The link's refund asks none.
     const approvalsShown = Number(shown.match(/Approvals\s*(\d+)/)?.[1])
     expect(approvalsShown).toBe(6)
 
@@ -290,6 +289,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       const [record] = Object.entries(await walletEntries(page)).filter(
         ([key]) =>
           key.includes(".metadata-migration/") &&
+          !key.endsWith(".metadata-migration/runs") &&
           !key.includes("/source/") &&
           !key.includes("/approvals/"),
       )
@@ -308,6 +308,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       const [entry] = Object.entries(await walletEntries(page)).filter(
         ([key]) =>
           key.includes(".metadata-migration/") &&
+          !key.endsWith(".metadata-migration/runs") &&
           !key.includes("/source/") &&
           !key.includes("/approvals/"),
       )
@@ -436,8 +437,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     )
 
     await navigateTo(page, "Home")
-    // The notes, about $80, and the four $10 deposits, less the tips and fees.
-    await pollBalance(page, 1_200_000).toBeGreaterThan(99)
+    // The notes, about $80, the four $10 deposits and the $20 link, less the tips and fees.
+    await pollBalance(page, 1_200_000).toBeGreaterThan(119)
     stamp("balance on B")
     // With the upgrade done, and the wallet past its last check, Send opens.
     await expect(page.getByTestId("upgrade-banner")).toHaveCount(0, { timeout: 600_000 })
@@ -459,24 +460,28 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
           fromBlock: 0n,
         })
       ).map((log) => log.args.executionAmount)
+    const noteRefunds = await refunds(FROZEN_NOTES_REFUND)
     const frozenRefunds = await refunds(FROZEN_DEPOSIT_REFUND)
     const unprocessedRefunds = await refunds(UNPROCESSED_DEPOSIT_REFUND)
+    stamp(`frozen-notes refunds on A: ${noteRefunds.join(", ")}`)
     stamp(`frozen-deposit refunds on A: ${frozenRefunds.join(", ")}`)
     stamp(`unprocessed-deposit refunds on A: ${unprocessedRefunds.join(", ")}`)
     // The portal refunds each deposit's credited amount, which its sweep logged.
     for (const amount of frozenAmounts) expect(frozenRefunds).toContain(amount)
     expect(unprocessedRefunds).toEqual([unprocessedSweep.args.amount])
+    // OX-1985: the open link's escrow refunds its note in a batch of its own.
+    expect(noteRefunds).toContain(LINK_AMOUNT)
 
     // OX-2142: one Upgrade row lists every batch, complete once each has arrived.
     await navigateTo(page, "Activity")
     const upgradeRow = page.getByRole("button", { name: "Open upgrade details" })
     await expect(upgradeRow).toHaveCount(1)
-    await expect(upgradeRow).toContainText("5 transfers", { timeout: 600_000 })
+    await expect(upgradeRow).toContainText("6 transfers", { timeout: 600_000 })
     await upgradeRow.click()
-    await expect(page.getByTestId("upgrade-legs").getByRole("button")).toHaveCount(5)
+    await expect(page.getByTestId("upgrade-legs").getByRole("button")).toHaveCount(6)
     await page.screenshot({ path: logPath("upgrade-legs.png") })
     await page.keyboard.press("Escape")
-    stamp("one Upgrade row with its five batches")
+    stamp("one Upgrade row with its six batches")
 
     await page.reload()
     const bell = page.getByRole("button", { name: "Notifications" })
@@ -548,6 +553,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       const [record] = Object.entries(await walletEntries(emptyPage)).filter(
         ([key]) =>
           key.includes(".metadata-migration/") &&
+          !key.endsWith(".metadata-migration/runs") &&
           !key.includes("/source/") &&
           !key.includes("/approvals/"),
       )
