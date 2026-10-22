@@ -185,6 +185,19 @@ describe("arrivingFunds beside an upgrade", () => {
   })
 
   it("counts an ordinary deposit and what old versions hold", () => {
-    expect(arrivingFunds({ ...none, deposits: [swept({})], oldVersions: E18 }).main).toBe(NET + E18)
+    expect(
+      arrivingFunds({ ...none, deposits: [swept({})], oldVersions: { main: E18, savings: 0n } })
+        .main,
+    ).toBe(NET + E18)
+  })
+
+  it("keeps old Savings in Savings beside old Main and an ordinary deposit", () => {
+    expect(
+      arrivingFunds({
+        ...none,
+        deposits: [swept({})],
+        oldVersions: { main: 59n * E18, savings: 40n * E18 },
+      }),
+    ).toEqual({ main: NET + 59n * E18, savings: 40n * E18 })
   })
 })

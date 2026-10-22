@@ -31,6 +31,7 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
+  useSavingsPosition,
   retryableStop,
   readSavingsPrice,
   readSavingsVault,
@@ -123,6 +124,7 @@ import {
   oldHoldingsRead,
   oldVersionScope,
   releaseOldHoldingsWait,
+  setOldVersionDestinations,
   useOldVersionHoldings,
 } from "./oldVersionBalance"
 import {
@@ -243,6 +245,7 @@ export function MigrationDetectionMount() {
   }, [obsidionAccount])
   const { walletBalance, balanceKnown } = useBalance()
   const oldHoldings = useOldVersionHoldings()
+  const savings = useSavingsPosition()
 
   // A source moves into the pinned deployment, or into the product of its asset.
   const destinationOf = useCallback(
@@ -283,6 +286,7 @@ export function MigrationDetectionMount() {
       return
     }
     setCurrent(found.current)
+    setOldVersionDestinations(found.current.portal, found.destinations ?? NO_DESTINATIONS)
     setDestinations(found.destinations ?? NO_DESTINATIONS)
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
@@ -304,6 +308,7 @@ export function MigrationDetectionMount() {
       setProbed(true)
       if (!found) return
       setCurrent(found.current)
+      setOldVersionDestinations(found.current.portal, found.destinations ?? NO_DESTINATIONS)
       setDestinations(found.destinations ?? NO_DESTINATIONS)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
@@ -813,19 +818,30 @@ export function MigrationDetectionMount() {
     upgradeSources.length === 1 && resumeSource && metadataRecord
       ? metadataRecord.summary
       : quotedSummary
-  // Main from an upgrade's start until it is done: what will land, less the quoted fees, the dust
-  // and the deposits still waiting on the old network.
-  const lost = residuals.reduce((sum, r) => {
+  // Each account holds what will land, less its fees, dust and deposits waiting on the old network.
+  const lost = { main: 0n, savings: 0n }
+  for (const r of residuals) {
     const q = quoteOf(r)
-    return q ? sum + valueOf(r, (q.fees ?? 0n) + q.stranded + q.waiting) : sum
-  }, 0n)
+    if (q) {
+      const account = destinationOf(r.tuple) === current ? "main" : "savings"
+      lost[account] += valueOf(r, (q.fees ?? 0n) + q.stranded + q.waiting)
+    }
+  }
   const landing =
     balanceKnown && !oldHoldings.pending
-      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.recordedTotal - lost
+      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.recordedMain - lost.main
       : undefined
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
+  const savingsLanding =
+    oldHoldings.recordedSavings > 0n && !oldHoldings.pending && savings.position
+      ? savings.position.value + oldHoldings.recordedSavings - lost.savings
+      : undefined
+  const heldSavings = savingsLanding !== undefined && savingsLanding < 0n ? 0n : savingsLanding
   // A fresh start takes the lock at that figure, so it waits until the figure is known.
-  const figurePending = metadataFlow && !(resumeSource && metadataRecord) && heldMain === undefined
+  const figurePending =
+    metadataFlow &&
+    !(resumeSource && metadataRecord) &&
+    (heldMain === undefined || (oldHoldings.recordedSavings > 0n && heldSavings === undefined))
   const movingValue =
     upgradeSources.length > 1
       ? queueQuotes.reduce(
@@ -1057,7 +1073,7 @@ export function MigrationDetectionMount() {
     try {
       if (metadataFlow) {
         const address = obsidionAccount.getAddress().toString()
-        await acquireUpgradeLock(address, heldMain)
+        await acquireUpgradeLock(address, heldMain, heldSavings)
         if (upgradeSources.length > 1) {
           const jobs: (MigrationQueueJob & { tuple: OxideEnvTuple })[] = []
           for (const [index, tuple] of upgradeSources.entries()) {
@@ -1522,7 +1538,7 @@ export function MigrationDetectionMount() {
             )}
             {offer && external && !waiting && !swept ? (
               <PrimaryGradientButton
-                title={depositToUpgradeCopy.button}
+                title={figurePending ? "Checking balances…" : depositToUpgradeCopy.button}
                 isDisabled={figurePending}
                 onClick={() => setDepositing(true)}
               />
@@ -1533,6 +1549,8 @@ export function MigrationDetectionMount() {
                     ? "Upgrading…"
                     : busy
                     ? busyLabel
+                    : figurePending
+                    ? "Checking balances…"
                     : resumeSource && metadataRecord
                     ? continueLabel(metadataRecord)
                     : "Upgrade now"
