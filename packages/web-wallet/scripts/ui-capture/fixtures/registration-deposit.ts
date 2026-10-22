@@ -14,3 +14,4 @@ export const useDepositWatch: typeof actual.useDepositWatch = (address) => {
       }
     : { ...observed, balance: 0n, token: undefined }
 }
+export const useSipaRecord = actual.useSipaRecord
