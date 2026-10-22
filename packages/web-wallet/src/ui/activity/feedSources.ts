@@ -4,9 +4,10 @@
  */
 import {
   UpgradeActivity,
-  memoryStore,
+  changesOf,
   derived,
   onRefundInFlightChanged,
+  processingStates,
   legacyRecords,
   refundsInFlight,
   syncCatchUp,
@@ -15,7 +16,6 @@ import {
   type Loaded,
   type ReadonlyStore,
   type Registrations,
-  type SipaProcessingState,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../../features/deposit/sipaProcessing"
@@ -28,45 +28,13 @@ import { activityRows } from "../../platform/storage/activity"
 import { depositRecords, requestsView } from "../../platform/storage/requests"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
-/** A source that only says "changed": a counter, bumped while something listens. */
-function changes(subscribe: (listener: () => void) => () => void): ReadonlyStore<number> {
-  const count = memoryStore(0)
-  return {
-    get: count.get,
-    subscribe(listener) {
-      const off = count.subscribe(listener)
-      const offSource = subscribe(() => count.update((n) => n + 1))
-      return () => {
-        offSource()
-        off()
-      }
-    },
-  }
-}
-
 function upgradesStore(): ReadonlyStore<FeedSources["upgrades"]> {
   const upgrades = UpgradeActivity.get(webStorage)
-  return derived([changes((listener) => upgrades.onChanged(listener))], () => ({
+  return derived([changesOf((listener) => upgrades.onChanged(listener))], () => ({
     items: upgrades.items(),
     recipients: upgrades.recipients(),
     loaded: upgrades.loaded(),
   }))
-}
-
-function processingStore(): ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> {
-  const observer = sipaProcessingObserver()
-  const none = memoryStore(0).readonly
-  return derived(
-    [depositRecords(), observer ? changes((listener) => observer.subscribe(listener)) : none],
-    (deposits) => {
-      const states = new Map<string, SipaProcessingState>()
-      for (const { sipaAddress } of deposits.records) {
-        const state = observer?.stateFor(sipaAddress)
-        if (state) states.set(sipaAddress.toLowerCase(), state)
-      }
-      return states
-    },
-  )
 }
 
 let withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>> | undefined
@@ -92,7 +60,7 @@ export function feedSources(): ReadonlyStore<FeedSources> {
       upgradesStore(),
       legacyRecords(getSavingsMoveStore()),
       legacyRecords(getOldVersionWithdrawalStore()),
-      processingStore(),
+      processingStates(depositRecords(), sipaProcessingObserver),
       refunds,
       syncCatchUp.status,
       wallClock,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createClock } from "../../src/engine/clock"
-import { legacyRecords } from "../../src/engine/recordSource"
-import { memoryStore, switched } from "../../src/engine/store"
+import { changesOf, processingStates, legacyRecords } from "../../src/engine/recordSource"
+import { memoryStore, derived, switched } from "../../src/engine/store"
 
 afterEach(() => vi.useRealTimers())
 
@@ -49,5 +49,33 @@ describe("legacyRecords", () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(store.get()).toEqual({ records: [1], hydrated: true })
+  })
+})
+
+describe("sources that arrive late", () => {
+  it("reads a load that finished between the first read and the subscribe", () => {
+    let loaded = false
+    const listeners = new Set<() => void>()
+    const finish = () => ((loaded = true), listeners.forEach((l) => l()))
+    const watch = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
+    const view = derived([changesOf(watch)], () => ({ loaded }))
+    expect(view.get().loaded).toBe(false)
+    finish()
+    const seen: boolean[] = []
+    view.subscribe(() => seen.push(view.get().loaded))
+    expect(view.get().loaded).toBe(true)
+    expect(seen).toEqual([true])
+  })
+
+  it("uses a processing source that appears after the first read", () => {
+    const deposits = memoryStore({ records: [{ sipaAddress: "0xAA" }] as never[], hydrated: true })
+    let source: { stateFor: () => unknown; subscribe: () => () => void } | undefined = undefined
+    const states = processingStates(deposits.readonly, () => source as never)
+    states.subscribe(() => {})
+    expect(states.get().size).toBe(0)
+    const waiting = { reason: { kind: "checking" } }
+    source = { stateFor: () => waiting, subscribe: () => () => {} }
+    deposits.set({ ...deposits.get() })
+    expect(states.get().get("0xaa")).toBe(waiting)
   })
 })

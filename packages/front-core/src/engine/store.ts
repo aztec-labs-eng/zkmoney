@@ -151,11 +151,13 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
   return {
     get,
     subscribe(listener) {
-      if (listeners.size === 0) {
+      const first = listeners.size === 0
+      // Listening first: a source that catches up as it is subscribed reaches this listener.
+      listeners.add(listener)
+      if (first) {
         notified = get()
         detach = sources.map((source) => source.subscribe(onSource))
       }
-      listeners.add(listener)
       return () => {
         if (!listeners.delete(listener) || listeners.size > 0) return
         for (const off of detach) off()
