@@ -83,13 +83,11 @@ import {
   MintableTokenAbi,
   MintableTokenBytecode,
   RegistrationControllerAbi,
-  EntryPointAbi,
   DEPOSIT_SWEEP_FEE,
   METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   USER_OP_SWEEP_FEE,
   SipaIntent,
-  deployEntryPoint,
   deployForwardingTable,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -118,7 +116,7 @@ import {
   type PortalArgs,
   type PortalFactoryContract,
 } from "@oxide/l1-contracts"
-import { deployNameRegistryStack } from "@obsidion/sdk/test"
+import { deployCanonicalEntryPoint, deployNameRegistryStack } from "@obsidion/sdk/test"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
   predictOxideTokenInstanceWithArtifact,
@@ -824,49 +822,6 @@ async function deploySwapOnWithdrawStack(
   )
 }
 
-/**
- * Deploys the EntryPoint and relocates its runtime to the canonical address the account pins.
- * The EntryPoint's SenderCreator (which runs `initCode`, so every onboarding op that deploys its
- * own account) only accepts calls from the EntryPoint address baked into it at construction, so
- * that immutable is patched to the canonical address too — otherwise `handleOps` reverts with
- * `AA97 should call from EntryPoint`. Mirrors oxide's end-to-end harness.
- */
-async function deployCanonicalEntryPoint(params: {
-  walletClient: WalletClient
-  publicClient: PublicClient
-}): Promise<Address> {
-  const deployed = await deployEntryPoint(params.walletClient, params.publicClient)
-  const runtime = await params.publicClient.getCode({ address: deployed })
-  if (!runtime) throw new Error(`EntryPoint deploy at ${deployed} produced no runtime code`)
-  await params.publicClient.request({
-    method: "anvil_setCode" as never,
-    params: [DEFAULT_ENTRY_POINT, runtime] as never,
-  })
-
-  const senderCreator = (await params.publicClient.readContract({
-    address: deployed,
-    abi: EntryPointAbi,
-    functionName: "senderCreator",
-  } as never)) as Address
-  const scRuntime = await params.publicClient.getCode({ address: senderCreator })
-  if (!scRuntime)
-    throw new Error(`EntryPoint ${deployed} has no SenderCreator code at ${senderCreator}`)
-  const patched = scRuntime
-    .split(deployed.slice(2).toLowerCase())
-    .join(DEFAULT_ENTRY_POINT.slice(2).toLowerCase())
-  if (patched === scRuntime) {
-    throw new Error(
-      `SenderCreator ${senderCreator} does not embed its EntryPoint ${deployed} — initCode ops ` +
-        `would revert AA97 against the canonical ${DEFAULT_ENTRY_POINT}`,
-    )
-  }
-  await params.publicClient.request({
-    method: "anvil_setCode" as never,
-    params: [senderCreator, patched] as never,
-  })
-  return DEFAULT_ENTRY_POINT as Address
-}
-
 export async function ensureSandboxResolver(params: {
   l1RpcUrl: string
   accountMetadataRegistry: Address
@@ -1002,7 +957,7 @@ async function deploySharedContracts(c: {
   const extendedClient = createExtendedL1Client([c.l1RpcUrl], c.relayerKey, foundry)
   const owner = EthAddress.fromString(deployer.address)
 
-  const entryPoint = await deployCanonicalEntryPoint({ walletClient, publicClient })
+  const entryPoint = await deployCanonicalEntryPoint(walletClient, publicClient)
   const accountFactory = await deployOxideAccountFactory(walletClient, publicClient)
   const paymaster = await deployOxidePaymaster(
     walletClient,

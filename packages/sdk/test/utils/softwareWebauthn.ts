@@ -46,10 +46,18 @@ export class SoftwareWebauthnKey {
 
   /** Signs like an authenticator: over SHA-256(authenticatorData ‖ SHA-256(clientDataJSON)). */
   async sign(challenge: Buffer): Promise<WebAuthnSignResult> {
-    const clientDataJSON = new TextEncoder().encode(
-      `{"type":"webauthn.get","challenge":"${base64url(challenge)}","origin":"${ORIGIN}","crossOrigin":false}`,
+    return this.signClientData(
+      new TextEncoder().encode(
+        `{"type":"webauthn.get","challenge":"${base64url(challenge)}","origin":"${ORIGIN}","crossOrigin":false}`,
+      ),
     )
-    const authData = authenticatorData()
+  }
+
+  /** Signs over the client data and authenticator bytes as given; a test shapes them. */
+  async signClientData(
+    clientDataJSON: Uint8Array,
+    authData: Uint8Array = authenticatorData(),
+  ): Promise<WebAuthnSignResult> {
     const signed = new Uint8Array(authData.length + 32)
     signed.set(authData, 0)
     signed.set(sha256(clientDataJSON), authData.length)

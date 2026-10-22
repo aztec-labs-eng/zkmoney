@@ -713,6 +713,10 @@ learns the set from the by-tag read ([Sign-in settles the key first](#sign-in-se
 and Settings › Passkeys lists it. The wallet creates one-member sets. Which credentials may join a
 set, and when, is not covered here.
 
+#### The off-chain signature check
+
+Before the wallet funds a backup passkey rotation it checks the signed user operation with the rule the L1 account applies: the key index word, then WebAuthn verification with user verification required over the user-operation hash. No oxide package exports that check, so the sdk carries a copy of `OxideAccount._rawSignatureValidation` (`verifyWebAuthnUserOpSignature` in `packages/sdk/src/services/passkeyRotation.ts`). This is a recorded exception to the no-copy rule: the sdk's sandbox suite runs one set of signature vectors through the deployed account's `validateUserOp` and through the copy and fails when their verdicts differ; the backup passkey settings work (ZKM-1556) owns it; it goes when oxide exports a verifier and the pin moves ([ZKM-1576](https://linear.app/aztec-labs/issue/ZKM-1576)).
+
 ### Credential loss
 
 The credentials are the account. There is no on-chain enrolment or recovery path a master key alone
