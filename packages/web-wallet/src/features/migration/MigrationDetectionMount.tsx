@@ -1100,14 +1100,19 @@ export function MigrationDetectionMount() {
                 summary: "Upgrade",
               },
               async () => {
+                let approved = false
                 const sent = await runMigrationQueue(jobs, {
                   signal: run.signal,
-                  onPrepared: () => setPrepared(true),
+                  onPrepared: () => {
+                    approved = true
+                    setPrepared(true)
+                  },
                   onRecord: (_job, record) => {
                     if (!run.signal.aborted) setMetadataRecord(record)
                   },
                   onActive: (job) => {
-                    setResumeSource(job.tuple)
+                    // Until every source is approved, a retry must start from the registration leader.
+                    setResumeSource((approved ? job : jobs[0]!).tuple)
                     return job.controller.subscribe(() => {
                       if (!run.signal.aborted) setMetadataRecord(job.controller.getSnapshot())
                     })
