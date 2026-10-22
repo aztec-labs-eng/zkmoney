@@ -111,7 +111,7 @@ const l1Chain = (id: number): Chain =>
   }
 
 export const open: SourceGenerationModule["open"] = async (params) => {
-  const node = createNode(params.nodeUrl)
+  const node = createNode(params.nodeUrl, params.nodeApiKey)
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), undefined)
   let wallet: ObsidionWallet
