@@ -24,7 +24,7 @@ A manual run loads `.env` from this directory; `.env.example` lists the keys and
 | Network | Node URL                              | L1 RPC URL                                                | L1 Chain ID |
 | ------- | ------------------------------------- | --------------------------------------------------------- | ----------- |
 | sandbox | http://localhost:8080                 | http://localhost:8545                                     | 31337       |
-| testnet | https://v5.testnet.rpc.aztec-labs.com | public Sepolia (override via `L1_RPC_URL_TESTNET`)        | 11155111    |
+| testnet | `NODE_URL_TESTNET`, else the sdk pin  | public Sepolia (override via `L1_RPC_URL_TESTNET`)        | 11155111    |
 | mainnet | requires `--nodeUrl` (no default)     | requires `L1_RPC_URL_MAINNET` / `--l1RpcUrl` (no default) | 1           |
 
 Override any of these with `--nodeUrl`, `--l1RpcUrl` or `--l1ChainId`.
