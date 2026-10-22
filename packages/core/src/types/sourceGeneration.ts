@@ -27,6 +27,8 @@ export interface SourceGenerationOpenParams {
   account: SourceAccountKeys
   /** A node of the source rollup. */
   nodeUrl: string
+  /** Key the node's API gateway requires, when it has one. */
+  nodeApiKey?: string
   l1RpcUrl: string
   l1ChainId: number
   network: string
