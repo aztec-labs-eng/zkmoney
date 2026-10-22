@@ -101,6 +101,8 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
 ): ReadonlyStore<T> {
   let inputs: unknown[] | undefined
   let value!: T
+  /** What subscribers last heard: a `get()` between a change and its notification must not hide it. */
+  let notified: T | undefined
   const { listeners, notify } = listenerSet()
   let detach: (() => void)[] = []
 
@@ -113,8 +115,10 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
     return value
   }
   const check = () => {
-    const before = value
-    if (get() !== before) notify()
+    const next = get()
+    if (next === notified) return
+    notified = next
+    notify()
   }
   const onSource = () => schedule(check)
 
@@ -122,7 +126,7 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
     get,
     subscribe(listener) {
       if (listeners.size === 0) {
-        get()
+        notified = get()
         detach = sources.map((source) => source.subscribe(onSource))
       }
       listeners.add(listener)

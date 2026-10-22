@@ -104,6 +104,16 @@ describe("derived", () => {
     expect(computes()).toBe(before)
   })
 
+  it("notifies subscribers even when a read inside the batch already saw the change", () => {
+    const { balance, home } = setup()
+    const seen = counter(home.subscribe)
+    batch(() => {
+      balance.set(1n)
+      expect(home.get().balance).toBe(1n)
+    })
+    expect(seen.calls()).toBe(1)
+  })
+
   it("chains: a store derived from a derived store updates once per batch", () => {
     const { txs, balance, home } = setup()
     const total = derived([home], (h) => h.balance + h.arriving)
