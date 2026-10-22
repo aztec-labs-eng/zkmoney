@@ -5,6 +5,7 @@ const chain = vi.hoisted(() => ({
   uses: 0,
   order: [] as string[],
   prepareMetadataUpdate: vi.fn(),
+  bootstrap: vi.fn(async () => ({ payload: {}, sendOptions: {} })),
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
@@ -15,7 +16,7 @@ vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   prepareMetadataUpdate: chain.prepareMetadataUpdate,
 }))
 vi.mock("../../src/services/migrationBootstrap.js", () => ({
-  prepareMigrationBootstrap: async () => ({ payload: {}, sendOptions: {} }),
+  prepareMigrationBootstrap: chain.bootstrap,
   claimFpcIdentitySubscribed: async () => false,
 }))
 vi.mock("../../src/services/claimSponsor.js", () => ({
@@ -82,6 +83,7 @@ function fixture(options: object = {}) {
     owner: OWNER,
     record: { rollupVersion: 7n },
     destination: {
+      token: "0x00000000000000000000000000000000000000b0",
       rollupVersion: 7n,
       metadataRegistry: REGISTRY,
       namePortal: NAME_PORTAL,
@@ -355,5 +357,83 @@ describe("a saved plan", () => {
 
     expect(fresh.source.restore).toHaveBeenCalledOnce()
     expect(source.restore).not.toHaveBeenCalled()
+  })
+})
+
+it("prepares Savings recovery without a fee-token bootstrap after registration settles", async () => {
+  chain.state = "0xcurrent"
+  chain.uses = 1
+  const f = fixture({ depositDestination: { token: "0x00000000000000000000000000000000000000b1" } })
+  chain.bootstrap.mockClear()
+  const plan = JSON.parse(await f.service.prepare())
+  expect(plan.sourceBatch).toBeUndefined()
+  expect(f.source.prepare).not.toHaveBeenCalled()
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
+    3n,
+    expect.objectContaining({ depositFee: 2n }),
+  )
+  expect(chain.bootstrap).not.toHaveBeenCalled()
+})
+
+it("collects Savings approvals before registration without signing another metadata consent", async () => {
+  const f = fixture({ depositDestination: { token: "0x00000000000000000000000000000000000000b1" } })
+  const record = JSON.parse(await f.service.prepare())
+  expect(record).toMatchObject({
+    recoveryOnly: true,
+    sourceState: "frozen",
+    intentData: "0x",
+    proofs: "0x",
+  })
+  expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
+  expect(chain.bootstrap).not.toHaveBeenCalled()
+  expect(f.source.prepare).not.toHaveBeenCalled()
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
+    3n,
+    expect.objectContaining({ depositFee: 2n }),
+  )
+})
+
+it("prepares a DAI-bound queue follower without a metadata consent or excluded first batch", async () => {
+  const f = fixture({ recoveryOnly: true })
+  const raw = await f.service.prepare()
+  expect(JSON.parse(raw)).toMatchObject({
+    recoveryOnly: true,
+    sourceState: "frozen",
+    intentData: "0x",
+    proofs: "0x",
+  })
+  expect(JSON.parse(raw).sourceBatch).toBeUndefined()
+  expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
+  expect(chain.bootstrap).not.toHaveBeenCalled()
+  expect(f.source.prepare).not.toHaveBeenCalled()
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
+    3n,
+    expect.objectContaining({ depositFee: 2n, exclude: undefined }),
+  )
+  // Registration can change before the follower starts without invalidating an unused consent.
+  chain.state = "0xcurrent"
+  chain.uses = 1
+  await f.service.ready(raw)
+  expect(f.source.restore).not.toHaveBeenCalled()
+})
+
+it("rejects an unfrozen ordinary-recovery follower", async () => {
+  const f = fixture({ recoveryOnly: true })
+  f.source.state.mockResolvedValue("live" as never)
+  await expect(f.service.prepare()).rejects.toThrow("requires a frozen source")
+})
+
+it("quotes a follower funding address at the ordinary deposit fee", async () => {
+  const f = fixture({
+    recoveryOnly: true,
+    client: {
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "decimals" ? 18 : "DAI",
+    },
+  })
+  expect(await f.service.fundingTerms()).toMatchObject({
+    fee: 2n,
+    minimumAmount: 3n,
+    symbol: "DAI",
   })
 })

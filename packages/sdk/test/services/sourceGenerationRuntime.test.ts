@@ -62,3 +62,14 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     ).rejects.toThrow(/malformed calldata/)
   })
 })
+
+it("does not open another source approval after the upgrade queue is prepared", async () => {
+  const plain = source()
+  const runtime = frozenRuntimeFromSourceGeneration(plain, () => {
+    throw new Error("approval required")
+  })
+  await expect(runtime.build({ kind: "note", ids: ["0x01"] }, PORTAL as never, 3n)).rejects.toThrow(
+    "approval required",
+  )
+  expect(plain.build).not.toHaveBeenCalled()
+})

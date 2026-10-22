@@ -176,6 +176,7 @@ export async function advanceMetadataMigration(
     observeOnly = false,
     promptless = false,
     onPrepared,
+    prepareOnly = false,
     summary,
     exclusive = (step) => step(),
   }: {
@@ -184,6 +185,8 @@ export async function advanceMetadataMigration(
     observeOnly?: boolean
     promptless?: boolean
     onPrepared?: () => void
+    /** Persist approvals and return before observing or sending. */
+    prepareOnly?: boolean
     summary?: MetadataMigrationSummary
     exclusive?: <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
   } = {},
@@ -228,8 +231,13 @@ export async function advanceMetadataMigration(
     } else if (start && !observeOnly) {
       await steps.ready(record.plan, signal, !unpublished, progress)
       signal?.throwIfAborted()
+      // A prepare-only pass returns before observing, so it clears a stop the user has now resolved.
+      if (record.phase === "needsApproval" || (record.phase === "needsAttention" && !record.halt)) {
+        await save({ phase: "broadcasting", error: undefined, refused: undefined })
+      }
     }
     if (start && !observeOnly) onPrepared?.()
+    if (prepareOnly) return record
     const plan = record.plan!
     const observed = await steps.observe(record)
     await save({

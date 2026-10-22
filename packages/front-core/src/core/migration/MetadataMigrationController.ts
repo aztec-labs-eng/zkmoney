@@ -56,6 +56,7 @@ export class MetadataMigrationController {
       observeOnly = false,
       promptless = false,
       onPrepared,
+      prepareOnly = false,
       prompts = start,
       summary,
       exclusive,
@@ -63,6 +64,7 @@ export class MetadataMigrationController {
       observeOnly?: boolean
       promptless?: boolean
       onPrepared?: () => void
+      prepareOnly?: boolean
       prompts?: boolean
       summary?: MetadataMigrationSummary
       exclusive?: <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
@@ -85,7 +87,7 @@ export class MetadataMigrationController {
           await this.storage.setItem(this.key, JSON.stringify(next))
           this.publish(next)
         },
-        { start, signal, observeOnly, promptless, onPrepared, summary, exclusive },
+        { start, signal, observeOnly, promptless, onPrepared, prepareOnly, summary, exclusive },
       )
       this.publish(result)
       return result
