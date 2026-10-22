@@ -167,8 +167,18 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const profile = await (
       await page.request.get("http://localhost:8083/profiles/sandbox.json")
     ).json()
-    expect(Object.keys(profile.versions).length).toBe(2)
-    expect(profile.versions[profile.current].nodeUrl).toBe(DESTINATION_NODE)
+    expect(Object.keys(profile.versions)).toEqual([profile.current])
+    const currentVersion = profile.versions[profile.current]
+    expect(currentVersion.nodeUrl).toBe(DESTINATION_NODE)
+    const sourceReference = currentVersion.predecessorProfile
+    expect(sourceReference).toEqual(profile.shared.previousGenerationProfile)
+    expect(sourceReference.profileUrl).toMatch(/\/profiles\/sandbox-history-/)
+    const sourceResponse = await page.request.get(sourceReference.profileUrl)
+    expect(sourceResponse.ok()).toBe(true)
+    const sourceProfile = await sourceResponse.json()
+    expect(sourceProfile.profileId).toBe(sourceReference.expectedProfileId)
+    expect(sourceProfile.current).toBe(sourceReference.expectedVersion)
+    expect(sourceProfile.versions[sourceProfile.current].nodeUrl).toBe(SOURCE_NODE)
     stamp(`rolled to ${portalB} on rollup 2`)
     run(
       "freeze-portal",
