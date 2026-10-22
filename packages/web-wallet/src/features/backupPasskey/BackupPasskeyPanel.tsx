@@ -259,18 +259,32 @@ export function BackupPasskeyPanel({
           onCancel={cancel}
         />
       ) : (
-        <p className="ww-supportid__note" aria-live="polite">
-          {route === "unreadable" ? (
-            <>
-              {panelCopy.unverifiable}{" "}
-              <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={checkAgain}>
-                {panelCopy.tryAgain}
-              </button>
-            </>
-          ) : (
-            "Checking…"
-          )}
-        </p>
+        <>
+          <p className="ww-supportid__note" aria-live="polite">
+            {route === "unreadable" ? (
+              <>
+                {panelCopy.unverifiable}{" "}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit__link"
+                  onClick={checkAgain}
+                >
+                  {panelCopy.tryAgain}
+                </button>
+              </>
+            ) : (
+              "Checking…"
+            )}
+          </p>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit__link"
+            onClick={cancel}
+            disabled={busy}
+          >
+            {panelCopy.cancel}
+          </button>
+        </>
       )
   } else if (record.phase === "done") {
     body = (

@@ -209,6 +209,26 @@ describe("BackupPasskeyPanel", () => {
     expect(container.querySelector('[data-testid="backup-fund"]')).not.toBeNull()
   })
 
+  it("keeps Cancel while the route check runs", async () => {
+    await mount(signedRecord(), { quote: () => new Promise<"ok" | "route">(() => {}) })
+    await flush(2)
+    expect(text()).toContain("Checking…")
+    expect(button("Cancel")).toBeDefined()
+  })
+
+  it("cancels a signed attempt whose route check could not complete", async () => {
+    const { store } = await mount(signedRecord(), {
+      quote: async () => {
+        throw new Error("rpc down")
+      },
+    })
+    await flush(2)
+    expect(text()).toContain("Could not check, try again")
+    await click("Cancel")
+    expect(onCancelled).toHaveBeenCalledTimes(1)
+    expect(await store.get(OWNER)).toBeNull()
+  })
+
   it("reopens a funded attempt at the waiting step with no cancel", async () => {
     await mount(signedRecord({ phase: "funded", funding: { sentAt: 5 } }), {
       watch: () => new Promise(() => {}),
