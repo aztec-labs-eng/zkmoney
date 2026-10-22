@@ -6,12 +6,16 @@ import type { ContractServiceConfig } from "@obsidion/core/types"
 import {
   ConfigProfileError,
   type ConfigProfileErrorCode,
+  type FetchProfileOptions,
   fetchConfigProfile,
   isExpired,
   parseServedProfile,
+  retiredRollupVersion,
+  retiredRollupVersions,
   resolveVersion,
+  type RetiredRollupVersion,
 } from "./client.js"
-import type { ConfigProfile, ConfigVersion } from "./schema.js"
+import type { ConfigProfile, ConfigProfileReference, ConfigVersion } from "./schema.js"
 import { toContractServiceConfig } from "./toContractServiceConfig.js"
 
 export type WalletProfileErrorCode =
@@ -21,21 +25,14 @@ export type WalletProfileErrorCode =
   | "UNSUPPORTED_VERSION"
 
 export class WalletProfileError extends Error {
-  constructor(
-    readonly code: WalletProfileErrorCode,
-    message: string,
-  ) {
+  constructor(readonly code: WalletProfileErrorCode, message: string) {
     super(message)
     this.name = "WalletProfileError"
   }
 }
 
 export class ProfileNetworkMismatchError extends WalletProfileError {
-  constructor(
-    readonly profileNetwork: string,
-    readonly activeNetwork: string,
-    profileId: string,
-  ) {
+  constructor(readonly profileNetwork: string, readonly activeNetwork: string, profileId: string) {
     super(
       "NETWORK_MISMATCH",
       `profile "${profileId}" is for network "${profileNetwork}" but this build is on "${activeNetwork}"`,
@@ -57,9 +54,9 @@ export interface ResolveWalletProfileInput {
    */
   bakedProfile?: unknown
   /**
-   * Boot from `bakedProfile` without fetching, and past the snapshot's own expiry. Identity,
-   * network and version checks still run. For a consumer whose user has chosen the shipped
-   * configuration over a profile nobody publishes anymore.
+   * Boot from `bakedProfile` without fetching the active profile, and past the snapshot's own
+   * expiry. Identity, network and version checks still run. For a consumer whose user has chosen
+   * the shipped configuration over a profile nobody publishes anymore.
    */
   forceBakedProfile?: boolean
   fetchImpl?: typeof fetch
@@ -73,13 +70,27 @@ export interface WalletProfileBoot {
   version: ConfigVersion
   snapshot: ContractServiceConfig
   nodeUrl: string
+  /** Rollups reachable through legacy embedded versions and immutable lineage references. */
+  sourceRollups: readonly WalletSourceRollup[]
+  /** Historical references that could not supply a migration source. */
+  sourceRollupIssues: readonly WalletSourceRollupIssue[]
   zkJwtVkeySkew: boolean
   /** `bakedProfile` booted the wallet: the live fetch was unreachable, or `forceBakedProfile` asked. */
   bootedFromBakedProfile: boolean
-  /** The live failure a snapshot boot stood in for. Absent on a forced boot, which never fetches. */
+  /** The live failure a snapshot boot stood in for. Absent when the active fetch was skipped. */
   liveFailure?: { code: ConfigProfileErrorCode; message: string }
   /** A forced boot's snapshot has passed its `expiresAt`. */
   bakedProfileExpired?: boolean
+}
+
+export interface WalletSourceRollup extends RetiredRollupVersion {
+  contracts: ContractServiceConfig
+}
+
+export interface WalletSourceRollupIssue {
+  reference: ConfigProfileReference
+  code: ConfigProfileErrorCode | WalletProfileErrorCode | "UNKNOWN"
+  message: string
 }
 
 /** What a consumer expects of the document it boots from. `source` names it in errors. */
@@ -120,7 +131,10 @@ export function resolveWalletProfileDocument(
     throw new ProfileNetworkMismatchError(profile.network, expect.network, profile.profileId)
   }
 
-  if (expect.expectedRollupVersion && profile.shared.rollupVersion !== expect.expectedRollupVersion) {
+  if (
+    expect.expectedRollupVersion &&
+    profile.shared.rollupVersion !== expect.expectedRollupVersion
+  ) {
     throw new WalletProfileError(
       "UNSUPPORTED_VERSION",
       `profile "${profile.profileId}" is scoped to rollup ${profile.shared.rollupVersion}; this ` +
@@ -137,7 +151,127 @@ export function resolveWalletProfileDocument(
     version,
     snapshot: toContractServiceConfig(profile),
     nodeUrl: version.nodeUrl,
+    sourceRollups: retiredRollupVersions(profile).map((source) => ({
+      ...source,
+      contracts: toContractServiceConfig(profile, source.versionId),
+    })),
+    sourceRollupIssues: [],
     zkJwtVkeySkew: hasVkeySkew(version, expect.expectedZkJwtVkeyHash),
+  }
+}
+
+interface ResolveLineageOptions
+  extends Pick<FetchProfileOptions, "fetchImpl" | "now" | "timeoutMs"> {
+  network: string
+  activeNodeUrl: string
+}
+
+const referenceKey = (reference: ConfigProfileReference) =>
+  `${reference.profileUrl}\n${reference.expectedProfileId}\n${reference.expectedVersion}`
+
+/** Resolve the immutable profile graph without treating a mutable current.json as history. */
+async function resolveLineage(
+  profile: ConfigProfile,
+  version: ConfigVersion,
+  options: ResolveLineageOptions,
+): Promise<{
+  sourceRollups: WalletSourceRollup[]
+  issues: WalletSourceRollupIssue[]
+}> {
+  const queue: ConfigProfileReference[] = []
+  if (version.predecessorProfile) queue.push(version.predecessorProfile)
+  if (profile.shared.previousGenerationProfile) queue.push(profile.shared.previousGenerationProfile)
+
+  const seen = new Set<string>()
+  const byNode = new Map<string, WalletSourceRollup>()
+  const issues: WalletSourceRollupIssue[] = []
+  while (queue.length > 0) {
+    const reference = queue.shift()!
+    const key = referenceKey(reference)
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (seen.size > 64) {
+      issues.push({
+        reference,
+        code: "INVALID_PROFILE",
+        message: "profile lineage exceeds 64 references",
+      })
+      break
+    }
+
+    try {
+      const sourceProfile = await fetchConfigProfile(reference.profileUrl, options)
+      if (sourceProfile.profileId !== reference.expectedProfileId) {
+        throw new WalletProfileError(
+          "IDENTITY_MISMATCH",
+          `profile lineage at ${reference.profileUrl} identifies as "${sourceProfile.profileId}" but ` +
+            `the reference expects "${reference.expectedProfileId}"`,
+        )
+      }
+      if (sourceProfile.network !== options.network) {
+        throw new ProfileNetworkMismatchError(
+          sourceProfile.network,
+          options.network,
+          sourceProfile.profileId,
+        )
+      }
+      if (sourceProfile.current !== reference.expectedVersion) {
+        throw new ConfigProfileError(
+          "INVALID_PROFILE",
+          `profile lineage at ${reference.profileUrl} names current "${sourceProfile.current}" but ` +
+            `the reference expects "${reference.expectedVersion}"`,
+        )
+      }
+      const source = resolveVersion(sourceProfile, reference.expectedVersion)
+      const retired = retiredRollupVersion(source.versionId, source.version, options.activeNodeUrl)
+      if (retired && !byNode.has(retired.nodeUrl)) {
+        byNode.set(retired.nodeUrl, {
+          ...retired,
+          contracts: toContractServiceConfig(sourceProfile, source.versionId),
+        })
+      }
+
+      if (source.version.predecessorProfile) queue.push(source.version.predecessorProfile)
+      if (sourceProfile.shared.previousGenerationProfile) {
+        queue.push(sourceProfile.shared.previousGenerationProfile)
+      }
+    } catch (error) {
+      issues.push(sourceRollupIssue(reference, error))
+    }
+  }
+  return { sourceRollups: [...byNode.values()], issues }
+}
+
+function sourceRollupIssue(
+  reference: ConfigProfileReference,
+  error: unknown,
+): WalletSourceRollupIssue {
+  const code =
+    error instanceof ConfigProfileError || error instanceof WalletProfileError
+      ? error.code
+      : "UNKNOWN"
+  const message = error instanceof Error ? error.message : String(error)
+  return { reference, code, message }
+}
+
+async function withLineage(
+  resolved: ResolvedWalletProfile,
+  input: ResolveWalletProfileInput,
+): Promise<ResolvedWalletProfile> {
+  const referenced = await resolveLineage(resolved.profile, resolved.version, {
+    network: input.network,
+    activeNodeUrl: resolved.nodeUrl,
+    fetchImpl: input.fetchImpl,
+    now: input.now,
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+  })
+  const byNode = new Map(resolved.sourceRollups.map((source) => [source.nodeUrl, source]))
+  for (const source of referenced.sourceRollups)
+    if (!byNode.has(source.nodeUrl)) byNode.set(source.nodeUrl, source)
+  return {
+    ...resolved,
+    sourceRollups: [...byNode.values()],
+    sourceRollupIssues: referenced.issues,
   }
 }
 
@@ -175,8 +309,12 @@ export async function resolveWalletProfile(
       )
     }
     const baked = parseServedProfile(input.bakedProfile, { now, ignoreExpiry: true })
+    const resolved = await withLineage(
+      resolveWalletProfileDocument(baked, { ...expectations, source: "the baked profile" }),
+      input,
+    )
     return {
-      ...resolveWalletProfileDocument(baked, { ...expectations, source: "the baked profile" }),
+      ...resolved,
       bootedFromBakedProfile: true,
       bakedProfileExpired: isExpired(baked, now()),
     }
@@ -195,17 +333,21 @@ export async function resolveWalletProfile(
     const liveFailure = { code: e.code, message: e.message }
     try {
       const baked = parseServedProfile(input.bakedProfile, { now: input.now })
-      const resolved = resolveWalletProfileDocument(baked, {
-        ...expectations,
-        source: "the baked profile",
-      })
+      const resolved = await withLineage(
+        resolveWalletProfileDocument(baked, {
+          ...expectations,
+          source: "the baked profile",
+        }),
+        input,
+      )
       return { ...resolved, bootedFromBakedProfile: true, liveFailure }
     } catch (snapshotError) {
       throw withLiveFailure(snapshotError, e)
     }
   }
 
-  return { ...resolveWalletProfileDocument(profile, expectations), bootedFromBakedProfile: false }
+  const resolved = await withLineage(resolveWalletProfileDocument(profile, expectations), input)
+  return { ...resolved, bootedFromBakedProfile: false }
 }
 
 /**

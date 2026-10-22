@@ -19,6 +19,36 @@ function fetchDoc(doc: unknown): typeof fetch {
     })
 }
 
+function fetchDocs(docs: Record<string, unknown>): typeof fetch {
+  return async (input) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+    const doc = docs[url]
+    return doc === undefined
+      ? new Response("not found", { status: 404 })
+      : new Response(JSON.stringify(doc), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+  }
+}
+
+function singleVersionProfile(
+  source: any,
+  profileId: string,
+  versionId: string,
+  nodeUrl: string,
+): any {
+  const version = structuredClone(source.versions[source.current])
+  version.nodeUrl = nodeUrl
+  return {
+    ...structuredClone(source),
+    profileId,
+    current: versionId,
+    versions: { [versionId]: version },
+  }
+}
+
 const refuseFetch: typeof fetch = async () => {
   throw new Error("fetch must not be called")
 }
@@ -139,6 +169,183 @@ describe("resolveWalletProfile", () => {
   })
 })
 
+describe("profile lineage", () => {
+  const V5_URL = "https://config.example/profiles/v5/0.0.2.json"
+  const V6_PREDECESSOR_URL = "https://config.example/profiles/v6/0.1.0.json"
+  const V6_CURRENT_URL = "https://config.example/profiles/v6/current.json"
+
+  const reference = (profileUrl: string, expectedProfileId: string, expectedVersion: string) => ({
+    profileUrl,
+    expectedProfileId,
+    expectedVersion,
+  })
+
+  it("deduplicates the first generation profile used as both anchor and predecessor", async () => {
+    const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
+    const v5Reference = reference(V5_URL, v5.profileId, v5.current)
+    const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
+    v6.shared.previousGenerationProfile = v5Reference
+    v6.versions[v6.current].predecessorProfile = v5Reference
+    const fetchImpl = fetchDocs({ [V6_CURRENT_URL]: v6, [V5_URL]: v5 })
+
+    const boot = await resolveWalletProfile({
+      profileUrl: V6_CURRENT_URL,
+      expectedProfileId: "staging-v6",
+      network: "testnet",
+      fetchImpl,
+    })
+
+    expect(boot.sourceRollups).toHaveLength(1)
+    expect(boot.sourceRollups[0]).toMatchObject({
+      versionId: "0.0.2",
+      nodeUrl: "https://v5-node.example",
+    })
+  })
+
+  it("walks intra-generation predecessors while retaining the previous-generation anchor", async () => {
+    const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
+    const v5Reference = reference(V5_URL, v5.profileId, v5.current)
+    const predecessor = singleVersionProfile(
+      v5,
+      "staging-v6",
+      "0.1.0",
+      "https://v6-old-node.example",
+    )
+    predecessor.shared.previousGenerationProfile = v5Reference
+    predecessor.versions[predecessor.current].predecessorProfile = v5Reference
+    const predecessorReference = reference(
+      V6_PREDECESSOR_URL,
+      predecessor.profileId,
+      predecessor.current,
+    )
+    const current = singleVersionProfile(
+      predecessor,
+      "staging-v6",
+      "0.2.0",
+      "https://v6-current-node.example",
+    )
+    current.shared.previousGenerationProfile = v5Reference
+    current.versions[current.current].predecessorProfile = predecessorReference
+
+    const boot = await resolveWalletProfile({
+      profileUrl: V6_CURRENT_URL,
+      expectedProfileId: "staging-v6",
+      network: "testnet",
+      fetchImpl: fetchDocs({
+        [V6_CURRENT_URL]: current,
+        [V6_PREDECESSOR_URL]: predecessor,
+        [V5_URL]: v5,
+      }),
+    })
+
+    expect(boot.sourceRollups.map(({ nodeUrl }) => nodeUrl)).toEqual([
+      "https://v6-old-node.example",
+      "https://v5-node.example",
+    ])
+    expect(boot.sourceRollups[0]?.contracts.contracts.claimFpc?.address).toBe(
+      predecessor.versions[predecessor.current].contracts.claimFpc.address,
+    )
+  })
+
+  it("reports a referenced document whose immutable version does not match", async () => {
+    const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
+    const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
+    v6.versions[v6.current].predecessorProfile = reference(V5_URL, v5.profileId, "0.0.1")
+
+    const boot = await resolveWalletProfile({
+      profileUrl: V6_CURRENT_URL,
+      expectedProfileId: "staging-v6",
+      network: "testnet",
+      fetchImpl: fetchDocs({ [V6_CURRENT_URL]: v6, [V5_URL]: v5 }),
+    })
+
+    expect(boot.sourceRollups).toEqual([])
+    expect(boot.sourceRollupIssues).toEqual([
+      {
+        reference: v6.versions[v6.current].predecessorProfile,
+        code: "INVALID_PROFILE",
+        message: expect.stringMatching(/names current "0\.0\.2".*expects "0\.0\.1"/),
+      },
+    ])
+  })
+
+  it.each([
+    ["is missing", undefined, "NOT_FOUND"],
+    ["is invalid", { nope: true }, "INVALID_PROFILE"],
+  ])("boots without a historical profile that %s", async (_case, historical, code) => {
+    const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
+    const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
+    v6.versions[v6.current].predecessorProfile = reference(V5_URL, v5.profileId, v5.current)
+    const docs = {
+      [V6_CURRENT_URL]: v6,
+      ...(historical === undefined ? {} : { [V5_URL]: historical }),
+    }
+
+    const boot = await resolveWalletProfile({
+      profileUrl: V6_CURRENT_URL,
+      expectedProfileId: "staging-v6",
+      network: "testnet",
+      fetchImpl: fetchDocs(docs),
+    })
+
+    expect(boot.versionId).toBe("0.1.0")
+    expect(boot.sourceRollups).toEqual([])
+    expect(boot.sourceRollupIssues).toMatchObject([{ code }])
+  })
+
+  it("boots when a historical profile is unreachable", async () => {
+    const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
+    const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
+    v6.versions[v6.current].predecessorProfile = reference(V5_URL, v5.profileId, v5.current)
+    const liveFetch = fetchDocs({ [V6_CURRENT_URL]: v6 })
+    const fetchImpl: typeof fetch = async (request, init) => {
+      const url =
+        typeof request === "string"
+          ? request
+          : request instanceof URL
+          ? request.toString()
+          : request.url
+      if (url === V5_URL) throw new TypeError("connection refused")
+      return liveFetch(request, init)
+    }
+
+    const boot = await resolveWalletProfile({
+      profileUrl: V6_CURRENT_URL,
+      expectedProfileId: "staging-v6",
+      network: "testnet",
+      fetchImpl,
+    })
+
+    expect(boot.versionId).toBe("0.1.0")
+    expect(boot.sourceRollupIssues).toMatchObject([
+      { code: "UNREACHABLE", message: expect.stringContaining("connection refused") },
+    ])
+  })
+
+  it("keeps resolving independent references after one fetch fails", async () => {
+    const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
+    const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
+    v6.shared.previousGenerationProfile = reference(V5_URL, v5.profileId, v5.current)
+    v6.versions[v6.current].predecessorProfile = reference(
+      V6_PREDECESSOR_URL,
+      v6.profileId,
+      "0.0.9",
+    )
+
+    const boot = await resolveWalletProfile({
+      profileUrl: V6_CURRENT_URL,
+      expectedProfileId: "staging-v6",
+      network: "testnet",
+      fetchImpl: fetchDocs({ [V6_CURRENT_URL]: v6, [V5_URL]: v5 }),
+    })
+
+    expect(boot.sourceRollups.map(({ nodeUrl }) => nodeUrl)).toEqual(["https://v5-node.example"])
+    expect(boot.sourceRollupIssues).toMatchObject([
+      { reference: { profileUrl: V6_PREDECESSOR_URL }, code: "NOT_FOUND" },
+    ])
+  })
+})
+
 /**
  * The snapshot a build bakes in answers exactly one failure — the server never answered — and
  * runs every check a served document runs.
@@ -165,7 +372,9 @@ describe("a baked snapshot", () => {
   })
 
   it("boots the wallet when the fetch throws, naming the live failure", async () => {
-    const boot = await resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: bakedDoc() }))
+    const boot = await resolveWalletProfile(
+      input({ fetchImpl: unreachable, bakedProfile: bakedDoc() }),
+    )
     expect(boot.versionId).toBe("0.0.1")
     expect(boot.bootedFromBakedProfile).toBe(true)
     expect(boot.liveFailure).toMatchObject({ code: "UNREACHABLE" })
@@ -174,7 +383,9 @@ describe("a baked snapshot", () => {
   })
 
   it("boots the wallet on a 5xx", async () => {
-    const boot = await resolveWalletProfile(input({ fetchImpl: answering(503), bakedProfile: bakedDoc() }))
+    const boot = await resolveWalletProfile(
+      input({ fetchImpl: answering(503), bakedProfile: bakedDoc() }),
+    )
     expect(boot.bootedFromBakedProfile).toBe(true)
     expect(boot.liveFailure?.message).toContain("503")
   })
@@ -206,27 +417,40 @@ describe("a baked snapshot", () => {
     expired.expiresAt = "2026-08-12T00:00:00.000Z"
     const now = () => new Date("2026-09-01T00:00:00Z")
     expect(
-      await rejection(resolveWalletProfile(input({ fetchImpl: fetchDoc(expired), now, bakedProfile: bakedDoc() }))),
+      await rejection(
+        resolveWalletProfile(
+          input({ fetchImpl: fetchDoc(expired), now, bakedProfile: bakedDoc() }),
+        ),
+      ),
     ).toMatchObject({ code: "EXPIRED" })
 
     expect(
       await rejection(
-        resolveWalletProfile(input({ fetchImpl: fetchDoc({ profileId: "x" }), bakedProfile: bakedDoc() })),
+        resolveWalletProfile(
+          input({ fetchImpl: fetchDoc({ profileId: "x" }), bakedProfile: bakedDoc() }),
+        ),
       ),
     ).toMatchObject({ code: "INVALID_PROFILE" })
 
     expect(
-      await rejection(resolveWalletProfile(input({ expectedProfileId: "mainnet", bakedProfile: bakedDoc() }))),
+      await rejection(
+        resolveWalletProfile(input({ expectedProfileId: "mainnet", bakedProfile: bakedDoc() })),
+      ),
     ).toMatchObject({ code: "IDENTITY_MISMATCH" })
 
     expect(
-      await rejection(resolveWalletProfile(input({ network: "mainnet", bakedProfile: bakedDoc() }))),
+      await rejection(
+        resolveWalletProfile(input({ network: "mainnet", bakedProfile: bakedDoc() })),
+      ),
     ).toBeInstanceOf(ProfileNetworkMismatchError)
   })
 
   it("changes nothing when no snapshot was baked", async () => {
     const e = await rejection(resolveWalletProfile(input({ fetchImpl: unreachable })))
-    expect(e).toMatchObject({ code: "UNREACHABLE", message: expect.stringContaining("fetch failed") })
+    expect(e).toMatchObject({
+      code: "UNREACHABLE",
+      message: expect.stringContaining("fetch failed"),
+    })
   })
 
   describe("forced", () => {
@@ -256,13 +480,19 @@ describe("a baked snapshot", () => {
       expect(
         await rejection(
           resolveWalletProfile(
-            input({ expectedProfileId: "mainnet", bakedProfile: bakedDoc(), forceBakedProfile: true }),
+            input({
+              expectedProfileId: "mainnet",
+              bakedProfile: bakedDoc(),
+              forceBakedProfile: true,
+            }),
           ),
         ),
       ).toMatchObject({ code: "IDENTITY_MISMATCH" })
       expect(
         await rejection(
-          resolveWalletProfile(input({ network: "mainnet", bakedProfile: bakedDoc(), forceBakedProfile: true })),
+          resolveWalletProfile(
+            input({ network: "mainnet", bakedProfile: bakedDoc(), forceBakedProfile: true }),
+          ),
         ),
       ).toBeInstanceOf(ProfileNetworkMismatchError)
     })
@@ -278,7 +508,11 @@ describe("a baked snapshot", () => {
     stale.expiresAt = "2026-08-12T00:00:00.000Z"
     const e = await rejection(
       resolveWalletProfile(
-        input({ fetchImpl: unreachable, now: () => new Date("2026-09-01T00:00:00Z"), bakedProfile: stale }),
+        input({
+          fetchImpl: unreachable,
+          now: () => new Date("2026-09-01T00:00:00Z"),
+          bakedProfile: stale,
+        }),
       ),
     )
     expect(e).toMatchObject({ code: "EXPIRED" })
@@ -289,7 +523,9 @@ describe("a baked snapshot", () => {
   it("rejects a snapshot for another profile", async () => {
     const foreign = bakedDoc()
     foreign.profileId = "someone-elses"
-    const e = await rejection(resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: foreign })))
+    const e = await rejection(
+      resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: foreign })),
+    )
     expect(e).toMatchObject({ code: "IDENTITY_MISMATCH" })
     expect((e as Error).message).toContain("the baked profile")
   })
@@ -304,7 +540,9 @@ describe("a baked snapshot", () => {
   })
 
   it("rejects a malformed snapshot", async () => {
-    const e = await rejection(resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: { nope: 1 } })))
+    const e = await rejection(
+      resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: { nope: 1 } })),
+    )
     expect(e).toMatchObject({ code: "INVALID_PROFILE" })
   })
 

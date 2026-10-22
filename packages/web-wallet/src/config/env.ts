@@ -3,9 +3,6 @@ import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
   createArtifactCatalog,
   resolveWalletProfile,
-  retiredRollupNodes,
-  retiredRollupVersions,
-  toContractServiceConfig,
   type ConfigProfileErrorCode,
   type RetiredRollupVersion,
   type ConfigVersion,
@@ -408,6 +405,11 @@ function mergeProfileConfig(
   const node = resolveEndpoint(stored.node, env.VITE_NODE_URL || boot.nodeUrl)
   const l1Rpc = resolveEndpoint(stored.l1Rpc, env.VITE_L1_RPC_URL || boot.version.l1RpcUrl)
   const enclave = resolveEndpoint(stored.enclave, defaultEnclaveUrl(env, base.network))
+  const sourceRollupNodes = new Map<string, string>()
+  for (const source of boot.sourceRollups) {
+    for (const { portal } of source.pins)
+      sourceRollupNodes.set(portal.toLowerCase(), source.nodeUrl)
+  }
   return {
     ...base,
     nodeUrl: node.url,
@@ -427,11 +429,8 @@ function mergeProfileConfig(
     accountServiceUrl: accountServiceFrom(boot),
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
-    sourceRollupNodes: retiredRollupNodes(boot.profile),
-    sourceRollups: retiredRollupVersions(boot.profile).map((version) => ({
-      ...version,
-      contracts: toContractServiceConfig(boot.profile, version.versionId),
-    })),
+    sourceRollupNodes,
+    sourceRollups: boot.sourceRollups,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }
@@ -514,6 +513,12 @@ export async function resolveBootConfig(
     console.error(
       `[bootConfig] zkJWT vkey skew: profile "${boot.profile.profileId}" serves ` +
         `${boot.version.vkeys?.zkJwtVkeyHash}, this build bundles ${ZKJWT_VKEY_HASH}`,
+    )
+  }
+  for (const issue of boot.sourceRollupIssues) {
+    console.warn(
+      `[bootConfig] migration source unavailable at ${issue.reference.profileUrl} ` +
+        `(${issue.code}: ${issue.message})`,
     )
   }
   const bakedProfile: WebBootConfig["bakedProfile"] = boot.bootedFromBakedProfile
