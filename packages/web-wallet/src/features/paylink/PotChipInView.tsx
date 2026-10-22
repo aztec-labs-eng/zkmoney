@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { dollars, money, parseEscrowAmount, useBalance } from "@obsidion/front-core"
+import {
+  dollars,
+  money,
+  parseEscrowAmount,
+  sanitizePotName,
+  useBalance,
+} from "@obsidion/front-core"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
+import { Modal } from "../../ui/Modal"
 import { runUserFlow } from "../provingGate"
 import { SavingsQuoteChangedError } from "../savings/quoteChanged"
 import { HeroAmountInput } from "./NewPotForm"
@@ -20,7 +27,8 @@ import {
 import { POT_MOVE_ETA } from "./potProposals"
 import { paylinkEscrowAddress } from "./potRoster"
 import { addToSavingPot, potSaves } from "./potSavingsSync"
-import type { SplitLinkDeps } from "./splitLink"
+import { decodeSplitFragment, type SplitLinkDeps } from "./splitLink"
+import { usePaylinkDeps } from "./usePaylinkDeps"
 
 /**
  * A pot open to its link, for someone outside the roster: its numbers and owners, and a donation from
@@ -40,7 +48,7 @@ export function PotChipInView({
 }) {
   const saves = potSaves(params)
   // Read as the card reads it, so the page and an X card always agree.
-  const { numbers, error } = usePotCard(params)
+  const { numbers, error } = usePotCard(params, deps?.wallet.node)
   const { walletBalance } = useBalance()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const [amount, setAmount] = useState("")
@@ -139,5 +147,26 @@ export function PotChipInView({
         )}
       </div>
     </PotCardView>
+  )
+}
+
+/** A pot link a signed-in non-member opened, as a sheet over Home. */
+export function PotChipInModal({ fragment, onClose }: { fragment: string; onClose: () => void }) {
+  const deps = usePaylinkDeps()
+  const params = useMemo(() => {
+    try {
+      return decodeSplitFragment(fragment)
+    } catch {
+      return undefined
+    }
+  }, [fragment])
+  useEffect(() => {
+    if (!params) onClose()
+  }, [params, onClose])
+  if (!params) return null
+  return (
+    <Modal title={sanitizePotName(params.name) ?? "Pot"} onClose={onClose}>
+      <PotChipInView params={params} fragment={fragment} deps={deps} onSignIn={onClose} />
+    </Modal>
   )
 }

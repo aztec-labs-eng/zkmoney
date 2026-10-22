@@ -11,6 +11,7 @@ import {
   dollars,
   money,
   POT_ADD_LINE,
+  POT_DONATION_LINE,
   potPayoutLine,
   potTitle,
   formatDateLabel,
@@ -302,6 +303,8 @@ export interface PotRef {
   name?: string
   /** The link secret, which a pot add's own row keeps. */
   secret: string
+  /** The address is a private donation's relay, not the pot. */
+  donation?: boolean
 }
 
 /** What the feed knows beyond the transfers: the pots and groups they moved money for. */
@@ -356,7 +359,7 @@ export function buildActivityRows(
     transactions.flatMap((tx) => (tx.txHash ? [[tx.txHash, tx.status] as const] : [])),
   )
   const potByAddress = new Map((links.pots ?? []).map((p) => [p.potAddress.toLowerCase(), p]))
-  const potBySecret = new Map((links.pots ?? []).map((p) => [p.secret, p]))
+  const potBySecret = new Map((links.pots ?? []).filter((p) => p.secret).map((p) => [p.secret, p]))
   return transactions
     .filter(isVisibleActivityRow)
     .sort((a, b) => b.timestamp - a.timestamp)
@@ -430,7 +433,9 @@ export function buildActivityRows(
       let line: string | undefined
       if (pot) {
         counterparty = pot.name
-        line = potAdd
+        line = potRef?.donation
+          ? POT_DONATION_LINE
+          : potAdd
           ? POT_ADD_LINE
           : shared
           ? potPayoutLine("payout")
@@ -448,7 +453,8 @@ export function buildActivityRows(
         contact =
           from || senderL2 ? resolveContactForTx(from ?? "", senderL2, directory) : undefined
         counterparty = receiveLabel(from, contact)
-        counterpartyTag = from && !validateAddress(from) ? (normalizeTag(from) ?? undefined) : undefined
+        counterpartyTag =
+          from && !validateAddress(from) ? normalizeTag(from) ?? undefined : undefined
       }
 
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY

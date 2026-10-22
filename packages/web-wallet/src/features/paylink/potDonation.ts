@@ -7,7 +7,7 @@
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { donationRelaySecret, nextOperationId, PaylinkService } from "@obsidion/sdk"
-import { money, sanitizePotName } from "@obsidion/front-core"
+import { money, potDonationId, sanitizePotName } from "@obsidion/front-core"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -18,7 +18,7 @@ import { runOperation } from "../operations/operations"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { paylinkEscrowAddress } from "./potRoster"
 import { potSaves } from "./potSavingsSync"
-import { decodeSplitFragment, type SplitLinkDeps } from "./splitLink"
+import { decodeSplitFragment, potActivityStore, type SplitLinkDeps } from "./splitLink"
 
 /** A donation between its two transactions. */
 export interface DonationPlan {
@@ -123,13 +123,25 @@ export function donationSteps(deps: SplitLinkDeps): DonationSteps {
     held: async (plan) => svc.donationRelayBalance(await relaySecret(plan)),
     fund: async (plan, operationId) => {
       const { sponsor, mined } = await sponsorFor(deps)
-      const { txHash } = await svc.fundDonationRelay(
+      const { relay, txHash } = await svc.fundDonationRelay(
         await relaySecret(plan),
         BigInt(plan.amount),
         sponsor,
         { operationId },
       )
       mined()
+      const params = decodeSplitFragment(plan.fragment)
+      await potActivityStore()
+        .add({
+          kind: "donation",
+          id: potDonationId(relay.toString()),
+          at: Date.now(),
+          relay: relay.toString(),
+          potAddress: plan.pot,
+          fragment: plan.fragment,
+          ...(sanitizePotName(params.name) && { potName: sanitizePotName(params.name) }),
+        })
+        .catch(() => undefined)
       return txHash
     },
     release: async (plan, operationId) => {

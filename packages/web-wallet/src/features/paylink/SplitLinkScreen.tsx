@@ -68,6 +68,7 @@ import {
 } from "./splitLink"
 import { hideLink, rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+import { stashPotLink } from "./claimStash"
 import { PotChipInView } from "./PotChipInView"
 import { POT_CARD_PATH } from "./potCardPath"
 import { paylinkEscrowAddress } from "./potRoster"
@@ -276,6 +277,13 @@ export function SplitLinkScreen({
   useEffect(() => getSipaDepositGateway().subscribe(setDepositRecords), [])
 
   const memberIndex = deps && params ? splitMemberIndex(params, deps.account.getAddress()) : -1
+  // A signed-in non-member chips in from a sheet over Home, with the wallet's balance and the bell.
+  const toHome = host === "link" && !!deps && !!params?.potOpen && memberIndex < 0
+  useEffect(() => {
+    if (!toHome) return
+    stashPotLink(fragment)
+    navigate("/", { replace: true })
+  }, [toHome, fragment, navigate])
   const memberCount = params?.members?.length ?? 0
   const everyoneJoined = memberCount > 0 && joined.length >= memberCount
   const open = !!status && !status.ended
@@ -529,6 +537,7 @@ export function SplitLinkScreen({
   // Member-only: the link arrives through each member's chat, so a non-member holding the URL
   // gets a closed door, not a view of the pot.
   if (meIdx < 0 && openToLink) {
+    if (toHome) return null
     return (
       <Shell host={host} title={title} onBack={leave}>
         <PotChipInView params={params} fragment={fragment} deps={deps} onSignIn={signIn} />

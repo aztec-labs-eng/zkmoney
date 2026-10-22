@@ -99,3 +99,18 @@ export function updateTicketSignup(
 export function clearTicketSignup(store: StringStore = sessionStorage): void {
   store.removeItem(TICKET_STASH_KEY)
 }
+
+/** A pot open to its link that a signed-in non-member opened: Home shows it as a sheet until closed. */
+export const POT_STASH_KEY = "obsidion.pending-pot"
+
+export function stashPotLink(fragment: string, store: StringStore = sessionStorage): void {
+  store.setItem(POT_STASH_KEY, fragment)
+}
+
+export function peekPotStash(store: StringStore = sessionStorage): string | null {
+  return store.getItem(POT_STASH_KEY)
+}
+
+export function clearPotStash(store: StringStore = sessionStorage): void {
+  store.removeItem(POT_STASH_KEY)
+}

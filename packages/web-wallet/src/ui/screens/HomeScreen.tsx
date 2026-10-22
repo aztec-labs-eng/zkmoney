@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useRef } from "react"
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, useRef } from "react"
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -30,7 +30,7 @@ import { useActionGuard } from "../../features/actionGate"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
-import { peekClaimStash } from "../../features/paylink/claimStash"
+import { clearPotStash, peekClaimStash, peekPotStash } from "../../features/paylink/claimStash"
 import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { AccountSwitcher, type SavingsAccount } from "../../features/savings/AccountSwitcher"
@@ -235,6 +235,10 @@ function TickingUsd({
   )
 }
 
+const PotChipInModal = lazy(() =>
+  import("../../features/paylink/PotChipInView").then((m) => ({ default: m.PotChipInModal })),
+)
+
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
@@ -382,6 +386,12 @@ export function HomeScreen() {
     claimAsked,
     () => setClaimAsked(false),
   )
+  // A pot opened by /link for a non-member: chip in from a sheet until closed.
+  const [potFragment, setPotFragment] = useState(peekPotStash)
+  const closePot = useCallback(() => {
+    clearPotStash()
+    setPotFragment(null)
+  }, [])
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
@@ -680,6 +690,11 @@ export function HomeScreen() {
       </div>
 
       {claim.modal}
+      {potFragment && (
+        <Suspense fallback={null}>
+          <PotChipInModal fragment={potFragment} onClose={closePot} />
+        </Suspense>
+      )}
       {detailModals}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />

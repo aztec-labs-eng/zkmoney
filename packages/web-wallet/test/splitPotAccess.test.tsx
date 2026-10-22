@@ -193,7 +193,9 @@ describe("SplitLinkScreen access gates", () => {
 
     depsState.deps = { account: { getAddress: () => ({ toString: () => "0xoutsider" }) } }
     await render()
-    expect(container.textContent).toContain("chip in with wallet")
+    // A signed-in outsider chips in from a sheet over Home.
+    expect(sessionStorage.getItem("obsidion.pending-pot")).toBe(FRAGMENT)
+    expect(navigate).toHaveBeenLastCalledWith("/", { replace: true })
     expect(container.textContent).not.toContain("This pot isn't shared with your wallet")
     expect(container.textContent).not.toContain("Propose")
   })

@@ -156,6 +156,8 @@ vi.mock("../src/features/paylink/claimStash", () => ({
   peekClaimStash: () => state.claimFragment,
   peekTicketSignup: () => null,
   clearClaimStash: (fragment?: string) => state.clearClaimStash(fragment),
+  peekPotStash: () => null,
+  clearPotStash: () => {},
 }))
 const claimSponsoredLink = vi.fn(
   async (_deps: unknown, _fragment: string, _onStage: (stage: string) => void) => "0xclaimtx",

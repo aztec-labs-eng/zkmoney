@@ -51,7 +51,13 @@ export interface PotRunRecord extends PotActivityBase {
   reason: PotPayoutReason
 }
 
-export type PotActivityRecord = PotEthAddRecord | PotPayoutRecord | PotRunRecord
+/** A private donation this device made: the one-time relay it paid, so its send row names the pot. */
+export interface PotDonationRecord extends PotActivityBase {
+  kind: "donation"
+  relay: string
+}
+
+export type PotActivityRecord = PotEthAddRecord | PotPayoutRecord | PotRunRecord | PotDonationRecord
 export type PotMoneyRecord = PotEthAddRecord | PotPayoutRecord
 
 export const potEthAddId = (potAddress: string, leafIndex: bigint | string) =>
@@ -59,6 +65,7 @@ export const potEthAddId = (potAddress: string, leafIndex: bigint | string) =>
 export const potPayoutId = (portal: string, inboxIndex: bigint | string) =>
   `payout:${portal.toLowerCase()}:${inboxIndex}`
 export const potRunId = (txHash: string) => `run:${txHash.toLowerCase()}`
+export const potDonationId = (relay: string) => `donation:${relay.toLowerCase()}`
 
 const STORAGE_KEY = "@obsidion/pots/activity"
 
@@ -118,6 +125,7 @@ const PAYOUT_LINE: Record<PotPayoutReason, string> = {
 }
 
 export const POT_ADD_LINE = "Added to pot"
+export const POT_DONATION_LINE = "Donated privately"
 export const POT_ETH_ADD_LINE = "Added from Ethereum"
 export const POT_STARTED_LINE = "Started"
 

@@ -5,6 +5,7 @@
  * card's own reads with the link's keys.
  */
 import { useEffect, useState } from "react"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
 import {
@@ -74,15 +75,18 @@ export function createPotCardReader(params: PaylinkParams) {
   }
 }
 
-function createReader(params: PaylinkParams): () => Promise<PotCardNumbers> {
+function createReader(params: PaylinkParams, node?: AztecNode): () => Promise<PotCardNumbers> {
   if (params.potArrivalPortal) return createPotCardReader(params)
-  const opened = import("./potLedgerReader").then((m) => m.openPotLedgerReader(params))
+  const opened = import("./potLedgerReader").then((m) => m.openPotLedgerReader(params, node))
   opened.catch(() => {})
   return async () => (await opened)()
 }
 
-/** A pot's numbers, read now and every {@link POT_CARD_REFRESH_MS} while mounted. */
-export function usePotCard(params: PaylinkParams | undefined): {
+/** A pot's numbers, read now and every {@link POT_CARD_REFRESH_MS} while mounted; `node`: the wallet's, if any. */
+export function usePotCard(
+  params: PaylinkParams | undefined,
+  node?: AztecNode,
+): {
   numbers?: PotCardNumbers
   error?: string
 } {
@@ -90,7 +94,7 @@ export function usePotCard(params: PaylinkParams | undefined): {
   const [error, setError] = useState<string>()
   useEffect(() => {
     if (!params) return
-    const read = createReader(params)
+    const read = createReader(params, node)
     let live = true
     let running = false
     const tick = () => {
@@ -116,6 +120,6 @@ export function usePotCard(params: PaylinkParams | undefined): {
       live = false
       clearInterval(timer)
     }
-  }, [params])
+  }, [params, node])
   return { numbers, ...(error && { error }) }
 }
