@@ -29,6 +29,8 @@ Stop, and report back without implementing, when any of these applies:
 - Dependencies are passed in. No new singletons, `getInstance`, module-level mutable state or `*ForTests` exports.
 - State lives only in `createStore`/`ReadonlyStore`, one store per domain, and that store is its only writer. No new listener `Set`s, event emitters or `subscribe*` variants.
 - Derived values (feeds, totals, "arriving", notification lists, labels) are pure selectors. Never store them.
+- **React never writes engine state.** An async or legacy source enters the engine through an adapter store that subscribes before it reads and carries its own loaded flag. Stores derive from stores. No effect pushes data into a store, and no store input is captured once at first render.
+- **Each record type changes state through one transition function.** Every fence (reorg epoch, terminal states, hash before `sent`) lives only there, and every write path calls it.
 - Amounts are `bigint` from end to end. No `Number`, `toFixed` or `parseUnits(float)` on an amount.
 - Domain facts come from record fields, never parsed back out of display strings.
 
@@ -50,7 +52,7 @@ Stop, and report back without implementing, when any of these applies:
 **Views**
 - Read through `useStore(store, selector)`. Component-local state is limited to form input, focus and sheet open/closed.
 - Hooks never return JSX.
-- Every user-visible string comes from the colocated `*.copy.json`. Edit the JSON, then import the generated `*.copy.ts` and render it through `fmt`.
+- Every user-visible string comes from the colocated `Foo.copy.ts`, a plain object `as const`, and renders through `fmt`, which type-checks its `{placeholders}`.
 - No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`.
 
 **Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
@@ -68,6 +70,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - A write that gates an irreversible step is awaited until it is durable. Examples: the deposit address's "shown" stamp and the pool→slot move commit in one transaction before the address renders; an activity row's pending insert and its tx hash commit before `aztecNode.sendTx`. A sync in-memory write alone is not durable.
 - Page exits flush queued writes (`leavePage` / `reloadPage`).
 - A failed read of a store that can be locked is not an empty store. Never overwrite saved records after a failed load.
+- **A cursor or progress marker commits in the same transaction as the records it covers.** Writes that form one fact save together. A dedupe check (`hasTxHash`, a fire-once event), and any watcher that writes or sends something, reads saved state (`collection.saved`), never a write that isn't durable.
 - The MSK cache is installed only after it re-derives and matches.
 
 **Operations and the submit boundary**
@@ -134,6 +137,8 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
 
 ## Process
+
+- **Self-review against the four recurring shapes** in §11 of the rewrite plan, before you report. They are: engine state fed by React or timing, progress saved apart from what it covers, transitions spread across methods, and holds or waits that outlive an abort. Use the primitive for each (`storeFrom`, `commitWithCursor`, one `<record>Transition` per record, `within`); never patch the instance. Follow §11's naming rules for anything new. List any instance outside your scope in the report.
 
 - Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `next`.
 - Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.

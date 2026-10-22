@@ -368,7 +368,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 
 ### 4.8 Copy
 
-- **Each screen or component gets a colocated `Foo.copy.json`.** Strings use `{name}` placeholders. A generated `.d.ts` types each file's keys and placeholders, so a missing argument fails the typecheck. `copy/common.json` holds phrases that recur.
+- **Each screen or component gets a colocated `Foo.copy.ts`**: a plain object `as const`. Strings use `{name}` placeholders, and `fmt` reads them from the literal types, so a missing argument fails the typecheck. `copy/common.ts` holds phrases that recur.
 - **Components contain no literals:** `react/jsx-no-literals`, plus a rule covering the `title`, `label`, `placeholder` and `aria-label` props.
 - **`pnpm copy:lint` enforces the CLAUDE.md style rules:** "funds" not "money" outside the brand, US spelling, "reverted".
 - **`pnpm copy:extract` emits one table** of key, string and file for review.
@@ -500,7 +500,7 @@ Taken 2026-10-22:
 2. **No feature cuts.** The source target is the same-surface one (§6): −55–58% on source, about −75% overall.
 3. **Fresh start at cutover.** No importer. Phase 8 drops the importer.
 4. **State tooling: to be investigated.** The vertical slice compares a hand-rolled `Store<T>` with a library behind the same selector API.
-5. **Copy as JSON.** Each screen gets a colocated `Foo.copy.json`, with a generated `.d.ts` that types its keys and placeholders.
+5. **Copy as plain TS.** Each screen gets a colocated `Foo.copy.ts` (`as const`). JSON with a generator was tried first and dropped as extra machinery.
 6. **The generation registry moves in tandem with Oxide.** The schema is agreed with Oxide and extends their manifest; it is not a wallet-only document.
 
 The options as first written:
@@ -577,3 +577,27 @@ With no feature cuts, the domain code gets ported line for line either way. A cl
 - An e2e journey has to change its assertions to pass.
 - Boot-to-operational time gets worse.
 - The old and new paths still coexist when the stack is done.
+
+## 11. Recurring review findings
+
+Slice 1's code review kept finding the same four bug shapes in different files. Each has one primitive that makes it impossible. Use the primitive; never patch the instance.
+
+| Shape | What goes wrong | Primitive | Rule |
+|---|---|---|---|
+| **A. Engine state fed by React or by timing** | An effect pushes data into a store, or a store input is read once at first render. A change between that read and the subscribe is lost, and the screen stays on its placeholder. Seen in: the balances' token rows, the feed's upgrade-runs flag, identity and replaced registrations read inside a compute, migration notices written from effects. | `storeFrom(source)` / `storeFromKey(kv, key)`: subscribe first, then read; re-read on every change; the latest read wins | React never writes engine state. Stores derive from stores. A `derived` compute reads only its arguments. |
+| **B. Progress saved apart from what it covers** | A cursor or "seen" marker lands while the records it covers are still in a background write. If the page dies or the write fails, those records are skipped forever. Seen in: transfer-scan rows vs cursor, paylink-rescan rows vs cursor, notification event vs state, the reorg "alerted" flag kept in memory. | `commitWithCursor(rows, cursor)` / `commitAll(parts)`: one transaction, undone in memory if it fails | A cursor commits with its records. Writes that form one fact save together. A dedupe or fire-once check, and any watcher that writes or sends something, reads saved state (`collection.saved`), never the in-memory view. |
+| **C. Transitions spread across methods** | Each write path re-implements part of a record's rules, so a fence (reorg epoch, terminal state, refund vs claim) holds in some paths and not others. Seen in: activity `settle`/`fail` vs `settleByHash`, a link's claimed/refunded flips, request cancel vs a payment landing, the notification cap re-ringing forgotten entries. | One pure `<record>Transition(record, event)` per record type (`activityTransition`, `requestTransition`, `notificationTransition`), tested as a table of every event against every state | Every write path calls the transition. No method patches a field the transition owns. |
+| **D. Holds and waits across start, stop and abort** | Moving a loop from a component to the runtime changed when things start and stop. An aborted run kept a shared flag held, so Activity stayed loading after a restart. A wait inside a run outlived the run. | `within(work, label, { ms, signal })`: a wait that ends on its work, its timeout or the run's abort | On abort, a run releases everything it holds at once, and every wait ends. Nothing waits on a runtime that hasn't started. Every task has a start, hide, stop, restart and show test table. |
+
+**Two one-off slips** to check for as well:
+- **One variable held both the cached read and the "last notified" value** in `derived`. A read inside a batch then hid a change from subscribers.
+- **Unit tests passed while a real boot stayed on its placeholder.** Every source a screen waits on needs a test where it arrives late.
+
+**Before opening a PR**, check the diff against A, B, C and D. List any instance found outside the PR's scope in its description, rather than leaving it for review.
+
+**Naming.**
+- `create*` for anything that owns writable state: `createStore`, `createActivity`, `createRequests`.
+- `*From` for adapters that turn a source into a store: `storeFrom`, `storeFromKey`, `storeFromRecords`.
+- `<record>Transition` for each record's one transition function, in a file named after it.
+- `commit*` for durable writes: `commitAll`, and `commitWithCursor` for records plus their cursor.
+- `derived`, `batch`, `within`, `wake` and `switched` keep the vocabulary of the libraries people already know.
