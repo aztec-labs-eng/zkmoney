@@ -5,10 +5,8 @@
  */
 import {
   bestEffort,
-  claimedNotificationId,
   createNotifications,
   derived,
-  globalEventEmitter,
   legacyRecords,
   reorgEvent,
   switched,
@@ -52,29 +50,7 @@ export function getNotifications(): Notifications {
         : Promise.resolve(void getNotifications()),
   }
   opened.stop = watchNotifications(notificationSources(), wallClock, writer)
-  watchClaimReversals()
   return notifications
-}
-
-let reversals = false
-
-/** A reorg that reverts a claim the bell announced says so once. */
-function watchClaimReversals(): void {
-  if (reversals) return
-  reversals = true
-  globalEventEmitter.onPaylinkClaimDemoted(({ txHash }) => {
-    const notifications = getNotifications()
-    if (!notifications.seen(claimedNotificationId(txHash))) return
-    void bestEffort(
-      "unknown",
-      notifications.record({
-        id: `paylink:claim-reversed:${txHash.toLowerCase()}`,
-        at: Date.now(),
-        kind: "claimReversed",
-        data: { txHash },
-      }),
-    )
-  })
 }
 
 /** Where the reorg monitor's outcomes go. */

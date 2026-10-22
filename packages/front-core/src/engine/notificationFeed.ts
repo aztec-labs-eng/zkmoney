@@ -109,6 +109,8 @@ const lower = (hash: string) => hash.toLowerCase()
 
 export const claimedNotificationId = (txHash: string) => `paylink:claimed:${lower(txHash)}`
 
+const claimReversedId = (txHash: string) => `paylink:claim-reversed:${lower(txHash)}`
+
 const reorgFailedId = (txHash: string, epoch = 0) => `reorg:failed:${lower(txHash)}:${epoch}`
 
 const isPaylinkRow = (tx: Transaction): tx is PaylinkTransaction =>
@@ -413,7 +415,8 @@ export function reorgEvent(
 /**
  * The one writer of `firstSeenAt`: whenever the records or the events change, every new entry is
  * stamped (or left out for good when it settled before the window) and recovered failures are
- * forgotten. Returns the unsubscribe.
+ * forgotten. It also records each claim reversal. Every input holds saved records only, so a write
+ * whose save failed causes nothing. Returns the unsubscribe.
  */
 export function watchNotifications(
   sources: ReadonlyStore<NotificationSources>,
@@ -429,7 +432,42 @@ export function watchNotifications(
     const { listed, retired, complete } = inputs.get()
     void bestEffort("unknown", notifications.observe(listed, retired, Date.now(), complete))
   }
-  const off = inputs.subscribe(write)
+  const reversed = derived(
+    [sources, notifications.state, notifications.events] as const,
+    (s, state, events) => claimReversals(s.rows, state, events),
+    (a, b) => a.join() === b.join(),
+  )
+  const reverse = () => {
+    for (const txHash of reversed.get()) {
+      const event = { id: claimReversedId(txHash), at: Date.now(), kind: "claimReversed" as const }
+      void bestEffort("unknown", notifications.record({ ...event, data: { txHash } }))
+    }
+  }
+  const offs = [inputs.subscribe(write), reversed.subscribe(reverse)]
   write()
-  return off
+  reverse()
+  return () => offs.forEach((off) => off())
+}
+
+/**
+ * The claims a reorg undid that the bell listed and has not yet reported reversed. A demote bumps
+ * the link's epoch and clears `isClaimed`; a refund clears it too, so a refunded link is no reversal.
+ */
+export function claimReversals(
+  rows: readonly Transaction[],
+  state: ReadonlyMap<string, NotificationState>,
+  events: ReadonlyMap<string, NotificationEvent>,
+): string[] {
+  return rows.flatMap((tx) =>
+    isPaylinkRow(tx) &&
+    !!tx.txHash &&
+    !tx.isClaimed &&
+    !tx.isRefunded &&
+    !tx.isMigrated &&
+    (tx.reorgEpoch ?? 0) > 0 &&
+    state.has(claimedNotificationId(tx.txHash)) &&
+    !events.has(claimReversedId(tx.txHash))
+      ? [tx.txHash]
+      : [],
+  )
 }

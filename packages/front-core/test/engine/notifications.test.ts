@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
+import { demotePaylinkClaim } from "../../src/core/services/paylink/PaylinkClaimReconciler"
+import { createActivity } from "../../src/engine/activity"
 import { createMemoryKv, type KvStore } from "../../src/engine/kv"
-import { watchNotifications, type NotificationSources } from "../../src/engine/notificationFeed"
+import {
+  selectNotifications,
+  watchNotifications,
+  type NotificationSources,
+} from "../../src/engine/notificationFeed"
 import {
   createNotifications,
   NOTIFICATION_LIMIT,
@@ -12,7 +18,7 @@ import {
   type NotificationState,
 } from "../../src/engine/notifications"
 import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/engine/notificationsLegacy"
-import { memoryStore } from "../../src/engine/store"
+import { memoryStore, derived } from "../../src/engine/store"
 import type { Transaction } from "../../src/types/transactions"
 import { diskKv } from "./diskKv"
 
@@ -124,7 +130,7 @@ describe("the firstSeenAt writer", () => {
     const n = createNotifications(createMemoryKv())
     await n.observe([{ id: "live", pending: true }], [], NOW, true)
     await n.observe([{ id: "done", settledAt: OLD, seenWith: "live" }], [], NOW, true)
-    expect(n.seen("done")).toBe(true)
+    expect(n.state.get().has("done")).toBe(true)
   })
 
   it("forgets a retired id, unless it is listed again", async () => {
@@ -150,7 +156,7 @@ describe("the limit", () => {
     const n = await filled(NOTIFICATION_LIMIT + 3)
     await n.observe([{ id: "fresh" }], [], NOW, true)
     expect(n.state.get().size).toBe(NOTIFICATION_LIMIT)
-    for (const id of ["e0", "e1", "e2", "e3"]) expect(n.seen(id)).toBe(false)
+    for (const id of ["e0", "e1", "e2", "e3"]) expect(n.state.get().has(id)).toBe(false)
     expect(n.state.get().get("fresh")?.readAt).toBeUndefined()
   })
 
@@ -281,7 +287,8 @@ describe("saving", () => {
       rows: [],
       deposits: { records: [], hydrated: true },
       withdrawals: { records: [], hydrated: true },
-      upgrades: { items: [] },
+      upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+      oldVersionWithdrawals: [],
       processing: new Map(),
       registrations: [],
       operations: { ended: [], running: [] },
@@ -293,12 +300,12 @@ describe("saving", () => {
     disk.fail(false)
     await n.observe([], [], NOW, true)
     expect(n.has(reclaimable().id)).toBe(false)
-    expect(n.seen(reclaimable().id)).toBe(false)
+    expect(n.state.get().has(reclaimable().id)).toBe(false)
     expect(createNotifications(disk.kv).state.get().has(reclaimable().id)).toBe(false)
     await n.record(reclaimable())
     const reopened = createNotifications(disk.kv)
     expect(reopened.has(reclaimable().id)).toBe(true)
-    expect(reopened.seen(reclaimable().id)).toBe(true)
+    expect(reopened.state.get().has(reclaimable().id)).toBe(true)
     stop()
   })
 
@@ -408,7 +415,8 @@ describe("watchNotifications", () => {
       rows: [receive("0xa")],
       deposits: none,
       withdrawals: none,
-      upgrades: { items: [] },
+      upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+      oldVersionWithdrawals: [],
       processing: new Map(),
       registrations: [],
       operations: { ended: [], running: [] },
@@ -425,5 +433,102 @@ describe("watchNotifications", () => {
     stop()
     sources.update((s) => ({ ...s, rows: [...s.rows, receive("0xc")] }))
     expect(n.state.get().has("transfer:receive:0xc")).toBe(false)
+  })
+
+  const quiet = (rows: readonly Transaction[]): NotificationSources => ({
+    rows,
+    deposits: { records: [], hydrated: true },
+    withdrawals: { records: [], hydrated: true },
+    upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    oldVersionWithdrawals: [],
+    processing: new Map(),
+    registrations: [],
+    operations: { ended: [], running: [] },
+    loaded: true,
+  })
+  const token = {
+    address: "0xt",
+    name: "D",
+    symbol: "D",
+    decimals: 6,
+    logo: "",
+    amount: 1,
+    price: 1,
+  }
+
+  it("stamps a receive only once its row is saved, and the retry that lands stamps it", async () => {
+    const disk = diskKv()
+    const activity = createActivity({ kv: disk.kv, networkId: () => "net" })
+    await activity.ready
+    const n = createNotifications(createMemoryKv())
+    const sources = derived([activity.rows], quiet)
+    const stop = watchNotifications(sources, memoryStore(Date.now()).readonly, n)
+    const scan = () =>
+      disk.kv.batch(() =>
+        activity.upsertScanned({
+          txHash: "0xa",
+          from: "alice",
+          senderL2Address: "0xalice",
+          to: "me",
+          token,
+          amountAtomic: 1n,
+          timestamp: Date.now(),
+        }),
+      )
+    disk.fail(true)
+    await expect(scan()).rejects.toThrow("disk")
+    expect(n.state.get().size).toBe(0)
+    disk.fail(false)
+    await scan()
+    const listed = selectNotifications(sources.get(), n.state.get(), n.events.get(), Date.now())
+    expect(listed.map(({ id, read }) => ({ id, read }))).toEqual([
+      { id: "transfer:receive:0xa", read: false },
+    ])
+    stop()
+  })
+
+  it("reports a claim reversal only once the demote is saved, and only once", async () => {
+    const disk = diskKv()
+    const activity = createActivity({ kv: disk.kv, networkId: () => "net" })
+    activity.addRecoveredPaylink({
+      txHash: "0xp",
+      flavor: "direct",
+      token,
+      amountAtomic: 1n,
+      timestamp: Date.now(),
+      blockNumber: 1,
+      payToEmailSecret: "s",
+      obsidionAccountAddress: "0xme",
+      tokenAddress: "0xt",
+      paylink: "url",
+      fallbackSecret: "f",
+      networkId: "net",
+      isClaimed: true,
+    })
+    await disk.land()
+    const n = createNotifications(createMemoryKv())
+    const stop = watchNotifications(
+      derived([activity.rows], quiet),
+      memoryStore(Date.now()).readonly,
+      n,
+    )
+    expect(n.state.get().has("paylink:claimed:0xp")).toBe(true)
+    const reversal = "paylink:claim-reversed:0xp"
+    disk.hold(true)
+    disk.fail(true)
+    expect(demotePaylinkClaim("0xp", activity)).toBe(true)
+    await disk.land()
+    expect(n.events.get().has(reversal)).toBe(false)
+    disk.fail(false)
+    expect(demotePaylinkClaim("0xp", activity)).toBe(true)
+    await disk.land()
+    expect(n.events.get().get(reversal)).toMatchObject({
+      kind: "claimReversed",
+      data: { txHash: "0xp" },
+    })
+    await n.dismiss([reversal])
+    expect(n.events.get().has(reversal)).toBe(true)
+    expect(n.state.get().get(reversal)?.dismissedAt).toBeDefined()
+    stop()
   })
 })

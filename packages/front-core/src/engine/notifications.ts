@@ -156,8 +156,6 @@ export interface Notifications {
   readonly ready: Promise<void>
   /** The fact under this id is saved. */
   has(id: string): boolean
-  /** The entry under this id has a saved state row: the bell has listed it. */
-  seen(id: string): boolean
   markRead(ids: readonly string[], at?: number): Promise<void>
   dismiss(ids: readonly string[], at?: number): Promise<void>
   record(event: NotificationEvent): Promise<void>
@@ -224,7 +222,6 @@ export function createNotifications(kv: KvStore): Notifications {
     events: events.records,
     ready: Promise.all([state.ready, events.ready]).then(() => undefined),
     has: (id) => events.records.get().has(id),
-    seen: (id) => state.records.get().has(id),
     markRead: (ids, at = Date.now()) => each(ids, { type: "read", at }),
     dismiss: (ids, at = Date.now()) => each(ids, { type: "dismissed", at }),
     record: (event) => each([event.id], { type: "recorded", event }),
