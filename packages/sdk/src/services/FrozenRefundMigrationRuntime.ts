@@ -67,9 +67,12 @@ interface Options {
   /** The owner's swept deposits on the source portal. A failed or partial scan must throw. */
   depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
   teeSigner: TeeSigner
-  /** The source deployment's plain withdrawal executor; it pays the tip and forwards the rest. */
+  /** The source deployment's withdrawal executor; it pays the tip and forwards the output. */
   executor: EthAddress
   withdrawalSubsidy?: EthAddress
+  /** The executor output when it converts the portal asset. */
+  payoutAsset?: EthAddress
+  payoutAmount?(amount: bigint): Promise<bigint>
   /** Paid the relayer tip: the destination's operation executor, which forwards it to the relayer. */
   tipRecipient: EthAddress
 }
@@ -304,6 +307,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
           token: o.token.address.toString(),
           owner: o.owner.address.toString(),
           executor: o.executor.toString(),
+          ...(o.payoutAsset ? { payoutAsset: o.payoutAsset.toString() } : {}),
         }),
       ),
     )
@@ -337,7 +341,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       !rollup.equals(info.l1ContractAddresses.rollupAddress) ||
       version !== o.rollupVersion ||
       BigInt(info.rollupVersion) !== version ||
-      asset.toString().toLowerCase() !== destinationAsset.toLowerCase()
+      (o.payoutAsset ?? asset).toString().toLowerCase() !== destinationAsset.toLowerCase()
     ) {
       throw new Error(
         "Frozen source does not match its pinned proof generation or destination funding asset",
@@ -421,7 +425,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         return note
       })
       amount = notes.reduce((sum, note) => sum + note.amount.toBigInt(), 0n)
-      if (relayerTip < 0n || amount <= relayerTip)
+      if (relayerTip < 0n || ((await o.payoutAmount?.(amount)) ?? amount) <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
       calldata = await buildRefundFrozenNotesPortalCalldata(ctx, {
         executorCall: this.executorCall(recipient, relayerTip),
@@ -435,7 +439,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       if (!deposit) throw new Error("The selected frozen deposit is no longer refundable")
       const { descriptor } = deposit
       amount = BigInt(descriptor.amount)
-      if (relayerTip < 0n || amount <= relayerTip)
+      if (relayerTip < 0n || ((await o.payoutAmount?.(amount)) ?? amount) <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
       const refund = {
         executorCall: this.executorCall(recipient, relayerTip),
@@ -461,7 +465,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       amount,
       operation: {
         target: o.portal.address,
-        payoutToken: await o.portal.getUnderlying(),
+        payoutToken: o.payoutAsset ?? (await o.portal.getUnderlying()),
         calldata: Buffer.from(calldata.slice(2), "hex"),
         condition: L1OperationCondition.immediate(),
       },

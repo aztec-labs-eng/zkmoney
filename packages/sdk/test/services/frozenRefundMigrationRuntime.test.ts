@@ -28,6 +28,12 @@ vi.mock("@oxide/oxide-client/frozen_notes.js", () => ({
   getRefundableFrozenNotes: async () => [],
 }))
 
+vi.mock("@oxide/oxide-client/atlatl/process_refund_requests.js", () => ({
+  buildRefundFrozenDepositPortalCalldata: async () => "0xabcd",
+  buildRefundFrozenNotesPortalCalldata: async () => "0xabcd",
+  buildRefundUnprocessedDepositPortalCalldata: async () => "0xabcd",
+}))
+
 const { FrozenRefundMigrationRuntime, readRefundableFrozenDeposits } = await import(
   "../../src/services/FrozenRefundMigrationRuntime.js"
 )
@@ -159,4 +165,60 @@ describe("FrozenRefundMigrationRuntime", () => {
     expect((await r.candidates({ fresh: true })).candidates).toHaveLength(1)
     expect(options.depositDescriptors).toHaveBeenLastCalledWith({ fresh: true })
   })
+})
+
+it("validates a converting executor's funding asset without changing its source asset", async () => {
+  const asset = EthAddress.random()
+  const dai = EthAddress.random()
+  const rollup = EthAddress.random()
+  const token = EthAddress.random()
+  const options = {
+    node: {
+      getNodeInfo: async () => ({
+        nodeVersion: "5.2.0",
+        rollupVersion: 1,
+        l1ContractAddresses: { rollupAddress: rollup },
+      }),
+    },
+    token: { address: token },
+    portal: {
+      address: EthAddress.random(),
+      getL2Portal: async () => token,
+      getRollup: async () => rollup,
+      getRollupVersion: async () => 1n,
+      getUnderlying: async () => asset,
+      isFrozen: async () => true,
+    },
+    rollup: rollup.toString(),
+    payoutAsset: dai,
+  }
+  const converted = runtime(options).runtime
+  await expect(converted.validate(dai.toString())).resolves.toBeUndefined()
+  await expect(converted.validate(asset.toString())).rejects.toThrow("destination funding asset")
+  const plain = runtime({ ...options, payoutAsset: undefined }).runtime
+  await expect(plain.validate(asset.toString())).resolves.toBeUndefined()
+  await expect(plain.validate(dai.toString())).rejects.toThrow("destination funding asset")
+  expect(converted.identity).not.toBe(plain.identity)
+})
+
+it("pays the tip in output units and declares DAI while the proof still refunds shares", async () => {
+  const dai = EthAddress.random()
+  const f = runtime({ payoutAsset: dai, payoutAmount: async (shares: bigint) => shares * 2n })
+  const deposit = {
+    id: "deposit",
+    kind: "frozen-deposit",
+    descriptor: { ...descriptor(1), amount: "4" },
+  }
+  vi.spyOn(
+    f.runtime as unknown as { deposits(): Promise<unknown[]> },
+    "deposits",
+  ).mockResolvedValue([deposit])
+  const built = await f.runtime.build(
+    { kind: "frozen-deposit", ids: ["deposit"] },
+    EthAddress.random().toString(),
+    5n,
+  )
+  expect(built.amount).toBe(4n)
+  expect(built.operation.payoutToken).toBe(dai)
+  expect(built.operation.calldata).toEqual(Buffer.from("abcd", "hex"))
 })
