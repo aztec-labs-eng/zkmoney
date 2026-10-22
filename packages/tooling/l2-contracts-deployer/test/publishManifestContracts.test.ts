@@ -61,7 +61,7 @@ const stub = (path: string, body: string) => {
   chmodSync(path, 0o755)
 }
 
-const runPublish = (overrides: Record<string, string | undefined> = {}) => {
+const runPublish = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
   const merged: Record<string, string | undefined> = {
     ...process.env,
     MANIFEST_AZTEC_VERSION: "v5",
@@ -77,7 +77,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined) env[key] = value
   }
-  return spawnSync("bash", [SCRIPT, "contracts", TARGET, SHA], {
+  return spawnSync("bash", [SCRIPT, "contracts", target, SHA], {
     cwd: REPO_ROOT,
     env,
     encoding: "utf8",
@@ -87,7 +87,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
 const write = (value: unknown) =>
   writeFileSync(slicePath, typeof value === "string" ? value : JSON.stringify(value))
 
-const composed = () => JSON.parse(readFileSync(join(outDir, PROFILE), "utf8"))
+const composed = (profile = PROFILE) => JSON.parse(readFileSync(join(outDir, profile), "utf8"))
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "publish-manifest-"))
@@ -301,6 +301,54 @@ describe("contracts publish: composition", () => {
       "schemaVersion",
       "vkeys",
     ])
+  })
+})
+
+describe("contracts publish: Savings", () => {
+  const withSavings = (savingsPortal: string) =>
+    envelope({
+      oxide: { manifestUrl: MANIFEST_URL, portal: PORTAL, timestamp: TIMESTAMP, savingsPortal },
+    })
+
+  it("lists sUSDS at the portal the deploy's factory read names, pinned to its entry's cut", () => {
+    // dev names no asset by hand: the envelope alone puts Savings in its profile.
+    expect(
+      JSON.parse(readFileSync(join(REPO_ROOT, "targets", "dev.json"), "utf8")),
+    ).not.toHaveProperty("assets")
+    write(withSavings(SKY_PORTAL))
+    const { status, stderr } = runPublish({}, "dev")
+    expect(status, stderr).toBe(0)
+    expect(composed("dev-v5.json").versions["0.1.0"].assets).toEqual([
+      { symbol: "DAI", portal: PORTAL },
+      { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: SKY_SHA },
+    ])
+  })
+
+  it("accepts a target that still names the same portal, listing sUSDS once", () => {
+    write(withSavings(SKY_PORTAL.toUpperCase().replace("0X", "0x")))
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+    const assets = composed().versions["0.1.0"].assets.filter(
+      (a: { symbol: string }) => a.symbol === "sUSDS",
+    )
+    expect(assets).toEqual([{ symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: SKY_SHA }])
+  })
+
+  it("refuses a target whose listed portal is not the one the factory serves", () => {
+    const other = "0x" + "0d".repeat(20)
+    write(withSavings(other))
+    const { status, stderr } = runPublish()
+    expect(status).not.toBe(0)
+    expect(stderr).toContain(
+      `lists sUSDS at ${SKY_PORTAL}, but the pinned deployment's Sky escrow factory serves ${other}`,
+    )
+  })
+
+  it("aborts on a malformed Savings portal before reading the manifest", () => {
+    write(withSavings("0x1234"))
+    const { status, stderr } = runPublish()
+    expect(status).not.toBe(0)
+    expect(stderr).toContain("malformed contracts envelope")
   })
 })
 

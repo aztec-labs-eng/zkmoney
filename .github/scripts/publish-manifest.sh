@@ -20,8 +20,9 @@
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
 #       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL plus
 #       $OXIDE_PORTAL, asserted against the envelope's own provenance so the recorded portal can
-#       only come from the read the deploy bound itself to; assets: DAI at that deployment, then
-#       targets/<tier>.json's other assets, each pinned to its manifest entry's cut
+#       only come from the read the deploy bound itself to; assets: DAI at that deployment, sUSDS
+#       at the portal the envelope's Sky escrow factory read names, then targets/<tier>.json's
+#       other assets, each pinned to its manifest entry's cut
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
 #       Without PROMOTE this is safe to run before the roll: it writes the version document the
 #       roll pins while current.json keeps serving the tasks already up. The published version id
@@ -476,6 +477,8 @@ case "${ACTION}" in
         and (.oxide.timestamp | type == "string" and length > 0)
         and ((.oxide.gitSha // null) == null
              or (.oxide.gitSha | type == "string" and test("^[0-9a-f]{40}\\z")))
+        and ((.oxide.savingsPortal // null) == null
+             or (.oxide.savingsPortal | type == "string" and test("^0x[0-9a-fA-F]{40}\\z")))
         and (.contracts | type == "object" and length > 0)
         and (.contracts.claimFpc.address | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
         and (.contracts.claimFpc.classId | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
@@ -499,7 +502,19 @@ case "${ACTION}" in
       { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
 
     # The target's other assets sit in the same manifest, each pinned to the cut its entry names.
+    # sUSDS is the deploy's own read of the pinned entry's Sky escrow factory; a target that still
+    # names it must agree, so a stale portal is refused rather than published.
     extra_assets="$(jq -c '.assets // []' "${TARGET_FILE}")"
+    savings_portal="$(jq -r '.oxide.savingsPortal // empty' "${SLICE_FILE}")"
+    if [ -n "${savings_portal}" ]; then
+      listed="$(jq -r '[.[] | select(.symbol == "sUSDS") | .portal] | first // empty' <<< "${extra_assets}")"
+      if [ -z "${listed}" ]; then
+        extra_assets="$(jq -c --arg p "${savings_portal}" '. + [{symbol: "sUSDS", portal: $p}]' <<< "${extra_assets}")"
+      elif [ "$(printf '%s' "${listed}" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "${savings_portal}" | tr '[:upper:]' '[:lower:]')" ]; then
+        echo "${TARGET_FILE} lists sUSDS at ${listed}, but the pinned deployment's Sky escrow factory serves ${savings_portal} — drop the target's entry or fix it" >&2
+        exit 1
+      fi
+    fi
     if [ "${extra_assets}" != "[]" ]; then
       oxide_doc="$(curl -fsS --max-time 30 "${OXIDE_MANIFEST}")" ||
         { echo "cannot read ${OXIDE_MANIFEST} to pin ${TARGET}'s assets" >&2; exit 1; }

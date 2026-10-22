@@ -285,6 +285,16 @@ describe("oxide provenance", () => {
       expect(manifestOxideProvenance(read(placeholder))).not.toHaveProperty("gitSha")
     }
   })
+
+  it("carries the Savings portal the factory read found, and nothing where it found none", () => {
+    const savingsPortal = "0x" + "5d".repeat(20)
+    expect(manifestOxideProvenance({ ...read("a".repeat(40)), savingsPortal })).toMatchObject({
+      savingsPortal,
+    })
+    expect(
+      manifestOxideProvenance({ ...read("a".repeat(40)), savingsPortal: undefined }),
+    ).not.toHaveProperty("savingsPortal")
+  })
 })
 
 describe("readSeedEnvelope", () => {

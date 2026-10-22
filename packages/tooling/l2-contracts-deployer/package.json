@@ -32,6 +32,7 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/service-runtime": "workspace:*",
+    "@oxide/experiments": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "dotenv": "^16.4.7",

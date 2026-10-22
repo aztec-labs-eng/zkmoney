@@ -12,7 +12,7 @@ Manager and are resolved at the consumption point.
 | `awsRegion`    | Primary region (both targets are locked to eu-west-2).                  |
 | `network`      | Chain the target deploys contracts against: `testnet` or `mainnet`.     |
 | `ssmPrefix`    | The target's SSM namespace root. Non-secret published facts live under `<ssmPrefix>/facts/…` (written by `iac/zkmoney-app`, see `ssm-facts.tf`); service secrets live under `<ssmPrefix>/<service>/…`. Facts consumers get IAM on the facts subtree only, never the whole prefix. |
-| `assets`       | Optional. The assets the wallet holds beside DAI, each `{symbol, portal}` with its portal in the tier's oxide manifest. The deploy's profile lists DAI at its pinned deployment, then these, each pinned to the cut its manifest entry names. |
+| `assets`       | Optional. The assets the wallet holds beside DAI, each `{symbol, portal}` with its portal in the tier's oxide manifest. The deploy's profile lists DAI at its pinned deployment, sUSDS at the portal the pinned deployment's Sky escrow factory serves (read on L1 by the contracts deploy, so it need not be listed; a listed sUSDS must match), then these, each pinned to the cut its manifest entry names. |
 Account-bootstrap identity (`iac/accounts/` itself) is deliberately absent: it mints these
 roles, so it is not a target the tooling can act on. GitHub Actions resolves those roles from
 repository or environment secrets; local runs use the ambient AWS credential chain.

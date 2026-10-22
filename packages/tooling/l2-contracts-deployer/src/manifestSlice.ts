@@ -138,6 +138,8 @@ export interface ManifestOxideProvenance {
   timestamp: string
   /** The entry's commit, only when it names one — oxide's local builds publish a placeholder. */
   gitSha?: string
+  /** The sUSDS portal the entry's Sky escrow factory serves; absent where it names no factory. */
+  savingsPortal?: string
 }
 
 const FULL_GIT_SHA = /^[0-9a-f]{40}$/
@@ -145,8 +147,9 @@ const FULL_GIT_SHA = /^[0-9a-f]{40}$/
 export function manifestOxideProvenance(read: {
   manifestUrl: string
   tuple: { timestamp: string; gitSha: string; portal: string }
+  savingsPortal?: string
 }): ManifestOxideProvenance {
-  const { manifestUrl, tuple } = read
+  const { manifestUrl, tuple, savingsPortal } = read
   return {
     manifestUrl,
     portal: tuple.portal,
@@ -154,6 +157,7 @@ export function manifestOxideProvenance(read: {
     ...(FULL_GIT_SHA.test(tuple.gitSha) && !/^0{40}$/.test(tuple.gitSha)
       ? { gitSha: tuple.gitSha }
       : {}),
+    ...(savingsPortal ? { savingsPortal } : {}),
   }
 }
 
