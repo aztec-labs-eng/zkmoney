@@ -1,4 +1,8 @@
-import type { BackupRotationApproval, BackupRotationPlan } from "@obsidion/front-core"
+import {
+  moveProgress,
+  type BackupRotationPlan,
+  type BackupRotationStored,
+} from "@obsidion/front-core"
 import type { EntryConditions } from "./backupPasskeyEntry"
 import type { RotationSteps, SettledPhase, Settlement } from "./backupPasskeyAdd"
 
@@ -17,8 +21,44 @@ export interface DemoRotationOptions {
 const DAI = 10n ** 18n
 export const DEMO_FUNDING_AMOUNT = 2n * DAI
 const DEMO_CREDITED = (14n * DAI) / 10n
-/** Nothing is signed here; the record still carries the field the settlement reads. */
-export const DEMO_APPROVAL: BackupRotationApproval = { operation: "0x", signature: "0x" }
+const ZERO_ADDRESS = `0x${"00".repeat(20)}` as const
+const ZERO_WORD = `0x${"00".repeat(32)}` as const
+const ZERO_CONDITION = { target: ZERO_ADDRESS, data: "0x", resultHash: ZERO_WORD } as const
+/** Nothing is signed here; the record still carries a change of the shape the settlement reads. */
+export const DEMO_ROTATION: BackupRotationStored = {
+  owner: ZERO_ADDRESS,
+  intent: {
+    rollupVersion: "0",
+    precondition: ZERO_CONDITION,
+    postcondition: ZERO_CONDITION,
+    recipientCommitment: ZERO_WORD,
+    owner: ZERO_ADDRESS,
+    nonce: "0",
+    callData: "0x",
+    accountGasLimits: ZERO_WORD,
+  },
+  sharedSecretSalt: ZERO_WORD,
+  nonce: "0",
+  builtOver: {
+    l2Address: ZERO_WORD,
+    rollupVersion: "0",
+    publicKey: { x: "0", y: "0" },
+    resolverOperator: ZERO_ADDRESS,
+  },
+  expectedKeys: [],
+  implementation: ZERO_ADDRESS,
+  deployArgs: {
+    implementation: ZERO_ADDRESS,
+    intentHash: ZERO_WORD,
+    recoveryCommitment: ZERO_WORD,
+    rollupVersion: "0",
+    resweepable: false,
+    forwardingTable: ZERO_ADDRESS,
+  },
+  sipa: ZERO_ADDRESS,
+  add: { pubkey: { qx: ZERO_WORD, qy: ZERO_WORD }, credentialId: "0x", envelope: "0x" },
+  signature: "0x",
+}
 
 const wait = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -52,7 +92,7 @@ export function demoRotation({ deriveAddress, tick = 1500 }: DemoRotationOptions
     },
     sign: async (_plan, signal) => {
       await wait(tick, signal)
-      return DEMO_APPROVAL
+      return DEMO_ROTATION
     },
     quote: async () => "ok",
   }
@@ -69,9 +109,9 @@ export function demoRotation({ deriveAddress, tick = 1500 }: DemoRotationOptions
         ["done"],
       ]
       let reached = -1
+      const included = moveProgress(record)?.included ?? 0
       sequence.forEach(([phase, moved], i) => {
-        if (phase === record.phase && (moved?.included ?? 0) === (record.moved?.included ?? 0))
-          reached = i
+        if (phase === record.phase && (moved?.included ?? 0) === included) reached = i
       })
       for (const [phase, moved] of sequence.slice(reached + 1)) {
         await wait(tick, signal)

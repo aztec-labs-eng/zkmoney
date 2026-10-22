@@ -82,7 +82,7 @@ import {
 } from "../src/features/backupPasskey/backupRotationStore"
 import { unavailableBackupCreation } from "../src/platform/auth/backupCreation"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
-import { OWNER, createdRecord, makeBackupAddDeps, signedRecord } from "./support/backupAdd"
+import { OWNER, createdRecord, makeBackupAddDeps, sent, signedRecord } from "./support/backupAdd"
 const { PasskeysModal } = await import("../src/ui/PasskeysModal")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
@@ -362,9 +362,7 @@ describe("the Passkeys modal's add entry", () => {
 
   it("ignores another account's pending record", async () => {
     const other = `0x${"22".repeat(20)}`
-    await getBackupRotationStore().put(
-      signedRecord({ owner: other, phase: "funded", funding: { sentAt: 1 } }),
-    )
+    await getBackupRotationStore().put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
     await mount()
     await flush(3)
     expect(panel()).toBeNull()
@@ -377,9 +375,7 @@ describe("the Passkeys modal's add entry", () => {
     let settle: (identity: unknown) => void = () => {}
     h.resolveOxideIdentity.mockReturnValue(new Promise((resolve) => (settle = resolve)))
     const other = `0x${"22".repeat(20)}`
-    await getBackupRotationStore().put(
-      signedRecord({ owner: other, phase: "funded", funding: { sentAt: 1 } }),
-    )
+    await getBackupRotationStore().put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
     await mount()
     await flush(3)
     expect(text()).toContain("Loading")

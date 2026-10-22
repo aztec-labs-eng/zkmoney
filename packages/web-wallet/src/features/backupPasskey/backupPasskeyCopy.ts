@@ -1,4 +1,9 @@
-import type { BackupRotationAttention, BackupRotationRecord } from "@obsidion/front-core"
+import {
+  fundingStarted,
+  moveProgress,
+  type BackupRotationAttention,
+  type BackupRotationRecord,
+} from "@obsidion/front-core"
 
 /** The five steps the panel lists, in order. */
 export const rotationSteps = [
@@ -15,7 +20,7 @@ export function stepIndex(record: BackupRotationRecord): number {
     case "created":
       return 1
     case "signed":
-      return record.funding ? 3 : 2
+      return fundingStarted(record) ? 3 : 2
     case "published":
     case "funded":
     case "swept":
@@ -32,7 +37,7 @@ export function stepIndex(record: BackupRotationRecord): number {
 export function stepDetail(record: BackupRotationRecord): string | undefined {
   switch (record.phase) {
     case "signed":
-      return record.funding ? "Your funding is on its way." : undefined
+      return fundingStarted(record) ? "Your funding is on its way." : undefined
     case "published":
       return "Your funding is on its way."
     case "funded":
@@ -42,7 +47,7 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
     case "rerooted":
       return "Installing the key."
     case "moved": {
-      const moved = record.moved
+      const moved = moveProgress(record)
       return moved && moved.included < moved.total
         ? `Moving your balance (${moved.included} of ${moved.total}).`
         : "Moving your balance."
@@ -113,10 +118,10 @@ export function attentionCopy(
     case "route":
       return {
         line: "The network is not paying for this right now.",
-        actions: record.funding ? [] : ["checkAgain", "cancel"],
+        actions: fundingStarted(record) ? [] : ["checkAgain", "cancel"],
       }
     case "corrupt":
-      return record.funding
+      return fundingStarted(record)
         ? {
             line: "Your funding is held at the deposit address. Keep this browser; support can recover it.",
             actions: [],

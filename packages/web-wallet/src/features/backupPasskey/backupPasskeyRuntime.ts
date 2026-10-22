@@ -8,6 +8,9 @@ import type { BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
 import { demoRotation } from "./demoRotation"
 
+/** One id per load of the page: the life of the wallet its sends are seeded under. */
+const WALLET_LIFE = crypto.randomUUID()
+
 /**
  * The name the backup passkey is created under: the account's tag, or a short form of the owner
  * for an identity without one. Either fits the user handle's name budget.
@@ -52,5 +55,6 @@ export async function buildBackupAddDeps(input: {
     store: getBackupRotationStore(),
     steps,
     settlement,
+    session: WALLET_LIFE,
   }
 }

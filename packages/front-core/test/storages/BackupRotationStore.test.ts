@@ -1,14 +1,75 @@
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it } from "vitest"
 import {
+  BACKUP_ROTATION_ATTENTIONS,
+  BACKUP_ROTATION_PHASES,
   BACKUP_ROTATION_STORAGE_KEY,
   BackupRotationStore,
   BackupRotationUnreadableError,
+  RotationStrippedError,
+  fundingLocalId,
+  moveProgress,
+  persistedRotation,
+  storeRotation,
+  stripSettled,
+  type BackupFunding,
+  type BackupRotationPhase,
   type BackupRotationRecord,
+  type BackupRotationStored,
   type IStorageAdapter,
 } from "../../src/index.js"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 const OWNER = "0xAbCdEf0000000000000000000000000000001234"
+const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`
+const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as `0x${string}`
+
+const stored = (over: Partial<BackupRotationStored> = {}): BackupRotationStored => ({
+  owner: addr(1),
+  intent: {
+    rollupVersion: "6",
+    precondition: { target: addr(2), data: "0x1234", resultHash: word(3) },
+    postcondition: { target: addr(2), data: "0x1234", resultHash: word(4) },
+    recipientCommitment: word(5),
+    owner: addr(1),
+    nonce: "7",
+    callData: "0xabcd",
+    accountGasLimits: word(8),
+  },
+  sharedSecretSalt: word(9),
+  nonce: "7",
+  builtOver: {
+    l2Address: word(10),
+    rollupVersion: "6",
+    publicKey: { x: "11", y: "12" },
+    resolverOperator: addr(13),
+  },
+  expectedKeys: [{ key: { qx: word(14), qy: word(15) }, metadata: "0x" }],
+  implementation: addr(16),
+  deployArgs: {
+    implementation: addr(16),
+    intentHash: word(17),
+    recoveryCommitment: word(18),
+    rollupVersion: "6",
+    resweepable: false,
+    forwardingTable: addr(19),
+  },
+  sipa: addr(20),
+  add: { pubkey: { qx: word(21), qy: word(22) }, credentialId: "0x2324", envelope: "0x25" },
+  signature: "0x26",
+  ...over,
+})
+
+const funding = (over: Partial<BackupFunding> = {}): BackupFunding => ({
+  attemptId: "attempt-1",
+  localId: fundingLocalId("attempt-1"),
+  sentAt: 5,
+  session: "life-1",
+  txHash: word(30),
+  expiresAtMs: 99,
+  outcome: "pending",
+  ...over,
+})
 
 const record = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord => ({
   owner: OWNER,
@@ -23,7 +84,8 @@ const record = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord 
     securityKey: false,
   },
   plan: { address: "0x22", fundingAmount: "2000", credited: "1400", approvals: 1, moves: 2 },
-  approval: { operation: "0x01", signature: "0x02" },
+  rotation: stored(),
+  fundings: [],
   createdAt: 1,
   updatedAt: 1,
   ...over,
@@ -70,6 +132,81 @@ describe("BackupRotationStore", () => {
     expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toContain("published")
   })
 
+  it("round-trips every phase and every attention reason with its fields", async () => {
+    const full = (phase: BackupRotationPhase): BackupRotationRecord =>
+      record({
+        phase,
+        fromBlock: 100,
+        publish: {
+          txHash: word(40),
+          l2Block: 12,
+          count: 2,
+          lastAt: 50,
+          history: [{ txHash: word(40), l2Block: 12, at: 50 }],
+        },
+        fundings: [
+          funding({ outcome: "never-sent", txHash: undefined, expiresAtMs: undefined }),
+          funding({ attemptId: "attempt-2", localId: fundingLocalId("attempt-2") }),
+          funding({
+            attemptId: "attempt-3",
+            localId: fundingLocalId("attempt-3"),
+            outcome: "swept",
+          }),
+        ],
+        installed: { blockHash: word(41) },
+        sweep: { index: "3", blockHash: word(42), credited: "1400" },
+        unswept: true,
+        recovery: { txHash: word(43) },
+        reroot: { batch: word(44), switched: true, rebound: true, receiveCode: false },
+        move: {
+          runs: [
+            {
+              plannedAt: 60,
+              m: 2,
+              depositBound: true,
+              chunks: [
+                {
+                  token: addr(50),
+                  amount: "700",
+                  state: "included",
+                  txHash: word(45),
+                  expiresAtMs: 70,
+                  inclusion: { blockNumber: 9, blockHash: "0x99" },
+                  effect: "reverted",
+                },
+                {
+                  token: addr(50),
+                  amount: "700",
+                  state: "claimed",
+                  claim: { id: "send-1", session: "life-1" },
+                },
+                { token: addr(50), amount: "700", state: "planned" },
+              ],
+            },
+          ],
+        },
+      })
+    for (const phase of BACKUP_ROTATION_PHASES) {
+      const saved =
+        phase === "attention"
+          ? BACKUP_ROTATION_ATTENTIONS.map((attention) => ({
+              ...full(phase),
+              attention,
+              suspended: "funded" as const,
+            }))
+          : [full(phase)]
+      for (const r of saved) {
+        const storage = new InMemoryStorageAdapter()
+        await new BackupRotationStore(storage).put(r)
+        expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(r)
+      }
+    }
+  })
+
+  it("reads an empty store as absent", async () => {
+    expect(await new BackupRotationStore(new InMemoryStorageAdapter()).get(OWNER)).toBeNull()
+  })
+
   it("rejects a write storage refuses, so nothing acts on an unsaved record", async () => {
     const store = new BackupRotationStore(new FailingStorage())
     await expect(store.put(record())).rejects.toThrow("disk full")
@@ -101,6 +238,7 @@ describe("BackupRotationStore", () => {
   it("fails closed over saved text that is empty or holds a value of the wrong shape", async () => {
     const key = OWNER.toLowerCase()
     const saved = record()
+    const signed = record({ phase: "signed" })
     for (const text of [
       "",
       "[]",
@@ -109,14 +247,42 @@ describe("BackupRotationStore", () => {
       blob("0x99", saved),
       blob(key, { ...saved, phase: "typo" }),
       blob(key, { ...saved, phase: "attention" }),
-      blob(key, { ...saved, phase: "signed", plan: undefined }),
-      blob(key, { ...saved, phase: "signed", approval: undefined }),
-      blob(key, { ...saved, approval: { operation: 7, signature: "0x02" } }),
+      blob(key, { ...saved, fundings: undefined }),
+      blob(key, { ...saved, fundings: [{ ...funding(), outcome: "lost" }] }),
+      blob(key, { ...saved, fundings: [{ ...funding(), session: undefined }] }),
+      blob(key, { ...saved, fundings: [{ ...funding(), txHash: "0x30" }] }),
+      blob(key, { ...signed, plan: undefined }),
+      blob(key, { ...signed, rotation: undefined }),
+      blob(key, { ...signed, rotation: stored({ signature: undefined }) }),
+      blob(key, { ...signed, rotation: stored({ sharedSecretSalt: undefined }) }),
+      blob(key, { ...signed, rotation: stored({ sharedSecretSalt: `0x${"ff".repeat(32)}` }) }),
+      blob(key, { ...signed, rotation: stored({ add: { ...stored().add, envelope: undefined } }) }),
+      blob(key, { ...signed, rotation: stored({ sipa: "0x20" }) }),
+      blob(key, { ...signed, rotation: stored({ nonce: "seven" }) }),
+      blob(key, {
+        ...signed,
+        rotation: stored({ intent: { ...stored().intent, callData: "0xabc" } }),
+      }),
       blob(key, { ...saved, plan: { ...saved.plan, fundingAmount: "oops" } }),
-      blob(key, { ...saved, funding: { sentAt: "soon" } }),
+      blob(key, { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } }),
+      blob(key, { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } }),
+      blob(key, { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } }),
+      blob(key, {
+        ...saved,
+        move: {
+          runs: [
+            {
+              plannedAt: 1,
+              m: 1,
+              depositBound: false,
+              chunks: [{ token: "t", amount: "1", state: "sent" }],
+            },
+          ],
+        },
+      }),
       blob(key, { ...saved, backup: { ...saved.backup, prfSlot: "third" } }),
       blob(key, { ...saved, backup: { ...saved.backup, envelopeHex: undefined } }),
-      blob(key, { ...saved, phase: "signed", backup: { ...saved.backup, envelopeHex: "zz" } }),
+      blob(key, { ...signed, backup: { ...saved.backup, envelopeHex: "zz" } }),
       blob(key, { ...saved, backup: { ...saved.backup, envelopeHex: "01".repeat(61) } }),
     ]) {
       const storage = new InMemoryStorageAdapter()
@@ -127,11 +293,12 @@ describe("BackupRotationStore", () => {
     }
   })
 
-  it("reads a finished record back without its envelope and approval", async () => {
+  it("reads a finished record back without its envelope, signature and salt", async () => {
     const key = OWNER.toLowerCase()
     const storage = new InMemoryStorageAdapter()
-    const finished = record({ phase: "done", approval: undefined })
-    delete finished.backup.envelopeHex
+    const finished = stripSettled(
+      record({ phase: "done", fundings: [funding({ outcome: "swept" })] }),
+    )
     await storage.setItem(BACKUP_ROTATION_STORAGE_KEY, blob(key, finished))
     expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(finished)
   })
@@ -145,12 +312,12 @@ describe("BackupRotationStore", () => {
     )
     const store = new BackupRotationStore(storage)
     await expect(store.get(OWNER)).rejects.toThrow(BackupRotationUnreadableError)
-    const repaired = record({ phase: "published", funding: { sentAt: 5 } })
+    const repaired = record({ phase: "published", fundings: [funding()] })
     await storage.setItem(
       BACKUP_ROTATION_STORAGE_KEY,
       JSON.stringify({
         [key]: repaired,
-        "0x22": record({ owner: "0x22", plan: undefined, approval: undefined }),
+        "0x22": record({ owner: "0x22", plan: undefined, rotation: undefined }),
       }),
     )
     expect(await store.get(OWNER)).toEqual(repaired)
@@ -201,5 +368,131 @@ describe("BackupRotationStore", () => {
     await store.put(record())
     await store.remove(OWNER)
     expect(seen).toEqual([1, 0])
+  })
+})
+
+describe("stripSettled", () => {
+  it("drops the signature and the envelope, and the salt once every funding was swept or lost", () => {
+    const done = stripSettled(record({ phase: "done", fundings: [funding({ outcome: "swept" })] }))
+    expect(done.backup.envelopeHex).toBeUndefined()
+    expect(done.rotation?.signature).toBeUndefined()
+    expect(done.rotation?.add.envelope).toBeUndefined()
+    expect(done.rotation?.sharedSecretSalt).toBeUndefined()
+    expect(done.rotation?.sipa).toBe(addr(20))
+    expect(done.rotation?.deployArgs.intentHash).toBe(word(17))
+    expect(done.fromBlock).toBe(record().fromBlock)
+  })
+
+  it("keeps the salt while a funding is final with no sweep to take it", () => {
+    const landing = stripSettled(
+      record({ phase: "done", fundings: [funding({ outcome: "mined" })] }),
+    )
+    expect(landing.rotation?.sharedSecretSalt).toBe(word(9))
+    expect(landing.rotation?.signature).toBeUndefined()
+  })
+
+  it("keeps the salt while a listed funding is still pending, and drops it once it resolves", () => {
+    const open = stripSettled(
+      record({
+        phase: "done",
+        fundings: [funding({ outcome: "mined" }), funding({ attemptId: "attempt-2" })],
+      }),
+    )
+    expect(open.rotation?.sharedSecretSalt).toBe(word(9))
+    expect(open.rotation?.signature).toBeUndefined()
+    const resolved = stripSettled({
+      ...open,
+      fundings: open.fundings.map((f) => ({ ...f, outcome: "dead" as const })),
+    })
+    expect(resolved.rotation?.sharedSecretSalt).toBeUndefined()
+  })
+
+  it("keeps the salt while money sits unswept at the deposit address", () => {
+    const parked = stripSettled(
+      record({
+        phase: "attention",
+        attention: "stranded",
+        suspended: "done",
+        unswept: true,
+        fundings: [funding({ outcome: "swept" })],
+      }),
+    )
+    expect(parked.rotation?.sharedSecretSalt).toBe(word(9))
+    expect(parked.rotation?.signature).toBeUndefined()
+    expect(
+      stripSettled({ ...parked, unswept: undefined }).rotation?.sharedSecretSalt,
+    ).toBeUndefined()
+  })
+
+  it("leaves a record with no rotation as it is, minus the envelope", () => {
+    const r = record({ phase: "created", rotation: undefined, plan: undefined })
+    expect(stripSettled(r)).toEqual({ ...r, backup: { ...r.backup, envelopeHex: undefined } })
+  })
+})
+
+describe("the stored rotation", () => {
+  it("round-trips the sdk's rotation through JSON", () => {
+    const persisted = persistedRotation(stored())
+    expect(persisted.nonce).toBe(7n)
+    expect(persisted.intent.rollupVersion).toBe(6n)
+    expect(persisted.builtOver.publicKey).toEqual({ x: 11n, y: 12n })
+    expect(persisted.sharedSecretSalt).toBeInstanceOf(Fr)
+    expect(persisted.sharedSecretSalt.toString()).toBe(word(9))
+    expect(persisted.deployArgs.rollupVersion).toBe(6n)
+    expect(JSON.parse(JSON.stringify(storeRotation(persisted)))).toEqual(stored())
+  })
+
+  it("refuses to rebuild a rotation whose salt, signature or envelope left the record", () => {
+    expect(() => persistedRotation(stored({ sharedSecretSalt: undefined }))).toThrow(
+      RotationStrippedError,
+    )
+    expect(() => persistedRotation(stored({ signature: undefined }))).toThrow("signature")
+    expect(() =>
+      persistedRotation(stored({ add: { ...stored().add, envelope: undefined } })),
+    ).toThrow("envelope")
+  })
+})
+
+describe("moveProgress", () => {
+  it("counts the latest run's included or mined chunks over its plan", () => {
+    const chunk = (state: "planned" | "submitted" | "included" | "mined") => ({
+      token: "t",
+      amount: "1",
+      state,
+    })
+    expect(moveProgress({ move: undefined })).toBeUndefined()
+    expect(
+      moveProgress({
+        move: {
+          runs: [
+            { plannedAt: 1, m: 1, depositBound: false, chunks: [chunk("mined")] },
+            {
+              plannedAt: 2,
+              m: 3,
+              depositBound: true,
+              chunks: [chunk("mined"), chunk("included"), chunk("submitted")],
+            },
+          ],
+        },
+      }),
+    ).toEqual({ included: 2, total: 3, depositBound: true })
+  })
+
+  it("counts an included chunk whose transfer reverted as nothing moved", () => {
+    const chunk = { token: "t", amount: "1", state: "included" as const }
+    expect(
+      moveProgress({
+        move: {
+          runs: [
+            {
+              plannedAt: 1,
+              m: 2,
+              depositBound: false,
+              chunks: [chunk, { ...chunk, effect: "reverted" }],
+            },
+          ],
+        },
+      }),
+    ).toEqual({ included: 1, total: 2, depositBound: false })
   })
 })
