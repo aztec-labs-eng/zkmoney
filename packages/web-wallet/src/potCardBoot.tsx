@@ -6,6 +6,7 @@ import { resolveBootConfig } from "./config/env"
 import { profileFetch } from "./config/profilePrefetch"
 import { PotCardView } from "./features/paylink/PotCardView"
 import { usePotCard } from "./features/paylink/potCard"
+import { CARD_LINK_MARK } from "./features/paylink/cardLinkWorker"
 
 import "../../design-system/src/styles/styles.css"
 import "./ui/shell.css"
@@ -52,7 +53,7 @@ function PotCard({
     setFirstMs(ms)
     console.info(`[pot-card] first amount after ${ms} ms`)
   }, [numbers, firstMs])
-  const url = `${walletOrigin}/link#${fragment}`
+  const url = `${walletOrigin}/link?${CARD_LINK_MARK}=1#${fragment}`
   return (
     <div className="ww-pot-card-frame" data-first-amount-ms={firstMs}>
       <PotCardView params={params} numbers={numbers} error={error} compact>

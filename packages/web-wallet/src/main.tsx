@@ -5,6 +5,7 @@ import { prefetchProfile } from "./config/profilePrefetch"
 import { captureLandingSource } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { POT_CARD_PATH } from "./features/paylink/potCardPath"
+import { registerCardLinkWorker } from "./features/paylink/cardLinkWorker"
 import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
 import { UnsupportedBrowser } from "./ui/UnsupportedBrowser"
 
@@ -46,7 +47,10 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 
 const missing = missingBrowserFeatures()
 captureLandingSource()
-if (location.pathname !== RESET_PATH && missing.length === 0) prefetchProfile()
+if (location.pathname !== RESET_PATH && missing.length === 0) {
+  prefetchProfile()
+  registerCardLinkWorker()
+}
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
