@@ -420,9 +420,9 @@ export type OxideTokenSandboxOptions = {
   relayerAccountIndex?: number
   /** Human-readable amount to seed the relayer's private balance with via L1 deposit + stored unclaimed deposit. Default `"1000"`. */
   initialFundHuman?: string
-  /** The underlying's `name()`, which the token's immutables take. Default `"BOLD"`. */
+  /** The underlying's `name()`, which the token's immutables take. Default `"DAI"`. */
   tokenName?: string
-  /** The underlying's `symbol()`, which the token's immutables take. Default `"BOLD"`. */
+  /** The underlying's `symbol()`, which the token's immutables take. Default `"DAI"`. */
   tokenSymbolOnChain?: string
   /** Forwarded to `setupTest`. Default `false` (matches all current token tests). */
   simulatedSimulations?: boolean
@@ -448,8 +448,8 @@ export async function setupOxideTokenSandbox(
     holderAccountIndex = 2,
     relayerAccountIndex = 0,
     initialFundHuman = "1000",
-    tokenName = "BOLD",
-    tokenSymbolOnChain = "BOLD",
+    tokenName = "DAI",
+    tokenSymbolOnChain = "DAI",
   } = opts
 
   const setup = await setupTest()

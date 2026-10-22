@@ -46,17 +46,17 @@ vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
 }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
-  const { mockLoadDepositFacts } = await import("./support/depositTokens")
-  return mockLoadDepositFacts(importOriginal, () => undefined)
+  const { mockLoadDepositFacts, savingsRowTokens } = await import("./support/depositTokens")
+  const tokens = savingsRowTokens()
+  return mockLoadDepositFacts(importOriginal, () => tokens)
 })
 
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+const { ROW_DAI: DAI, ROW_SUSDS: SUSDS } = await import("./support/depositTokens")
 
 const SIPA = `0x${"5a".repeat(20)}` as const
-const DAI = `0x${"da".repeat(20)}` as const
-const SUSDS = `0x${"5d".repeat(20)}` as const
 const deposits = SIPADepositStore.get(webStorage)
 
 function Feed() {
