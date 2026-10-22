@@ -180,12 +180,16 @@ describe("profile lineage", () => {
     expectedVersion,
   })
 
-  it("deduplicates the first generation profile used as both anchor and predecessor", async () => {
+  it("uses the generation anchor without reading the deployment predecessor", async () => {
     const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
     const v5Reference = reference(V5_URL, v5.profileId, v5.current)
     const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
     v6.shared.previousGenerationProfile = v5Reference
-    v6.versions[v6.current].predecessorProfile = v5Reference
+    v6.versions[v6.current].predecessorProfile = reference(
+      V6_PREDECESSOR_URL,
+      v6.profileId,
+      "0.0.9",
+    )
     const fetchImpl = fetchDocs({ [V6_CURRENT_URL]: v6, [V5_URL]: v5 })
 
     const boot = await resolveWalletProfile({
@@ -200,55 +204,40 @@ describe("profile lineage", () => {
       versionId: "0.0.2",
       nodeUrl: "https://v5-node.example",
     })
+    expect(boot.sourceRollupIssues).toEqual([])
   })
 
-  it("walks intra-generation predecessors while retaining the previous-generation anchor", async () => {
+  it("walks previous-generation anchors", async () => {
     const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
     const v5Reference = reference(V5_URL, v5.profileId, v5.current)
-    const predecessor = singleVersionProfile(
-      v5,
-      "staging-v6",
-      "0.1.0",
-      "https://v6-old-node.example",
-    )
-    predecessor.shared.previousGenerationProfile = v5Reference
-    predecessor.versions[predecessor.current].predecessorProfile = v5Reference
-    const predecessorReference = reference(
-      V6_PREDECESSOR_URL,
-      predecessor.profileId,
-      predecessor.current,
-    )
-    const current = singleVersionProfile(
-      predecessor,
-      "staging-v6",
-      "0.2.0",
-      "https://v6-current-node.example",
-    )
-    current.shared.previousGenerationProfile = v5Reference
-    current.versions[current.current].predecessorProfile = predecessorReference
+    const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
+    v6.shared.previousGenerationProfile = v5Reference
+    const v6Reference = reference(V6_PREDECESSOR_URL, v6.profileId, v6.current)
+    const current = singleVersionProfile(v6, "staging-v7", "0.1.0", "https://v7-node.example")
+    current.shared.previousGenerationProfile = v6Reference
 
     const boot = await resolveWalletProfile({
       profileUrl: V6_CURRENT_URL,
-      expectedProfileId: "staging-v6",
+      expectedProfileId: "staging-v7",
       network: "testnet",
       fetchImpl: fetchDocs({
         [V6_CURRENT_URL]: current,
-        [V6_PREDECESSOR_URL]: predecessor,
+        [V6_PREDECESSOR_URL]: v6,
         [V5_URL]: v5,
       }),
     })
 
     expect(boot.sourceRollups.map(({ nodeUrl }) => nodeUrl)).toEqual([
-      "https://v6-old-node.example",
+      "https://v6-node.example",
       "https://v5-node.example",
     ])
     expect(boot.sourceRollups[0]?.contracts.contracts.claimFpc?.address).toBe(
-      predecessor.versions[predecessor.current].contracts.claimFpc.address,
+      v6.versions[v6.current].contracts.claimFpc.address,
     )
   })
 
-  it("preserves every portal pin when historical deployments share a node", async () => {
-    const olderUrl = "https://config.example/profiles/v6/0.1.0.json"
+  it("preserves every portal pin when historical generations share a node", async () => {
+    const olderUrl = "https://config.example/profiles/v5/0.1.0.json"
     const newerUrl = "https://config.example/profiles/v6/0.2.0.json"
     const olderPortal = `0x${"11".repeat(20)}`
     const newerPortal = `0x${"22".repeat(20)}`
@@ -259,7 +248,7 @@ describe("profile lineage", () => {
     }
 
     const older = setPortal(
-      singleVersionProfile(stagingDoc(), "staging-v6", "0.1.0", sourceNode),
+      singleVersionProfile(stagingDoc(), "staging-v5", "0.1.0", sourceNode),
       olderPortal,
     )
     const olderReference = reference(olderUrl, older.profileId, older.current)
@@ -267,7 +256,7 @@ describe("profile lineage", () => {
       singleVersionProfile(stagingDoc(), "staging-v6", "0.2.0", sourceNode),
       newerPortal,
     )
-    newer.versions[newer.current].predecessorProfile = olderReference
+    newer.shared.previousGenerationProfile = olderReference
     const newerReference = reference(newerUrl, newer.profileId, newer.current)
     const current = singleVersionProfile(
       stagingDoc(),
@@ -276,7 +265,6 @@ describe("profile lineage", () => {
       "https://v7-node.example",
     )
     current.shared.previousGenerationProfile = newerReference
-    current.versions[current.current].predecessorProfile = newerReference
 
     const boot = await resolveWalletProfile({
       profileUrl: V6_CURRENT_URL,
@@ -300,7 +288,7 @@ describe("profile lineage", () => {
   it("reports a referenced document whose immutable version does not match", async () => {
     const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
     const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
-    v6.versions[v6.current].predecessorProfile = reference(V5_URL, v5.profileId, "0.0.1")
+    v6.shared.previousGenerationProfile = reference(V5_URL, v5.profileId, "0.0.1")
 
     const boot = await resolveWalletProfile({
       profileUrl: V6_CURRENT_URL,
@@ -312,7 +300,7 @@ describe("profile lineage", () => {
     expect(boot.sourceRollups).toEqual([])
     expect(boot.sourceRollupIssues).toEqual([
       {
-        reference: v6.versions[v6.current].predecessorProfile,
+        reference: v6.shared.previousGenerationProfile,
         code: "INVALID_PROFILE",
         message: expect.stringMatching(/names current "0\.0\.2".*expects "0\.0\.1"/),
       },
@@ -325,7 +313,7 @@ describe("profile lineage", () => {
   ])("boots without a historical profile that %s", async (_case, historical, code) => {
     const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
     const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
-    v6.versions[v6.current].predecessorProfile = reference(V5_URL, v5.profileId, v5.current)
+    v6.shared.previousGenerationProfile = reference(V5_URL, v5.profileId, v5.current)
     const docs = {
       [V6_CURRENT_URL]: v6,
       ...(historical === undefined ? {} : { [V5_URL]: historical }),
@@ -346,7 +334,7 @@ describe("profile lineage", () => {
   it("boots when a historical profile is unreachable", async () => {
     const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
     const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
-    v6.versions[v6.current].predecessorProfile = reference(V5_URL, v5.profileId, v5.current)
+    v6.shared.previousGenerationProfile = reference(V5_URL, v5.profileId, v5.current)
     const liveFetch = fetchDocs({ [V6_CURRENT_URL]: v6 })
     const fetchImpl: typeof fetch = async (request, init) => {
       const url =
@@ -369,29 +357,6 @@ describe("profile lineage", () => {
     expect(boot.versionId).toBe("0.1.0")
     expect(boot.sourceRollupIssues).toMatchObject([
       { code: "UNREACHABLE", message: expect.stringContaining("connection refused") },
-    ])
-  })
-
-  it("keeps resolving independent references after one fetch fails", async () => {
-    const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
-    const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
-    v6.shared.previousGenerationProfile = reference(V5_URL, v5.profileId, v5.current)
-    v6.versions[v6.current].predecessorProfile = reference(
-      V6_PREDECESSOR_URL,
-      v6.profileId,
-      "0.0.9",
-    )
-
-    const boot = await resolveWalletProfile({
-      profileUrl: V6_CURRENT_URL,
-      expectedProfileId: "staging-v6",
-      network: "testnet",
-      fetchImpl: fetchDocs({ [V6_CURRENT_URL]: v6, [V5_URL]: v5 }),
-    })
-
-    expect(boot.sourceRollups.map(({ nodeUrl }) => nodeUrl)).toEqual(["https://v5-node.example"])
-    expect(boot.sourceRollupIssues).toMatchObject([
-      { reference: { profileUrl: V6_PREDECESSOR_URL }, code: "NOT_FOUND" },
     ])
   })
 })

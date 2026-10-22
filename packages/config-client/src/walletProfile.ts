@@ -185,17 +185,15 @@ function distinctSourceRollups(sources: readonly WalletSourceRollup[]): WalletSo
   return [...found.values()]
 }
 
-/** Resolve the immutable profile graph without treating a mutable current.json as history. */
+/** Resolve immutable previous-generation profiles without treating a mutable current.json as history. */
 async function resolveLineage(
   profile: ConfigProfile,
-  version: ConfigVersion,
   options: ResolveLineageOptions,
 ): Promise<{
   sourceRollups: WalletSourceRollup[]
   issues: WalletSourceRollupIssue[]
 }> {
   const queue: ConfigProfileReference[] = []
-  if (version.predecessorProfile) queue.push(version.predecessorProfile)
   if (profile.shared.previousGenerationProfile) queue.push(profile.shared.previousGenerationProfile)
 
   const seen = new Set<string>()
@@ -247,7 +245,6 @@ async function resolveLineage(
         })
       }
 
-      if (source.version.predecessorProfile) queue.push(source.version.predecessorProfile)
       if (sourceProfile.shared.previousGenerationProfile) {
         queue.push(sourceProfile.shared.previousGenerationProfile)
       }
@@ -274,7 +271,7 @@ async function withLineage(
   resolved: ResolvedWalletProfile,
   input: ResolveWalletProfileInput,
 ): Promise<ResolvedWalletProfile> {
-  const referenced = await resolveLineage(resolved.profile, resolved.version, {
+  const referenced = await resolveLineage(resolved.profile, {
     network: input.network,
     activeNodeUrl: resolved.nodeUrl,
     fetchImpl: input.fetchImpl,
