@@ -9,6 +9,7 @@ import {
   upgradeRecipients,
   upgradeRunsOf,
   upgradeRunStatus,
+  upgradeRunValue,
   type UpgradeLeg,
 } from "../../src/core/migration/upgradeRuns"
 
@@ -47,7 +48,7 @@ const deposit = (sipa: string, phase: SIPADepositPhase, over: Partial<SIPADeposi
       ...(phase === "claimed" ? { endTime: 1_200 } : {}),
       ...over,
     } as SIPADepositRecord,
-  }) as ActivityItem
+  } as ActivityItem)
 
 describe("upgrade runs", () => {
   it("joins each batch to its deposit by recipient, first batch first, once a batch is sent", () => {
@@ -159,5 +160,55 @@ describe("upgrade runs", () => {
     expect(
       upgradeRunStatus(runOf(batch("proof", "received"), deposit("0xproof", "claimed"))),
     ).toBeUndefined()
+  })
+})
+
+describe("upgrade dollar values", () => {
+  const mainToken = "0xDai"
+  const savingsToken = "0xSavings"
+  const pricing = { mainToken, savingsToken, sharePrice: (125n * DAI) / 100n }
+  const run = (tokenAddress: string, extra: Partial<SIPADepositRecord> = {}) =>
+    upgradeRunsOf([
+      batch("proof", "received"),
+      deposit("0xproof", "claimed", {
+        tokenAddress: tokenAddress as `0x${string}`,
+        netAmount: String(40n * DAI),
+        ...extra,
+      }),
+    ])[0]!
+
+  it("prices credited sUSDS shares with the existing vault price", () => {
+    expect(upgradeRunValue(run(savingsToken), pricing)).toBe(50n * DAI)
+  })
+
+  it("keeps a DAI credit in dollars, including a converted sUSDS refund", () => {
+    expect(upgradeRunValue(run(mainToken.toUpperCase()), pricing)).toBe(40n * DAI)
+    expect(
+      upgradeRunValue(run(savingsToken, { rowToken: mainToken as `0x${string}` }), pricing),
+    ).toBe(40n * DAI)
+  })
+
+  it("shows no dollar value before the credited denomination or Savings price is known", () => {
+    expect(upgradeRunValue(run(savingsToken), { mainToken, savingsToken })).toBeUndefined()
+    expect(upgradeRunValue(run("0xUnknown"), pricing)).toBeUndefined()
+    expect(upgradeRunValue(run(mainToken, { netAmount: undefined }), pricing)).toBeUndefined()
+    expect(upgradeRunValue(upgradeRunsOf([batch("proof", "sent")])[0]!, pricing)).toBeUndefined()
+  })
+
+  it("values each leg before adding them and excludes a recovered deposit", () => {
+    const mixed = upgradeRunsOf([
+      batch("proof", "received"),
+      batch("remaining-0", "received"),
+      deposit("0xproof", "claimed", {
+        tokenAddress: mainToken as `0x${string}`,
+        netAmount: String(10n * DAI),
+      }),
+      deposit("0xremaining-0", "claimed", {
+        tokenAddress: savingsToken as `0x${string}`,
+        netAmount: String(40n * DAI),
+      }),
+    ])[0]!
+    expect(upgradeRunValue(mixed, pricing)).toBe(60n * DAI)
+    expect(upgradeRunValue(run(savingsToken, { phase: "recovered" }), pricing)).toBe(0n)
   })
 })

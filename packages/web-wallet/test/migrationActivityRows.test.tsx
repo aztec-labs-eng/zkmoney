@@ -62,8 +62,8 @@ vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))
 // No deposit row is read here, so each deposit shows at the default decimals.
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
-  const { mockLoadDepositFacts } = await import("./support/depositTokens")
-  return mockLoadDepositFacts(importOriginal, () => undefined)
+  const { mockLoadDepositFacts, singleToken, MAINNET_DAI } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () => singleToken(MAINNET_DAI))
 })
 
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
@@ -108,6 +108,7 @@ const arrival = (patch: Partial<SIPADepositRecord> = {}) =>
       l1ChainId: 31337,
       amount: "0",
       tokenSymbol: "DAI",
+      tokenAddress: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
       startTime: 2_000,
     },
   )
@@ -287,7 +288,7 @@ describe("an upgrade's row", () => {
     await batch("remaining-1", { recipient: SECOND, broadcastTx: "0xb", sentAt: 1_600 })
     await arrival({ phase: "claimed", amount: "9.9", netAmount: (99n * 10n ** 17n).toString() })
     // The row names the run's least advanced step: the second batch is still being released.
-    expect(await rows()).toEqual(["Upgrade | 1 of 2 arrived | +$19.80 | Releasing"])
+    expect(await rows()).toEqual(["Upgrade | 1 of 2 arrived | — | Releasing"])
   })
 
   it("never reads a deposit recovered to Ethereum as arrived", async () => {

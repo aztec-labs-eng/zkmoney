@@ -587,5 +587,13 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     )
   }
 
-  return { moves, balance, readPrice, quote, move, settle }
+  return {
+    assetAddress: savings.underlying ?? savings.token,
+    moves,
+    balance,
+    readPrice,
+    quote,
+    move,
+    settle,
+  }
 }

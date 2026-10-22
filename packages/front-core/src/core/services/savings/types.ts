@@ -63,6 +63,8 @@ export interface SavingsMoveRecord extends SavingsMove {
 
 /** What a front composes over its deployments; `useSavings` reads it. */
 export interface SavingsSource {
+  /** L1 asset whose shares the vault prices. */
+  assetAddress?: string
   moves: SavingsMoveStorage
   /** Where the wallet's sync writes the shares held: Main's balance store, under the Savings token. */
   balance: { scope: string; tokenAddress: string }

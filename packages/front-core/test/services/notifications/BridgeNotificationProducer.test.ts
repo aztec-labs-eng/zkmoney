@@ -18,7 +18,7 @@ import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 import { ActivityFeed } from "../../../src/core/services/bridge/BridgeActivityFeed"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 import { SIPADepositStore } from "../../../src/core/services/deposits/SIPADepositStore"
-import { upgradeRunsOf } from "../../../src/core/migration/upgradeRuns"
+import { upgradeRunsOf, upgradeRunValue } from "../../../src/core/migration/upgradeRuns"
 
 const SIPA_ADDRESS = "0x00000000000000000000000000000000000000Aa"
 const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
@@ -462,6 +462,39 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         await producer.flush()
         expect(run).toMatchObject({ arrived: 1, total: 199n * 10n ** 17n })
         expect(shown()[0]?.description).toBe("$19.90 · 1 of 2 arrived")
+      })
+
+      it("waits for the vault price and reports the credited Savings value", async () => {
+        producer.stop()
+        const mainToken = "0x" + "11".repeat(20)
+        const savingsToken = "0x" + "22".repeat(20)
+        let sharePrice: bigint | undefined
+        producer = new BridgeNotificationProducer(feed, notifications, {
+          liveRows: true,
+          upgradeValue: (run) => upgradeRunValue(run, { mainToken, savingsToken, sharePrice }),
+        })
+        producer.start()
+        const deposit = {
+          tokenAddress: savingsToken as `0x${string}`,
+          netAmount: String(40n * 10n ** 18n),
+        }
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ ...deposit, phase: "pendingClaim", endTime: undefined }),
+        ])
+        await producer.flush()
+        expect(shown()[0]?.description).toBe("— · 0 of 1 arrived")
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ ...deposit, phase: "claimed", endTime: 1_200 }),
+        ])
+        await producer.flush()
+        expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
+        sharePrice = 125n * 10n ** 16n
+        await producer.refresh()
+        expect(shown()).toMatchObject([
+          { title: "Upgrade complete", description: "$50 · 1 transfer" },
+        ])
       })
 
       it("is one live row until every batch has arrived, then one report", async () => {

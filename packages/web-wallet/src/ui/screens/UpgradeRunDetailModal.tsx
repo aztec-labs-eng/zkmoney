@@ -9,7 +9,9 @@ import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import {
   legDeposit,
-  upgradeBatchFigure,
+  upgradeLegValue,
+  upgradeRunValue,
+  type UpgradePricing,
   type UpgradeLeg,
   type UpgradeRun,
 } from "@obsidion/front-core"
@@ -29,15 +31,19 @@ export function legStatus(leg: UpgradeLeg): { label: string; badge: StatusBadgeS
 
 export function UpgradeRunDetailModal({
   run,
+  pricing,
   onViewLeg,
   onClose,
 }: {
   run: UpgradeRun
+  pricing: UpgradePricing
   /** Opens the leg's own detail sheet in place of this one. */
   onViewLeg: (leg: UpgradeLeg) => void
   onClose: () => void
 }) {
-  const figure = (amount: bigint) => usdFigure(formatUnits(amount, DEFAULT_DECIMALS))
+  const total = upgradeRunValue(run, pricing)
+  const figure = (amount: bigint | undefined) =>
+    amount === undefined ? "—" : usdFigure(formatUnits(amount, DEFAULT_DECIMALS))
   return (
     <Modal
       variant="create"
@@ -50,7 +56,7 @@ export function UpgradeRunDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          +{figure(run.total)}
+          {total === undefined ? "—" : `+${figure(total)}`}
         </GradientText>
         <small>Upgrade · {whenLabel(run.time)}</small>
       </div>
@@ -79,7 +85,7 @@ export function UpgradeRunDetailModal({
                 <b>Transfer {i + 1}</b>
               </span>
               <b className="ww-fresh__to">
-                {figure(upgradeBatchFigure(leg.batch, leg.arrival))}
+                {figure(upgradeLegValue(leg, pricing))}
                 <DepositStatusValue {...legStatus(leg)} />
               </b>
               <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
