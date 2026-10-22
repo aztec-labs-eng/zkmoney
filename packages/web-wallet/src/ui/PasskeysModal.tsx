@@ -10,6 +10,7 @@ import {
   envelopeSlot,
   parseKeyMetadata,
   resolveOxideIdentity,
+  useAccountContext,
   useAztecContext,
   useContractServiceContext,
   type ParsedKeyMetadata,
@@ -276,6 +277,7 @@ export function PasskeysModal({
 }) {
   const { contractService } = useContractServiceContext()
   const { obsidionWallet } = useAztecContext()
+  const { setObsidionAccount } = useAccountContext()
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const [reads, setReads] = useState(0)
   const pending = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
@@ -320,7 +322,11 @@ export function PasskeysModal({
     if (deps.current && sameOwner(deps.current.owner, record.owner)) return
     let stale = false
     setDepsFailed(false)
-    buildBackupFlowDeps({ wallet: obsidionWallet, owner: record.owner as Address }).then(
+    buildBackupFlowDeps({
+      wallet: obsidionWallet,
+      owner: record.owner as Address,
+      switchAccount: setObsidionAccount,
+    }).then(
       (built) => {
         if (stale) return
         deps.current = { owner: record.owner, flow: built }

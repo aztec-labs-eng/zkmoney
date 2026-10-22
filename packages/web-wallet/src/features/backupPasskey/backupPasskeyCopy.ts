@@ -114,9 +114,6 @@ export const panelCopy = {
   notCancellable:
     "This attempt cannot be dropped: money may have reached its deposit address. Keep this browser.",
   routeNotLive: "Not available on this network yet",
-  /** The record reached a step this version does not run. */
-  notYet:
-    "This version cannot finish the backup yet. Keep this browser; the next one continues from here.",
   declined: "The passkey request was closed or timed out.",
 }
 

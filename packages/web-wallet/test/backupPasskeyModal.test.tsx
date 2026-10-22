@@ -49,6 +49,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: h.contractService }),
   useAztecContext: () => ({ obsidionWallet: h.obsidionWallet }),
+  useAccountContext: () => ({ setObsidionAccount: () => {} }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: BOOTSTRAP }),

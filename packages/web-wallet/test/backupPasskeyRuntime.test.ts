@@ -10,7 +10,7 @@ vi.mock("../src/features/backupPasskey/backupRotationStore", () => ({
   getBackupRotationStore: () => ({}),
 }))
 
-const { backupUserName, sweepFunding } = await import(
+const { backupUserName, signedChangeFor, sweepFunding } = await import(
   "../src/features/backupPasskey/backupPasskeyRuntime"
 )
 
@@ -62,5 +62,32 @@ describe("sweepFunding", () => {
     expect(sweepFunding(live({ withdrawalFee: 70n }), "175")).toBeUndefined()
     expect(sweepFunding(live({ minCredited: 200n }), "175")).toBeUndefined()
     expect(sweepFunding(live({ sweepTip: 60n }), "175")).toBeUndefined()
+  })
+})
+
+describe("signedChangeFor", () => {
+  const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
+  const rotation = {
+    expectedKeys: [{ key: { qx: word(14), qy: word(15) } }],
+    builtOver: { l2Address: word(10) },
+    add: { pubkey: { qx: word(21), qy: word(22) } },
+  }
+  const root = `${word(14).slice(2)}${word(15).slice(2)}`
+
+  it("names the account the change was built over and the key it adds, for the root that signed it", () => {
+    expect(signedChangeFor(rotation, root.toUpperCase())).toEqual({
+      source: word(10),
+      add: `${word(21).slice(2)}${word(22).slice(2)}`,
+    })
+  })
+
+  it("refuses a session signed in with another passkey", () => {
+    const other = `${word(21).slice(2)}${word(22).slice(2)}`
+    expect(() => signedChangeFor(rotation, other)).toThrow("first passkey")
+    expect(() => signedChangeFor({ ...rotation, expectedKeys: [] }, root)).toThrow("first passkey")
+  })
+
+  it("refuses a record with nothing signed", () => {
+    expect(() => signedChangeFor(undefined, root)).toThrow("nothing signed")
   })
 })

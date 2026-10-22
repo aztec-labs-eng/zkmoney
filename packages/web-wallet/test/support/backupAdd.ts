@@ -13,10 +13,7 @@ import {
 import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { vi } from "vitest"
-import {
-  RotationStepUnavailableError,
-  type BackupAddDeps,
-} from "../../src/features/backupPasskey/backupPasskeyAdd"
+import type { BackupAddDeps } from "../../src/features/backupPasskey/backupPasskeyAdd"
 import type { BackupFlowDeps } from "../../src/features/backupPasskey/backupPasskeyRuntime"
 import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony, MemoryStorage } from "./fakePasskeyCeremony"
@@ -215,7 +212,7 @@ const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
 
 /**
  * Flow dependencies over an in-memory world: the sign, publish and fund steps record what they were
- * asked and move the world on; the re-root and the move refuse, as this version's do.
+ * asked and move the world on; the re-root succeeds at once and the move sends over the fake node.
  */
 export function makeFlowDeps(
   opts: { storage?: MemoryStorage; store?: BackupRotationStore; world?: Partial<World> } = {},
@@ -277,18 +274,21 @@ export function makeFlowDeps(
       await onTxHash(hash, { expiresAtMs: 5000 })
       world.receipts.set(hash, receipt(TxStatus.PENDING))
     }),
-    reroot: vi.fn(async () => {
-      throw new RotationStepUnavailableError("reroot")
-    }),
+    reroot: vi.fn(async () => ({ switched: true, rebound: true })),
     move: {
-      tokens: vi.fn(async () => {
-        throw new RotationStepUnavailableError("move")
-      }),
+      tokens: vi.fn(async () => ["tok"]),
       shape: vi.fn(async () => world.shape),
-      deposits: vi.fn(async () => ({ kind: "unknown" as const })),
-      cap: 1n,
+      deposits: vi.fn(async () => ({ kind: "exact" as const, amounts: [] })),
+      cap: 2n * DAI,
       usesLeft: vi.fn(async () => true),
-      send: vi.fn(async () => undefined),
+      // The one-key balance leaves with each chunk, as one note.
+      send: vi.fn(async (_token: string, amount: bigint, onTxHash) => {
+        const hash = nextHash()
+        await onTxHash(hash, { expiresAtMs: 5000 })
+        world.receipts.set(hash, receipt(TxStatus.PENDING))
+        const left = world.shape.balance - amount
+        world.shape = { notes: left > 0n ? [left] : [], depositTotal: 0n, balance: left }
+      }),
     },
   }
   return { deps, world, store, storage }

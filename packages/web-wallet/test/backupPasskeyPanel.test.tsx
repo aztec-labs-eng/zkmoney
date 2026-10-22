@@ -34,6 +34,7 @@ import type { BackupFlowDeps } from "../src/features/backupPasskey/backupPasskey
 import {
   OWNER,
   PLAN,
+  SIPA,
   createdRecord,
   makeFlowDeps,
   phaseLine,
@@ -166,13 +167,33 @@ const row = (label: string) => container.querySelector(`[data-row="${label}"]`)?
 const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
 const errorText = () => container.querySelector('[data-testid="backup-error"]')?.textContent
 
-const NOT_YET = "This version cannot finish the backup yet."
 const FIRST_HASH = word(0x101)
+const DONE_LINE = "Your backup passkey is ready."
+
+/** Finalizes every transaction the fake node holds, until the record is done or `cap` rounds pass. */
+async function settleMove(made: Made, cap = 40) {
+  for (let i = 0; i < cap; i++) {
+    if ((await made.store.get(OWNER))?.phase === "done") return
+    for (const hash of made.world.receipts.keys()) {
+      made.world.receipts.set(hash, receipt(TxStatus.FINALIZED))
+    }
+    await flush()
+  }
+}
 
 /** The world once the funding mined and the sweep ran, so the record moves to swept. */
-function swept(made: Made) {
+async function swept(made: Made) {
   made.world.receipts.set(FIRST_HASH, receipt(TxStatus.FINALIZED))
   made.world.sweep = { index: "1", blockNumber: 90, blockHash: word(0x90), credited: 1400n }
+  for (const funding of (await made.store.get(OWNER))?.fundings ?? []) {
+    made.world.rows.set(funding.localId, {
+      phase: "done",
+      l2TxHash: funding.txHash,
+      withdrawalId: word(0x77),
+      startTime: funding.sentAt,
+      recipient: SIPA,
+    })
+  }
 }
 
 afterEach(async () => {
@@ -218,12 +239,19 @@ describe("BackupPasskeyPanel", () => {
     expect(text()).toContain("You can close this tab and come back later")
     expect(button("Cancel")).toBeUndefined()
 
-    swept(made)
-    await untilPhase(store, "swept")
-    await untilText(NOT_YET)
-    expect(steps()).toEqual(["done", "done", "done", "current", "todo"])
-    expect((await store.get(OWNER))?.phase).toBe("swept")
+    await swept(made)
+    await untilPhase(store, "rerooted")
+    expect(deps.reroot).toHaveBeenCalledTimes(1)
+    await untilText("Moving your balance")
+    expect(steps()).toEqual(["done", "done", "done", "done", "current"])
     expect(button("Cancel")).toBeUndefined()
+    await settleMove(made)
+    expect(await store.get(OWNER)).toMatchObject({ phase: "done" })
+    expect(deps.move.send).toHaveBeenCalledTimes(2)
+    await untilText(DONE_LINE)
+    await click("Done")
+    expect(onFinished).toHaveBeenCalledTimes(1)
+    expect(await store.get(OWNER)).toBeNull()
   })
 
   it("cancels a created attempt and tells the caller", async () => {
@@ -373,16 +401,28 @@ describe("BackupPasskeyPanel", () => {
     expect(button("Cancel")).toBeUndefined()
   })
 
-  it("follows a funded attempt to swept once its sweep is final, and stops where this version ends", async () => {
+  it("follows a funded attempt through the re-root and the move to done once its sweep is final", async () => {
     const made = await mount(signedRecord({ phase: "funded", ...sent() }))
-    swept(made)
-    await untilPhase(made.store, "swept")
-    await untilText(NOT_YET)
-    expect(made.deps.reroot).toHaveBeenCalled()
-    expect(current()).toContain("Waiting for the network")
-    expect(text()).toContain("Ethereum has to finalize your funding before the key is installed")
-    expect(text()).not.toContain("Your funding is on its way.")
+    await swept(made)
+    await untilPhase(made.store, "rerooted")
+    expect(made.deps.reroot).toHaveBeenCalledTimes(1)
+    await settleMove(made)
+    expect((await made.store.get(OWNER))?.phase).toBe("done")
+    await untilText(DONE_LINE)
+  })
+
+  it("keeps the record and offers a retry when the re-root fails, and asks again on its own", async () => {
+    const made = makeFlowDeps()
+    ;(made.deps.reroot as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rebind failed"))
+    await made.store.put(signedRecord({ phase: "funded", ...sent() }))
+    await render(made, false)
+    await swept(made)
+    await untilText("Could not check, try again")
     expect(container.querySelector('[data-testid="backup-watch-retry"]')).not.toBeNull()
+    expect((await made.store.get(OWNER))?.phase).toBe("swept")
+    const asked = (made.deps.reroot as ReturnType<typeof vi.fn>).mock.calls.length
+    await flush(3)
+    expect((made.deps.reroot as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(asked)
   })
 
   it("publishes once under StrictMode, where effects run twice", async () => {
@@ -421,16 +461,6 @@ describe("BackupPasskeyPanel", () => {
     expect(current()).toContain("Waiting for the network")
   })
 
-  it("does not ask again on its own where this version ends", async () => {
-    const made = await mount(signedRecord({ phase: "funded", ...sent() }))
-    swept(made)
-    await untilPhase(made.store, "swept")
-    await untilText(NOT_YET)
-    const asked = (made.deps.reroot as ReturnType<typeof vi.fn>).mock.calls.length
-    await flush(3)
-    expect((made.deps.reroot as ReturnType<typeof vi.fn>).mock.calls.length).toBe(asked)
-  })
-
   it("starts over from a conflict by dropping the record", async () => {
     const { store } = await mount(createdRecord({ phase: "conflict" }))
     await click("Start over")
@@ -448,7 +478,7 @@ describe("BackupPasskeyPanel", () => {
     expect(await store.get(OWNER)).toBeNull()
   })
 
-  it("shows the move's progress under the step, and stops where this version ends", async () => {
+  it("shows the move's progress under the step and finishes the run", async () => {
     const made = await mount(
       signedRecord({
         phase: "moved",
@@ -466,10 +496,11 @@ describe("BackupPasskeyPanel", () => {
         },
       }),
     )
-    await untilText(NOT_YET)
+    await untilText("Moving your balance (1 of 2).")
     expect(made.deps.move.tokens).toHaveBeenCalled()
-    expect(current()).toContain("Moving your balance (1 of 2).")
     expect(steps()).toEqual(["done", "done", "done", "done", "current"])
+    await settleMove(made)
+    expect((await made.store.get(OWNER))?.phase).toBe("done")
   })
 
   it("renders each attention reason with only its permitted actions", async () => {

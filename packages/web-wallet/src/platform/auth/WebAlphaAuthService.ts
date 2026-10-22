@@ -1107,8 +1107,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** `stillOwns` is checked under the map's lock, so a cancel that landed while waiting writes nothing. */
-  async recordRecoveryMetadata(meta: RecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
-    const userHandle = this.createdHandles.get(meta.credentialId)
+  async recordRecoveryMetadata(
+    meta: RecoveryMetadata & { userHandle?: string },
+    stillOwns?: () => boolean,
+  ): Promise<void> {
+    const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     await this.identityMap.upsert(userHandle ? { ...meta, userHandle } : meta, stillOwns)
     const where = this.answerSeen(meta.credentialId)
     if (where) {

@@ -19,11 +19,7 @@ import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { tokenFigure } from "../../ui/format"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
-import {
-  BackupStepError,
-  LeftoverPasskeyError,
-  RotationStepUnavailableError,
-} from "./backupPasskeyAdd"
+import { BackupStepError, LeftoverPasskeyError } from "./backupPasskeyAdd"
 import {
   attentionCopy,
   entryCopy,
@@ -81,7 +77,6 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
 }
 
 function failureLine(error: unknown): string {
-  if (error instanceof RotationStepUnavailableError) return panelCopy.notYet
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
   try {
@@ -95,9 +90,6 @@ function failureLine(error: unknown): string {
 /** A refusal the record already shows: the step ran elsewhere, or the attempt is gone. */
 const alreadyShown = (error: unknown) =>
   error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
-
-/** A failure another resume cannot change: the chain is not asked again until the user acts. */
-const settled = (error: unknown) => error instanceof RotationStepUnavailableError
 
 /** What a resume reads off the record: a record whose key changed is resumed again. */
 const resumeKey = (record: BackupRotationRecord) =>
@@ -277,7 +269,7 @@ export function BackupPasskeyPanel({
       (err) => {
         if (stale || alreadyShown(err)) return
         warnFailure("resume failed", err)
-        setResume({ error: errorLine(err), again: !settled(err) })
+        setResume({ error: errorLine(err), again: true })
       },
     )
     return () => {
