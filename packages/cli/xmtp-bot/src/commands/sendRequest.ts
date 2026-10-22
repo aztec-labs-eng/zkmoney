@@ -2,7 +2,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import { createRequests } from "@obsidion/front-core/dist/engine/requests.js"
+import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
 import { RequestBroadcaster } from "@obsidion/front-core/dist/xmtp/RequestBroadcaster.js"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { getOrCreateWallet } from "../aztec.ts"
@@ -10,7 +10,7 @@ import { createXmtpClient } from "../xmtp.ts"
 import { NodeXmtpClient } from "../pipeline/nodeXmtpClient.ts"
 import { resolveRecipient } from "../contacts.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
-import { makeResolveTag } from "../pipeline/mount.ts"
+import { botRequests, makeResolveTag } from "../pipeline/mount.ts"
 
 export interface SendRequestOptions {
   tag: string
@@ -83,7 +83,8 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
   }
 
   // Outgoing row: listen reads it paid once a receive carrying its id lands, or declined.
-  await createRequests(storage.kv).addIfAbsent({
+  const activity = createActivity({ kv: storage.kv, networkId: () => undefined })
+  await botRequests(storage.kv, activity).addIfAbsent({
     id: requestId,
     contactTag: opts.recipient,
     amount: Number(opts.amount),

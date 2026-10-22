@@ -9,10 +9,9 @@ import {
   type Feed,
   type Registrations,
 } from "@obsidion/front-core"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { walletIdentity } from "../../features/identity/walletIdentity"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { unlistedCodeRequestIds } from "../../features/receive/receiveCode"
 import { feedSources, registrationRecords } from "./feedSources"
 
 /** The feed, from the stores and what the view knows beside them. */
@@ -31,15 +30,12 @@ export function useFeed({
 } {
   const { contacts, hydrated, failed } = useContactsDirectory()
   const records = useStore(registrationRecords())
-  const handle = loadWalletIdentity()?.handle
+  const handle = useStore(walletIdentity(), (identity) => identity.value?.handle)
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useAssetContext().balances.view, (v) => v.readAt)
   const position = useSavingsPosition().position
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const activeNetworkId = getActiveNetworkId()
-  // Codes minted without an amount; read on every render, kept while it says the same.
-  const unlistedKey = [...unlistedCodeRequestIds()].join(",")
-  const unlisted = useMemo(() => new Set(unlistedKey.split(",")), [unlistedKey])
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
   const select = useMemo(() => {
@@ -47,7 +43,6 @@ export function useFeed({
       contacts: { rows: contacts, hydrated, failed },
       registrations: { records, handle },
       registration: regSipa !== undefined ? { sipaAddress: regSipa, ts: regTs! } : undefined,
-      unlisted,
       chainNowSec: chainNow,
       activeNetworkId,
       balanceReadAt: { main: mainReadAt, savings: position?.sharesReadAt },
@@ -63,7 +58,6 @@ export function useFeed({
     handle,
     regSipa,
     regTs,
-    unlisted,
     chainNow,
     mainReadAt,
     position,

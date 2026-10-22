@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createClock } from "../../src/engine/clock"
-import { changesOf, processingStates, legacyRecords } from "../../src/engine/recordSource"
-import { memoryStore, derived, switched } from "../../src/engine/store"
+import type { SipaProcessingSource } from "../../src/core/services/bridge/BridgeActivityFeed"
+import { processingStates, legacyRecords } from "../../src/engine/recordSource"
+import { memoryStore, switched } from "../../src/engine/store"
 
 afterEach(() => vi.useRealTimers())
 
@@ -52,30 +53,37 @@ describe("legacyRecords", () => {
   })
 })
 
-describe("sources that arrive late", () => {
-  it("reads a load that finished between the first read and the subscribe", () => {
-    let loaded = false
-    const listeners = new Set<() => void>()
-    const finish = () => ((loaded = true), listeners.forEach((l) => l()))
-    const watch = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
-    const view = derived([changesOf(watch)], () => ({ loaded }))
-    expect(view.get().loaded).toBe(false)
-    finish()
-    const seen: boolean[] = []
-    view.subscribe(() => seen.push(view.get().loaded))
-    expect(view.get().loaded).toBe(true)
-    expect(seen).toEqual([true])
+describe("processingStates", () => {
+  const waiting = { reason: { kind: "checking" } }
+  const deposits = () =>
+    memoryStore({ records: [{ sipaAddress: "0xAA" }] as never[], hydrated: true })
+
+  it("uses a source that appears while watched", () => {
+    const source = memoryStore<SipaProcessingSource | undefined>(undefined)
+    const states = processingStates(deposits().readonly, source.readonly)
+    const seen: number[] = []
+    states.subscribe(() => seen.push(states.get().size))
+    expect(states.get().size).toBe(0)
+    source.set({ stateFor: () => waiting as never, subscribe: () => () => {} })
+    expect(states.get().get("0xaa")).toBe(waiting)
+    expect(seen).toEqual([1])
   })
 
-  it("uses a processing source that appears after the first read", () => {
-    const deposits = memoryStore({ records: [{ sipaAddress: "0xAA" }] as never[], hydrated: true })
-    let source: { stateFor: () => unknown; subscribe: () => () => void } | undefined = undefined
-    const states = processingStates(deposits.readonly, () => source as never)
-    states.subscribe(() => {})
-    expect(states.get().size).toBe(0)
-    const waiting = { reason: { kind: "checking" } }
-    source = { stateFor: () => waiting, subscribe: () => () => {} }
-    deposits.set({ ...deposits.get() })
+  it("reads the source again on each change it signals, and stops listening once unwatched", () => {
+    let state: unknown
+    const listeners = new Set<() => void>()
+    const observer: SipaProcessingSource = {
+      stateFor: () => state as never,
+      subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
+    }
+    const states = processingStates(deposits().readonly, memoryStore(observer).readonly)
+    state = waiting
+    const off = states.subscribe(() => {})
     expect(states.get().get("0xaa")).toBe(waiting)
+    state = undefined
+    listeners.forEach((l) => l())
+    expect(states.get().size).toBe(0)
+    off()
+    expect(listeners.size).toBe(0)
   })
 })

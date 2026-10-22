@@ -19,7 +19,7 @@ export function useNonContactRequests(): {
 } {
   const { value: allowed, setValue: setAllowed } = useConfigValue("allowNonContactRequests")
   const { contacts, hydrated, failed } = useContactsDirectory()
-  const all = useStore(requestsView())
+  const all = useStore(requestsView)
   const now = useStore(wallClock)
   // Without a current read of the contacts a requester can be classified wrongly.
   const current = hydrated && !failed

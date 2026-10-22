@@ -207,10 +207,9 @@ export function useReceiveCode(enabled: boolean) {
   // Private: a receive carrying the code's request id pays it.
   useEffect(() => {
     if (!code || payment) return
-    const view = requestsView()
     let done = false
     const check = async () => {
-      const row = view.get().find((r) => r.id === code.requestId)
+      const row = requestsView.get().find((r) => r.id === code.requestId)
       if (done || row?.status !== "fulfilled") return
       done = true
       const hash = row.fulfillmentTxHash?.toLowerCase()
@@ -228,7 +227,7 @@ export function useReceiveCode(enabled: boolean) {
     const onChange = () =>
       void check().catch((err) => console.warn("[receive] payment read failed:", err))
     onChange()
-    const unsubscribe = view.subscribe(onChange)
+    const unsubscribe = requestsView.subscribe(onChange)
     return () => {
       done = true
       unsubscribe()

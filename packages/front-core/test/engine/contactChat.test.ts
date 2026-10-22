@@ -74,7 +74,6 @@ function chat(
     {
       contacts: { rows: [], hydrated: true, failed: false },
       registrations: { records: [] },
-      unlisted: new Set(),
     },
   )
   return selectContactChat(feed, requests, contact, NOW).map((m) => [m.id, m.role, m.status])

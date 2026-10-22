@@ -11,12 +11,12 @@ import type { TokenService } from "../../../sdk/src/index.js"
 
 import {
   createRequests,
-  resolveRequests,
   type Requests,
   type StoredRequest,
 } from "../../src/engine/requests"
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { createMemoryKv } from "../../src/engine/kv"
+import { derived } from "../../src/engine/store"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
@@ -43,9 +43,6 @@ const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_
   return true
 }
 
-/** B's row as screens read it: paid once a receive carrying its id is stored. */
-const resolved = (requests: Requests, rows: Activity) =>
-  resolveRequests(requests.list.get(), { rows: rows.rows.get(), deposits: [] })
 
 describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", () => {
   // A = payer (funded), B = requester.
@@ -60,8 +57,8 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
   // B's device state.
   let requests: Requests
   let transactions: Activity
-  const findRequest = (id: string) =>
-    resolved(requests, transactions).find((r) => r.id === id)
+  /** B's row as screens read it: paid once a receive carrying its id is stored. */
+  const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
 
   beforeAll(async () => {
     const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "100" })
@@ -74,11 +71,14 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
     setActiveNetworkId("aztec-sandbox-e2e")
-    requests = createRequests(createMemoryKv())
     transactions = createActivity({
       kv: createMemoryKv(),
       networkId: () => undefined,
       onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
+    })
+    requests = createRequests({
+      kv: createMemoryKv(),
+      payments: derived([transactions.rows], (rows) => ({ rows, deposits: [] })),
     })
   }, TIMEOUT)
 

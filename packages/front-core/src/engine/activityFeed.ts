@@ -74,7 +74,7 @@ import {
   type WithdrawalExit,
 } from "./feedRules"
 import type { Loaded } from "./recordSource"
-import type { PaymentRequest } from "./requests"
+import { fulfillingReceive, type PaymentRequest } from "./requests"
 
 /** An amount in base units at its decimals. */
 export interface Money {
@@ -111,8 +111,6 @@ export interface FeedContext {
   registrations: Registrations
   /** The pending registration's own row, while it has one. */
   registration?: { sipaAddress: string; ts: number }
-  /** Lowercase request ids of codes minted without an amount: never listed. */
-  unlisted: ReadonlySet<string>
   /** Chain time; no creator recovery is offered until it is read. */
   chainNowSec?: number
   /** The active rollup's network: a link made on another is retired here. */
@@ -266,18 +264,6 @@ export function nonContactInbox(
     .sort((a, b) => b.createdAt - a.createdAt)
 }
 
-/** The receive that paid a fulfilled request, when one did. */
-export function fulfillingReceive(
-  request: Pick<PaymentRequest, "fulfillmentTxHash">,
-  rows: readonly Transaction[],
-): TokenTransaction | undefined {
-  const hash = request.fulfillmentTxHash?.toLowerCase()
-  if (!hash) return undefined
-  return rows.find(
-    (row): row is TokenTransaction => row.action === "receive" && lower(row.txHash ?? "") === hash,
-  )
-}
-
 export interface PaidLinkPayer {
   displayName: string
   contact?: ContactRow
@@ -418,7 +404,7 @@ function requestItems(
       (r) =>
         r.status === "pending" &&
         !isExpired(r, now) &&
-        !ctx.unlisted.has(lower(r.id)) &&
+        !r.unlisted &&
         (contactsCurrent ? !isFromNonContact(r, tags) : r.direction !== "incoming"),
     )
     .map((request): FeedItem => {

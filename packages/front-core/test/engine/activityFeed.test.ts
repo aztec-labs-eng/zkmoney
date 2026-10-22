@@ -121,7 +121,6 @@ function feedOf(
   return selectFeed(sources, {
     contacts: { rows: [ada], hydrated: true, failed: false },
     registrations: { records: [] },
-    unlisted: new Set(),
     ...ctx,
   })
 }
@@ -190,18 +189,21 @@ describe("selectFeed", () => {
   })
 
   it("shows only open requests a contact made, unexpired and never listed codes", () => {
-    const items = feedOf(
-      {
-        requests: [
-          request({ id: "open" }),
-          request({ id: "stranger", contactTag: "kai" }),
-          request({ id: "expired", expiresAt: NOW - 1 }),
-          request({ id: "code", direction: "outgoing", kind: "link", contactTag: "" }),
-          request({ id: "paid", status: "fulfilled" }),
-        ],
-      },
-      { unlisted: new Set(["code"]) },
-    ).items
+    const items = feedOf({
+      requests: [
+        request({ id: "open" }),
+        request({ id: "stranger", contactTag: "kai" }),
+        request({ id: "expired", expiresAt: NOW - 1 }),
+        request({
+          id: "code",
+          direction: "outgoing",
+          kind: "link",
+          contactTag: "",
+          unlisted: true,
+        }),
+        request({ id: "paid", status: "fulfilled" }),
+      ],
+    }).items
     expect(kinds(items)).toEqual(["request:open"])
     expect(items[0]).toMatchObject({ role: "incoming", direction: "out", contact: ada })
   })

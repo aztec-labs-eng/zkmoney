@@ -1,13 +1,9 @@
 import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
-import {
-  createRequests,
-  resolveRequests,
-  type RequestDirection,
-  type RequestStatus,
-} from "@obsidion/front-core/dist/engine/requests.js"
+import type { RequestDirection, RequestStatus } from "@obsidion/front-core/dist/engine/requests.js"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
+import { botRequests } from "../pipeline/mount.ts"
 
 export interface ListRequestsOptions {
   tag: string
@@ -25,10 +21,7 @@ export interface ListRequestsOptions {
 export async function runListRequests(opts: ListRequestsOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
   const activity = createActivity({ kv: storage.kv, networkId: () => undefined })
-  let rows = resolveRequests(createRequests(storage.kv).list.get(), {
-    rows: activity.rows.get(),
-    deposits: [],
-  })
+  let rows = [...botRequests(storage.kv, activity).view.get()]
 
   if (opts.status) rows = rows.filter((r) => r.status === opts.status)
   if (opts.direction) rows = rows.filter((r) => r.direction === opts.direction)

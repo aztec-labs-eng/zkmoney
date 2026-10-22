@@ -9,6 +9,7 @@ import {
   ContactStorage,
   RequestReceiver,
   createRequests,
+  memoryStore,
   TagValidationError,
   TransferEventScanner,
   createActivity,
@@ -34,6 +35,12 @@ import {
   createRequestSenderPolicy,
   createRequestStoreWrites,
 } from "../src/platform/xmtp/adapters"
+
+const memRequests = () =>
+  createRequests({
+    kv: createMemoryKv(),
+    payments: memoryStore({ rows: [], deposits: [] }).readonly,
+  })
 
 const TX_HASH = `0x${"ab".repeat(32)}`
 const SENDER_L2 = `0x${"11".repeat(32)}`
@@ -231,7 +238,7 @@ describe("createContactsByL2", () => {
 
 describe("createRequestStoreWrites", () => {
   it("lands an incoming request in the requests store and applies a decline", async () => {
-    const requests = createRequests(createMemoryKv())
+    const requests = memRequests()
     const receiver = new RequestReceiver(createRequestStoreWrites(requests))
     const announce = {
       kind: "request" as const,
@@ -248,7 +255,7 @@ describe("createRequestStoreWrites", () => {
     // Duplicate delivery is a no-op.
     expect((await receiver.process({ content: announce })).status).toBe("duplicate")
 
-    const rows = requests.list.get()
+    const rows = requests.view.get()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       id: "req-1",
@@ -271,13 +278,13 @@ describe("createRequestStoreWrites", () => {
       networkId: "aztec-dev",
     }
     expect((await receiver.process({ content: declined })).status).toBe("accepted")
-    const [row] = requests.list.get()
+    const [row] = requests.view.get()
     expect(row.status).toBe("declined")
   })
 
   it("payment-request messages route through the driver into the requests store", async () => {
     const storage = memStorage()
-    const requests = createRequests(createMemoryKv())
+    const requests = memRequests()
     const requestMessage: InboxMessage = {
       id: "r1",
       sentNs: 2_000n,
@@ -349,7 +356,7 @@ describe("requests from a sender added from a transfer", () => {
     ContactStorage.resetForTests()
     const storage = memStorage()
     const contacts = ContactStorage.get(storage)
-    const requests = createRequests(createMemoryKv())
+    const requests = memRequests()
     const receiver = new RequestReceiver(
       createRequestStoreWrites(requests),
       undefined,

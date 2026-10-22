@@ -52,7 +52,10 @@ export interface MintRequestLinkArgs {
   /** Self-broadcast L1 SIPA. Optional on the v3 fragment. */
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
-  /** Mint a compact Receive code; `requestId` must come from `randomCodeRequestId`. */
+  /**
+   * Mint a compact Receive code; `requestId` must come from `randomCodeRequestId`. One without an
+   * amount is unlisted.
+   */
   compact?: boolean
   /** A compact code's `sipaDeploymentTag` for `sipaAddress`. */
   sipaDeployment?: string
@@ -188,6 +191,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     requesterAddress: args.requesterAddress,
     sipaAddress: args.sipaAddress,
     sipaPreimage: args.sipaPreimage,
+    ...(args.compact && human === 0 ? { unlisted: true } : {}),
   }
 
   return {

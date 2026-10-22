@@ -476,7 +476,7 @@ describe("activity scenario", () => {
     expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
 
     const { requestsView } = await import("../src/platform/storage/requests")
-    const requests = requestsView().get()
+    const requests = requestsView.get()
     expect(
       new Set(
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),

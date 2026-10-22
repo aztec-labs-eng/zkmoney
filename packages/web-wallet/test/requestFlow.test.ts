@@ -1,10 +1,21 @@
 import { describe, expect, it, vi } from "vitest"
-import { createMemoryKv, createRequests, type StoredRequest } from "@obsidion/front-core"
+import {
+  createMemoryKv,
+  createRequests,
+  memoryStore,
+  type StoredRequest,
+} from "@obsidion/front-core"
 import {
   announceOutgoingRequest,
   declineIncomingRequest,
   newOutgoingRequest,
 } from "../src/features/contacts/requestFlow"
+
+const memRequests = () =>
+  createRequests({
+    kv: createMemoryKv(),
+    payments: memoryStore({ rows: [], deposits: [] }).readonly,
+  })
 
 const TOKEN = { address: "0x" + "1".repeat(64), symbol: "DAI", decimals: 9 }
 
@@ -126,7 +137,7 @@ describe("announceOutgoingRequest", () => {
 
 describe("declineIncomingRequest", () => {
   it("flips a pending incoming row to declined and signals the requester", async () => {
-    const store = createRequests(createMemoryKv())
+    const store = memRequests()
     await store.add(incomingRow())
     const signalDeclined = vi.fn().mockResolvedValue({ status: "sent", messageId: "m1" })
     const applied = await declineIncomingRequest("req-1", {
@@ -145,7 +156,7 @@ describe("declineIncomingRequest", () => {
   })
 
   it("re-declining an already-declined row is a no-op", async () => {
-    const store = createRequests(createMemoryKv())
+    const store = memRequests()
     await store.add(incomingRow({ status: "declined" }))
     const signalDeclined = vi.fn()
     const applied = await declineIncomingRequest("req-1", {
@@ -159,7 +170,7 @@ describe("declineIncomingRequest", () => {
   })
 
   it("still declines locally when the XMTP sender is absent or the signal fails", async () => {
-    const store = createRequests(createMemoryKv())
+    const store = memRequests()
     await store.add(incomingRow())
     const applied = await declineIncomingRequest("req-1", {
       store,

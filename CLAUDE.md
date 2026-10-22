@@ -250,7 +250,8 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 `derived`, `batch`, the catch-up flag, the ticking `clock`, persistent stores over a sync `KvStore`,
 error codes, and the task runtime `startRuntime`), the domain stores built on them (`balances`,
 read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
-stores only what the user did, its payment read from the chain by `resolveRequests`), and the pure
+stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
+only through `requestTransition`), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
 inputs. Background work is a runtime task with a boot stage, a cadence and persisted backoff, never

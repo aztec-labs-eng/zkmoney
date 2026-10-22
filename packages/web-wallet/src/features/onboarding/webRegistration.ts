@@ -19,12 +19,15 @@ import {
   deploymentSipaRoute,
   registrationUiState,
   resumeOxideRegistration,
+  storeFromKey,
   type NameClaimRecord,
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
   type RegistrationScheduleAnswer,
   type ResumeOptions,
+  type Sourced,
 } from "@obsidion/front-core"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
@@ -121,13 +124,23 @@ export function forgetReplacedRegistration(sipaAddress: string): void {
   walletStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
 }
 
-export function replacedRegistrations(): PendingRegistrationRecord[] {
+function decodeReplaced(raw: string | null): PendingRegistrationRecord[] {
   try {
-    const raw = walletStorage.getItem(REPLACED_KEY)
     return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []
   } catch {
     return []
   }
+}
+
+export function replacedRegistrations(): PendingRegistrationRecord[] {
+  return decodeReplaced(walletStorage.getItem(REPLACED_KEY))
+}
+
+let replaced: ReadonlyStore<Sourced<PendingRegistrationRecord[]>> | undefined
+
+/** The replaced registrations, read again on every write. */
+export function replacedRegistrationRecords(): ReadonlyStore<Sourced<PendingRegistrationRecord[]>> {
+  return (replaced ??= storeFromKey(walletStorage, REPLACED_KEY, decodeReplaced))
 }
 
 /**

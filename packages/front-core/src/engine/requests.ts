@@ -2,11 +2,14 @@ import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
 import type { SipaLinkPreimage } from "../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFulfillment"
 import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
+import type { Contact } from "../core/storages/ContactStorage"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
 import { persistentStore } from "./persistentStore"
+import { bestEffort } from "./errors"
 import type { KvStore } from "./kv"
 import { derived, type ReadonlyStore } from "./store"
+import type { Sourced } from "./legacyStore"
 
 export type RequestDirection = "outgoing" | "incoming"
 
@@ -54,6 +57,8 @@ export interface StoredRequest {
   remindedAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
+  /** A Receive code minted without an amount: kept out of the requests the feed lists. */
+  unlisted?: boolean
 }
 
 /** A request as screens read it: its status with the payment folded in. */
@@ -62,20 +67,60 @@ export interface PaymentRequest extends Omit<StoredRequest, "status"> {
 }
 
 export interface Requests {
-  /** Oldest first. */
-  readonly list: ReadonlyStore<readonly StoredRequest[]>
+  /** Every request with its status as the chain has it, oldest first. */
+  readonly view: ReadonlyStore<readonly PaymentRequest[]>
   readonly ready: Promise<void>
   get(id: string): StoredRequest | undefined
   /** Every write resolves once durable. */
   add(request: StoredRequest): Promise<void>
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest): Promise<{ inserted: boolean }>
-  /** Pending only. */
   decline(id: string): Promise<{ applied: boolean }>
   cancel(id: string): Promise<{ applied: boolean }>
-  /** Pending outgoing only. */
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   remove(id: string): Promise<void>
+}
+
+type SipaEvidence = Pick<
+  SIPADepositRecord,
+  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "claimTxHash" | "sweepTxHash"
+>
+
+/** What pays a request: the activity rows and the SIPA deposits. */
+export interface RequestPayments {
+  rows: readonly Transaction[]
+  deposits: readonly SipaEvidence[]
+}
+
+export interface RequestsDeps {
+  kv: KvStore
+  payments: ReadonlyStore<RequestPayments>
+  /** Lowercase ids of Receive codes minted without an amount, from before the flag was stored. */
+  legacyUnlisted?: () => Iterable<string>
+}
+
+/** What the user, or the payer, does to a request. */
+export type RequestEvent = { type: "decline" } | { type: "cancel" } | { type: "remind"; at: number }
+
+/**
+ * The one place a stored request changes; `undefined` leaves it as it is. Only a request that reads
+ * pending moves: a paid one stays paid whatever is done to it after, and a declined or cancelled one
+ * stays so. Only an outgoing request is reminded.
+ */
+export function requestTransition(
+  row: StoredRequest,
+  event: RequestEvent,
+  resolved: RequestStatus,
+): StoredRequest | undefined {
+  if (resolved !== "pending") return undefined
+  switch (event.type) {
+    case "decline":
+      return { ...row, status: "declined" }
+    case "cancel":
+      return { ...row, status: "cancelled" }
+    case "remind":
+      return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
+  }
 }
 
 type LegacyRequest = Omit<StoredRequest, "status"> & { status: RequestStatus }
@@ -106,38 +151,46 @@ function legacyRequests(raw: string | null): [string, StoredRequest][] {
   return [...out]
 }
 
-export function createRequests(kv: KvStore): Requests {
+function withUnlisted(
+  records: [string, StoredRequest][],
+  unlisted: ReadonlySet<string>,
+): [string, StoredRequest][] {
+  return records.map(([id, row]) => [
+    id,
+    unlisted.has(id.toLowerCase()) ? { ...row, unlisted: true } : row,
+  ])
+}
+
+export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): Requests {
   const collection = persistentStore<StoredRequest>(kv, {
     scope: "acct",
     name: "requests",
-    version: 1,
+    version: 2,
     kind: "authoritative",
     migrate: (from, saved, kv) => {
-      if (from !== undefined) throw new Error(`requests: unknown version ${from}`)
-      const records = legacyRequests(kv.getItem(REQUEST_STORAGE_KEY))
+      if (from !== undefined && from !== 1) throw new Error(`requests: unknown version ${from}`)
+      const records = from === undefined ? legacyRequests(kv.getItem(REQUEST_STORAGE_KEY)) : []
       for (const [id, row] of saved) records.push([id, row as StoredRequest])
-      return { records }
+      return { records: withUnlisted(records, new Set(legacyUnlisted?.() ?? [])) }
     },
   })
   const { records } = collection
   const list = derived([records], (map) =>
     [...map.values()].sort((a, b) => a.createdAt - b.createdAt),
   )
+  const view = derived([list, payments], resolveRequests)
   const save = (request: StoredRequest) => kv.batch(() => collection.put(request.id, request))
-  const transition = async (
-    id: string,
-    allowed: (row: StoredRequest) => boolean,
-    change: (row: StoredRequest) => StoredRequest,
-  ) => {
+  const apply = async (id: string, event: RequestEvent) => {
     const row = records.get().get(id)
-    if (!row || !allowed(row)) return { applied: false }
-    await save(change(row))
+    const resolved = view.get().find((r) => r.id === id)
+    const next = row && resolved && requestTransition(row, event, resolved.status)
+    if (!next) return { applied: false }
+    await save(next)
     return { applied: true }
   }
-  const pending = (row: StoredRequest) => row.status === "pending"
 
   return {
-    list,
+    view,
     ready: collection.ready,
     get: (id) => records.get().get(id),
     add: save,
@@ -146,36 +199,26 @@ export function createRequests(kv: KvStore): Requests {
       await save(request)
       return { inserted: true }
     },
-    decline: (id) => transition(id, pending, (row) => ({ ...row, status: "declined" })),
-    cancel: (id) => transition(id, pending, (row) => ({ ...row, status: "cancelled" })),
-    markReminded: (id, at) =>
-      transition(
-        id,
-        (row) => pending(row) && row.direction === "outgoing",
-        (row) => ({ ...row, remindedAt: at }),
-      ),
+    decline: (id) => apply(id, { type: "decline" }),
+    cancel: (id) => apply(id, { type: "cancel" }),
+    markReminded: (id, at) => apply(id, { type: "remind", at }),
     remove: (id) => kv.batch(() => collection.remove(id)),
   }
 }
 
-type SipaEvidence = Pick<
-  SIPADepositRecord,
-  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "claimTxHash" | "sweepTxHash"
->
-
 const lower = (value: string | undefined) => value?.toLowerCase()
 
 /**
- * Each request with its status as the chain has it. A migrated `paid` request is paid. An incoming
- * request is paid while a send
- * carrying its id in `Transfer.meta` has not failed. A pending outgoing one is paid by a receive
- * carrying its id, from its contact when it names one, that covers the token and amount. A claimed
- * deposit to a request link's address pays one request there, the live one before a cancelled one,
- * the newest first, and no request whose payment another already counts.
+ * Each request with its status as the chain has it, whatever the user did to it since. A migrated
+ * `paid` request is paid. An incoming request is paid while a send carrying its id in
+ * `Transfer.meta` has not failed. An outgoing one is paid by a receive carrying its id, from its
+ * contact when it names one, that covers the token and amount. A claimed deposit to a request
+ * link's address pays one request there, the live one before a cancelled one, the newest first, and
+ * no request whose payment another already counts.
  */
 export function resolveRequests(
   stored: readonly StoredRequest[],
-  payments: { rows: readonly Transaction[]; deposits: readonly SipaEvidence[] },
+  payments: RequestPayments,
 ): PaymentRequest[] {
   const byRequest = new Map<string, Transaction[]>()
   for (const tx of payments.rows) {
@@ -195,7 +238,6 @@ export function resolveRequests(
       if (send) paid.set(request.id, send.txHash || undefined)
       continue
     }
-    if (request.status !== "pending") continue
     const tag = lower(request.contactTag)
     const receive = txs.find(
       (tx): tx is TokenTransaction =>
@@ -244,20 +286,75 @@ export function receivesForRequest(
   )
 }
 
+/** The receive that paid a fulfilled request, when one did. */
+export function fulfillingReceive(
+  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  rows: readonly Transaction[],
+): TokenTransaction | undefined {
+  const hash = lower(request.fulfillmentTxHash)
+  if (!hash) return undefined
+  return rows.find(
+    (row): row is TokenTransaction => row.action === "receive" && lower(row.txHash) === hash,
+  )
+}
+
+export type ApprovalContact = Pick<Contact, "address" | "addressKind" | "autoAdded">
+
 /**
- * The payer a receive makes a full contact: it pays a pending outgoing request of this wallet's,
- * which is how a requester approves who answered.
+ * The payers to make full contacts: each sent the receive that paid an outgoing request of this
+ * wallet's, and is still a contact the wallet added. Paying a request is how a requester approves
+ * who answered.
  */
-export function payerToApprove(
+export function payersToApprove(
   requests: readonly PaymentRequest[],
-  tx: TokenTransaction,
-): string | undefined {
-  const id = lower(tx.requestId)
-  if (!id || !tx.senderL2Address) return undefined
-  const request = requests.find((r) => r.id.toLowerCase() === id && r.direction === "outgoing")
-  return request?.status === "fulfilled" && lower(request.fulfillmentTxHash) === lower(tx.txHash)
-    ? tx.senderL2Address
-    : undefined
+  rows: readonly Transaction[],
+  contacts: readonly ApprovalContact[],
+): string[] {
+  const added = new Set(
+    contacts
+      .filter((c) => c.autoAdded && (c.addressKind ?? "aztec-l2") === "aztec-l2")
+      .map((c) => c.address.toLowerCase()),
+  )
+  const payers = new Map<string, string>()
+  for (const request of requests) {
+    if (request.direction !== "outgoing" || request.status !== "fulfilled") continue
+    const tx = fulfillingReceive(request, rows)
+    if (!tx?.senderL2Address || lower(tx.requestId) !== lower(request.id)) continue
+    const payer = tx.senderL2Address
+    if (added.has(payer.toLowerCase())) payers.set(payer.toLowerCase(), payer)
+  }
+  return [...payers.values()]
+}
+
+export interface PayerApprovalDeps {
+  requests: ReadonlyStore<readonly PaymentRequest[]>
+  rows: ReadonlyStore<readonly Transaction[]>
+  contacts: ReadonlyStore<Sourced<readonly ApprovalContact[]>>
+  approve(l2Address: string): Promise<unknown>
+}
+
+/**
+ * Approves every payer `payersToApprove` names, on start and on every change of what it reads, so
+ * an approval that failed runs again. Returns the stop.
+ */
+export function watchPayerApprovals(deps: PayerApprovalDeps): () => void {
+  const due = derived(
+    [deps.requests, deps.rows, deps.contacts] as const,
+    (requests, rows, contacts) =>
+      contacts.loaded ? payersToApprove(requests, rows, contacts.value) : [],
+  )
+  const running = new Set<string>()
+  const run = () => {
+    for (const payer of due.get()) {
+      const key = payer.toLowerCase()
+      if (running.has(key)) continue
+      running.add(key)
+      void bestEffort("unknown", deps.approve(payer)).finally(() => running.delete(key))
+    }
+  }
+  const stop = due.subscribe(run)
+  run()
+  return stop
 }
 
 /** A reminder blocks the next one for this long. */

@@ -53,7 +53,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
       const [balance, contacts, pending] = await Promise.all([
         wallet.getBalance(),
         pipeline.contacts.getEntries().then((e) => e.length),
-        pipeline.resolvedRequests().filter((r) => r.status === "pending").length,
+        pipeline.requests.view.get().filter((r) => r.status === "pending").length,
       ])
       log.raw({ kind: "status", event, balance: balance.toString(), contacts, pendingRequests: pending })
     } catch (err) {

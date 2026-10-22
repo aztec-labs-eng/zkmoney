@@ -4,22 +4,26 @@
  */
 import {
   UpgradeActivity,
-  changesOf,
   derived,
   onRefundInFlightChanged,
   processingStates,
   legacyRecords,
   refundsInFlight,
+  legacyStore,
   syncCatchUp,
   type ContactActivitySources,
   type FeedSources,
   type Loaded,
   type ReadonlyStore,
   type Registrations,
+  type Sourced,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { bridgeActivityFeed, sipaProcessingObserver } from "../../features/deposit/sipaProcessing"
-import { getPendingStore, replacedRegistrations } from "../../features/onboarding/webRegistration"
+import { bridgeActivityFeed, processingObserver } from "../../features/deposit/sipaProcessing"
+import {
+  getPendingStore,
+  replacedRegistrationRecords,
+} from "../../features/onboarding/webRegistration"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
@@ -28,13 +32,21 @@ import { activityRows } from "../../platform/storage/activity"
 import { depositRecords, requestsView } from "../../platform/storage/requests"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
-function upgradesStore(): ReadonlyStore<FeedSources["upgrades"]> {
+const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
+
+function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
   const upgrades = UpgradeActivity.get(webStorage)
-  return derived([changesOf((listener) => upgrades.onChanged(listener))], () => ({
-    items: upgrades.items(),
-    recipients: upgrades.recipients(),
-    loaded: upgrades.loaded(),
-  }))
+  return legacyStore(
+    {
+      read: () => ({
+        items: upgrades.items(),
+        recipients: upgrades.recipients(),
+        loaded: upgrades.loaded(),
+      }),
+      subscribe: (listener) => upgrades.onChanged(listener),
+    },
+    NO_UPGRADES,
+  )
 }
 
 let withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>> | undefined
@@ -54,13 +66,13 @@ export function feedSources(): ReadonlyStore<FeedSources> {
   return (sources = derived(
     [
       activityRows,
-      requestsView(),
+      requestsView,
       depositRecords(),
       withdrawalRecords(),
       upgradesStore(),
       legacyRecords(getSavingsMoveStore()),
       legacyRecords(getOldVersionWithdrawalStore()),
-      processingStates(depositRecords(), sipaProcessingObserver),
+      processingStates(depositRecords(), processingObserver()),
       refunds,
       syncCatchUp.status,
       wallClock,
@@ -82,7 +94,7 @@ export function feedSources(): ReadonlyStore<FeedSources> {
       requests,
       deposits,
       withdrawals,
-      upgrades,
+      upgrades: upgrades.value,
       moves,
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
@@ -97,10 +109,10 @@ let registrations: ReadonlyStore<Registrations["records"]> | undefined
 
 /** This wallet's registrations, live and replaced. */
 export function registrationRecords(): ReadonlyStore<Registrations["records"]> {
-  return (registrations ??= derived([legacyRecords(getPendingStore())], (pending) => [
-    ...pending.records,
-    ...replacedRegistrations(),
-  ]))
+  return (registrations ??= derived(
+    [legacyRecords(getPendingStore()), replacedRegistrationRecords()] as const,
+    (pending, replaced) => [...pending.records, ...replaced.value],
+  ))
 }
 
 let contacts: ReadonlyStore<ContactActivitySources> | undefined
@@ -108,7 +120,7 @@ let contacts: ReadonlyStore<ContactActivitySources> | undefined
 /** What `recentContacts` reads: every interaction with a contact, whatever the feed shows. */
 export function contactActivity(): ReadonlyStore<ContactActivitySources> {
   return (contacts ??= derived(
-    [activityRows, requestsView(), depositRecords(), withdrawalRecords()] as const,
+    [activityRows, requestsView, depositRecords(), withdrawalRecords()] as const,
     (transactions, requests, deposits, burns) => ({
       transactions,
       requests,

@@ -11,12 +11,12 @@ import { createTransferEventSource, type TokenService } from "../../../sdk/src/i
 import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
 import {
   createRequests,
-  resolveRequests,
   type Requests,
   type StoredRequest,
 } from "../../src/engine/requests"
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { createMemoryKv } from "../../src/engine/kv"
+import { derived } from "../../src/engine/store"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import type { TokenTransaction } from "../../src/types/transactions"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
@@ -46,9 +46,6 @@ const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_
   return true
 }
 
-/** B's row as screens read it: paid once a receive carrying its id is stored. */
-const resolved = (requests: Requests, rows: Activity) =>
-  resolveRequests(requests.list.get(), { rows: rows.rows.get(), deposits: [] })
 
 describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () => {
   // A = payer (funded), B = recipient running the scanner.
@@ -63,8 +60,8 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   // B's device state.
   let requests: Requests
   let transactions: Activity
-  const findRequest = (id: string) =>
-    resolved(requests, transactions).find((r) => r.id === id)
+  /** B's row as screens read it: paid once a receive carrying its id is stored. */
+  const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
   let scanner: TransferEventScanner
   const contactsByAddr = new Map<string, string>()
   const registry = new Map<string, string>()
@@ -81,11 +78,14 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
     setActiveNetworkId(NETWORK_ID)
     const kv = createMemoryKv()
-    requests = createRequests(createMemoryKv())
     transactions = createActivity({
       kv,
       networkId: () => undefined,
       onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
+    })
+    requests = createRequests({
+      kv: createMemoryKv(),
+      payments: derived([transactions.rows], (rows) => ({ rows, deposits: [] })),
     })
 
     // The registry knows alice's real tag; "mallory" is registered to bob — so alice claiming
