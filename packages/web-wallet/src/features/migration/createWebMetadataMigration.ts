@@ -36,7 +36,7 @@ import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
-import { sourceFrozenEscrows } from "./sourceFrozenEscrows"
+import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
@@ -96,6 +96,8 @@ export async function createWebMetadataMigration(params: {
     ])
     return [...new Map([...sipas.descriptors, ...savings].map((d) => [d.messageKey, d])).values()]
   }
+  const paylinkRows = () =>
+    sourceLinkRows({ tuple: params.historic, current: params.current, storageId })
   return createMetadataMigrationSession({
     wallet: params.wallet,
     account: params.account,
@@ -192,6 +194,7 @@ export async function createWebMetadataMigration(params: {
           tuple: params.historic,
           tipRecipient: context.destination.operationExecutor,
           depositDescriptors,
+          paylinkRows,
         })
         const asset = await portalContract(client, context.destination.portal).getUnderlying()
         return new FrozenMetadataMigrationSource({
@@ -228,14 +231,13 @@ export async function createWebMetadataMigration(params: {
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,
-        escrows: () =>
+        escrows: async () =>
           sourceFrozenEscrows({
             chain:
               chain?.kind === "pxe" ? chain : { wallet: params.wallet, account: params.account },
             tuple: params.historic,
-            current: params.current,
             masterSecret: keys.secretKey,
-            storageId,
+            rows: await paylinkRows(),
           }),
         sourceSponsor: () =>
           claimSponsorContext(

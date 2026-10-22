@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 4
+export const SOURCE_GENERATION_PROTOCOL = 5
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -39,8 +39,22 @@ export interface SourceRefundCandidates {
   maxNotesPerBatch: number
   /** Decimal. */
   maxBatchAmount: string
-  candidates: { id: string; amount: string; kind: FrozenRefundKind }[]
+  /** Decimal: what deposits the portal can't refund yet hold. */
+  waiting?: string
+  candidates: {
+    id: string
+    amount: string
+    kind: FrozenRefundKind
+    /** The payment link escrow an `escrow-note` belongs to. */
+    owner?: string
+  }[]
 }
+
+/**
+ * The account's payment link rows on the source deployment, as this browser stores them. The
+ * generation rebuilds a link no funding transfer announces from its row.
+ */
+export type SourcePaylinkRows = () => Promise<unknown[]>
 
 /** An L1 operation the destination broadcasts. Only an immediate condition crosses. */
 export interface SourceL1Operation {
@@ -105,14 +119,24 @@ export interface SourceGenerationSession {
   frozenSummary(o: {
     tuple: OxideEnvTuple
     depositDescriptors: () => Promise<FrozenDepositDescriptor[]>
+    paylinkRows: SourcePaylinkRows
   }): Promise<
-    { notes: string; deposits: number; waiting: number; waitingAmount: string } | undefined
+    | {
+        notes: string
+        /** What the account's open payment links hold. */
+        links: string
+        deposits: number
+        waiting: number
+        waitingAmount: string
+      }
+    | undefined
   >
   refundRuntime(o: {
     tuple: OxideEnvTuple
     /** Paid the relayer tip: the destination's operation executor. */
     tipRecipient: string
     depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
+    paylinkRows: SourcePaylinkRows
   }): Promise<SourceRefundRuntime>
 }
 

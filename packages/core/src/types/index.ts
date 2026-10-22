@@ -576,6 +576,7 @@ export type {
   SourceGenerationSession,
   SourceL1Operation,
   SourcePasskey,
+  SourcePaylinkRows,
   SourceRefundCandidates,
   SourceRefundRuntime,
 } from "./sourceGeneration.js"

@@ -14,8 +14,12 @@ export function frozenRuntimeFromSourceGeneration(
     identity: source.identity,
     validate: (destinationAsset) => source.validate(destinationAsset),
     candidates: async (opts) => {
-      const read = await source.candidates(opts)
-      return { ...read, maxBatchAmount: BigInt(read.maxBatchAmount) }
+      const { waiting, ...read } = await source.candidates(opts)
+      return {
+        ...read,
+        maxBatchAmount: BigInt(read.maxBatchAmount),
+        ...(waiting === undefined ? {} : { waiting: BigInt(waiting) }),
+      }
     },
     build: async (selection, recipient, relayerTip) => {
       beforeBuild?.()

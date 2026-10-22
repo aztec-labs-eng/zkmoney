@@ -29,7 +29,7 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
-import { sourceFrozenEscrows } from "./sourceFrozenEscrows"
+import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSipaSources } from "./sourceSipaSources"
 import {
@@ -185,25 +185,26 @@ export async function probeAccountResiduals(
           scanHead,
         })),
       ]
+      const paylinkRows = () => sourceLinkRows({ tuple, current, storageId })
       if (chain.kind === "pxe")
         return frozenSourceSummary({
           client: publicClient,
           ...chain,
           tuple,
           depositDescriptors: allDescriptors,
-          escrows: () =>
-            sourceFrozenEscrows({ chain, tuple, current, masterSecret: msk, storageId }),
+          escrows: async () =>
+            sourceFrozenEscrows({ chain, tuple, masterSecret: msk, rows: await paylinkRows() }),
         })
       const summary = await chain.session.frozenSummary({
         tuple,
         depositDescriptors: allDescriptors,
+        paylinkRows,
       })
       return (
         summary && {
           ...summary,
           notes: BigInt(summary.notes),
-          // The v5 bundle reads no payment links.
-          links: 0n,
+          links: BigInt(summary.links),
           waitingAmount: BigInt(summary.waitingAmount),
         }
       )

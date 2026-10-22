@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   readSavingsPrice: vi.fn(),
   readSavingsVault: vi.fn(),
   savingsValue: vi.fn(),
+  escrows: vi.fn(),
+  linkRows: vi.fn(async () => ["row"]),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -61,6 +63,10 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
 }))
 vi.mock("../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
+}))
+vi.mock("../src/features/migration/sourceFrozenEscrows", () => ({
+  sourceFrozenEscrows: h.escrows,
+  sourceLinkRows: h.linkRows,
 }))
 vi.mock("../src/features/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: h.sweptDeposits,
@@ -127,10 +133,13 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
       tuple: unknown
       tipRecipient: string
       depositDescriptors: () => Promise<unknown>
+      paylinkRows: () => Promise<unknown>
     }
     expect(call.tuple).toBe(historic)
     expect(call.tipRecipient).toBe("0xexecutor")
     await expect(call.depositDescriptors()).resolves.toEqual(["d"])
+    await expect(call.paylinkRows()).resolves.toEqual(["row"])
+    expect(h.linkRows).toHaveBeenCalledWith({ tuple: historic, current, storageId: "store" })
     expect(h.sweptDeposits.mock.calls[0]![0].chain).toEqual({
       kind: "generation",
       session: { refundRuntime },
@@ -157,6 +166,11 @@ describe("createWebMetadataMigration — a source this release reads", () => {
       sourceChain: chain,
     })
     expect(h.frozenSource).not.toHaveBeenCalled()
+    await h.localSource.mock.calls[0]![0].escrows()
+    expect(h.linkRows).toHaveBeenCalledWith({ tuple: historic, current, storageId: "store" })
+    expect(h.escrows).toHaveBeenCalledWith(
+      expect.objectContaining({ chain, tuple: historic, rows: ["row"] }),
+    )
   })
 })
 
