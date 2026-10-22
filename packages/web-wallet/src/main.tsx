@@ -34,6 +34,10 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
         <div style={{ padding: 24, fontFamily: "monospace", color: "#f66" }}>
           <p>zk.money failed to start:</p>
           <pre style={{ whiteSpace: "pre-wrap" }}>{this.state.error.message}</pre>
+          <p>Reload the wallet to try again.</p>
+          <button type="button" onClick={() => location.reload()}>
+            Reload wallet
+          </button>
         </div>
       )
     }
