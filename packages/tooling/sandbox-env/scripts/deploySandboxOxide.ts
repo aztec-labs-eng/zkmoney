@@ -64,6 +64,7 @@ import {
 } from "./sandboxPaths.js"
 export { createAztecDeploymentWallet }
 import {
+  DepositSubsidyAbi,
   MockCertManagerAbi,
   MockCertManagerBytecode,
   MockNitroValidatorAbi,
@@ -86,6 +87,7 @@ import {
   DEPOSIT_SWEEP_FEE,
   METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
+  USER_OP_SWEEP_FEE,
   SipaIntent,
   deployEntryPoint,
   deployForwardingTable,
@@ -569,6 +571,60 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
     [8, 3000_00000000n],
   )
   return address
+}
+
+/** DAI the sandbox deposit subsidy holds to reimburse the relayer's gas on sweeps that meet its fee floor. */
+const SANDBOX_SUBSIDY_FUNDING = 10_000n * 10n ** 18n
+/** The least a subsidised sweep must credit on L2: 0.1 DAI, under what a backup passkey's funding leaves. */
+const SANDBOX_SUBSIDY_MIN_CREDITED = 10n ** 17n
+/** The cap is priced at this gas price or the live one, whichever is higher, so it stays at or above the
+ *  subsidy's own quote while anvil's base fee drifts. */
+const SANDBOX_SUBSIDY_GAS_PRICE_FLOOR = 10n ** 10n
+
+/**
+ * Makes the subsidy read as live to the wallet: a fee floor the user-op tip meets, a cap at or above its own
+ * quote for a user-op sweep with a clone deploy, a credit minimum, and a token balance.
+ */
+async function configureSandboxDepositSubsidy(
+  client: ExtendedViemWalletClient,
+  publicClient: ReturnType<typeof createPublicClient>,
+  args: { depositSubsidy: EthAddress; token: Address; priceFeed: EthAddress },
+): Promise<void> {
+  const subsidy = { address: args.depositSubsidy.toString() as Address, abi: DepositSubsidyAbi } as const
+  const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
+  const [sweepGas, deployGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
+    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
+    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
+    publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
+    publicClient.readContract({ ...feed, functionName: "decimals" }),
+    publicClient.readContract({ address: args.token, abi: MintableTokenAbi, functionName: "decimals" }),
+    publicClient.getGasPrice(),
+  ])
+  const usdPerEth = round[1]
+  const pricedGasPrice =
+    gasPrice > SANDBOX_SUBSIDY_GAS_PRICE_FLOOR ? gasPrice : SANDBOX_SUBSIDY_GAS_PRICE_FLOOR
+  // DepositSubsidy.quoteSubsidy's arithmetic: gas times gas price, in token units at the feed's rate.
+  const tokenWeiPerEth = (usdPerEth * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals)
+  const max = ((sweepGas + deployGas) * pricedGasPrice * tokenWeiPerEth) / 10n ** 18n
+  const waitFor = async (hash: Hex) => {
+    const receipt = await publicClient.waitForTransactionReceipt({ hash })
+    if (receipt.status !== "success") throw new Error(`deposit subsidy setup tx ${hash} reverted`)
+  }
+  await waitFor(
+    await client.writeContract({
+      ...subsidy,
+      functionName: "setDepositConfig",
+      args: [USER_OP_SWEEP_FEE, max, USER_OP_SWEEP_FEE, SANDBOX_SUBSIDY_MIN_CREDITED, 0n],
+    }),
+  )
+  await waitFor(
+    await client.writeContract({
+      address: args.token,
+      abi: MintableTokenAbi,
+      functionName: "mint",
+      args: [subsidy.address, SANDBOX_SUBSIDY_FUNDING],
+    }),
+  )
 }
 
 const MAINNET_ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" as Address
@@ -1378,6 +1434,11 @@ export async function deployLocalOxideSandbox(params: {
               beneficiaryFee: 0n,
               sweepTip: METADATA_UPDATE_SWEEP_FEE,
             },
+            {
+              intent: SipaIntent.UserOp,
+              beneficiaryFee: 0n,
+              sweepTip: USER_OP_SWEEP_FEE,
+            },
           ],
         },
         ...(sky
@@ -1401,6 +1462,7 @@ export async function deployLocalOxideSandbox(params: {
       depositSIPAImplementation,
       registrationSIPAImplementation,
       updateMetadataSIPAImplementation,
+      userOpSIPAImplementation,
     } = await deploySIPAImplementations(walletClient, publicClient, {
       sipaFactory: shared.sipaFactory as Address,
       forwardingTable,
@@ -1409,8 +1471,8 @@ export async function deployLocalOxideSandbox(params: {
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
-    // One per row. The subsidies stay unconfigured and unfunded on sandbox, so they pay nothing (the relayer runs
-    // --allow-unprofitable and eats the gas itself).
+    // One per row. Only DAI's is configured and funded: the wallet offers a backup passkey only where its subsidy
+    // reads as live. The sandbox relayer runs --allow-unprofitable, so it sweeps whether or not a subsidy pays.
     const depositSubsidyOf = (portal: EthAddress) =>
       deployDepositSubsidy(
         extendedClient,
@@ -1421,6 +1483,14 @@ export async function deployLocalOxideSandbox(params: {
         EthAddress.fromString(shared.sipaFactory),
       )
     const depositSubsidy = await depositSubsidyOf(portalContract.address)
+    await configureSandboxDepositSubsidy(extendedClient, publicClient, {
+      depositSubsidy,
+      token: token as Address,
+      priceFeed,
+    })
+    console.log(
+      `User-op SIPA implementation ${userOpSIPAImplementation}; DAI deposit subsidy configured and funded`,
+    )
     // The deployed bridges' fee by default, paid to the stand-in FPC funder.
     // OXIDE_SANDBOX_WITHDRAWAL_FEE=0 deploys a fee-free executor.
     const withdrawalFee = BigInt(env("OXIDE_SANDBOX_WITHDRAWAL_FEE", DEFAULT_WITHDRAWAL_FEE))
