@@ -27,6 +27,8 @@ export interface FrozenRefundCandidate {
   id: string
   amount: string
   kind: FrozenRefundKind
+  /** The escrow an `escrow-note` belongs to. */
+  owner?: string
 }
 
 export interface FrozenRefundSelection {
@@ -72,6 +74,31 @@ const EXACT_COVER_NOTES = 16
 
 type Note = { id: string; amount: bigint }
 
+const largestFirst = (a: Note, b: Note) =>
+  a.amount === b.amount ? (a.id < b.id ? -1 : 1) : a.amount > b.amount ? -1 : 1
+
+/** One batch per escrow: its largest notes within the count and amount caps. */
+function escrowBatches(candidates: FrozenRefundCandidate[], maxCount: number, cap: bigint) {
+  const byOwner = new Map<string, Note[]>()
+  for (const c of candidates) {
+    if (c.kind !== "escrow-note") continue
+    const notes = byOwner.get(c.owner!) ?? []
+    notes.push({ id: c.id, amount: BigInt(c.amount) })
+    byOwner.set(c.owner!, notes)
+  }
+  return [...byOwner.values()].map((notes) => {
+    const ids: string[] = []
+    let amount = 0n
+    for (const note of notes.sort(largestFirst)) {
+      if (ids.length === maxCount) break
+      if (amount + note.amount > cap) continue
+      ids.push(note.id)
+      amount += note.amount
+    }
+    return { kind: "escrow-note" as const, ids, amount }
+  })
+}
+
 /** The smallest-total subset of `notes` (largest first) reaching `need` within the count and amount caps. */
 function coverNotes(notes: Note[], need: bigint, maxCount: number, cap: bigint) {
   const pool = notes.slice(0, EXACT_COVER_NOTES)
@@ -104,9 +131,11 @@ function coverNotes(notes: Note[], need: bigint, maxCount: number, cap: bigint) 
 /**
  * The next refund batch that nets more than `minimumNetAmount` after the relayer tip, or none.
  *
- * A deposit is refunded alone. Notes take the covering subset with the smallest total, so later
- * batches stay affordable, then the smallest remaining notes ride along up to the caps. This is a
- * heuristic, not an optimal partition: whatever no affordable batch can take is a stranded residual.
+ * A deposit is refunded alone, and a payment link's escrow on its own once no deposit clears the
+ * minimum: a link's refund asks no approval, so it never holds back one. The account's notes take the
+ * covering subset with the smallest total, so later batches stay affordable, then the smallest
+ * remaining notes ride along up to the caps. This is a heuristic, not an optimal partition: whatever
+ * no affordable batch can take is a stranded residual.
  */
 export function selectFrozenBatch(o: {
   candidates: FrozenRefundCandidate[]
@@ -125,14 +154,15 @@ export function selectFrozenBatch(o: {
   }
   const ids = new Set<string>()
   for (const c of o.candidates) {
-    if (BigInt(c.amount) <= 0n || ids.has(c.id)) throw new Error("Invalid frozen-source candidate")
+    if (BigInt(c.amount) <= 0n || ids.has(c.id) || (c.kind === "escrow-note" && !c.owner))
+      throw new Error("Invalid frozen-source candidate")
     ids.add(c.id)
   }
   const need = o.minimumNetAmount + o.tip
   const notes = o.candidates
     .filter((c) => c.kind === "note")
     .map((c) => ({ id: c.id, amount: BigInt(c.amount) }))
-    .sort((a, b) => (a.amount === b.amount ? (a.id < b.id ? -1 : 1) : a.amount > b.amount ? -1 : 1))
+    .sort(largestFirst)
   const cover = coverNotes(notes, need, o.maxNotesPerBatch, o.maxBatchAmount)
   if (cover) {
     let amount = cover.reduce((sum, n) => sum + n.amount, 0n)
@@ -145,13 +175,23 @@ export function selectFrozenBatch(o: {
     }
     return { kind: "note", ids: batch, amount }
   }
-  const deposit = o.candidates
-    .filter((c) => c.kind !== "note")
-    .map((c) => ({ ...c, value: BigInt(c.amount) }))
-    .filter((c) => c.value >= need && c.value <= o.maxBatchAmount)
-    .sort((a, b) => (a.value === b.value ? (a.id < b.id ? -1 : 1) : a.value > b.value ? -1 : 1))[0]
-  return deposit && { kind: deposit.kind, ids: [deposit.id], amount: deposit.value }
+  const largest = (batches: Array<{ kind: FrozenRefundKind; ids: string[]; amount: bigint }>) =>
+    batches
+      .filter((batch) => batch.amount >= need && batch.amount <= o.maxBatchAmount)
+      .sort((a, b) =>
+        largestFirst({ id: a.ids[0]!, amount: a.amount }, { id: b.ids[0]!, amount: b.amount }),
+      )[0]
+  return (
+    largest(
+      o.candidates
+        .filter((c) => c.kind === "frozen-deposit" || c.kind === "unprocessed-deposit")
+        .map((c) => ({ kind: c.kind, ids: [c.id], amount: BigInt(c.amount) })),
+    ) ?? largest(escrowBatches(o.candidates, o.maxNotesPerBatch, o.maxBatchAmount))
+  )
 }
+
+/** A payment link's refund is signed by the link's fallback key, so it asks the user nothing. */
+const asksApproval = (kind?: FrozenRefundKind) => kind !== "escrow-note"
 
 type Options = Pick<
   LiveMetadataMigrationSourceOptions,
@@ -245,6 +285,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     let left = candidates
     let movable = 0n
     let batches = 0
+    let approvals = 0
     for (let minimumNetAmount = minimums.first; ; minimumNetAmount = minimums.later) {
       const batch = selectFrozenBatch({
         ...limits,
@@ -255,10 +296,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if (!batch) break
       movable += batch.amount
       batches++
+      if (asksApproval(batch.kind)) approvals++
       left = left.filter((c) => !batch.ids.includes(c.id))
     }
     const stranded = left.reduce((sum, c) => sum + BigInt(c.amount), 0n)
-    return { movable, stranded, waiting, batches, tip }
+    return { movable, stranded, waiting, batches, approvals, tip }
   }
 
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */
@@ -322,7 +364,12 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     if (built.amount !== amount) throw new Error("Source proof amount differs from the selection")
     await this.validateOperation(built.operation, recipient)
     this.prepared.set(id, built)
-    return { id, netAmount: amount - tip, operation: built.operation }
+    return {
+      id,
+      netAmount: amount - tip,
+      operation: built.operation,
+      asksApproval: asksApproval(kind),
+    }
   }
 
   async restore(id: string, recipient: Address) {
@@ -339,7 +386,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       candidates.filter((c) => c.kind === kind).map((c) => [c.id, BigInt(c.amount)]),
     )
     if (
-      ids.length > (kind === "note" ? maxNotesPerBatch : 1) ||
+      ids.length > (kind === "note" || kind === "escrow-note" ? maxNotesPerBatch : 1) ||
       new Set(ids).size !== ids.length ||
       ids.some((id) => !available.has(id))
     ) {
@@ -358,7 +405,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       throw new Error("Restored source proof amount changed")
     await this.validateOperation(built.operation, recipient)
     this.prepared.set(key, built)
-    return { netAmount: built.amount - BigInt(batch.exitFee), operation: built.operation }
+    return {
+      netAmount: built.amount - BigInt(batch.exitFee),
+      operation: built.operation,
+      asksApproval: asksApproval(kind),
+    }
   }
 
   private async validateOperation(
@@ -400,9 +451,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
 
   /**
    * Plan every later batch and prove it. Each batch's selection, coordinates and recipient are saved
-   * before its approval; unapproved batches go first, so a refused prompt never waits behind rebuilds
-   * of approved ones. Re-running it resumes: saved batches keep their ids, coordinates and recipients,
-   * and only funds no saved batch covers are planned anew.
+   * before its approval; the batches still to approve go first, so a refused prompt never waits
+   * behind proofs that ask nothing. Re-running it resumes: saved batches keep their ids, coordinates
+   * and recipients, and only funds no saved batch covers are planned anew.
    */
   async prepareRemaining(
     minimumNetAmount: bigint,
@@ -469,12 +520,16 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       await o.batches.set(id, batch)
       open.push({ id, batch })
     }
+    const toApprove = (batch: MigrationFundingBatch) =>
+      asksApproval(batch.sourceKind) && !batch.approved
     const order = [
-      ...open.filter(({ batch }) => !batch.approved),
-      ...open.filter(({ batch }) => batch.approved),
+      ...open.filter(({ batch }) => toApprove(batch)),
+      ...open.filter(({ batch }) => !toApprove(batch)),
     ]
-    let approved = open.filter(({ batch }) => batch.approved).length
-    let total = open.length
+    let approved = open.filter(
+      ({ batch }) => asksApproval(batch.sourceKind) && batch.approved,
+    ).length
+    let total = open.filter(({ batch }) => asksApproval(batch.sourceKind)).length
     await opts.onApproval?.(approved, total)
     for (const { id, batch } of order) {
       opts.signal?.throwIfAborted()
@@ -484,14 +539,16 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         if (!(error instanceof StalePlanError)) throw error
         // Its funds moved while it was proven: the next plan covers what is left of them.
         await o.batches.set(id, { ...batch, abandoned: true })
-        if (batch.approved) approved--
-        total--
+        if (asksApproval(batch.sourceKind)) {
+          if (batch.approved) approved--
+          total--
+        }
         await opts.onApproval?.(approved, total)
         continue
       }
       if (!batch.approved) {
         await o.batches.set(id, { ...batch, approved: true })
-        approved++
+        if (asksApproval(batch.sourceKind)) approved++
       }
       await opts.onApproval?.(approved, total)
     }

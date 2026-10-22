@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 
@@ -8,6 +9,8 @@ const h = vi.hoisted(() => ({
   depositCircuit: { bytecode: "0x" } as { bytecode?: string },
   unprocessedCircuit: { bytecode: "0x" } as { bytecode?: string },
   classify: vi.fn(),
+  frozenNotes: vi.fn(),
+  buildNotesRefund: vi.fn(async () => "0x12"),
 }))
 vi.mock("@oxide/refund-proof/frozen_notes_refund/artifact.js", () => ({
   RefundCircuit: h.notesCircuit,
@@ -25,7 +28,13 @@ vi.mock("@oxide/oxide-client/archive_ref.js", () => ({
   resolveFreezeArchive: async () => ({ root: Fr.ONE }),
 }))
 vi.mock("@oxide/oxide-client/frozen_notes.js", () => ({
-  getRefundableFrozenNotes: async () => [],
+  getRefundableFrozenNotes: h.frozenNotes,
+}))
+vi.mock("@oxide/oxide-lib/hash.js", () => ({
+  computeNoteNullifier: async (provenNoteHash: Fr) => provenNoteHash,
+}))
+vi.mock("@oxide/oxide-client/atlatl/refund.js", () => ({
+  buildRefundFrozenNotesCalldata: h.buildNotesRefund,
 }))
 
 const { FrozenRefundMigrationRuntime, readRefundableFrozenDeposits } = await import(
@@ -55,7 +64,12 @@ function runtime(over: Record<string, unknown> = {}) {
       })),
     },
     token: { address },
-    portal: { address, client: l1(7n), getTxAmountCap: async () => 5_000n },
+    portal: {
+      address,
+      client: l1(7n),
+      getTxAmountCap: async () => 5_000n,
+      getUnderlying: async () => address,
+    },
     rollup: address.toString(),
     rollupVersion: 1n,
     owner,
@@ -74,6 +88,72 @@ describe("FrozenRefundMigrationRuntime", () => {
     h.depositCircuit.bytecode = "0x"
     h.unprocessedCircuit.bytecode = "0x"
     h.classify.mockReset()
+    h.frozenNotes.mockReset()
+    h.frozenNotes.mockResolvedValue([])
+    h.buildNotesRefund.mockClear()
+  })
+
+  it("reads each payment link's notes under its escrow, and refunds them as that escrow", async () => {
+    const escrow = (n: bigint) => ({
+      owner: { address: AztecAddress.fromBigIntUnsafe(n) },
+      resolveSpendMetadata: vi.fn(async () => ({ masterNullifierHidingKey: new Fr(n) })),
+    })
+    const [a, b] = [escrow(0xan), escrow(0xbn)]
+    const noteOf = new Map([
+      [a.owner.address.toString(), { provenNoteHash: new Fr(11), amount: new Fr(5n) }],
+      [b.owner.address.toString(), { provenNoteHash: new Fr(12), amount: new Fr(7n) }],
+    ])
+    h.frozenNotes.mockImplementation(async (_p, _t, _n, owner) => {
+      const note = noteOf.get(String(owner))
+      return note ? [note] : []
+    })
+    h.classify.mockResolvedValue({ kind: "spent", nullifier: new Fr(99) })
+    const { runtime: r } = runtime({ escrows: vi.fn(async () => [a, b]) })
+    expect((await r.candidates()).candidates).toEqual([
+      {
+        id: new Fr(11).toString(),
+        amount: "5",
+        kind: "escrow-note",
+        owner: a.owner.address.toString(),
+      },
+      {
+        id: new Fr(12).toString(),
+        amount: "7",
+        kind: "escrow-note",
+        owner: b.owner.address.toString(),
+      },
+    ])
+    expect(h.frozenNotes).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      a.owner.address,
+      a.resolveSpendMetadata,
+      undefined,
+      { from: NO_FROM, additionalScopes: [a.owner.address] },
+    )
+    const recipient = EthAddress.random().toString()
+    await r.build({ kind: "escrow-note", ids: [new Fr(11).toString()] }, recipient, 1n)
+    expect(h.buildNotesRefund).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ owner: a.owner, resolveSpendMetadata: a.resolveSpendMetadata }),
+    )
+    await expect(
+      r.build(
+        { kind: "escrow-note", ids: [new Fr(11).toString(), new Fr(12).toString()] },
+        recipient,
+        1n,
+      ),
+    ).rejects.toThrow("A frozen refund selection spans payment links")
+  })
+
+  it("never reads a failed payment link scan as empty, and does not memoize it", async () => {
+    h.classify.mockResolvedValue({ kind: "spent", nullifier: new Fr(99) })
+    const escrows = vi.fn().mockRejectedValueOnce(new Error("lane")).mockResolvedValue([])
+    const { runtime: r } = runtime({ escrows })
+    await expect(r.candidates()).rejects.toThrow("lane")
+    await expect(r.candidates()).resolves.toMatchObject({ candidates: [] })
+    expect(escrows).toHaveBeenCalledTimes(2)
   })
 
   it("refuses a stub refund circuit before reading the chain", async () => {

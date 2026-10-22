@@ -36,6 +36,7 @@ import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
+import { sourceFrozenEscrows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
@@ -227,6 +228,15 @@ export async function createWebMetadataMigration(params: {
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,
+        escrows: () =>
+          sourceFrozenEscrows({
+            chain:
+              chain?.kind === "pxe" ? chain : { wallet: params.wallet, account: params.account },
+            tuple: params.historic,
+            current: params.current,
+            masterSecret: keys.secretKey,
+            storageId,
+          }),
         sourceSponsor: () =>
           claimSponsorContext(
             {
