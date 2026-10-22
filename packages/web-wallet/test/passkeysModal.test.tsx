@@ -14,7 +14,10 @@ const h = vi.hoisted(() => ({
   readAuthKeysCounted: vi.fn(),
   resolveOxideIdentity: vi.fn(),
   sessionKeys: vi.fn(),
+  generationAddresses: vi.fn(),
+  addressesFor: vi.fn(),
   identity: null as { address: string } | null,
+  config: {},
   contractService: {},
   obsidionWallet: {},
 }))
@@ -26,13 +29,16 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
 }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
+vi.mock("../src/config/env", () => ({ getConfig: () => h.config }))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => h.identity,
 }))
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
   loadOxideGenerations: async () => GENERATIONS,
+}))
+vi.mock("../src/features/onboarding/generationAddresses", () => ({
+  generationAddresses: h.generationAddresses,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ sessionKeys: h.sessionKeys }),
@@ -46,6 +52,7 @@ const ACCOUNT = `0x${"ac".repeat(20)}`
 const L2_ADDRESS = `0x${"12".repeat(32)}`
 const GENERATIONS = { kind: "generations" }
 const MSK = { kind: "msk" }
+const RETIRED_ADDRESSES = { kind: "retired-addresses" }
 /** The session's key with the signer of `k`, or a signer whose key is none the account holds. */
 const sessionWith = (k?: Key) => ({ secretKey: MSK, authProvider: providerFor(k ?? key(0xee)) })
 
@@ -90,6 +97,8 @@ const signsHere = () =>
 beforeEach(() => {
   h.identity = { address: L2_ADDRESS }
   h.sessionKeys.mockResolvedValue(sessionWith())
+  h.generationAddresses.mockReturnValue(h.addressesFor)
+  h.addressesFor.mockReturnValue(RETIRED_ADDRESSES)
   h.resolveOxideIdentity.mockResolvedValue({
     kind: "verified",
     identity: { account: ACCOUNT, nameHash: "0x", generations: [] },
@@ -118,7 +127,14 @@ describe("PasskeysModal", () => {
     expect(labels()).toEqual(["Sign-up passkey", "Backup passkey"])
     expect(fingerprints()).toEqual([pubkeyOf(rootKey).slice(0, 8), pubkeyOf(backupKey).slice(0, 8)])
     expect(signsHere()).toEqual([false, true])
-    expect(h.resolveOxideIdentity).toHaveBeenCalledWith(GENERATIONS, BOOTSTRAP, L2_ADDRESS)
+    expect(h.generationAddresses).toHaveBeenCalledWith(h.config, `0x${pubkeyOf(backupKey)}`)
+    expect(h.addressesFor).toHaveBeenCalledWith(MSK, L2_ADDRESS)
+    expect(h.resolveOxideIdentity).toHaveBeenCalledWith(
+      GENERATIONS,
+      BOOTSTRAP,
+      L2_ADDRESS,
+      RETIRED_ADDRESSES,
+    )
     expect(h.readAuthKeysCounted).toHaveBeenCalledWith(ACCOUNT, 8)
     expect(container.textContent).not.toContain("this version shows")
   })

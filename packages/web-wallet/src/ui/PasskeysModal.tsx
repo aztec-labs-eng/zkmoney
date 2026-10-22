@@ -16,6 +16,7 @@ import {
 import { getConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { generationAddresses } from "../features/onboarding/generationAddresses"
 import { loadOxideGenerations } from "../features/onboarding/oxideGenerations"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { Modal } from "./Modal"
@@ -48,14 +49,19 @@ async function readAccountKeys(
   const config = getConfig()
   const generations = await loadOxideGenerations(wallet, contractService, config)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
-  const identity = await resolveOxideIdentity(generations, bootstrap, address)
+  const session = (await keys.authProvider.getPubkeys())
+    .map((part) => part.toString("hex"))
+    .join("")
+  const identity = await resolveOxideIdentity(
+    generations,
+    bootstrap,
+    address,
+    generationAddresses(config, `0x${session}`)(keys.secretKey, address),
+  )
   if (identity.kind !== "verified") throw new Error(`account ${identity.kind}`)
   const { entries, authKeyCount } = await createOxideL1Reader(
     l1PublicClient(config),
   ).readAuthKeysCounted(identity.identity.account, MAX_PASSKEY_CANDIDATES)
-  const session = (await keys.authProvider.getPubkeys())
-    .map((part) => part.toString("hex"))
-    .join("")
   const rows = entries.map((entry): Row => {
     const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
     return {
