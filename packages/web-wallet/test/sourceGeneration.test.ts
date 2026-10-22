@@ -25,7 +25,7 @@ beforeEach(() => {
   h.getNodeInfo.mockImplementation(async (url: string) => ({
     nodeVersion: h.versions.get(url),
   }))
-  h.versions.set("https://v6.rpc.example", "6.0.0-nightly.20261014")
+  h.versions.set("https://v6.rpc.example", "6.0.0")
 })
 
 describe("nodeAztecMajor", () => {

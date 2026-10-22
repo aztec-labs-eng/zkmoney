@@ -45,7 +45,7 @@ concurrency:
 # Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a
 # coordinated change across both.
 env:
-  AZTEC_VERSION: 6.0.0-nightly.20261014
+  AZTEC_VERSION: 6.0.0
   AWS_REGION: eu-west-2
 
 jobs:
