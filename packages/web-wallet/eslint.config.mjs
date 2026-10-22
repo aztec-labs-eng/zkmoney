@@ -3,6 +3,7 @@ import { migrated } from "@obsidion/lint-config"
 export default migrated({
   tsconfigRootDir: import.meta.dirname,
   react: [
+    "src/**/*.copy.ts",
     "src/dev/DemoEmptyBalance.tsx",
     "src/features/contacts/ChatBubble.tsx",
     "src/features/contacts/ContactDetailScreen.tsx",

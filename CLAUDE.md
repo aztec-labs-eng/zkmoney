@@ -263,9 +263,8 @@ browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP); the rest of 
 React app surface that composes front-core services with those adapters. Top of the stack — nothing
 imports from here. Feed rows render from `selectFeed` items (`ui/activity/`), and
 `ActivityDetailHost` owns every detail and exit sheet a row opens, plus the router deep links into
-them. Migrated views take their words from a colocated `Foo.copy.json`: edit the JSON, run
-`pnpm copy` to regenerate `Foo.copy.ts`, and fill `{placeholders}` with `fmt` (`src/lib/fmt.ts`);
-`typecheck` fails on a stale generated file.
+them. Migrated views take their words from a colocated `Foo.copy.ts` (a plain object, `as const`)
+and fill `{placeholders}` with `fmt` (`src/lib/fmt.ts`), which type-checks them.
 
 ### Where the config-client leaf sits
 
