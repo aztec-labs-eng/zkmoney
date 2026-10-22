@@ -31,7 +31,7 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
-  useSavings,
+  useSavingsPosition,
   retryableStop,
   readSavingsPrice,
   readSavingsVault,
@@ -245,7 +245,7 @@ export function MigrationDetectionMount() {
   }, [obsidionAccount])
   const { walletBalance, balanceKnown } = useBalance()
   const oldHoldings = useOldVersionHoldings()
-  const savings = useSavings()
+  const savings = useSavingsPosition()
 
   // A source moves into the pinned deployment, or into the product of its asset.
   const destinationOf = useCallback(
@@ -832,19 +832,16 @@ export function MigrationDetectionMount() {
       ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.recordedMain - lost.main
       : undefined
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
-  const savingsKnown =
-    savings.position !== null ||
-    (!savings.available && !getConfig().assets?.some((asset) => asset.symbol === "sUSDS"))
   const savingsLanding =
-    !oldHoldings.pending && savingsKnown
-      ? (savings.position?.value ?? 0n) + oldHoldings.recordedSavings - lost.savings
+    oldHoldings.recordedSavings > 0n && !oldHoldings.pending && savings.position
+      ? savings.position.value + oldHoldings.recordedSavings - lost.savings
       : undefined
   const heldSavings = savingsLanding !== undefined && savingsLanding < 0n ? 0n : savingsLanding
   // A fresh start takes the lock at that figure, so it waits until the figure is known.
   const figurePending =
     metadataFlow &&
     !(resumeSource && metadataRecord) &&
-    (heldMain === undefined || heldSavings === undefined)
+    (heldMain === undefined || (oldHoldings.recordedSavings > 0n && heldSavings === undefined))
   const movingValue =
     upgradeSources.length > 1
       ? queueQuotes.reduce(

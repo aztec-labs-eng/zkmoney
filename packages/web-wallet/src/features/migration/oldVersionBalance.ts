@@ -41,19 +41,20 @@ const readKey = (account: string) =>
 const changes = createExternalState(0)
 const released = createExternalState(false)
 const savingsSources = createExternalState<ReadonlySet<string> | undefined>(undefined)
+const savingsSourcesKey = () => `webwallet.oldSavingsSources/${pinned()}`
 
 /** The scan identifies which old portals move into Savings. */
 export function setOldVersionDestinations(
   current: string,
   destinations: ReadonlyMap<string, { tuple: { portal: string } }>,
 ): void {
-  savingsSources.set(
-    new Set(
-      [...destinations].flatMap(([source, { tuple }]) =>
-        tuple.portal.toLowerCase() === current.toLowerCase() ? [] : [source.toLowerCase()],
-      ),
+  const sources = new Set(
+    [...destinations].flatMap(([source, { tuple }]) =>
+      tuple.portal.toLowerCase() === current.toLowerCase() ? [] : [source.toLowerCase()],
     ),
   )
+  walletStorage.setItem(savingsSourcesKey(), JSON.stringify([...sources]))
+  savingsSources.set(sources)
 }
 
 /** Whether a check has read every old version once for `account`. */
@@ -89,7 +90,12 @@ export function useOldVersionHoldings(): {
   const { records } = useCachedRecords(useMemo(() => BalanceStorage.get(webStorage), []))
   const changed = useSyncExternalStore(changes.subscribe, changes.get)
   const free = useSyncExternalStore(released.subscribe, released.get)
-  const sources = useSyncExternalStore(savingsSources.subscribe, savingsSources.get)
+  const scanned = useSyncExternalStore(savingsSources.subscribe, savingsSources.get)
+  const saved = walletStorage.getItem(savingsSourcesKey())
+  const sources = useMemo(
+    () => scanned ?? (saved === null ? undefined : new Set<string>(JSON.parse(saved))),
+    [scanned, saved],
+  )
   const account = loadWalletIdentity()?.address
   const lock = useUpgradeLock(account).state
   return useMemo(() => {

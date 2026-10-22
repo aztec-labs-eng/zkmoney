@@ -263,6 +263,7 @@ export function HomeScreen() {
   const lock = useUpgradeLock(address)
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
+  const savingsFrozen = frozen && lock.savings !== undefined
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
   const { pathname } = useLocation()
@@ -298,12 +299,11 @@ export function HomeScreen() {
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
-  const savingsShown =
-    frozen && lock.savings !== undefined
-      ? lock.savings
-      : oldHoldings.pending || estimate.value === undefined
-      ? undefined
-      : estimate.value + arriving.savings
+  const savingsShown = savingsFrozen
+    ? lock.savings
+    : oldHoldings.pending || estimate.value === undefined
+    ? undefined
+    : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
   const totalValue =
     savingsShown !== undefined && mainKnown && mainShown !== undefined
@@ -363,7 +363,9 @@ export function HomeScreen() {
   }, [hiddenKey])
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
-  const balanceShown = onSavings ? !oldHoldings.pending && (frozen || savings.hydrated) : mainKnown
+  const balanceShown = onSavings
+    ? !oldHoldings.pending && (savingsFrozen || savings.hydrated)
+    : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balanceSyncing
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
@@ -503,7 +505,7 @@ export function HomeScreen() {
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
             aria-busy={syncing}
           >
-            {onSavings && !hideBal && savingsValueText !== undefined && !frozen ? (
+            {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
               <TickingUsd position={savings.position} at={(value) => value + arriving.savings} />
             ) : (
               balanceText

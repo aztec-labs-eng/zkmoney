@@ -18,17 +18,27 @@ const wad = 10n ** 18n
 
 afterEach(() => walletStorage.removeItem("webwallet.version/0xabc"))
 
-it.each([false, true])(
-  "keeps each old account's value recorded (already current: %s)",
-  async (current) => {
+it.each([
+  [false, false],
+  [false, true],
+  [true, true],
+])(
+  "keeps each old account's value recorded (already current: %s, new scan: %s)",
+  async (current, scan) => {
     if (current) walletStorage.setItem("webwallet.version/0xabc", "0xcurrent")
-    setOldVersionDestinations(
-      "0xcurrent",
-      new Map([
-        ["0xoldmain", { tuple: { portal: "0xcurrent" } }],
-        ["0xoldsavings", { tuple: { portal: "0xsavings" } }],
-      ]),
-    )
+    if (scan)
+      setOldVersionDestinations(
+        "0xcurrent",
+        new Map([
+          ["0xoldmain", { tuple: { portal: "0xcurrent" } }],
+          ["0xoldsavings", { tuple: { portal: "0xsavings" } }],
+        ]),
+      )
+    else
+      walletStorage.setItem(
+        "webwallet.oldSavingsSources/0xcurrent",
+        JSON.stringify(["0xoldsavings"]),
+      )
     markOldHoldingsRead("0xabc")
     const balances = BalanceStorage.get(webStorage)
     await balances.updateBalance(oldVersionScope("0xoldmain", "0xabc"), "0xtoken", 59n * wad)

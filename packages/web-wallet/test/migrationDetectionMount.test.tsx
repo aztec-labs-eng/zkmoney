@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
   balance: { walletBalance: "0.00", balanceKnown: true },
-  savings: { available: false, hydrated: false, position: null as { value: bigint } | null },
+  savings: { position: null as { value: bigint } | null },
   registrations: [] as { l2Address: string }[],
   demo: false,
   deposit: undefined as
@@ -54,7 +54,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     useAccountContext: () => h.account,
     useAssetContext: () => h.asset.current,
     useBalance: () => h.balance,
-    useSavings: () => h.savings,
+    useSavingsPosition: () => h.savings,
     useContractServiceContext: () => h.contracts,
     bootPriority: { whenReady: async () => {} },
     checkSpentViaPaylinkService: () => async () => new Map(),
@@ -196,7 +196,7 @@ beforeEach(() => {
   h.registrations = []
   h.demo = false
   h.deposit = undefined
-  h.savings = { available: false, hydrated: false, position: null }
+  h.savings = { position: null }
   h.account.obsidionAccount = ACCOUNT
   walletStorage.removeItem("webwallet.upgradeLock/0xabc")
   walletStorage.removeItem("webwallet.version/0xabc")
@@ -408,7 +408,7 @@ describe("MigrationDetectionMount — metadata external funding", () => {
       const target = await depositToUpgrade()
       await act(async () => target().create!())
 
-      expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n, savings: 0n })
+      expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
     } finally {
       h.balance = { walletBalance: "0.00", balanceKnown: true }
       walletStorage.removeItem("webwallet.identity")
@@ -3035,7 +3035,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
 
     // $2 live and $20.50 on the old version, less $1.50 in fees, $0.30 too small to move and $0.20
     // still waiting on the old network.
-    expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n, savings: 0n })
+    expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n })
   })
 
   it.each([false, true])(
@@ -3056,7 +3056,6 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
         walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
       markOldHoldingsRead("0xabc")
       h.balance = { walletBalance: "2.00", balanceKnown: true }
-      h.savings = { available: true, hydrated: true, position: { value: 3n * wad } }
       await BalanceStorage.get(webStorage).updateBalance(
         oldVersionScope(source.tuple.portal, "0xabc"),
         source.tuple.l2Token,
@@ -3102,6 +3101,10 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
         return null
       })
       await render()
+      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(h.runMetadata).not.toHaveBeenCalled()
+      h.savings.position = { value: 3n * wad }
+      await render()
       await act(async () => button("Upgrade now")!.click())
 
       // Main: 2 + 20 - 1. Savings: 3 + 60 - (5 shares at 1.2 DAI).
@@ -3138,7 +3141,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     h.balance = { walletBalance: "2.00", balanceKnown: true }
     await render()
     await act(async () => button("Upgrade now")!.click())
-    expect(lock()).toEqual({ state: "held", main: expect.any(BigInt), savings: 0n })
+    expect(lock()).toEqual({ state: "held", main: expect.any(BigInt) })
   })
 
   it("opens and marks the account current once nothing is left to upgrade", async () => {
