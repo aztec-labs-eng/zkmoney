@@ -151,7 +151,7 @@ for page in "${ROUTE_PAGES[@]}" index.html; do
   aws s3 cp "${DIST}/${page}" "s3://${BUCKET}/${KEY_PREFIX}${page}" \
     --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
 done
-# A release ends any under-load swap (web-wallet-maintenance.sh); its parked pages are now stale.
+# A release ends any notice swap (web-wallet-maintenance.sh); its parked pages are now stale.
 if [ -z "${PREVIEW}" ]; then
   for page in "${ROUTE_PAGES[@]}" index.html; do aws s3 rm "s3://${BUCKET}/${page%.html}.live.html" >/dev/null; done
 fi
