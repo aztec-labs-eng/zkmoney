@@ -31,8 +31,9 @@ export type BackupCandidates = Readonly<Record<BackupCandidateProvider, BackupCa
 /** Set a candidate's `measured` to true once its measurement passes. */
 export const BACKUP_CANDIDATES: BackupCandidates = {
   windows_hello: { osFamilies: ["windows"], measured: false },
-  // Measured with its browser extension in Chrome 155 on macOS 26.4.1 (2026-10-22), admitted on
-  // every OS. On iOS it returns no PRF, so the PRF gate refuses it there.
+  // Measured with its browser extension in Chrome 155 on macOS 26.4.1 and its Android app in Chrome
+  // 155 on Android 16 (2026-10-22), admitted on every OS. Its iOS app returns no PRF, so the PRF
+  // gate refuses it there.
   proton_pass: {
     osFamilies: ["macos", "windows", "linux", "chromeos", "android", "ios", "unknown"],
     measured: true,

@@ -685,7 +685,7 @@ detect-and-fail-closed**.
 | **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
 | **FIDO2 security keys (Trezor)**                                    | 🧪 Measured              | Measured on the key probe from Mac Chrome 155 on 2026-10-21, not signed up in the wallet yet. The Trezor answers as another device with **no transports**, an all-zero attested AAGUID, BE false and PRF on the chained assertion; that shape is admitted as a key. Safe 3, Safe 5, Safe 7 and Model T on universal firmware should behave the same; the Model One and Bitcoin-only firmware make no passkey — see [below](#security-keys-yubikey). |
 | **FIDO2 security keys (Ledger)**                                    | ❌ Cannot sign up        | Ledger's Security Key app makes no resident (discoverable) passkey, and every wallet creation asks for one, so no Ledger model can hold a zk.money passkey, first or backup — see [below](#security-keys-yubikey). |
-| **Proton Pass**                                                     | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on every OS, after its browser extension in Chrome on a Mac gave the same PRF on a read naming the passkey as at creation (2026-10-22) — see [Backup passkeys](#backup-passkeys).                                                          |
+| **Proton Pass**                                                     | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on every OS, after its browser extension in Chrome on a Mac and its Android app each gave the same PRF on a read naming the passkey as at creation (2026-10-22) — see [Backup passkeys](#backup-passkeys).                              |
 | **LastPass**                                                        | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
 | **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
 | **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed) | Unmeasured → fail closed. Windows Hello is also device-bound and would fail the backup gate.                                                                                                                                                                                                                                  |
@@ -792,11 +792,13 @@ back when the same manager reads it again, and that changes which rules apply
   own manager (`platform`), and the requesting browser reports one of those OS families. The
   measurement is the wallet's backup request made and read back on `prf-compat`'s `/backup` page
   (related origins are not part of it); when it passes, setting the flag is a one-line change.
-  **Proton Pass is measured on macOS and admitted on every OS** (2026-10-22): its browser extension
-  in Chrome 155 on macOS 26.4.1 returned 32 bytes in both slots at creation, user-verified and
-  backup-eligible, and a read naming the passkey returned the same pair. The extension on Windows
-  and Linux and the Android app are unmeasured; the iOS app returns no PRF and is refused by the PRF
-  gate. Windows Hello and Samsung Pass are not yet measured.
+  **Proton Pass is measured on macOS and Android and admitted on every OS** (2026-10-22): its
+  browser extension in Chrome 155 on macOS 26.4.1, and its Android app in Chrome 155 on Android 16
+  (Pixel 7 Pro), each returned 32 bytes in both slots at creation, user-verified and
+  backup-eligible, and a read naming the passkey returned the same pair. Its iOS app (iOS 27.0.1,
+  Chrome) made the passkey but returned no PRF at creation or on the read after it, so the PRF gate
+  refuses it. The extension on Windows and Linux is unmeasured. Windows Hello and Samsung Pass are
+  not yet measured.
 - **Steering.** The add request asks for no attachment, since asking for this device would hide
   security keys in browsers that ignore hints, and names `client-device` and `security-key`, never
   `hybrid`. With a security key named, 1Password's extension stands aside, so on Windows a 1Password
@@ -807,7 +809,8 @@ back when the same manager reads it again, and that changes which rules apply
   `create` and `get` over Proton Pass's extension wrapper, and `/backup` runs no such lock. So the
   admission takes effect only where Proton's answer still reaches the wallet page: in Chromium,
   where the lock displaces the extension, the browser's own prompt answers instead, and Proton has
-  no system provider on a Mac or on Linux.
+  no system provider on a Mac or on Linux. On Android the app answers as the system's passkey
+  provider, which the lock does not touch.
 - **Same manager.** A backup in the first passkey's manager is allowed: every user handle ends in 16
   random bytes, so it can never replace the first passkey. `sameBackupManager` tells a screen when
   the two share a manager, for its copy. It is never true for a security key, since two keys of one
