@@ -41,7 +41,7 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 9n }),
   getRetiredRollupSources: async () => [historic],
-  getOxideTuple: async () => current,
+  getFeeTokenBridgeTuple: async () => current,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "store" }))
