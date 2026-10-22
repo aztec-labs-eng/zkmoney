@@ -14,6 +14,7 @@ import { startRequestFulfillmentReconciler } from "@obsidion/front-core/dist/xmt
 import type {
   ITagForwardResolver,
   NewIncomingTokenTx,
+  TransactionStoreWrites,
 } from "@obsidion/front-core/dist/xmtp/receiverTypes.js"
 import { TransferEventScanner } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
 import { createTransferEventSource } from "@obsidion/sdk"
@@ -98,6 +99,33 @@ function tagForwardResolver(
   }
 }
 
+/** The scan's activity writes; `onStored` hears each transfer once its row is saved. */
+function scanWrites(
+  activity: Activity,
+  onStored: (input: NewIncomingTokenTx) => void,
+): TransactionStoreWrites {
+  let stored: NewIncomingTokenTx[] = []
+  return {
+    hasTxHash: (txHash) => activity.hasTxHash(txHash),
+    upsertScanned(input) {
+      stored.push(input)
+      return activity.upsertScanned(input)
+    },
+    stage(write) {
+      stored = []
+      const rows = activity.stage(write)
+      const inputs = stored
+      return {
+        ...rows,
+        done: () => {
+          rows.done?.()
+          inputs.forEach(onStored)
+        },
+      }
+    },
+  }
+}
+
 export interface BuildPipelineOptions {
   wallet: AztecWallet
   xmtp: NodeXmtpClient
@@ -136,15 +164,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       tokenAddress: wallet.defaultTokenAddress,
       accountAddress: wallet.l2Address,
     }),
-    storage,
-    transactionStore: {
-      hasTxHash: (txHash) => transactions.hasTxHash(txHash),
-      upsertScanned: (input) => {
-        const row = transactions.upsertScanned(input)
-        hooks?.onTransferStored?.(input)
-        return row
-      },
-    },
+    kv: storage.kv,
+    transactionStore: scanWrites(transactions, (input) => hooks?.onTransferStored?.(input)),
     tags: tagForwardResolver(resolveTag),
     contacts: {
       async findByL2Address(addr: string) {

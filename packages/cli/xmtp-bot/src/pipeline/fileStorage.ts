@@ -36,8 +36,8 @@ export class FileStorageAdapter implements IStorageAdapter {
   }
 
   async clear(): Promise<void> {
+    this.flush({})
     this.map = {}
-    this.flush()
   }
 
   /** Writes land in the file before the call returns, so every write is durable. */
@@ -77,18 +77,21 @@ export class FileStorageAdapter implements IStorageAdapter {
     }
   }
 
+  /** Memory takes the writes only once the file holds them, so a failed write leaves neither. */
   private apply(ops: readonly KvOp[]): void {
+    const next = { ...this.map }
     for (const [key, value] of ops) {
-      if (value === null) delete this.map[key]
-      else this.map[key] = value
+      if (value === null) delete next[key]
+      else next[key] = value
     }
-    this.flush()
+    this.flush(next)
+    this.map = next
   }
 
-  private flush(): void {
+  private flush(map: Record<string, string>): void {
     mkdirSync(dirname(this.path), { recursive: true })
     const tmp = `${this.path}.tmp`
-    writeFileSync(tmp, JSON.stringify(this.map, null, 2))
+    writeFileSync(tmp, JSON.stringify(map, null, 2))
     renameSync(tmp, this.path)
   }
 }

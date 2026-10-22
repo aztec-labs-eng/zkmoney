@@ -15,7 +15,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
-import { paylinkIdentity } from "@obsidion/front-core"
+import { isRefundInFlight, paylinkIdentity } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
   trackSubmission,
@@ -334,9 +334,8 @@ export function finishPaylinkRow(
   txHash: string,
   paylinkFields?: PaylinkRowFields,
 ): void {
-  const activity = getActivity()
-  activity.patch(operationId, (row) => ({ ...row, txHash: row.txHash || txHash, ...paylinkFields }) as Transaction)
-  activity.settle(operationId)
+  if (paylinkFields) patchPaylinkRow(operationId, paylinkFields)
+  getActivity().settle(operationId, txHash)
 }
 
 export function failPaylinkRow(operationId: string, error: unknown): void {
@@ -384,11 +383,14 @@ function createRowMatcher(secret: string, flavor: LinkFlavor, account?: string) 
 
 /** When this account created the link, flip its PAY row to claimed. */
 export function markCreateRowClaimed(secret: string, flavor: LinkFlavor, account: string): void {
-  getActivity().updateWhere(createRowMatcher(secret, flavor, account), (tx) => ({
-    ...(tx as PaylinkTransaction),
-    isClaimed: true,
-    paylink: undefined,
-  }))
+  const activity = getActivity()
+  const match = createRowMatcher(secret, flavor, account)
+  activity.apply(match, {
+    type: "claimed",
+    epoch: activity.rows.get().find(match)?.reorgEpoch,
+    refundInFlight: isRefundInFlight(secret),
+    ownClaim: true,
+  })
 }
 
 /**
@@ -402,13 +404,11 @@ export function markCreateRowRefunded(
   refundTxHash?: string,
   refundKind?: PaylinkRecovery,
 ): void {
-  getActivity().updateWhere(createRowMatcher(secret, flavor, account), (tx) => ({
-    ...(tx as PaylinkTransaction),
-    isRefunded: true,
-    paylink: undefined,
-    ...(refundTxHash ? { refundTxHash } : {}),
-    ...(refundKind ? { refundKind } : {}),
-  }))
+  getActivity().apply(createRowMatcher(secret, flavor, account), {
+    type: "refunded",
+    refundTxHash,
+    refundKind,
+  })
 }
 
 /** Stamp the submitted refund on the creator's PAY row; the claim reconciler settles it from chain. */
@@ -419,11 +419,11 @@ export function markCreateRowRefundSubmitted(
   refundTxHash: string,
   refundKind: PaylinkRecovery,
 ): void {
-  getActivity().updateWhere(createRowMatcher(secret, flavor, account), (tx) => ({
-    ...(tx as PaylinkTransaction),
+  getActivity().apply(createRowMatcher(secret, flavor, account), {
+    type: "refundSubmitted",
     refundTxHash,
     refundKind,
-  }))
+  })
 }
 
 /**

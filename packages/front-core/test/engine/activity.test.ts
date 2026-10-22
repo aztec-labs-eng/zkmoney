@@ -170,13 +170,44 @@ describe("activity: lifecycle", () => {
     })
   })
 
-  it("settles and fails rows", async () => {
+  it("settles and fails rows, and a flow's second outcome changes nothing", async () => {
     const { activity } = open()
     await activity.insertPending(pendingSend())
-    activity.settle("op-1", "0x9")
+    await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2" }))
+    expect(activity.settle("op-1", "0x9")).toBe(true)
     expect(activity.get("op-1")).toMatchObject({ status: "success", txHash: "0x9" })
-    activity.fail("op-1", { code: "tx.failed", detail: "boom" })
-    expect(activity.get("op-1")).toMatchObject({ status: "failed", failure: { code: "tx.failed" } })
+    expect(activity.fail("op-2", { code: "tx.failed", detail: "boom" })).toBe(true)
+    expect(activity.get("op-2")).toMatchObject({ status: "failed", failure: { code: "tx.failed" } })
+    expect(activity.fail("op-1", { code: "tx.failed" })).toBe(false)
+    expect(activity.get("op-1")?.status).toBe("success")
+  })
+
+  it("keeps a demote that lands while the flow waits, against the flow's late settle", async () => {
+    const { activity } = open()
+    await activity.insertPending(pendingSend())
+    await activity.setHash("op-1", "0x9")
+    // The flow waits (a registration burn mining) while the reorg monitor demotes its row.
+    expect(activity.demoteByTxHash("0x9").reorgEpoch).toBe(1)
+    expect(activity.settle("op-1", "0x9")).toBe(false)
+    expect(activity.get("op-1")).toMatchObject({ status: "pending", reorgEpoch: 1 })
+    activity.settleByHash("0x9", QueueStatus.SUCCESS, 5, 1)
+    expect(activity.get("op-1")).toMatchObject({ status: "success", endTime: 5 })
+  })
+
+  it("keeps a freeze that lands while the flow waits, against the flow's late settle", async () => {
+    const { activity } = open()
+    await activity.insertPending(pendingSend())
+    await activity.setHash("op-1", "0x9")
+    activity.demoteByTxHash("0x9", { terminal: "failed" })
+    expect(activity.settle("op-1")).toBe(false)
+    expect(activity.get("op-1")?.status).toBe("failed")
+  })
+
+  it("never lets a field patch move a row's status or claim state", async () => {
+    const { activity } = open()
+    await activity.insertPending(pendingSend())
+    activity.patch("op-1", (row) => ({ ...row, status: "success", txHash: "0x1", memo: "hi" }))
+    expect(activity.get("op-1")).toMatchObject({ status: "pending", txHash: "", memo: "hi" })
   })
 
   it("fences a stale settle after a reorg demote", () => {

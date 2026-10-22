@@ -5,7 +5,7 @@ import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
+import { createMemoryKv, type KvOp } from "../../src/engine/kv"
 import { seededActivity } from "../utils/activityFixture"
 
 const ME = "0x00aa"
@@ -41,9 +41,11 @@ const params = (txHash: string) => ({
 })
 
 function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> = {}) {
-  const store = seededActivity([
-    { action: PaylinkActionEnum.PAY, txHash: "0xknown", timestamp: 1, status: "success" },
-  ])
+  const kv = createMemoryKv()
+  const store = seededActivity(
+    [{ action: PaylinkActionEnum.PAY, txHash: "0xknown", timestamp: 1, status: "success" }],
+    { kv },
+  )
   vi.spyOn(store, "addRecoveredPaylink")
   vi.spyOn(store, "addRecoveredPayout")
   const paylinkService = {
@@ -76,6 +78,7 @@ function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> 
       now: () => 9_999,
     },
     store,
+    kv,
     paylinkService,
     linkFor,
   }
@@ -205,33 +208,43 @@ describe("rebuildPaylinks", () => {
 })
 
 describe("paylink rescan cursor", () => {
+  const savedKeys = (calls: [ops: readonly KvOp[]][]) =>
+    calls.flatMap(([ops]) => ops.map(([k]) => k))
   const KEY = `@obsidion/paylink-rescan/cursor/v2/network-A/${ME}`
 
   it("resumes a reorg margin behind the saved cursor and saves PXE's synced block", async () => {
-    const storage = new InMemoryStorageAdapter()
-    const { deps } = makeDeps([])
+    const { deps, kv } = makeDeps([])
     const source = { ...deps.source, anchorBlock: vi.fn(async () => 38) }
-    await rebuildPaylinks({ ...deps, source, storage })
+    await rebuildPaylinks({ ...deps, source, kv })
     expect(source.listIncoming).toHaveBeenLastCalledWith(1, 41)
-    expect(await storage.getItem(KEY)).toBe("38")
+    expect(kv.getItem(KEY)).toBe("38")
 
-    await storage.setItem(KEY, "100")
-    await rebuildPaylinks({ ...deps, source, storage })
+    kv.setItem(KEY, "100")
+    await rebuildPaylinks({ ...deps, source, kv })
     expect(source.listIncoming).toHaveBeenLastCalledWith(1, 41)
-    expect(await storage.getItem(KEY)).toBe("38")
+    expect(kv.getItem(KEY)).toBe("38")
 
-    await storage.setItem(KEY, "30")
+    kv.setItem(KEY, "30")
     source.headBlock.mockResolvedValue(200)
     source.anchorBlock.mockResolvedValue(200)
-    await rebuildPaylinks({ ...deps, source, storage })
+    await rebuildPaylinks({ ...deps, source, kv })
     expect(source.listIncoming).toHaveBeenLastCalledWith(1, 201)
-    await rebuildPaylinks({ ...deps, source, storage })
+    await rebuildPaylinks({ ...deps, source, kv })
     expect(source.listIncoming).toHaveBeenLastCalledWith(200 - 64, 201)
   })
 
+  it("keeps neither the rebuilt rows nor the cursor when their save fails", async () => {
+    const { deps, kv, store } = makeDeps([event({ txHash: "0x1", blockNumber: 10 })])
+    vi.spyOn(kv, "commitTransaction").mockRejectedValueOnce(new Error("disk"))
+    await expect(rebuildPaylinks({ ...deps, kv })).rejects.toThrow("disk")
+    expect(store.hasTxHash("0x1")).toBe(false)
+    expect(kv.getItem(KEY)).toBeNull()
+    expect((await rebuildPaylinks({ ...deps, kv })).map((r) => r.txHash)).toEqual(["0x1"])
+    expect(kv.getItem(KEY)).toBe("40")
+  })
+
   it("holds the cursor below a link whose note is not readable yet, and saves nothing when aborted", async () => {
-    const storage = new InMemoryStorageAdapter()
-    const { deps } = makeDeps(
+    const { deps, kv } = makeDeps(
       [event({ txHash: "0x1", blockNumber: 10 }), event({ txHash: "0x2", blockNumber: 20 })],
       {
         sync_note: vi
@@ -240,56 +253,53 @@ describe("paylink rescan cursor", () => {
           .mockRejectedValueOnce(new Error("not synced")),
       },
     )
-    await rebuildPaylinks({ ...deps, storage })
-    expect(await storage.getItem(KEY)).toBe("19")
+    await rebuildPaylinks({ ...deps, kv })
+    expect(kv.getItem(KEY)).toBe("19")
 
     const controller = new AbortController()
     controller.abort()
-    await storage.setItem(KEY, "5")
-    await rebuildPaylinks({ ...deps, storage, signal: controller.signal })
-    expect(await storage.getItem(KEY)).toBe("5")
+    kv.setItem(KEY, "5")
+    await rebuildPaylinks({ ...deps, kv, signal: controller.signal })
+    expect(kv.getItem(KEY)).toBe("5")
   })
 
   describe("endpoint scope", () => {
     const SCOPED_KEY = `@obsidion/paylink-rescan/cursor/v2/network-A/A/${ME}`
 
     it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
-      const storage = new InMemoryStorageAdapter()
-      const getItem = vi.spyOn(storage, "getItem")
-      const setItem = vi.spyOn(storage, "setItem")
-      const { deps } = makeDeps([])
-      await rebuildPaylinks({ ...deps, storage, endpointScope: "A" })
-      const keys = [...getItem.mock.calls, ...setItem.mock.calls].map(([k]) => k)
+      const { deps, kv } = makeDeps([])
+      const getItem = vi.spyOn(kv, "getItem")
+      const commit = vi.spyOn(kv, "commitTransaction")
+      await rebuildPaylinks({ ...deps, kv, endpointScope: "A" })
+      const keys = [...getItem.mock.calls.map(([k]) => k), ...savedKeys(commit.mock.calls)]
       expect(keys.length).toBeGreaterThan(0)
       expect(keys.filter((k) => k !== SCOPED_KEY)).toEqual([])
-      expect(await storage.getItem(SCOPED_KEY)).toBe("40")
-      expect(await storage.getItem(KEY)).toBeNull()
+      expect(kv.getItem(SCOPED_KEY)).toBe("40")
+      expect(kv.getItem(KEY)).toBeNull()
     })
 
     it("uses the unscoped key without a scope", async () => {
-      const storage = new InMemoryStorageAdapter()
-      const setItem = vi.spyOn(storage, "setItem")
-      const { deps } = makeDeps([])
-      await rebuildPaylinks({ ...deps, storage })
-      expect(setItem.mock.calls.map(([k]) => k)).toEqual([KEY])
+      const { deps, kv } = makeDeps([])
+      const commit = vi.spyOn(kv, "commitTransaction")
+      await rebuildPaylinks({ ...deps, kv })
+      expect(savedKeys(commit.mock.calls)).toEqual([KEY])
     })
 
     it("a scoped pass advances its own cursor; the unscoped pass resumes from its older one", async () => {
-      const storage = new InMemoryStorageAdapter()
-      const { deps } = makeDeps([])
+      const { deps, kv } = makeDeps([])
       const source = { ...deps.source, anchorBlock: vi.fn(async () => 200) }
       source.headBlock.mockResolvedValue(200)
-      await storage.setItem(KEY, "100")
+      kv.setItem(KEY, "100")
 
-      await rebuildPaylinks({ ...deps, source, storage, endpointScope: "A" })
+      await rebuildPaylinks({ ...deps, source, kv, endpointScope: "A" })
       expect(source.listIncoming).toHaveBeenLastCalledWith(1, 201) // cursorless under A
-      expect(await storage.getItem(SCOPED_KEY)).toBe("200")
-      expect(await storage.getItem(KEY)).toBe("100")
+      expect(kv.getItem(SCOPED_KEY)).toBe("200")
+      expect(kv.getItem(KEY)).toBe("100")
 
-      await rebuildPaylinks({ ...deps, source, storage })
+      await rebuildPaylinks({ ...deps, source, kv })
       expect(source.listIncoming).toHaveBeenLastCalledWith(100 - 64, 201)
-      expect(await storage.getItem(KEY)).toBe("200")
-      expect(await storage.getItem(SCOPED_KEY)).toBe("200")
+      expect(kv.getItem(KEY)).toBe("200")
+      expect(kv.getItem(SCOPED_KEY)).toBe("200")
     })
   })
 })

@@ -14,10 +14,10 @@
  * (`incomingTransfer` → notifications, balance refresh, request reconciler, reorg anchoring via
  * `blockNumber`) hangs off the receive insert; sends only land in the store.
  *
- * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk, so
- * a failure retries only its own chunk, never the whole history. Only a pass's first chunk syncs
- * PXE; the rest read at its anchor, since each new anchor wipes the token's note discovery. The
- * cursor never persists past the source's `anchorBlock` (PXE's synced block): head is the node tip,
+ * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk, in
+ * one transaction with that chunk's rows, so a failure retries only its own chunk, never the whole
+ * history. Only a pass's first chunk syncs PXE; the rest read at its anchor, since each new anchor
+ * wipes the token's note discovery. The cursor never persists past the source's `anchorBlock` (PXE's synced block): head is the node tip,
  * but `listIncoming` only sees what PXE has decrypted, and PXE lags whenever a send pins the sync —
  * advancing to head would skip every block in the gap. The anchor is sampled BEFORE each list: it
  * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
@@ -43,7 +43,6 @@
  * A throwing hook fails the tick (backoff, full rescan next tick).
  */
 
-import type { IStorageAdapter } from "../../storages/adapter"
 import type { TokenInTxService } from "../../../types/tokens"
 import type {
   ScannedTransferEvent,
@@ -57,6 +56,8 @@ import type {
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
 import { syncCatchUp } from "src/engine/catchUp"
+import { commitWithCursor } from "src/engine/persistentStore"
+import type { KvOp, KvStore } from "src/engine/kv"
 import { logger } from "src/utils/logger"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 
@@ -98,8 +99,8 @@ export function transferScanNetworkOf(key: string): string | undefined {
   return key.slice(TRANSFER_SCAN_CURSOR_PREFIX.length).split("/")[0] || undefined
 }
 
-async function loadBlock(storage: IStorageAdapter, key: string): Promise<number | undefined> {
-  const raw = await storage.getItem(key)
+function loadBlock(kv: Pick<KvStore, "getItem">, key: string): number | undefined {
+  const raw = kv.getItem(key)
   const n = raw === null ? NaN : Number(raw)
   return Number.isFinite(n) && n > 0 ? n : undefined
 }
@@ -115,11 +116,11 @@ export interface TransferScanJoined {
   ms: number
 }
 
-export async function loadTransferScanJoined(
-  storage: IStorageAdapter,
+export function loadTransferScanJoined(
+  kv: Pick<KvStore, "getItem">,
   ctx: ScanScope,
-): Promise<TransferScanJoined | undefined> {
-  const raw = await storage.getItem(joinedKey(ctx))
+): TransferScanJoined | undefined {
+  const raw = kv.getItem(joinedKey(ctx))
   if (raw === null) return undefined
   try {
     const { block, ms } = JSON.parse(raw) as Partial<TransferScanJoined>
@@ -143,7 +144,8 @@ export interface TransferScanContext {
 
 export interface TransferEventScannerOptions {
   source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot">>
-  storage: IStorageAdapter
+  /** The activity's own database: the cursor saves in one transaction with the rows it covers. */
+  kv: KvStore
   transactionStore: TransactionStoreWrites
   tags: ITagForwardResolver
   contacts: ContactsByL2
@@ -269,14 +271,12 @@ export class TransferEventScanner {
   /** Returns true when every chunk up to head completed (cursor at head). */
   private async scan(ctx: TransferScanContext): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
-    let cursor = await this.loadCursor(ctx)
-    if (
-      cursor === undefined &&
-      (await loadTransferScanJoined(this.opts.storage, ctx)) === undefined
-    ) {
-      const joined: TransferScanJoined = { block: head, ms: this.now() }
-      await this.opts.storage.setItem(joinedKey(ctx), JSON.stringify(joined))
-    }
+    let cursor = this.loadCursor(ctx)
+    // Saved with the pass's first rows.
+    let joined: TransferScanJoined | undefined =
+      cursor === undefined && loadTransferScanJoined(this.opts.kv, ctx) === undefined
+        ? { block: head, ms: this.now() }
+        : undefined
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and
@@ -342,11 +342,13 @@ export class TransferEventScanner {
       // Publish the balance before attribution or persistence can defer an event. The bounded
       // snapshot has no side effects: a late result after timeout/stop can never publish here.
       const balanceComplete = await this.synced(ctx, anchor, snapshot)
-      const complete = await this.ingestEvents(ctx, snapshot.events)
+      const ingested = await this.ingestEvents(ctx, snapshot.events)
       if (!this.running || this.context !== ctx) return true
-      if (!complete || !balanceComplete) return false
       const scannedTo = Math.min(chunkEnd, anchor)
-      if (scannedTo >= from) await this.saveCursor(ctx, scannedTo)
+      const covered = ingested.complete && balanceComplete && scannedTo >= from
+      await this.save(ctx, ingested.writes, covered ? scannedTo : undefined, joined)
+      joined = undefined
+      if (!ingested.complete || !balanceComplete) return false
       if (anchor < chunkEnd) return true // next tick rescans and re-syncs
       from = chunkEnd + 1
     }
@@ -377,18 +379,41 @@ export class TransferEventScanner {
     return this.bounded(this.opts.source.anchorBlock(), "anchorBlock")
   }
 
+  /**
+   * Saves a chunk's rows, with the cursor once they are all in, as one transaction: a cursor saved
+   * without its rows would skip them for good.
+   */
+  private async save(
+    ctx: TransferScanContext,
+    writes: readonly (() => void)[],
+    cursor: number | undefined,
+    joined: TransferScanJoined | undefined,
+  ): Promise<void> {
+    const rows = this.opts.transactionStore.stage(() => writes.forEach((write) => write()))
+    const ops: KvOp[] = []
+    if (cursor !== undefined) ops.push([cursorKey(ctx), String(cursor)])
+    if (joined) ops.push([joinedKey(ctx), JSON.stringify(joined)])
+    if (rows.kv !== this.opts.kv) throw new Error("the cursor must share the rows' database")
+    await commitWithCursor(rows, ops)
+  }
+
+  /** Each event's row write, run by `save`; an event that cannot be read yet holds the cursor. */
   private async ingestEvents(
     ctx: TransferScanContext,
     events: ScannedTransferEvent[],
-  ): Promise<boolean> {
+  ): Promise<{ complete: boolean; writes: (() => void)[] }> {
     let complete = true
+    const writes: (() => void)[] = []
+    /** Hashes this chunk files, which the store holds only once `save` runs. */
+    const filed = new Set<string>()
     for (const event of events) {
-      if (!this.running || this.context !== ctx) return false
+      if (!this.running || this.context !== ctx) return { complete: false, writes: [] }
       const action = this.direction(event, ctx)
       if (!action) continue
       const attempts = this.ingestAttempts.get(event.txHash) ?? 0
       try {
-        await this.ingest(event, ctx, action, attempts >= MAX_INGEST_ATTEMPTS)
+        const write = await this.ingest(event, ctx, action, attempts >= MAX_INGEST_ATTEMPTS, filed)
+        if (write) writes.push(write)
         this.ingestAttempts.delete(event.txHash)
       } catch (err) {
         // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
@@ -400,7 +425,7 @@ export class TransferEventScanner {
         )
       }
     }
-    return complete
+    return { complete, writes }
   }
 
   private bounded<T>(
@@ -440,35 +465,36 @@ export class TransferEventScanner {
     return undefined
   }
 
+  /** Reads what the event's row needs and returns its write. */
   private async ingest(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
     action: "send" | "receive",
     degraded: boolean,
-  ): Promise<void> {
+    filed: Set<string>,
+  ): Promise<(() => void) | undefined> {
+    const store = this.opts.transactionStore
     // A verified payout lane: the escrow paid this account's claim. No sender to attribute, and no
     // hash check: the write upgrades a plain receive filed before the lane was read and is a no-op
     // on any other row, so a claim row is never duplicated.
-    if (
-      action === "receive" &&
-      event.paylinkPayout &&
-      this.opts.transactionStore.addRecoveredPayout
-    ) {
+    if (action === "receive" && event.paylinkPayout && store.addRecoveredPayout) {
+      const { flavor } = event.paylinkPayout
       const timestamp = await this.timestampOf(event)
-      if (!this.running || this.context !== ctx) return
-      const written = await this.opts.transactionStore.addRecoveredPayout({
-        action: PaylinkActionEnum.CLAIM,
-        txHash: event.txHash,
-        flavor: event.paylinkPayout.flavor,
-        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
-        amountAtomic: BigInt(event.amount),
-        timestamp,
-        blockNumber: event.blockNumber,
-        memo: event.memo,
-        networkId: ctx.networkId,
-      })
-      if (written) logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
-      return
+      if (!this.running || this.context !== ctx) return undefined
+      return () => {
+        const written = store.addRecoveredPayout?.({
+          action: PaylinkActionEnum.CLAIM,
+          txHash: event.txHash,
+          flavor,
+          token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+          amountAtomic: BigInt(event.amount),
+          timestamp,
+          blockNumber: event.blockNumber,
+          memo: event.memo,
+          networkId: ctx.networkId,
+        })
+        if (written) logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
+      }
     }
 
     // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
@@ -476,9 +502,10 @@ export class TransferEventScanner {
     // to us. Matching only send/receive would file it a second time as a stranger receive. It is
     // also what keeps a send this client made itself from being filed twice. The payout carries the
     // creator's memo, which a claim or refund row written before the tx mined does not have yet.
-    if (await this.opts.transactionStore.hasTxHash(event.txHash)) {
-      if (event.memo) await this.opts.transactionStore.backfillMemo?.(event.txHash, event.memo)
-      return
+    const hash = event.txHash.toLowerCase()
+    if (store.hasTxHash(event.txHash) || filed.has(hash)) {
+      const { memo } = event
+      return memo ? () => store.backfillMemo?.(event.txHash, memo) : undefined
     }
 
     const counterparty =
@@ -490,22 +517,25 @@ export class TransferEventScanner {
     }
     const timestamp = await this.timestampOf(event)
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
-    if (!this.running || this.context !== ctx) return
-    const { inserted } = await this.opts.transactionStore.upsertScanned({
-      action,
-      txHash: event.txHash,
-      from: action === "receive" ? counterparty : ctx.accountTag,
-      senderL2Address: event.from,
-      to: action === "receive" ? ctx.accountTag : counterparty,
-      token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
-      timestamp,
-      memo: event.memo,
-      blockNumber: event.blockNumber,
-      requestId: event.requestId,
-      amountAtomic: BigInt(event.amount),
-      networkId: ctx.networkId,
-    })
-    if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
+    if (!this.running || this.context !== ctx) return undefined
+    filed.add(hash)
+    return () => {
+      const { inserted } = store.upsertScanned({
+        action,
+        txHash: event.txHash,
+        from: action === "receive" ? counterparty : ctx.accountTag,
+        senderL2Address: event.from,
+        to: action === "receive" ? ctx.accountTag : counterparty,
+        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+        timestamp,
+        memo: event.memo,
+        blockNumber: event.blockNumber,
+        requestId: event.requestId,
+        amountAtomic: BigInt(event.amount),
+        networkId: ctx.networkId,
+      })
+      if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
+    }
   }
 
   /**
@@ -572,12 +602,13 @@ export class TransferEventScanner {
     return true
   }
 
-  private loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    return loadBlock(this.opts.storage, cursorKey(ctx))
+  private loadCursor(ctx: TransferScanContext): number | undefined {
+    return loadBlock(this.opts.kv, cursorKey(ctx))
   }
 
-  private async saveCursor(ctx: TransferScanContext, head: number): Promise<void> {
-    await this.opts.storage.setItem(cursorKey(ctx), String(head))
+  /** A rewind covers no rows, so it saves alone. */
+  private saveCursor(ctx: TransferScanContext, block: number): Promise<void> {
+    return this.opts.kv.commitTransaction([[cursorKey(ctx), String(block)]])
   }
 
   private clearTimer(): void {

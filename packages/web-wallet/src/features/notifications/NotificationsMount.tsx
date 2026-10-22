@@ -24,7 +24,7 @@ import {
   type UpgradePricing,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getActivity } from "../../platform/storage/activity"
+import { getAccountKv, getActivity } from "../../platform/storage/activity"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
@@ -60,7 +60,7 @@ export function NotificationsMount(): null {
       const identity = loadWalletIdentity()
       const networkId = getActiveNetworkId()
       if (!identity || !networkId) return undefined
-      return loadTransferScanJoined(webStorage, { accountAddress: identity.address, networkId })
+      return loadTransferScanJoined(getAccountKv(), { accountAddress: identity.address, networkId })
     }
     producers.register(
       TransferReceiveNotificationProducer.getOrCreate({

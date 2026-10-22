@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { buildChatMessages } from "../../../src/core/paymentsChat"
-import type { IStorageAdapter } from "../../../src/core/storages/adapter"
+import { keyWrites } from "../../../src/engine/persistentStore"
+import { createMemoryKv, type KvOp } from "../../../src/engine/kv"
 import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../../../src/xmtp/receiverTypes"
 import {
@@ -21,16 +22,6 @@ const ME = "0x" + "aa".repeat(32)
 const ALICE = "0x" + "bb".repeat(32)
 const MALLORY = "0x" + "cc".repeat(32)
 const TOKEN = { address: "0x" + "11".repeat(32), symbol: "DAI", decimals: 6 }
-
-function memStorage(): IStorageAdapter {
-  const m = new Map<string, string>()
-  return {
-    getItem: async (k) => m.get(k) ?? null,
-    setItem: async (k, v) => void m.set(k, v),
-    removeItem: async (k) => void m.delete(k),
-    clear: async () => m.clear(),
-  }
-}
 
 function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTransferEvent {
   return {
@@ -75,24 +66,27 @@ function harness(opts: {
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
   const scheduler = makeScheduler()
-  const storage = memStorage()
+  const kv = createMemoryKv()
   /** The persisted cursor, read straight from storage — call args are not proof of state. */
-  const cursor = async () =>
-    Number(await storage.getItem(`@obsidion/transfer-scan/cursor/v1/net/${ME}`))
+  const cursor = async () => Number(kv.getItem(`@obsidion/transfer-scan/cursor/v1/net/${ME}`))
   const scanner = new TransferEventScanner({
     source,
-    storage,
+    kv,
     transactionStore: {
-      hasTxHash: async (h) =>
+      hasTxHash: (h) =>
         (opts.otherRowHashes ?? []).includes(h.toLowerCase()) || rows.has(h.toLowerCase()),
-      upsertScanned: async (input) => {
+      stage: (write) => {
+        write()
+        return keyWrites(kv, [])
+      },
+      upsertScanned: (input) => {
         if (opts.addThrows?.()) throw new Error("store write failed")
         adds.push(input)
         const tx = fakeIncomingTokenTx(input)
         rows.set(input.txHash.toLowerCase(), tx)
         return { tx, inserted: true }
       },
-      addRecoveredPayout: async (input) => {
+      addRecoveredPayout: (input) => {
         payouts.push(input)
         rows.set(
           input.txHash.toLowerCase(),
@@ -114,7 +108,7 @@ function harness(opts: {
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, payouts, rows, registered, listIncoming, scheduler, cursor, storage }
+  return { scanner, ctx, adds, payouts, rows, registered, listIncoming, scheduler, cursor, kv }
 }
 
 describe("TransferEventScanner", () => {
@@ -158,7 +152,7 @@ describe("TransferEventScanner", () => {
     let head = 100
     const h = harness({ events: [event()], head: () => head })
     const joined = async () =>
-      JSON.parse((await h.storage.getItem(`@obsidion/transfer-scan/joined/v1/net/${ME}`))!)
+      JSON.parse(h.kv.getItem(`@obsidion/transfer-scan/joined/v1/net/${ME}`)!)
     await h.scanner.start(h.ctx)
     expect(await joined()).toEqual({ block: 100, ms: 777 })
     head = 200
@@ -738,30 +732,31 @@ describe("TransferEventScanner", () => {
 describe("TransferEventScanner cursor scope", () => {
   const UNSCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/${ME}`
   const SCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/A/${ME}`
-  const cursorKeys = (calls: unknown[][]) =>
-    calls.map(([k]) => k as string).filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
+  const cursorKeys = (keys: string[]) =>
+    keys.filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
+  const saved = (calls: [ops: readonly KvOp[]][]) => calls.flatMap(([ops]) => ops.map(([k]) => k))
 
   it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
     const h = harness({ events: [] })
-    const getItem = vi.spyOn(h.storage, "getItem")
-    const setItem = vi.spyOn(h.storage, "setItem")
+    const getItem = vi.spyOn(h.kv, "getItem")
+    const commit = vi.spyOn(h.kv, "commitTransaction")
     await h.scanner.start({ ...h.ctx, endpointScope: "A" })
     await h.scanner.tickNow()
     h.scanner.stop()
-    const keys = cursorKeys([...getItem.mock.calls, ...setItem.mock.calls])
+    const keys = cursorKeys([...getItem.mock.calls.map(([k]) => k), ...saved(commit.mock.calls)])
     expect(keys.length).toBeGreaterThan(0)
     expect(keys.filter((k) => k !== SCOPED_KEY)).toEqual([])
-    expect(await h.storage.getItem(SCOPED_KEY)).toBe("100")
-    expect(await h.storage.getItem(UNSCOPED_KEY)).toBeNull()
+    expect(h.kv.getItem(SCOPED_KEY)).toBe("100")
+    expect(h.kv.getItem(UNSCOPED_KEY)).toBeNull()
   })
 
   it("uses the unscoped key without a scope", async () => {
     const h = harness({ events: [] })
-    const setItem = vi.spyOn(h.storage, "setItem")
+    const commit = vi.spyOn(h.kv, "commitTransaction")
     await h.scanner.start(h.ctx)
     h.scanner.stop()
-    expect(cursorKeys(setItem.mock.calls)).toEqual([UNSCOPED_KEY])
-    expect(await h.storage.getItem(UNSCOPED_KEY)).toBe("100")
+    expect(cursorKeys(saved(commit.mock.calls))).toEqual([UNSCOPED_KEY])
+    expect(h.kv.getItem(UNSCOPED_KEY)).toBe("100")
   })
 
   it("a scoped scan advances its own cursor; the unscoped scan resumes from its older one", async () => {
@@ -774,14 +769,14 @@ describe("TransferEventScanner cursor scope", () => {
     head = 5_000
     await h.scanner.start({ ...h.ctx, endpointScope: "A" })
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 5_001) // cursorless under A
-    expect(await h.storage.getItem(SCOPED_KEY)).toBe("5000")
-    expect(await h.storage.getItem(UNSCOPED_KEY)).toBe("1000")
+    expect(h.kv.getItem(SCOPED_KEY)).toBe("5000")
+    expect(h.kv.getItem(UNSCOPED_KEY)).toBe("1000")
     h.scanner.stop()
 
     await h.scanner.start(h.ctx)
     expect(h.listIncoming).toHaveBeenLastCalledWith(1_000 - TRANSFER_SCAN_REORG_MARGIN, 5_001)
-    expect(await h.storage.getItem(UNSCOPED_KEY)).toBe("5000")
-    expect(await h.storage.getItem(SCOPED_KEY)).toBe("5000")
+    expect(h.kv.getItem(UNSCOPED_KEY)).toBe("5000")
+    expect(h.kv.getItem(SCOPED_KEY)).toBe("5000")
     h.scanner.stop()
   })
 })

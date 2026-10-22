@@ -21,8 +21,7 @@ import {
 } from "@obsidion/front-core"
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getActivity } from "../../platform/storage/activity"
+import { getAccountKv, getActivity } from "../../platform/storage/activity"
 
 const SWEEP_MS = 60_000
 
@@ -50,6 +49,7 @@ export function PaylinkClaimMount(): null {
       contractService,
     )
     const activity = getActivity()
+    const kv = getAccountKv()
     const reconciler = new PaylinkClaimReconciler({
       checkSpent: checkSpentViaPaylinkService(paylinkService),
       storage: activity,
@@ -84,7 +84,7 @@ export function PaylinkClaimMount(): null {
         paylinkService,
         linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
         store: activity,
-        storage: webStorage,
+        kv,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
     }

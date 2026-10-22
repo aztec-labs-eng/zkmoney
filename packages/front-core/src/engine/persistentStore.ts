@@ -1,5 +1,5 @@
 import type { KvOp, KvStore } from "./kv"
-import { memoryStore, type ReadonlyStore } from "./store"
+import { batch, memoryStore, type ReadonlyStore } from "./store"
 
 /**
  * Typed records, one key per record (`<scope>/<name>/<id>`), loaded into memory at open. The
@@ -30,11 +30,50 @@ export interface PersistentStore<T> {
   /** Settles once the open's migration or wipe is saved. */
   readonly ready: Promise<void>
   get(id: string): T | undefined
-  /** Saves in the background. */
+  /** Saves in the background, or with the open `stage`. */
   put(id: string, record: T): void
   remove(id: string): void
   /** Resolves once every write is durable; a failed save puts the records back as they were. */
   commit(records: Iterable<readonly [string, T]>, removals?: Iterable<string>): Promise<void>
+  /** Runs `write` at once; its `put`s and `remove`s apply in memory and save with `commitAll`. */
+  stage(write: () => void): Staged
+}
+
+/**
+ * Writes applied in memory and not yet saved. `commitAll` saves them with the others in one
+ * transaction, so progress such as a scan cursor never lands without the records it covers.
+ */
+export interface Staged {
+  readonly kv: KvStore
+  readonly ops: readonly KvOp[]
+  /** Puts memory back as it was, keeping any write made since. */
+  undo(): void
+  /** Runs once the transaction is durable. */
+  done?(): void
+}
+
+/** Saves every staged write in one transaction; a failed save undoes each in memory and throws. */
+export async function commitAll(parts: readonly Staged[]): Promise<void> {
+  const kv = parts[0]?.kv
+  if (parts.some((part) => part.kv !== kv)) throw new Error("commitAll: writes span databases")
+  const ops = parts.flatMap((part) => part.ops)
+  try {
+    if (kv && ops.length > 0) await kv.commitTransaction(ops)
+  } catch (e) {
+    for (const part of [...parts].reverse()) part.undo()
+    throw e
+  }
+  for (const part of parts) part.done?.()
+}
+
+/** Plain keys that save with staged records. */
+export function keyWrites(kv: KvStore, ops: readonly KvOp[]): Staged {
+  return { kv, ops, undo: () => {} }
+}
+
+/** Saves a scan's staged rows and its progress keys, such as its cursor, in one transaction. */
+export function commitWithCursor(rows: Staged, progress: readonly KvOp[]): Promise<void> {
+  return commitAll([rows, keyWrites(rows.kv, progress)])
 }
 
 const BIGINT = "$bigint"
@@ -79,54 +118,68 @@ export function persistentStore<T>(kv: KvStore, spec: PersistentStoreSpec<T>): P
   }
 
   const store = memoryStore<ReadonlyMap<string, T>>(initial)
-  const write = (changes: ReadonlyMap<string, T | undefined>) => {
-    const next = new Map(store.get())
-    for (const [id, record] of changes) {
-      if (record === undefined) next.delete(id)
-      else next.set(id, record)
-    }
+  /** Each id the open stage wrote, with its value before. */
+  let staging: Map<string, T | undefined> | undefined
+  const set = (id: string, record: T | undefined) => {
+    const current = store.get()
+    if (current.get(id) === record && (record !== undefined || !current.has(id))) return false
+    if (staging && !staging.has(id)) staging.set(id, current.get(id))
+    const next = new Map(current)
+    if (record === undefined) next.delete(id)
+    else next.set(id, record)
     store.set(next)
+    return true
   }
-  const changed = (records: Iterable<readonly [string, T]>, removals: Iterable<string>) => {
-    const out = new Map<string, T | undefined>()
-    for (const [id, record] of records) if (store.get().get(id) !== record) out.set(id, record)
-    for (const id of removals) if (store.get().has(id)) out.set(id, undefined)
-    return out
-  }
-  const opsOf = (changes: ReadonlyMap<string, T | undefined>): KvOp[] =>
-    [...changes].map(([id, record]) => [
+  /** Restores `before` wherever the record is still the one `after` holds. */
+  const restore = (
+    before: ReadonlyMap<string, T | undefined>,
+    after: ReadonlyMap<string, T | undefined>,
+  ) =>
+    batch(() => {
+      for (const [id, record] of before) if (store.get().get(id) === after.get(id)) set(id, record)
+    })
+  const snapshot = (ids: Iterable<string>) =>
+    new Map([...ids].map((id) => [id, store.get().get(id)]))
+
+  const stage = (write: () => void): Staged => {
+    if (staging) throw new Error(`${spec.name}: stages do not nest`)
+    const before = new Map<string, T | undefined>()
+    staging = before
+    try {
+      batch(write)
+    } catch (e) {
+      restore(before, snapshot(before.keys()))
+      throw e
+    } finally {
+      staging = undefined
+    }
+    const after = snapshot(before.keys())
+    const ops: KvOp[] = [...after].map(([id, record]) => [
       prefix + id,
       record === undefined ? null : encodeRecord(record),
     ])
+    return { kv, ops, undo: () => restore(before, after) }
+  }
 
   return {
     records: store.readonly,
     ready,
     get: (id) => store.get().get(id),
     put(id, record) {
-      if (store.get().get(id) === record) return
-      write(new Map([[id, record]]))
-      kv.setItem(prefix + id, encodeRecord(record))
+      if (set(id, record) && !staging) kv.setItem(prefix + id, encodeRecord(record))
     },
     remove(id) {
-      if (!store.get().has(id)) return
-      write(new Map([[id, undefined]]))
-      kv.removeItem(prefix + id)
+      if (set(id, undefined) && !staging) kv.removeItem(prefix + id)
     },
-    async commit(records, removals = []) {
-      const changes = changed(records, removals)
-      if (changes.size === 0) return
-      const before = new Map([...changes.keys()].map((id) => [id, store.get().get(id)]))
-      write(changes)
-      try {
-        await kv.commitTransaction(opsOf(changes))
-      } catch (e) {
-        const current = store.get()
-        const undo = new Map([...before].filter(([id]) => current.get(id) === changes.get(id)))
-        write(undo)
-        throw e
-      }
+    commit(records, removals = []) {
+      return commitAll([
+        stage(() => {
+          for (const [id, record] of records) set(id, record)
+          for (const id of removals) set(id, undefined)
+        }),
+      ])
     },
+    stage,
   }
 }
 

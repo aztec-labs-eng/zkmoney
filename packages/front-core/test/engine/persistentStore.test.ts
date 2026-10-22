@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
-import { decodeRecord, encodeRecord, persistentStore } from "../../src/engine/persistentStore"
+import {
+  commitAll,
+  commitWithCursor,
+  decodeRecord,
+  encodeRecord,
+  keyWrites,
+  persistentStore,
+} from "../../src/engine/persistentStore"
 import { createMemoryKv, type KvOp, type KvStore } from "../../src/engine/kv"
 
 type Row = { n: number; big?: bigint }
@@ -144,5 +151,64 @@ describe("persistentStore", () => {
     rows.records.subscribe(listener)
     await rows.commit([["a", row]])
     expect(listener).not.toHaveBeenCalled()
+  })
+
+  it("saves a stage's records with other keys in one transaction", async () => {
+    const kv = createMemoryKv()
+    const rows = persistentStore<Row>(kv, spec())
+    await rows.ready
+    const commit = vi.spyOn(kv, "commitTransaction")
+    const staged = rows.stage(() => {
+      rows.put("a", { n: 1 })
+      rows.put("a", { n: 2 })
+    })
+    expect(rows.get("a")).toEqual({ n: 2 })
+    expect(kv.getItem("acct/rows/a")).toBeNull()
+    await commitWithCursor(staged, [["cursor", "9"]])
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(commit.mock.calls[0][0]).toEqual([
+      ["acct/rows/a", encodeRecord({ n: 2 })],
+      ["cursor", "9"],
+    ])
+  })
+
+  it("keeps neither the records nor the keys of a failed commit, but keeps a later write", async () => {
+    const gate = gatedKv()
+    const rows = persistentStore<Row>(gate.kv, spec())
+    gate.release()
+    await rows.ready
+    rows.put("kept", { n: 0 })
+    const staged = rows.stage(() => {
+      rows.put("a", { n: 1 })
+      rows.put("b", { n: 2 })
+      rows.remove("kept")
+    })
+    const done = vi.fn()
+    const saving = commitAll([{ ...staged, done }, keyWrites(gate.kv, [["cursor", "9"]])])
+    rows.put("b", { n: 3 })
+    gate.fail(new Error("disk"))
+    await expect(saving).rejects.toThrow("disk")
+    expect(rows.get("a")).toBeUndefined()
+    expect(rows.get("b")).toEqual({ n: 3 })
+    expect(rows.get("kept")).toEqual({ n: 0 })
+    expect(gate.inner.getItem("cursor")).toBeNull()
+    expect(done).not.toHaveBeenCalled()
+  })
+
+  it("undoes a stage whose write throws", () => {
+    const rows = persistentStore<Row>(createMemoryKv(), spec())
+    expect(() =>
+      rows.stage(() => {
+        rows.put("a", { n: 1 })
+        throw new Error("boom")
+      }),
+    ).toThrow("boom")
+    expect(rows.get("a")).toBeUndefined()
+  })
+
+  it("refuses writes that span databases", async () => {
+    const rows = persistentStore<Row>(createMemoryKv(), spec())
+    const staged = rows.stage(() => rows.put("a", { n: 1 }))
+    await expect(commitAll([staged, keyWrites(createMemoryKv(), [])])).rejects.toThrow(/span/)
   })
 })

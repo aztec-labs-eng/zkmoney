@@ -10,6 +10,7 @@ import {
   prefixedKv,
   useStore,
   type Activity,
+  type KvStore,
   type ReadonlyStore,
   type Transaction,
 } from "@obsidion/front-core"
@@ -17,19 +18,32 @@ import { getActiveStorageId, onActiveStorageIdChange } from "./activeStorage"
 import { WEB_STORAGE_PREFIX } from "./storageKeys"
 import { walletStorage, walletStoreGeneration } from "./walletStorage"
 
-let open: { generation: number; scope: string | null; activity: Activity } | undefined
+let open: { generation: number; scope: string | null; kv: KvStore; activity: Activity } | undefined
 
-export function getActivity(): Activity {
+function current(): NonNullable<typeof open> {
   const generation = walletStoreGeneration()
   const scope = getActiveStorageId()
-  if (open?.generation === generation && open.scope === scope) return open.activity
+  if (open?.generation === generation && open.scope === scope) return open
+  const kv = prefixedKv(walletStorage, WEB_STORAGE_PREFIX + (scope ? `${scope}.` : ""))
   const activity = createActivity({
-    kv: prefixedKv(walletStorage, WEB_STORAGE_PREFIX + (scope ? `${scope}.` : "")),
+    kv,
     networkId: getActiveNetworkId,
     onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
   })
-  open = { generation, scope, activity }
-  return activity
+  open = { generation, scope, kv, activity }
+  return open
+}
+
+export function getActivity(): Activity {
+  return current().activity
+}
+
+/**
+ * The account's namespace in the wallet database, where its activity rows live: a scan cursor kept
+ * here saves with them.
+ */
+export function getAccountKv(): KvStore {
+  return current().kv
 }
 
 const currentActivity: ReadonlyStore<Activity> = {

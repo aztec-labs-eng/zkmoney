@@ -7,6 +7,7 @@ export default migrated({
   tests: [
     "test/engine/**/*.ts",
     "test/core/failureReason.test.ts",
+    "test/services/transactions/transferScanCommit.test.ts",
     "test/hooks/useSavings.test.tsx",
     "test/utils/activityFixture.ts",
   ],

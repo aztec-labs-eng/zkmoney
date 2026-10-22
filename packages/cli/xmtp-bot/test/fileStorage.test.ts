@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
@@ -32,5 +32,15 @@ describe("bot activity", () => {
       timestamp: 1,
     })
     expect(open().hasTxHash("0xab")).toBe(true)
+  })
+})
+
+describe("bot file store", () => {
+  it("keeps nothing in memory that the file did not save", async () => {
+    const blocker = join(dir, "not-a-dir")
+    writeFileSync(blocker, "")
+    const kv = new FileStorageAdapter(join(blocker, "store.json")).kv
+    await expect(kv.commitTransaction([["cursor", "9"]])).rejects.toThrow()
+    expect(kv.getItem("cursor")).toBeNull()
   })
 })

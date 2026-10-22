@@ -47,14 +47,9 @@ describe("paylink refund eligibility re-read after a refund write (R11)", () => 
     const before = storage.rows.get()[0] as PaylinkTransaction
     expect(paylinkRefundEligibility(before, 3000)).toEqual({ eligible: true })
 
-    // Stand in for a refund write: set `isRefunded`, scrub `paylink`. This suite covers
-    // `paylinkRefundEligibility`, not the writer — the browser wallet's `markCreateRowRefunded` is
-    // the live one.
-    const wrote = storage.updateWhere(
-      matchesEmailPayment(SECRET, ACCOUNT),
-      (tx) => ({ ...tx, isRefunded: true, paylink: undefined }) as Transaction,
-    )
-    expect(wrote).toBe(true)
+    // The refund write: sets `isRefunded`, scrubs `paylink`.
+    const wrote = storage.apply(matchesEmailPayment(SECRET, ACCOUNT), { type: "refunded" })
+    expect((wrote as PaylinkTransaction | undefined)?.isRefunded).toBe(true)
 
     // Re-reading the same row yields ineligible — `refunded` wins over the scrubbed-link
     // `unavailable` reason.

@@ -7,6 +7,7 @@
 import type { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { TokenTransaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
+import type { Staged } from "../engine/persistentStore"
 
 /**
  * Forward tag resolution: `senderTag → L2 address`, always a fresh registry read. Returns `null`
@@ -27,17 +28,16 @@ export type ContactsByL2 = {
   registerL2?(args: { tag: string; l2Address: string }): Promise<void>
 }
 
-type MaybeAsync<T> = T | Promise<T>
-
-/** The activity writes the ingest needs (see `Activity`). */
+/** The activity writes the ingest needs (see `Activity`); they run inside `stage`. */
 export type TransactionStoreWrites = {
   /** Whether ANY stored row already carries this hash, whatever its action. */
-  hasTxHash(txHash: string): MaybeAsync<boolean>
+  hasTxHash(txHash: string): boolean
   /** Fills a stored row's missing memo from its event. */
-  backfillMemo?(txHash: string, memo: string): MaybeAsync<unknown>
-  upsertScanned(input: NewIncomingTokenTx): MaybeAsync<{ tx: TokenTransaction; inserted: boolean }>
+  backfillMemo?(txHash: string, memo: string): unknown
+  upsertScanned(input: NewIncomingTokenTx): { tx: TokenTransaction; inserted: boolean }
   /** A verified paylink payout: a claim or refund row instead of a plain receive. */
-  addRecoveredPayout?(input: NewPaylinkPayoutTx): MaybeAsync<boolean>
+  addRecoveredPayout?(input: NewPaylinkPayoutTx): boolean
+  stage(write: () => void): Staged
 }
 
 /** Payload for `addRecoveredPayout`. */

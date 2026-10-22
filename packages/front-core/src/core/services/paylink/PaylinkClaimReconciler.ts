@@ -19,8 +19,8 @@ import { logger } from "src/utils/logger"
  * the row's `paylink` (and a candidate must carry a decodable `paylink`).
  *
  * `isClaimed` is written monotonically and the `paylinkClaimed` event fires only
- * on the genuine unclaimed -> claimed transition (the update returns
- * `true` exactly once). The one reverse path is `demotePaylinkClaim` (reorg),
+ * on the genuine unclaimed -> claimed transition (the transition applies
+ * exactly once). The one reverse path is `demotePaylinkClaim` (reorg),
  * which bumps the row's `reorgEpoch` so an in-flight sweep cannot re-flip it.
  * `reconcile()` drives it via a reverse leg over claimed rows: an UNSPENT read
  * on a previously-claimed row is unambiguous — every spend path (claim, refund,
@@ -31,7 +31,7 @@ import { logger } from "src/utils/logger"
 export type CheckSpent = (rows: PaylinkTransaction[]) => Promise<Map<string, boolean>>
 
 /** The activity surface the reconciler needs. */
-export type ReconcilerStorage = Pick<Activity, "rows" | "updateWhere">
+export type ReconcilerStorage = Pick<Activity, "rows" | "apply">
 
 export interface PaylinkClaimReconcilerDeps {
   /** Injected on-chain spend check (one batched read per call). */
@@ -85,16 +85,11 @@ function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
 }
 
 /**
- * Monotonic migrated flip for a row whose escrow the migration exited and whose refund landed on
- * L1. The predicate re-checks live state, so a claim/refund that won the race aborts it. Emits NO
- * `paylinkClaimed`. Returns `true` exactly once, on the genuine transition.
+ * Marks migrated a created link whose escrow an upgrade refunded on L1; a claimed or refunded link
+ * stays as it is. Emits NO `paylinkClaimed`. True exactly once, on the genuine transition.
  */
 export function markPaylinkMigrated(txHash: string, storage: ReconcilerStorage): boolean {
-  return storage.updateWhere(
-    (tx) =>
-      isPaylinkRow(tx) && tx.txHash === txHash && !tx.isMigrated && !tx.isClaimed && !tx.isRefunded,
-    (tx) => ({ ...(tx as PaylinkTransaction), isMigrated: true }),
-  )
+  return !!storage.apply((tx) => isPaylinkRow(tx) && tx.txHash === txHash, { type: "migrated" })
 }
 
 /**
@@ -112,14 +107,9 @@ export function demotePaylinkClaim(
    * reverse leg's stale-observation fence. */
   expectedEpoch?: number,
 ): boolean {
-  const demoted = storage.updateWhere(
-    (tx) =>
-      isPaylinkRow(tx) &&
-      tx.txHash === txHash &&
-      tx.isClaimed === true &&
-      (expectedEpoch === undefined || (tx.reorgEpoch ?? 0) === expectedEpoch),
-    (tx) => ({ ...tx, isClaimed: false, reorgEpoch: (tx.reorgEpoch ?? 0) + 1 }) as Transaction,
-  )
+  const match = (tx: Transaction) => isPaylinkRow(tx) && tx.txHash === txHash
+  const epoch = expectedEpoch ?? storage.rows.get().find(match)?.reorgEpoch
+  const demoted = !!storage.apply(match, { type: "unclaimed", epoch })
   if (demoted) globalEventEmitter.emitPaylinkClaimDemoted({ txHash })
   return demoted
 }
@@ -161,17 +151,12 @@ export class PaylinkClaimReconciler {
       if (!row.refundTxHash || row.isRefunded || row.isMigrated) continue
       const refund = all.find((tx) => tx !== row && tx.txHash === row.refundTxHash)
       if (!refund || refund.status === "pending") continue
-      const landed = refund.status === "success"
-      this.storage.updateWhere(
-        (tx) =>
-          isPaylinkRow(tx) &&
-          tx.txHash === row.txHash &&
-          tx.refundTxHash === row.refundTxHash &&
-          !tx.isRefunded,
-        (tx) =>
-          landed
-            ? { ...(tx as PaylinkTransaction), isRefunded: true, paylink: undefined }
-            : { ...(tx as PaylinkTransaction), refundTxHash: undefined, refundKind: undefined },
+      const refundTxHash = row.refundTxHash
+      this.storage.apply(
+        (tx) => tx.id === row.id,
+        refund.status === "success"
+          ? { type: "refunded", refundTxHash }
+          : { type: "refundDropped", refundTxHash },
       )
     }
   }
@@ -215,19 +200,16 @@ export class PaylinkClaimReconciler {
       // the active account changed out from under it.
       if (accountAtStart !== undefined && this.getActiveAccount?.() !== accountAtStart) return
       try {
-        // The update re-checks the live row, so a refund that started
+        // The transition re-checks the live row, so a refund that started
         // between the read and this write (the claim-vs-refund race) aborts the
-        // flip. Returns `true` only on the genuine unclaimed -> claimed transition.
-        const flipped = this.storage.updateWhere(
-          (tx) =>
-            isPaylinkRow(tx) &&
-            tx.txHash === row.txHash &&
-            !tx.isClaimed &&
-            !tx.isRefunded &&
-            !tx.isMigrated &&
-            (tx.reorgEpoch ?? 0) === epochAtRead.get(row.txHash) &&
-            !isRefundInFlight(tx.payToEmailSecret ?? ""),
-          (tx) => ({ ...(tx as PaylinkTransaction), isClaimed: true }),
+        // flip. It applies only on the genuine unclaimed -> claimed transition.
+        const flipped = this.storage.apply(
+          (tx) => isPaylinkRow(tx) && tx.txHash === row.txHash,
+          {
+            type: "claimed",
+            epoch: epochAtRead.get(row.txHash),
+            refundInFlight: isRefundInFlight(row.payToEmailSecret ?? ""),
+          },
         )
         if (flipped) globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash })
       } catch (error) {

@@ -73,8 +73,9 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
     setActiveNetworkId(NETWORK_ID)
     requests = new RequestStorage(new InMemoryStorageAdapter())
+    const kv = createMemoryKv()
     transactions = createActivity({
-      kv: createMemoryKv(),
+      kv,
       networkId: () => undefined,
       onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
     })
@@ -91,7 +92,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
         tokenAddress: tokenService.tokenAddress.toString(),
         accountAddress: bob.getAddress().toString(),
       }),
-      storage: new InMemoryStorageAdapter(),
+      kv,
       transactionStore: transactions,
       tags: {
         resolveL2: async (tag) => {

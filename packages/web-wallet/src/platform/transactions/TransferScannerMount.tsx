@@ -44,7 +44,7 @@ import { upgradeFirst } from "../../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../../features/savings/savingsGateway"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
-import { getActivity } from "../storage/activity"
+import { getAccountKv, getActivity } from "../storage/activity"
 import { createContactsByL2 } from "../xmtp/adapters"
 
 const TRANSFER_SCAN_LOCK = "transfer-scan"
@@ -73,6 +73,7 @@ export function TransferScannerMount(): null {
       return
 
     const activity = getActivity()
+    const kv = getAccountKv()
     const stopReconciler = startRequestFulfillmentReconciler(
       RequestStorage.get(),
       activity.rows,
@@ -168,7 +169,7 @@ export function TransferScannerMount(): null {
             accountAddress: identity.address,
             contractService: contractService ?? undefined,
           }),
-          storage: webStorage,
+          kv,
           transactionStore: activity,
           // Always the Registry with a fresh manifest — the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),

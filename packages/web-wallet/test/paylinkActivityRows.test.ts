@@ -272,10 +272,8 @@ describe("paylink activity rows", () => {
       PaylinkActionEnum.PAY,
       usd(5),
     )
-    store.patch(
-      operationId,
-      (tx) => ({ ...tx, txHash: TX_HASH, paylink: "https://x/l#f" }) as Transaction,
-    )
+    await store.setHash(operationId, TX_HASH)
+    store.patch(operationId, (tx) => ({ ...tx, paylink: "https://x/l#f" }) as Transaction)
     await failPaylinkRow(operationId, new DOMException("Aborted", "AbortError"))
     expect(store.rows.get()).toMatchObject([
       { txHash: TX_HASH, paylink: "https://x/l#f" },

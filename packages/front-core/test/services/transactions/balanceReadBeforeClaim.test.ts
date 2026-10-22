@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
+import { createMemoryKv } from "../../../src/engine/kv"
 import { makeScheduler } from "../../utils/xmtpReceiveFixtures"
 
 const E18 = 10n ** 18n
@@ -56,10 +57,10 @@ describe("a balance read in flight across a claim", () => {
           anchorBlock: 100,
         }),
       },
-      storage: memStorage(),
+      kv: createMemoryKv(),
       transactionStore: {
-        hasTxHash: async () => false,
-        addIncomingTokenTransaction: async () => {
+        hasTxHash: () => false,
+        upsertScanned: () => {
           throw new Error("no events")
         },
       },

@@ -39,7 +39,7 @@ export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
   Activity,
-  "rows" | "byHash" | "patch" | "demoteByTxHash" | "settleByHash"
+  "rows" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<
   WithdrawalStorage,
@@ -332,12 +332,12 @@ export class ReorgMonitor {
       if (!changed) return
       const current = store.byHash(txHash)
       if (!current) return
-      store.patch(current.id, (tx) => ({
-        ...tx,
-        blockNumber: receipt.blockNumber ?? tx.blockNumber,
-        blockHash: receipt.blockHash ?? tx.blockHash,
+      store.apply((tx) => tx.id === current.id, {
+        type: "anchored",
         tier,
-      }))
+        blockNumber: receipt.blockNumber,
+        blockHash: receipt.blockHash,
+      })
     }
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {

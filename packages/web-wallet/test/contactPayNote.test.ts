@@ -61,7 +61,13 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("@obsidion/sdk", () => ({ nextOperationId: () => "op" }))
 vi.mock("@obsidion/core/constants", async (original) => ({
   ...(await original<object>()),
-  QueueStatus: { MINING: "mining", SUCCESS: "success", FAILED: "failed" },
+  QueueStatus: {
+    MINING: "mining",
+    SUCCESS: "success",
+    FAILED: "failed",
+    PENDING: "pending",
+    CANCELLED: "cancelled",
+  },
 }))
 vi.mock("@obsidion/proving-progress", () => ({
   ProvingStage: { Mining: "mining" },

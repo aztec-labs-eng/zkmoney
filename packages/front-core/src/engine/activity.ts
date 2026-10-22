@@ -1,14 +1,10 @@
 import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
-import type {
-  PaylinkTransaction,
-  TokenTransaction,
-  Transaction,
-  TransactionStatus,
-} from "../types/transactions"
+import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
 import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../xmtp/receiverTypes"
-import { persistentStore } from "./persistentStore"
+import { persistentStore, type Staged } from "./persistentStore"
 import type { Failure } from "./errors"
+import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
 import type { KvStore } from "./kv"
 import { TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 import { legacyActivity, legacyRow } from "./activityLegacy"
@@ -16,8 +12,6 @@ import { derived, type ReadonlyStore } from "./store"
 
 /** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
 export const SEND_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
-
-const COMPLETE = 100
 
 /** A creator PAY row rebuilt from the funding transfer's own copy (see `rebuildPaylinks`). */
 export interface RecoveredPaylink {
@@ -54,8 +48,9 @@ export interface ActivityDeps {
 /**
  * The account's activity rows, one record each: keyed by operation id for a row this device
  * started, else by tx hash. Every hash a row carries, its refund's included, resolves to that row.
- * `insertPending` and `setHash` resolve once durable, since a flow awaits them before it proves or
- * submits; every other write saves in the background.
+ * A row's status, anchors and claim state change only through `activityTransition`. `insertPending` and
+ * `setHash` resolve once durable, since a flow awaits them before it proves or submits; every other
+ * write saves in the background, or with the open `stage`.
  */
 export interface Activity {
   /** Oldest first. */
@@ -67,17 +62,21 @@ export interface Activity {
   /** Whether any row carries this hash, as its own or its refund's. */
   hasTxHash(txHash: string): boolean
   insertPending(row: Transaction): Promise<void>
-  /** Stamps the submitted hash on a row that has none. False when the row is gone. */
+  /** Stamps the submitted hash on a pending row that has none. False unless the row holds one. */
   setHash(id: string, txHash: string): Promise<boolean>
+  /** Changes fields `activityTransition` does not own. */
   patch(id: string, change: (row: Transaction) => Transaction): boolean
-  /** Rewrites the first row `match` accepts. */
-  updateWhere(
-    match: (row: Transaction) => boolean,
-    change: (row: Transaction) => Transaction,
-  ): boolean
-  settle(id: string, txHash?: string): void
-  fail(id: string, failure: Failure): void
+  /** Applies `event` to the first row `match` accepts; the row when it changed. */
+  apply(match: (row: Transaction) => boolean, event: ActivityEvent): Transaction | undefined
+  /**
+   * The flow's own outcome. `epoch` is the row's `reorgEpoch` when the flow started, so a write
+   * that a reorg overtook is ignored. True when the row changed.
+   */
+  settle(id: string, txHash?: string, epoch?: number): boolean
+  fail(id: string, failure: Failure, epoch?: number): boolean
   remove(id: string): void
+  /** Runs `write` synchronously; the rows it writes save with `commitAll`. */
+  stage(write: () => void): Staged
   /** Fails rows this device started that hold no hash and are older than `maxAgeMs`. */
   failInterrupted(now: number, maxAgeMs: number): Transaction[]
   /** A transfer the chain scan read. The first writer of a hash wins. */
@@ -148,11 +147,17 @@ export function createActivity(deps: ActivityDeps): Activity {
   const patch = (id: string, change: (row: Transaction) => Transaction) => {
     const row = records.get().get(id)
     if (!row) return false
-    collection.put(id, change(row))
+    collection.put(id, keepOwned(row, change(row)))
     return true
   }
-  const stale = (row: Transaction, epoch: number | undefined) =>
-    (row.reorgEpoch ?? 0) > 0 && (epoch ?? 0) !== row.reorgEpoch
+  /** Applies `event` to the row; the result is the row when it changed. */
+  const apply = (row: Transaction | undefined, event: ActivityEvent) => {
+    const next = row && activityTransition(row, event)
+    if (next) collection.put(next.id, next)
+    return next
+  }
+  /** Receives a stage inserted, announced once it is saved. */
+  let staged: TokenTransaction[] | undefined
 
   return {
     rows,
@@ -166,56 +171,32 @@ export function createActivity(deps: ActivityDeps): Activity {
     },
     async setHash(id, txHash) {
       const row = records.get().get(id)
-      if (!row) return false
-      if (row.txHash) return true
-      await collection.commit([[id, { ...row, txHash, detailedStatus: QueueStatus.MINING }]])
-      return true
+      const next = row && activityTransition(row, { type: "sent", txHash })
+      if (next) await collection.commit([[id, next]])
+      return !!(next ?? row)?.txHash
     },
     patch,
-    updateWhere(match, change) {
-      const row = rows.get().find(match)
-      return row ? patch(row.id, change) : false
+    apply: (match, event) => apply(rows.get().find(match), event),
+    settle(id, txHash, epoch) {
+      return !!apply(records.get().get(id), { type: "settled", at: Date.now(), txHash, epoch })
     },
-    settle(id, txHash) {
-      patch(id, (row) => ({
-        ...row,
-        txHash: txHash ?? row.txHash,
-        status: "success",
-        detailedStatus: QueueStatus.SUCCESS,
-        progress: COMPLETE,
-        endTime: Date.now(),
-      }))
-    },
-    fail(id, failure) {
-      patch(id, (row) => ({
-        ...row,
-        status: "failed",
-        detailedStatus: QueueStatus.FAILED,
-        progress: COMPLETE,
-        endTime: Date.now(),
-        failure,
-      }))
+    fail(id, failure, epoch) {
+      return !!apply(records.get().get(id), { type: "failed", at: Date.now(), failure, epoch })
     },
     remove: (id) => collection.remove(id),
-    failInterrupted(now, maxAgeMs) {
-      const failed = rows
-        .get()
-        .filter(
-          (row) =>
-            row.status === "pending" &&
-            !row.txHash &&
-            !!row.operationId &&
-            now - row.timestamp >= maxAgeMs,
-        )
-      for (const row of failed) {
-        collection.put(row.id, {
-          ...row,
-          status: "failed",
-          detailedStatus: QueueStatus.FAILED,
-          failure: { code: "tx.interrupted" },
-        })
+    stage(write) {
+      const incoming: TokenTransaction[] = []
+      staged = incoming
+      try {
+        const rows = collection.stage(write)
+        return { ...rows, done: () => incoming.forEach((tx) => deps.onIncoming?.(tx)) }
+      } finally {
+        staged = undefined
       }
-      return failed
+    },
+    failInterrupted(now, maxAgeMs) {
+      const due = rows.get().filter((row) => !!row.operationId && now - row.timestamp >= maxAgeMs)
+      return due.flatMap((row) => apply(row, { type: "interrupted" }) ?? [])
     },
     upsertScanned(input) {
       const existing = byHash(input.txHash)
@@ -238,7 +219,10 @@ export function createActivity(deps: ActivityDeps): Activity {
         requestId: input.requestId,
       }
       collection.put(tx.id, tx)
-      if (tx.action === TokenActionEnum.RECEIVE) deps.onIncoming?.(tx)
+      if (tx.action === TokenActionEnum.RECEIVE) {
+        if (staged) staged.push(tx)
+        else deps.onIncoming?.(tx)
+      }
       return { tx, inserted: true }
     },
     addRecoveredPaylink(input) {
@@ -282,35 +266,13 @@ export function createActivity(deps: ActivityDeps): Activity {
     demoteByTxHash(txHash, opts = {}) {
       const row = byHash(txHash)
       if (!row) return { matched: false }
-      const reorgEpoch = (row.reorgEpoch ?? 0) + 1
-      const status: TransactionStatus = opts.terminal === "failed" ? "failed" : "pending"
-      patch(row.id, (r) =>
-        status === "failed"
-          ? {
-              ...r,
-              status,
-              detailedStatus: QueueStatus.FAILED,
-              progress: COMPLETE,
-              endTime: Date.now(),
-              reorgEpoch,
-            }
-          : { ...r, status, detailedStatus: QueueStatus.PENDING, endTime: undefined, reorgEpoch },
-      )
-      return { matched: true, reorgEpoch }
+      const next = apply(row, { type: "demoted", at: Date.now(), terminal: opts.terminal })
+      return { matched: true, reorgEpoch: (next ?? row).reorgEpoch }
     },
     settleByHash(txHash, status, completionTime, reorgEpoch) {
       const row = byHash(txHash)
       if (!row) return { matched: false }
-      if (stale(row, reorgEpoch) || row.detailedStatus === QueueStatus.CANCELLED) {
-        return { matched: true }
-      }
-      patch(row.id, (r) => ({
-        ...r,
-        endTime: completionTime,
-        status: status === QueueStatus.SUCCESS ? "success" : "failed",
-        detailedStatus: status,
-        progress: COMPLETE,
-      }))
+      apply(row, { type: "confirmed", at: completionTime, status, epoch: reorgEpoch })
       return { matched: true }
     },
     importHistoricRows(legacy) {
@@ -351,7 +313,7 @@ function historicRow(row: Transaction): Transaction {
     ...row,
     status: "failed",
     detailedStatus: QueueStatus.FAILED,
-    progress: COMPLETE,
+    progress: 100,
     endTime: row.endTime ?? row.timestamp,
     failure: { code: "tx.failed" },
   }
