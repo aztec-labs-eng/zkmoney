@@ -570,9 +570,10 @@ With no feature cuts, the domain code gets ported line for line either way. A cl
 - The old path is gone.
 - The state-tooling comparison is written up.
 
-**Slice 1 fail criteria.** If any of these holds, the in-place approach is reconsidered before slice 2:
+**Size targets apply to the whole refactor, not to one slice.** Overall, the refactor should cut about 70% of total code (source plus tests). A single slice may be flat on size when it removes structural debt, such as duplicate sources of truth, event buses, singletons or float amounts.
 
-- **Too little code removed.** The slice's area loses less than 40% of its source, measured net and including the new primitives it adds, against the 9.5k LOC baseline in 27 files. Its tests lose less than 70%. A slice that only moves code around without deleting much fails.
+**A slice fails, and the in-place approach is reconsidered, if any of these holds:**
+
 - An e2e journey has to change its assertions to pass.
 - Boot-to-operational time gets worse.
 - The old and new paths still coexist when the stack is done.
