@@ -22,7 +22,11 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
-import { getRetiredRollupSources, l1PublicClient } from "../../config/oxideTuple"
+import {
+  getFeeTokenBridgeTuple,
+  getRetiredRollupSources,
+  l1PublicClient,
+} from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -96,6 +100,7 @@ export async function createWebMetadataMigration(params: {
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
+    metadataCurrent: await getFeeTokenBridgeTuple(config),
     network: config.network,
     client,
     secretKey: keys.secretKey,
