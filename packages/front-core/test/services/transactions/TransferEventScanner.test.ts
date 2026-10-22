@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { buildChatMessages } from "../../../src/core/paymentsChat"
-import { keyWrites } from "../../../src/engine/persistentStore"
-import { createMemoryKv, type KvOp } from "../../../src/engine/kv"
+import { createMemoryKv } from "../../../src/engine/kv"
 import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../../../src/xmtp/receiverTypes"
 import {
@@ -75,10 +74,6 @@ function harness(opts: {
     transactionStore: {
       hasTxHash: (h) =>
         (opts.otherRowHashes ?? []).includes(h.toLowerCase()) || rows.has(h.toLowerCase()),
-      stage: (write) => {
-        write()
-        return keyWrites(kv, [])
-      },
       upsertScanned: (input) => {
         if (opts.addThrows?.()) throw new Error("store write failed")
         adds.push(input)
@@ -734,12 +729,12 @@ describe("TransferEventScanner cursor scope", () => {
   const SCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/A/${ME}`
   const cursorKeys = (keys: string[]) =>
     keys.filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
-  const saved = (calls: [ops: readonly KvOp[]][]) => calls.flatMap(([ops]) => ops.map(([k]) => k))
+  const saved = (calls: [key: string, value: string][]) => calls.map(([k]) => k)
 
   it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
     const h = harness({ events: [] })
     const getItem = vi.spyOn(h.kv, "getItem")
-    const commit = vi.spyOn(h.kv, "commitTransaction")
+    const commit = vi.spyOn(h.kv, "setItem")
     await h.scanner.start({ ...h.ctx, endpointScope: "A" })
     await h.scanner.tickNow()
     h.scanner.stop()
@@ -752,7 +747,7 @@ describe("TransferEventScanner cursor scope", () => {
 
   it("uses the unscoped key without a scope", async () => {
     const h = harness({ events: [] })
-    const commit = vi.spyOn(h.kv, "commitTransaction")
+    const commit = vi.spyOn(h.kv, "setItem")
     await h.scanner.start(h.ctx)
     h.scanner.stop()
     expect(cursorKeys(saved(commit.mock.calls))).toEqual([UNSCOPED_KEY])

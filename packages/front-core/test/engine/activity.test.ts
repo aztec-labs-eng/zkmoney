@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import { createActivity } from "../../src/engine/activity"
 import { createMemoryKv, type KvStore } from "../../src/engine/kv"
+import { diskKv } from "./diskKv"
 import { TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
 import type { PaylinkTransaction, TokenTransaction } from "../../src/types/transactions"
 
@@ -56,18 +57,6 @@ function open(kv: KvStore = createMemoryKv(), onIncoming = vi.fn()) {
   return { activity: createActivity({ kv, networkId: () => "net", onIncoming }), kv, onIncoming }
 }
 
-/** Commits wait for `release`; background writes do not. */
-function gatedKv() {
-  const inner = createMemoryKv()
-  const waiting: (() => void)[] = []
-  const kv: KvStore = {
-    ...inner,
-    commitTransaction: (ops) =>
-      new Promise((resolve) => waiting.push(() => void inner.commitTransaction(ops).then(resolve))),
-  }
-  return { kv, inner, release: () => waiting.splice(0).forEach((go) => go()) }
-}
-
 async function isSettled(p: Promise<unknown>): Promise<boolean> {
   let done = false
   void p.then(() => (done = true))
@@ -77,33 +66,56 @@ async function isSettled(p: Promise<unknown>): Promise<boolean> {
 
 describe("activity: the submit boundary", () => {
   it("resolves insertPending only once durable, with the row readable at once", async () => {
-    const gate = gatedKv()
-    const { activity } = open(gate.kv)
-    gate.release()
+    const disk = diskKv()
+    const { activity } = open(disk.kv)
+    await disk.land()
+    disk.hold(true)
     const insert = activity.insertPending(pendingSend())
     expect(activity.get("op-1")?.networkId).toBe("net")
+    expect(activity.rows.get()).toEqual([])
     expect(await isSettled(insert)).toBe(false)
-    gate.release()
+    await disk.land()
     expect(await isSettled(insert)).toBe(true)
-    expect(gate.inner.getItem("acct/activity/op-1")).not.toBeNull()
+    expect(activity.rows.get().map((row) => row.id)).toEqual(["op-1"])
   })
 
   it("resolves setHash only once durable and stamps the hash once", async () => {
-    const gate = gatedKv()
-    const { activity } = open(gate.kv)
-    gate.release()
-    const insert = activity.insertPending(pendingSend())
-    gate.release()
-    await insert
+    const disk = diskKv()
+    const { activity } = open(disk.kv)
+    await activity.insertPending(pendingSend())
+    disk.hold(true)
     const stamp = activity.setHash("op-1", "0xBEEF")
-    expect(activity.byHash("0xbeef")?.id).toBe("op-1")
     expect(activity.get("op-1")?.detailedStatus).toBe(QueueStatus.MINING)
     expect(await isSettled(stamp)).toBe(false)
-    gate.release()
+    await disk.land()
+    disk.hold(false)
     expect(await stamp).toBe(true)
+    expect(activity.byHash("0xbeef")?.id).toBe("op-1")
     expect(await activity.setHash("op-1", "0xOTHER")).toBe(true)
     expect(activity.get("op-1")?.txHash).toBe("0xBEEF")
     expect(await activity.setHash("missing", "0x1")).toBe(false)
+  })
+
+  it("finds a hash still saving, so the scan does not file it twice", async () => {
+    const disk = diskKv()
+    const { activity } = open(disk.kv)
+    await activity.insertPending(pendingSend())
+    disk.hold(true)
+    const stamp = activity.setHash("op-1", "0xAA")
+    expect(activity.upsertScanned(scanned({ action: "send" })).inserted).toBe(false)
+    await disk.land()
+    await stamp
+    expect(activity.rows.get().map((row) => row.id)).toEqual(["op-1"])
+  })
+
+  it("stops finding a hash whose save failed", async () => {
+    const disk = diskKv()
+    const { activity } = open(disk.kv)
+    await activity.insertPending(pendingSend())
+    disk.fail(true)
+    await expect(activity.setHash("op-1", "0xAA")).rejects.toThrow()
+    disk.fail(false)
+    expect(activity.byHash("0xaa")).toBeUndefined()
   })
 })
 
@@ -232,6 +244,38 @@ describe("activity: lifecycle", () => {
     await first.insertPending(pendingSend())
     first.upsertScanned(scanned())
     expect(open(kv).activity.rows.get()).toEqual(first.rows.get())
+  })
+})
+
+describe("activity: writes in flight", () => {
+  it("lets each writer read the last write, while rows wait for it to land", async () => {
+    const disk = diskKv()
+    const { activity } = open(disk.kv)
+    await activity.insertPending(pendingSend())
+    disk.hold(true)
+    activity.patch("op-1", (row) => ({ ...row, memo: "hi" }))
+    activity.settle("op-1", "0x9")
+    activity.upsertScanned(scanned({ txHash: "0xBB", memo: "first" }))
+    expect(activity.backfillMemo("0xbb", "later")).toBe(false)
+    expect(activity.byHash("0xbb")?.id).toBe("0xbb")
+    expect(activity.rows.get().map((row) => row.status)).toEqual(["pending"])
+    await disk.land()
+    expect(activity.get("op-1")).toMatchObject({ status: "success", txHash: "0x9", memo: "hi" })
+    expect(activity.rows.get().map((row) => row.id)).toEqual(["op-1", "0xbb"])
+  })
+
+  it("announces a scanned receive once its row lands, never one whose save failed", async () => {
+    const disk = diskKv()
+    const { activity, onIncoming } = open(disk.kv)
+    await activity.ready
+    disk.fail(true)
+    await expect(disk.kv.batch(() => activity.upsertScanned(scanned()))).rejects.toThrow("disk")
+    expect(onIncoming).not.toHaveBeenCalled()
+    expect(activity.hasTxHash("0xaa")).toBe(false)
+    disk.fail(false)
+    await disk.kv.batch(() => activity.upsertScanned(scanned()))
+    expect(onIncoming).toHaveBeenCalledTimes(1)
+    expect(onIncoming.mock.calls[0][0]).toMatchObject({ id: "0xaa" })
   })
 })
 

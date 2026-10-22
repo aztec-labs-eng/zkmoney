@@ -5,7 +5,8 @@ import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
-import { createMemoryKv, type KvOp } from "../../src/engine/kv"
+import { createMemoryKv, type KvStore } from "../../src/engine/kv"
+import { diskKv } from "../engine/diskKv"
 import { seededActivity } from "../utils/activityFixture"
 
 const ME = "0x00aa"
@@ -40,8 +41,11 @@ const params = (txHash: string) => ({
   email: undefined,
 })
 
-function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> = {}) {
-  const kv = createMemoryKv()
+function makeDeps(
+  events: ScannedTransferEvent[],
+  over: Record<string, unknown> = {},
+  kv: KvStore = createMemoryKv(),
+) {
   const store = seededActivity(
     [{ action: PaylinkActionEnum.PAY, txHash: "0xknown", timestamp: 1, status: "success" }],
     { kv },
@@ -208,8 +212,7 @@ describe("rebuildPaylinks", () => {
 })
 
 describe("paylink rescan cursor", () => {
-  const savedKeys = (calls: [ops: readonly KvOp[]][]) =>
-    calls.flatMap(([ops]) => ops.map(([k]) => k))
+  const savedKeys = (calls: [key: string, value: string][]) => calls.map(([k]) => k)
   const KEY = `@obsidion/paylink-rescan/cursor/v2/network-A/${ME}`
 
   it("resumes a reorg margin behind the saved cursor and saves PXE's synced block", async () => {
@@ -234,11 +237,13 @@ describe("paylink rescan cursor", () => {
   })
 
   it("keeps neither the rebuilt rows nor the cursor when their save fails", async () => {
-    const { deps, kv, store } = makeDeps([event({ txHash: "0x1", blockNumber: 10 })])
-    vi.spyOn(kv, "commitTransaction").mockRejectedValueOnce(new Error("disk"))
+    const disk = diskKv()
+    const { deps, kv, store } = makeDeps([event({ txHash: "0x1", blockNumber: 10 })], {}, disk.kv)
+    disk.fail(true)
     await expect(rebuildPaylinks({ ...deps, kv })).rejects.toThrow("disk")
     expect(store.hasTxHash("0x1")).toBe(false)
     expect(kv.getItem(KEY)).toBeNull()
+    disk.fail(false)
     expect((await rebuildPaylinks({ ...deps, kv })).map((r) => r.txHash)).toEqual(["0x1"])
     expect(kv.getItem(KEY)).toBe("40")
   })
@@ -269,7 +274,7 @@ describe("paylink rescan cursor", () => {
     it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
       const { deps, kv } = makeDeps([])
       const getItem = vi.spyOn(kv, "getItem")
-      const commit = vi.spyOn(kv, "commitTransaction")
+      const commit = vi.spyOn(kv, "setItem")
       await rebuildPaylinks({ ...deps, kv, endpointScope: "A" })
       const keys = [...getItem.mock.calls.map(([k]) => k), ...savedKeys(commit.mock.calls)]
       expect(keys.length).toBeGreaterThan(0)
@@ -280,7 +285,7 @@ describe("paylink rescan cursor", () => {
 
     it("uses the unscoped key without a scope", async () => {
       const { deps, kv } = makeDeps([])
-      const commit = vi.spyOn(kv, "commitTransaction")
+      const commit = vi.spyOn(kv, "setItem")
       await rebuildPaylinks({ ...deps, kv })
       expect(savedKeys(commit.mock.calls)).toEqual([KEY])
     })

@@ -465,6 +465,8 @@ describe("activity scenario", () => {
     // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
     const failed = getActivity().failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
     expect(failed.map((tx) => tx.operationId)).toEqual(["demo-send-interrupted"])
+    const { walletStorage } = await import("../src/platform/storage/walletStorage")
+    await walletStorage.flush()
     expect(
       getActivity().rows.get().filter(
         (tx) => tx.status === "pending" && !tx.txHash,

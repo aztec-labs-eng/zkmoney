@@ -1,14 +1,23 @@
-// The cases every `KvStore` passes: the in-memory fake here, walletStorage in web-wallet and the
-// bot's file store in xmtp-bot. Only `vitest` and types are imported, so other packages run it.
+// The cases every `KvStore` passes: the in-memory fakes here, walletStorage in web-wallet and the
+// bot's file store in xmtp-bot. Only `vitest` and engine sources are imported, so other packages
+// run it.
 import { describe, expect, it } from "vitest"
 import type { KvStore } from "../../src/engine/kv"
+import * as srcStores from "../../src/engine/store"
 
 export function kvContract(
   name: string,
   open: () => KvStore | Promise<KvStore>,
-  /** A fresh store over what the last one saved, once its writes settle. */
-  reopen?: () => KvStore | Promise<KvStore>,
+  opts: {
+    /** A fresh store over what the last one saved, once its writes settle. */
+    reopen?: () => KvStore | Promise<KvStore>
+    /** While on, every save fails. */
+    failing?: (on: boolean) => void
+    /** The store module the implementation batches with, when it is not this source tree's. */
+    stores?: Pick<typeof srcStores, "memoryStore" | "derived">
+  } = {},
 ): void {
+  const { reopen, failing, stores: { memoryStore, derived } = srcStores } = opts
   describe(`KvStore contract: ${name}`, () => {
     it("reads its own writes at once", async () => {
       const kv = await open()
@@ -96,6 +105,46 @@ export function kvContract(
         ],
       ])
     })
+
+    it("runs a transaction's listeners in one store batch", async () => {
+      const kv = await open()
+      const a = memoryStore(0)
+      const b = memoryStore(0)
+      const offs = [kv.onCommit(() => a.set(1)), kv.onCommit(() => b.set(1))]
+      const both = derived([a, b] as const, (x, y) => [x, y])
+      const seen: number[][] = []
+      both.subscribe(() => seen.push(both.get()))
+      await kv.commitTransaction([["t", "1"]])
+      offs.forEach((off) => off())
+      expect(seen).toEqual([[1, 1]])
+    })
+
+    if (failing) {
+      it("drops a failed write from reads and tells no listener", async () => {
+        const kv = await open()
+        await kv.commitTransaction([["f", "1"]])
+        const heard: string[] = []
+        const off = kv.onCommit((ops) =>
+          ops.forEach(([key]) => key.startsWith("f") && heard.push(key)),
+        )
+        failing(true)
+        const attempt = async (write: () => void | Promise<void>) => {
+          try {
+            await write()
+          } catch {
+            // Expected: the save fails.
+          }
+        }
+        await attempt(() => kv.setItem("f", "2"))
+        await attempt(() => kv.batch(() => kv.setItem("f2", "2")))
+        await attempt(() => kv.commitTransaction([["f3", "3"]]))
+        failing(false)
+        await kv.commitTransaction([])
+        off()
+        expect([kv.getItem("f"), kv.getItem("f2"), kv.getItem("f3")]).toEqual(["1", null, null])
+        expect(heard).toEqual([])
+      })
+    }
 
     if (reopen) {
       it("keeps saved writes across a reopen", async () => {

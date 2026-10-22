@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
-import {
-  commitAll,
-  commitWithCursor,
-  decodeRecord,
-  encodeRecord,
-  keyWrites,
-  persistentStore,
-} from "../../src/engine/persistentStore"
-import { createMemoryKv, type KvOp, type KvStore } from "../../src/engine/kv"
+import { decodeRecord, encodeRecord, persistentStore } from "../../src/engine/persistentStore"
+import { createMemoryKv, type KvOp } from "../../src/engine/kv"
+import { diskKv } from "./diskKv"
 
 type Row = { n: number; big?: bigint }
 
@@ -18,27 +12,6 @@ const spec = (over: Partial<Parameters<typeof persistentStore<Row>>[1]> = {}) =>
   kind: "authoritative" as const,
   ...over,
 })
-
-/** A memory store whose commits wait for `release`, counting how many each kind of write made. */
-function gatedKv() {
-  const inner = createMemoryKv()
-  const commits: KvOp[][] = []
-  let release!: () => void
-  let fail!: (e: unknown) => void
-  const kv: KvStore = {
-    ...inner,
-    setItem: vi.fn(inner.setItem),
-    removeItem: vi.fn(inner.removeItem),
-    commitTransaction(ops) {
-      commits.push([...ops])
-      return new Promise((resolve, reject) => {
-        release = () => void inner.commitTransaction(ops).then(resolve)
-        fail = reject
-      })
-    },
-  }
-  return { kv, inner, commits, release: () => release(), fail: (e: unknown) => fail(e) }
-}
 
 describe("record codec", () => {
   it("keeps bigints exact", () => {
@@ -98,117 +71,131 @@ describe("persistentStore", () => {
     expect(() => persistentStore<Row>(kv, spec({ version: 2 }))).toThrow(/no migration/)
   })
 
-  it("saves put and remove in the background", () => {
-    const { kv, commits } = gatedKv()
-    const rows = persistentStore<Row>(kv, spec())
-    commits.length = 0
-    rows.put("a", { n: 1 })
-    rows.remove("a")
-    expect(commits).toEqual([])
-    expect(kv.setItem).toHaveBeenCalledTimes(1)
-    expect(kv.removeItem).toHaveBeenCalledTimes(1)
-  })
-
-  it("resolves commit only once the write is durable", async () => {
-    const gate = gatedKv()
-    const rows = persistentStore<Row>(gate.kv, spec())
-    gate.release()
+  it("shows a write in records once it lands, and to get at once", async () => {
+    const disk = diskKv()
+    const rows = persistentStore<Row>(disk.kv, spec())
     await rows.ready
-    let done = false
-    const saving = rows.commit([["a", { n: 1 }]]).then(() => (done = true))
-    expect(rows.get("a")).toEqual({ n: 1 })
-    await Promise.resolve()
-    expect(done).toBe(false)
-    gate.release()
-    await saving
-    expect(gate.inner.getItem("acct/rows/a")).not.toBeNull()
-  })
-
-  it("puts records back when a durable commit fails", async () => {
-    const gate = gatedKv()
-    const rows = persistentStore<Row>(gate.kv, spec())
-    gate.release()
-    await rows.ready
-    rows.put("a", { n: 1 })
-    const saving = rows.commit([
-      ["a", { n: 2 }],
-      ["b", { n: 3 }],
-    ])
-    gate.fail(new Error("disk"))
-    await expect(saving).rejects.toThrow("disk")
-    expect(rows.get("a")).toEqual({ n: 1 })
-    expect(rows.get("b")).toBeUndefined()
-  })
-
-  it("writes only changed records", async () => {
-    const { kv } = gatedKv()
-    const rows = persistentStore<Row>(kv, spec())
+    disk.hold(true)
     const row = { n: 1 }
     rows.put("a", row)
-    rows.put("a", row)
-    expect(kv.setItem).toHaveBeenCalledTimes(1)
+    expect(rows.get("a")).toBe(row)
+    expect(rows.records.get().has("a")).toBe(false)
+    await disk.land()
+    expect(rows.records.get().get("a")).toBe(row)
+    rows.remove("a")
+    expect(rows.get("a")).toBeUndefined()
+    expect(rows.records.get().has("a")).toBe(true)
+    await disk.land()
+    expect(rows.records.get().has("a")).toBe(false)
+  })
+
+  it("never shows a failed write, and get drops it", async () => {
+    const disk = diskKv()
+    const rows = persistentStore<Row>(disk.kv, spec())
+    await rows.ready
+    rows.put("a", { n: 1 })
+    await disk.land()
     const listener = vi.fn()
     rows.records.subscribe(listener)
-    await rows.commit([["a", row]])
+    disk.fail(true)
+    rows.put("a", { n: 2 })
+    expect(rows.get("a")).toEqual({ n: 2 })
+    await disk.land()
+    expect(rows.get("a")).toEqual({ n: 1 })
     expect(listener).not.toHaveBeenCalled()
   })
 
-  it("saves a stage's records with other keys in one transaction", async () => {
-    const kv = createMemoryKv()
-    const rows = persistentStore<Row>(kv, spec())
+  it("saves a batch's records with other keys in one transaction, shown together", async () => {
+    const disk = diskKv()
+    const rows = persistentStore<Row>(disk.kv, spec())
     await rows.ready
-    const commit = vi.spyOn(kv, "commitTransaction")
-    const staged = rows.stage(() => {
+    const seen: number[] = []
+    rows.records.subscribe(() => seen.push(rows.records.get().size))
+    const commit = vi.fn()
+    disk.kv.onCommit(commit)
+    await disk.kv.batch(() => {
       rows.put("a", { n: 1 })
       rows.put("a", { n: 2 })
+      rows.put("b", { n: 3 })
+      disk.kv.setItem("cursor", "9")
     })
-    expect(rows.get("a")).toEqual({ n: 2 })
-    expect(kv.getItem("acct/rows/a")).toBeNull()
-    await commitWithCursor(staged, [["cursor", "9"]])
+    expect(seen).toEqual([2])
     expect(commit).toHaveBeenCalledTimes(1)
     expect(commit.mock.calls[0][0]).toEqual([
+      ["acct/rows/a", encodeRecord({ n: 1 })],
       ["acct/rows/a", encodeRecord({ n: 2 })],
+      ["acct/rows/b", encodeRecord({ n: 3 })],
       ["cursor", "9"],
     ])
+    expect(rows.records.get().get("a")).toEqual({ n: 2 })
   })
 
-  it("keeps neither the records nor the keys of a failed commit, but keeps a later write", async () => {
-    const gate = gatedKv()
-    const rows = persistentStore<Row>(gate.kv, spec())
-    gate.release()
-    await rows.ready
+  it("keeps neither the records nor the keys of a failed batch, but keeps a later write", async () => {
+    const disk = diskKv()
+    const rows = persistentStore<Row>(disk.kv, spec())
     rows.put("kept", { n: 0 })
-    const staged = rows.stage(() => {
+    await disk.land()
+    disk.hold(true)
+    disk.fail(true)
+    const saving = disk.kv.batch(() => {
       rows.put("a", { n: 1 })
-      rows.put("b", { n: 2 })
       rows.remove("kept")
+      disk.kv.setItem("cursor", "9")
     })
-    const done = vi.fn()
-    const saving = commitAll([{ ...staged, done }, keyWrites(gate.kv, [["cursor", "9"]])])
-    rows.put("b", { n: 3 })
-    gate.fail(new Error("disk"))
+    await disk.land()
     await expect(saving).rejects.toThrow("disk")
+    disk.fail(false)
+    rows.put("b", { n: 3 })
+    await disk.land()
     expect(rows.get("a")).toBeUndefined()
-    expect(rows.get("b")).toEqual({ n: 3 })
     expect(rows.get("kept")).toEqual({ n: 0 })
-    expect(gate.inner.getItem("cursor")).toBeNull()
-    expect(done).not.toHaveBeenCalled()
+    expect(disk.kv.getItem("cursor")).toBeNull()
+    expect([...rows.records.get().keys()].sort()).toEqual(["b", "kept"])
   })
 
-  it("undoes a stage whose write throws", () => {
-    const rows = persistentStore<Row>(createMemoryKv(), spec())
+  it("keeps nothing of a batch whose write throws", () => {
+    const kv = createMemoryKv()
+    const rows = persistentStore<Row>(kv, spec())
     expect(() =>
-      rows.stage(() => {
+      kv.batch(() => {
         rows.put("a", { n: 1 })
         throw new Error("boom")
       }),
     ).toThrow("boom")
     expect(rows.get("a")).toBeUndefined()
+    expect(rows.records.get().has("a")).toBe(false)
   })
 
-  it("refuses writes that span databases", async () => {
-    const rows = persistentStore<Row>(createMemoryKv(), spec())
-    const staged = rows.stage(() => rows.put("a", { n: 1 }))
-    await expect(commitAll([staged, keyWrites(createMemoryKv(), [])])).rejects.toThrow(/span/)
+  it("writes only changed records, and keeps a record's object while its text is unchanged", async () => {
+    const kv = createMemoryKv()
+    const rows = persistentStore<Row>(kv, spec())
+    await rows.ready
+    const setItem = vi.spyOn(kv, "setItem")
+    rows.put("a", { n: 1 })
+    const first = rows.records.get().get("a")
+    const listener = vi.fn()
+    rows.records.subscribe(listener)
+    rows.put("a", { n: 1 })
+    await kv.commitTransaction([["acct/rows/a", encodeRecord({ n: 1 })]])
+    expect(setItem).toHaveBeenCalledTimes(1)
+    expect(listener).not.toHaveBeenCalled()
+    expect(rows.get("a")).toBe(first)
+  })
+
+  it("holds what was saved before the open, and a migration's records once it lands", async () => {
+    const kv = createMemoryKv()
+    persistentStore<Row>(kv, spec()).put("a", { n: 1 })
+    expect(persistentStore<Row>(kv, spec()).records.get().get("a")).toEqual({ n: 1 })
+    const disk = diskKv()
+    disk.hold(true)
+    const v2 = persistentStore<Row>(
+      disk.kv,
+      spec({ version: 2, migrate: () => ({ records: [["b", { n: 2 }]] }) }),
+    )
+    expect(v2.records.get().size).toBe(0)
+    expect(v2.get("b")).toEqual({ n: 2 })
+    await disk.land()
+    await v2.ready
+    expect(v2.records.get().get("b")).toBe(v2.get("b"))
   })
 })

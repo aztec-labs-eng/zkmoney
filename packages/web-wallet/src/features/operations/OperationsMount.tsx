@@ -30,6 +30,8 @@ export async function recoverInterrupted(
 ): Promise<void> {
   await reconcileHashes(activeSince).catch(warn)
   const age = now - activeSince
+  // Rows read as saved: a first open's migration has to land before they list anything.
+  await getActivity().ready.catch(warn)
   getActivity().failInterrupted(now, age)
   await Promise.all([
     getOperationStore().failInterrupted(activeSince, now).catch(warn),

@@ -104,24 +104,20 @@ function scanWrites(
   activity: Activity,
   onStored: (input: NewIncomingTokenTx) => void,
 ): TransactionStoreWrites {
-  let stored: NewIncomingTokenTx[] = []
+  const waiting = new Map<string, NewIncomingTokenTx>()
+  activity.rows.subscribe(() => {
+    for (const [hash, input] of waiting) {
+      if (!activity.hasTxHash(hash)) continue
+      waiting.delete(hash)
+      onStored(input)
+    }
+  })
   return {
     hasTxHash: (txHash) => activity.hasTxHash(txHash),
     upsertScanned(input) {
-      stored.push(input)
+      // Before the write: one that lands at once is heard as it lands.
+      waiting.set(input.txHash.toLowerCase(), input)
       return activity.upsertScanned(input)
-    },
-    stage(write) {
-      stored = []
-      const rows = activity.stage(write)
-      const inputs = stored
-      return {
-        ...rows,
-        done: () => {
-          rows.done?.()
-          inputs.forEach(onStored)
-        },
-      }
     },
   }
 }

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path"
 import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
 import type { KvOp, KvStore } from "@obsidion/front-core/dist/engine/kv.js"
+import { batch } from "@obsidion/front-core/dist/engine/store.js"
 import type { ResolvedConfig } from "../config.ts"
 
 /**
@@ -46,7 +47,9 @@ export class FileStorageAdapter implements IStorageAdapter {
     const listeners = new Set<(ops: readonly KvOp[]) => void>()
     const save = (ops: readonly KvOp[]) => {
       this.apply(ops)
-      for (const listener of [...listeners]) listener(ops)
+      batch(() => {
+        for (const listener of [...listeners]) listener(ops)
+      })
     }
     const write = (ops: readonly KvOp[]) => {
       if (!staged) return save(ops)

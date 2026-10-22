@@ -56,8 +56,7 @@ import type {
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
 import { syncCatchUp } from "src/engine/catchUp"
-import { commitWithCursor } from "src/engine/persistentStore"
-import type { KvOp, KvStore } from "src/engine/kv"
+import type { KvStore } from "src/engine/kv"
 import { logger } from "src/utils/logger"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 
@@ -383,18 +382,18 @@ export class TransferEventScanner {
    * Saves a chunk's rows, with the cursor once they are all in, as one transaction: a cursor saved
    * without its rows would skip them for good.
    */
-  private async save(
+  private save(
     ctx: TransferScanContext,
     writes: readonly (() => void)[],
     cursor: number | undefined,
     joined: TransferScanJoined | undefined,
   ): Promise<void> {
-    const rows = this.opts.transactionStore.stage(() => writes.forEach((write) => write()))
-    const ops: KvOp[] = []
-    if (cursor !== undefined) ops.push([cursorKey(ctx), String(cursor)])
-    if (joined) ops.push([joinedKey(ctx), JSON.stringify(joined)])
-    if (rows.kv !== this.opts.kv) throw new Error("the cursor must share the rows' database")
-    await commitWithCursor(rows, ops)
+    const { kv } = this.opts
+    return kv.batch(() => {
+      for (const write of writes) write()
+      if (cursor !== undefined) kv.setItem(cursorKey(ctx), String(cursor))
+      if (joined) kv.setItem(joinedKey(ctx), JSON.stringify(joined))
+    })
   }
 
   /** Each event's row write, run by `save`; an event that cannot be read yet holds the cursor. */

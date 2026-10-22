@@ -2,7 +2,7 @@ import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
 import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../xmtp/receiverTypes"
-import { persistentStore, type Staged } from "./persistentStore"
+import { persistentStore } from "./persistentStore"
 import type { Failure } from "./errors"
 import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
 import type { KvStore } from "./kv"
@@ -41,19 +41,20 @@ export interface ActivityDeps {
   kv: KvStore
   /** The network a row is stamped with when its writer names none. */
   networkId: () => string | undefined
-  /** A receive first stored. */
+  /** A scanned receive, once its row is saved. */
   onIncoming?: (tx: TokenTransaction) => void
 }
 
 /**
  * The account's activity rows, one record each: keyed by operation id for a row this device
  * started, else by tx hash. Every hash a row carries, its refund's included, resolves to that row.
- * A row's status, anchors and claim state change only through `activityTransition`. `insertPending` and
+ * A row's status, anchors and claim state change only through `activityTransition`. `rows` holds
+ * saved rows only; every writer reads the latest write through `get`. `insertPending` and
  * `setHash` resolve once durable, since a flow awaits them before it proves or submits; every other
- * write saves in the background, or with the open `stage`.
+ * write saves in the background, or with the open `kv.batch`.
  */
 export interface Activity {
-  /** Oldest first. */
+  /** Saved rows, oldest first. */
   readonly rows: ReadonlyStore<readonly Transaction[]>
   /** Settles once the open's migration is saved. */
   readonly ready: Promise<void>
@@ -75,8 +76,6 @@ export interface Activity {
   settle(id: string, txHash?: string, epoch?: number): boolean
   fail(id: string, failure: Failure, epoch?: number): boolean
   remove(id: string): void
-  /** Runs `write` synchronously; the rows it writes save with `commitAll`. */
-  stage(write: () => void): Staged
   /** Fails rows this device started that hold no hash and are older than `maxAgeMs`. */
   failInterrupted(now: number, maxAgeMs: number): Transaction[]
   /** A transfer the chain scan read. The first writer of a hash wins. */
@@ -139,64 +138,77 @@ export function createActivity(deps: ActivityDeps): Activity {
     return { hashes, refunds }
   })
 
+  const { get } = collection
+  /** Each hash written this session, saved or not; a failed write drops out of `get`, so it stops matching. */
+  const written = new Map<string, string>()
+  const put = (id: string, row: Transaction) => {
+    if (row.txHash) written.set(key(row.txHash), id)
+    collection.put(id, row)
+  }
   const byHash = (txHash: string) => {
     if (!txHash) return undefined
-    const id = index.get().hashes.get(key(txHash))
-    return id === undefined ? undefined : records.get().get(id)
+    const hash = key(txHash)
+    for (const id of [written.get(hash), index.get().hashes.get(hash), hash]) {
+      const row = id === undefined ? undefined : get(id)
+      if (row?.txHash && key(row.txHash) === hash) return row
+    }
+    return undefined
   }
   const patch = (id: string, change: (row: Transaction) => Transaction) => {
-    const row = records.get().get(id)
+    const row = get(id)
     if (!row) return false
-    collection.put(id, keepOwned(row, change(row)))
+    put(id, keepOwned(row, change(row)))
     return true
   }
-  /** Applies `event` to the row; the result is the row when it changed. */
-  const apply = (row: Transaction | undefined, event: ActivityEvent) => {
+  /** Applies `event` to the row's latest write; the result is the row when it changed. */
+  const apply = (id: string | undefined, event: ActivityEvent) => {
+    const row = id === undefined ? undefined : get(id)
     const next = row && activityTransition(row, event)
-    if (next) collection.put(next.id, next)
+    if (next) put(next.id, next)
     return next
   }
-  /** Receives a stage inserted, announced once it is saved. */
-  let staged: TokenTransaction[] | undefined
+  /** Scanned receives not yet saved, announced as they land. */
+  const arriving = new Map<string, TokenTransaction>()
+  if (deps.onIncoming) {
+    const onIncoming = deps.onIncoming
+    records.subscribe(() => {
+      for (const [id, tx] of arriving) {
+        if (!records.get().has(id)) continue
+        arriving.delete(id)
+        onIncoming(tx)
+      }
+    })
+  }
 
   return {
     rows,
     ready: collection.ready,
-    get: (id) => records.get().get(id),
+    get,
     byHash,
     hasTxHash: (txHash) =>
       !!txHash && (index.get().hashes.has(key(txHash)) || index.get().refunds.has(key(txHash))),
     insertPending(row) {
-      return collection.commit([[row.id, { ...row, networkId: row.networkId ?? deps.networkId() }]])
+      const stamped = { ...row, networkId: row.networkId ?? deps.networkId() }
+      return deps.kv.batch(() => put(row.id, stamped))
     },
     async setHash(id, txHash) {
-      const row = records.get().get(id)
+      const row = get(id)
       const next = row && activityTransition(row, { type: "sent", txHash })
-      if (next) await collection.commit([[id, next]])
+      if (next) await deps.kv.batch(() => put(id, next))
       return !!(next ?? row)?.txHash
     },
     patch,
-    apply: (match, event) => apply(rows.get().find(match), event),
+    apply: (match, event) => apply(rows.get().find((row) => match(get(row.id) ?? row))?.id, event),
     settle(id, txHash, epoch) {
-      return !!apply(records.get().get(id), { type: "settled", at: Date.now(), txHash, epoch })
+      return !!apply(id, { type: "settled", at: Date.now(), txHash, epoch })
     },
     fail(id, failure, epoch) {
-      return !!apply(records.get().get(id), { type: "failed", at: Date.now(), failure, epoch })
+      return !!apply(id, { type: "failed", at: Date.now(), failure, epoch })
     },
     remove: (id) => collection.remove(id),
-    stage(write) {
-      const incoming: TokenTransaction[] = []
-      staged = incoming
-      try {
-        const rows = collection.stage(write)
-        return { ...rows, done: () => incoming.forEach((tx) => deps.onIncoming?.(tx)) }
-      } finally {
-        staged = undefined
-      }
-    },
     failInterrupted(now, maxAgeMs) {
       const due = rows.get().filter((row) => !!row.operationId && now - row.timestamp >= maxAgeMs)
-      return due.flatMap((row) => apply(row, { type: "interrupted" }) ?? [])
+      return due.flatMap((row) => apply(row.id, { type: "interrupted" }) ?? [])
     },
     upsertScanned(input) {
       const existing = byHash(input.txHash)
@@ -218,11 +230,9 @@ export function createActivity(deps: ActivityDeps): Activity {
         blockNumber: input.blockNumber,
         requestId: input.requestId,
       }
-      collection.put(tx.id, tx)
-      if (tx.action === TokenActionEnum.RECEIVE) {
-        if (staged) staged.push(tx)
-        else deps.onIncoming?.(tx)
-      }
+      // Before the put: a write that lands at once is announced as it lands.
+      if (deps.onIncoming && tx.action === TokenActionEnum.RECEIVE) arriving.set(tx.id, tx)
+      put(tx.id, tx)
       return { tx, inserted: true }
     },
     addRecoveredPaylink(input) {
@@ -242,14 +252,14 @@ export function createActivity(deps: ActivityDeps): Activity {
         // A settled refund scrubs the link, as the refund flow does.
         ...(input.isRefunded ? { paylink: undefined } : {}),
       }
-      collection.put(tx.id, tx)
+      put(tx.id, tx)
       return { tx, inserted: true }
     },
     addRecoveredPayout(input) {
       const existing = byHash(input.txHash)
       if (existing && existing.action !== TokenActionEnum.RECEIVE) return false
       const txHash = key(input.txHash)
-      collection.put(existing?.id ?? txHash, {
+      put(existing?.id ?? txHash, {
         ...input,
         id: existing?.id ?? txHash,
         txHash,
@@ -266,13 +276,13 @@ export function createActivity(deps: ActivityDeps): Activity {
     demoteByTxHash(txHash, opts = {}) {
       const row = byHash(txHash)
       if (!row) return { matched: false }
-      const next = apply(row, { type: "demoted", at: Date.now(), terminal: opts.terminal })
+      const next = apply(row.id, { type: "demoted", at: Date.now(), terminal: opts.terminal })
       return { matched: true, reorgEpoch: (next ?? row).reorgEpoch }
     },
     settleByHash(txHash, status, completionTime, reorgEpoch) {
       const row = byHash(txHash)
       if (!row) return { matched: false }
-      apply(row, { type: "confirmed", at: completionTime, status, epoch: reorgEpoch })
+      apply(row.id, { type: "confirmed", at: completionTime, status, epoch: reorgEpoch })
       return { matched: true }
     },
     importHistoricRows(legacy) {
@@ -293,12 +303,14 @@ export function createActivity(deps: ActivityDeps): Activity {
         const hash = row.txHash ? key(row.txHash) : undefined
         const link = isLink(row) ? (row as PaylinkTransaction).paylink : undefined
         if (!hash && !link) return
-        if ((hash && hashes.has(hash)) || (link && links.has(link))) return
-        if (records.get().has(row.id) || added.some(([id]) => id === row.id)) return
+        if ((hash && (hashes.has(hash) || byHash(hash))) || (link && links.has(link))) return
+        if (get(row.id) || added.some(([id]) => id === row.id)) return
         index(row)
         added.push([row.id, row])
       })
-      return collection.commit(added).then(() => added.length)
+      return deps.kv
+        .batch(() => added.forEach(([id, row]) => put(id, row)))
+        .then(() => added.length)
     },
   }
 }

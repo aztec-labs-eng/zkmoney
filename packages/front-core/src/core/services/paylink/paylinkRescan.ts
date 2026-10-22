@@ -23,8 +23,7 @@ import type {
 } from "@obsidion/sdk"
 import type { PaylinkTransaction } from "src/types"
 import type { Activity, RecoveredPaylink } from "../../../engine/activity"
-import { commitWithCursor } from "../../../engine/persistentStore"
-import type { KvOp, KvStore } from "../../../engine/kv"
+import type { KvStore } from "../../../engine/kv"
 import {
   buildTokenInTxService,
   TRANSFER_SCAN_REORG_MARGIN,
@@ -57,7 +56,7 @@ export interface PaylinkRescanDeps {
   linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
   store: Pick<
     Activity,
-    "hasTxHash" | "byHash" | "apply" | "addRecoveredPaylink" | "addRecoveredPayout" | "stage"
+    "hasTxHash" | "byHash" | "apply" | "addRecoveredPaylink" | "addRecoveredPayout"
   >
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan when no cursor is stored. Default 1, the lowest PXE accepts. */
@@ -161,10 +160,15 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
   // An aborted pass saves nothing: its mount is gone.
   if (deps.signal?.aborted) return created
   const next = heldAt === undefined ? anchor : Math.min(anchor, heldAt - 1)
-  const ops: KvOp[] = next >= 1 ? [[cursorKey, String(next)]] : []
-  const rows = deps.store.stage(() => writes.forEach((write) => write()))
-  if (deps.kv && rows.kv !== deps.kv) throw new Error("the cursor must share the rows' database")
-  await commitWithCursor(rows, deps.kv ? ops : [])
+  const { kv } = deps
+  const save = () => writes.forEach((write) => write())
+  if (!kv) save()
+  else {
+    await kv.batch(() => {
+      save()
+      if (next >= 1) kv.setItem(cursorKey, String(next))
+    })
+  }
   return created
 }
 

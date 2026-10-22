@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/sdk"
 import { TxInFlightError, type Activity, type PaylinkTransaction, type Transaction } from "@obsidion/front-core"
 import { getActivity } from "../src/platform/storage/activity"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { creatorLinkAction } from "../src/features/paylink/creatorLinkActions"
 import {
   failPaylinkRow,
@@ -48,6 +49,12 @@ const emptyDirectory = {
   lookupByAddress: () => undefined,
 }
 
+/** The rows once every background write has landed. */
+async function savedRows() {
+  await walletStorage.flush()
+  return getActivity().rows.get()
+}
+
 describe("paylink activity rows", () => {
   let store: Activity
 
@@ -63,7 +70,7 @@ describe("paylink activity rows", () => {
       usd(25),
     )
 
-    let [row] = store.rows.get() as PaylinkTransaction[]
+    let [row] = (await savedRows()) as PaylinkTransaction[]
     expect(row.status).toBe("pending")
     expect(row.emailPaymentAction).toBe(PaylinkActionEnum.PAY)
     expect(row.flavor).toBe("direct")
@@ -76,7 +83,7 @@ describe("paylink activity rows", () => {
       paylink: "https://wallet.example/link#frag",
       untilClaimable: 1234,
     })
-    ;[row] = store.rows.get() as PaylinkTransaction[]
+    ;[row] = (await savedRows()) as PaylinkTransaction[]
     expect(row.status).toBe("success")
     expect(row.txHash).toBe(TX_HASH)
     expect(row.paylink).toBe("https://wallet.example/link#frag")
@@ -93,7 +100,7 @@ describe("paylink activity rows", () => {
       to: "friend@example.com",
     })
 
-    const [row] = store.rows.get() as PaylinkTransaction[]
+    const [row] = (await savedRows()) as PaylinkTransaction[]
     expect(row.flavor).toBe("email")
     expect(row.to).toBe("friend@example.com")
   })
@@ -119,7 +126,7 @@ describe("paylink activity rows", () => {
     await finishPaylinkRow(claimId, `0x${"cd".repeat(32)}`)
     await markCreateRowClaimed(SECRET, "direct", ACCOUNT)
 
-    const rows = store.rows.get() as PaylinkTransaction[]
+    const rows = (await savedRows()) as PaylinkTransaction[]
     const claim = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM)!
     const create = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
     expect(claim.status).toBe("success")
@@ -164,7 +171,7 @@ describe("paylink activity rows", () => {
       await finishPaylinkRow(backId, refundHash)
         await markCreateRowRefunded(SECRET, flavor, ACCOUNT, refundHash, "cancel")
 
-      const rows = store.rows.get() as PaylinkTransaction[]
+      const rows = (await savedRows()) as PaylinkTransaction[]
       const back = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)!
       const create = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
       expect(back.status).toBe("success")
@@ -201,7 +208,7 @@ describe("paylink activity rows", () => {
       usd(5),
     )
     await failPaylinkRow(operationId, new Error("prove failed"))
-    const [row] = store.rows.get()
+    const [row] = (await savedRows())
     expect(row.status).toBe("failed")
     // No expiry was ever saved: the failed row must not sit under Pending until one passes.
     const [view] = buildActivityRows([row], emptyDirectory)
@@ -227,7 +234,7 @@ describe("paylink activity rows", () => {
       message: rejection.message,
       cause: rejection,
     })
-    const [row] = store.rows.get()
+    const [row] = (await savedRows())
     expect(row.status).not.toBe("failed")
   })
 
@@ -241,7 +248,7 @@ describe("paylink activity rows", () => {
     const rejection = new Error("prove failed")
     const submission = { survived: async () => null }
     expect(await paylinkFailure(operationId, rejection, submission, {} as never)).toBe(rejection)
-    const [row] = store.rows.get()
+    const [row] = (await savedRows())
     expect(row.status).toBe("failed")
   })
 
@@ -261,7 +268,7 @@ describe("paylink activity rows", () => {
         usd(5),
       )
       await failPaylinkRow(cancelled, new DOMException("Prompt closed", name))
-        expect(store.rows.get().map((row) => row.id)).toEqual([retained])
+        expect((await savedRows()).map((row) => row.id)).toEqual([retained])
     },
   )
 
@@ -275,7 +282,7 @@ describe("paylink activity rows", () => {
     await store.setHash(operationId, TX_HASH)
     store.patch(operationId, (tx) => ({ ...tx, paylink: "https://x/l#f" }) as Transaction)
     await failPaylinkRow(operationId, new DOMException("Aborted", "AbortError"))
-    expect(store.rows.get()).toMatchObject([
+    expect((await savedRows())).toMatchObject([
       { txHash: TX_HASH, paylink: "https://x/l#f" },
     ])
   })
@@ -299,9 +306,10 @@ describe("paylink activity rows", () => {
     await markCreateRowRefundSubmitted(SECRET, "direct", ACCOUNT, `0x${"ef".repeat(32)}`, "cancel")
 
     const spent = async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, true]))
+    await walletStorage.flush()
     await new PaylinkClaimReconciler({ checkSpent: spent, storage: store }).reconcile()
 
-    const create = (store.rows.get() as PaylinkTransaction[]).find(
+    const create = ((await savedRows()) as PaylinkTransaction[]).find(
       (r) => r.emailPaymentAction === PaylinkActionEnum.PAY,
     )!
     expect(create.isClaimed).toBeFalsy()

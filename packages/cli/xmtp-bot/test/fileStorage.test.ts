@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
+import * as stores from "@obsidion/front-core/dist/engine/store.js"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
 import { kvContract } from "../../../front-core/test/engine/kvContract.ts"
 
@@ -11,11 +12,12 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 let n = 0
 let path = ""
-kvContract(
-  "bot file store",
-  () => new FileStorageAdapter((path = join(dir, `store-${n++}.json`))).kv,
-  () => new FileStorageAdapter(path).kv,
-)
+kvContract("bot file store", () => new FileStorageAdapter((path = join(dir, `store-${n++}.json`))).kv, {
+  reopen: () => new FileStorageAdapter(path).kv,
+  // A directory where the temp file goes makes every write fail.
+  failing: (on) => (on ? mkdirSync(`${path}.tmp`) : rmSync(`${path}.tmp`, { recursive: true })),
+  stores,
+})
 
 describe("bot activity", () => {
   it("knows a stored hash after a restart, so the scan skips what it already filed", () => {

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { memoryStore } from "../../../src/engine/store"
-import { keyWrites } from "../../../src/engine/persistentStore"
 import { createMemoryKv } from "../../../src/engine/kv"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
@@ -71,10 +70,6 @@ function harness(
     kv,
     transactionStore: {
       hasTxHash: () => false,
-      stage: (write) => {
-        write()
-        return keyWrites(kv, [])
-      },
       upsertScanned: (input) => ({
         tx: fakeIncomingTokenTx(input),
         inserted: true,

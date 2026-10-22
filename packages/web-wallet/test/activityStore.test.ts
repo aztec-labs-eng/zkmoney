@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { TRANSACTIONS_STORAGE_KEY } from "@obsidion/front-core"
+import { TRANSACTIONS_STORAGE_KEY, memoryStore, derived, prefixedKv } from "@obsidion/front-core"
 import { kvContract } from "../../front-core/test/engine/kvContract"
 import { getActivity } from "../src/platform/storage/activity"
 import { setActiveStorageId } from "../src/platform/storage/activeStorage"
@@ -12,19 +12,30 @@ import { testWalletDbs } from "./support/fakeWalletDb"
 
 const VERSION = "kv-contract"
 
+// The app reads walletStorage through a prefixed view, which batches its listeners.
 kvContract(
   "walletStorage",
   async () => {
     await closeWalletStore()
     testWalletDbs().stored.delete(VERSION)
     await openWalletStore(VERSION, { persistent: true })
-    return walletStorage
+    return prefixedKv(walletStorage, "")
   },
-  async () => {
-    await walletStorage.flush()
-    await closeWalletStore()
-    await openWalletStore(VERSION, { persistent: true })
-    return walletStorage
+  {
+    reopen: async () => {
+      await walletStorage.flush()
+      await closeWalletStore()
+      await openWalletStore(VERSION, { persistent: true })
+      return prefixedKv(walletStorage, "")
+    },
+    failing: (on) => {
+      testWalletDbs().onApply = on
+        ? () => {
+            throw new Error("disk full")
+          }
+        : undefined
+    },
+    stores: { memoryStore, derived },
   },
 )
 

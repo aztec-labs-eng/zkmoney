@@ -18,19 +18,31 @@ import { getActiveStorageId, onActiveStorageIdChange } from "./activeStorage"
 import { WEB_STORAGE_PREFIX } from "./storageKeys"
 import { walletStorage, walletStoreGeneration } from "./walletStorage"
 
-let open: { generation: number; scope: string | null; kv: KvStore; activity: Activity } | undefined
+let open:
+  | {
+      generation: number
+      scope: string | null
+      kv: KvStore
+      activity: Activity
+      ended: AbortController
+    }
+  | undefined
 
 function current(): NonNullable<typeof open> {
   const generation = walletStoreGeneration()
   const scope = getActiveStorageId()
   if (open?.generation === generation && open.scope === scope) return open
-  const kv = prefixedKv(walletStorage, WEB_STORAGE_PREFIX + (scope ? `${scope}.` : ""))
+  // What the last account opened stops hearing commits.
+  open?.ended.abort()
+  const ended = new AbortController()
+  const prefix = WEB_STORAGE_PREFIX + (scope ? `${scope}.` : "")
+  const kv = prefixedKv(walletStorage, prefix, ended.signal)
   const activity = createActivity({
     kv,
     networkId: getActiveNetworkId,
     onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
   })
-  open = { generation, scope, kv, activity }
+  open = { generation, scope, kv, activity, ended }
   return open
 }
 
