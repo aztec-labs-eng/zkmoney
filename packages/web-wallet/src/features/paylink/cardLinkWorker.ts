@@ -1,4 +1,4 @@
-/** The query mark a pot card's Chip in sets, so public/link-sw.js serves `/link` without isolation. */
+/** The query mark a pot card's Chip in sets, so public/link-sw.js serves `/link` in a form X's sandbox allows. */
 export const CARD_LINK_MARK = "card"
 
 /** Installs that worker on `/link` only; a tab a pot card opens later finds it in place. */
