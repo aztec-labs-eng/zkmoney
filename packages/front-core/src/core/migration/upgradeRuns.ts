@@ -1,7 +1,13 @@
 import type { ActivityItem } from "../services/bridge/BridgeActivityFeed"
 import { DEPOSIT_PHASE_COPY, depositPhaseCopy } from "../services/deposits/depositCopy"
 import { isSettledSipaPhase, type SIPADepositRecord } from "../services/deposits/SIPADepositStore"
-import { upgradeBatchArrived, upgradeRunTotal, type UpgradeBatchItem } from "./upgradeActivity"
+import { savingsValue } from "../services/savings/savingsMath"
+import {
+  upgradeBatchArrived,
+  upgradeBatchFigure,
+  upgradeRunTotal,
+  type UpgradeBatchItem,
+} from "./upgradeActivity"
 
 /** One batch of an upgrade, with the deposit that brings it once one is seen. */
 export interface UpgradeLeg {
@@ -118,4 +124,34 @@ export function upgradeRunStatus(run: UpgradeRun): string | undefined {
     .filter((leg) => !legSettled(leg))
     .map(upgradeLegStatus)
     .sort((a, b) => rank(a) - rank(b))[0]
+}
+
+export interface UpgradePricing {
+  mainToken?: string
+  savingsToken?: string
+  sharePrice?: bigint
+}
+
+/** Dollar value in the credited asset. Unresolved deposits and unavailable prices stay unknown. */
+export function upgradeLegValue(leg: UpgradeLeg, pricing: UpgradePricing): bigint | undefined {
+  if (legSettled(leg) && !legArrived(leg)) return 0n
+  const arrival = leg.arrival
+  if (arrival?.netAmount == null) return undefined
+  const token = (arrival.rowToken ?? arrival.tokenAddress)?.toLowerCase()
+  if (!token) return undefined
+  const amount = upgradeBatchFigure(leg.batch, arrival)
+  if (token === pricing.mainToken?.toLowerCase()) return amount
+  if (token === pricing.savingsToken?.toLowerCase() && pricing.sharePrice !== undefined)
+    return savingsValue(amount, pricing.sharePrice)
+  return undefined
+}
+
+export function upgradeRunValue(run: UpgradeRun, pricing: UpgradePricing): bigint | undefined {
+  let total = 0n
+  for (const leg of run.legs) {
+    const value = upgradeLegValue(leg, pricing)
+    if (value === undefined) return undefined
+    total += value
+  }
+  return total
 }

@@ -82,6 +82,8 @@ import {
   type SavingsMoveRecord,
   upgradeRecipients,
   upgradeRunsOf,
+  upgradeRunValue,
+  type UpgradePricing,
   type UpgradeRun,
 } from "@obsidion/front-core"
 import { ensClient } from "../../lib/ens"
@@ -290,14 +292,23 @@ function WithdrawalRow({
 }
 
 /** One upgrade: its batches and the deposits they bring, as one row until every one has arrived. */
-function UpgradeRunRow({ run, onOpen }: { run: UpgradeRun; onOpen: () => void }) {
+function UpgradeRunRow({
+  run,
+  pricing,
+  onOpen,
+}: {
+  run: UpgradeRun
+  pricing: UpgradePricing
+  onOpen: () => void
+}) {
+  const value = upgradeRunValue(run, pricing)
   const transfers = run.legs.length === 1 ? "1 transfer" : `${run.legs.length} transfers`
   return (
     <ActivityListRow
       counterparty="Upgrade"
       counterpartyBadge={run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`}
       timestamp={rowTimestamp(run.time)}
-      amount={`+${usdFigure(formatUnits(run.total, DEFAULT_DECIMALS))}`}
+      amount={value === undefined ? "—" : `+${usdFigure(formatUnits(value, DEFAULT_DECIMALS))}`}
       statusLabel={upgradeRowStatusLabel(run)}
       avatarIcon="wallet"
       onClick={onOpen}
@@ -691,6 +702,11 @@ export function useActivityEntries(): ActivityEntriesState {
   const savingsSource = useSavingsSource()
   const savingsPosition = useSavingsPosition().position
   const savingsSharePrice = savingsPosition?.sharePrice
+  const upgradePricing: UpgradePricing = {
+    mainToken: depositTokens?.settlement.address,
+    savingsToken: savingsSource?.assetAddress,
+    sharePrice: savingsSharePrice,
+  }
   const savingsTiming = useSavingsMoveTiming()
   const nowMs = useNowMs()
   const savingsEtaFor = useCallback(
@@ -1182,6 +1198,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <UpgradeRunRow
             key={run.run}
             run={run}
+            pricing={upgradePricing}
             onOpen={() => {
               setNotice(undefined)
               setUpgradeRunId(run.run)
@@ -1500,6 +1517,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {upgradeRunDetail && (
           <UpgradeRunDetailModal
             run={upgradeRunDetail}
+            pricing={upgradePricing}
             onViewLeg={(leg) => {
               setUpgradeRunId(null)
               if (leg.arrival) setDepositDetailId(leg.arrival.sipaAddress)

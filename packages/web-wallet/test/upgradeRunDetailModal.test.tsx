@@ -40,6 +40,7 @@ const arrival = {
     amount: "9.9",
     netAmount: (99n * 10n ** 17n).toString(),
     tokenSymbol: "DAI",
+    tokenAddress: "0xDai",
     startTime: 1_100,
     endTime: 1_200,
   } as unknown as SIPADepositRecord,
@@ -58,18 +59,58 @@ describe("an upgrade's sheet", () => {
     document.body.appendChild(container)
     const root = createRoot(container)
     await act(async () =>
-      root.render(<UpgradeRunDetailModal run={run!} onViewLeg={onViewLeg} onClose={() => {}} />),
+      root.render(
+        <UpgradeRunDetailModal
+          run={run!}
+          pricing={{ mainToken: "0xDai" }}
+          onViewLeg={onViewLeg}
+          onClose={() => {}}
+        />,
+      ),
     )
     const text = document.body.textContent ?? ""
-    expect(text).toContain("+$19.80")
+    expect(text).not.toContain("+$19.80")
+    expect(text).toContain("—")
     expect(text).toContain("1 of 2 transfers arrived")
     const legs = [...document.querySelectorAll('[data-testid="upgrade-legs"] button')]
     expect(legs.map((leg) => leg.textContent)).toEqual([
       "Transfer 1$9.90 Completed",
-      "Transfer 2$9.90 Releasing",
+      "Transfer 2— Releasing",
     ])
     await act(async () => (legs[0] as HTMLButtonElement).click())
     expect(onViewLeg).toHaveBeenCalledWith(expect.objectContaining({ arrival: arrival.record }))
+    await act(async () => root.unmount())
+    container.remove()
+  })
+  it("shows the vault value rather than the share count", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const [run] = upgradeRunsOf([
+      batch("proof", "0xa1", "received"),
+      {
+        ...arrival,
+        record: {
+          ...arrival.record,
+          tokenAddress: "0xSavings",
+          tokenSymbol: "sUSDS",
+          netAmount: String(40n * 10n ** 18n),
+        },
+      },
+    ])
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () =>
+      root.render(
+        <UpgradeRunDetailModal
+          run={run!}
+          pricing={{ mainToken: "0xDai", savingsToken: "0xSavings", sharePrice: 125n * 10n ** 16n }}
+          onViewLeg={() => {}}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    expect(document.body.textContent).toContain("+$50")
+    expect(document.body.textContent).not.toContain("$40.00")
     await act(async () => root.unmount())
     container.remove()
   })

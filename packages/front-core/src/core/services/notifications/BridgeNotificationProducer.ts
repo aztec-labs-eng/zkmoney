@@ -202,8 +202,12 @@ function inflightInput(
   }
 }
 
-function upgradeRunInput(run: UpgradeRun, done: boolean): CreateAppNotificationInput {
-  const figure = dollars(Number(formatUnits(run.total, DEFAULT_DECIMALS)))
+function upgradeRunInput(
+  run: UpgradeRun,
+  done: boolean,
+  value: bigint | undefined,
+): CreateAppNotificationInput {
+  const figure = value === undefined ? "—" : dollars(Number(formatUnits(value, DEFAULT_DECIMALS)))
   // Funds that reach the old version later join the run: its larger whole reports anew.
   const id = `migration-run:${run.run}${done ? `:done:${run.legs.length}` : ""}`
   const n = run.legs.length
@@ -355,6 +359,8 @@ function inputForItem(
 }
 
 export interface BridgeNotificationOptions {
+  /** Dollar value of the destination assets; undefined while their denomination or price is unknown. */
+  upgradeValue?(run: UpgradeRun): bigint | undefined
   /**
    * Also mint a live row per in-flight record, retired when it settles. Opt-in: a retired row is
    * dismissed rather than deleted, so a client whose list does not filter `dismissedAt` would keep
@@ -368,6 +374,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private notifications: AppNotificationStore
   private runner: SnapshotNotificationProducer<ActivityItem>
   private liveRows: boolean
+  private upgradeValue: (run: UpgradeRun) => bigint | undefined
   private hasSeenBridgeItems = false
   readonly id = "bridge"
 
@@ -378,6 +385,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   ) {
     this.notifications = notifications
     this.liveRows = options.liveRows ?? false
+    this.upgradeValue = options.upgradeValue ?? ((run) => run.total)
     this.runner = new SnapshotNotificationProducer<ActivityItem>({
       id: this.id,
       feed,
@@ -402,6 +410,8 @@ export class BridgeNotificationProducer implements NotificationProducer {
         notifications,
         options,
       )
+    } else if (options?.upgradeValue) {
+      BridgeNotificationProducer.instance.upgradeValue = options.upgradeValue
     }
     return BridgeNotificationProducer.instance
   }
@@ -421,6 +431,10 @@ export class BridgeNotificationProducer implements NotificationProducer {
 
   async flush(): Promise<void> {
     await this.runner.flush()
+  }
+
+  async refresh(): Promise<void> {
+    await this.runner.refresh()
   }
 
   /**
@@ -453,7 +467,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
     // An upgrade is one live row until every batch has arrived.
     for (const run of runs) {
       if (run.settled) continue
-      const input = upgradeRunInput(run, false)
+      const input = upgradeRunInput(run, false, this.upgradeValue(run))
       stillFlying.add(input.id)
       await this.notifications.upsert(input).catch((err) => {
         logger.warn("[BridgeNotificationProducer] failed to update an upgrade's live row:", err)
@@ -543,7 +557,9 @@ export class BridgeNotificationProducer implements NotificationProducer {
 
     for (const run of runs) {
       if (!run.complete) continue
-      const input = upgradeRunInput(run, true)
+      const value = this.upgradeValue(run)
+      if (value === undefined) continue
+      const input = upgradeRunInput(run, true, value)
       // A deposit claimed from a replayed sweep takes the sweep's time: a run seen pending reports.
       if (input.timestampMs < baseline && !this.notifications.get(`migration-run:${run.run}`))
         continue
