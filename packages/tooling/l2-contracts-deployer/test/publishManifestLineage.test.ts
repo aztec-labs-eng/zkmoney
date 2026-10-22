@@ -81,6 +81,25 @@ afterEach(() => {
 })
 
 describe("profile lineage snapshot", () => {
+  it("hands lineage to infra-only and contracts-only composition", () => {
+    const workflow = readFileSync(
+      join(REPO_ROOT, ".github/workflows/deploy-new-version.yml"),
+      "utf8",
+    )
+    const deployctl = readFileSync(join(REPO_ROOT, "scripts/deployctl"), "utf8")
+    const snapshot = workflow.slice(
+      workflow.indexOf("- name: Snapshot current profile pointer"),
+      workflow.indexOf("- uses: hashicorp/setup-terraform"),
+    )
+
+    expect(snapshot).toContain("if: inputs.infra || inputs.contracts")
+    expect(snapshot).toContain(
+      "path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.lineage.json",
+    )
+    expect(workflow.match(/name: profile-lineage/g)).toHaveLength(2)
+    expect(deployctl).toContain("if [ ${#publish_layers[@]} -gt 0 ]; then")
+  })
+
   it("freezes v5 current into both references on the v6 bootstrap", () => {
     const h = harness(undefined, PROFILE("v5", "0.4.0"))
     const result = h.run(true)

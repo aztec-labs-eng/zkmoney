@@ -247,6 +247,56 @@ describe("profile lineage", () => {
     )
   })
 
+  it("preserves every portal pin when historical deployments share a node", async () => {
+    const olderUrl = "https://config.example/profiles/v6/0.1.0.json"
+    const newerUrl = "https://config.example/profiles/v6/0.2.0.json"
+    const olderPortal = `0x${"11".repeat(20)}`
+    const newerPortal = `0x${"22".repeat(20)}`
+    const sourceNode = "https://v6-node.example"
+    const setPortal = (profile: any, portal: string) => {
+      profile.versions[profile.current].oxide.portal = portal
+      return profile
+    }
+
+    const older = setPortal(
+      singleVersionProfile(stagingDoc(), "staging-v6", "0.1.0", sourceNode),
+      olderPortal,
+    )
+    const olderReference = reference(olderUrl, older.profileId, older.current)
+    const newer = setPortal(
+      singleVersionProfile(stagingDoc(), "staging-v6", "0.2.0", sourceNode),
+      newerPortal,
+    )
+    newer.versions[newer.current].predecessorProfile = olderReference
+    const newerReference = reference(newerUrl, newer.profileId, newer.current)
+    const current = singleVersionProfile(
+      stagingDoc(),
+      "staging-v7",
+      "0.1.0",
+      "https://v7-node.example",
+    )
+    current.shared.previousGenerationProfile = newerReference
+    current.versions[current.current].predecessorProfile = newerReference
+
+    const boot = await resolveWalletProfile({
+      profileUrl: V6_CURRENT_URL,
+      expectedProfileId: "staging-v7",
+      network: "testnet",
+      fetchImpl: fetchDocs({
+        [V6_CURRENT_URL]: current,
+        [newerUrl]: newer,
+        [olderUrl]: older,
+      }),
+    })
+
+    expect(boot.sourceRollups).toHaveLength(2)
+    expect(boot.sourceRollups.map((source) => source.nodeUrl)).toEqual([sourceNode, sourceNode])
+    expect(boot.sourceRollups.flatMap((source) => source.pins.map((pin) => pin.portal))).toEqual([
+      newerPortal,
+      olderPortal,
+    ])
+  })
+
   it("reports a referenced document whose immutable version does not match", async () => {
     const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
     const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")

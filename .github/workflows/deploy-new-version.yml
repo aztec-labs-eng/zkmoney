@@ -204,12 +204,20 @@ jobs:
         run: .github/scripts/publish-artifacts.sh preflight "${{ inputs.target }}"
 
       - name: Snapshot current profile pointer
-        if: inputs.infra && inputs.contracts
+        if: inputs.infra || inputs.contracts
         id: current-pointer
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
         run: .github/scripts/publish-manifest.sh snapshot-current "${{ inputs.target }}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.infra || inputs.contracts
+        with:
+          name: profile-lineage
+          path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.lineage.json
+          retention-days: 1
+          if-no-files-found: error
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         if: inputs.infra
@@ -417,6 +425,11 @@ jobs:
         if: inputs.infra
         with:
           name: profile-infra
+          path: .deploy-state/profiles
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: profile-lineage
           path: .deploy-state/profiles
 
       - name: Deploy contract graph + compose slice

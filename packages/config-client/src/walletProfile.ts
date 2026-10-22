@@ -169,6 +169,22 @@ interface ResolveLineageOptions
 const referenceKey = (reference: ConfigProfileReference) =>
   `${reference.profileUrl}\n${reference.expectedProfileId}\n${reference.expectedVersion}`
 
+const sourceRollupKey = (source: WalletSourceRollup) =>
+  [
+    source.nodeUrl,
+    source.manifestUrl,
+    ...source.pins.map((pin) => `${pin.portal.toLowerCase()}\n${pin.expectedGitSha ?? ""}`).sort(),
+  ].join("\n")
+
+function distinctSourceRollups(sources: readonly WalletSourceRollup[]): WalletSourceRollup[] {
+  const found = new Map<string, WalletSourceRollup>()
+  for (const source of sources) {
+    const key = sourceRollupKey(source)
+    if (!found.has(key)) found.set(key, source)
+  }
+  return [...found.values()]
+}
+
 /** Resolve the immutable profile graph without treating a mutable current.json as history. */
 async function resolveLineage(
   profile: ConfigProfile,
@@ -183,7 +199,7 @@ async function resolveLineage(
   if (profile.shared.previousGenerationProfile) queue.push(profile.shared.previousGenerationProfile)
 
   const seen = new Set<string>()
-  const byNode = new Map<string, WalletSourceRollup>()
+  const sourceRollups: WalletSourceRollup[] = []
   const issues: WalletSourceRollupIssue[] = []
   while (queue.length > 0) {
     const reference = queue.shift()!
@@ -224,8 +240,8 @@ async function resolveLineage(
       }
       const source = resolveVersion(sourceProfile, reference.expectedVersion)
       const retired = retiredRollupVersion(source.versionId, source.version, options.activeNodeUrl)
-      if (retired && !byNode.has(retired.nodeUrl)) {
-        byNode.set(retired.nodeUrl, {
+      if (retired) {
+        sourceRollups.push({
           ...retired,
           contracts: toContractServiceConfig(sourceProfile, source.versionId),
         })
@@ -239,7 +255,7 @@ async function resolveLineage(
       issues.push(sourceRollupIssue(reference, error))
     }
   }
-  return { sourceRollups: [...byNode.values()], issues }
+  return { sourceRollups: distinctSourceRollups(sourceRollups), issues }
 }
 
 function sourceRollupIssue(
@@ -265,12 +281,9 @@ async function withLineage(
     now: input.now,
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   })
-  const byNode = new Map(resolved.sourceRollups.map((source) => [source.nodeUrl, source]))
-  for (const source of referenced.sourceRollups)
-    if (!byNode.has(source.nodeUrl)) byNode.set(source.nodeUrl, source)
   return {
     ...resolved,
-    sourceRollups: [...byNode.values()],
+    sourceRollups: distinctSourceRollups([...resolved.sourceRollups, ...referenced.sourceRollups]),
     sourceRollupIssues: referenced.issues,
   }
 }
