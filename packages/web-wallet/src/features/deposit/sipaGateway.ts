@@ -1260,6 +1260,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         RAIL_REGISTERED,
       ))
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+    // The payer's note pays; the event is still sent to, and read as, this account.
+    const payer = sponsor.payer ?? user
+    const scopes = sponsor.payer ? [payer, user] : [user]
 
     onStage?.("broadcasting")
     // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
@@ -1296,7 +1299,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       fpcArtifact,
       railId,
       policy,
-      user,
+      user: payer,
       innerCalls: broadcastCalls,
       // The broadcast matches by address or the `ByAny` entry — no class witness.
       classWitnesses: [],
@@ -1311,7 +1314,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { receipt } = await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user],
+      additionalScopes: scopes,
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
       operationId,
       ...(onTxHash ? { onTxHash } : {}),

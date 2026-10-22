@@ -88,7 +88,7 @@ const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowanc
 const ready = (read: ClaimFpcAllowance): AllowanceSnapshot => ({
   status: "ready",
   scope: "account|sandbox",
-  read: { fpcAddress: "0xfpc", railId: 1, allowance: read },
+  read: { fpcAddress: "0xfpc", railId: 1, payer: "account", allowance: read },
   state: deriveAllowanceState(read),
   refreshing: false,
 })

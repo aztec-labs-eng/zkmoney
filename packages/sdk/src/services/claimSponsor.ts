@@ -57,6 +57,11 @@ export interface ClaimSponsorContext {
   gate: ClaimFpcGateKind
   policy: ClaimFpcPolicy
   subscribe?: ClaimSubscribeContext
+  /**
+   * The account whose subscription note the batch spends when it is not the acting account: the
+   * FPC's `user`, read as a scope beside the acting account. Absent means the acting account pays.
+   */
+  payer?: AztecAddress
 }
 
 const railsCache = new WeakMap<object, Promise<ClaimFpcRailPolicy[]>>()

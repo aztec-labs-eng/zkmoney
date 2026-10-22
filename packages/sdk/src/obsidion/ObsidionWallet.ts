@@ -169,6 +169,23 @@ export function nextOperationId(kind: TxKind): string {
  */
 export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsasecp256r1"
 
+/**
+ * Awaited with the proven tx's hash and its expiry before the node takes it; a rejection sends
+ * nothing. `expiresAtMs` is the kernel expiry as {@link txExpiresAtMs} caps it.
+ */
+export type TxHashCallback = (txHash: string, tx: { expiresAtMs: number }) => Promise<void>
+
+/**
+ * When a tx is dead for sure: the kernel's `expirationTimestamp` (UInt64 seconds) capped at 24h
+ * from `now`. A missing or absurd kernel value is the cap alone.
+ */
+export function txExpiresAtMs(kernelExpirationTimestamp?: bigint, now = Date.now()): number {
+  const ceilingMs = now + MAX_TX_LIFETIME_MS
+  if (kernelExpirationTimestamp === undefined || kernelExpirationTimestamp <= 0n) return ceilingMs
+  const kernelMs = Number(kernelExpirationTimestamp) * 1000
+  return Number.isFinite(kernelMs) && kernelMs > 0 ? Math.min(kernelMs, ceilingMs) : ceilingMs
+}
+
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
@@ -699,8 +716,7 @@ export class ObsidionWallet extends BaseWallet {
        * blocks on it. Reject with an AbortError to abort before signing.
        */
       confirmGate?: Promise<unknown>
-      /** Awaited with the proven tx's hash before the node takes it; a rejection sends nothing. */
-      onTxHash?: (txHash: string) => Promise<void>
+      onTxHash?: TxHashCallback
     },
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
@@ -1005,7 +1021,9 @@ export class ObsidionWallet extends BaseWallet {
           if (await this.aztecNode.getTxEffect(txHash)) {
             throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
           }
-          await opts.onTxHash?.(txHash.toString())
+          await opts.onTxHash?.(txHash.toString(), {
+            expiresAtMs: txExpiresAtMs(provenTx.publicInputs.expirationTimestamp),
+          })
 
           // The op id and the client-side txHash let `TxLifecycleService` flip the row to MINING
           // and stamp the real hash before submit, without waiting for the caller's post-mining
@@ -1172,27 +1190,17 @@ export class ObsidionWallet extends BaseWallet {
     )
   }
 
-  /**
-   * `expiresAtMs` = kernel `expirationTimestamp` capped at 24h; once the kernel expiry lapses the
-   * tx is dead on chain and the record must go too. Missing or absurd kernel values fall back to
-   * the cap. `kernelExpirationTimestamp` is UInt64 seconds since epoch.
-   */
+  /** Once the expiry lapses the tx is dead on chain and the record must go too. */
   private async persistPendingRecord(
     txHash: string,
     kernelExpirationTimestamp?: bigint,
   ): Promise<void> {
     const submittedAt = Date.now()
-    const ceilingMs = submittedAt + MAX_TX_LIFETIME_MS
-
-    let expiresAtMs = ceilingMs
-    if (kernelExpirationTimestamp !== undefined && kernelExpirationTimestamp > 0n) {
-      const kernelMs = Number(kernelExpirationTimestamp) * 1000
-      if (Number.isFinite(kernelMs) && kernelMs > 0) {
-        expiresAtMs = Math.min(kernelMs, ceilingMs)
-      }
+    const record: PendingTxRecord = {
+      txHash,
+      expiresAtMs: txExpiresAtMs(kernelExpirationTimestamp, submittedAt),
+      submittedAt,
     }
-
-    const record: PendingTxRecord = { txHash, expiresAtMs, submittedAt }
     await this.pendingTxStore.create(record)
   }
 

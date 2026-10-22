@@ -92,7 +92,17 @@ export type RecoveryMetadata = {
    * both are present.
    */
   inferredTransports?: readonly string[]
+  /**
+   * Per ClaimFPC instance, keyed by its address: the account whose subscription note pays for this
+   * account's sponsored batches, and the one key that account derives from. Written only with
+   * evidence that the account holds the note on that instance. No entry means the account pays
+   * with its own note.
+   */
+  feePayer?: Record<string, FeePayerEntry>
 }
+
+/** An account that holds a ClaimFPC subscription note, with the key it derives from (x‖y hex). */
+export type FeePayerEntry = { address: string; passkey: string }
 
 /** Input to the commit step — reseeds the Keychain and seeds the caches. */
 export type CommitSecretInput = {

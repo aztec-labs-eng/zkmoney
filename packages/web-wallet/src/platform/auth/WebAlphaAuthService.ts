@@ -79,6 +79,7 @@ import {
   type AlphaAuthProvider,
   type AlphaAuthService,
   type CommitSecretInput,
+  type FeePayerEntry,
   type PrfSlot,
   type RecoverPasskeyResult,
   type RecoveryMetadata,
@@ -1090,6 +1091,19 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async rootCredentialId(l2Address?: string): Promise<string | undefined> {
     return (await this.identityMap.getOpeningRecord(l2Address))?.credentialId
+  }
+
+  /** The record this browser opens `l2Address` with: its root credential's, else a backup's. */
+  async accountRecord(l2Address: string): Promise<RecoveryMetadata | undefined> {
+    return (
+      (await this.identityMap.getRootRecord(l2Address)) ??
+      (await this.identityMap.getOpeningRecord(l2Address))
+    )
+  }
+
+  /** The account that pays for `credentialId`'s sponsored batches on the ClaimFPC at `fpc`. */
+  async recordFeePayer(credentialId: string, fpc: string, payer: FeePayerEntry): Promise<void> {
+    await this.identityMap.setFeePayer(credentialId, fpc, payer)
   }
 
   /** `stillOwns` is checked under the map's lock, so a cancel that landed while waiting writes nothing. */
