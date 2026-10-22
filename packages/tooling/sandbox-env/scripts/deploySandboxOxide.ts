@@ -571,7 +571,7 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
   return address
 }
 
-/** DAI the sandbox deposit subsidy holds to reimburse the relayer's gas on sweeps that meet its fee floor. */
+/** DAI the sandbox deposit subsidy holds to pay the relayer's gas on sweeps that credit its minimum. */
 const SANDBOX_SUBSIDY_FUNDING = 10_000n * 10n ** 18n
 /** The least a subsidised sweep must credit on L2: 0.1 DAI, under what a backup passkey's funding leaves. */
 const SANDBOX_SUBSIDY_MIN_CREDITED = 10n ** 17n
@@ -580,8 +580,8 @@ const SANDBOX_SUBSIDY_MIN_CREDITED = 10n ** 17n
 const SANDBOX_SUBSIDY_GAS_PRICE_FLOOR = 10n ** 10n
 
 /**
- * Makes the subsidy read as live to the wallet: a fee floor the user-op tip meets, a cap at or above its own
- * quote for a user-op sweep with a clone deploy, a credit minimum, and a token balance.
+ * Makes the subsidy read as live to the wallet: a relayer profit, a cap at or above its own quote for a user-op
+ * sweep with a clone deploy by a relayer new to the token, a credit minimum, and a token balance.
  */
 async function configureSandboxDepositSubsidy(
   client: ExtendedViemWalletClient,
@@ -590,9 +590,10 @@ async function configureSandboxDepositSubsidy(
 ): Promise<void> {
   const subsidy = { address: args.depositSubsidy.toString() as Address, abi: DepositSubsidyAbi } as const
   const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
-  const [sweepGas, deployGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
+  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
     publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
     publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
+    publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
     publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
     publicClient.readContract({ ...feed, functionName: "decimals" }),
     publicClient.readContract({ address: args.token, abi: MintableTokenAbi, functionName: "decimals" }),
@@ -603,7 +604,7 @@ async function configureSandboxDepositSubsidy(
     gasPrice > SANDBOX_SUBSIDY_GAS_PRICE_FLOOR ? gasPrice : SANDBOX_SUBSIDY_GAS_PRICE_FLOOR
   // DepositSubsidy.quoteSubsidy's arithmetic: gas times gas price, in token units at the feed's rate.
   const tokenWeiPerEth = (usdPerEth * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals)
-  const max = ((sweepGas + deployGas) * pricedGasPrice * tokenWeiPerEth) / 10n ** 18n
+  const max = ((sweepGas + deployGas + freshGas) * pricedGasPrice * tokenWeiPerEth) / 10n ** 18n
   const waitFor = async (hash: Hex) => {
     const receipt = await publicClient.waitForTransactionReceipt({ hash })
     if (receipt.status !== "success") throw new Error(`deposit subsidy setup tx ${hash} reverted`)
@@ -612,7 +613,7 @@ async function configureSandboxDepositSubsidy(
     await client.writeContract({
       ...subsidy,
       functionName: "setDepositConfig",
-      args: [USER_OP_SWEEP_FEE, max, USER_OP_SWEEP_FEE, SANDBOX_SUBSIDY_MIN_CREDITED, 0n],
+      args: [USER_OP_SWEEP_FEE, max, SANDBOX_SUBSIDY_MIN_CREDITED],
     }),
   )
   await waitFor(

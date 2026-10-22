@@ -23,8 +23,8 @@ const ZERO = addr("")
 const TIP = 5n * 10n ** 17n
 const ONE_ETH = 10n ** 18n
 
-type Config = [bigint, bigint, bigint, bigint, bigint]
-const CONFIG: Config = [TIP, 10_000n * ONE_ETH, TIP, ONE_ETH, 300_000n]
+type Config = [bigint, bigint, bigint]
+const CONFIG: Config = [TIP, 10_000n * ONE_ETH, ONE_ETH]
 const ROW: [Address, Address, bigint, bigint] = [PORTAL, BENEFICIARY, 0n, TIP]
 const ROUTE = {
   forwardingTable: TABLE,
@@ -74,17 +74,15 @@ function fakeClient(
 const client = (fake: ReturnType<typeof fakeClient>) => fake as unknown as PublicClient
 
 describe("readSweepRouteLiveness", () => {
-  it("is live when the row exists, its tip clears the minimum, and the subsidy can pay", async () => {
+  it("is live when the row exists, the subsidy pays a profit, and it can pay", async () => {
     const liveness = await readSweepRouteLiveness(client(fakeClient()), ROUTE)
     expect(liveness).toEqual({
       live: true,
       row: { portal: PORTAL, beneficiary: BENEFICIARY, beneficiaryFee: 0n, sweepTip: TIP },
       config: {
-        approximateMinProfit: TIP,
-        max: 10_000n * ONE_ETH,
-        minFee: TIP,
+        targetRelayerProfit: TIP,
+        maxSubsidyPerOperation: 10_000n * ONE_ETH,
         minCreditedAmount: ONE_ETH,
-        overheadGas: 300_000n,
       },
       balance: 50n * ONE_ETH,
     })
@@ -98,10 +96,13 @@ describe("readSweepRouteLiveness", () => {
     expect(await dead(fakeClient({ row: null, balance: 0n }))).toBe(
       "the forwarding table has no row for the token and intent",
     )
-    expect(await dead(fakeClient({ config: [TIP, 0n, TIP + 1n, ONE_ETH, 0n] }))).toBe(
-      "the row's tip is below the subsidy's minimum fee",
+    expect(await dead(fakeClient({ config: [0n, 0n, ONE_ETH] }))).toBe(
+      "the subsidy pays no relayer profit",
     )
-    expect(await dead(fakeClient({ config: [TIP, 0n, TIP, ONE_ETH, 0n], balance: 0n }))).toBe(
+    expect(
+      await dead(fakeClient({ row: [PORTAL, BENEFICIARY, 0n, 0n], config: [TIP, 0n, ONE_ETH] })),
+    ).toBe("the row's tip is zero, so the subsidy pays no relayer profit")
+    expect(await dead(fakeClient({ config: [TIP, 0n, ONE_ETH], balance: 0n }))).toBe(
       "the subsidy's cap is zero",
     )
     expect(await dead(fakeClient({ balance: 0n }))).toBe("the subsidy holds none of the token")
@@ -167,11 +168,9 @@ describe("readBlessedImplementations", () => {
 describe("readDepositSubsidyConfig", () => {
   it("names the subsidy's tuple", async () => {
     expect(await readDepositSubsidyConfig(client(fakeClient()), SUBSIDY)).toEqual({
-      approximateMinProfit: TIP,
-      max: 10_000n * ONE_ETH,
-      minFee: TIP,
+      targetRelayerProfit: TIP,
+      maxSubsidyPerOperation: 10_000n * ONE_ETH,
       minCreditedAmount: ONE_ETH,
-      overheadGas: 300_000n,
     })
   })
 })

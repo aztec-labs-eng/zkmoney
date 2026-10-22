@@ -148,7 +148,7 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     deployedAt: 0,
     implementationFor: IMPL as Address,
     blessed: new Map<string, SipaIntent>([[IMPL.toLowerCase(), SipaIntent.UserOp]]),
-    config: [TIP, 10_000n * ONE_ETH, TIP, ONE_ETH, 0n] as [bigint, bigint, bigint, bigint, bigint],
+    config: [TIP, 10_000n * ONE_ETH, ONE_ETH] as [bigint, bigint, bigint],
     subsidyBalance: 1000n * ONE_ETH,
     subsidyPortal: PORTAL as Address,
     row: [PORTAL, BENEFICIARY, 0n, TIP] as [Address, Address, bigint, bigint] | undefined,
@@ -1040,7 +1040,7 @@ describe("fundingAmount", () => {
 
   it("credits at least one unit when the subsidy sets no minimum", async () => {
     const chain = fakeChain()
-    chain.state.config = [TIP, ONE_ETH, TIP, 0n, 0n]
+    chain.state.config = [TIP, ONE_ETH, 0n]
     const funding = await fundingAmount(chain.client, args)
     expect(funding.breakdown.minCredited).toBe(1n)
     expect(funding.credited).toBe(1n + BACKUP_FUNDING_MARGIN)
@@ -1059,7 +1059,7 @@ describe("fundingAmount", () => {
     unfunded.state.subsidyBalance = 0n
     expect(await dead(unfunded)).toBe("the subsidy holds none of the token")
     const capped = fakeChain()
-    capped.state.config = [TIP, 0n, TIP, ONE_ETH, 0n]
+    capped.state.config = [TIP, 0n, ONE_ETH]
     expect(await dead(capped)).toBe("the subsidy's cap is zero")
   })
 })

@@ -177,31 +177,34 @@ export async function readSipaCloneImplementation(
   })) as Address
 }
 
-/** `DepositSubsidy.$depositConfig()`: how the subsidy prices and caps what it pays a relayer. */
+/**
+ * `DepositSubsidy.$depositConfig()`: the profit the subsidy pays a relayer on top of the gas it
+ * prices (the sweep fee caps it), the most it pays for one sweep, and the least a sweep must credit
+ * on L2 to be paid at all.
+ */
 export interface DepositSubsidyConfig {
-  approximateMinProfit: bigint
-  max: bigint
-  minFee: bigint
+  targetRelayerProfit: bigint
+  maxSubsidyPerOperation: bigint
   minCreditedAmount: bigint
-  overheadGas: bigint
 }
 
 export async function readDepositSubsidyConfig(
   publicClient: PublicClient,
   depositSubsidy: Address,
 ): Promise<DepositSubsidyConfig> {
-  const [approximateMinProfit, max, minFee, minCreditedAmount, overheadGas] =
+  const [targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount] =
     (await publicClient.readContract({
       address: depositSubsidy,
       abi: DepositSubsidyAbi,
       functionName: "$depositConfig",
-    })) as readonly [bigint, bigint, bigint, bigint, bigint]
-  return { approximateMinProfit, max, minFee, minCreditedAmount, overheadGas }
+    })) as readonly [bigint, bigint, bigint]
+  return { targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount }
 }
 
 export type SweepRouteDeadReason =
   | "the forwarding table has no row for the token and intent"
-  | "the row's tip is below the subsidy's minimum fee"
+  | "the subsidy pays no relayer profit"
+  | "the row's tip is zero, so the subsidy pays no relayer profit"
   | "the subsidy's cap is zero"
   | "the subsidy holds none of the token"
 
@@ -210,9 +213,9 @@ export type SweepRouteLiveness =
   | { live: false; reason: SweepRouteDeadReason }
 
 /**
- * Whether a sweep of `token` for `intent` is configured to pay a relayer: the row exists with a
- * tip the subsidy accepts, and the subsidy can pay. Configuration only; a quote says whether it
- * pays enough.
+ * Whether a sweep of `token` for `intent` is configured to pay a relayer: the row exists, the
+ * subsidy pays a profit on top of the gas, and it can pay. Configuration only; a quote says
+ * whether it pays enough.
  */
 export async function readSweepRouteLiveness(
   publicClient: PublicClient,
@@ -235,10 +238,15 @@ export async function readSweepRouteLiveness(
   ])
   if (!row)
     return { live: false, reason: "the forwarding table has no row for the token and intent" }
-  if (row.sweepTip < config.minFee) {
-    return { live: false, reason: "the row's tip is below the subsidy's minimum fee" }
+  if (config.targetRelayerProfit === 0n) {
+    return { live: false, reason: "the subsidy pays no relayer profit" }
   }
-  if (config.max === 0n) return { live: false, reason: "the subsidy's cap is zero" }
+  if (row.sweepTip === 0n) {
+    return { live: false, reason: "the row's tip is zero, so the subsidy pays no relayer profit" }
+  }
+  if (config.maxSubsidyPerOperation === 0n) {
+    return { live: false, reason: "the subsidy's cap is zero" }
+  }
   if (balance === 0n) return { live: false, reason: "the subsidy holds none of the token" }
   return { live: true, row, config, balance }
 }
