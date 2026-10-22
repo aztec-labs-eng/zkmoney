@@ -21,7 +21,7 @@ import {
   SwapRoute,
   predictSwapEscrowAddressLocally,
 } from "@oxide/l1-contracts"
-import { weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import { ETH_USD_MAX_PRICE_AGE_SECONDS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   SIMULATED_SENDER_BALANCE,
@@ -481,7 +481,7 @@ describe("SwapOnWithdrawSimulator", () => {
   })
 
   it("refuses to price off a stale feed", async () => {
-    const client = fakeClient({ feedUpdatedAt: NOW - 60n * 60n - 1n })
+    const client = fakeClient({ feedUpdatedAt: NOW - ETH_USD_MAX_PRICE_AGE_SECONDS - 1n })
     await expect(
       simulator(client).simulate({
         output: "USDC",
