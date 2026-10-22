@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createMemoryKv } from "../../src/engine/kv"
 import {
   startRuntime,
+  within,
   type Runtime,
   type RuntimeDeps,
   type TaskDef,
@@ -108,6 +109,46 @@ describe("task runtime", () => {
     visible.set(true)
     await flush()
     expect(run).toHaveBeenCalledTimes(4)
+  })
+
+  it("settles a wake at once while hidden, and runs on show", async () => {
+    const visible = memoryStore(false)
+    const run = vi.fn(async () => {})
+    const rt = start([{ id: "t", cadence: 5_000, run }], { visible: visible.readonly })
+    await flush()
+    await rt.wake("t")
+    expect(run).not.toHaveBeenCalled()
+    visible.set(true)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it("settles the wakers of a run that never ends on its abort", async () => {
+    const visible = memoryStore(true)
+    const rt = start([{ id: "t", cadence: 5_000, run: () => new Promise<void>(() => {}) }], {
+      visible: visible.readonly,
+    })
+    await flush()
+    let woken = false
+    void rt.wake("t").then(() => (woken = true))
+    visible.set(false)
+    await flush()
+    expect(woken).toBe(true)
+  })
+
+  it("ends a wait on its signal, even one aborted before it began, and observes the late work", async () => {
+    const aborted = new AbortController()
+    aborted.abort()
+    let fail!: (e: Error) => void
+    const work = new Promise<never>((_, reject) => (fail = reject))
+    await expect(within(work, "read", { signal: aborted.signal })).rejects.toThrow("read aborted")
+    // Unobserved, this rejection would fail the run as unhandled.
+    fail(new Error("late"))
+    await flush()
+    const live = new AbortController()
+    const waiting = within(new Promise(() => {}), "read", { ms: 1_000, signal: live.signal })
+    live.abort()
+    await expect(waiting).rejects.toThrow("read aborted")
   })
 
   it("aborts the run in flight on stop, settles its wakers and runs nothing more", async () => {

@@ -31,9 +31,10 @@
  * never skipped. Each pass rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash
  * dedup makes that free).
  *
- * Every await that leaves the device is bounded by a timeout, so no hung RPC or registry fetch can
- * wedge a pass. A catch-up read gets a longer bound: a fresh device's first note discovery can
- * outlast the normal one, and a timed-out read keeps running in PXE's queue ahead of its retry.
+ * Every await that leaves the device is bounded by a timeout and ends when the pass is aborted, so
+ * no hung RPC or registry fetch can wedge a pass or outlive it. A catch-up read gets a longer
+ * bound: a fresh device's first note discovery can outlast the normal one, and a timed-out or
+ * abandoned read keeps running in PXE's queue ahead of its retry.
  * While head is static a scheduled pass skips the scan entirely — `headBlock` is a plain node read
  * but `listIncoming` drags a full PXE sync behind it — with a periodic full pass so a static-head
  * rebuild is still caught. A `full` pass (a wake: resume, pull-to-refresh) never skips.
@@ -56,9 +57,10 @@ import type {
   ITagForwardResolver,
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
-import { syncCatchUp } from "src/engine/catchUp"
+import { syncCatchUp, type CatchUp } from "src/engine/catchUp"
 import { bestEffort } from "src/engine/errors"
 import type { KvStore } from "src/engine/kv"
+import { within } from "src/engine/runtime"
 import { logger } from "src/utils/logger"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 
@@ -157,12 +159,14 @@ export interface TransferEventScannerOptions {
   sourceTimeoutMs?: number
   catchUpTimeoutMs?: number
   now?: () => number
+  /** Where a pass that rebuilds history holds the activity skeleton. */
+  catchUp?: CatchUp
 }
 
 export interface TransferScanPass {
   /** Skips nothing: a wake, never the cadence. */
   full?: boolean
-  /** Ends the pass early, which is not a failure. */
+  /** Ends the pass at once, letting go of its holds; not a failure. */
   signal?: AbortSignal
 }
 
@@ -175,8 +179,6 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
-  /** Held while a pass rebuilds history: no cursor, or cursor more than `TRANSFER_SCAN_CATCH_UP_BLOCKS` behind head. */
-  private endCatchUp: (() => void) | null = null
 
   constructor(options: TransferEventScannerOptions) {
     this.opts = options
@@ -187,19 +189,39 @@ export class TransferEventScanner {
 
   /** One pass. False when a chunk could not complete: its cursor holds for the next pass. */
   async pass(ctx: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
+    const { signal } = opts
     if (opts.full) this.idleTicks = IDLE_TICKS_PER_FULL_PASS
+    // ponytail: one pass, complete or not, ends the catch-up; a partial history then lands live.
+    let endCatchUp: (() => void) | undefined
+    const release = () => {
+      endCatchUp?.()
+      endCatchUp = undefined
+    }
+    signal?.addEventListener("abort", release)
     try {
-      return await this.scan(ctx, opts.signal)
+      return await this.scan(ctx, signal, () => {
+        if (!signal?.aborted) endCatchUp ??= (this.opts.catchUp ?? syncCatchUp).begin()
+      })
+    } catch (err) {
+      if (signal?.aborted) return true
+      throw err
     } finally {
-      // ponytail: one pass, complete or not, ends the catch-up; a partial history then lands live.
-      this.endCatchUp?.()
-      this.endCatchUp = null
+      signal?.removeEventListener("abort", release)
+      release()
     }
   }
 
-  /** Returns true when every chunk up to head completed (cursor at head). */
-  private async scan(ctx: TransferScanContext, signal?: AbortSignal): Promise<boolean> {
-    const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
+  /**
+   * Returns true when every chunk up to head completed (cursor at head). `catchUp` holds the
+   * activity skeleton for the pass: no cursor, or one more than `TRANSFER_SCAN_CATCH_UP_BLOCKS`
+   * behind head.
+   */
+  private async scan(
+    ctx: TransferScanContext,
+    signal: AbortSignal | undefined,
+    catchUp: () => void,
+  ): Promise<boolean> {
+    const head = await this.bounded(this.opts.source.headBlock(), "headBlock", signal)
     let cursor = this.loadCursor(ctx)
     // Saved with the pass's first rows.
     let joined: TransferScanJoined | undefined =
@@ -216,7 +238,7 @@ export class TransferEventScanner {
       cursor = head
     }
 
-    let anchor = await this.readAnchor(head)
+    let anchor = await this.readAnchor(head, signal)
     // PXE rebuilt below the cursor: rewind so its re-decrypted blocks are rescanned.
     if (cursor !== undefined && anchor < cursor) {
       logger.warn(`${LOG_PREFIX} anchor ${anchor} below cursor ${cursor}; rewinding`)
@@ -236,11 +258,11 @@ export class TransferEventScanner {
     this.idleTicks = 0
 
     // Catching up: rows from this pass land behind the activity skeleton, released when the pass ends.
+    let readTimeoutMs = this.sourceTimeoutMs
     if (cursor === undefined || head - cursor > TRANSFER_SCAN_CATCH_UP_BLOCKS) {
-      this.endCatchUp ??= syncCatchUp.begin()
+      catchUp()
+      readTimeoutMs = this.catchUpTimeoutMs
     }
-
-    const readTimeoutMs = this.endCatchUp ? this.catchUpTimeoutMs : this.sourceTimeoutMs
     let synced = false
     while (from <= head) {
       // A pass stopped mid-way ends without counting as a failure.
@@ -254,15 +276,17 @@ export class TransferEventScanner {
               synced ? { assumeSynced: true } : undefined,
             ),
             "readSnapshot",
+            signal,
             readTimeoutMs,
           )
         : {
             events: await this.bounded(
               this.opts.source.listIncoming(from, chunkEnd + 1),
               "listIncoming",
+              signal,
               readTimeoutMs,
             ),
-            anchorBlock: await this.readAnchor(head),
+            anchorBlock: await this.readAnchor(head, signal),
             balances: undefined,
           }
       synced = true
@@ -294,18 +318,19 @@ export class TransferEventScanner {
   ): Promise<boolean> {
     if (!this.opts.onSynced || signal?.aborted) return true
     try {
-      await this.bounded(this.opts.onSynced(anchor, read), "onSynced")
+      await this.bounded(this.opts.onSynced(anchor, read), "onSynced", signal)
       return true
     } catch (err) {
+      if (signal?.aborted) throw err
       logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
       this.lastScannedHead = undefined
       return false
     }
   }
 
-  private readAnchor(head: number): Promise<number> {
+  private readAnchor(head: number, signal: AbortSignal | undefined): Promise<number> {
     if (!this.opts.source.anchorBlock) return Promise.resolve(head)
-    return this.bounded(this.opts.source.anchorBlock(), "anchorBlock")
+    return this.bounded(this.opts.source.anchorBlock(), "anchorBlock", signal)
   }
 
   /**
@@ -347,6 +372,7 @@ export class TransferEventScanner {
         if (write) writes.push(write)
         this.ingestAttempts.delete(event.txHash)
       } catch (err) {
+        if (signal?.aborted) throw err
         // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
         this.ingestAttempts.set(event.txHash, attempts + 1)
         complete = false
@@ -362,24 +388,10 @@ export class TransferEventScanner {
   private bounded<T>(
     promise: Promise<T>,
     label: string,
-    timeoutMs: number = this.sourceTimeoutMs,
+    signal: AbortSignal | undefined,
+    ms: number = this.sourceTimeoutMs,
   ): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
-        timeoutMs,
-      )
-      promise.then(
-        (v) => {
-          clearTimeout(timer)
-          resolve(v)
-        },
-        (err) => {
-          clearTimeout(timer)
-          reject(err)
-        },
-      )
-    })
+    return within(promise, label, { ms, signal })
   }
 
   /** Self-transfers and events of other accounts are neither. */
@@ -411,7 +423,7 @@ export class TransferEventScanner {
     // on any other row, so a claim row is never duplicated.
     if (action === "receive" && event.paylinkPayout && store.addRecoveredPayout) {
       const { flavor } = event.paylinkPayout
-      const timestamp = await this.timestampOf(event)
+      const timestamp = await this.timestampOf(event, signal)
       if (signal?.aborted) return undefined
       return () => {
         const written = store.addRecoveredPayout?.({
@@ -442,12 +454,16 @@ export class TransferEventScanner {
 
     const counterparty =
       action === "receive"
-        ? await this.bounded(this.attributeSender(event, ctx, degraded), "attributeCounterparty")
+        ? await this.bounded(
+            this.attributeSender(event, ctx, degraded),
+            "attributeCounterparty",
+            signal,
+          )
         : event.to
     if (action === "send") {
-      await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
+      await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient", signal)
     }
-    const timestamp = await this.timestampOf(event)
+    const timestamp = await this.timestampOf(event, signal)
     // The awaits above can outlive a stop; never write once the pass is stopped.
     if (signal?.aborted) return undefined
     filed.add(hash)
@@ -474,10 +490,14 @@ export class TransferEventScanner {
    * PXE decrypted this block, so the node has it; a missing header is transient. The row's date is
    * permanent (the store dedups by hash), so defer and retry rather than stamp the clock.
    */
-  private async timestampOf(event: ScannedTransferEvent): Promise<number> {
+  private async timestampOf(
+    event: ScannedTransferEvent,
+    signal: AbortSignal | undefined,
+  ): Promise<number> {
     const timestamp = await this.bounded(
       this.opts.source.blockTimestampMs(event.blockNumber),
       "blockTimestampMs",
+      signal,
     )
     if (timestamp === undefined) throw new Error(`block ${event.blockNumber} time unavailable`)
     return timestamp

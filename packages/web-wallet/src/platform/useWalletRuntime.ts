@@ -17,6 +17,7 @@ import {
   useAztecContext,
   useContractServiceContext,
   WalletSyncCoordinator,
+  within,
   WithdrawalStorage,
   type ReadonlyStore,
 } from "@obsidion/front-core"
@@ -125,7 +126,10 @@ export function useWalletRuntime(enabled: boolean): void {
           id: "withdrawalRescan",
           stage: "withdrawalRescan",
           cadence: "once", // not retried: the Savings replay runs it again
-          run: async () => void (await rescanWithdrawals(obsidionWallet, [{ tokenService }])),
+          run: async ({ signal }) => {
+            const rescan = rescanWithdrawals(obsidionWallet, [{ tokenService }])
+            await within(rescan, "withdrawalRescan", { signal })
+          },
         },
         createSavingsLookup({
           lookup: async () =>

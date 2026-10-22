@@ -158,15 +158,23 @@ export class WalletSyncCoordinator {
     })
   }
 
-  /** One scan pass. A `refresh()` that found no running task settles once it ends. */
+  /**
+   * One scan pass. A `refresh()` that found no running task settles once it ends. An aborted pass
+   * lets go of `drained()` and that refresh at once.
+   */
   async pass(context: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
     const waiting = WalletSyncCoordinator.takePending()
     const pass = (this.inFlight = this.scanner.pass(context, opts))
+    const release = () => {
+      if (this.inFlight === pass) this.inFlight = null
+      waiting?.settle()
+    }
+    opts.signal?.addEventListener("abort", release)
     try {
       return await pass
     } finally {
-      if (this.inFlight === pass) this.inFlight = null
-      waiting?.settle()
+      opts.signal?.removeEventListener("abort", release)
+      release()
     }
   }
 

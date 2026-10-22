@@ -6,7 +6,7 @@ import {
   type TransferScanPass,
 } from "../core/services/transactions/TransferEventScanner"
 import { bestEffort, WalletError } from "./errors"
-import type { TaskCtx, TaskDef } from "./runtime"
+import { within, type TaskCtx, type TaskDef } from "./runtime"
 import type { ReadonlyStore } from "./store"
 
 /** How long a failed Savings lookup waits before it tries again. */
@@ -63,7 +63,7 @@ export function createTransferScan(deps: TransferScanDeps): TransferScan {
   let disposed = false
 
   const build = async (ctx: TaskCtx) => {
-    const token = await deps.token()
+    const token = await within(deps.token(), "token", { signal: ctx.signal })
     const built = deps.coordinator(token, async () => {
       const balances: WalletBalances = {}
       const readAt: Record<string, number> = {}
@@ -113,10 +113,10 @@ export function createSavingsLookup(deps: {
     cadence: "once",
     backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
     async run({ signal }) {
-      const savings = await deps.lookup()
-      if (!savings || signal.aborted) return
+      const savings = await within(deps.lookup(), "savingsLookup", { signal })
+      if (!savings) return
       deps.scan.alsoRead(savings.tokenAddress.toString(), savings)
-      await deps.refreshBalance()
+      await within(deps.refreshBalance(), "refreshBalance", { signal })
     },
   }
 }

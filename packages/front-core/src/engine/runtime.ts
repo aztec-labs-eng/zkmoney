@@ -7,7 +7,8 @@ import type { ReadonlyStore } from "./store"
  * Background work as declared tasks. A task waits for its boot stage, then runs one run at a
  * time: once, or every `cadence` ms while the page is visible, and at once when woken. A failed
  * run backs off, and the backoff outlives a restart. Hiding the page aborts a periodic task's run
- * in flight; showing it runs the task at once, ahead of any backoff.
+ * in flight; showing it runs the task at once, ahead of any backoff. A wake settles at once when
+ * its run is aborted, or when it finds its task hidden.
  */
 
 export interface TaskDef {
@@ -20,7 +21,7 @@ export interface TaskDef {
 }
 
 export interface TaskCtx {
-  /** Aborted on stop, or on hide for a periodic task. */
+  /** Aborted on stop, or on hide for a periodic task. Every wait in a run ends on it: `within`. */
   signal: AbortSignal
   /** Woken, started or shown, not run by the cadence or a backoff retry. */
   woken: boolean
@@ -57,6 +58,40 @@ interface Slot {
 
 const backoffKey = (id: string) => `runtime/backoff/${id}`
 
+const settleWaiters = (slot: Slot) => {
+  for (const resolve of slot.waiters.splice(0)) resolve()
+}
+
+/**
+ * A wait inside a run: settles with `work`, or rejects once `ms` passes or `signal` aborts, so an
+ * aborted run lets go of everything at once. `work` itself runs on.
+ */
+export function within<T>(
+  work: Promise<T>,
+  label: string,
+  { ms, signal }: { ms?: number; signal?: AbortSignal },
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const end = (settle: () => void) => {
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", aborted)
+      settle()
+    }
+    const aborted = () => end(() => reject(new Error(`${label} aborted`)))
+    const timer =
+      ms === undefined
+        ? undefined
+        : setTimeout(() => end(() => reject(new Error(`${label} timed out after ${ms}ms`))), ms)
+    // Observed even when abandoned, so its late rejection is never unhandled.
+    work.then(
+      (value) => end(() => resolve(value)),
+      (err: unknown) => end(() => reject(err)),
+    )
+    if (signal?.aborted) return aborted()
+    signal?.addEventListener("abort", aborted)
+  })
+}
+
 export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runtime {
   let stopped = false
   const slots = new Map<string, Slot>(
@@ -92,6 +127,10 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
     schedule(slot, undefined)
     const run = (slot.run = new AbortController())
     const waiters = slot.waiters.splice(0)
+    const release = () => {
+      for (const resolve of waiters.splice(0)) resolve()
+    }
+    run.signal.addEventListener("abort", release)
     let failed = false
     try {
       await def.run({ signal: run.signal, woken: slot.woken, wake })
@@ -100,7 +139,7 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
       if (failed) logger.warn(`[runtime] ${def.id} failed:`, e)
     }
     slot.run = undefined
-    for (const resolve of waiters) resolve()
+    release()
     if (stopped) return
     const delay = run.signal.aborted ? undefined : settle(slot, failed)
     const again = slot.rerun
@@ -127,6 +166,7 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
     if (stopped) return
     slot.gated = true
     slot.held = holds(slot)
+    if (!slot.held) settleWaiters(slot)
     const [failures, nextAttemptAt] = (deps.kv.getItem(backoffKey(def.id)) ?? "").split(" ")
     if (Number(failures) > 0) slot.failures = Number(failures)
     const wait = Number(nextAttemptAt) - Date.now()
@@ -141,7 +181,10 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
       slot.held = held
       schedule(slot, undefined)
       if (held) go(slot)
-      else slot.run?.abort()
+      else {
+        slot.run?.abort()
+        settleWaiters(slot)
+      }
     }
   }
   const unsubscribe = deps.visible?.subscribe(onVisibility)
@@ -151,6 +194,8 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
   function wake(id: string): Promise<void> {
     const slot = slots.get(id)
     if (!slot || stopped) return Promise.resolve()
+    // Hidden: the show runs it.
+    if (slot.gated && !holds(slot)) return Promise.resolve()
     const ran = new Promise<void>((resolve) => slot.waiters.push(resolve))
     schedule(slot, undefined)
     go(slot)
@@ -166,7 +211,7 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
       for (const slot of slots.values()) {
         schedule(slot, undefined)
         slot.run?.abort()
-        for (const resolve of slot.waiters.splice(0)) resolve()
+        settleWaiters(slot)
       }
     },
   }
