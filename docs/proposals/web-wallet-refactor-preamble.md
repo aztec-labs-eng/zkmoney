@@ -70,7 +70,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - A write that gates an irreversible step is awaited until it is durable. Examples: the deposit address's "shown" stamp and the pool→slot move commit in one transaction before the address renders; an activity row's pending insert and its tx hash commit before `aztecNode.sendTx`. A sync in-memory write alone is not durable.
 - Page exits flush queued writes (`leavePage` / `reloadPage`).
 - A failed read of a store that can be locked is not an empty store. Never overwrite saved records after a failed load.
-- **A cursor or progress marker commits in the same transaction as the records it covers.** Writes that form one fact save together. A dedupe check (`hasTxHash`, a fire-once event), and any watcher that writes or sends something, reads saved state (`collection.saved`), never a write that isn't durable.
+- **A cursor or progress marker commits in the same transaction as the records it covers.** Writes that form one fact save together, in one `kv.batch`. A collection's store holds saved records only, so a dedupe check (`hasTxHash`, a fire-once event) or a watcher that writes or sends acts on durable state; a writer reads its own pending writes through `get`.
 - The MSK cache is installed only after it re-derives and matches.
 
 **Operations and the submit boundary**
@@ -138,7 +138,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 ## Process
 
-- **Self-review against the four recurring shapes** in §11 of the rewrite plan, before you report. They are: engine state fed by React or timing, progress saved apart from what it covers, transitions spread across methods, and holds or waits that outlive an abort. Use the primitive for each (`storeFrom`, `commitWithCursor`, one `<record>Transition` per record, `within`); never patch the instance. Follow §11's naming rules for anything new. List any instance outside your scope in the report.
+- **Self-review against the four recurring shapes** in §11 of the rewrite plan, before you report. They are: engine state fed by React or timing, progress saved apart from what it covers, transitions spread across methods, and holds or waits that outlive an abort. Use the primitive for each (`storeFrom`, `kv.batch`, one `<record>Transition` per record, `within`); never patch the instance. Follow §11's naming rules for anything new. List any instance outside your scope in the report.
 
 - Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `next`.
 - Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.
