@@ -37,6 +37,31 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     await expect(runtime.refunded(["0x01"])).resolves.toBe(true)
   })
 
+  it("reads waiting deposits back as a bigint and keeps each payment link's escrow", async () => {
+    const plain = source()
+    vi.mocked(plain.candidates).mockResolvedValueOnce({
+      maxNotesPerBatch: 10,
+      maxBatchAmount: "100",
+      waiting: "7",
+      candidates: [],
+    })
+    await expect(frozenRuntimeFromSourceGeneration(plain).candidates()).resolves.toEqual({
+      maxNotesPerBatch: 10,
+      maxBatchAmount: 100n,
+      waiting: 7n,
+      candidates: [],
+    })
+    const link = { id: "0x02", amount: "4", kind: "escrow-note" as const, owner: "0xescrow" }
+    vi.mocked(plain.candidates).mockResolvedValueOnce({
+      maxNotesPerBatch: 10,
+      maxBatchAmount: "100",
+      candidates: [link],
+    })
+    const read = await frozenRuntimeFromSourceGeneration(plain).candidates()
+    expect(read.candidates).toEqual([link])
+    expect(read).not.toHaveProperty("waiting")
+  })
+
   it("builds an immediate L1 operation from the plain one", async () => {
     const plain = source()
     const built = await frozenRuntimeFromSourceGeneration(plain).build(

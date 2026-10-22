@@ -80,12 +80,13 @@ type PageWindow = typeof globalThis & {
   v5: any
   v5Sign(c: string): Promise<any>
   v5Deposits(): Promise<any>
+  v5PaylinkRows(): Promise<unknown[]>
 }
 
 /**
  * The v5 source generation in a headless browser, driven through the same plain-data boundary the
  * web wallet uses. The page signs with `passkey` through Node, and reads deposit descriptors from
- * `deposits`.
+ * `deposits` and the account's payment link rows from `paylinkRows`.
  */
 export async function startV5Bundle(o: {
   nodeUrl: string
@@ -93,6 +94,7 @@ export async function startV5Bundle(o: {
   enclaveUrl: string
   passkey: SoftwareWebauthnKey
   deposits: () => Promise<FrozenDepositDescriptor[]>
+  paylinkRows?: () => Promise<unknown[]>
 }) {
   const enclave = new URL(o.enclaveUrl)
   const server = await serveBundle({
@@ -120,6 +122,7 @@ export async function startV5Bundle(o: {
       }
     })
     await page.exposeFunction("v5Deposits", o.deposits)
+    await page.exposeFunction("v5PaylinkRows", o.paylinkRows ?? (async () => []))
     await page.goto(origin)
     // A string, so the test runner's transform leaves the page's own dynamic import alone.
     await page.evaluate(`import("/index.js").then((module) => { globalThis.v5 = { module } })`)
@@ -187,9 +190,19 @@ export async function startV5Bundle(o: {
             (globalThis as PageWindow).v5.session.frozenSummary({
               tuple,
               depositDescriptors: () => (globalThis as PageWindow).v5Deposits(),
+              paylinkRows: () => (globalThis as PageWindow).v5PaylinkRows(),
             }),
           tupleHere(tuple),
-        ) as Promise<{ notes: string; deposits: number; waiting: number } | undefined>,
+        ) as Promise<
+          | {
+              notes: string
+              links: string
+              deposits: number
+              waiting: number
+              waitingAmount: string
+            }
+          | undefined
+        >,
       /** The session's refund runtime, called across the page boundary with plain data only. */
       refundRuntime: async (
         tuple: OxideEnvTuple,
@@ -202,6 +215,7 @@ export async function startV5Bundle(o: {
               tuple,
               tipRecipient,
               depositDescriptors: () => w.v5Deposits(),
+              paylinkRows: () => w.v5PaylinkRows(),
             })
             return w.v5.runtime.identity as string
           },

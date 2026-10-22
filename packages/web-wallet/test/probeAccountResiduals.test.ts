@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
     false,
   ]),
   sourceFrozenEscrows: vi.fn(),
+  sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
   onSecretKey: () => {},
@@ -83,6 +84,7 @@ vi.mock("../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.late
 vi.mock("../src/features/token/oxideToken", () => ({ portalDomain: async () => ({}) }))
 vi.mock("../src/features/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.sourceFrozenEscrows,
+  sourceLinkRows: h.sourceLinkRows,
 }))
 vi.mock("../src/features/migration/historicResiduals", async (original) => ({
   ...(await original<typeof import("../src/features/migration/historicResiduals")>()),
@@ -180,12 +182,12 @@ describe("probeAccountResiduals — frozen sources", () => {
       expect.objectContaining({ wallet, account, tuple, depositDescriptors: expect.any(Function) }),
     )
     await h.frozenSourceSummary.mock.calls[0]![0].escrows()
+    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, storageId: "acct" })
     expect(h.sourceFrozenEscrows).toHaveBeenCalledWith({
       chain: { kind: "pxe", wallet, account },
       tuple,
-      current,
       masterSecret: "0x01",
-      storageId: "acct",
+      rows: [{ link: "row" }],
     })
   })
 
@@ -364,6 +366,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     session.frozenSummary.mockResolvedValue({
       notes: "9",
+      links: "5",
       deposits: 1,
       waiting: 2,
       waitingAmount: "7",
@@ -372,11 +375,17 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     const depositDescriptors = async () => []
     await expect(
       h.probe.mock.calls[0]![0].frozenSource(tuple, depositDescriptors),
-    ).resolves.toEqual({ notes: 9n, links: 0n, deposits: 1, waiting: 2, waitingAmount: 7n })
+    ).resolves.toEqual({ notes: 9n, links: 5n, deposits: 1, waiting: 2, waitingAmount: 7n })
     expect(session.frozenSummary).toHaveBeenCalledWith({
       tuple,
       depositDescriptors: expect.any(Function),
+      paylinkRows: expect.any(Function),
     })
+    // The account's link rows, read for the account the probe started with.
+    await expect(session.frozenSummary.mock.calls[0]![0].paylinkRows()).resolves.toEqual([
+      { link: "row" },
+    ])
+    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, storageId: "acct" })
     expect(h.frozenSourceSummary).not.toHaveBeenCalled()
   })
 

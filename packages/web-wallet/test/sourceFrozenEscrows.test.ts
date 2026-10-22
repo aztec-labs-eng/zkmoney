@@ -52,7 +52,9 @@ vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
 vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => h.storageId }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 31337 }) }))
 
-const { sourceFrozenEscrows } = await import("../src/features/migration/sourceFrozenEscrows")
+const { sourceFrozenEscrows, sourceLinkRows } = await import(
+  "../src/features/migration/sourceFrozenEscrows"
+)
 
 const SOURCE_TOKEN = "0x" + "01".repeat(32)
 const tuple = { l2Token: SOURCE_TOKEN, rollupVersion: "7" } as OxideEnvTuple
@@ -69,19 +71,11 @@ const row = (name: string, over: Record<string, unknown> = {}) => ({
   link: link(name),
   ...over,
 })
-const discover = () =>
-  sourceFrozenEscrows({
-    chain: { wallet: {} as never, account: { getAddress: () => "0xacc" } as never },
-    tuple,
-    current,
-    masterSecret: {} as never,
-    storageId: "acct-a",
-  })
+const names = (rows: Array<{ link: { name: string } }>) => rows.map((r) => r.link.name)
+const read = () => sourceLinkRows({ tuple, current, storageId: "acct-a" })
 
-describe("sourceFrozenEscrows", () => {
+describe("sourceLinkRows", () => {
   beforeEach(() => {
-    h.discover.mockReset()
-    h.discover.mockResolvedValue([])
     h.storageId = "acct-a"
     h.onOtherRead = () => {}
     h.onDecode = () => {}
@@ -90,7 +84,7 @@ describe("sourceFrozenEscrows", () => {
     h.decodes = 0
   })
 
-  it("hints the source's links, legacy rows included, from every database", async () => {
+  it("takes the source's links, legacy rows included, from every database", async () => {
     h.rows = [
       row("tokened", { tokenAddress: SOURCE_TOKEN.toUpperCase().replace("0X", "0x") }),
       row("legacy"),
@@ -100,12 +94,7 @@ describe("sourceFrozenEscrows", () => {
       row("another chain", { link: link("another chain", 7, 1) }),
     ]
     h.otherRows = [row("earlier rollup", { tokenAddress: SOURCE_TOKEN })]
-    await discover()
-    expect(h.discover.mock.calls[0]![0].hints.map((l: { name: string }) => l.name)).toEqual([
-      "tokened",
-      "legacy",
-      "earlier rollup",
-    ])
+    expect(names((await read()) as never)).toEqual(["tokened", "legacy", "earlier rollup"])
   })
 
   it("fails when the account changes during the read", async () => {
@@ -113,9 +102,8 @@ describe("sourceFrozenEscrows", () => {
     h.onOtherRead = () => {
       h.storageId = "acct-b"
     }
-    await expect(discover()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
     expect(h.decodes).toBe(0)
-    expect(h.discover).not.toHaveBeenCalled()
   })
 
   it("fails when the account changes while the links decode", async () => {
@@ -123,14 +111,32 @@ describe("sourceFrozenEscrows", () => {
     h.onDecode = () => {
       h.storageId = "acct-b"
     }
-    await expect(discover()).rejects.toBeInstanceOf(SessionChangedError)
-    expect(h.discover).not.toHaveBeenCalled()
+    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
   })
 
   it("reads nothing for another account", async () => {
     h.storageId = "acct-b"
-    await expect(discover()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(read()).rejects.toBeInstanceOf(SessionChangedError)
     expect(h.reads).toBe(0)
-    expect(h.discover).not.toHaveBeenCalled()
+  })
+})
+
+describe("sourceFrozenEscrows", () => {
+  beforeEach(() => {
+    h.discover.mockReset()
+    h.discover.mockResolvedValue([])
+  })
+
+  it("hints the links of the rows it is given", async () => {
+    await sourceFrozenEscrows({
+      chain: { wallet: {} as never, account: { getAddress: () => "0xacc" } as never },
+      tuple,
+      masterSecret: {} as never,
+      rows: [row("a"), row("b")] as never,
+    })
+    expect(h.discover.mock.calls[0]![0].hints.map((l: { name: string }) => l.name)).toEqual([
+      "a",
+      "b",
+    ])
   })
 })

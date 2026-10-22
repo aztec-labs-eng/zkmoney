@@ -8,19 +8,28 @@ import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
-import { deriveRefundableSipaSources, savingsRoute } from "@obsidion/front-core"
+import {
+  creatorLinksFromRows,
+  deriveRefundableSipaSources,
+  savingsRoute,
+  type Transaction,
+} from "@obsidion/front-core"
 import {
   computeStealthRecipientHash,
   createWithdrawEventSource,
   ContractService,
   createNode,
+  createTransferEventSource,
+  discoverFrozenEscrows,
   fetchSipaEvents,
   FrozenRefundMigrationRuntime,
   getBroadcasterArtifact,
   loadTeeSigner,
   ObsidionAccountContractManager,
   ObsidionWallet,
+  PaylinkService,
   passkeyRefundOwner,
+  readRefundableEscrowNotes,
   readRefundableFrozenDeposits,
   readRefundableFrozenNotes,
   syncSourcePxe,
@@ -37,6 +46,7 @@ import {
   type SourceGenerationModule,
   type SourceGenerationOpenParams,
   type SourceGenerationSession,
+  type SourcePaylinkRows,
   type SourceRefundRuntime,
 } from "./protocol"
 
@@ -127,7 +137,13 @@ export const open: SourceGenerationModule["open"] = async (params) => {
     chain: l1Chain(params.l1ChainId),
     transport: http(params.l1RpcUrl),
   }) as PublicClient
-  return session({ wallet, account, client, network: params.network })
+  return session({
+    wallet,
+    account,
+    client,
+    network: params.network,
+    masterSecret: Fr.fromString(params.account.secretKey),
+  })
 }
 
 function session(o: {
@@ -135,6 +151,7 @@ function session(o: {
   account: ObsidionAccount
   client: PublicClient
   network: string
+  masterSecret: Fr
 }): SourceGenerationSession {
   const { wallet, account, client } = o
   const portalOf = (tuple: OxideEnvTuple) =>
@@ -144,6 +161,27 @@ function session(o: {
   const registerClaimFpc = async (tuple: OxideEnvTuple) => {
     if (tuple.fpcBeneficiary)
       await wallet.registerSender(AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary))
+  }
+  // The account's payment link escrows on the source, found as v5's `sourceFrozenEscrows` finds them.
+  const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows) => {
+    const tokenService = await TokenService.create(
+      wallet,
+      account,
+      AztecAddress.fromStringUnsafe(tuple.l2Token),
+    )
+    const contractService = ContractService.getInstance()
+    return discoverFrozenEscrows({
+      paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
+      escrows: { wallet, contractService },
+      events: createTransferEventSource({
+        wallet,
+        tokenAddress: tuple.l2Token,
+        accountAddress: account.getAddress().toString(),
+      }),
+      account: account.getAddress(),
+      masterSecret: o.masterSecret,
+      hints: await creatorLinksFromRows((await paylinkRows()) as Transaction[]),
+    })
   }
   return {
     address: account.getAddress().toString(),
@@ -223,7 +261,7 @@ function session(o: {
     },
 
     // Mirrors v5's `frozenSourceSummary`, and also sums what the waiting deposits hold.
-    async frozenSummary({ tuple, depositDescriptors }) {
+    async frozenSummary({ tuple, depositDescriptors, paylinkRows }) {
       await registerClaimFpc(tuple)
       const portal = portalOf(tuple)
       if (!(await portal.isFrozen())) return undefined
@@ -237,13 +275,20 @@ function session(o: {
         account,
         AztecAddress.fromStringUnsafe(tuple.l2Token),
       )
-      const [notes, deposits] = await Promise.all([
+      const token = await tokenService.getTokenContract()
+      const [notes, links, deposits] = await Promise.all([
         readRefundableFrozenNotes({
           portal,
-          token: await tokenService.getTokenContract(),
+          token,
           node: wallet.node,
           owner: account.getAddress(),
           resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+        }),
+        readRefundableEscrowNotes({
+          portal,
+          token,
+          node: wallet.node,
+          escrows: await escrows(tuple, paylinkRows),
         }),
         readRefundableFrozenDeposits({
           portal,
@@ -268,13 +313,14 @@ function session(o: {
       }
       return {
         notes: notes.reduce((sum, { note }) => sum + note.amount.toBigInt(), 0n).toString(),
+        links: links.reduce((sum, { note }) => sum + note.amount.toBigInt(), 0n).toString(),
         deposits: ready,
         waiting,
         waitingAmount: waitingAmount.toString(),
       }
     },
 
-    async refundRuntime({ tuple, tipRecipient, depositDescriptors }) {
+    async refundRuntime({ tuple, tipRecipient, depositDescriptors, paylinkRows }) {
       if (!tuple.plainWithdrawalExecutor)
         throw new Error("The frozen source has no withdrawal executor")
       await registerClaimFpc(tuple)
@@ -309,6 +355,7 @@ function session(o: {
             await account.makeDepositSpendMetadataResolver()
           )(account.getAddress()),
           depositDescriptors,
+          escrows: () => escrows(tuple, paylinkRows),
           teeSigner,
           executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
           withdrawalSubsidy: tuple.withdrawalSubsidy
@@ -331,8 +378,12 @@ function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntim
     identity: runtime.identity,
     validate: (destinationAsset) => runtime.validate(destinationAsset as Address),
     candidates: async (opts) => {
-      const read = await runtime.candidates(opts)
-      return { ...read, maxBatchAmount: read.maxBatchAmount.toString() }
+      const { waiting, maxBatchAmount, ...read } = await runtime.candidates(opts)
+      return {
+        ...read,
+        maxBatchAmount: maxBatchAmount.toString(),
+        ...(waiting === undefined ? {} : { waiting: waiting.toString() }),
+      }
     },
     build: async (selection, recipient, relayerTip) => {
       const built = await runtime.build(selection, recipient as Address, BigInt(relayerTip))

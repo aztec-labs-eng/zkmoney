@@ -305,6 +305,7 @@ describe("funded metadata migration through the real relayer", () => {
       expect(await v5Source.portal.isFrozen()).toBe(true)
       expect(await v5Source.bundle.frozenSummary(v5Source.tuple)).toEqual({
         notes: "0",
+        links: "0",
         deposits: v5Source.descriptors.length,
         waiting: 0,
         waitingAmount: "0",
@@ -543,6 +544,7 @@ describe("funded metadata migration through the real relayer", () => {
         // A restarted wallet sees nothing left to migrate.
         expect(await v5Source.bundle.frozenSummary(v5Source.tuple)).toEqual({
           notes: "0",
+          links: "0",
           deposits: 0,
           waiting: 0,
           waitingAmount: "0",
