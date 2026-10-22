@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
   balance: { walletBalance: "0.00", balanceKnown: true },
+  savings: { position: null as { value: bigint } | null },
   registrations: [] as { l2Address: string }[],
   demo: false,
   deposit: undefined as
@@ -53,6 +54,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     useAccountContext: () => h.account,
     useAssetContext: () => h.asset.current,
     useBalance: () => h.balance,
+    useSavingsPosition: () => h.savings,
     useContractServiceContext: () => h.contracts,
     bootPriority: { whenReady: async () => {} },
     checkSpentViaPaylinkService: () => async () => new Map(),
@@ -195,6 +197,7 @@ beforeEach(() => {
   h.registrations = []
   h.demo = false
   h.deposit = undefined
+  h.savings = { position: null }
   h.account.obsidionAccount = ACCOUNT
   walletStorage.removeItem("webwallet.upgradeLock/0xabc")
   walletStorage.removeItem("webwallet.version/0xabc")
@@ -220,7 +223,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-let upgradeStatus = () => ({}) as ReturnType<typeof useUpgradeStatus>
+let upgradeStatus = () => ({} as ReturnType<typeof useUpgradeStatus>)
 function Status() {
   const status = useUpgradeStatus()
   upgradeStatus = () => status
@@ -352,7 +355,7 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     h.balance = { walletBalance: "0.00", balanceKnown: false }
     try {
       await render()
-      expect(button("Deposit funds & upgrade")!.disabled).toBe(true)
+      expect(button("Checking balances…")!.disabled).toBe(true)
 
       h.balance = { walletBalance: "0.00", balanceKnown: true }
       await render()
@@ -792,6 +795,197 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({ description: "$0.50 on a frozen version" })
   })
 
+  it.each([false, true])(
+    "assigns one registration leader to two DAI-bound sources (reverse=%s)",
+    async (reverse) => {
+      withTokenService()
+      const dai = frozen({ sweptDeposits: 1 })
+      const sky = frozen({
+        tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+        sweptDeposits: 1,
+      })
+      const sources = reverse ? [sky, dai] : [dai, sky]
+      const quotes: boolean[] = []
+      h.metadataSession.mockImplementation(async () => ({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: {
+          quote: async ({ registrationPrepared }: { registrationPrepared: boolean }) => {
+            quotes.push(registrationPrepared)
+            return {
+              movable: 10n ** 18n,
+              stranded: 0n,
+              waiting: 0n,
+              fees: registrationPrepared ? 2n : 5n,
+              approvals: registrationPrepared ? 1 : 2,
+            }
+          },
+        },
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        historic: sources.map((r) => r.tuple),
+        destinations: new Map(),
+        residuals: sources,
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(quotes).toEqual([false, true])
+      expect(detectedModal()?.textContent).toContain("Approvals 3")
+      h.runMetadata.mockImplementation(async (_controller, options) => ({
+        plan: "signed",
+        phase: options.prepareOnly ? "broadcasting" : "done",
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        historic: [],
+        destinations: new Map(),
+        residuals: [],
+        pendingWithdrawals: 0,
+      })
+      h.metadataSession.mockClear()
+      await act(async () => button("Upgrade now")!.click())
+      expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({
+        historic: sources[0]!.tuple,
+        current,
+      })
+      expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBeUndefined()
+      expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
+        historic: sources[1]!.tuple,
+        current,
+        recoveryOnly: true,
+      })
+    },
+  )
+
+  it.each([false, true])(
+    "keeps the registration leader first when a follower stops before sending (reverse=%s)",
+    async (reverse) => {
+      withTokenService()
+      const dai = frozen({ sweptDeposits: 1 })
+      const sky = frozen({
+        tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+        sweptDeposits: 1,
+      })
+      const sources = reverse ? [sky, dai] : [dai, sky]
+      h.metadataSession.mockImplementation(async ({ historic }: { historic: unknown }) => ({
+        controller: {
+          historic,
+          load: async () => {},
+          getSnapshot: () => null,
+          subscribe: () => () => {},
+        },
+        service: {
+          quote: async ({ registrationPrepared }: { registrationPrepared: boolean }) => ({
+            movable: 10n ** 18n,
+            stranded: 0n,
+            waiting: 0n,
+            fees: registrationPrepared ? 2n : 5n,
+            approvals: registrationPrepared ? 1 : 2,
+          }),
+        },
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        historic: sources.map((r) => r.tuple),
+        destinations: new Map(),
+        residuals: sources,
+        pendingWithdrawals: 0,
+      })
+      await render()
+      h.runMetadata.mockImplementation(async (controller: { historic: unknown }) => ({
+        plan: "signed",
+        phase: controller.historic === sources[0]!.tuple ? "broadcasting" : "needsApproval",
+      }))
+      await act(async () => button("Upgrade now")!.click())
+      h.metadataSession.mockClear()
+      h.runMetadata.mockImplementation(async (_controller, options) => ({
+        plan: "signed",
+        phase: options.prepareOnly ? "broadcasting" : "done",
+      }))
+      await act(async () => button("Approve and continue")!.click())
+      expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({ historic: sources[0]!.tuple })
+      expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBeUndefined()
+      expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
+        historic: sources[1]!.tuple,
+        recoveryOnly: true,
+      })
+    },
+  )
+
+  it.each([
+    ["no DAI", 0n, 0n, 0],
+    ["DAI dust", 10n ** 17n, 0n, 0],
+    ["affordable DAI notes", 100n * 10n ** 18n, 100n * 10n ** 18n, 0],
+    ["an affordable unclaimed DAI deposit", 0n, 100n * 10n ** 18n, 1],
+  ])(
+    "checks the registration funding prerequisite with %s",
+    async (_, balance, movable, deposits) => {
+      withTokenService()
+      const savings = {
+        ...current,
+        portal: "0x" + "03".repeat(20),
+        l2Token: "0x" + "04".repeat(32),
+      }
+      const dai = frozen({ balance, sweptDeposits: deposits })
+      const susds = frozen({
+        tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+        balance: 10n ** 18n,
+      })
+      const savingsQuote = vi.fn(async ({ registrationPrepared }) => ({
+        movable: registrationPrepared ? 10n ** 18n : 0n,
+        stranded: 0n,
+        waiting: registrationPrepared ? 0n : 10n ** 18n,
+        fees: 1n,
+        approvals: 1,
+      }))
+      h.tokenCreate.mockResolvedValue("savings-token-service")
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: {
+          quote:
+            historic.portal === susds.tuple.portal
+              ? savingsQuote
+              : async () => ({
+                  movable,
+                  stranded: balance > movable ? balance - movable : 0n,
+                  waiting: 0n,
+                  fees: 1n,
+                  approvals: 1,
+                }),
+          needsMigration: async () => true,
+          fundingTerms: async () => ({
+            fee: 1n,
+            minimumAmount: 2n,
+            token: "0x" + "34".repeat(20),
+            symbol: "DAI",
+            decimals: 18,
+          }),
+        },
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        // Savings can occur before DAI in the manifest.
+        historic: [susds.tuple, dai.tuple],
+        destinations: new Map([
+          [susds.tuple.portal.toLowerCase(), { tuple: savings, symbol: "sUSDS" }],
+        ]),
+        residuals: [susds, dai],
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(savingsQuote).toHaveBeenCalledWith(
+        expect.objectContaining({ registrationPrepared: movable > 0n }),
+      )
+      if (movable === 0n) {
+        expect(button("Deposit funds & upgrade")).toBeDefined()
+        expect(button("Upgrade now")).toBeUndefined()
+      } else {
+        expect(button("Upgrade now")).toBeDefined()
+      }
+      expect(h.runMetadata).not.toHaveBeenCalled()
+    },
+  )
+
   it("values sUSDS sources in dollars and moves each source into its paired destination", async () => {
     withTokenService()
     const DAI = 10n ** 18n
@@ -828,9 +1022,9 @@ describe("MigrationDetectionMount — frozen sources", () => {
     })
     await render()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Costs $1.00 in network fees")
-    expect(text).toContain("Approvals 1")
-    expect(text).toContain("Also there: $12.00 on another old version.")
+    expect(text).toContain("Costs $2.20 in network fees")
+    expect(text).toContain("Approvals 2")
+    expect(text).not.toContain("Also there: $12.00 on another old version.")
     expect(h.metadataSession).toHaveBeenCalledWith(
       expect.objectContaining({ historic: dai.tuple, current, toTokenService: {} }),
     )
@@ -841,26 +1035,36 @@ describe("MigrationDetectionMount — frozen sources", () => {
         toTokenService: "savings-token-service",
       }),
     )
-    // One run per source, in sequence: the DAI run first, then the sUSDS run it leaves.
-    const runs = () => h.metadataSession.mock.calls.slice(-1)[0]![0]
-    h.runMetadata.mockResolvedValue({ plan: "signed-plan", phase: "done" })
+    // One click prepares both assets before it sends either asset.
+    h.runMetadata.mockImplementation(async (_controller, options) => ({
+      plan: "signed-plan",
+      phase: options.prepareOnly ? "broadcasting" : "done",
+    }))
     h.probe.mockResolvedValue({
       current,
-      historic: [susds.tuple],
-      destinations: new Map([
-        [susds.tuple.portal.toLowerCase(), { tuple: savings, symbol: "sUSDS" }],
-      ]),
-      residuals: [{ ...susds, sweptDeposits: 1 }],
+      historic: [],
+      destinations: new Map(),
+      residuals: [],
       pendingWithdrawals: 0,
     })
     h.metadataSession.mockClear()
     await act(async () => button("Upgrade now")!.click())
     expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({ historic: dai.tuple, current })
-    // A finished run closes the dialog; the next source is offered when it opens again.
-    await act(async () => openMigrationDialog())
-    await act(async () => button("Upgrade now")!.click())
-    expect(runs()).toMatchObject({ historic: susds.tuple, current: savings })
-    expect(h.runMetadata).toHaveBeenCalledTimes(2)
+    expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
+      historic: susds.tuple,
+      current: savings,
+      recoveryOnly: true,
+    })
+    expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBeUndefined()
+    const steps = h.runMetadata.mock.calls
+      .filter(([, options]) => !options.observeOnly)
+      .map(([, options]) => ({ prepare: !!options.prepareOnly, prompts: options.prompts }))
+    expect(steps).toEqual([
+      { prepare: true, prompts: undefined },
+      { prepare: true, prompts: undefined },
+      { prepare: false, prompts: false },
+      { prepare: false, prompts: false },
+    ])
   })
 
   it("names deposits that wait for L1 finality", async () => {
@@ -918,9 +1122,11 @@ describe("MigrationDetectionMount — frozen sources", () => {
       return { calls, record }
     }
 
-    it("quotes the resumed source, past its first refund, and lists the other", async () => {
+    it("quotes the resumed source past its first refund and includes the other in the upgrade", async () => {
       const { calls } = await resume("recovering", { a: 30n, b: 50n })
-      expect(detectedModal()?.textContent).toContain("Also there: $30.00 on another old version.")
+      expect(detectedModal()?.textContent).not.toContain(
+        "Also there: $30.00 on another old version.",
+      )
       expect(calls).toContainEqual(["b", true])
       expect(calls.filter(([which]) => which === "a").every(([, settled]) => !settled)).toBe(true)
     })
@@ -2787,8 +2993,10 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     await webStorage.removeItem(run)
   })
 
-  it("holds Main at what will land, before the run sends anything", async () => {
+  it.each([false, true])("holds Main (already current: %s)", async (alreadyCurrent) => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    if (alreadyCurrent)
+      walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
     markOldHoldingsRead("0xabc")
     h.balance = { walletBalance: "2.00", balanceKnown: true }
     await BalanceStorage.get(webStorage).updateBalance(
@@ -2831,6 +3039,87 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n })
   })
 
+  it.each([false, true])(
+    "holds Main and Savings separately (already current: %s)",
+    async (alreadyCurrent) => {
+      const wad = 10n ** 18n
+      const savingsSource = {
+        ...source,
+        tuple: { ...source.tuple, portal: "0x" + "04".repeat(20) },
+        balance: 50n * wad,
+      }
+      const savingsDestination = { ...current, portal: "0x" + "05".repeat(20) }
+      walletStorage.setItem(
+        "webwallet.identity",
+        JSON.stringify({ address: "0xabc", claimedAt: 0 }),
+      )
+      if (alreadyCurrent)
+        walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
+      markOldHoldingsRead("0xabc")
+      h.balance = { walletBalance: "2.00", balanceKnown: true }
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(source.tuple.portal, "0xabc"),
+        source.tuple.l2Token,
+        20n * wad,
+      )
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(savingsSource.tuple.portal, "0xabc"),
+        savingsSource.tuple.l2Token,
+        60n * wad,
+      )
+      withTokenService()
+      h.tokenCreate.mockResolvedValue("savings-token-service")
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: {
+          quote: async () => ({
+            movable: historic.portal === savingsSource.tuple.portal ? 45n * wad : 19n * wad,
+            fees: historic.portal === savingsSource.tuple.portal ? 5n * wad : wad,
+            stranded: 0n,
+            waiting: 0n,
+            approvals: 1,
+          }),
+          needsMigration: () => needed,
+        },
+        holdings: async () => true,
+      }))
+      h.probe.mockResolvedValue({
+        current,
+        historic: [source.tuple, savingsSource.tuple],
+        destinations: new Map([
+          [source.tuple.portal.toLowerCase(), { tuple: current, symbol: "DAI" }],
+          [
+            savingsSource.tuple.portal.toLowerCase(),
+            { tuple: savingsDestination, symbol: "sUSDS" },
+          ],
+        ]),
+        residuals: [source, savingsSource],
+        pendingWithdrawals: 0,
+      })
+      let atStart: unknown
+      h.runMetadata.mockImplementation(async () => {
+        atStart = lock()
+        return null
+      })
+      await render()
+      expect(button("Checking balances…")!.disabled).toBe(true)
+      expect(h.runMetadata).not.toHaveBeenCalled()
+      h.savings.position = { value: 3n * wad }
+      await render()
+      await act(async () => button("Upgrade now")!.click())
+
+      // Main: 2 + 20 - 1. Savings: 3 + 60 - (5 shares at 1.2 DAI).
+      expect(atStart).toEqual({ state: "held", main: 21n * wad, savings: 57n * wad })
+      await act(async () =>
+        BalanceStorage.get(webStorage).updateBalance(
+          oldVersionScope(savingsSource.tuple.portal, "0xabc"),
+          savingsSource.tuple.l2Token,
+          0n,
+        ),
+      )
+    },
+  )
+
   it("starts only once the figure it holds is known", async () => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
     markOldHoldingsRead("0xabc")
@@ -2845,8 +3134,8 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     })
     h.runMetadata.mockImplementation(async () => null)
     await render()
-    await act(async () => button("Upgrade now")!.click())
-    expect(button("Upgrade now")!.disabled).toBe(true)
+    await act(async () => button("Checking balances…")!.click())
+    expect(button("Checking balances…")!.disabled).toBe(true)
     expect(h.runMetadata).not.toHaveBeenCalled()
     expect(lock()).toEqual({ state: "pending" })
 

@@ -17,7 +17,12 @@ import type {
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
+  getConfig: () => ({
+    l1ChainId: 11155111,
+    network: "testnet",
+    nodeUrl: "http://node.invalid",
+    oxideProfile: { portal: "0xcurrent" },
+  }),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),

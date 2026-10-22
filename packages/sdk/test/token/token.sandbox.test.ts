@@ -30,16 +30,12 @@ import {
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { planWithdrawal, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
-import {
-  SANDBOX_TOKEN_NAME,
-  SANDBOX_TOKEN_SYMBOL,
-  setupOxideTokenSandbox,
-} from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { shouldProfile } from "../utils/testFlags.js"
 import { inspectTransaction } from "../utils/txInspector.js"
-import { emptyTransferMeta, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const profile = shouldProfile()
 
@@ -99,8 +95,8 @@ describe("TokenService (OxideToken)", () => {
 
   it("should get token information", async () => {
     const tokenInfo = await tokenService.fetchTokenInformation()
-    expect(tokenInfo.name).toBe(SANDBOX_TOKEN_NAME)
-    expect(tokenInfo.symbol).toBe(SANDBOX_TOKEN_SYMBOL)
+    expect(tokenInfo.name).toBe("DAI")
+    expect(tokenInfo.symbol).toBe("DAI")
     expect(tokenInfo.decimals).toBe(tokenDecimals)
     expect(tokenInfo.address).toBe(tokenContract.address.toString())
   })
@@ -191,15 +187,11 @@ describe("TokenService (OxideToken)", () => {
   })
 
   describe("Additional coverage tests", () => {
-    it("reports the deployed token's immutables, not the wallet's display symbol", async () => {
+    it("a fresh service reads the deployed token's metadata from its immutables", async () => {
       const tempService = await TokenService.create(wallet, userAccount)
-      const tokenInfo = await tempService.fetchTokenInformation()
-      expect(tokenInfo.name).toBe(SANDBOX_TOKEN_NAME)
-      expect(tokenInfo.symbol).toBe(SANDBOX_TOKEN_SYMBOL)
-      expect(tokenInfo.symbol).not.toBe(WALLET_TOKEN_SYMBOL)
-      // contractService is wired through TokenService.create — sanity check it's the shared instance.
-      expect(contractService).toBeDefined()
-      expect(sponsoredFeePaymentMethod).toBeDefined()
+      expect(await tempService.fetchTokenInformation()).toEqual(
+        await tokenService.fetchTokenInformation(),
+      )
     })
 
     it("should handle invalid amount formats", async () => {

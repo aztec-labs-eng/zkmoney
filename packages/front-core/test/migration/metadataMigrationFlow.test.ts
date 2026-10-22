@@ -566,3 +566,30 @@ describe("shared metadata migration", () => {
     expect(stored().phase).toBe("awaitingMessages")
   })
 })
+
+it.each([
+  ["needsApproval", new ApprovalNeededError()],
+  ["needsAttention", Object.assign(new Error("closed"), { name: "NotAllowedError" })],
+] as const)("a prepare-only retry clears a %s stop once ready", async (phase, error) => {
+  const f = fixture()
+  vi.mocked(f.steps.ready).mockRejectedValueOnce(error)
+  await f.drive({ start: true, prepareOnly: true })
+  await f.drive({ start: true, prepareOnly: true })
+  expect(f.stored()).toMatchObject({ phase, plan: "signed-plan" })
+  await f.drive({ start: true, prepareOnly: true })
+  expect(f.stored()).toMatchObject({ phase: "broadcasting", plan: "signed-plan" })
+  expect(f.stored().error).toBeUndefined()
+})
+
+it("persists all preparation before a queue authorizes any transaction", async () => {
+  const f = fixture()
+  await f.drive({ start: true, prepareOnly: true })
+  expect(f.stored().plan).toBe("signed-plan")
+  expect(f.steps.observe).not.toHaveBeenCalled()
+  expect(f.steps.broadcast).not.toHaveBeenCalled()
+  expect(f.steps.recoverRemaining).not.toHaveBeenCalled()
+  await f.drive({ start: true })
+  expect(f.steps.prepare).toHaveBeenCalledTimes(1)
+  expect(f.steps.ready).toHaveBeenCalledWith("signed-plan", undefined, false, expect.any(Function))
+  expect(f.steps.broadcast).toHaveBeenCalledTimes(1)
+})

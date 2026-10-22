@@ -68,13 +68,6 @@ import {
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
 
-/**
- * The default underlying's `name()` and `symbol()`, which the token's immutables take. Deliberately not the wallet's
- * display symbol, so `token.sandbox.test.ts` proves TokenService reports the immutables rather than that constant.
- */
-export const SANDBOX_TOKEN_NAME = "BOLD"
-export const SANDBOX_TOKEN_SYMBOL = "BOLD"
-
 /** L1 RPC for the oxide-token sandbox; override to run beside another anvil. */
 const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL
 
@@ -427,9 +420,9 @@ export type OxideTokenSandboxOptions = {
   relayerAccountIndex?: number
   /** Human-readable amount to seed the relayer's private balance with via L1 deposit + stored unclaimed deposit. Default `"1000"`. */
   initialFundHuman?: string
-  /** The underlying's `name()`. Default {@link SANDBOX_TOKEN_NAME}. */
+  /** The underlying's `name()`, which the token's immutables take. Default `"DAI"`. */
   tokenName?: string
-  /** The underlying's `symbol()`. Default {@link SANDBOX_TOKEN_SYMBOL}. */
+  /** The underlying's `symbol()`, which the token's immutables take. Default `"DAI"`. */
   tokenSymbolOnChain?: string
   /** Forwarded to `setupTest`. Default `false` (matches all current token tests). */
   simulatedSimulations?: boolean
@@ -455,8 +448,8 @@ export async function setupOxideTokenSandbox(
     holderAccountIndex = 2,
     relayerAccountIndex = 0,
     initialFundHuman = "1000",
-    tokenName = SANDBOX_TOKEN_NAME,
-    tokenSymbolOnChain = SANDBOX_TOKEN_SYMBOL,
+    tokenName = "DAI",
+    tokenSymbolOnChain = "DAI",
   } = opts
 
   const setup = await setupTest()

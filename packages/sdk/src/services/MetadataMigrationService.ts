@@ -137,6 +137,10 @@ type FpcOptions = MigrationBootstrapOptions["fpc"]
 export interface MetadataMigrationServiceOptions
   extends Omit<MigrationDestinationContext, "node" | "recipient" | "recoveryAccount"> {
   wallet: MigrationBootstrapOptions["wallet"]
+  /** Ordinary deposits can preserve an asset after the fee-token registration update. */
+  depositDestination?: MigrationDestinationContext["destination"]
+  /** Another queued source establishes registration; prepare only ordinary deposits. */
+  recoveryOnly?: boolean
   /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
   record: UserRecordArg
@@ -167,6 +171,8 @@ interface Draft {
 }
 
 interface Plan {
+  /** This asset follows the shared registration update and only makes ordinary deposits. */
+  recoveryOnly?: boolean
   binding: string
   day: number
   nonce: number
@@ -186,6 +192,7 @@ export class MetadataMigrationService {
     const o = this.options
     return {
       ...o,
+      destination: o.depositDestination ?? o.destination,
       node: o.wallet.node,
       recipient: o.registered.user,
       recoveryAccount: o.owner,
@@ -203,11 +210,16 @@ export class MetadataMigrationService {
   }
 
   /** What funding the update takes, before any plan: its sweep's fee and the least it sweeps. */
-  async fundingTerms() {
+  async fundingTerms(recoveryOnly = !!this.options.recoveryOnly) {
     const o = this.options
-    const token = o.destination.token
+    const assetRecovery =
+      !!o.depositDestination &&
+      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
+    const token = assetRecovery ? o.depositDestination!.token : o.destination.token
     const [fee, decimals, symbol] = await Promise.all([
-      readMetadataUpdateFee(o.client, o.destination),
+      recoveryOnly || assetRecovery
+        ? readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
+        : readMetadataUpdateFee(o.client, o.destination),
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
     ])
@@ -216,10 +228,10 @@ export class MetadataMigrationService {
 
   async funding(raw: string) {
     const { sipa, plan, resolution } = await this.restore(raw)
-    await this.options.seedFunding?.(sipa, resolution)
+    if (!plan.recoveryOnly) await this.options.seedFunding?.(sipa, resolution)
     return {
       address: sipa,
-      ...(await this.fundingTerms()),
+      ...(await this.fundingTerms(!!plan.recoveryOnly)),
       external: plan.sourceState === "empty",
     }
   }
@@ -231,6 +243,9 @@ export class MetadataMigrationService {
         JSON.stringify({
           source: o.source.identity,
           destination: Object.values(o.destination).map(String),
+          ...(o.depositDestination
+            ? { depositDestination: Object.values(o.depositDestination).map(String) }
+            : {}),
           owner: o.owner,
           record: encodeUserRecordMetadata(o.record),
           fpc: o.bootstrap.fpcAddress.toString(),
@@ -272,6 +287,24 @@ export class MetadataMigrationService {
     if (!draft) await saveDraft?.(JSON.stringify(saved))
     const resolution = await this.resolve(day, nonce)
     const sourceState = await o.source.state()
+    if (
+      o.recoveryOnly ||
+      (o.depositDestination &&
+        o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase())
+    ) {
+      if (sourceState !== "frozen") throw new Error("Asset recovery requires a frozen source")
+      await this.prepareLater(saved, signal, onApproval)
+      return JSON.stringify({
+        binding: await this.binding(),
+        day,
+        nonce,
+        fromBlock: String(o.fromBlock ?? (await o.client.getBlockNumber())),
+        intentData: "0x",
+        proofs: "0x",
+        sourceState,
+        recoveryOnly: true,
+      } satisfies Plan)
+    }
     // A current destination record publishes no bootstrap, so its refund would never be broadcast.
     const first = await this.firstBatch(async () => sourceState)
     // The consent, then each batch's approval, counted up front for the run's screen.
@@ -312,7 +345,9 @@ export class MetadataMigrationService {
       throw new Error("A live source must use its withdrawal path")
     // Preparing the real payload also checks the call budget, gate and every signature before
     // front-core persists the plan. It does not prove or submit a transaction.
-    const prepared = await this.bootstrap(metadata, resolution.messageSecret, batch?.operation)
+    const prepared = first.skipped
+      ? undefined
+      : await this.bootstrap(metadata, resolution.messageSecret, batch?.operation)
     const plan = JSON.stringify({
       binding: await this.binding(),
       day,
@@ -323,7 +358,7 @@ export class MetadataMigrationService {
       sourceState,
       sourceBatch: batch?.id,
     } satisfies Plan)
-    this.prepared = { plan, batch: prepared }
+    this.prepared = prepared ? { plan, batch: prepared } : undefined
     return plan
   }
 
@@ -336,7 +371,8 @@ export class MetadataMigrationService {
   private async batchApprovals(first: { minimum: bigint; skipped: boolean }): Promise<number> {
     const o = this.options
     if (!o.source.quote) return 0
-    const later = (await readOrdinaryDepositFee(o.client, o.destination)) + 1n
+    const later =
+      (await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)) + 1n
     const quote = await o.source.quote({ first: first.skipped ? later : first.minimum, later })
     return quote.approvals ?? quote.batches ?? 0
   }
@@ -377,7 +413,7 @@ export class MetadataMigrationService {
   ) {
     const o = this.options
     if (!o.source.prepareRemaining) return
-    const depositFee = await readOrdinaryDepositFee(o.client, o.destination)
+    const depositFee = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
     await o.source.prepareRemaining(depositFee + 1n, {
       depositFee,
       exclude: plan.sourceBatch,
@@ -421,6 +457,18 @@ export class MetadataMigrationService {
     if (plan.binding !== (await this.binding()))
       throw new Error("Migration account or deployment changed")
     const resolution = await this.resolve(plan.day, plan.nonce)
+    if (plan.recoveryOnly) {
+      if (
+        plan.sourceState !== "frozen" ||
+        plan.sourceBatch ||
+        plan.intentData !== "0x" ||
+        plan.proofs !== "0x"
+      ) {
+        throw new Error("Stored asset recovery does not match the destination")
+      }
+      const resolved = await resolveMigrationDeposit(this.deposits, plan.day, plan.nonce)
+      return { plan, resolution, sipa: resolved.sipaAddress, metadata: undefined }
+    }
     const intent = decodeMetadataUpdateIntentData(plan.intentData)
     const signature = decodeMetadataUpdateProofs(plan.proofs)
     // The consent commits to the state it was signed over; checked first, since the account rejects
@@ -492,8 +540,17 @@ export class MetadataMigrationService {
   private async firstBatch(state: () => ReturnType<MetadataMigrationSource["state"]>) {
     const o = this.options
     const skipped = (await this.bootstrapSkipped()) && (await state()) === "frozen"
+    if (
+      !skipped &&
+      o.depositDestination &&
+      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
+    ) {
+      throw new Error(
+        "Update registration through the fee-token bridge before migrating this asset",
+      )
+    }
     const fee = skipped
-      ? await readOrdinaryDepositFee(o.client, o.destination)
+      ? await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
       : await readMetadataUpdateFee(o.client, o.destination)
     return { skipped, fee, minimum: fee + 1n }
   }
@@ -502,14 +559,39 @@ export class MetadataMigrationService {
    * What a run moves from the source now, by the rules `prepare` and recovery apply. Once the saved
    * run's first refund has settled (`firstBatchSettled`), the rest pays only ordinary deposit fees.
    */
-  async quote(opts: { firstBatchSettled?: boolean } = {}): Promise<MigrationSourceQuote> {
+  async quote(
+    opts: { firstBatchSettled?: boolean; registrationPrepared?: boolean } = {},
+  ): Promise<MigrationSourceQuote> {
     const o = this.options
     if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
-    const ordinary = await readOrdinaryDepositFee(o.client, o.destination)
+    const ordinary = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
     const later = ordinary + 1n
-    const first = opts.firstBatchSettled
-      ? later
-      : (await this.firstBatch(() => o.source.state())).minimum
+    if (
+      o.depositDestination &&
+      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase() &&
+      !opts.registrationPrepared &&
+      !o.recoveryOnly &&
+      !(await this.bootstrapSkipped())
+    ) {
+      const quote = await o.source.quote({ first: later, later })
+      return {
+        ...quote,
+        movable: 0n,
+        waiting: quote.waiting + quote.movable,
+        batches: 0,
+        approvals: 0,
+        fees: 0n,
+      }
+    }
+    const assetRecovery =
+      opts.registrationPrepared ||
+      o.recoveryOnly ||
+      (!!o.depositDestination &&
+        o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase())
+    const first =
+      opts.firstBatchSettled || assetRecovery
+        ? later
+        : (await this.firstBatch(() => o.source.state())).minimum
     const quote = await o.source.quote({ first, later })
     if (quote.batches === undefined) return quote
     const batches = BigInt(quote.batches)
@@ -517,7 +599,7 @@ export class MetadataMigrationService {
       ...quote,
       approvals:
         (quote.approvals ?? quote.batches) +
-        (opts.firstBatchSettled ? 0 : await this.consentApprovals()),
+        (opts.firstBatchSettled || assetRecovery ? 0 : await this.consentApprovals()),
       // The first deposit pays the fee its minimum covers; every later one the ordinary fee.
       fees:
         batches &&
@@ -607,6 +689,7 @@ export class MetadataMigrationService {
   ): Promise<void> {
     const o = this.options
     const { plan, resolution, metadata, sipa } = await this.restore(raw, true)
+    if (plan.recoveryOnly) throw new Error("Asset recovery cannot broadcast a metadata update")
     if ((await o.source.state()) !== plan.sourceState)
       throw new StalePlanError("Source state changed; prepare migration again")
     if (plan.sourceState === "frozen" && !plan.sourceBatch)
@@ -673,8 +756,10 @@ export class MetadataMigrationService {
     const metadataSettled =
       (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
       userRecordStateHash(o.record)
-    const depositReceived = await o.received(sipa)
-    const { message } = await this.attestation(BigInt(plan.fromBlock))
+    const depositReceived = !plan.recoveryOnly && (await o.received(sipa))
+    const { message } = plan.recoveryOnly
+      ? { message: undefined }
+      : await this.attestation(BigInt(plan.fromBlock))
     return {
       bootstrapStatus: await this.txState(record.bootstrapTx),
       subscriptionStatus: await this.txState(record.subscriptionTx),
@@ -686,9 +771,7 @@ export class MetadataMigrationService {
       ),
       metadataSettled,
       messagesReady:
-        metadataSettled &&
-        depositReceived &&
-        (message?.status === "ready" || recurringSponsorship),
+        metadataSettled && depositReceived && (message?.status === "ready" || recurringSponsorship),
       recurringSponsorship,
       swept: await o.swept(sipa),
       sent: (await o.source.remainingSent?.()) ?? false,
