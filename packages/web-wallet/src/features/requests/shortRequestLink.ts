@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useReducer, useRef } from "react"
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import {
@@ -15,13 +15,16 @@ import {
   buildClaimSubscribePayload,
   bytesToBase64Url,
   claimFpcSponsoredFee,
+  type ContractService,
   findLinkPayloads,
   linkAnnounceInteraction,
   LinkKind,
+  type LinkLocatorClasses,
   linkSecret,
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkSeed,
   registerSponsorFpc,
+  shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
 import { requestLinkOperationId } from "../operations/operationEntries"
@@ -55,12 +58,13 @@ async function announceCode(
   bytes: Uint8Array,
   operationId: string,
 ) {
-  const { wallet, account } = deps
+  const { wallet, account, contractService } = deps
   const user = account.getAddress()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   const fpcArtifact = await registerSponsorFpc(wallet, sponsor)
   const secret = await linkSecret(LinkKind.Request, seed)
-  const innerCalls = (await (await linkAnnounceInteraction(wallet, secret, bytes)).request()).calls
+  const announce = await linkAnnounceInteraction(wallet, contractService, secret, bytes)
+  const innerCalls = (await announce.request()).calls
   const common = {
     fpcAddress: sponsor.fpcAddress,
     fpcArtifact,
@@ -144,8 +148,8 @@ interface ShortLink {
 /**
  * The short link to share for a request, and the hand-out that publishes it. Each request gets
  * one seed, and its announce tx goes out once, on the first hand-out: codes re-mint unseen, so only
- * a tap may send it. The code's own link stands in while the wallet can't publish, and in the QR
- * until the short one resolves.
+ * a tap may send it. The code's own link stands in while the wallet can't publish, on a deployment
+ * that states no locator, and in the QR until the short one resolves.
  */
 export function useShortRequestLink(code: ShareableRequest | undefined) {
   const { obsidionWallet } = useAztecContext()
@@ -155,10 +159,11 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const links = useRef(new Map<string, ShortLink>())
   const [, rerender] = useReducer((n: number) => n + 1, 0)
 
+  const enabled = useShortLinksEnabled(contractService)
   const deps = useMemo((): ClaimSponsorDeps | undefined => {
-    if (!obsidionWallet || !obsidionAccount || !contractService) return undefined
+    if (!obsidionWallet || !obsidionAccount || !contractService || !enabled) return undefined
     return { wallet: obsidionWallet, account: obsidionAccount, contractService }
-  }, [obsidionWallet, obsidionAccount, contractService])
+  }, [obsidionWallet, obsidionAccount, contractService, enabled])
 
   const bytes = useMemo(() => (code ? codePayload(code) : undefined), [code])
   let link: ShortLink | undefined
@@ -199,11 +204,26 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   return { url, qrUrl, status, publish }
 }
 
+function useShortLinksEnabled(contractService: ContractService | null | undefined): boolean {
+  const [enabled, setEnabled] = useState(false)
+  useEffect(() => {
+    if (!contractService) return
+    let stopped = false
+    void shortLinksEnabled(contractService).then((on) => !stopped && setEnabled(on))
+    return () => {
+      stopped = true
+    }
+  }, [contractService])
+  return enabled
+}
+
 /** The fragment a short request link stands for, or undefined until its announce tx lands. */
 export async function resolveShortRequest(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
+  contractService: LinkLocatorClasses,
   seed: Uint8Array,
 ): Promise<string | undefined> {
-  const [first] = await findLinkPayloads(node, await linkSecret(LinkKind.Request, seed))
+  const secret = await linkSecret(LinkKind.Request, seed)
+  const [first] = await findLinkPayloads(node, contractService, secret)
   return first && bytesToBase64Url(first.bytes)
 }

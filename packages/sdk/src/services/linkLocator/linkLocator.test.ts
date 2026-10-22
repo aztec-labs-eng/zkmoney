@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
-import { getLinkLocatorArtifact } from "@obsidion/contracts"
+import {
+  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   bytesToBase64Url,
   decodeLinkFragment,
   encodeLinkFragment,
-  LINK_LOCATOR_CLASS_IDS,
   LINK_SEED_BYTES,
   LinkKind,
   linkLocatorAddresses,
@@ -14,6 +16,7 @@ import {
   MAX_LINK_PAYLOAD_BYTES,
   openLinkPayload,
   sealLinkPayload,
+  shortLinksEnabled,
 } from "./linkLocator.js"
 
 const seed = Uint8Array.from({ length: LINK_SEED_BYTES }, (_, i) => i + 1)
@@ -73,13 +76,35 @@ describe("link fragments", () => {
   })
 })
 
-describe("LinkLocator class", () => {
-  it("lists the bundled artifact's class first", async () => {
-    const { id } = await getContractClassFromArtifact(await getLinkLocatorArtifact())
-    expect(LINK_LOCATOR_CLASS_IDS[0]).toBe(id.toString())
+/** A contract service whose locator has the bundled class and a retired one; `served` is the profile's row. */
+async function locatorService(served: () => string | undefined = () => undefined) {
+  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator)
+  const { id } = await getContractClassFromArtifact(artifact)
+  return {
+    artifact,
+    getArtifactForClass: async () => artifact,
+    getKnownClassIds: async () => [id.toString(), Fr.random().toString()],
+    getConfiguredClassId: served,
+  }
+}
+
+describe("LinkLocator classes", () => {
+  it("looks under every class the locator has had, the bundled instance first", async () => {
+    const service = await locatorService()
+    const bundled = await getContractInstanceFromInstantiationParams(service.artifact, {
+      salt: new Fr(0n),
+    })
+    const addresses = await linkLocatorAddresses(service)
+    expect(addresses).toHaveLength(2)
+    expect(addresses[0]!.equals(bundled.address)).toBe(true)
+    expect(addresses[1]!.equals(bundled.address)).toBe(false)
   })
 
-  it("derives one address per listed class", async () => {
-    expect(await linkLocatorAddresses()).toHaveLength(LINK_LOCATOR_CLASS_IDS.length)
+  it("announces only on a deployment that states a locator", async () => {
+    expect(await shortLinksEnabled(await locatorService())).toBe(true)
+    const missing = await locatorService(() => {
+      throw new Error("states no class id")
+    })
+    expect(await shortLinksEnabled(missing)).toBe(false)
   })
 })

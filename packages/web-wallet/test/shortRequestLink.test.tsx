@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const h = vi.hoisted(() => ({
   sendTx: vi.fn(),
+  enabled: true,
   setShortLink: vi.fn(async (_id: string, _url: string) => {}),
   announced: [] as string[],
 }))
@@ -25,7 +26,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   claimFpcSponsoredFee: () => ({}),
   // Barretenberg's hash does not run under jsdom; the seed stands in for its secret.
   linkSecret: async (_kind: number, seed: Uint8Array) => ({ toString: () => hex(seed) }),
-  linkAnnounceInteraction: async (_wallet: unknown, secret: { toString(): string }) => {
+  shortLinksEnabled: async () => h.enabled,
+  linkAnnounceInteraction: async (
+    _wallet: unknown,
+    _contractService: unknown,
+    secret: { toString(): string },
+  ) => {
     h.announced.push(secret.toString())
     return { request: async () => ({ calls: [] }) }
   },
@@ -79,6 +85,16 @@ describe("useShortRequestLink", () => {
   beforeEach(() => {
     h.announced.length = 0
     h.sendTx.mockReset()
+    h.enabled = true
+  })
+
+  it("shares the code's own link, and publishes nothing, on a deployment with no locator", async () => {
+    h.enabled = false
+    const hook = await mount()
+    expect(hook().url).toBe(CODE.url)
+    await act(async () => hook().publish())
+    expect(h.announced).toEqual([])
+    expect(h.sendTx).not.toHaveBeenCalled()
   })
 
   it("publishes the link it shares, once", async () => {

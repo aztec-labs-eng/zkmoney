@@ -15,10 +15,13 @@ const DIRECT = DEFAULT_CONTRACTS.paylinkDirect
 
 async function contractService() {
   const artifact = await getHardcodedArtifact(DIRECT)
+  const locator = await getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator)
   const { id } = await getContractClassFromArtifact(artifact)
+  const { id: locatorId } = await getContractClassFromArtifact(locator)
+  const isLocator = (name: string) => name === DEFAULT_CONTRACTS.linkLocator
   return {
-    getArtifactForClass: async () => artifact,
-    getKnownClassIds: async () => [id.toString()],
+    getArtifactForClass: async (_: string, name: string) => (isLocator(name) ? locator : artifact),
+    getKnownClassIds: async (name: string) => [(isLocator(name) ? locatorId : id).toString()],
     classId: id,
   }
 }

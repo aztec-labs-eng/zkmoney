@@ -22,6 +22,7 @@ import {
   normalizeTag,
   type RegistryTagResolution,
   type RequestInlinePacket,
+  useContractServiceContext,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { decodeLinkFragment, LinkKind } from "@obsidion/sdk"
@@ -109,13 +110,15 @@ export function RequestLandingScreen(props: { node: AztecNode; chainIdentity?: C
 function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode }) {
   const navigate = useNavigate()
   const location = useLocation()
+  const { contractService } = useContractServiceContext()
 
   useEffect(() => {
+    if (!contractService) return
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
     const attempt = async () => {
       try {
-        const fragment = await resolveShortRequest(node, seed)
+        const fragment = await resolveShortRequest(node, contractService, seed)
         if (stopped) return
         if (fragment) {
           navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state })
@@ -133,7 +136,7 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
       stopped = true
       clearTimeout(timer)
     }
-  }, [node, seed, navigate, location.pathname, location.state])
+  }, [node, contractService, seed, navigate, location.pathname, location.state])
 
   return <BootSplash />
 }

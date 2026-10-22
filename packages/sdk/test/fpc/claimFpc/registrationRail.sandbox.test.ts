@@ -290,6 +290,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           await (
             await linkAnnounceInteraction(
               wallet,
+              contractService,
               secret,
               new TextEncoder().encode("a synthetic request packet"),
             )

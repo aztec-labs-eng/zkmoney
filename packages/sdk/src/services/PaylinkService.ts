@@ -102,7 +102,7 @@ import {
   paylinkTypeOf,
 } from "./paylink/paylinkEscrow.js"
 import { escrowDepositTx, registerEscrow, sharedNoteRead } from "./paylink/escrowRegistration.js"
-import { linkAnnounceInteraction } from "./linkLocator/linkLocator.js"
+import { linkAnnounceInteraction, shortLinksEnabled } from "./linkLocator/linkLocator.js"
 import {
   findDepositTxHash,
   PAYLINK_NONCE_EPOCH_DAY,
@@ -785,10 +785,16 @@ export class PaylinkService extends ServiceBase {
     const depositInteraction = contract.methods.deposit!(...depositArgs)
     // The announce shares the deposit's tx: a short link resolves only when the announcing tx
     // also initializes the escrow.
-    const prepared = await this.linkParams(paylinkType, instance, paylinkKeys, !!paylinkKeys.seed)
+    const prepared = await this.linkParams(
+      paylinkType,
+      instance,
+      paylinkKeys,
+      !!paylinkKeys.seed && (await shortLinksEnabled(this.contractService)),
+    )
     const announce = prepared.seed
       ? await linkAnnounceInteraction(
           this.wallet,
+          this.contractService,
           prepared.secret,
           encodePaylinkLocatorPayload(prepared),
         )
@@ -1332,11 +1338,17 @@ export class PaylinkService extends ServiceBase {
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
-    const prepared = await this.linkParams(paylinkType, instance, paylinkKeys, !!paylinkKeys.seed)
+    const prepared = await this.linkParams(
+      paylinkType,
+      instance,
+      paylinkKeys,
+      !!paylinkKeys.seed && (await shortLinksEnabled(this.contractService)),
+    )
     await options?.onPrepared?.(prepared)
     const announce = prepared.seed
       ? await linkAnnounceInteraction(
           this.wallet,
+          this.contractService,
           prepared.secret,
           encodePaylinkLocatorPayload(prepared),
         )

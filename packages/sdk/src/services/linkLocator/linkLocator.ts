@@ -6,16 +6,17 @@ import { Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/cont
 import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
-  computeContractAddressFromInstance,
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { computeSiloedPrivateLogFirstField } from "@aztec/stdlib/hash"
 import { SiloedTag } from "@aztec/stdlib/logs"
-import { getLinkLocatorArtifact, registerContractInPXE } from "@obsidion/contracts"
+import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { escrowInstancesForClasses } from "../paylink/paylinkEscrow.js"
 
 export const LINK_SEED_BYTES = 16
 
@@ -37,14 +38,11 @@ const CHUNK_BYTES = 31
 const CHUNK_LIMIT = 1n << BigInt(CHUNK_BYTES * 8)
 export const MAX_LINK_PAYLOAD_BYTES = (PAYLOAD_FIELDS - 1) * CHUNK_BYTES
 
-/**
- * Every LinkLocator class a released client has announced under, the bundled one first. An
- * announcement is siloed by its locator's address, so removing a class strands its links. A new
- * class goes in front; `linkLocator.test.ts` fails until it does.
- */
-export const LINK_LOCATOR_CLASS_IDS = [
-  "0x2675f64cb9f1514f0bd59f9a830b50e067e736d810dc8097588a6faff1d4244e",
-]
+/** The locator's classes here and their artifacts. */
+export type LinkLocatorClasses = Pick<ContractService, "getArtifactForClass" | "getKnownClassIds">
+
+/** Those, plus the class the deployment announces under. */
+export type LinkAnnouncer = LinkLocatorClasses & Pick<ContractService, "getConfiguredClassId">
 
 export function randomLinkSeed(): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(LINK_SEED_BYTES))
@@ -132,30 +130,41 @@ export function decodeLinkFragment(
   return { kind, seed: new Uint8Array(bytes.subarray(1)) }
 }
 
-/** The bundled locator: salt 0, no initializer, no keys, so its address is a function of its class. */
-export async function linkLocatorInstance(): Promise<ContractInstanceWithAddress> {
-  return getContractInstanceFromInstantiationParams(await getLinkLocatorArtifact(), {
-    salt: new Fr(0n),
-  })
+/** Salt 0, no initializer, no keys: the locator's address is a function of its class. */
+function locatorInstance(artifact: ContractArtifact): Promise<ContractInstanceWithAddress> {
+  return getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
 }
 
-/** The locator's address under every listed class, the bundled instance first. */
-export async function linkLocatorAddresses(): Promise<AztecAddress[]> {
-  const instance = await linkLocatorInstance()
-  const { address: _, ...fields } = instance
-  const own = instance.currentContractClassId.toString()
-  const others = await Promise.all(
-    LINK_LOCATOR_CLASS_IDS.filter((id) => id !== own).map((id) => {
-      const classId = Fr.fromHexString(id)
-      const swapped = {
-        ...fields,
-        currentContractClassId: classId,
-        originalContractClassId: classId,
-      }
-      return computeContractAddressFromInstance(swapped)
-    }),
+/**
+ * The class new links announce under: the deployment's, or the bundled one outside profile mode.
+ * Undefined when the profile states no locator, and the wallet hands out full links instead.
+ */
+async function announceClassId(contractService: LinkAnnouncer): Promise<string | undefined> {
+  let served: string | undefined
+  try {
+    served = contractService.getConfiguredClassId(DEFAULT_CONTRACTS.linkLocator)
+  } catch {
+    return undefined
+  }
+  return served ?? (await contractService.getKnownClassIds(DEFAULT_CONTRACTS.linkLocator))[0]
+}
+
+/** Whether this deployment announces short links. */
+export async function shortLinksEnabled(contractService: LinkAnnouncer): Promise<boolean> {
+  return (await announceClassId(contractService)) !== undefined
+}
+
+/** The locator's address under every class it has had here, the bundled one first. */
+export async function linkLocatorAddresses(
+  contractService: LinkLocatorClasses,
+): Promise<AztecAddress[]> {
+  const classIds = await contractService.getKnownClassIds(DEFAULT_CONTRACTS.linkLocator)
+  const bundled = await contractService.getArtifactForClass(
+    classIds[0]!,
+    DEFAULT_CONTRACTS.linkLocator,
   )
-  return [instance.address, ...others]
+  const instances = await escrowInstancesForClasses(await locatorInstance(bundled), classIds)
+  return instances.map((instance) => instance.address)
 }
 
 export interface LocatedLink {
@@ -173,12 +182,13 @@ export interface LocatedLink {
  */
 export async function findLinkPayloads(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
+  contractService: LinkLocatorClasses,
   secret: Fr,
 ): Promise<LocatedLink[]> {
   const tag = await linkTag(secret)
   const tags = await Promise.all(
     (
-      await linkLocatorAddresses()
+      await linkLocatorAddresses(contractService)
     ).map(async (address) => new SiloedTag(await computeSiloedPrivateLogFirstField(address, tag))),
   )
   const results = await node.getPrivateLogsByTags({ tags, includeEffects: true })
@@ -199,11 +209,14 @@ export async function findLinkPayloads(
 /** The `announce` call publishing `bytes` under `secret`, with the locator registered in the PXE. */
 export async function linkAnnounceInteraction(
   wallet: ObsidionWallet,
+  contractService: LinkAnnouncer,
   secret: Fr,
   bytes: Uint8Array,
 ): Promise<ContractFunctionInteraction> {
-  const artifact = await getLinkLocatorArtifact()
-  const instance = await linkLocatorInstance()
+  const classId = await announceClassId(contractService)
+  if (!classId) throw new Error("This deployment states no link locator")
+  const artifact = await contractService.getArtifactForClass(classId, DEFAULT_CONTRACTS.linkLocator)
+  const instance = await locatorInstance(artifact)
   await registerContractInPXE(wallet.pxe, instance, artifact)
   return Contract.at(instance.address, artifact, wallet).methods.announce!(
     await linkTag(secret),

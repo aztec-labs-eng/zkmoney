@@ -20,7 +20,7 @@ export async function resolveShortPaylink(
 ): Promise<PaylinkParams | undefined> {
   const secret = await linkSecret(LinkKind.Paylink, seed)
   let refused = false
-  for (const found of await findLinkPayloads(deps.node, secret)) {
+  for (const found of await findLinkPayloads(deps.node, deps.contractService, secret)) {
     let params: PaylinkParams
     try {
       params = decodePaylinkLocatorPayload(found.bytes, secret, seed)

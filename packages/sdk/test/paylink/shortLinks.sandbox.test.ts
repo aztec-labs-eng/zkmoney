@@ -82,7 +82,9 @@ describe("short links (e2e)", () => {
   /** The user's own sponsored announce, as the wallet sends it for a request link. */
   async function announce(secret: Fr, bytes: Uint8Array) {
     const innerCalls = (
-      await (await linkAnnounceInteraction(sandbox.wallet, secret, bytes)).request()
+      await (
+        await linkAnnounceInteraction(sandbox.wallet, sandbox.contractService, secret, bytes)
+      ).request()
     ).calls
     const payload = await buildClaimSponsorPayload({
       fpcAddress: fpc.fpcAddress,
@@ -242,13 +244,13 @@ describe("short links (e2e)", () => {
       const secret = await linkSecret(LinkKind.Request, randomLinkSeed())
       const request = new TextEncoder().encode("a synthetic request packet")
       await announce(secret, request)
-      const found = await findLinkPayloads(sandbox.node, secret)
+      const found = await findLinkPayloads(sandbox.node, sandbox.contractService, secret)
       expect(found.map((f) => new TextDecoder().decode(f.bytes))).toEqual([
         "a synthetic request packet",
       ])
 
       await expect(announce(secret, new TextEncoder().encode("another payload"))).rejects.toThrow()
-      expect(await findLinkPayloads(sandbox.node, secret)).toHaveLength(1)
+      expect(await findLinkPayloads(sandbox.node, sandbox.contractService, secret)).toHaveLength(1)
 
       // The paylink's tag is taken by its create tx, so its link cannot be redirected either.
       await expect(announce(params.secret, request)).rejects.toThrow()

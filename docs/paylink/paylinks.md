@@ -201,8 +201,9 @@ above, with the seed as an extra key, stays the wallet's internal form and the c
   (`packages/contracts/contracts/link_locator`). The payload is the fragment's CBOR map without
   the secret, sealed with a Poseidon2 keystream from the secret and padded to a full private log;
   the tag is a hash of the secret. The locator is never deployed: its address is a function of its
-  class, so every client derives it, and `LINK_LOCATOR_CLASS_IDS` keeps every class a release has
-  announced under.
+  class, so every client derives it. Its class is a per-instance `linkLocator` row in the profile,
+  like the escrows': new links announce under the served class, and resolving looks under every
+  class `getKnownClassIds` lists. A profile version without the row hands out full links.
 - **Self-paid create** — `createPaylinkContract` (the CLI's path) puts the same announce in its
   deposit's account batch, so its links are short too.
 - **One payload per tag** — `announce` also nullifies the tag. Anyone holding a link can compute

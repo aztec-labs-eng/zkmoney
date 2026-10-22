@@ -128,9 +128,13 @@ const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
 
 /** The short link's announce a create carries, as `createSponsoredPaylink` sends it. Every locator
  * log fills the log, so the payload does not move the gas. */
-const linkAnnounce = async (wallet: Parameters<typeof linkAnnounceInteraction>[0]) =>
+const linkAnnounce = async (
+  wallet: Parameters<typeof linkAnnounceInteraction>[0],
+  contractService: Parameters<typeof linkAnnounceInteraction>[1],
+) =>
   linkAnnounceInteraction(
     wallet,
+    contractService,
     await linkSecret(LinkKind.Paylink, randomLinkSeed()),
     new TextEncoder().encode("a synthetic paylink locator"),
   )
@@ -302,7 +306,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           accountCall: { call: createAuthCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
           combinedAuthWitness: createWitness,
-          teeUnsignedInteractions: [await linkAnnounce(wallet)],
+          teeUnsignedInteractions: [await linkAnnounce(wallet, sandbox.contractService)],
         },
       )
       const created = await wallet.sendTx(
@@ -491,7 +495,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           combinedAuthWitness: await userAuthProvider.createAuthWit(
             await intentsAuthWitHash(user, [pullIntent]),
           ),
-          teeUnsignedInteractions: [await linkAnnounce(wallet)],
+          teeUnsignedInteractions: [await linkAnnounce(wallet, sandbox.contractService)],
         },
       )
       const created = await wallet.sendTx(

@@ -11,7 +11,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { Point } from "@aztec/foundation/curves/grumpkin"
-import { LINK_SEED_BYTES } from "../linkLocator/linkLocator.js"
+import { base64UrlToBytes, bytesToBase64Url, LINK_SEED_BYTES } from "../linkLocator/linkLocator.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
@@ -50,18 +50,6 @@ const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~185
 const FIELD_BYTES = 32
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
-/** Standard base64 -> base64url (some Buffer polyfills lack "base64url"). */
-function toBase64Url(b64: string): string {
-  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-}
-
-/** base64url -> standard base64 (also tolerates standard base64 input). */
-function fromBase64Url(b64url: string): string {
-  let s = b64url.replace(/-/g, "+").replace(/_/g, "/")
-  while (s.length % 4) s += "="
-  return s
-}
-
 function isPositiveInt(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0
 }
@@ -90,8 +78,7 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   const m = paylinkMap(params)
   m.set(KEY_SECRET, params.secret.toBuffer())
   if (params.seed) m.set(KEY_SEED, params.seed)
-  const cbor = cborEncode(m)
-  return toBase64Url(Buffer.from(cbor).toString("base64"))
+  return bytesToBase64Url(cborEncode(m))
 }
 
 /** What a short link's locator log holds: the link without its secret, which the seed gives. */
@@ -108,7 +95,7 @@ export function encodePaylinkLocatorPayload(
  */
 export function decodePaylinkInline(fragment: string): PaylinkParams {
   try {
-    const raw = Buffer.from(fromBase64Url(fragment), "base64")
+    const raw = Buffer.from(base64UrlToBytes(fragment))
     if (raw.length === 0 || raw.length > MAX_FRAGMENT_BYTES) throw new Error("size")
     const m = decodeMap(raw)
     const seed = m.has(KEY_SEED) ? readSeed(m) : undefined

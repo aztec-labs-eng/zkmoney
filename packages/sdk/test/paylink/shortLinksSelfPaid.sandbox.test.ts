@@ -133,7 +133,9 @@ describe("short links on the self-paid create (e2e)", () => {
       })
       const params = await create({ paylinkKeys })
       expect(params.seed).toBeUndefined()
-      expect(await findLinkPayloads(sandbox.node, params.secret)).toEqual([])
+      expect(await findLinkPayloads(sandbox.node, sandbox.contractService, params.secret)).toEqual(
+        [],
+      )
       expect(await receiverPaylinkService.isPaylinkClaimed(params)).toBe(false)
     },
     TIMEOUT,

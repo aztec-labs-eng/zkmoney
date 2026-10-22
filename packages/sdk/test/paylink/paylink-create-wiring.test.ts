@@ -70,12 +70,16 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
 vi.mock("../../src/services/linkLocator/linkLocator.js", async (importActual) => ({
   ...(await importActual<typeof import("../../src/services/linkLocator/linkLocator.js")>()),
   linkAnnounceInteraction: vi.fn(async () => ({ __fake: "announce" })),
+  shortLinksEnabled: vi.fn(async () => true),
 }))
 
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
 import { computeEscrowTagSecret } from "../../src/services/paylink/paylinkKeys.js"
-import { linkAnnounceInteraction } from "../../src/services/linkLocator/linkLocator.js"
+import {
+  linkAnnounceInteraction,
+  shortLinksEnabled,
+} from "../../src/services/linkLocator/linkLocator.js"
 import { encodePaylinkLocatorPayload } from "../../src/services/paylink/paylinkInlineCodec.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
@@ -298,12 +302,28 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     expect(params.seed).toBe(seed)
     expect(linkAnnounceInteraction).toHaveBeenCalledWith(
       expect.anything(),
+      expect.anything(),
       emailInitParams.paylinkKeys.secretKey,
       encodePaylinkLocatorPayload(params),
     )
     expect(vi.mocked(prepareDepositSubmit).mock.calls[0]![0].teeUnsignedInteractions).toEqual([
       { __fake: "announce" },
     ])
+  })
+
+  it("announces nothing and returns no seed on a deployment with no locator", async () => {
+    const { service } = makeService()
+    vi.mocked(shortLinksEnabled).mockResolvedValueOnce(false)
+    const params = await service.createPaylinkContract(
+      {
+        ...emailInitParams,
+        paylinkKeys: { ...emailInitParams.paylinkKeys, seed: new Uint8Array(16).fill(7) },
+      },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+    expect(params.seed).toBeUndefined()
+    expect(linkAnnounceInteraction).not.toHaveBeenCalled()
   })
 
   it("announces nothing and returns no seed for keys without one", async () => {

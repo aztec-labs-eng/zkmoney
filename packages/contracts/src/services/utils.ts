@@ -25,6 +25,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.paylinkEmail]: () => import("../artifacts/lazy/paylink_email.js"),
   [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
   [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
+  [DEFAULT_CONTRACTS.linkLocator]: () => import("../artifacts/lazy/link_locator.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
@@ -210,19 +211,6 @@ export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> =>
  * registers it (instance from the node + this artifact) so the wallet can
  * broadcast L1 operations through it.
  */
-let _cachedLinkLocatorArtifact: Promise<ContractArtifact> | null = null
-
-/**
- * The LinkLocator artifact. Never deployed and never in the profile: every client derives the same
- * counterfactual instance from it, so it stays out of `DEFAULT_CONTRACTS`.
- */
-export const getLinkLocatorArtifact = (): Promise<ContractArtifact> => {
-  _cachedLinkLocatorArtifact ??= import("../artifacts/lazy/link_locator.js").then((m) =>
-    loadContractArtifact(m.default as unknown as NoirCompiledContract),
-  )
-  return _cachedLinkLocatorArtifact
-}
-
 let _cachedBroadcasterArtifact: Promise<ContractArtifact> | null = null
 
 export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
