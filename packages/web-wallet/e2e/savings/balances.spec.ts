@@ -27,6 +27,8 @@ const SAMPLE_MS = 100
 const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 150_000)
 const CLAIM_WATCH_MS = 15_000
 const CLAIM_TIMEOUT_MS = 900_000
+/** Fee rises a move may confirm through; the shared stack's L1 gas moves between review and confirm. */
+const MAX_REQUOTES = 3
 
 type Direction = "in" | "out"
 /** What a figure is doing in a watch: funds landing in it, or leaving it. */
@@ -121,8 +123,16 @@ async function move(
     await sheet.getByLabel("Confirm you have read and accept the terms").check()
   const confirm = sheet.getByRole("button", { name: "Confirm move" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
-  await confirm.click()
-  await expect(sheet).toBeHidden({ timeout: 300_000 })
+  // A fee rise after the review sends nothing and shows the new fees to confirm, as a user would.
+  const feesRose = page.getByRole("status").filter({ hasText: "Fees went up since your review" })
+  const requoted = sheet.locator(feesRose)
+  for (let requotes = 0; ; requotes++) {
+    // The click clears the last status, so a status seen after it is a new requote.
+    await confirm.click()
+    await expect(sheet.filter({ hasNot: feesRose })).toBeHidden({ timeout: 300_000 })
+    if (!(await requoted.isVisible())) break
+    expect(requotes, "the move's fees kept rising after each confirm").toBeLessThan(MAX_REQUOTES)
+  }
 
   // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
   await page.getByRole("button", { name: "Select account" }).click()
