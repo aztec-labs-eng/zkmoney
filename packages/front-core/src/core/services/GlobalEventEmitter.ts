@@ -1,9 +1,6 @@
 import { EventEmitter } from "eventemitter3"
 
-import type { TokenTransaction } from "../../types/transactions"
-
 export interface GlobalEvents {
-  incomingTransfer: (tx: TokenTransaction) => void
   /**
    * Fired once it is detected that a paylink has been claimed.
    */
@@ -24,18 +21,6 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
       GlobalEventEmitter.instance = new GlobalEventEmitter()
     }
     return GlobalEventEmitter.instance
-  }
-
-  public emitIncomingTransfer(tx: TokenTransaction): void {
-    this.emit("incomingTransfer", tx)
-  }
-
-  public onIncomingTransfer(listener: (tx: TokenTransaction) => void): void {
-    this.on("incomingTransfer", listener)
-  }
-
-  public offIncomingTransfer(listener: (tx: TokenTransaction) => void): void {
-    this.off("incomingTransfer", listener)
   }
 
   public emitPaylinkClaimed(detail: { txHash: string }): void {

@@ -39,19 +39,60 @@ const h = vi.hoisted(() => ({
   keyFor: undefined as undefined | ((portal: string) => string),
 }))
 
-// A real notification store on memory, so a dismiss and the next scan's upsert meet as they would.
+// A real notification store on memory, so a dismiss and the next scan's report meet as they would.
+// `store` reads an entry with its words; `upsert` sees every report the mount makes, worded.
+type Row = { id: string; title: string; description: string; dismissedAt?: number }
 const notes = vi.hoisted(() => ({
-  store: undefined as unknown as import("@obsidion/front-core").AppNotificationStore,
+  store: undefined as unknown as {
+    get(id: string): (Row & Record<string, unknown>) | null
+    upsert(row: Row): void
+    remove(id: string): void
+    dismiss(id: string): void
+  },
+  bell: undefined as unknown as import("@obsidion/front-core").Notifications,
 }))
+vi.mock("../src/features/notifications/notifications", async () => {
+  const core = await import("@obsidion/front-core")
+  const { notificationText } = await import("../src/ui/notificationText")
+  const bell = core.createNotifications(core.createMemoryKv())
+  const none = { records: [], hydrated: true }
+  const sources = {
+    rows: [],
+    deposits: none,
+    withdrawals: none,
+    upgrades: { items: [] },
+    processing: new Map(),
+    registrations: [],
+    operations: { ended: [], running: [] },
+  }
+  const get = (id: string) => {
+    const entry = core
+      .deriveNotifications(sources, bell.events.get(), Date.now())
+      .find((e) => e.id === id)
+    if (!entry) return null
+    const dismissedAt = bell.state.get().get(id)?.dismissedAt
+    return { ...entry, ...notificationText(entry), dismissedAt }
+  }
+  const { report, retract } = bell
+  notes.store = {
+    get,
+    upsert: () => {},
+    remove: (id) => retract(id),
+    dismiss(id) {
+      bell.observe([{ id }], [], Date.now())
+      bell.dismiss([id])
+    },
+  }
+  bell.report = (event) => {
+    report(event)
+    notes.store.upsert(get(event.id)!)
+  }
+  bell.retract = (id) => notes.store.remove(id)
+  notes.bell = bell
+  return { getNotifications: () => bell }
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
-  const memory = new Map<string, string>()
-  notes.store = new real.AppNotificationStore({
-    getItem: async (k: string) => memory.get(k) ?? null,
-    setItem: async (k: string, v: string) => void memory.set(k, v),
-    removeItem: async (k: string) => void memory.delete(k),
-    clear: async () => memory.clear(),
-  } as never)
   return {
     ...real,
     useAztecContext: () => h.aztec,
@@ -61,7 +102,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     useContractServiceContext: () => h.contracts,
     bootPriority: { whenReady: async () => {} },
     checkSpentViaPaylinkService: () => async () => new Map(),
-    AppNotificationStore: { get: () => notes.store },
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),
     // One sUSDS is worth 1.2 DAI.
@@ -184,6 +224,7 @@ const { showReportableError } = await import("../src/errors/errorModal")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../src/platform/storage/walletStorage")
 const { getOperationStore, runOperation } = await import("../src/features/operations/operations")
+await import("../src/features/notifications/notifications")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
@@ -4184,17 +4225,11 @@ describe("MigrationDetectionMount — moving funds", () => {
   })
 
   it("keeps the residuals row while the wallet is locked, which reads nothing", async () => {
-    await notes.store.upsert({
+    notes.bell.report({
       id: "migration:residuals",
-      sourceId: "migration:residuals",
-      producer: "migration",
-      domain: "migration",
-      title: "Funds on an old version",
-      description: "1 deposit(s) in transit",
-      timestampMs: Date.now(),
-      systemIcon: "clock.arrow.circlepath",
-      severity: "info",
-      target: { type: "migration.residuals" },
+      at: Date.now(),
+      kind: "migrationResiduals",
+      data: { items: [{ kind: "transit", count: 1 }] },
     })
     vi.clearAllMocks()
     h.probe.mockResolvedValue(null)

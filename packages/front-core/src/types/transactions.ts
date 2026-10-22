@@ -123,9 +123,15 @@ export type PaylinkTransaction = BaseTransaction & {
   /** Which recovery returned the escrow; unset on rows refunded before it was recorded. */
   refundKind?: "cancel" | "reclaim"
   isClaimed?: boolean
+  /** When this device first saw the link claimed. */
+  claimedAt?: number
   // Escrow returned on L1 by an upgrade off a retired deployment. Its L2 note stays unspent there, so
   // no nullifier read ever settles this row.
   isMigrated?: boolean
+}
+
+export function isPaylinkTransaction(tx: Transaction): tx is PaylinkTransaction {
+  return (tx as PaylinkTransaction).emailPaymentAction !== undefined
 }
 
 export type AccountCreationTransaction = BaseTransaction & {

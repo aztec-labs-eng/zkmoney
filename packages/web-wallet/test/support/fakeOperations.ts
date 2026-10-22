@@ -126,12 +126,29 @@ export function fakeOperationsModule() {
     const current = currentOperation(inProgress())
     return current ? flowCopy(current.flow).busy : "Another transaction in progress…"
   }
+  /** A store over the records, keeping its reference until they change. */
+  const view = <T>(compute: () => T) => {
+    let input: FakeRecord[] | undefined
+    let output!: T
+    return {
+      get: () => {
+        if (records.get() !== input) {
+          input = records.get()
+          output = compute()
+        }
+        return output
+      },
+      subscribe: records.subscribe,
+    }
+  }
   let nextId = 0
   return {
+    runningOperations: view(inProgress),
+    endedOperations: view(ended),
+    operationsLoaded: { get: () => true, subscribe: () => () => {} },
     getOperationStore: () => store,
     getOperationsInProgress: inProgress,
     useOperationsInProgress: () => (use(), inProgress()),
-    useEndedOperations: () => (use(), { ended: ended(), loaded: true }),
     currentOperation,
     tabBoundOperation,
     useCurrentOperation: () => (use(), currentOperation(inProgress())),

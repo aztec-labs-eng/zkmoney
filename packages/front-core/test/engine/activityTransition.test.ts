@@ -183,10 +183,10 @@ const linkStates: Record<string, Partial<PaylinkTransaction>> = {
 }
 
 const claimEvents: Record<string, ActivityEvent> = {
-  "claimed": { type: "claimed", refundInFlight: false },
-  "claimed in flight": { type: "claimed", refundInFlight: true },
-  "claimed own": { type: "claimed", refundInFlight: false, ownClaim: true },
-  "claimed@1": { type: "claimed", epoch: 1, refundInFlight: false },
+  "claimed": { type: "claimed", at: 5, refundInFlight: false },
+  "claimed in flight": { type: "claimed", at: 5, refundInFlight: true },
+  "claimed own": { type: "claimed", at: 5, refundInFlight: false, ownClaim: true },
+  "claimed@1": { type: "claimed", at: 5, epoch: 1, refundInFlight: false },
   "unclaimed": { type: "unclaimed" },
   "refundSubmitted": { type: "refundSubmitted", refundTxHash: "0xr2", refundKind: "reclaim" },
   "refunded": { type: "refunded", refundTxHash: "0xr" },
@@ -297,6 +297,17 @@ describe("activity transition: a created link's claim state", () => {
       })
     }
   }
+})
+
+describe("activity transition: claimedAt", () => {
+  it("stamps the first claim, and a claim after a reorg keeps it", () => {
+    const claim = (at: number, epoch?: number) =>
+      ({ type: "claimed", at, epoch, refundInFlight: false } as const)
+    const own = activityTransition(link, { ...claim(5), ownClaim: true }) as PaylinkTransaction
+    expect(own.claimedAt).toBe(5)
+    const reverted = activityTransition(own, { type: "unclaimed" }) as PaylinkTransaction
+    expect((activityTransition(reverted, claim(9, 1)) as PaylinkTransaction).claimedAt).toBe(5)
+  })
 })
 
 describe("keepOwned", () => {

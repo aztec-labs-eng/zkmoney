@@ -10,9 +10,8 @@
  * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends keep the
  * recipient L2 address so contact history can match it and resolve its display name; the recipient
  * tag the sender wrote into its own event copy is adopted as a contact under the same registry
- * check, against the on-chain `to`. Every downstream consumer
- * (`incomingTransfer` → notifications, balance refresh, request reconciler, reorg anchoring via
- * `blockNumber`) hangs off the receive insert; sends only land in the store.
+ * check, against the on-chain `to`. Every downstream consumer (the bell, balance refresh, reorg
+ * anchoring via `blockNumber`) reads the stored receive; sends only land in the store.
  *
  * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk, in
  * one transaction with that chunk's rows, so a failure retries only its own chunk, never the whole
@@ -75,7 +74,6 @@ export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 export const TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS = 300_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
-const JOINED_STORAGE_KEY = "@obsidion/transfer-scan/joined/v1"
 /** Failed ingests for one txHash before attribution degrades to the raw sender address. */
 const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
@@ -86,10 +84,6 @@ type ScanScope = Pick<TransferScanContext, "accountAddress" | "networkId">
 function cursorKey(ctx: ScanScope & Pick<TransferScanContext, "endpointScope">): string {
   const scope = ctx.endpointScope ? `/${ctx.endpointScope}` : ""
   return `${CURSOR_STORAGE_KEY}/${ctx.networkId}${scope}/${ctx.accountAddress.toLowerCase()}`
-}
-
-function joinedKey(ctx: ScanScope): string {
-  return `${JOINED_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
 }
 
 /** Every cursor an account's scans kept starts with this; `transferScanNetworkOf` reads the network off one. */
@@ -105,31 +99,6 @@ function loadBlock(kv: Pick<KvStore, "getItem">, key: string): number | undefine
   const raw = kv.getItem(key)
   const n = raw === null ? NaN : Number(raw)
   return Number.isFinite(n) && n > 0 ? n : undefined
-}
-
-/**
- * Where this device first scanned the account: head, and the wall clock then. A transfer at or
- * below that block AND stamped before that time is history the device replayed; a block a later
- * reorg replaced at that height is stamped after it, so it still reads as news. Absent on a device
- * that scanned before the record was kept, which hides nothing.
- */
-export interface TransferScanJoined {
-  block: number
-  ms: number
-}
-
-export function loadTransferScanJoined(
-  kv: Pick<KvStore, "getItem">,
-  ctx: ScanScope,
-): TransferScanJoined | undefined {
-  const raw = kv.getItem(joinedKey(ctx))
-  if (raw === null) return undefined
-  try {
-    const { block, ms } = JSON.parse(raw) as Partial<TransferScanJoined>
-    return typeof block === "number" && typeof ms === "number" ? { block, ms } : undefined
-  } catch {
-    return undefined
-  }
 }
 
 export interface TransferScanContext {
@@ -158,7 +127,6 @@ export interface TransferEventScannerOptions {
   onCaughtUp?: () => void
   sourceTimeoutMs?: number
   catchUpTimeoutMs?: number
-  now?: () => number
   /** Where a pass that rebuilds history holds the activity skeleton. */
   catchUp?: CatchUp
 }
@@ -174,7 +142,6 @@ export class TransferEventScanner {
   private readonly opts: TransferEventScannerOptions
   private readonly sourceTimeoutMs: number
   private readonly catchUpTimeoutMs: number
-  private readonly now: () => number
   /** Failed ingest attempts per txHash; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
@@ -184,7 +151,6 @@ export class TransferEventScanner {
     this.opts = options
     this.sourceTimeoutMs = options.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
     this.catchUpTimeoutMs = options.catchUpTimeoutMs ?? TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
-    this.now = options.now ?? Date.now
   }
 
   /** One pass. False when a chunk could not complete: its cursor holds for the next pass. */
@@ -223,11 +189,6 @@ export class TransferEventScanner {
   ): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock", signal)
     let cursor = this.loadCursor(ctx)
-    // Saved with the pass's first rows.
-    let joined: TransferScanJoined | undefined =
-      cursor === undefined && loadTransferScanJoined(this.opts.kv, ctx) === undefined
-        ? { block: head, ms: this.now() }
-        : undefined
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and
@@ -299,8 +260,7 @@ export class TransferEventScanner {
       if (signal?.aborted) return true
       const scannedTo = Math.min(chunkEnd, anchor)
       const covered = ingested.complete && balanceComplete && scannedTo >= from
-      await this.save(ctx, ingested.writes, covered ? scannedTo : undefined, joined)
-      joined = undefined
+      await this.save(ctx, ingested.writes, covered ? scannedTo : undefined)
       if (!ingested.complete || !balanceComplete) return false
       if (anchor < chunkEnd) return true // next pass rescans and re-syncs
       from = chunkEnd + 1
@@ -341,13 +301,11 @@ export class TransferEventScanner {
     ctx: TransferScanContext,
     writes: readonly (() => void)[],
     cursor: number | undefined,
-    joined: TransferScanJoined | undefined,
   ): Promise<void> {
     const { kv } = this.opts
     return kv.batch(() => {
       for (const write of writes) write()
       if (cursor !== undefined) kv.setItem(cursorKey(ctx), String(cursor))
-      if (joined) kv.setItem(joinedKey(ctx), JSON.stringify(joined))
     })
   }
 

@@ -207,6 +207,7 @@ export class PaylinkClaimReconciler {
           (tx) => isPaylinkRow(tx) && tx.txHash === row.txHash,
           {
             type: "claimed",
+            at: Date.now(),
             epoch: epochAtRead.get(row.txHash),
             refundInFlight: isRefundInFlight(row.payToEmailSecret ?? ""),
           },

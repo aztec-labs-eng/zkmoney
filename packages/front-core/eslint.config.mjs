@@ -19,5 +19,6 @@ export default migrated({
     "test/utils/xmtpReceiveFixtures.ts",
     "test/hooks/useSavings.test.tsx",
     "test/utils/activityFixture.ts",
+    "test/services/pendingPaylinkMigration.test.ts",
   ],
 })

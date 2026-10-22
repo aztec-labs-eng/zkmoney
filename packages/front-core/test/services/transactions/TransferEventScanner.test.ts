@@ -96,7 +96,6 @@ function harness(opts: {
     token: TOKEN,
     onSynced: opts.onSynced,
     sourceTimeoutMs: opts.sourceTimeoutMs,
-    now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   /** A full pass unless told otherwise: a wake, as the runtime runs on start, show and refresh. */
@@ -138,18 +137,6 @@ describe("TransferEventScanner", () => {
     await h.pass()
     expect(h.adds).toEqual([])
     expect(h.payouts.map((p) => p.txHash)).toEqual([event().txHash])
-  })
-
-  it("records head and the clock as the join point on the cursorless first pass only", async () => {
-    let head = 100
-    const h = harness({ events: [event()], head: () => head })
-    const joined = async () =>
-      JSON.parse(h.kv.getItem(`@obsidion/transfer-scan/joined/v1/net/${ME}`)!)
-    await h.pass()
-    expect(await joined()).toEqual({ block: 100, ms: 777 })
-    head = 200
-    await h.pass()
-    expect(await joined()).toEqual({ block: 100, ms: 777 })
   })
 
   it("flags catch-up for the cursorless first pass, and clears it when that pass ends", async () => {

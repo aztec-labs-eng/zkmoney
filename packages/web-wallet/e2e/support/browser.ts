@@ -428,6 +428,23 @@ export async function readAccountStorage<T>(page: Page, key: string): Promise<T 
     }) as Promise<T | null>
 }
 
+/** The bell's listed entries, as rendered: open the panel, read each row, close it again. */
+export async function bellEntries(page: Page): Promise<{ title: string; description: string }[]> {
+  const bell = page.getByRole("button", { name: "Notifications" })
+  const opened = (await bell.getAttribute("aria-expanded")) !== "true"
+  if (opened) await bell.click()
+  const panel = page.getByRole("dialog", { name: "Notifications" })
+  await panel.waitFor()
+  const entries = await panel.locator(".ww-notifications__row").evaluateAll((rows) =>
+    rows.map((row) => ({
+      title: row.querySelector(".ww-notifications__title")?.textContent ?? "",
+      description: row.querySelector(".ww-notifications__desc")?.textContent ?? "",
+    })),
+  )
+  if (opened) await bell.click()
+  return entries
+}
+
 /** The account's activity rows: one record per key under `acct/activity/`. */
 export async function readActivityRows<T>(page: Page): Promise<T[]> {
   await waitForWalletHook(page)

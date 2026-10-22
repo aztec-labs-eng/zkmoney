@@ -23,8 +23,11 @@ export type ActivityEvent =
     }
   | { type: "demoted"; at: number; terminal?: "failed" }
   | { type: "anchored"; tier: Transaction["tier"]; blockNumber?: number; blockHash?: string }
-  /** A claim spent the link's escrow. `ownClaim`: this device claimed it, so the link goes. */
-  | { type: "claimed"; epoch?: number; refundInFlight: boolean; ownClaim?: boolean }
+  /**
+   * A claim spent the link's escrow, seen at `at`. `ownClaim`: this device claimed it, so the link
+   * goes.
+   */
+  | { type: "claimed"; at: number; epoch?: number; refundInFlight: boolean; ownClaim?: boolean }
   /** A reorg unspent a claimed escrow. */
   | { type: "unclaimed"; epoch?: number }
   | { type: "refundSubmitted"; refundTxHash: string; refundKind: RefundKind }
@@ -127,7 +130,12 @@ function claimTransition(row: Transaction, event: ActivityEvent): Transaction | 
       if (link.isClaimed || link.isRefunded || link.refundTxHash || event.refundInFlight) {
         return undefined
       }
-      return { ...link, isClaimed: true, ...(event.ownClaim ? { paylink: undefined } : {}) }
+      return {
+        ...link,
+        isClaimed: true,
+        claimedAt: link.claimedAt ?? event.at,
+        ...(event.ownClaim ? { paylink: undefined } : {}),
+      }
     case "unclaimed":
       if (!link.isClaimed) return undefined
       return { ...link, isClaimed: false, reorgEpoch: (link.reorgEpoch ?? 0) + 1 }
@@ -168,6 +176,7 @@ const OWNED = [
   "blockNumber",
   "blockHash",
   "isClaimed",
+  "claimedAt",
   "isRefunded",
   "refundTxHash",
   "refundKind",
