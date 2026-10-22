@@ -38,6 +38,7 @@ import {
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
@@ -298,7 +299,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
-        secret,
+        deriveAccountSecretKey(secret),
       )
 
       await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
@@ -444,7 +445,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
-        secret,
+        deriveAccountSecretKey(secret),
       )
       await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
         sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
@@ -707,7 +708,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
-        secret,
+        deriveAccountSecretKey(secret),
       )
 
       await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
