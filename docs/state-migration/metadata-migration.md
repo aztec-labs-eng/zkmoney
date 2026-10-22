@@ -26,7 +26,11 @@ When the destination record is already current and the account has recurring spo
 
 ## Durable flow
 
+A combined upgrade selects one affordable fee-token source to establish registration before collecting approvals. Every follower prepares ordinary deposits, even when it also pays DAI. Quotes use the same roles for deposit fees and approval counts. Followers do not prepare another metadata consent or reserve an unused first refund.
+
 The migration is a saved state machine that takes at most one transaction step per pass: publish the bootstrap, fund the SIPA, wait for the deposit and the registration attestation, activate recurring sponsorship, then send the remaining source funds. Once every batch is sent, the rest needs no open tab: the wallet reconciles each batch from chain evidence, and a spent refund nullifier on L1 is the refund, whatever its carrier transaction's receipt says. A pass the user did not start never opens a passkey prompt: funds no saved approval covers stop the run until the user approves them with one press. Each transaction hash is saved before submission and chain state is reconciled on every pass, so a restart never resends a transaction whose outcome is unknown. A preparation saves its coordinates and each batch's selection before the approval that follows, so a cancelled or refused prompt or a reload resumes it and asks only for what is not yet approved. A plan that was never submitted is prepared again only when the chain made it stale; any other stop keeps it. Before a user's retry publishes a saved plan, the wallet rebuilds its proofs from the saved approvals, and closing the dialog until then publishes nothing. After publication, a changed destination registry or controller stops the flow before funding or sponsorship activation. A migration starts only from the user's action and runs under a per-account cross-tab lock. Running a completed migration again picks up funds that reached the source after it.
+
+The v5 source adapter keeps prepared refund proofs in memory. After a cold restart, its approval gate can stop an unsent refund before rebuilding its proof. Durable source authorization reuse remains a separate follow-up.
 
 ## Sources
 

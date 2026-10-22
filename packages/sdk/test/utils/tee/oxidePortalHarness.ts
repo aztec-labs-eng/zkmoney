@@ -196,7 +196,7 @@ export async function deploySandboxOxidePortalStack(
     registration?: RegistrationDeployOpts
     // Deposit bucket for suites that exercise capacity; omitted, the bucket is effectively unlimited.
     caps?: PortalCapsOpts
-    // A fresh test token's name and symbol; default "DAI". The L2 token takes the underlying's.
+    // A fresh test token's name and symbol; default "BOLD". The L2 token takes the underlying's.
     tokenName?: string
     tokenSymbol?: string
     publishL2Token: PublishL2Token
@@ -213,7 +213,7 @@ export async function deploySandboxOxidePortalStack(
       chain: walletClient.chain!,
       abi: MintableTokenAbi,
       bytecode: MintableTokenBytecode,
-      args: [options.tokenName ?? "DAI", options.tokenSymbol ?? "DAI", 18],
+      args: [options.tokenName ?? "BOLD", options.tokenSymbol ?? "BOLD", 18],
     })
     const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
     testToken = tokenReceipt.contractAddress!
