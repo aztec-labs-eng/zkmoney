@@ -25,6 +25,7 @@ import {
   domainSeparator,
   encodeAbiParameters,
   keccak256,
+  parseEventLogs,
   toBytes,
   toHex,
   type Hex,
@@ -187,13 +188,6 @@ export async function sendRegistrationMessage(
     content.toString() as Hex,
     secretHash.toString() as Hex,
   ] as const
-  const { result } = await l1.simulateContract({
-    address: inbox,
-    abi: InboxAbi,
-    functionName: "sendL2Message",
-    args,
-    account: l1.account!,
-  })
   const txHash = await l1.writeContract({
     address: inbox,
     abi: InboxAbi,
@@ -202,8 +196,15 @@ export async function sendRegistrationMessage(
     account: l1.account!,
     chain: l1.chain,
   })
-  await l1.waitForTransactionReceipt({ hash: txHash })
-  return { messageHash: Fr.fromHexString(result[0]), leafIndex: result[1] }
+  const receipt = await l1.waitForTransactionReceipt({ hash: txHash })
+  // Read the leaf from the receipt: a message or checkpoint landing first changes its index and hash.
+  const [sent] = parseEventLogs({
+    abi: InboxAbi,
+    logs: receipt.logs.filter((log) => log.address.toLowerCase() === inbox.toLowerCase()),
+    eventName: "MessageSent",
+  })
+  if (!sent) throw new Error(`Inbox MessageSent missing from L1 tx ${txHash}`)
+  return { messageHash: Fr.fromHexString(sent.args.hash), leafIndex: sent.args.index }
 }
 
 /** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
