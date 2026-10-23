@@ -40,9 +40,13 @@ build() {
     echo "noir-nix: not pushing an unsandboxed build to the Nimbus cache" >&2
     return 0
   fi
-  local nimbus_bin paths
+  # Only the packages built here: one fetched from a cache is already in one.
+  local nimbus_bin path sigs paths=()
+  while read -r path sigs; do
+    [[ " $sigs " != *" ultimate "* ]] || paths+=("$path")
+  done < <(nix path-info --sigs $(nix-store --query --references /tmp/result))
+  [ "${#paths[@]}" -gt 0 ] || return 0
   nimbus_bin="$(nix-build "$nix_dir" -A nimbus --no-out-link)/bin/nimbus"
-  mapfile -t paths < <(nix-store --query --requisites /tmp/result)
   echo "noir-nix: pushing ${#paths[@]} store paths to $NIMBUS_CACHE" >&2
   "$nimbus_bin" push "$NIMBUS_CACHE" "${paths[@]}" >&2 ||
     echo "noir-nix: warning: the build succeeded but pushing it to the Nimbus cache failed" >&2

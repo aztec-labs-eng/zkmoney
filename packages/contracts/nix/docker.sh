@@ -1,4 +1,4 @@
-# Sourced by build.sh and update-git-deps.sh: runs in-container.sh in the pinned nixos/nix image with the repository
+# Sourced by build.sh and update-lock.sh: runs in-container.sh in the pinned nixos/nix image with the repository
 # read-only at /repo. The image's /nix is a named volume, so this machine's Nix store, and with it every build, outlives
 # the container.
 

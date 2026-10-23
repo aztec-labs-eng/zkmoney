@@ -213,17 +213,21 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
   PACKAGE_DIRS+=("$CONTRACT_DIR")
 done
 
-# NOIR_NIX=1 compiles NIX_CONTRACTS, the slowest to compile, with Nix in Docker
+# NOIR_NIX=1 compiles every contract package with Nix in Docker
 # (packages/contracts/nix), reusing a build of the same inputs from this
 # machine's Nix store or the Nimbus cache. Codegen and the copy below run as for
-# every other package. See docs/conventions/noir-nix-build.md.
-NIX_CONTRACTS=(oxide_token_contract claim_fpc broadcaster_contract test_token)
+# every other package. Development machines only: CI and the deploy workflows
+# compile on the host. See docs/conventions/noir-nix-build.md.
 NIX_BUILT=()
 if [[ "${NOIR_NIX:-0}" == "1" ]]; then
+  if [[ -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ]]; then
+    echo "ERROR: NOIR_NIX=1 is for development machines; CI and deployments compile on the host. Unset NOIR_NIX."
+    exit 1
+  fi
   NIX_SPEC=""
   for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
     CONTRACT_NAME=$(basename "$CONTRACT_DIR")
-    if [[ " ${NIX_CONTRACTS[*]} " == *" $CONTRACT_NAME "* ]]; then
+    if [[ "$(get_nargo_type "$CONTRACT_DIR/Nargo.toml")" == "contract" ]]; then
       ARGS=$(compile_args "$CONTRACT_NAME")
       NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\",\"args\":[\"${ARGS// /\",\"}\"]}"
       NIX_BUILT+=("$CONTRACT_NAME")

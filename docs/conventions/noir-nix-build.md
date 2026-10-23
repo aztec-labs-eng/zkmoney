@@ -4,23 +4,17 @@ title: Compiling Noir contracts with Nix
 
 # Compiling Noir contracts with Nix
 
-`NOIR_NIX=1 pnpm build-contracts` compiles the slowest Noir contracts with Nix, in Docker, instead of with the host's `aztec compile`. A package whose inputs Nix has already built, on this machine or on any machine that pushed to the Nimbus cache, is fetched instead of compiled. Codegen, the injectable-artifact transform and the copy into `packages/contracts/src/artifacts` run as for every other package. Without the flag nothing changes.
+`NOIR_NIX=1 pnpm build-contracts` compiles every Noir contract package with Nix, in Docker, instead of with the host's `aztec compile`. A package whose inputs Nix has already built, on this machine or on any machine that pushed to the Nimbus cache, is fetched instead of compiled. Codegen, the injectable-artifact transform and the copy into `packages/contracts/src/artifacts` run on the host as without the flag. Without the flag nothing changes.
 
 The code is `packages/contracts/nix/`; `scripts/build_contracts.sh` routes packages to it.
 
-## Which contracts
+## Where it runs
 
-`NIX_CONTRACTS` in `scripts/build_contracts.sh`: the four that dominate a cold build. Measured on an 8-core Linux VM, a cold `pnpm build-contracts` took 266 s, 258 s of it in the per-package loop:
+Only where `NOIR_NIX=1` is set: development machines, such as Conductor cloud workspaces with the variable in their environment. CI and the staging and production deploy workflows compile on the host, so the artifacts they deploy never come from Nimbus. `build_contracts.sh` refuses `NOIR_NIX=1` when `CI` or `GITHUB_ACTIONS` is set.
 
-| Package | Seconds | nargo compile | `nargo test --list-tests` | bb (transpile, VKs) | codegen and other |
-| --- | --- | --- | --- | --- | --- |
-| oxide_token_contract | 43.2 | 33.8 | 3.7 | 3.1 | 2.6 |
-| claim_fpc | 28.9 | 18.8 | 4.9 | 2.7 | 2.5 |
-| broadcaster_contract | 20.9 | 12.9 | 3.3 | 1.7 | 2.9 |
-| test_token | 20.8 | 14.7 | 3.1 | 0.8 | 2.2 |
-| the other twelve | 144.3 | 85.1 | 31.4 | 5.1 | 22.7 |
+## Which packages
 
-No other package takes more than 17 s. To route one more contract, add its directory name to `NIX_CONTRACTS`; if it names a git dependency `lock.json` lacks, the build stops and says to run `update-lock.sh`. Circuits (`aztec-nargo compile`) are not routed.
+Every package `build_contracts.sh` selects whose `Nargo.toml` has `type = "contract"`, the vendored oxide contracts included, in one `nix-build`, so the packages that miss every cache compile in parallel. A new contract package needs no change here; if it names a git dependency `lock.json` lacks, the build stops and says to run `update-lock.sh`. The circuits (`aztec-nargo compile`), codegen and the artifact transform run on the host.
 
 ## The cache key
 
@@ -40,7 +34,7 @@ Derivations are evaluated for `x86_64-linux` on every machine, and `docker.sh` r
 
 The derivation runs the toolchain's own `aztec compile` from the npm release aztec-up installs, with the nargo release aztec-up installs (the same binary). Evaluation fails when the pins drift apart: nargo must be the version Aztec's `versions` file names for the release, `package-lock.json` must resolve the pinned `@aztec/aztec`, and the root `update-versions` script must target it.
 
-The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here. For all four contracts the contract class ids computed by `@aztec/stdlib` match the host build's.
+The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here. For every contract the class id `@aztec/stdlib` computes matches the host build's.
 
 ## Docker
 
@@ -50,21 +44,22 @@ The Nix sandbox needs namespaces only a privileged container gets, so the contai
 
 ## Nimbus
 
-With `NIMBUS_ENDPOINT`, `NIMBUS_CACHE`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` set, Nix also substitutes from that Nimbus cache, checking signatures against the public key, and the build pushes the contract outputs it used. The toolchain and dependencies are not pushed. `NOIR_NIX_PUSH=0` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered.
+With `NIMBUS_ENDPOINT`, `NIMBUS_CACHE`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` set, Nix also substitutes from that Nimbus cache, checking signatures against the public key, and the build pushes the contract outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `NOIR_NIX_PUSH=0` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered.
 
-The npm dependencies are one fetch because the Nimbus cache answered HTTP 520, or stalled, under the ~1,100 parallel lookups one fetch per tarball needs.
+The npm dependencies are one fetch because one fetch per tarball means ~1,100 store paths, so ~1,100 `.narinfo` lookups per substituter on every cold build, under which the Nimbus cache answered HTTP 520 or stalled.
 
-Measured for the four contracts on the same VM:
+Measured on an 8-core Linux VM, `pnpm build-contracts` with `SKIP_CONTRACTS_DIST_REBUILD=1`, in seconds:
 
-| Run | Seconds |
-| --- | --- |
-| Host `aztec compile`, cold | 114 |
-| Nix, empty store and cache (builds the toolchain too) | 85 |
-| Nix, empty store, Nimbus hit | 22 |
-| Nix, local store hit | 1 |
-| `NOIR_NIX=1 pnpm build-contracts`, local hit, against 266 for the plain build | 158 |
+| Run | Whole build | Nix step |
+| --- | --- | --- |
+| Without `NOIR_NIX` | 258 | — |
+| Ten contracts compiled and the toolchain built, three in the local store | 197 | 130 |
+| Empty Nix volume, all thirteen from Nimbus | 81 | 27 |
+| All thirteen in the local store | 59 | 3 |
+
+The rest runs on the host: codegen and the transform, about 2 s a contract, and the circuits, about 30 s, most of it `zkJWT`. On an empty volume Docker first copies the image's `/nix` into it, about 12 s of the Nix step.
 
 ## Updating
 
-- New git dependency, or a new package routed to Nix: `packages/contracts/nix/update-lock.sh <package dir>...`. Existing entries keep their hashes.
-- Aztec bump: set `aztecVersion`, `noirVersion` and the `versions` and nargo hashes in `default.nix`, run `npm install --package-lock-only --ignore-scripts` in `aztec-toolchain/`, then `update-lock.sh` with the routed packages, which refreshes `aztecToolchainNpmDeps` too.
+- New git dependency: `packages/contracts/nix/update-lock.sh <package dir>...` with the packages that name it. Existing entries keep their hashes.
+- Aztec bump: set `aztecVersion`, `noirVersion` and the `versions` and nargo hashes in `default.nix`, run `npm install --package-lock-only --ignore-scripts` in `aztec-toolchain/`, then `update-lock.sh` with every contract package, which refreshes `aztecToolchainNpmDeps` too.
