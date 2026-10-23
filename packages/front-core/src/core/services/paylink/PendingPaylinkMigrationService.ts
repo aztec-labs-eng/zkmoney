@@ -15,6 +15,7 @@ import {
   type Transaction,
 } from "src/types/transactions"
 import { logger } from "src/utils/logger"
+import { bestEffort } from "../../../engine/errors"
 import type { Notifications } from "../../../engine/notifications"
 import {
   PendingPaylinkMigrationStore,
@@ -203,12 +204,16 @@ export class PendingPaylinkMigrationService {
       await store.set(this.resolved(record, "claimed"))
       return
     }
-    await notifications.record({
-      id,
-      at: this.now(),
-      kind: "reclaimable",
-      data: { txHash: row.txHash },
-    })
+    // A notice that fails to save is recorded on the next reconcile; the other links still run.
+    await bestEffort(
+      "unknown",
+      notifications.record({
+        id,
+        at: this.now(),
+        kind: "reclaimable",
+        data: { txHash: row.txHash },
+      }),
+    )
   }
 
   private derive(

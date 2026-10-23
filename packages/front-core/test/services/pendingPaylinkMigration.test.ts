@@ -87,6 +87,29 @@ describe("PendingPaylinkMigrationService", () => {
     expect(notices(notifications).map((n) => n.id)).toEqual(["paylink:reclaimable:0xother"])
   })
 
+  it("records the other links' notices when one fails to save", async () => {
+    const other = row({ txHash: "0xOther" })
+    const store = new PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
+    const bell = createNotifications(createMemoryKv())
+    const notifications: Notifications = {
+      ...bell,
+      record: (event) =>
+        event.id === "paylink:reclaimable:0xrow"
+          ? Promise.reject(new Error("disk"))
+          : bell.record(event),
+    }
+    const service = new PendingPaylinkMigrationService({
+      store,
+      notifications,
+      accountTransactions: async () => [row(), other],
+      checkSpent: unspent,
+      now: () => NOW_MS,
+    })
+    await service.recordPending([row(), other])
+    await service.reconcile(UNTIL + 10)
+    expect(notices(bell).map((n) => n.id)).toEqual(["paylink:reclaimable:0xother"])
+  })
+
   it("leaves no record or reclaim notice when a retirement lands during reconciliation", async () => {
     let reached!: () => void
     let release!: () => void
