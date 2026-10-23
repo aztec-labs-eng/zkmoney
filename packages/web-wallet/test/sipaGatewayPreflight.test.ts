@@ -1,9 +1,10 @@
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 /**
  * The gateway's last check runs immediately before any transfer request, on the injected-wallet path and on the
  * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing. With the
  * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer.
  */
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import { createPortalCapacityStore, type PortalCapacityStore } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
@@ -146,8 +147,8 @@ describe("sipaGateway deposit preflight", () => {
     await send(preflight, beforeApprove)
     expect(order).toEqual(["balance", "preflight", "handoff", "preflight"])
     expect(preflight).toHaveBeenLastCalledWith({ feeDisplay: "0.5" })
-    // The bridge client records the approval; the gateway only hands the caller's hook through.
-    expect(bridge.submit.mock.calls[0]![0]).toMatchObject({ beforeApprove })
+    await bridge.submit.mock.calls[0]![0].beforeApprove("submission")
+    expect(beforeApprove).toHaveBeenCalledWith("submission")
     const { display } = bridge.submit.mock.calls[0]![0] as {
       display: { lines: [string, string][] }
     }
@@ -242,5 +243,61 @@ describe.each([
     bridge.active = true
     await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
     expect(bridge.submit).not.toHaveBeenCalled()
+  })
+})
+
+describe("deposit maintenance cutoff", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("refuses a deposit started from a form opened before the cutoff", async () => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+    await expect(send(async () => {})).rejects.toThrow("maintenance")
+    expect(writes).toEqual([])
+  })
+
+  it("rechecks after asynchronous preflight before the connected wallet request", async () => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT - 1)
+    await expect(
+      send(async () => {
+        vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+      }),
+    ).rejects.toThrow("maintenance")
+    expect(writes).toEqual([])
+  })
+
+  it("rechecks after the desktop approval record is written", async () => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT - 1)
+    bridge.active = true
+    const approved = vi.fn()
+    bridge.submit.mockImplementation(
+      async ({ beforeApprove }: { beforeApprove: (id: string) => Promise<void> }) => {
+        await beforeApprove("submission")
+        approved()
+        return HASH
+      },
+    )
+    await expect(
+      send(
+        async () => {},
+        async () => {
+          vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+        },
+      ),
+    ).rejects.toThrow("maintenance")
+    expect(approved).not.toHaveBeenCalled()
+  })
+
+  it("refuses a pre-opened desktop helper at its approval check", async () => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT - 1)
+    bridge.active = true
+    const approved = vi.fn()
+    bridge.submit.mockImplementation(async ({ recheck }: { recheck: () => Promise<void> }) => {
+      vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+      await recheck()
+      approved()
+      return HASH
+    })
+    await expect(send(async () => {})).rejects.toThrow("maintenance")
+    expect(approved).not.toHaveBeenCalled()
   })
 })

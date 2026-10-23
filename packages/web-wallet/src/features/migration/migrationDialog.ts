@@ -1,3 +1,9 @@
+import {
+  withdrawalsOnly,
+  WITHDRAWALS_ONLY_TITLE,
+  WITHDRAWALS_ONLY_MESSAGE,
+} from "../withdrawalsOnly"
+import { showErrorModal } from "../../errors/errorModal"
 /**
  * Reaches the migration dialog from outside `MigrationDetectionMount`: a request to open it, and
  * where the account's upgrade stands, which the mount derives and nothing persists.
@@ -45,6 +51,10 @@ export type MigrationDialogReason = "residuals" | { action: WalletAction; then?:
 
 /** Opens the dialog, even after the session's "Later". */
 export function openMigrationDialog(reason?: MigrationDialogReason): void {
+  if (withdrawalsOnly()) {
+    showErrorModal({ title: WITHDRAWALS_ONLY_TITLE, message: WITHDRAWALS_ONLY_MESSAGE })
+    return
+  }
   requestReason = reason
   requests.set(requests.get() + 1)
 }

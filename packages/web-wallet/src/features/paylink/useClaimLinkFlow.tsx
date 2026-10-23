@@ -1,3 +1,4 @@
+import { withdrawalsOnly, useWithdrawalsOnly } from "../withdrawalsOnly"
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
@@ -197,6 +198,7 @@ export function useClaimLinkFlow(
   const claimDeps = usePaylinkDeps()
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const guard = useActionGuard()
+  const restricted = useWithdrawalsOnly()
   const upgradeFirst = useActionVerdict("claim") !== "open"
 
   // Claim-funnel top for the Home handoff surface — /link redirects signed-in visitors here
@@ -412,6 +414,7 @@ export function useClaimLinkFlow(
    * start off this tab's earlier read.
    */
   const claim = (auto = false, fundRegistration = continuation !== null): boolean => {
+    if (withdrawalsOnly()) return false
     if (
       !fragment ||
       !link ||
@@ -915,7 +918,7 @@ export function useClaimLinkFlow(
             : LINK_STATUS_LABEL[link.status]
         }
         error={failure}
-        claimable={fundQuote?.covers === true && offeredWait === 0 && !running}
+        claimable={!restricted && fundQuote?.covers === true && offeredWait === 0 && !running}
         onClaim={fundAndClaim}
         // Close keeps the link: the hero leads back to this review.
         onClose={onDone}
@@ -929,7 +932,7 @@ export function useClaimLinkFlow(
         onRetryRead={offerRetry ? retryRead : undefined}
         onClose={dismiss}
         onClaim={() => guard("claim", () => void claim())}
-        onClaimToL1={() => guard("claim", () => setL1Open(true))}
+        onClaimToL1={() => (restricted ? setL1Open(true) : guard("claim", () => setL1Open(true)))}
       />
     )
 

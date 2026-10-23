@@ -46,6 +46,8 @@ import {
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { SponsoredRailReadinessMount } from "./features/onboarding/sponsoredRailReadiness"
+import { WithdrawalsOnlyNotice } from "./features/WithdrawalsOnlyNotice"
+import { useWithdrawalsOnly } from "./features/withdrawalsOnly"
 import { useActionVerdict, type WalletAction } from "./features/actionGate"
 import { openMigrationDialog } from "./features/migration/migrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate"
@@ -315,11 +317,12 @@ function WalletGate() {
   const location = useLocation()
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const claimPending = useNameClaimPending()
+  const restricted = useWithdrawalsOnly()
   if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
   // name claim is pending, /connect goes back to Home, so the replay waits for the claim.
-  if (!claimPending && location.pathname !== "/connect" && hasConnectStash()) {
+  if (!restricted && !claimPending && location.pathname !== "/connect" && hasConnectStash()) {
     return <Navigate to="/connect" replace />
   }
   return (
@@ -339,7 +342,7 @@ function WalletGate() {
       </WebSavingsProvider>
       {/* Where the account's upgrade stands, and its dialog on request. Last so the dialog stacks
           above any route-level sheet (same z-index, later in DOM). */}
-      <MigrationDetectionMount />
+      {!restricted && <MigrationDetectionMount />}
     </UnlockGate>
   )
 }
@@ -361,6 +364,8 @@ export function ActionGate({ action }: { action: WalletAction }) {
   switch (verdict) {
     case "open":
       return <Outlet />
+    case "withdrawals-only":
+      return <WithdrawalsOnlyNotice />
     case "holding":
     case "checking":
       return <BootSplash inShell />

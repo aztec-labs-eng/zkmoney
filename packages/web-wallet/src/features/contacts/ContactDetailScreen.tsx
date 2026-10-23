@@ -697,7 +697,7 @@ export function ContactDetailScreen() {
                 title={submitting ? "Requesting…" : "Request"}
                 style={{ flex: 1 }}
                 isDisabled={!validRequestAmount || submitting}
-                onClick={() => void submitRequest()}
+                onClick={() => guard("receive", () => void submitRequest())}
               />
             </div>
           </div>

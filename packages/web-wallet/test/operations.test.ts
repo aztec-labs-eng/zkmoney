@@ -1,3 +1,4 @@
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 /**
  * One path for every user transaction: an operation is tab-bound until its flow's record holds the
  * hash, and a reload or a takeover settles it either way. A record from before this tab became
@@ -17,7 +18,7 @@ import {
   runOperation,
   tabBoundOperation,
 } from "../src/features/operations/operations"
-import { userFlowActive } from "../src/features/provingGate"
+import { trackBackgroundProve, userFlowActive } from "../src/features/provingGate"
 import { recoverInterrupted } from "../src/features/operations/OperationsMount"
 import { getWithdrawalStore } from "../src/features/withdraw/withdrawGateway"
 import { operationEntry } from "../src/features/operations/operationEntries"
@@ -419,5 +420,70 @@ describe("recoverInterrupted", () => {
     await sendRow("edge", hash)
     await recoverInterrupted(activeSince, now)
     expect(ops.get("edge")).toMatchObject({ state: "sent", txHash: hash })
+  })
+})
+
+describe("maintenance at the operation boundary", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it.each([
+    "send",
+    "paylink-create",
+    "paylink-claim",
+    "paylink-reclaim",
+    "deposit",
+    "request-link",
+    "migration",
+    "migration-arrival",
+    "savings",
+  ] as const)("refuses a pre-opened %s flow", async (flow) => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+    const start = vi.fn(async () => "sent")
+    await expect(
+      runOperation({ operationId: "blocked", flow, summary: "blocked" }, start),
+    ).rejects.toThrow("maintenance")
+    expect(start).not.toHaveBeenCalled()
+    expect(getOperationStore().get("blocked")).toBeNull()
+  })
+
+  it("rechecks a send queued before the cutoff behind a background proof", async () => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT - 1)
+    let release!: () => void
+    const background = trackBackgroundProve(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    )
+    const start = vi.fn(async () => "sent")
+    const pending = runOperation({ operationId: "queued", flow: "send", summary: "queued" }, start)
+    const refused = expect(pending).rejects.toThrow("maintenance")
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+    release()
+    await background
+    await refused
+    expect(start).not.toHaveBeenCalled()
+    expect(getOperationStore().get("queued")).toBeNull()
+  })
+
+  it("blocks an automatic upgrade step after the cutoff", async () => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+    const start = vi.fn(async () => "sent")
+    await expect(
+      runBackgroundOperation(
+        { operationId: "upgrade", flow: "migration", summary: "upgrade" },
+        start,
+      ),
+    ).rejects.toThrow("maintenance")
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it.each(["withdraw", "paylink-claim-l1"] as const)("runs %s after the cutoff", async (flow) => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT + 1)
+    const start = vi.fn(async () => "sent")
+    await expect(
+      runOperation({ operationId: flow, flow, summary: "withdrawal" }, start),
+    ).resolves.toBe("sent")
+    expect(start).toHaveBeenCalledOnce()
   })
 })

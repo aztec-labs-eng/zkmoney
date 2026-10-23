@@ -1,3 +1,5 @@
+import { assertBeforeCutoff, useWithdrawalsOnly } from "../../withdrawalsOnly"
+import { WithdrawalsOnlyGate, WithdrawalsOnlyNotice } from "../../WithdrawalsOnlyNotice"
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
 import {
@@ -177,6 +179,7 @@ export function DepositAddressRow({
   /** Said on every copy while capacity is zero or unconfirmed. */
   capacityWarning?: string
 }) {
+  const restricted = useWithdrawalsOnly()
   const { copied, copy } = useCopy()
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? hold
@@ -187,6 +190,7 @@ export function DepositAddressRow({
   useEffect(() => {
     reportRegistrationDepositShown(address)
   }, [address])
+  if (restricted) return <WithdrawalsOnlyNotice />
   return (
     <>
       <div className="ww-send-to">
@@ -260,7 +264,9 @@ export function DepositPayBlock({
   return (
     <>
       {note}
-      <ConnectedWalletPay {...target} />
+      <WithdrawalsOnlyGate>
+        <ConnectedWalletPay {...target} />
+      </WithdrawalsOnlyGate>
     </>
   )
 }
@@ -380,6 +386,7 @@ function ConnectedWalletPay({
         request = prompt.begin()
         setPayment(key, { state: "sending" })
         const { walletClient, account, chain } = await getL1Clients(chainId, l1.account!)
+        assertBeforeCutoff()
         hash = await walletClient.writeContract({
           address: pick.address ?? token,
           abi: erc20Abi,

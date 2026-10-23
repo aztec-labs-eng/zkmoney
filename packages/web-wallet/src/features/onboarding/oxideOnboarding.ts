@@ -1,3 +1,4 @@
+import { assertBeforeCutoff } from "../withdrawalsOnly"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
@@ -845,6 +846,7 @@ export async function redeemLinkedGoldenTicket(
   ticket: TicketSignupStash | null,
   onProving?: () => void,
 ): Promise<TicketRedemption> {
+  assertBeforeCutoff()
   if (!ticket) return "none"
   if (!wallet) throw new Error("wallet is still starting, try again in a moment")
   const outcome = await redeemGoldenTicketForLink({
@@ -853,7 +855,10 @@ export async function redeemLinkedGoldenTicket(
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
     covers: linkCoversTicketBurn,
-    onProving,
+    onProving: () => {
+      assertBeforeCutoff()
+      onProving?.()
+    },
   })
   if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
   switch (outcome.status) {
@@ -953,6 +958,7 @@ export async function claimTag(
   ticket: TicketSignupStash | null = null,
   linkDeposit?: LinkDeposit,
 ): Promise<ClaimTagOutcome> {
+  assertBeforeCutoff()
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
@@ -1035,6 +1041,7 @@ export async function claimTag(
   const accountService = deps.accountService
   deps.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+      assertBeforeCutoff()
       // The session checks the name and account on L1 before requesting terms. Redeeming here
       // avoids spending a ticket on an account that already owns a name or on a taken name.
       ticketUnavailable =
@@ -1042,6 +1049,7 @@ export async function claimTag(
           onStage?.("ticket_prove"),
         )) === "unavailable"
       if (ticket) onStage?.("reserve")
+      assertBeforeCutoff()
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord)
         assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))

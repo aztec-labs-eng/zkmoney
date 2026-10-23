@@ -1,9 +1,16 @@
 /**
  * Whether the signed-in account may start an action now, and why not. One policy for the action
  * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
- * then the sponsored rail. A deposit stays open to the registration that owes it.
+ * then the sponsored rail. The maintenance cutoff blocks every action except withdrawals.
  */
 import { useCallback, useEffect, useRef } from "react"
+import {
+  withdrawalsOnly,
+  useWithdrawalsOnly,
+  WITHDRAWALS_ONLY_TITLE,
+  WITHDRAWALS_ONLY_MESSAGE,
+} from "./withdrawalsOnly"
+import { showErrorModal } from "../errors/errorModal"
 import { isDemoMode } from "../dev/demoFlag"
 import { useUpgradeLock } from "./migration/upgradeLock"
 import { loadWalletIdentity } from "./identity/walletIdentity"
@@ -25,6 +32,7 @@ export type WalletAction =
   | "claim"
 
 /**
+ * - `withdrawals-only`: maintenance allows only withdrawals to L1.
  * - `name`: the account needs a name first.
  * - `home`: the tag claim is still landing; Home shows how far it is.
  * - `upgrade`: the account must upgrade first.
@@ -34,6 +42,7 @@ export type WalletAction =
  */
 export type ActionVerdict =
   | "open"
+  | "withdrawals-only"
   | "name"
   | "home"
   | "upgrade"
@@ -69,11 +78,13 @@ const NEEDS: Record<WalletAction, { name?: true; claim?: true; rail?: true }> = 
 }
 
 export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdict {
+  const restricted = withdrawalsOnly()
+  if (restricted && action !== "withdraw") return "withdrawals-only"
   const needs = NEEDS[action]
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
   if (needs.claim && s.claimPending) return "home"
-  const upgrade = s.demo ? undefined : upgradeVerdict(s)
+  const upgrade = s.demo || restricted ? undefined : upgradeVerdict(s)
   if (upgrade) return upgrade
   if (!needs.rail || s.demo) return "open"
   if (s.railPending === undefined) return "checking"
@@ -108,6 +119,7 @@ export function upgradeVerdict({
 }
 
 export function useActionState(): ActionState {
+  useWithdrawalsOnly()
   const identity = loadWalletIdentity()
   const lock = useUpgradeLock(identity?.address)
   return {
@@ -144,9 +156,19 @@ export function useActionGuard(): (action: WalletAction, run: () => void) => voi
   }, [])
   return useCallback((action, run) => {
     const verdict = actionVerdict(action, state.current)
-    if (verdict === "upgrade") openMigrationDialog({ action })
+    if (verdict === "withdrawals-only")
+      showErrorModal({ title: WITHDRAWALS_ONLY_TITLE, message: WITHDRAWALS_ONLY_MESSAGE })
+    else if (verdict === "upgrade") openMigrationDialog({ action })
     else if (verdict === "holding")
-      openMigrationDialog({ action, then: () => mounted.current && run() })
+      openMigrationDialog({
+        action,
+        then: () => {
+          if (!mounted.current) return
+          if (withdrawalsOnly() && action !== "withdraw")
+            showErrorModal({ title: WITHDRAWALS_ONLY_TITLE, message: WITHDRAWALS_ONLY_MESSAGE })
+          else run()
+        },
+      })
     else run()
   }, [])
 }

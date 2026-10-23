@@ -1,3 +1,5 @@
+import { MemoryRouter } from "react-router-dom"
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -578,4 +580,32 @@ describe("MoveFundsSheet, confirm step", () => {
     expect(handOff).toHaveBeenCalled()
     expect(handOff.mock.lastCall?.[0]).not.toHaveProperty("until")
   })
+})
+
+describe("Savings maintenance", () => {
+  it.each(["in", "out"] as const)(
+    "replaces an open move %s with a notice at the cutoff",
+    async (direction) => {
+      vi.setSystemTime(WITHDRAWALS_ONLY_AT - 1_000)
+      act(() =>
+        root.render(
+          <MemoryRouter>
+            <MoveFundsSheet direction={direction} onClose={() => {}} />
+          </MemoryRouter>,
+        ),
+      )
+      type("10")
+      await settle()
+      expect(button("Review").disabled).toBe(false)
+      act(() => button("Review").click())
+      expect(host.textContent).toContain("Confirm move")
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+      expect(host.textContent).toContain("maintenance")
+      expect(host.textContent).not.toContain("Confirm move")
+      expect(host.querySelector('a[href="/withdraw"]')).not.toBeNull()
+      expect(state.move).not.toHaveBeenCalled()
+    },
+  )
 })

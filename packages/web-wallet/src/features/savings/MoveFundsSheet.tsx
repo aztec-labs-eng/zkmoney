@@ -1,3 +1,5 @@
+import { useWithdrawalsOnly } from "../withdrawalsOnly"
+import { WithdrawalsOnlyNotice } from "../WithdrawalsOnlyNotice"
 import { useEffect, useRef, useState } from "react"
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -101,6 +103,7 @@ export function MoveFundsSheet({
   initialAmount?: string
   onClose: () => void
 }) {
+  const restricted = useWithdrawalsOnly()
   const { position, quote, move } = useSavings()
   const { walletAsset, assetsLoaded } = useBalance()
   const [direction, setDirection] = useState(initialDirection)
@@ -301,6 +304,13 @@ export function MoveFundsSheet({
     onClose()
   }
   const dismiss = phase === "working" ? undefined : onClose
+
+  if (restricted && phase !== "working")
+    return (
+      <Modal variant="bare" label="Withdrawals only" onClose={onClose}>
+        <WithdrawalsOnlyNotice />
+      </Modal>
+    )
 
   return (
     <Modal

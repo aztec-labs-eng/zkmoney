@@ -1,6 +1,7 @@
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 vi.mock("../src/features/onboarding/openRegistration", () => ({
   useNameClaimPending: () => false,
@@ -15,6 +16,9 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
 }))
+
+const notices = vi.hoisted(() => vi.fn())
+vi.mock("../src/errors/errorModal", () => ({ showErrorModal: notices }))
 
 const { actionVerdict, useActionGuard } = await import("../src/features/actionGate")
 const { migrationDialogReason, setUpgradeStatus } = await import(
@@ -166,5 +170,71 @@ describe("starting an action from a press", () => {
     run.leave()
     reason.then!()
     expect(run).not.toHaveBeenCalled()
+  })
+})
+
+describe("withdrawal-only maintenance", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT - 1)
+    notices.mockClear()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it.each(ACTIONS)("checks %s before, at, and after the deadline", (action) => {
+    expect(actionVerdict(action, ready)).toBe("open")
+    for (const now of [WITHDRAWALS_ONLY_AT, WITHDRAWALS_ONLY_AT + 1]) {
+      vi.setSystemTime(now)
+      expect(actionVerdict(action, ready)).toBe(action === "withdraw" ? "open" : "withdrawals-only")
+    }
+  })
+
+  it("blocks a registration deposit and the demo as well", () => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+    expect(actionVerdict("deposit", { ...ready, depositOwed: true })).toBe("withdrawals-only")
+    expect(actionVerdict("send", { ...ready, demo: true })).toBe("withdrawals-only")
+  })
+
+  it("keeps old-wallet withdrawals open when an upgrade is offered", () => {
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+    expect(actionVerdict("withdraw", { ...ready, upgrade: "offered" })).toBe("open")
+  })
+
+  it("rechecks a press from an open form and shows the maintenance notice", () => {
+    let guard!: ReturnType<typeof useActionGuard>
+    function Probe() {
+      guard = useActionGuard()
+      return null
+    }
+    const root = createRoot(document.createElement("div"))
+    act(() => root.render(createElement(Probe)))
+    const run = vi.fn()
+    // No render or timer callback between the time change and the press.
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+    act(() => guard("deposit", run))
+    expect(run).not.toHaveBeenCalled()
+    expect(notices).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("maintenance") }),
+    )
+    act(() => root.unmount())
+  })
+
+  it("rechecks an action held by an upgrade sheet", () => {
+    setUpgradeStatus({ state: "checking", registration: false })
+    let guard!: ReturnType<typeof useActionGuard>
+    function Probe() {
+      guard = useActionGuard()
+      return null
+    }
+    const root = createRoot(document.createElement("div"))
+    act(() => root.render(createElement(Probe)))
+    const run = vi.fn()
+    act(() => guard("send", run))
+    const reason = migrationDialogReason() as { then?: () => void }
+    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+    act(() => reason.then!())
+    expect(run).not.toHaveBeenCalled()
+    expect(notices).toHaveBeenCalledOnce()
+    act(() => root.unmount())
   })
 })

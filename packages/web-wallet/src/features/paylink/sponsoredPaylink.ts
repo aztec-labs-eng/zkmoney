@@ -1,3 +1,4 @@
+import { assertBeforeCutoff } from "../withdrawalsOnly"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
@@ -691,6 +692,7 @@ async function createSponsoredLinkFlow(
     // proving marker around it (the fine-grained sheet is the passkey prompt itself).
     // Inside the try so a cancel thrown from the stage callback fails the pending row.
     onStage?.("proving")
+    assertBeforeCutoff()
     params = await svc.createSponsoredPaylink(
       {
         amount,
@@ -850,13 +852,15 @@ async function claimSponsoredLinkFlow(
     // What follows sends, and is never cut short.
     prepare.clear()
     // The address the burn pays is published before the burn, by the batch or on its own.
+    assertBeforeCutoff()
     if (publish && !publish.calls) {
       await publish.alone()
       publish = undefined
     }
     burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
-    const send = (broadcasts?: ContractFunctionInteraction[]) =>
-      svc.claimSponsoredPaylink(params, sponsor, {
+    const send = (broadcasts?: ContractFunctionInteraction[]) => {
+      assertBeforeCutoff()
+      return svc.claimSponsoredPaylink(params, sponsor, {
         operationId,
         ...(isEmail ? { zkProof } : {}),
         ...(voucherRail
@@ -872,6 +876,7 @@ async function claimSponsoredLinkFlow(
           : {}),
         ...(broadcasts ? { broadcasts } : {}),
       })
+    }
     try {
       try {
         txHash = await send(publish?.calls)
@@ -1601,6 +1606,7 @@ async function recoverSponsoredLinkFlow(
   })
   let txHash: string
   try {
+    assertBeforeCutoff()
     txHash = await svc.refundSponsoredPaylink(params, sponsor, {
       operationId,
     })

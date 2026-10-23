@@ -16,6 +16,16 @@ the sdk's
 [`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawFinalizationCall.ts).
 
 
+## Old-wallet maintenance cutoff
+
+The v5 web wallet enters maintenance at **Monday, October 26, 2026, 07:50 UTC** (`2026-10-26T07:50:00Z`). Its shared policy uses the device clock. Open tabs update at the deadline and recheck after focus, page restore, or a visibility change. Blocked actions show a maintenance notice and the wallet keeps a withdrawal link.
+
+After the cutoff, users can withdraw to L1, including paylink cash-outs. Login, account switching, balances, history, and withdrawal navigation remain available. Deposits, receives, sends, requests, paylink creation, L2 claims, paylink refunds, upgrades, and both Savings directions stop. Savings “Move out” deposits into the old Main account, so it is also blocked.
+
+Action routes and submission guards share the cutoff. Queued operations recheck before their flow starts. Deposit transfers recheck before the wallet request or desktop approval. The wallet does not cancel a signing or proving call already in progress. Tracking and L1 withdrawal recovery continue.
+
+This restriction requires users to load the updated v5 release before the deadline. Older loaded code cannot enforce this policy. HTML cache invalidation cannot replace JavaScript inside an open tab. The policy does not restrict the v6 wallet, change contracts, stop external token transfers, or prevent transfers to an existing deposit address.
+
 ## End-to-end flow
 
 ```text

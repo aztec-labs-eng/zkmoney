@@ -1,3 +1,4 @@
+import { WithdrawalsOnlyGate } from "../WithdrawalsOnlyNotice"
 import { ModalFrame } from "../../ui/Modal"
 import {
   useCallback,
@@ -434,7 +435,15 @@ export interface OnboardingScreenProps {
 // One start per page load: /claim and the Home draft it hands to are one signup.
 let startedReported = false
 
-export function OnboardingScreen({
+export function OnboardingScreen(props: OnboardingScreenProps) {
+  return (
+    <WithdrawalsOnlyGate>
+      <OnboardingFlow {...props} />
+    </WithdrawalsOnlyGate>
+  )
+}
+
+function OnboardingFlow({
   embedded = false,
   draftTag,
   ticketSignup = false,

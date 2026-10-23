@@ -1,3 +1,10 @@
+import { showErrorModal } from "../../errors/errorModal"
+import {
+  withdrawalsOnly,
+  useWithdrawalsOnly,
+  WITHDRAWALS_ONLY_MESSAGE,
+  WITHDRAWALS_ONLY_TITLE,
+} from "../withdrawalsOnly"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -85,6 +92,7 @@ export function PaylinkVisitorScreen({
   /** Reads the link's status again. */
   onRetryStatus: () => void
 }) {
+  const restricted = useWithdrawalsOnly()
   const navigate = useNavigate()
   const { state: routeState } = useLocation()
   const { obsidionWallet } = useAztecContext()
@@ -216,6 +224,7 @@ export function PaylinkVisitorScreen({
    * False when the signup cannot start yet.
    */
   const startSignup = (paid = false): boolean => {
+    if (withdrawalsOnly()) return false
     if (offer === undefined || voucherUnread) return false
     const ticket = canCashOut && (paid || !!offer)
     if (!paid && eligibility !== undefined && eligibility !== "eligible") return false
@@ -349,10 +358,18 @@ export function PaylinkVisitorScreen({
               // Until the offer, voucher and amount are read the button promises nothing: a click
               // here would have to pick the paid signup for a visitor the link may be about to pay
               // for. A read that failed is not a confirmed absence, so the click retries it.
-              disabled: signup || accountChecking || thresholdNote !== undefined,
-              onClick: accountRetry ?? (() => startSignup()),
+              disabled: !restricted && (signup || accountChecking || thresholdNote !== undefined),
+              onClick: restricted
+                ? () =>
+                    showErrorModal({
+                      title: WITHDRAWALS_ONLY_TITLE,
+                      message: WITHDRAWALS_ONLY_MESSAGE,
+                    })
+                : accountRetry ?? (() => startSignup()),
               pending: accountChecking,
-              note: accountRetry
+              note: restricted
+                ? WITHDRAWALS_ONLY_MESSAGE
+                : accountRetry
                 ? "Couldn't check what this link pays for. Tap to try again."
                 : accountChecking
                 ? ACCOUNT_CHECKING_NOTE

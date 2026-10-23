@@ -1,3 +1,4 @@
+import { assertBeforeCutoff } from "../withdrawalsOnly"
 /**
  * Savings for the browser: the profile's sUSDS asset composed over the rails a withdrawal uses. A
  * move burns into a Sky escrow through `runBurn`; Main's relayer releases and runs the escrow; the
@@ -396,6 +397,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         await moves.put(moveOf(record))
       },
       burn: () => {
+        assertBeforeCutoff()
         onStage("proving")
         return sourceToken.exitToL1PrivateSponsored(
           build.escrowOptions.escrow,

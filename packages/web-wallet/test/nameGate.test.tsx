@@ -1,3 +1,4 @@
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -97,6 +98,32 @@ describe("gates on the wallet's flows", () => {
         </MemoryRouter>,
       )
     })
+
+  describe("maintenance cutoff", () => {
+    it.each(["send", "receive", "deposit", "link", "savings", "claim"] as const)(
+      "replaces an open %s route at the deadline",
+      (action) => {
+        vi.useFakeTimers()
+        vi.setSystemTime(WITHDRAWALS_ONLY_AT - 1_000)
+        loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "alice" })
+        mount(action, action)
+        expect(host.textContent).toContain(`${action} screen`)
+        act(() => vi.advanceTimersByTime(1_000))
+        expect(host.textContent).not.toContain(`${action} screen`)
+        expect(host.textContent).toContain("maintenance")
+        expect(host.querySelector('a[href="/withdraw"]')).not.toBeNull()
+      },
+    )
+
+    it("preserves the withdrawal route when maintenance starts", () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(WITHDRAWALS_ONLY_AT - 1_000)
+      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "alice" })
+      mount("withdraw", "withdraw")
+      act(() => vi.advanceTimersByTime(1_000))
+      expect(host.textContent).toContain("withdraw screen")
+    })
+  })
 
   describe("name gate", () => {
     it("blocks the attempt, and says why, when the account has no name", () => {

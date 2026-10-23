@@ -1,3 +1,4 @@
+import { assertBeforeCutoff } from "../withdrawalsOnly"
 /**
  * Send + request rails to a saved contact. Send is a ClaimFPC-sponsored
  * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
@@ -211,6 +212,7 @@ async function sendResolved(
   // so there is no pre-mine handle to broadcast against.
   let result
   try {
+    assertBeforeCutoff()
     result = await deps.tokenService.sendTokenSponsored(
       AztecAddress.fromStringUnsafe(l2Address),
       args.amountDisplay,
@@ -266,6 +268,7 @@ export async function requestFromContact(
   deps: Pick<ContactPayDeps, "tokenService">,
   args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
+  assertBeforeCutoff()
   const xmtp = getXmtpSender()
   if (!xmtp) {
     throw new Error(xmtpUnavailableMessage(getXmtpUiState()))
@@ -276,6 +279,7 @@ export async function requestFromContact(
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
+  assertBeforeCutoff()
   const status = await new RequestBroadcaster(xmtp).announce({
     recipientXmtpAddress: resolved.xmtpAddress,
     requestId,

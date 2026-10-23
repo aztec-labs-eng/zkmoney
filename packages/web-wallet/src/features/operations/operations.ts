@@ -9,6 +9,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId, onActiveStorageIdChange } from "../../platform/storage/activeStorage"
 import { createExternalState } from "../../lib/externalState"
 import { runUserFlow, trackBackgroundProve } from "../provingGate"
+import { assertOperationBeforeCutoff } from "../withdrawalsOnly"
 import { flowCopy } from "./operationCopy"
 
 /** Named as the analytics `flow` prop, so events about an operation forward as they are. */
@@ -65,13 +66,26 @@ export function runOperation<T>(
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
 ): Promise<T> {
+  try {
+    assertOperationBeforeCutoff(input.flow)
+  } catch (error) {
+    return Promise.reject(error)
+  }
   const store = getOperationStore()
   const begun = store.begin({ ...input, scope: getActiveStorageId() })
   // Awaited inside the gate; this only keeps a failed write from reading as unhandled meanwhile.
   begun.catch(() => {})
   return runUserFlow(async () => {
     await begun
-    return operate(store, input.operationId, run, txHashOf)
+    return operate(
+      store,
+      input.operationId,
+      (op) => {
+        assertOperationBeforeCutoff(input.flow)
+        return run(op)
+      },
+      txHashOf,
+    )
   })
 }
 
@@ -86,8 +100,12 @@ export function runBackgroundOperation<T>(
 ): Promise<T> {
   const store = getOperationStore()
   return trackBackgroundProve(async () => {
+    assertOperationBeforeCutoff(input.flow)
     await store.begin({ ...input, scope: getActiveStorageId(), background: true })
-    return operate(store, input.operationId, run)
+    return operate(store, input.operationId, (op) => {
+      assertOperationBeforeCutoff(input.flow)
+      return run(op)
+    })
   })
 }
 

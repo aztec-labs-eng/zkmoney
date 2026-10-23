@@ -1,3 +1,5 @@
+import { useWithdrawalsOnly } from "../withdrawalsOnly"
+import { WithdrawalsOnlyNotice } from "../WithdrawalsOnlyNotice"
 import { Modal } from "../../ui/Modal"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
@@ -183,7 +185,8 @@ export function RegistrationDepositDetailModal({
   // While the address still takes funds, its only copy is the pay block's, which the limits and
   // capacity gate; the record row shows the address without offering it. Every state that shows
   // the pay block is one of these.
-  const fundingOpen = depositOwed(stage) && !depositAdmitted && !needsRefund
+  const restricted = useWithdrawalsOnly()
+  const fundingOpen = !restricted && depositOwed(stage) && !depositAdmitted && !needsRefund
   const holdEnds = isTerminalRegistrationPhase(record.phase)
     ? undefined
     : reservedUntil(terms, Date.now())
@@ -284,9 +287,14 @@ export function RegistrationDepositDetailModal({
       {sweepTxHash && (
         <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
-      {pay && !depositAdmitted && !needsRefund && (
-        <PayAtAddress address={record.sipaAddress as Address} pay={pay} />
-      )}
+      {pay &&
+        !depositAdmitted &&
+        !needsRefund &&
+        (restricted ? (
+          <WithdrawalsOnlyNotice />
+        ) : (
+          <PayAtAddress address={record.sipaAddress as Address} pay={pay} />
+        ))}
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         The sweep registers the name and bridges what is left after the fee into this wallet.
       </p>

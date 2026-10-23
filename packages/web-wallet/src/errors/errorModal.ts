@@ -1,3 +1,4 @@
+import { WithdrawalsOnlyError, WITHDRAWALS_ONLY_TITLE } from "../features/withdrawalsOnly"
 import { type PasskeyReportEnv, isWedgedTabError, passkeyReportEnvFor } from "@obsidion/passkey-web"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
@@ -72,6 +73,10 @@ export function showReportableError(
   context: string,
   options: { title?: string; message?: string; retry?: ErrorModalPayload["retry"] } = {},
 ): void {
+  if (raw instanceof WithdrawalsOnlyError) {
+    showErrorModal({ title: WITHDRAWALS_ONLY_TITLE, message: raw.message, context })
+    return
+  }
   const outOfMemory = outOfMemoryCopy(raw)
   if (outOfMemory) {
     showErrorModal({ ...outOfMemory, detail: (raw as Error).stack, showReport: true, context })

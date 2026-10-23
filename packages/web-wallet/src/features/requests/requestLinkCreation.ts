@@ -1,3 +1,4 @@
+import { assertBeforeCutoff } from "../withdrawalsOnly"
 import type { Address } from "viem"
 import {
   mintableOrigin,
@@ -39,7 +40,9 @@ export async function createAndStoreRequestLink(
   store: RequestLinkStore,
   originOf: (sipa: string) => Promise<SipaOrigin | undefined> = recordedSipaOrigin,
 ): Promise<MintedRequestLink> {
+  assertBeforeCutoff()
   const origin = input.sipaAddress ? await originOf(input.sipaAddress) : undefined
+  assertBeforeCutoff()
   const minted = mintRequestLink({
     ...input,
     sipaPreimage: input.sipaPreimage ?? (origin && sipaLinkPreimage(origin)),

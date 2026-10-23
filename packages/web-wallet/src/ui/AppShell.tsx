@@ -1,3 +1,4 @@
+import { WithdrawalsOnlyBanner, WithdrawalsOnlyRoutes } from "../features/WithdrawalsOnlyNotice"
 import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
@@ -45,7 +46,10 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
     <ShellRoot>
       {notice}
-      <Outlet />
+      <WithdrawalsOnlyBanner />
+      <WithdrawalsOnlyRoutes>
+        <Outlet />
+      </WithdrawalsOnlyRoutes>
     </ShellRoot>
   )
 }

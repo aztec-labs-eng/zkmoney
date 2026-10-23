@@ -1,3 +1,4 @@
+import { assertBeforeCutoff, withdrawalsOnly } from "../withdrawalsOnly"
 import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classArtifacts"
 /**
  * The SIPA deposit rail for the browser — the realistic L1→L2 funding path
@@ -727,6 +728,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       publishingLimit?: number
     },
   ): Promise<DepositAddress> {
+    assertBeforeCutoff()
     this.bind(wallet)
     const tuple = await getOxideTuple(this.config)
     const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
@@ -811,6 +813,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     tag: string,
     maxAgeMs: number,
   ): Promise<{ address: Address; day: number } | null> {
+    assertBeforeCutoff()
     this.bind(wallet)
     const tuple = await getOxideTuple(this.config)
     const cacheKey = this.addressCacheKey(tuple, tag)
@@ -901,7 +904,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ): Promise<void> {
     void contractService
-    if (this.refilling || Date.now() < this.refillBlockedUntil) return
+    if (withdrawalsOnly() || this.refilling || Date.now() < this.refillBlockedUntil) return
     this.refilling = true
     try {
       const keys = await this.unlockedKeys(wallet)
@@ -1354,6 +1357,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   async deposit(
     params: Parameters<SipaDepositGateway["deposit"]>[0],
   ): Promise<{ txHash: Hex; address: Address; name: string }> {
+    assertBeforeCutoff()
     const onStage = params.onStage ?? (() => {})
     // Funds the address the caller is already showing. Deriving one here would send to an address
     // the user never saw — and, since each derivation is single-use, burn a second proof.
@@ -1400,8 +1404,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       const txHash = await submitViaDesktopBridge({
         onHelperOpened: params.onBrowserSubmit,
         // The helper page can stay open for minutes, so capacity is read again when it is about to send.
-        recheck: () => params.preflight({ feeDisplay }),
-        beforeApprove: params.beforeApprove,
+        recheck: async () => {
+          assertBeforeCutoff()
+          await params.preflight({ feeDisplay })
+          assertBeforeCutoff()
+        },
+        beforeApprove: async (submission) => {
+          assertBeforeCutoff()
+          await params.beforeApprove?.(submission)
+          assertBeforeCutoff()
+        },
         tx: {
           to: token,
           data: encodeFunctionData({
@@ -1443,6 +1455,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     if (params.mint) {
       onStage("minting")
+      assertBeforeCutoff()
       const mintHash = await walletClient.writeContract({
         address: token,
         abi: TEST_ERC20_MINT_ABI,
@@ -1459,6 +1472,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
     await params.preflight({ feeDisplay })
 
+    assertBeforeCutoff()
     onStage("sending")
     const txHash = await walletClient.writeContract({
       address: token,
