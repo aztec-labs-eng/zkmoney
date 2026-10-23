@@ -170,11 +170,10 @@ SEARCH_ROOTS=()
 
 # `aztec compile` arguments for a contract package.
 #
-# The vendored oxide contracts must match oxide's deploy compile flags
-# exactly so the bytecode (and therefore the contract class id) matches the
-# on-chain instances deployed by oxide's pipeline. oxide compiles every
-# contract with `--inliner-aggressiveness 0` (`build_contract` in
-# vendor/oxide/noir-projects/bootstrap.sh, invoked by deploy/build.sh).
+# The vendored oxide contracts must match oxide's deploy compile flags exactly so the bytecode (and therefore the
+# contract class id) matches the on-chain instances deployed by oxide's pipeline. oxide compiles every contract with
+# `--inliner-aggressiveness 0` (`build_contract` in vendor/oxide/noir-projects/bootstrap.sh, invoked by
+# deploy/build.sh).
 compile_args() {
   if [[ "$1" == "oxide_token_contract" || "$1" == "broadcaster_contract" ]]; then
     echo "--silence-warnings --inliner-aggressiveness 0"
@@ -213,11 +212,9 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
   PACKAGE_DIRS+=("$CONTRACT_DIR")
 done
 
-# NOIR_NIX=1 compiles every contract package with Nix in Docker
-# (packages/contracts/nix), reusing a build of the same inputs from this
-# machine's Nix store or the Nimbus cache. Codegen and the copy below run as for
-# every other package. Development machines only: CI and the deploy workflows
-# compile on the host. See docs/conventions/noir-nix-build.md.
+# NOIR_NIX=1 compiles every contract package with Nix in Docker (packages/contracts/nix), reusing a build of the same
+# inputs from this machine's Nix store or the Nimbus cache. Codegen and the copy below run as for every other package.
+# Development machines only: CI and the deploy workflows compile on the host. See docs/conventions/noir-nix-build.md.
 NIX_BUILT=()
 if [[ "${NOIR_NIX:-0}" == "1" ]]; then
   if [[ -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ]]; then
