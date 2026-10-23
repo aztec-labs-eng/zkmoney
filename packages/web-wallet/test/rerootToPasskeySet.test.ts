@@ -16,7 +16,8 @@ const ROOT_RECORD: RecoveryMetadata = {
   authenticatorType: "platform",
 }
 
-function harness() {
+function harness(stored: RecoveryMetadata | undefined = ROOT_RECORD) {
+  const session = { held: true }
   const calls: string[] = []
   const written: (RecoveryMetadata & { userHandle?: string })[] = []
   const provider = { id: "two-key" } as unknown as AlphaAuthProvider
@@ -27,7 +28,7 @@ function harness() {
   const deps: RerootDeps = {
     derive: vi.fn(async (set: readonly string[]) => (set.length === 2 ? TWO_KEY : OWNER)),
     root: { credentialId: "root-credential", pubkeyHex: ROOT },
-    rootRecord: vi.fn(async () => ROOT_RECORD),
+    rootRecord: vi.fn(async () => stored),
     writeRecord: vi.fn(async (meta) => {
       written.push(meta)
       calls.push(`write:${meta.credentialId}`)
@@ -35,6 +36,7 @@ function harness() {
     providerFor: vi.fn(() => provider),
     commit: vi.fn(async () => {
       calls.push("commit")
+      return () => session.held
     }),
     account: vi.fn(async () => account),
     persist: vi.fn(async () => {
@@ -49,7 +51,7 @@ function harness() {
     checkpoints.push(fields)
     calls.push("checkpoint")
   }
-  return { deps, calls, written, checkpoints, checkpoint, provider, account }
+  return { deps, calls, written, checkpoints, checkpoint, provider, account, session }
 }
 
 describe("rerootToPasskeySet", () => {
@@ -107,6 +109,24 @@ describe("rerootToPasskeySet", () => {
       "nothing signed",
     )
     expect(h.calls).toEqual([])
+  })
+
+  it("carries the root's stored fields over, never a backup another record may hold", async () => {
+    const h = harness({ ...ROOT_RECORD, backup: { account: OWNER, envelope: "0x01" } })
+    await rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint)
+    expect(h.written[0]).not.toHaveProperty("backup")
+    expect(h.written[0]).toMatchObject({ isMskRoot: true, prfSlot: "first" })
+  })
+
+  it("saves and shows nothing once the session ended under the commit", async () => {
+    const h = harness()
+    h.session.held = false
+    await expect(
+      rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
+    ).rejects.toThrow("session changed")
+    expect(h.deps.persist).not.toHaveBeenCalled()
+    expect(h.deps.switchAccount).not.toHaveBeenCalled()
+    expect(h.checkpoints).toEqual([])
   })
 
   it("marks a security key's record as one", async () => {

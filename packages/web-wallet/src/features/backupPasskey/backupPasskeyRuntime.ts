@@ -52,6 +52,7 @@ import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { activeTabSince } from "../../platform/activeTabSince"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
@@ -546,11 +547,18 @@ export async function buildBackupFlowDeps(input: {
           derive: async (set) =>
             (await wallet.deriveAccountAddress(keys.secretKey, set)).toString(),
           root: { credentialId, pubkeyHex: rootPubkeyHex },
-          rootRecord: () => auth.accountRecord(owner),
+          rootRecord: () => auth.accountRecord(keys.account.getAddress().toString()),
           writeRecord: (meta) => auth.recordRecoveryMetadata(meta),
           providerFor: (set) =>
             auth.providerFor({ credentialId, pubkeyHex: rootPubkeyHex, passkeys: set }),
-          commit: (authProvider) => auth.commitSecret({ secretKey: keys.secretKey, authProvider }),
+          commit: async (authProvider) => {
+            const generation = await auth.commitSecret(
+              { secretKey: keys.secretKey, authProvider },
+              () => getActiveCredentialId() === credentialId,
+            )
+            if (generation === false) throw new SessionChangedError()
+            return () => auth.sessionHeld(generation)
+          },
           account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
           persist: async (account) => {
             const accounts = AccountStorage.get()
