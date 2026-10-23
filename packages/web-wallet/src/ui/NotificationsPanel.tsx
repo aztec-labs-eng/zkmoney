@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom"
 import {
   bestEffort,
   derived,
+  notificationsStamped,
   selectNotifications,
   useStore,
   type NotificationEntry,
@@ -200,11 +201,11 @@ export function useNotificationList(scope?: NotificationScope) {
         events,
         now,
       ).filter((e) => !scope || scope.entry(e))
-      return { running, entries, state, sourcesLoaded: sources.loaded }
+      return { running, entries, state, stamped: notificationsStamped(sources, state, events, now) }
     },
     [scope],
   )
-  const { running, entries, state, sourcesLoaded } = useStore(bell(), select)
+  const { running, entries, state, stamped } = useStore(bell(), select)
   const loaded = useStore(operationsLoaded)
   const dismiss = useCallback((id: string) => {
     const operationId = operationIdOf(id)
@@ -241,7 +242,7 @@ export function useNotificationList(scope?: NotificationScope) {
   return {
     entries,
     running,
-    hydrated: loaded && sourcesLoaded,
+    hydrated: loaded && stamped,
     unreadCount: entries.filter((e) => !e.read).length,
     dismiss,
     opened,

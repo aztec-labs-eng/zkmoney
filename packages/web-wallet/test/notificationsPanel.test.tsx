@@ -10,9 +10,12 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { NotificationEntry, NotificationEvent } from "@obsidion/front-core"
 import { getNotifications } from "../src/features/notifications/notifications"
+import { getActivity } from "../src/platform/storage/activity"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { useMigrationDialogRequest } from "../src/features/migration/migrationDialog"
 import { NotificationsBell } from "../src/ui/NotificationsBell"
 import { NotificationsPanel, freshToasts, toastKey } from "../src/ui/NotificationsPanel"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -168,5 +171,49 @@ describe("freshToasts", () => {
     expect(freshToasts([entry({})], new Set([toastKey(entry({}))]), 0)).toEqual([])
     expect(freshToasts([entry({ read: true })], new Set(), 0)).toEqual([])
     expect(freshToasts([entry({})], new Set(), 11)).toEqual([])
+  })
+})
+
+// Last in the file: an activity row written here makes the next test's store close throw.
+describe("the bell over records", () => {
+  it("never toasts an entry its records listed before it mounted, though its stamp lands later", async () => {
+    const scan = (txHash: string, action: "send" | "receive") =>
+      act(async () => {
+        getActivity().upsertScanned({
+          action,
+          txHash,
+          from: "alice",
+          senderL2Address: "0xa11ce",
+          to: "me",
+          token: {
+            address: "0xt",
+            name: "DAI",
+            symbol: "DAI",
+            decimals: 18,
+            logo: "",
+            amount: 1,
+            price: 1,
+          },
+          amountAtomic: 10n ** 18n,
+          timestamp: Date.now(),
+        })
+        await walletStorage.flush()
+      })
+    getNotifications()
+    testWalletDbs().onApply = (_version, ops) => {
+      if (ops.some(([key]) => key.includes("/notificationState/"))) throw new Error("disk full")
+    }
+    await scan("0xbacc", "receive")
+    testWalletDbs().onApply = undefined
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <NotificationsBell openEntry={() => null} />
+        </MemoryRouter>,
+      ),
+    )
+    await scan("0x5e9d", "send")
+    expect(state("transfer:receive:0xbacc")).toBeDefined()
+    expect(container.querySelector(".ww-notifications__toast")).toBeNull()
   })
 })

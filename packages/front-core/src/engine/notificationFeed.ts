@@ -21,11 +21,12 @@ import {
   type BridgeSources,
   type BridgeTarget,
 } from "./notificationBridge"
-import type {
-  NotificationEvent,
-  Notifications,
-  NotificationState,
-  Stampable,
+import {
+  isOld,
+  type NotificationEvent,
+  type Notifications,
+  type NotificationState,
+  type Stampable,
 } from "./notifications"
 import { bestEffort } from "./errors"
 import { derived, type ReadonlyStore } from "./store"
@@ -294,6 +295,23 @@ export function deriveNotifications(
   ]
   const seen = new Set<string>()
   return all.filter((entry) => !seen.has(entry.id) && !!seen.add(entry.id)) as DerivedNotification[]
+}
+
+/**
+ * Every source has loaded and every entry the writer stamps has its state row saved, so the bell
+ * lists all it will for these records; an entry that shows after this is new.
+ */
+export function notificationsStamped(
+  sources: NotificationSources,
+  state: ReadonlyMap<string, NotificationState>,
+  events: ReadonlyMap<string, NotificationEvent>,
+  now: number,
+): boolean {
+  const known = (id: string) => state.has(id)
+  return (
+    sources.loaded &&
+    deriveNotifications(sources, events, now).every((e) => known(e.id) || isOld(e, known, now))
+  )
 }
 
 /** State rows the writer forgets: a recovered withdrawal's failure, so a later one rings anew. */

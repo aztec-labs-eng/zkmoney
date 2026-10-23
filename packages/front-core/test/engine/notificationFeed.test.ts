@@ -12,12 +12,17 @@ import { LIVE_DEPOSIT_PHASES, LIVE_WITHDRAWAL_PHASES } from "../../src/engine/no
 import { isNativeEth } from "../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
+  notificationsStamped,
   reorgEvent,
   retiredNotifications,
   selectNotifications,
   type NotificationSources,
 } from "../../src/engine/notificationFeed"
-import type { NotificationEvent, NotificationState } from "../../src/engine/notifications"
+import {
+  NOTIFICATION_WINDOW_MS,
+  type NotificationEvent,
+  type NotificationState,
+} from "../../src/engine/notifications"
 import type { Transaction } from "../../src/types/transactions"
 
 const NOW = 1_800_000_000_000
@@ -506,6 +511,25 @@ describe("the writer's inputs", () => {
     ).toEqual([])
     const unread = { records: [burn()], hydrated: false }
     expect(retiredNotifications(sources({ withdrawals: unread }))).toEqual([])
+  })
+})
+
+describe("the bell's list", () => {
+  const done = sources({ withdrawals: loaded([burn()]) })
+  const stamped = (s: NotificationSources, state: Map<string, NotificationState>) =>
+    notificationsStamped(s, state, new Map(), NOW)
+
+  it("is complete once every source has loaded and the writer has saved each entry it stamps", () => {
+    expect(stamped({ ...done, loaded: false }, seenAll(done))).toBe(false)
+    expect(stamped(done, new Map())).toBe(false)
+    expect(stamped(done, seenAll(done))).toBe(true)
+  })
+
+  it("never waits on an entry that settled before the window", () => {
+    const old = sources({
+      withdrawals: loaded([burn({ endTime: NOW - 2 * NOTIFICATION_WINDOW_MS })]),
+    })
+    expect(stamped(old, new Map())).toBe(true)
   })
 })
 

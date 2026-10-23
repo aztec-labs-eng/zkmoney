@@ -62,6 +62,12 @@ export interface Stampable {
   seenWith?: string
 }
 
+/** Whether the writer never stamps `entry`: it settled before the window, and was not seen live. */
+export const isOld = (entry: Stampable, known: (id: string) => boolean, now: number) =>
+  entry.settledAt !== undefined &&
+  entry.settledAt < now - NOTIFICATION_WINDOW_MS &&
+  !(entry.seenWith && known(entry.seenWith))
+
 /** Everything stored under one bell id. Neither part: the id is unknown, and rings when listed. */
 export interface NotificationRecord {
   id: string
@@ -232,12 +238,9 @@ export function createNotifications(kv: KvStore): Notifications {
       apply(() => {
         const live = new Set(listed.map((entry) => entry.id))
         for (const id of retired) change(id, { type: "retired", listed: live.has(id) })
+        const known = (id: string) => !!state.get(id)
         for (const entry of listed) {
-          const old =
-            entry.settledAt !== undefined &&
-            entry.settledAt < now - NOTIFICATION_WINDOW_MS &&
-            !(entry.seenWith && state.get(entry.seenWith))
-          change(entry.id, { type: "listed", at: now, old })
+          change(entry.id, { type: "listed", at: now, old: isOld(entry, known, now) })
         }
         if (!complete) return
         // Events are always listed, so the limit drops only rows whose records are gone. Rows as

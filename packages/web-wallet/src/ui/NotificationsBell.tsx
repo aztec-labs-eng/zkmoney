@@ -96,9 +96,10 @@ export function NotificationsBell({
   }, [open, markAllRead])
   const close = useCallback(() => setOpen(false), [setOpen])
 
-  // Entries first seen after this bell mounted pop a toast, one at a time; the backlog stays behind
-  // the bell. An id leaves the queue once its toast has shown. `seen` holds the listed entries' keys
-  // only, so an entry forgotten and listed again under its id toasts again.
+  // Entries first seen after this bell mounted pop a toast, one at a time; the backlog, all the list
+  // holds once it is first complete (`hydrated`), stays behind the bell. An id leaves the queue once
+  // its toast has shown. `seen` holds the listed entries' keys only, so an entry forgotten and
+  // listed again under its id toasts again.
   const seen = useRef<Set<string> | null>(null)
   const [since] = useState(Date.now)
   const [queue, setQueue] = useState<NotificationEntry[]>([])
