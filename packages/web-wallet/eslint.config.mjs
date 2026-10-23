@@ -33,10 +33,10 @@ export default migrated({
   ],
   tests: [
     "test/activityStore.test.ts",
+    "test/fixedCents.test.ts",
     "test/receiveCode.test.ts",
     "test/requestFlow.test.ts",
     "test/requestRowBadges.test.ts",
     "test/support/balances.ts",
   ],
-  tests: ["test/activityStore.test.ts", "test/fixedCents.test.ts", "test/support/balances.ts"],
 })
