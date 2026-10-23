@@ -61,7 +61,9 @@ if [ -n "${TARGET_INSTALLATION}" ]; then
   export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 fi
 export TF_DATA_DIR=".terraform-${TARGET_PROFILE_PREFIX}"
-export AWS_PROFILE="${AWS_PROFILE:-zkmoney-$ENV}"
+default_profile="zkmoney-$ENV"
+[ "$ENV" != playground ] || default_profile=zkmoney-dev
+export AWS_PROFILE="${AWS_PROFILE:-$default_profile}"
 cd "$DIR"
 
 CMD="${1:-}"

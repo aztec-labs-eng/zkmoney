@@ -171,7 +171,7 @@ for entry in "${SERVICES[@]}"; do
   pg_name="${entry##*:}"
 
   if [ -n "${TARGET_INSTALLATION:-}" ]; then
-    pg_name="dev_${TARGET_INSTALLATION//-/_}_${pg_name}"
+    pg_name="playground_${TARGET_INSTALLATION//-/_}_${pg_name}"
   fi
   ensure_database "$pg_name"
   if [ -n "${TARGET_INSTALLATION:-}" ]; then

@@ -43,6 +43,9 @@ test("playground derives stable identity across generations and isolates sibling
     assert.equal(a6.walletOrigin, "https://wallet.migration-a.playground.zk.money")
     assert.equal(a6.expectedProfileId, "playground-migration-a-v6")
     assert.equal(a6.terraformRoot, "playground-app")
+    const defaults = resolveTarget(root, "playground/migration-a", undefined, {})
+    assert.equal(defaults.awsAccountId, "537528034684")
+    assert.equal(defaults.stateBucket, "zkmoney-tfstate-dev")
     const b = resolveTarget(root, "playground/migration-b", undefined, {
       ...env,
       MANIFEST_AZTEC_VERSION: "v6",
