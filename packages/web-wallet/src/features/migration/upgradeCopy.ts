@@ -80,7 +80,6 @@ export const depositToUpgradeCopy = {
 /** Under a running upgrade, until it no longer needs the tab. */
 export const keepTabOpen = "Keep this tab open until your funds are sent, usually a few minutes."
 
-/** Home's caution while the upgrade needs the app open. */
 export const keepOpenCaution = {
   title: "Do not close your app",
   body: "Your upgrade stops if you close this tab or app. Keep it open until your funds are sent.",

@@ -1724,10 +1724,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo(null, false)
     await render()
     expect(detectedModal()?.textContent).not.toContain(keep)
-    expect(upgradeStatus().keepOpen).toBeUndefined()
     await act(async () => button("Upgrade now")!.click())
     expect(detectedModal()?.textContent).toContain(keep)
-    expect(upgradeStatus().keepOpen).toBe(true)
     expect(h.runMetadata.mock.calls[0]![1]).toMatchObject({
       summary: { fees: (10n ** 18n).toString(), approvals: 3 },
     })

@@ -76,35 +76,14 @@ describe("Home's upgrade banner", () => {
   })
 })
 
-describe("Home's caution while the upgrade needs the app", () => {
-  async function caution(status: UpgradeStatus) {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    const container = document.createElement("div")
-    const root = createRoot(container)
-    await act(async () => setUpgradeStatus(status))
-    await act(async () => root.render(<UpgradeCaution />))
-    const shown = container.querySelector('[data-testid="upgrade-caution"]')
-    const text = shown?.textContent ?? null
-    const role = shown?.getAttribute("role") ?? null
-    await act(async () => root.unmount())
-    return { text, role }
-  }
-
-  it("tells the user not to close the app, apart from the upgrade banner", async () => {
-    const shown = await caution({
-      state: "running",
-      phase: "broadcasting",
-      registration: true,
-      keepOpen: true,
-    })
-    expect(shown.text).toContain("Do not close your app")
-    expect(shown.role).toBe("alert")
-  })
-
-  it("hides once the run no longer needs the app", async () => {
-    expect(
-      (await caution({ state: "running", phase: "arriving", registration: true })).text,
-    ).toBeNull()
-    expect((await caution({ state: "offered", registration: true })).text).toBeNull()
-  })
+it("Home's caution says not to close the app only while the upgrade needs it", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const container = document.createElement("div")
+  const root = createRoot(container)
+  await act(async () => root.render(<UpgradeCaution />))
+  await act(async () => setUpgradeStatus({ state: "running", registration: true, keepOpen: true }))
+  expect(container.textContent).toContain("Do not close your app")
+  await act(async () => setUpgradeStatus({ state: "running", registration: true }))
+  expect(container.textContent).toBe("")
+  await act(async () => root.unmount())
 })

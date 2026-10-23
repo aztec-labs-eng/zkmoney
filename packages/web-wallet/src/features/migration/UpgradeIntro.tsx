@@ -37,7 +37,7 @@ export function UpgradeBanner() {
   )
 }
 
-/** Home's caution, apart from the upgrade banner, while closing the app would stop the run. */
+/** Home's caution while closing the app would stop the upgrade. */
 export function UpgradeCaution() {
   if (!useUpgradeStatus().keepOpen) return null
   return (
