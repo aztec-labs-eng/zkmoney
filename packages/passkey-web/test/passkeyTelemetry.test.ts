@@ -239,7 +239,7 @@ const timing: CeremonyTiming = {
   teardownWaitMs: 5,
   focusWaitMs: 10,
   pendingRetryDelaysMs: [1],
-  createTimeoutMs: 50,
+  requestTimeoutMs: 50,
 }
 
 /** The errors the browser ceremony itself throws, taken from a real run. */

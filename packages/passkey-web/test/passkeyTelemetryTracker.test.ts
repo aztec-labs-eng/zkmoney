@@ -1958,7 +1958,7 @@ describe("over the browser ceremony", () => {
     teardownWaitMs: 5,
     focusWaitMs: 10,
     pendingRetryDelaysMs: [1, 1, 1, 1],
-    createTimeoutMs: 50,
+    requestTimeoutMs: 50,
   }
   const get = vi.fn()
   const create = vi.fn()
