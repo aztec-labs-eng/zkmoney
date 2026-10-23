@@ -178,6 +178,48 @@ describe("ObsidionWallet anchor pin", () => {
     expect(stubPxe.sync).not.toHaveBeenCalled()
   })
 
+  it("a read entering mid-snapshot skips its sync, so the snapshot's anchor holds", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    let block = 100
+    stubPxe.sync = vi.fn(async () => {
+      block++
+    })
+    stubPxe.getSyncedBlockHeader = vi.fn(async () => ({
+      hash: async () => new Fr(block),
+      globalVariables: { blockNumber: block },
+    }))
+    const snapshot = await wallet.getSnapshot(async () => {
+      await wallet.executeUtility({} as any, {} as any)
+      return 7n
+    })
+    expect(snapshot).toEqual({ value: 7n, anchorBlock: 101 })
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+
+    await wallet.executeUtility({} as any, {} as any)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(2)
+  })
+
+  it("a snapshot asked for mid-snapshot syncs after the first one ends", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    let block = 100
+    stubPxe.sync = vi.fn(async () => {
+      block++
+    })
+    stubPxe.getSyncedBlockHeader = vi.fn(async () => ({
+      hash: async () => new Fr(block),
+      globalVariables: { blockNumber: block },
+    }))
+    let second: Promise<{ value: bigint; anchorBlock: number }> | undefined
+    const first = await wallet.getSnapshot(async () => {
+      second = wallet.getSnapshot(async () => 8n)
+      await new Promise((r) => setTimeout(r, 5))
+      return 7n
+    })
+    expect(first).toEqual({ value: 7n, anchorBlock: 101 })
+    expect(await second).toEqual({ value: 8n, anchorBlock: 102 })
+    expect(stubPxe.sync).toHaveBeenCalledTimes(2)
+  })
+
   it("a read entering mid-send skips its sync; after the send it syncs again", async () => {
     const { wallet, stubPxe, releaseProve } = makeStubWallet()
     const from = await AztecAddress.random()
