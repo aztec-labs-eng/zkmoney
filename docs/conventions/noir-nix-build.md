@@ -44,7 +44,7 @@ The Nix sandbox needs namespaces only a privileged container gets, so the contai
 
 ## Nimbus
 
-With `NIMBUS_ENDPOINT`, `NIMBUS_CACHE`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` set, Nix also substitutes from that Nimbus cache, checking signatures against the public key, and the build pushes the contract outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `NOIR_NIX_PUSH=0` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered.
+With `NIMBUS_ENDPOINT`, `NIMBUS_CACHE`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` set, Nix also substitutes from that Nimbus cache, checking signatures against the public key, and the build pushes the contract outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `NOIR_NIX_PUSH=0` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered, and a download that fails after a hit is compiled here instead.
 
 The npm dependencies are one fetch because one fetch per tarball means ~1,100 store paths, so ~1,100 `.narinfo` lookups per substituter on every cold build, under which the Nimbus cache answered HTTP 520 or stalled.
 

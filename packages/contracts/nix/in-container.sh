@@ -18,12 +18,14 @@ if [ -n "${NIMBUS_ENDPOINT:-}" ] && [ -n "${NIMBUS_CACHE:-}" ] && [ -n "${NIMBUS
   nimbus=1
   host="${NIMBUS_ENDPOINT#*://}"
   (umask 077 && printf 'machine %s password %s\n' "${host%%/*}" "$NIMBUS_AUTH_TOKEN" >/tmp/netrc)
-  # A miss is asked again next time rather than remembered, since another machine may have pushed it since.
+  # A miss is asked again next time rather than remembered, since another machine may have pushed it since. A
+  # download that fails after a hit is built here instead.
   NIX_CONFIG+="
 extra-substituters = ${NIMBUS_ENDPOINT%/}/$NIMBUS_CACHE
 extra-trusted-public-keys = $NIMBUS_CACHE_PUBLIC_KEY
 netrc-file = /tmp/netrc
-narinfo-cache-negative-ttl = 0"
+narinfo-cache-negative-ttl = 0
+fallback = true"
   echo "noir-nix: using the Nimbus cache $NIMBUS_CACHE at $NIMBUS_ENDPOINT" >&2
 elif [ -n "${NIMBUS_ENDPOINT:-}${NIMBUS_CACHE:-}${NIMBUS_CACHE_PUBLIC_KEY:-}${NIMBUS_AUTH_TOKEN:-}" ]; then
   echo "noir-nix: warning: NIMBUS_ENDPOINT, NIMBUS_CACHE, NIMBUS_CACHE_PUBLIC_KEY and NIMBUS_AUTH_TOKEN are not all set; not using the Nimbus cache" >&2
