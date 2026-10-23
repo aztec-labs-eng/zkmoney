@@ -95,11 +95,13 @@ export function FrozenExitScreen() {
     <div className="ww-panel ww-deposit ww-withdraw" data-testid="frozen-exit">
       <div className="ww-deposit__stealth">
         <div className="ww-withdraw__head ww-modal__head">
+          <span className="ww-modal__head-slot" />
           <span className="ww-modal__head-title">
             <GradientText size={24} weight={700}>
               {done ? "Done" : "Withdraw to Ethereum"}
             </GradientText>
           </span>
+          <span className="ww-modal__head-slot" />
         </div>
 
         {done ? (
