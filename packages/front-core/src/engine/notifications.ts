@@ -86,9 +86,10 @@ export type NotificationChange =
   /** Past the limit. */
   | { type: "capped"; listed: boolean }
 
-const bigints = (_key: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v)
-const sameData = (a: unknown, b: unknown) =>
-  JSON.stringify(a, bigints) === JSON.stringify(b, bigints)
+/** Equal for equal event data, bigints included. */
+export const dataKey = (data: unknown) =>
+  JSON.stringify(data, (_key, v: unknown) => (typeof v === "bigint" ? v.toString() : v))
+const sameData = (a: unknown, b: unknown) => dataKey(a) === dataKey(b)
 
 /**
  * A new fact and its first state row are one write. A fact reaching a row carried over without one

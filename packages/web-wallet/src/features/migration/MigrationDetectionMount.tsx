@@ -83,7 +83,7 @@ import { itemNote, lockedUntil, money } from "./residualNotes"
 import { getNotifications } from "../notifications/notifications"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
-import { migrationAmounts } from "@obsidion/front-core"
+import { dataKey, migrationAmounts } from "@obsidion/front-core"
 import { loadMigrationFee } from "./migrationFee"
 import {
   isFlowCancelled,
@@ -1177,15 +1177,15 @@ export function MigrationDetectionMount() {
     }),
   )
   const notes = stuck.map(itemNote)
-  const description = notes.join(" · ")
+  const stuckKey = dataKey(stuck)
   // Only a complete scan judges the row; an incomplete one leaves it as it is.
   const scanComplete = scanned && !scanFailed && !checkingMovable && !chainTimeUnknown
   useEffect(() => {
     if (!scanComplete) return
     const notifications = getNotifications()
-    if (!description)
+    if (stuck.length === 0)
       return void bestEffort("unknown", notifications.retract(RESIDUALS_NOTIFICATION_ID))
-    // Unchanged notes keep their time, so a row the user dismissed stays dismissed.
+    // Unchanged items keep their time, so a row the user dismissed stays dismissed.
     void bestEffort(
       "unknown",
       notifications.report({
@@ -1195,9 +1195,9 @@ export function MigrationDetectionMount() {
         data: { items: stuck },
       }),
     )
-    // `stuck` is read whenever its notes change.
+    // `stuck` is read whenever its data changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scanComplete, description])
+  }, [scanComplete, stuckKey])
 
   // The run the dialog shows goes on without the user, from before its saved record is read.
   const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0

@@ -58,9 +58,10 @@ vi.mock("../src/features/notifications/notifications", async () => {
   const none = { records: [], hydrated: true }
   const sources = {
     rows: [],
+    oldVersionWithdrawals: [],
     deposits: none,
     withdrawals: none,
-    upgrades: { items: [] },
+    upgrades: { items: [], recipients: new Set<string>(), loaded: true },
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [] },
@@ -1948,6 +1949,18 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     expect(h.probe).toHaveBeenCalledTimes(2)
     await act(async () => button("Close")!.click())
     expect(listModal()).toBeNull()
+  })
+
+  it("reports a residual change too small to show, so a dismissed row returns", async () => {
+    probe({ inTransitDeposits: 1, inTransitAmount: 1n })
+    await render({ request: false })
+    const before = residualsRow()?.description
+    await notes.store.dismiss("migration:residuals")
+    probe({ inTransitDeposits: 1, inTransitAmount: 2n })
+    await act(async () => openMigrationDialog())
+    await act(async () => button("Try again")!.click())
+    expect(residualsRow()?.description).toBe(before)
+    expect(residualsRow()?.dismissedAt).toBeUndefined()
   })
 
   it("lists payment links it could not judge against the chain clock", async () => {
