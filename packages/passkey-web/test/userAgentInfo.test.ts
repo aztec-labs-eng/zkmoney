@@ -525,4 +525,28 @@ describe("windowsReleaseFromHints", () => {
       }),
     ).toBeUndefined()
   })
+
+  it("reads the hinted platform over a user-agent string that names another", () => {
+    const linux = parseUserAgent({
+      userAgent: chrome,
+      userAgentData: { platform: "Linux", platformVersion: "6.1.0" },
+    })
+    expect(linux).toMatchObject({
+      osFamily: "linux",
+      osVersionReported: "6.1.0",
+      osVersionFromHints: true,
+    })
+    expect(windowsReleaseFromHints(linux)).toBeUndefined()
+    expect(
+      parseUserAgent({
+        userAgent: chrome,
+        userAgentData: { platform: "Chrome OS", platformVersion: "16181.0.0" },
+      }).osFamily,
+    ).toBe("chromeos")
+    expect(hinted("10.0.0").osFamily).toBe("windows")
+    expect(parseUserAgent({ userAgent: chrome }).osFamily).toBe("windows")
+    expect(
+      parseUserAgent({ userAgent: chrome, userAgentData: { platform: "Unknown" } }).osFamily,
+    ).toBe("windows")
+  })
 })
