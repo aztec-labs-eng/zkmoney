@@ -210,6 +210,19 @@ describe("runBackupPasskeyCreation", () => {
     expect(request.timeoutMs).toBeUndefined()
   })
 
+  it("lets a laptop's key leave the passkey unstored; a phone's must store it", async () => {
+    const laptop = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
+    await laptop.run
+    expect(laptop.ceremony.creates[0]!.residentKey).toBe("preferred")
+
+    const phone = backup(
+      { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
+      { posture: "phone", userAgent: IPHONE },
+    )
+    await phone.run
+    expect(phone.ceremony.creates[0]!.residentKey).toBe("required")
+  })
+
   it("writes this device's route into the handle", async () => {
     const laptop = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
     const made = await laptop.run

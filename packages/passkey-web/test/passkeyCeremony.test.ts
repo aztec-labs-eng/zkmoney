@@ -1116,6 +1116,40 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(bare.authenticatorSelection.authenticatorAttachment).toBeUndefined()
   })
 
+  it("requires a stored passkey unless asked for a preference, and keeps UV required", async () => {
+    await stubCreate()
+    const required = create.mock.calls.at(-1)![0].publicKey.authenticatorSelection
+    expect(required).toMatchObject({
+      residentKey: "required",
+      requireResidentKey: true,
+      userVerification: "required",
+    })
+
+    await stubCreate({}, { residentKey: "preferred" })
+    const preferred = create.mock.calls.at(-1)![0].publicKey.authenticatorSelection
+    expect(preferred).toMatchObject({
+      residentKey: "preferred",
+      requireResidentKey: false,
+      userVerification: "required",
+    })
+  })
+
+  it("asks whether the passkey was stored beside the PRF salts, and reports the answer", async () => {
+    const stored = await stubCreate({}, {}, () => ({ credProps: { rk: true } }))
+    const sent = create.mock.calls.at(-1)![0].publicKey.extensions
+    expect(sent.credProps).toBe(true)
+    expect(sent.prf.eval.first).toBeDefined()
+    expect(stored.discoverable).toBe(true)
+
+    const unstored = await stubCreate({}, {}, () => ({ credProps: { rk: false } }))
+    expect(unstored.discoverable).toBe(false)
+
+    // No answer, or one that is not a boolean, is not an answer.
+    expect((await stubCreate()).discoverable).toBeUndefined()
+    expect((await stubCreate({}, {}, () => ({ credProps: {} }))).discoverable).toBeUndefined()
+    expect((await stubCreate({}, {}, () => ({ credProps: { rk: 1 } }))).discoverable).toBeUndefined()
+  })
+
   it("reads a key that answered with an empty slot as having answered with nothing", async () => {
     const result = await stubCreate({}, {}, () => ({ prf: { results: { first: null } } }))
     expect(result.prfFirst).toBeUndefined()

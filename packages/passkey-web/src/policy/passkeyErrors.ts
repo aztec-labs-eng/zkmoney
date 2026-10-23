@@ -248,7 +248,7 @@ function unsupportedProviderMessage(
   options: { providerName?: string; keyOfferable?: boolean } & LocalRouteOptions,
 ): string {
   if (kind === "security-key") {
-    const lead = "Only YubiKey 5 series security keys can protect a wallet today."
+    const lead = "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
     if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
     return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
   }
@@ -256,7 +256,7 @@ function unsupportedProviderMessage(
   if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
   return (
     `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password` +
-    `${options.keyOfferable ? ", or a YubiKey 5 security key" : ""}.`
+    `${options.keyOfferable ? ", or a YubiKey 5, Trezor or Ledger security key" : ""}.`
   )
 }
 

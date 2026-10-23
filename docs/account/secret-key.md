@@ -685,7 +685,7 @@ detect-and-fail-closed**.
 | **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. On a computer its browser extension returns **PRF**: a laptop sign-in through it opened a phone-made account on staging (2026-09-18, 2026-10-12), and a Mac extension, an Android app and an iPhone app returned the same pair for one passkey (2026-10-12). Its Windows app, answering in the Windows passkey window, returns **no PRF** (2026-10-10). On a Mac the macOS passkey sheet with 1Password as its provider returned PRF on a wallet sign-in (2026-10-07) and, in Safari 26.4, a creation with both slots that the same Mac read back (2026-10-13); the Safari extension's creation read the same on an Android phone and an iPhone the same day. In Firefox 153 (2026-10-15, production's related origin) the sheet made a passkey with both slots that the same Mac read back and an iPhone's 1Password read over QR. The Safari sheet's phone read is a release gate; Chromium reaching the sheet is unmeasured. The Mac-browser reads without PRF recorded in 2026-06 and on 2026-10-08 were a harness misread. A laptop sign-in lets either surface answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
 | **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
 | **FIDO2 security keys (Trezor)**                                    | 🧪 Measured              | Measured on the key probe from Mac Chrome 155 on 2026-10-21, not signed up in the wallet yet. The Trezor answers as another device with **no transports**, an all-zero attested AAGUID, BE false and PRF on the chained assertion; that shape is admitted as a key. Safe 3, Safe 5, Safe 7 and Model T on universal firmware should behave the same; the Model One and Bitcoin-only firmware make no passkey — see [below](#security-keys-yubikey). |
-| **FIDO2 security keys (Ledger)**                                    | ❌ Cannot sign up        | Ledger's Security Key app makes no resident (discoverable) passkey, and every wallet creation asks for one, so no Ledger model can hold a zk.money passkey, first or backup — see [below](#security-keys-yubikey). |
+| **FIDO2 security keys (Ledger)**                                    | 🧪 Admitted, unstored    | Ledger's Security Key app stores no passkey: it rebuilds one from the credential id, so a laptop creation that names a security key only prefers a stored passkey instead of requiring one. Such a passkey answers only a sign-in that names its id (a typed tag), never "Show passkeys" or the reminder email's link, and returns no user handle — see [below](#security-keys-yubikey). |
 | **Proton Pass**                                                     | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on every OS but iOS, after its browser extension in Chrome on a Mac and its Android app each gave the same PRF on a read naming the passkey as at creation (2026-10-22); its iOS app returns no PRF — see [Backup passkeys](#backup-passkeys). |
 | **LastPass**                                                        | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
 | **Bitwarden, Dashlane, NordPass**                                   | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
@@ -727,14 +727,21 @@ What's true about the security-key path on the web:
   (below); a wallet sign-up with it is still owed. Safe 3, Safe 5, Safe 7 and Model T on universal
   firmware should behave the same. The Model One is U2F only and Bitcoin-only firmware leaves the
   passkey app out, so neither makes a passkey.
-- **Cannot sign up: Ledger.** Ledger's Security Key app makes no resident (discoverable) passkey:
-  Ledger's support page says so, and the app refuses the request. Every wallet creation asks for one
-  (`residentKey: "required"`), so no Ledger model can hold a zk.money passkey, first or backup. A
-  Nano X on Mac Chrome 155 (macOS 26.5.1, 2026-10-21) made a passkey on the key probe only through
-  its non-discoverable opt-out, after two refused creates, and then gave 32 bytes of PRF on the
-  chained assertion and the same PRF on a pinned read; the wallet has no such opt-out. Resident
-  passkeys, if Ledger ships them, sit in app storage that an app or OS update wipes, after which the
-  passkey stops answering, so turning them on would not make a Ledger safe to admit.
+- **Ledger: admitted through an unstored passkey.** Ledger's Security Key app makes no resident
+  (discoverable) passkey: Ledger's support page says so, and the app refuses a creation that demands
+  one. A laptop creation that names a security key (every sign-up route but 1Password's, and the
+  backup add) asks `residentKey: "preferred"` instead, so the app makes a passkey it rebuilds from
+  the credential id and the device's 24 words; a YubiKey, a Trezor, a phone and a password manager
+  store theirs whatever is asked, and the creation result's `discoverable` (`credProps.rk`) says
+  which happened. A Nano X on Mac Chrome 155 (macOS 26.5.1, 2026-10-21) made such a passkey on the
+  key probe and gave 32 bytes of PRF on the chained assertion and the same PRF on a read that named
+  it; a read that named none failed. What follows from a passkey the device does not store: only a
+  sign-in that names its id reaches it (a typed tag; the sign-in collects every installed key's id,
+  a backup's from the on-chain entry), "Show passkeys" and the reminder email's claim link never
+  find it, the account name in the user handle does not come back on a new browser, and forgetting
+  or renaming it from the page is a no-op the device ignores. Phones keep `"required"`: a Ledger is
+  admitted from a laptop only. Resident passkeys, if Ledger ships them, sit in app storage that an
+  app or OS update wipes, so the unstored passkey is also the durable one.
 - **Two gestures at create.** CTAP2 `hmac-secret` (FIDO 2.1) only evaluates PRF on _assertion_ — at
   create it just provisions the secret. So a security-key signup is **create → immediate chained
   assertion** (touch + PIN twice), not one tap. (Only YubiKey fw 5.8's `hmac-secret-mc` returns PRF
@@ -1076,9 +1083,8 @@ and the pin moves past it, `passkeyEnvelope.ts` imports it and the copy and its 
 - **The AAGUID is a self-reported hint** under `attestation: "none"`, absent on assertions and
   withheld by some browsers — adequate as steering, not a cryptographic control;
   `attestation: "direct"` (x5c chain) is the lever if it ever needs to be one.
-- **Security-key evidence is thin** — one YubiKey 5 NFC signed up on the web and a Trezor measured
-  by the key probe but not yet signed up; no Ledger can make the wallet's passkey — see the
-  security-keys section.
+- **Security-key evidence is thin** — one YubiKey 5 NFC signed up on the web, a Trezor and a Ledger
+  measured by the key probe but not yet signed up — see the security-keys section.
 
 ---
 
