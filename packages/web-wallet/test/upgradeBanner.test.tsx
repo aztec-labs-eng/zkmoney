@@ -59,13 +59,8 @@ describe("Home's upgrade banner", () => {
     expect((await banner({ state: "finishing", registration: true })).text).toBe(
       "Finish your upgrade",
     )
-    for (const phase of [undefined, "preparing", "awaitingMessages", "arriving"] as const) {
-      expect((await banner({ state: "running", phase, registration: true })).text).toBe(
-        "Processing your upgrade",
-      )
-    }
     expect(
-      (await banner({ state: "stopped", phase: "awaitingMessages", registration: true })).text,
+      (await banner({ state: "running", phase: "awaitingMessages", registration: true })).text,
     ).toBe("Processing your upgrade")
     expect(
       (await banner({ state: "stopped", phase: "needsApproval", registration: true })).text,

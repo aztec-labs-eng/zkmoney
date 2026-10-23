@@ -122,7 +122,7 @@ export function upgradeBannerCopy(status: UpgradeStatus): { title: string; body?
       return { title: finishingCopy.title }
     case "running":
     case "stopped":
-      // Only a stop the user must act on gets its own words; the dialog shows each phase.
+      // One title while it runs; only a stop the user must act on says why.
       return {
         title:
           status.phase === "needsApproval" || status.phase === "needsAttention"
