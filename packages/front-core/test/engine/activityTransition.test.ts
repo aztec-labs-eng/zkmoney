@@ -216,7 +216,7 @@ const claimExpected: Record<string, Record<string, string>> = {
   },
   "claimed own": {
     open: "C 0",
-    claimed: "-",
+    claimed: "C 0",
     refunding: "-",
     refunded: "-",
     reorged: "-",
@@ -315,6 +315,20 @@ describe("activity transition: claimedAt and claimedBy", () => {
 
   it("stamps a claim the chain showed as the chain's", () => {
     expect(activityTransition(link, claim(5))).toMatchObject({ claimedBy: "chain" })
+  })
+
+  it("lets this account's claim correct one the chain showed first, and never the reverse", () => {
+    const chain = activityTransition(link, claim(5)) as PaylinkTransaction
+    const own = activityTransition(chain, { ...claim(7), by: "self" }) as PaylinkTransaction
+    expect(own).toMatchObject({ isClaimed: true, claimedAt: 5, claimedBy: "self" })
+    expect(own.paylink).toBeUndefined()
+    expect(activityTransition(own, claim(9))).toBeUndefined()
+    expect(activityTransition(own, { ...claim(9), by: "self" })).toBeUndefined()
+    const reverted = activityTransition(chain, { type: "unclaimed" }) as PaylinkTransaction
+    expect(activityTransition(reverted, { ...claim(9, 1), by: "self" })).toMatchObject({
+      claimedAt: 5,
+      claimedBy: "self",
+    })
   })
 })
 

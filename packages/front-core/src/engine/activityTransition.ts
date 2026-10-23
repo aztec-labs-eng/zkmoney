@@ -45,7 +45,8 @@ export type ActivityEvent =
  * - A flow settles or fails a pending row only; the chain may correct a terminal one.
  * - A row takes one hash, while pending, and succeeds only with one.
  * - Claim state moves only on a created link's row: claimed and refunded exclude each other, and a
- *   link with a refund in flight or submitted is not claimed.
+ *   link with a refund in flight or submitted is not claimed. A claim this account made overrides
+ *   one the chain showed first.
  */
 export function activityTransition(
   row: Transaction,
@@ -126,17 +127,22 @@ function claimTransition(row: Transaction, event: ActivityEvent): Transaction | 
   const link = row as PaylinkTransaction
   if (link.emailPaymentAction !== PaylinkActionEnum.PAY || link.isMigrated) return undefined
   switch (event.type) {
-    case "claimed":
-      if (link.isClaimed || link.isRefunded || link.refundTxHash || event.refundInFlight) {
-        return undefined
+    case "claimed": {
+      if (link.isRefunded || link.refundTxHash || event.refundInFlight) return undefined
+      const self = event.by === "self"
+      if (link.isClaimed) {
+        return self && link.claimedBy !== "self"
+          ? { ...link, claimedBy: "self", paylink: undefined }
+          : undefined
       }
       return {
         ...link,
         isClaimed: true,
         claimedAt: link.claimedAt ?? event.at,
-        claimedBy: link.claimedBy ?? event.by,
-        ...(event.by === "self" ? { paylink: undefined } : {}),
+        claimedBy: self ? "self" : link.claimedBy ?? event.by,
+        ...(self ? { paylink: undefined } : {}),
       }
+    }
     case "unclaimed":
       if (!link.isClaimed) return undefined
       return { ...link, isClaimed: false, reorgEpoch: (link.reorgEpoch ?? 0) + 1 }
