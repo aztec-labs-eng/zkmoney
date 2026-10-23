@@ -41,6 +41,16 @@ set -euo pipefail
 : "${RDS_ENDPOINT:?RDS_ENDPOINT is required}"
 : "${RDS_PORT:=5432}"
 
+case "$TIER" in dev|staging|prod) ;; *) echo "Invalid database environment" >&2; exit 1 ;; esac
+if [ -n "${TARGET_INSTALLATION:-}" ]; then
+  [[ "$TIER" = dev && "$TARGET_INSTALLATION" =~ ^[a-z][a-z0-9-]{0,19}$ ]] || { echo "Invalid database installation" >&2; exit 1; }
+  expected_prefix="/obsidion/dev/deployments/${TARGET_INSTALLATION}"
+else
+  expected_prefix="/obsidion/${TIER}"
+fi
+[ "${TARGET_SSM_PREFIX:-${expected_prefix}}" = "${expected_prefix}" ] || { echo "Database and secret namespaces disagree" >&2; exit 1; }
+TARGET_SSM_PREFIX="${expected_prefix}"
+
 # dashed slug = Secrets Manager path / runtime service name; underscored = Postgres role/db.
 SERVICES=(
   "account-service:account_service"
@@ -144,7 +154,7 @@ ensure_roles() {
 put_database_url_parameter() {
   local service_dashed="$1"
   local database_url="$2"
-  local parameter_name="/obsidion/${TIER}/${service_dashed}/DATABASE_URL"
+  local parameter_name="${TARGET_SSM_PREFIX:-/obsidion/${TIER}}/${service_dashed}/DATABASE_URL"
 
   log "writing ${parameter_name}"
 
@@ -160,7 +170,13 @@ for entry in "${SERVICES[@]}"; do
   service_dashed="${entry%%:*}"
   pg_name="${entry##*:}"
 
+  if [ -n "${TARGET_INSTALLATION:-}" ]; then
+    pg_name="dev_${TARGET_INSTALLATION//-/_}_${pg_name}"
+  fi
   ensure_database "$pg_name"
+  if [ -n "${TARGET_INSTALLATION:-}" ]; then
+    psql_master -c "REVOKE CONNECT ON DATABASE \"${pg_name}\" FROM PUBLIC"
+  fi
 
   if role_exists "$pg_name"; then
     log "role ${pg_name} already exists; password unchanged"

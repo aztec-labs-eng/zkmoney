@@ -35,6 +35,17 @@ function read(tier, f = fixture(tier)) {
   return validateWalletConfig(tier, f.api, f.proxy)
 }
 
+test("named deployment metrics must stay on the selected API", () => {
+  const f = fixture("dev")
+  const expectedUsageUrl = "https://api.migration-a.dev.zk.money/v1/usage"
+  const options = { expectedUsageUrl }
+  assert.throws(() => validateWalletConfig("dev", f.api, f.proxy, options), /proxy/)
+  const routes = JSON.parse(f.proxy.PROXY_ROUTES)
+  routes.usage.upstream = expectedUsageUrl
+  f.proxy.PROXY_ROUTES = JSON.stringify(routes)
+  assert.doesNotThrow(() => validateWalletConfig("dev", f.api, f.proxy, options))
+})
+
 test("distinct database, proxy, and PostHog destinations pass", () => {
   assert.doesNotThrow(() => validateSeparation(read("staging"), read("prod")))
   assert.equal(read("dev").environment, "staging")

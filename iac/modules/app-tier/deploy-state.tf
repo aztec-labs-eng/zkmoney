@@ -4,7 +4,7 @@
 # claim secret.
 
 resource "aws_s3_bucket" "deploy_state" {
-  bucket = "obsidion-deploy-state-${var.env}"
+  bucket = "obsidion-deploy-state-${var.env}${var.installation == null ? "" : "-${var.installation}"}"
 }
 
 resource "aws_s3_bucket_public_access_block" "deploy_state" {

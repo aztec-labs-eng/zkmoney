@@ -21,7 +21,7 @@ module "web_wallet" {
   rp_hostname            = length(var.web_wallet_android_apps) > 0 ? var.service_domain_zone : null
   android_apps           = var.web_wallet_android_apps
 
-  svc_proxy_subnet_ids         = module.core.private_subnet_ids
+  svc_proxy_subnet_ids         = local.core.private_subnet_ids
   svc_proxy_security_group_ids = [aws_security_group.svc_proxy[0].id]
 }
 
@@ -32,7 +32,7 @@ resource "aws_security_group" "svc_proxy" {
 
   name        = "${local.name_prefix}-svc-proxy"
   description = "web-wallet /svc proxy Lambda"
-  vpc_id      = module.core.vpc_id
+  vpc_id      = local.core.vpc_id
 
   egress {
     from_port   = 0

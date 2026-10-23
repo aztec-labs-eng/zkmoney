@@ -1,0 +1,35 @@
+{
+  "core": {
+    "vpc_id": "vpc-12345678",
+    "vpc_cidr_block": "10.0.0.0/16",
+    "public_subnet_ids": [
+      "subnet-11111111",
+      "subnet-22222222"
+    ],
+    "private_subnet_ids": [
+      "subnet-33333333",
+      "subnet-44444444"
+    ],
+    "nat_public_ips": [
+      "203.0.113.1"
+    ],
+    "alb_arn": "arn:aws:elasticloadbalancing:eu-west-2:537528034684:loadbalancer/app/dev/1234567890123456",
+    "alb_arn_suffix": "app/dev/1234567890123456",
+    "alb_dns_name": "dev.eu-west-2.elb.amazonaws.com",
+    "alb_zone_id": "Z1234567890",
+    "alb_https_listener_arn": "arn:aws:elasticloadbalancing:eu-west-2:537528034684:listener/app/dev/1234567890123456/1234567890123456",
+    "alb_security_group_id": "sg-11111111",
+    "rds_endpoint": "dev.eu-west-2.rds.amazonaws.com",
+    "rds_identifier": "dev",
+    "rds_port": 5432,
+    "rds_security_group_id": "sg-22222222",
+    "rds_master_secret_arn": "arn:aws:secretsmanager:eu-west-2:537528034684:secret:dev-123456",
+    "ecs_cluster_arn": "arn:aws:ecs:eu-west-2:537528034684:cluster/dev",
+    "ecs_cluster_name": "dev",
+    "ecs_task_execution_role_arn": "arn:aws:iam::537528034684:role/dev-execution",
+    "ecs_tasks_security_group_id": "sg-33333333"
+  },
+  "ecr_url": "537528034684.dkr.ecr.eu-west-2.amazonaws.com/obsidion-dev",
+  "buildcache_url": "537528034684.dkr.ecr.eu-west-2.amazonaws.com/obsidion-dev-buildcache",
+  "bastion_instance_id": "i-12345678901234567"
+}

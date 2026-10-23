@@ -29,6 +29,21 @@ export async function loadOxideTupleForDeploy(network: Network): Promise<OxideTu
     )
   }
   const { tuple } = extractPinnedOxideEnvTuple(await readManifest(manifestUrl), { portal })
+  if (process.env.OXIDE_EXPECTED_GIT_SHA && tuple.gitSha !== process.env.OXIDE_EXPECTED_GIT_SHA) {
+    throw new Error("Oxide binding source pin does not match the selected release")
+  }
+  if (
+    process.env.DEPLOY_ROLLUP_VERSION &&
+    tuple.rollupVersion !== process.env.DEPLOY_ROLLUP_VERSION
+  ) {
+    throw new Error("Oxide binding is on another rollup")
+  }
+  if (
+    process.env.OXIDE_EXPECTED_NAME_REGISTRY &&
+    tuple.registry?.toLowerCase() !== process.env.OXIDE_EXPECTED_NAME_REGISTRY.toLowerCase()
+  ) {
+    throw new Error("Oxide binding belongs to another installation's NameRegistry")
+  }
   return { tuple, manifestUrl }
 }
 

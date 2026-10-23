@@ -23,8 +23,8 @@ elif [ -n "${2:-}" ]; then
 fi
 
 MANIFEST="${REPO_ROOT}/iac/secrets/manifest.json"
-TARGET_FILE="${REPO_ROOT}/targets/${ENV_NAME}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown env '${ENV_NAME}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "${REPO_ROOT}/.github/scripts/target-env.sh" "${ENV_NAME}"
+ENV_NAME="${TARGET_ENVIRONMENT}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
@@ -69,6 +69,9 @@ seeded=0 skipped=0
 while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
   [ -z "${ROTATE_PATH}" ] || [ "${path}" = "${ROTATE_PATH}" ] || continue
   name="${SSM_PREFIX}/${path}"
+  if [ -n "${TARGET_INSTALLATION}" ] && [ "${path}" = "web-wallet/PROXY_ROUTES" ]; then
+    default="$(jq -c --arg url "https://api.${TARGET_INSTALLATION}.dev.zk.money/v1/usage" 'if .usage then .usage.upstream = $url else . end' <<< "$default")"
+  fi
 
   current="$(aws ssm get-parameter --name "${name}" --with-decryption \
     --query Parameter.Value --output text 2>/dev/null || true)"

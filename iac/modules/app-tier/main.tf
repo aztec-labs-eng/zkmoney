@@ -2,7 +2,12 @@
 # staging plan exercises the exact code prod applies.
 
 locals {
-  name_prefix = "obsidion-${var.env}"
+  name_prefix         = "obsidion-${var.env}${var.installation == null ? "" : "-${var.installation}"}"
+  ssm_prefix          = "/obsidion/${var.env}${var.installation == null ? "" : "/deployments/${var.installation}"}"
+  core                = var.foundation == null ? module.core[0] : var.foundation.core
+  ecr_url             = var.foundation == null ? module.ecr[0].url : var.foundation.ecr_url
+  buildcache_url      = var.foundation == null ? one(module.ecr_buildcache[*].url) : var.foundation.buildcache_url
+  bastion_instance_id = var.foundation == null ? module.bastion[0].instance_id : var.foundation.bastion_instance_id
 
   # IAM namespaces only — the key-level surface is iac/secrets/manifest.json and
   # iac/scripts/seed-secrets.sh writes those values. Task roles are scoped to /common/ plus their
@@ -19,8 +24,9 @@ module "secrets" {
   for_each = toset(local.secret_services)
   source   = "../lib/service-secret"
 
-  env     = var.env
-  service = each.key
+  env       = var.env
+  service   = each.key
+  namespace = local.ssm_prefix
 }
 
 # ─── Origin lockdown secret ──────────────────────────────────────────────────
@@ -53,6 +59,7 @@ data "aws_ec2_managed_prefix_list" "cloudfront_origins" {
 }
 
 module "core" {
+  count  = var.foundation == null ? 1 : 0
   source = "./modules/core"
 
   name_prefix         = local.name_prefix
@@ -76,12 +83,13 @@ module "core" {
 # separate without paying the ceremony of one repo per service.
 
 module "ecr" {
+  count  = var.foundation == null ? 1 : 0
   source = "../lib/ecr-repo"
   name   = local.name_prefix
 }
 
 module "ecr_buildcache" {
-  count  = var.create_buildcache_repo ? 1 : 0
+  count  = var.create_buildcache_repo && var.foundation == null ? 1 : 0
   source = "../lib/ecr-repo"
 
   name = "${local.name_prefix}-buildcache"
@@ -94,18 +102,20 @@ module "ecr_buildcache" {
 # ─── Bastion (RDS bootstrap + ad-hoc psql) ──────────────────────────────────
 
 module "bastion" {
+  count  = var.foundation == null ? 1 : 0
   source = "../lib/bastion"
 
   name_prefix = local.name_prefix
-  vpc_id      = module.core.vpc_id
-  subnet_id   = module.core.private_subnet_ids[0]
+  vpc_id      = local.core.vpc_id
+  subnet_id   = local.core.private_subnet_ids[0]
 }
 
 # Bastion to RDS on 5432. Cross-module rule: lives at the tier layer so neither
 # module owns the other's SG.
 resource "aws_vpc_security_group_ingress_rule" "rds_ingress_from_bastion" {
-  security_group_id            = module.core.rds_security_group_id
-  referenced_security_group_id = module.bastion.security_group_id
+  count                        = var.foundation == null ? 1 : 0
+  security_group_id            = local.core.rds_security_group_id
+  referenced_security_group_id = module.bastion[0].security_group_id
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432

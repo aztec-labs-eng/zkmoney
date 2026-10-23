@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "installation": "migration-a",
+  "owner": "wallet-qa",
+  "listenerPriority": 1000,
+  "generations": {
+    "v5": {
+      "nodeUrl": "https://replace.example.invalid",
+      "rollupVersion": "REPLACE",
+      "nameRegistry": "REPLACE",
+      "oxide": {
+        "manifestUrl": "https://replace.example.invalid/releases.json",
+        "portal": "REPLACE",
+        "expectedGitSha": "REPLACE"
+      },
+      "assets": []
+    },
+    "v6": {
+      "nodeUrl": "https://replace.example.invalid",
+      "rollupVersion": "REPLACE",
+      "nameRegistry": "REPLACE",
+      "oxide": {
+        "manifestUrl": "https://replace.example.invalid/releases.json",
+        "portal": "REPLACE",
+        "expectedGitSha": "REPLACE"
+      },
+      "assets": []
+    }
+  }
+}

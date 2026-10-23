@@ -48,7 +48,11 @@ export function validateWalletConfig(
   tier,
   api,
   proxy,
-  { allowMissingDatabase = false, allowMissingProxy = false } = {},
+  {
+    allowMissingDatabase = false,
+    allowMissingProxy = false,
+    expectedUsageUrl = usageUrls[tier],
+  } = {},
 ) {
   const environment = metricsEnvironment(tier)
   const proxyConfigured = proxy.PROXY_ROUTES !== undefined
@@ -70,7 +74,7 @@ export function validateWalletConfig(
     throw new Error("Invalid web-wallet/PROXY_ROUTES")
   }
   const usage = routes.usage
-  if (usage?.upstream?.replace(/\/$/, "") !== usageUrls[tier])
+  if (usage?.upstream?.replace(/\/$/, "") !== expectedUsageUrl)
     throw new Error(`Usage proxy must target ${tier} Postgres ingest`)
   if (
     usage.headers?.["x-metrics-key"] !== "ZKMONEY_METRICS_KEY" ||

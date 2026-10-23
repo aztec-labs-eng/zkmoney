@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, renameSync } from "fs"
 import { dirname, resolve as resolvePath } from "node:path"
 import { fileURLToPath } from "node:url"
 import { BOOTSTRAP_CLAIM_FILE } from "./fpc/bootstrapClaimStore.js"
+import { installationScope } from "./installationScope.js"
 
 const PACKAGE_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
 const REPO_ROOT = resolvePath(PACKAGE_ROOT, "../../..")
@@ -24,6 +25,15 @@ export function resolveDeployStateDir(
   stateRoot: string = DEPLOY_STATE_ROOT,
   legacyRoots: string[] = LEGACY_DEPLOY_STATE_ROOTS,
 ): string {
+  const scope = installationScope()
+  if (scope) {
+    const generation = process.env.MANIFEST_AZTEC_VERSION
+    const rollup = process.env.DEPLOY_ROLLUP_VERSION
+    if (network !== "testnet" || !/^v[56]$/.test(generation ?? "") || !/^\d+$/.test(rollup ?? "")) {
+      throw new Error("Incomplete installation resume namespace")
+    }
+    return resolvePath(stateRoot, "installations", scope, generation!, rollup!, network)
+  }
   const stateDir = resolvePath(stateRoot, network)
   for (const file of RESUME_STATE_FILES) {
     const target = resolvePath(stateDir, file)

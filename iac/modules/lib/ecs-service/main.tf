@@ -150,7 +150,7 @@ data "aws_region" "current" {}
 # ─── ALB target group + listener rule ────────────────────────────────────────
 
 resource "aws_lb_target_group" "this" {
-  name        = local.full_name
+  name        = length(local.full_name) <= 32 ? local.full_name : "${substr(local.full_name, 0, 23)}-${substr(sha256(local.full_name), 0, 8)}"
   port        = var.container_port
   protocol    = "HTTP"
   target_type = "ip"

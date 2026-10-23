@@ -21,6 +21,9 @@ shift 2 2>/dev/null || {
   exit 1
 }
 
+source "$(dirname "${BASH_SOURCE[0]}")/../../.github/scripts/target-env.sh" "${ENV}"
+ENV="${TARGET_ENVIRONMENT}"
+
 case "$ENV" in
   dev | staging | prod) ;;
   *)
@@ -47,7 +50,13 @@ case "$ENV" in
   prod) BUCKET="obsidion-tfstate-prod" ;;
 esac
 
-export TF_DATA_DIR=".terraform-$ENV"
+KEY="$(jq -r .stateKey "${TARGET_FILE}")"
+if [ -n "${TARGET_INSTALLATION}" ]; then
+  export TF_VAR_installation="${TARGET_INSTALLATION}"
+  export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
+  export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
+fi
+export TF_DATA_DIR=".terraform-${TARGET_PROFILE_PREFIX}"
 export AWS_PROFILE="${AWS_PROFILE:-zkmoney-$ENV}"
 cd "$DIR"
 

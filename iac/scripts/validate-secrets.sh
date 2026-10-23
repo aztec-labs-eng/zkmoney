@@ -17,7 +17,7 @@ if [ -n "${AWS_PROFILE:-}" ]; then
   PROFILE_ARGS=(--profile "$AWS_PROFILE")
 fi
 
-PATH_PREFIX="/obsidion/${TIER}/"
+PATH_PREFIX="${TARGET_SSM_PREFIX:-/obsidion/${TIER}}/"
 MANIFEST="$SCRIPT_DIR/../secrets/manifest.json"
 # DATABASE_URL → rds-bootstrap.sh patches it in post-bootstrap.
 DEFERRED_REGEX='/(DATABASE_URL)$'
@@ -58,7 +58,7 @@ for name in $unseeded_present; do
 done
 
 while IFS= read -r key; do
-  name="/obsidion/${TIER}/${key}"
+  name="${PATH_PREFIX}${key}"
   if ! grep -qxF "$name" <<< "$present"; then
     if [[ "$name" =~ $DEFERRED_REGEX ]]; then
       deferred+="  - $name (absent, deferred)"$'\n'

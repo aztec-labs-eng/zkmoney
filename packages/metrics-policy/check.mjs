@@ -8,10 +8,11 @@ import {
 } from "./config.mjs"
 
 function bundles(parameters, tier) {
+  const prefix = process.env.TARGET_SSM_PREFIX || `/obsidion/${tier}`
   const read = (service) =>
     Object.fromEntries(
       parameters
-        .filter((p) => p.Name.startsWith(`/obsidion/${tier}/${service}/`))
+        .filter((p) => p.Name.startsWith(`${prefix}/${service}/`))
         .map((p) => [p.Name.split("/").at(-1), p.Value]),
     )
   return { api: { ...read("common"), ...read("zkmoney-api") }, proxy: read("web-wallet") }
@@ -103,6 +104,9 @@ try {
     const { api, proxy } = bundles(JSON.parse(readFileSync(0, "utf8")), tier)
     const target = validateWalletConfig(tier, api, proxy, {
       allowMissingDatabase: true,
+      expectedUsageUrl: process.env.TARGET_INSTALLATION
+        ? `https://api.${process.env.TARGET_INSTALLATION}.dev.zk.money/v1/usage`
+        : undefined,
       allowMissingProxy: true,
     })
     console.log(

@@ -12,7 +12,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
-NETWORK="$(jq -r .network "targets/${TARGET}.json")"
+source "${HERE}/target-env.sh" "${TARGET}"
+NETWORK="$(jq -r .network "${TARGET_FILE}")"
 COMMIT="$(git rev-parse HEAD)"
 
 # A run-private envelope directory, so no earlier or concurrent run's envelope can be merged.

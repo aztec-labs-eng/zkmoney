@@ -65,11 +65,15 @@ done
 }
 
 # Every preview is a staging-metrics bundle, whichever backend it was built against.
-METRICS_SLOT="${TARGET}"
+source "${REPO_ROOT}/.github/scripts/target-env.sh" "${TARGET}"
+METRICS_SLOT="${TARGET_ENVIRONMENT}"
 [ -z "${PREVIEW}" ] || METRICS_SLOT=preview
 node packages/metrics-policy/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
 
-REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
+REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
+if [ -n "${TARGET_INSTALLATION}" ]; then
+  node packages/tooling/deployment-control/src/cli.ts verify-bundle "${TARGET}" "${DIST}"
+fi
 
 PROXY_FN=""
 if [ "${PROD_BACKED}" = true ]; then

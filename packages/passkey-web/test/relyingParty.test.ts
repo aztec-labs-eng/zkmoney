@@ -4,6 +4,20 @@ import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@obsidion/core/constants"
 import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../src/policy/relyingParty.js"
 
 describe("deployment RP selection", () => {
+  it("keeps one RP across generations and isolates sibling dev installations", () => {
+    const a = { VITE_PASSKEY_ENVIRONMENT: "dev", VITE_PASSKEY_INSTALLATION: "migration-a" }
+    expect(selectWebPasskeyRpId(a)).toBe("migration-a.dev.zk.money")
+    expect(selectWebPasskeyRpId({ ...a, VITE_NETWORK: "testnet", generation: "v6" })).toBe(
+      selectWebPasskeyRpId(a),
+    )
+    expect(selectWebPasskeyRpId({ ...a, VITE_PASSKEY_INSTALLATION: "migration-b" })).not.toBe(
+      selectWebPasskeyRpId(a),
+    )
+    expect(() =>
+      assertWebPasskeyBuild({ ...a, VITE_WALLET_URL: "https://wallet.migration-b.dev.zk.money" }),
+    ).toThrow()
+    expect(() => selectWebPasskeyRpId({ ...a, VITE_PASSKEY_ENVIRONMENT: "production" })).toThrow()
+  })
   it.each([
     ["production", "auth.zk.money"],
     ["dev", "dev.zk.money"],

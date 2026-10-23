@@ -6,6 +6,8 @@
 
 locals {
   ssm_facts = {
+    "foundation"                              = jsonencode(module.app_tier.foundation)
+    "backend/resource-prefix"                 = "obsidion-${var.environment}${var.installation == null ? "" : "-${var.installation}"}"
     "deploy/state-bucket"                     = module.app_tier.deploy_state_bucket
     "backend/ecr-url"                         = module.app_tier.ecr_url
     "backend/cluster"                         = module.app_tier.ecs_cluster_name
@@ -34,7 +36,7 @@ locals {
 resource "aws_ssm_parameter" "fact" {
   for_each = local.ssm_facts
 
-  name  = "/obsidion/${var.environment}/facts/${each.key}"
+  name  = "${local.installation_prefix}/facts/${each.key}"
   type  = "String"
   value = each.value
 }

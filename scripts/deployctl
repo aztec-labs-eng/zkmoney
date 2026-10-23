@@ -37,7 +37,9 @@ Usage: scripts/deployctl <layer> <action> --target <target>
                     the bundle first). --bootstrap-generation starts the artifact history of a
                     generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump)
 
-Targets are defined in targets/<target>.json.
+Named targets use dev/<installation> and deployments/dev/<installation>.json.
+  target resolve --target <target> prints the selected installation and source generation.
+Legacy targets are defined in targets/<target>.json.
 EOF
 }
 
@@ -76,8 +78,9 @@ done
   die "--root applies to 'infra plan', not '${layer} ${action}'"
 [ "${bootstrap_generation}" = false ] || [ "${layer} ${action}" = "all deploy" ] ||
   die "--bootstrap-generation applies to 'all deploy', not '${layer} ${action}'"
-target_file="targets/${target}.json"
-[ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
+source "${REPO_ROOT}/.github/scripts/target-env.sh" "${target}"
+target="${TARGET}"
+target_file="${TARGET_FILE}"
 
 check_aws_account() {
   need jq
@@ -105,6 +108,10 @@ skips="${skip_infra}${skip_contracts}${skip_backend}${promote}${web}"
 phase() { printf '\n=== %s ===\n' "$*"; }
 
 case "${layer} ${action}" in
+  "target resolve")
+    cat "${target_file}"
+    exit 0
+    ;;
   "infra deploy"|"infra plan")
     if [ "${action}" = deploy ]; then
       allowed_args="--target and --dry-run"
@@ -244,7 +251,7 @@ case "${layer} ${action}" in
       .github/scripts/contracts-deploy.sh "${p_args[@]}"
     fi
     if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
-      TIER="${target}" iac/scripts/validate-secrets.sh
+      TIER="${TARGET_ENVIRONMENT}" TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${target_file}")" iac/scripts/validate-secrets.sh
     fi
 
     # Infra first: iac/zkmoney-app publishes the facts bus the other layers resolve names from.
@@ -257,6 +264,10 @@ case "${layer} ${action}" in
         .github/scripts/publish-manifest.sh infra "${target}" "${commit}"
     else
       phase "1/3 infra — skipped"
+    fi
+
+    if [ "${web}" = true ] && [ "${dry_run}" != true ]; then
+      .github/scripts/release-record.sh snapshot "${target}"
     fi
 
     # Contracts before the roll, so a freshly rolled service never reads an unwritten slot.
@@ -315,6 +326,9 @@ case "${layer} ${action}" in
         phase "web wallet — skipped (dry run)"
       else
         phase "web wallet — publish (${target})"
+        if [ "${skip_infra}${skip_contracts}" = falsefalse ]; then
+          .github/scripts/release-record.sh validate "${target}"
+        fi
         .github/scripts/web-wallet-publish.sh "${target}"
       fi
     fi
@@ -337,6 +351,9 @@ case "${layer} ${action}" in
       fi
     fi
 
+    if [ "${web}${promote}${dry_run}" = truetruefalse ]; then
+      .github/scripts/release-record.sh publish "${target}"
+    fi
     phase "done — ${target} at ${commit:0:8}"
     ;;
   *)
