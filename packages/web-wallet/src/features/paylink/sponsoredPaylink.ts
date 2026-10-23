@@ -85,7 +85,7 @@ import {
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getActivity } from "../../platform/storage/activity"
+import { getAccountKv, getActivity } from "../../platform/storage/activity"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -411,18 +411,26 @@ export function markCreateRowRefunded(
   })
 }
 
-/** Stamp the submitted refund on the creator's PAY row; the claim reconciler settles it from chain. */
-export function markCreateRowRefundSubmitted(
+/**
+ * Saves a submitted refund's hash on its own row and on the creator's PAY row in one write; the
+ * claim reconciler settles the link from that pair.
+ */
+export function saveRefundSubmitted(
+  operationId: string,
   secret: string,
   flavor: LinkFlavor,
   account: string,
   refundTxHash: string,
   refundKind: PaylinkRecovery,
-): void {
-  getActivity().apply(createRowMatcher(secret, flavor, account), {
-    type: "refundSubmitted",
-    refundTxHash,
-    refundKind,
+): Promise<void> {
+  const activity = getActivity()
+  return getAccountKv().batch(() => {
+    activity.apply((row) => row.id === operationId, { type: "sent", txHash: refundTxHash })
+    activity.apply(createRowMatcher(secret, flavor, account), {
+      type: "refundSubmitted",
+      refundTxHash,
+      refundKind,
+    })
   })
 }
 
@@ -1563,10 +1571,9 @@ async function recoverSponsoredLinkFlow(
   const account = deps.account.getAddress().toString()
   // The creator row learns of the refund at submit too: after a reload the claim reconciler would
   // otherwise read the spent note as a recipient's claim.
-  const submission = trackSubmission(operationId, async (txHash) => {
-    await saveRowTxHash(operationId)(txHash)
-    markCreateRowRefundSubmitted(secret, flavor, account, txHash, refundKind)
-  })
+  const submission = trackSubmission(operationId, (txHash) =>
+    saveRefundSubmitted(operationId, secret, flavor, account, txHash, refundKind),
+  )
   let txHash: string
   try {
     txHash = await svc.refundSponsoredPaylink(params, sponsor, {

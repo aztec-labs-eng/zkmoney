@@ -15,13 +15,14 @@ import {
   finishPaylinkRow,
   markCreateRowClaimed,
   markCreateRowRefunded,
-  markCreateRowRefundSubmitted,
   paylinkFailure,
+  saveRefundSubmitted,
   startPaylinkRow,
   type SponsoredPaylinkDeps,
 } from "../src/features/paylink/sponsoredPaylink"
 import { buildActivityRows, isPendingActivityRow } from "../src/ui/screens/activityView"
 import { PaylinkClaimReconciler } from "@obsidion/front-core"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
 const ACCOUNT = `0x${"22".repeat(32)}`
@@ -303,7 +304,13 @@ describe("paylink activity rows", () => {
       fromClaimable: 0,
       untilClaimable: 1234,
     })
-    await markCreateRowRefundSubmitted(SECRET, "direct", ACCOUNT, `0x${"ef".repeat(32)}`, "cancel")
+    const { operationId: refundId } = await startPaylinkRow(
+      deps,
+      "paylink-refund",
+      PaylinkActionEnum.CLAIM_BACK,
+      usd(25),
+    )
+    await saveRefundSubmitted(refundId, SECRET, "direct", ACCOUNT, `0x${"ef".repeat(32)}`, "cancel")
 
     const spent = async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, true]))
     await walletStorage.flush()
@@ -314,5 +321,53 @@ describe("paylink activity rows", () => {
     )!
     expect(create.isClaimed).toBeFalsy()
     expect(create.refundTxHash).toBe(`0x${"ef".repeat(32)}`)
+  })
+  describe("a submitted refund's hash", () => {
+    const REFUND_HASH = `0x${"ef".repeat(32)}`
+
+    async function linkAndRefund() {
+      const { operationId: createId } = await startPaylinkRow(
+        deps,
+        "paylink-create",
+        PaylinkActionEnum.PAY,
+        usd(25),
+      )
+      await finishPaylinkRow(createId, TX_HASH, {
+        payToEmailSecret: SECRET,
+        paylink: "https://x/l#f",
+        fallbackSecret: `0x${"55".repeat(32)}`,
+      })
+      await walletStorage.flush()
+      const { operationId: refundId } = await startPaylinkRow(
+        deps,
+        "paylink-refund",
+        PaylinkActionEnum.CLAIM_BACK,
+        usd(25),
+      )
+      return { createId, refundId }
+    }
+
+    it("is saved on the creator row by the time the save resolves", async () => {
+      const { createId, refundId } = await linkAndRefund()
+      await saveRefundSubmitted(refundId, SECRET, "direct", ACCOUNT, REFUND_HASH, "cancel")
+
+      const saved = new Map(store.rows.get().map((row) => [row.id, row]))
+      expect(saved.get(refundId)?.txHash).toBe(REFUND_HASH)
+      expect((saved.get(createId) as PaylinkTransaction).refundTxHash).toBe(REFUND_HASH)
+    })
+
+    it("never lands on the refund row without the creator row's stamp", async () => {
+      const { createId, refundId } = await linkAndRefund()
+      testWalletDbs().onApply = (_version, ops) => {
+        if (ops.some(([, value]) => value?.includes('"refundTxHash"'))) throw new Error("disk full")
+      }
+      await expect(
+        saveRefundSubmitted(refundId, SECRET, "direct", ACCOUNT, REFUND_HASH, "cancel"),
+      ).rejects.toThrow("disk full")
+      await walletStorage.flush().catch(() => {})
+
+      expect(store.get(refundId)?.txHash).toBe("")
+      expect((store.get(createId) as PaylinkTransaction).refundTxHash).toBeUndefined()
+    })
   })
 })
