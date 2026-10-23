@@ -49,3 +49,12 @@ resource "terraform_data" "installation_policy" {
     }
   }
 }
+
+variable "installation_registration_mode" {
+  type    = string
+  default = "campaign"
+  validation {
+    condition     = contains(["campaign", "test"], var.installation_registration_mode)
+    error_message = "installation_registration_mode must be campaign or test."
+  }
+}

@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "installation": "migration-a",
   "owner": "wallet-qa",
+  "registrationMode": "test",
   "listenerPriority": 1000,
   "generations": {
     "v5": {

@@ -183,6 +183,10 @@ case "${layer} ${action}" in
       die "--promote with both publishes skipped — no slice would carry the promoted entry"
     [ "${bootstrap_generation}" != true ] || [ "${skip_infra}${skip_contracts}" = falsefalse ] ||
       die "--bootstrap-generation needs both profile slices — the first manifest is pinned into the version they compose"
+    if [ -n "${TARGET_INSTALLATION}" ] && [ "${web}${promote}" = truetrue ]; then
+      [ "${skip_infra}${skip_contracts}${skip_backend}" = falsefalsefalse ] && [ -z "${services}" ] ||
+        die "A composed installation release requires every layer and the complete backend service set"
+    fi
     export BOOTSTRAP_GENERATION="${bootstrap_generation}"
 
     need jq
@@ -220,6 +224,9 @@ case "${layer} ${action}" in
       trap 'rm -rf "${run_dir}"' EXIT
       export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
       export DEPLOY_SOURCE_COMMIT="${commit}"
+      if [ -n "${TARGET_INSTALLATION}" ] && [ -z "${MANIFEST_DIR:-}" ]; then
+        export MANIFEST_DIR="${run_dir}/profiles"
+      fi
     fi
 
     self="${REPO_ROOT}/scripts/deployctl"

@@ -1087,6 +1087,9 @@ importers:
         specifier: npm:@aztec/viem@2.38.2
         version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)'
     devDependencies:
+      '@obsidion/deployment-control':
+        specifier: workspace:*
+        version: link:../deployment-control
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130

@@ -15,7 +15,7 @@ import { test } from "node:test"
 
 const repository = resolve(import.meta.dirname, "../../../..")
 
-test("contract failures retain their binding and the funding lease excludes another process", () => {
+test("deployment failures preserve bindings, exclude funding races, and retain immutable source profiles", () => {
   const root = mkdtempSync(join(tmpdir(), "deployment-scripts-"))
   try {
     for (const path of [
@@ -42,6 +42,7 @@ test("contract failures retain their binding and the funding lease excludes anot
       "read-ssm-facts.sh",
       "contracts-binding.sh",
       "contracts-lease.sh",
+      "publish-manifest.sh",
     ]) {
       cpSync(join(repository, ".github/scripts", script), join(root, ".github/scripts", script))
     }
@@ -49,6 +50,7 @@ test("contract failures retain their binding and the funding lease excludes anot
       writeFileSync(join(root, file), JSON.stringify(value))
     write("targets/dev.json", {
       network: "testnet",
+      l1RpcUrl: "https://l1.example.com",
       awsAccountId: "537528034684",
       awsRegion: "eu-west-2",
       ssmPrefix: "/obsidion/dev",
@@ -89,6 +91,11 @@ if (args[0] === "ssm") {
 if (args[1] === "get-object") {
   if (!fs.existsSync(file)) { console.error("NoSuchKey"); process.exit(1) }
   fs.copyFileSync(file, args[args.length - 1])
+} else if (args[1] === "head-object") {
+  if (!fs.existsSync(file)) { console.error("Not Found"); process.exit(1) }
+  console.log(JSON.stringify({ETag:'"etag"', Metadata:{gitsha:"a".repeat(40)}}))
+} else if (args[1] === "list-objects-v2") {
+  console.log(JSON.stringify({Contents:[{Key:"profiles/v5/0.1.0.json"}]}))
 } else if (args[1] === "put-object") {
   if (args.includes("--if-none-match") && fs.existsSync(file)) { console.error("PreconditionFailed"); process.exit(1) }
   fs.copyFileSync(option("--body"), file); console.log('"etag"')
@@ -114,11 +121,23 @@ else { console.error("Unexpected AWS call"); process.exit(1) }
     assert.equal(run("contracts-binding.sh", "settled", "dev/migration-a").status, 0)
     generation(6)
     assert.equal(run("contracts-binding.sh", "check", "dev/migration-a").status, 0)
-    const failed = run("contracts-lease.sh", "dev/migration-a", "bash", "-c", "exit 17")
+    const failed = run(
+      "contracts-lease.sh",
+      "dev/migration-a",
+      "bash",
+      "-c",
+      "exit 17",
+    )
     assert.equal(failed.status, 17, failed.stderr)
     assert.equal(existsSync(join(root, "s3/contracts-lease.json")), false)
     write("s3/contracts-lease.json", { owner: "another process" })
-    const locked = run("contracts-lease.sh", "dev/migration-a", "bash", "-c", "exit 99")
+    const locked = run(
+      "contracts-lease.sh",
+      "dev/migration-a",
+      "bash",
+      "-c",
+      "exit 99",
+    )
     assert.equal(locked.status, 1)
     assert.match(locked.stderr, /Cannot acquire installation contract lease/)
     assert.deepEqual(JSON.parse(readFileSync(join(root, "s3/contracts-lease.json"), "utf8")), {
@@ -131,6 +150,69 @@ else { console.error("Unexpected AWS call"); process.exit(1) }
         .every(
           (path) => path === "/obsidion/dev/deployments/migration-a/facts/deploy/state-bucket",
         ),
+    )
+
+    generation(5)
+    const out = join(root, "profiles")
+    mkdirSync(out)
+    mkdirSync(join(root, "s3/profiles/v5"), { recursive: true })
+    const source = {
+      profileId: "dev-migration-a-v5",
+      network: "testnet",
+      current: "0.1.0",
+      shared: { rollupVersion: "123" },
+      versions: { "0.1.0": { gitSha: "a".repeat(40), nodeUrl: "https://source.example.com" } },
+    }
+    write("s3/profiles/v5/0.1.0.json", source)
+    writeFileSync(
+      join(root, "bin/facts"),
+      "#!/usr/bin/env bash\necho installation-config\necho EDIST\n",
+      { mode: 0o755 },
+    )
+    writeFileSync(join(root, "bin/pnpm"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 })
+    write("profiles/dev-migration-a-v5.lineage.json", {
+      previousGenerationProfile: null,
+      predecessorProfile: null,
+    })
+    const publish = (action: string) =>
+      spawnSync(
+        "bash",
+        [
+          join(root, ".github/scripts/publish-manifest.sh"),
+          action,
+          "dev/migration-a",
+          "a".repeat(40),
+        ],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: `${root}/bin:${process.env.PATH}`,
+            FAKE_S3: join(root, "s3"),
+            MANIFEST_DIR: out,
+            READ_SSM_FACTS_BIN: join(root, "bin/facts"),
+          },
+        },
+      )
+    const composed = publish("infra")
+    assert.equal(composed.status, 0, composed.stderr)
+    assert.equal(
+      JSON.parse(readFileSync(join(out, "dev-migration-a-v5.json"), "utf8")).current,
+      "0.2.0",
+    )
+    write("profiles/dev-migration-a-v5.json", {
+      ...source,
+      versions: {
+        "0.1.0": { ...source.versions["0.1.0"], nodeUrl: "https://changed.example.com" },
+      },
+    })
+    const immutable = publish("finalize")
+    assert.equal(immutable.status, 1, immutable.stderr)
+    assert.match(immutable.stderr, /named installation versions are immutable/)
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(root, "s3/profiles/v5/0.1.0.json"), "utf8")),
+      source,
     )
   } finally {
     rmSync(root, { recursive: true, force: true })

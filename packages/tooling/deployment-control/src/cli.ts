@@ -15,6 +15,7 @@ if (action === "bundle") {
   writeFileSync(
     `${directory}/deployment-build.json`,
     JSON.stringify({
+      registrationMode: target.registrationMode,
       target: target.target,
       generation: target.generation,
       origin: target.walletOrigin,

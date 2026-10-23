@@ -54,6 +54,7 @@ KEY="$(jq -r .stateKey "${TARGET_FILE}")"
 if [ -n "${TARGET_INSTALLATION}" ]; then
   export TF_VAR_installation="${TARGET_INSTALLATION}"
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
+  export TF_VAR_installation_registration_mode="${INSTALLATION_REGISTRATION_MODE}"
   export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 fi
 export TF_DATA_DIR=".terraform-${TARGET_PROFILE_PREFIX}"

@@ -144,11 +144,8 @@ module "app_tier" {
   )
   # "domain" is the whole claim server; config.ts refuses any other sub-service name.
   account_service_enabled_services = coalesce(var.account_service_enabled_services, "domain")
-  # Full auth bypass on the registration signer (any tag, no bootstrap-key credential, no rate
-  # limits) — sandbox/CI only, never a deployed tier: a test-mode wallet presents the placeholder
-  # keyId "test", which breaks the campaign<->wallet same-keyId hand-off. The module refuses it on
-  # prod outright.
-  account_service_test_mode = false
+  # Named test installations pair the signer bypass with the wallet's test credential.
+  account_service_test_mode = var.installation != null && var.installation_registration_mode == "test"
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null

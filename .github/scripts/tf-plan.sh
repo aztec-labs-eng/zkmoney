@@ -41,6 +41,7 @@ export TF_DATA_DIR="${PWD}/.deploy-state/terraform/${TARGET_PROFILE_PREFIX}"
 export TF_VAR_installation="${TARGET_INSTALLATION}"
 if [ -n "${TARGET_INSTALLATION}" ]; then
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
+  export TF_VAR_installation_registration_mode="${INSTALLATION_REGISTRATION_MODE}"
   export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 else
   unset TF_VAR_installation

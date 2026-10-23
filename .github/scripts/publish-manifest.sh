@@ -322,6 +322,8 @@ if [ "${ACTION}" = finalize ]; then
         { rm -f "${stored_tmp}"; echo "finalize: ${vkey} vanished after it was read; re-run" >&2; exit 1; }
       if ! cmp -s "${stored_tmp}" "${OUT_FILE}"; then
         rm -f "${stored_tmp}"
+        [ -z "${TARGET_INSTALLATION}" ] ||
+          { echo "finalize: named installation versions are immutable; compose a new release in a fresh MANIFEST_DIR" >&2; exit 1; }
         [ "${PROMOTE:-false}" != true ] ||
           { echo "finalize: ${vkey} differs from the version the services rolled on — run the full publish and roll again" >&2; exit 1; }
         put_args+=(--if-match "$(jq -r .ETag <<< "${meta}")")
@@ -409,7 +411,7 @@ elif [ "${CS_BUCKET}" != NONE ]; then
   # Plain assignments: a listing or stat failure aborts here rather than allocating a second
   # version for a commit that already has one.
   versions="$(list_versions)"
-  ver="$(store_version_for_sha <<< "${versions}")"
+  [ -n "${TARGET_INSTALLATION}" ] || ver="$(store_version_for_sha <<< "${versions}")"
   if [ -n "${ver}" ]; then
     fetch_key "$(version_key "${ver}")" "${base_tmp}" ||
       { echo "$(version_key "${ver}") vanished between listing and reading it" >&2; exit 1; }

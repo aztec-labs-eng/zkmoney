@@ -31,6 +31,7 @@ export function composeRelease(
     throw new Error("Release profile does not belong to the selected installation")
   }
   if (
+    bundle.registrationMode !== target.registrationMode ||
     bundle.target !== target.target ||
     bundle.generation !== target.generation ||
     bundle.origin !== target.walletOrigin ||
@@ -78,6 +79,7 @@ export function composeRelease(
   }
   const record = {
     schemaVersion: 1,
+    registrationMode: target.registrationMode,
     target: target.target,
     origin: target.walletOrigin,
     rpId: target.passkeyRpId,
@@ -89,7 +91,11 @@ export function composeRelease(
     profileSha256: digest(profile),
     artifactManifestSha256: version.artifactManifestSha256,
     oxide: version.oxide,
-    protocol: { l1ChainId: target.shared.l1ChainId, rollupVersion: target.shared.rollupVersion, nameRegistry: target.nameRegistry },
+    protocol: {
+      l1ChainId: target.shared.l1ChainId,
+      rollupVersion: target.shared.rollupVersion,
+      nameRegistry: target.nameRegistry,
+    },
     contracts: version.contracts,
     backend,
     previousGenerationProfile: ancestor ?? null,

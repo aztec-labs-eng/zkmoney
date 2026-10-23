@@ -96,6 +96,8 @@ export function resolveTarget(
   if (document.schemaVersion !== 1 || document.installation !== installation)
     throw new Error("Installation identity mismatch")
   text(document.owner, /^\S.{0,119}$/, "installation owner")
+  const registrationMode = document.registrationMode ?? "campaign"
+  text(registrationMode, /^(campaign|test)$/, "registration mode")
   const priority = document.listenerPriority
   if (!Number.isInteger(priority) || priority < 1000 || priority > 49998)
     throw new Error("listenerPriority must be 1000..49998")
@@ -142,6 +144,7 @@ export function resolveTarget(
     ...common,
     listenerPriority: priority,
     owner: document.owner,
+    registrationMode,
     domain,
     walletOrigin: `https://wallet.${domain}`,
     passkeyRpId: domain,
@@ -179,6 +182,8 @@ export function targetEnvironment(target: ResolvedTarget): Record<string, string
       VITE_ACCOUNT_SERVICE_URL: `https://account.${target.domain}`,
       VITE_NODE_URL: target.nodeUrl,
       VITE_NETWORK: "testnet",
+      VITE_ACCOUNT_SERVICE_TEST_MODE: String(target.registrationMode === "test"),
+      VITE_ADMISSION_GATE: String(target.registrationMode !== "test"),
       VITE_ZKMONEY_API_URL: "/svc/usage",
       VITE_METRICS_ENVIRONMENT: "dev",
     })

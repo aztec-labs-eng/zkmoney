@@ -37,6 +37,7 @@ override_data {
 variables {
   environment                          = "dev"
   installation                         = "migration-a"
+  installation_registration_mode       = "test"
   installation_listener_priority       = 1000
   profile_generation                   = "v5"
   account_service_track_deployed_image = false

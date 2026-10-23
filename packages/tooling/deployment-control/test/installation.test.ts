@@ -130,6 +130,7 @@ test("release composition preserves immutable generation ancestry and refuses si
     },
   }
   const bundle = {
+    registrationMode: a6.registrationMode,
     target: a6.target,
     generation: "v6",
     origin: a6.walletOrigin,
@@ -165,8 +166,17 @@ test("installation inputs reject multiline URLs and sibling protocol reuse", () 
     listenerPriority: 1002,
   })
   assert.throws(() => resolveTarget(root, "dev/migration-a"), /portal is shared/)
-  write("deployments/dev/migration-b.json", { ...installation, installation: "migration-b", listenerPriority: 1002,
-    generations: { v5: { ...installation.generations.v5, oxide: { ...installation.generations.v5.oxide, portal: `0x${"5".repeat(40)}` } } } })
+  write("deployments/dev/migration-b.json", {
+    ...installation,
+    installation: "migration-b",
+    listenerPriority: 1002,
+    generations: {
+      v5: {
+        ...installation.generations.v5,
+        oxide: { ...installation.generations.v5.oxide, portal: `0x${"5".repeat(40)}` },
+      },
+    },
+  })
   assert.throws(() => resolveTarget(root, "dev/migration-a"), /NameRegistry is shared/)
   write("deployments/dev/migration-b.json", {
     ...installation,
@@ -181,4 +191,16 @@ test("installation inputs reject multiline URLs and sibling protocol reuse", () 
 
 test("release digests are independent of object key order", () => {
   assert.equal(digest({ a: 1, b: { d: 4, c: 3 } }), digest({ b: { c: 3, d: 4 }, a: 1 }))
+})
+
+test("registration mode configures paired wallet and backend test behavior", () => {
+  const { root, write, installation } = fixture()
+  const campaign = resolveTarget(root, "dev/migration-a")
+  assert.equal(targetEnvironment(campaign).VITE_ACCOUNT_SERVICE_TEST_MODE, "false")
+  write("deployments/dev/migration-a.json", { ...installation, registrationMode: "test" })
+  const target = resolveTarget(root, "dev/migration-a")
+  assert.equal(target.registrationMode, "test")
+  assert.equal(targetEnvironment(target).VITE_ACCOUNT_SERVICE_TEST_MODE, "true")
+  assert.equal(targetEnvironment(target).VITE_ADMISSION_GATE, "false")
+  assert.equal(target.walletOrigin, campaign.walletOrigin)
 })

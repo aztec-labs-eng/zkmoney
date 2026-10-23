@@ -41,6 +41,7 @@ export function verifyBundle(target: ResolvedTarget, directory: string) {
   verifyPasskeyTarget(target, directory)
   const bundle = JSON.parse(readFileSync(join(directory, "deployment-build.json"), "utf8"))
   if (
+    bundle.registrationMode !== target.registrationMode ||
     bundle.target !== target.target ||
     bundle.generation !== target.generation ||
     bundle.origin !== target.walletOrigin ||

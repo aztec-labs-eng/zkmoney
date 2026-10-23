@@ -14,8 +14,12 @@ TARGET_INSTALLATION="$(jq -r '.installation // ""' "${TARGET_FILE}")"
 TARGET_PROFILE_PREFIX="$(jq -r .profilePrefix "${TARGET_FILE}")"
 TARGET_RESOURCE_PREFIX="$(jq -r .resourcePrefix "${TARGET_FILE}")"
 TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
+AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
+export AWS_REGION
 export TARGET_ENVIRONMENT TARGET_INSTALLATION TARGET_PROFILE_PREFIX TARGET_RESOURCE_PREFIX TARGET_SSM_PREFIX
 if [ -n "${TARGET_INSTALLATION}" ]; then
+  INSTALLATION_REGISTRATION_MODE="$(jq -r .registrationMode "${TARGET_FILE}")"
+  export INSTALLATION_REGISTRATION_MODE
   MANIFEST_AZTEC_VERSION="$(jq -r .generation "${TARGET_FILE}")"
   OXIDE_MANIFEST_URL="$(jq -r .oxide.manifestUrl "${TARGET_FILE}")"
   OXIDE_PORTAL="$(jq -r .oxide.portal "${TARGET_FILE}")"
