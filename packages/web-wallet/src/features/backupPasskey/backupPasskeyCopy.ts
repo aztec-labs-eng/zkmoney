@@ -98,7 +98,6 @@ export const panelCopy = {
   conflict: "Your passkeys changed on another device. Start again from the current list.",
   unverifiable: "Could not check, try again",
   declined: "The passkey request was closed or timed out.",
-  unavailable: "This version cannot create a backup passkey yet.",
 }
 
 /**

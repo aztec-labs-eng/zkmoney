@@ -5,7 +5,6 @@ import { fundingStarted, type BackupRotationRecord } from "@obsidion/front-core"
 import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
 import { formatUnits } from "viem"
 import { tokenFigure } from "../../ui/format"
-import { BackupCreationUnavailableError } from "../../platform/auth/backupCreation"
 import {
   BackupStepError,
   LeftoverPasskeyError,
@@ -63,7 +62,6 @@ function written(error: unknown): boolean {
 }
 
 function failureLine(error: unknown): string {
-  if (error instanceof BackupCreationUnavailableError) return panelCopy.unavailable
   try {
     if (isPasskeyCancelled(error)) return panelCopy.declined
   } catch {

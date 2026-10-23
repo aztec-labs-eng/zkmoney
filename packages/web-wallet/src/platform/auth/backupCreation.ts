@@ -36,7 +36,7 @@ export type BackupCreation = {
 
 /**
  * Creates a backup passkey on `ceremony` and reads its PRF, or refuses it with the credential
- * forgotten. This build ships without one (`unavailableBackupCreation`).
+ * forgotten: `runBackupPasskeyCreation` in production, a fake in tests.
  */
 export type BackupCreationDriver = (
   ceremony: PasskeyCeremony,
@@ -51,15 +51,3 @@ export type BackupCreationDriver = (
 export type BackupAddTracker = <T>(
   run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
 ) => Promise<T>
-
-/** This build has no creation driver: the add stops at its first step with this error. */
-export class BackupCreationUnavailableError extends Error {
-  constructor() {
-    super("This version cannot create a backup passkey yet.")
-    this.name = "BackupCreationUnavailableError"
-  }
-}
-
-export const unavailableBackupCreation: BackupCreationDriver = async () => {
-  throw new BackupCreationUnavailableError()
-}

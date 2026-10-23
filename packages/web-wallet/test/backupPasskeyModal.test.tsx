@@ -80,7 +80,6 @@ import {
   getBackupRotationStore,
   resetBackupRotationStoreForTests,
 } from "../src/features/backupPasskey/backupRotationStore"
-import { unavailableBackupCreation } from "../src/platform/auth/backupCreation"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { OWNER, createdRecord, makeBackupAddDeps, sent, signedRecord } from "./support/backupAdd"
 const { PasskeysModal } = await import("../src/ui/PasskeysModal")
@@ -187,20 +186,6 @@ describe("the Passkeys modal's add entry", () => {
     await mount()
     expect(entry()?.disabled).toBe(true)
     expect(entryLine()).toBe("Use your first passkey to add a backup")
-  })
-
-  it("says this version cannot create a backup passkey when no driver is built in", async () => {
-    h.deps = makeBackupAddDeps({
-      store: getBackupRotationStore(),
-      driver: unavailableBackupCreation,
-    }).deps
-    await mount()
-    await act(async () => entry()!.click())
-    await flush(3)
-    expect(panel()).toBeNull()
-    expect(entry()?.disabled).toBe(false)
-    expect(text()).toContain("This version cannot create a backup passkey yet.")
-    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
   })
 
   it("sends the user to sponsored transactions when the account has no subscription", async () => {
