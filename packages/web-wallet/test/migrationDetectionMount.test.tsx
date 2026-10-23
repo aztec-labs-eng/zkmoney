@@ -161,6 +161,7 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
 const { openMigrationDialog, useUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
+const { UpgradeKeepOpenBanner } = await import("../src/features/migration/UpgradeIntro")
 const { markOldHoldingsRead, oldVersionScope, useOldVersionHoldings } = await import(
   "../src/features/migration/oldVersionBalance"
 )
@@ -316,6 +317,7 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     expect(detectedModal()?.textContent).toContain("Deposit to keep your tag")
     expect(detectedModal()?.textContent).toContain("Deposit at least $1 and the upgrade runs")
     expect(detectedModal()?.textContent).not.toContain("Send at least")
+    expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
     const target = await depositToUpgrade()
     expect(h.deposit?.title).toBe("Deposit to upgrade")
     expect(target()).toMatchObject({
@@ -681,7 +683,8 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(text).toContain("It takes about 40 minutes, and your balance stays safe.")
     expect(text).toContain("Costs $1.50 in network fees")
     expect(text).toContain("Approvals 4")
-    for (const dropped of ["Amount", "Fees $", "You'll receive", "About an hour", "Keep this tab"])
+    expect(text).toContain("Don't close this tab or browser until your funds are sent")
+    for (const dropped of ["Amount", "Fees $", "You'll receive", "About an hour"])
       expect(text).not.toContain(dropped)
   })
 
@@ -1711,7 +1714,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Upgrade now")!.click())
   }
 
-  it("asks to keep the tab open once a run starts, and saves what the start was quoted", async () => {
+  it("asks to keep zk.money open before and once a run starts, and saves what the start was quoted", async () => {
     quote.mockResolvedValue({
       movable: 20n * 10n ** 18n,
       stranded: 0n,
@@ -1720,12 +1723,12 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       approvals: 3,
       fees: 10n ** 18n,
     })
-    const keep = "Keep this tab open until your funds are sent, usually a few minutes."
     runTo(null, false)
     await render()
-    expect(detectedModal()?.textContent).not.toContain(keep)
+    expect(document.querySelectorAll("[data-testid=upgrade-keep-open]")).toHaveLength(1)
     await act(async () => button("Upgrade now")!.click())
-    expect(detectedModal()?.textContent).toContain(keep)
+    expect(document.querySelectorAll("[data-testid=upgrade-keep-open]")).toHaveLength(1)
+    expect(detectedModal()?.textContent).not.toContain("Keep this tab open")
     expect(h.runMetadata.mock.calls[0]![1]).toMatchObject({
       summary: { fees: (10n ** 18n).toString(), approvals: 3 },
     })
@@ -1737,11 +1740,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await move()
     await act(async () => openMigrationDialog())
     expect(detectedModal()?.textContent).toContain("Your funds are on their way")
-    expect(detectedModal()?.textContent).not.toContain("Keep this tab open")
+    expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
   })
 
   // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
-  it("asks to keep the tab open at arriving while the run still holds it", async () => {
+  it("keeps zk.money open at arriving, on every screen once the dialog closes, until the run lets go", async () => {
     let finish!: (record: RunRecord) => void
     h.runMetadata.mockImplementationOnce(async (_c: unknown, o: { onPrepared?: () => void }) => {
       o.onPrepared?.()
@@ -1753,10 +1756,16 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await move()
     await act(async () => openMigrationDialog())
     expect(operation()?.state).toBe("local")
-    expect(detectedModal()?.textContent).toContain("Keep this tab open")
+    expect(detectedModal()?.textContent).toContain("Keep zk.money open")
+    const shell = document.createElement("div")
+    const shellRoot = createRoot(shell)
+    await act(async () => shellRoot.render(<UpgradeKeepOpenBanner />))
+    await act(async () => button("Close")!.click())
+    expect(detectedModal()).toBeNull()
+    expect(shell.textContent).toContain("Keep zk.money open")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
-    expect(detectedModal()?.textContent).toContain("Your funds are on their way")
-    expect(detectedModal()?.textContent).not.toContain("Keep this tab open")
+    expect(shell.textContent).toBe("")
+    await act(async () => shellRoot.unmount())
   })
 
   it("continues a saved run on the quote its start saved", async () => {
@@ -1993,7 +2002,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(h.runMetadata).toHaveBeenCalledTimes(1)
     expect(detectedModal()).not.toBeNull()
     expect(operation()).toBeUndefined()
-    expect(detectedModal()?.textContent).toContain("Keep this tab open")
+    expect(detectedModal()?.textContent).toContain("Keep zk.money open")
   })
 })
 
