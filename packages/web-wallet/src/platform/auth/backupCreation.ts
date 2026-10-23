@@ -1,47 +1,18 @@
-import type { PrfSlot } from "@obsidion/core/types"
 import type {
+  BackupPasskeyCreation,
   CeremonyObserver,
-  DevicePosture,
-  PasskeyAssertResult,
   PasskeyCeremony,
-  PasskeyCreateResult,
-  UserAgentInfo,
+  runBackupPasskeyCreation,
 } from "@obsidion/passkey-web"
 
-/** What the creation driver is told: the relying party, the user and the device it runs on. */
-export type BackupCreationOptions = {
-  posture: DevicePosture
-  rpId: string
-  rpName: string
-  userName: string
-  userAgent?: UserAgentInfo
-  /** Provider ids admitted beyond the measured set; a test seam, empty in production. */
-  extraProviders?: readonly string[]
-  /** The challenge the follow-up assertion signs when creation returned no PRF. */
-  challengeForChained: () => Promise<Uint8Array> | Uint8Array
-  observe?: CeremonyObserver
-  /** Ends the creation wherever it is, its follow-up prompt included. */
-  signal?: AbortSignal
-}
-
 /** A created backup passkey with the PRF output the master key is sealed under. */
-export type BackupCreation = {
-  created: PasskeyCreateResult
-  /** The assertion that read the PRF when the creation returned none. */
-  chained?: PasskeyAssertResult
-  slot: PrfSlot
-  prfOutput: Uint8Array
-  securityKey: boolean
-}
+export type BackupCreation = BackupPasskeyCreation
 
 /**
  * Creates a backup passkey on `ceremony` and reads its PRF, or refuses it with the credential
  * forgotten: `runBackupPasskeyCreation` in production, a fake in tests.
  */
-export type BackupCreationDriver = (
-  ceremony: PasskeyCeremony,
-  options: BackupCreationOptions,
-) => Promise<BackupCreation>
+export type BackupCreationDriver = typeof runBackupPasskeyCreation
 
 /**
  * Runs one add attempt and reports it once it settles. It hands `run` the ceremony to create on

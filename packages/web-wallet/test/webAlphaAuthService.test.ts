@@ -4908,7 +4908,13 @@ describe("WebAlphaAuthService.createBackupPasskey", () => {
         userName: options.userName,
         prfFirstSalt: new Uint8Array(32).fill(3),
       })
-      return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+      return {
+        created,
+        slot: "first",
+        prfOutput: created.prfFirst!,
+        securityKey: false,
+        facts: { provider: "unknown" },
+      }
     }
     const observe = () => {}
     const creation = await service.createBackupPasskey(driver, ceremony, {

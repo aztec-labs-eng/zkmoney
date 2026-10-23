@@ -32,7 +32,13 @@ export const fakeDriver =
     })
     if (!created.prfFirst) throw new Error("fake returned no PRF")
     seen.prf = new Uint8Array(created.prfFirst)
-    return { created, slot: "first", prfOutput: created.prfFirst, securityKey: false }
+    return {
+      created,
+      slot: "first",
+      prfOutput: created.prfFirst,
+      securityKey: false,
+      facts: { provider: "unknown" },
+    }
   }
 
 export function makeBackupAddDeps(

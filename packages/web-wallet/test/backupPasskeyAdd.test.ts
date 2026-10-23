@@ -72,7 +72,13 @@ describe("starting a backup add", () => {
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
         abort.abort()
-        return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: created.prfFirst!,
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
     })
     await expect(startBackupAdd(deps, abort.signal)).rejects.toThrow()
@@ -127,7 +133,13 @@ describe("starting a backup add", () => {
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
         handed = created.prfFirst!
-        return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: created.prfFirst!,
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
     })
     const copies: Uint8Array[] = []
@@ -155,7 +167,13 @@ describe("starting a backup add", () => {
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
         handed = created.prfFirst!
-        return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: created.prfFirst!,
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
       seal: async () => {
         throw new Error("seal broke")
@@ -178,7 +196,13 @@ describe("starting a backup add", () => {
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
         handed = created.prfFirst!
-        return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: created.prfFirst!,
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
     })
     deps.masterKey = () => {
@@ -209,7 +233,13 @@ describe("starting a backup add", () => {
           userName: options.userName,
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
-        return { created, slot: "first", prfOutput: new Uint8Array(16), securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: new Uint8Array(16),
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
     })
     await expect(startBackupAdd(deps)).rejects.toThrow(/prfOutput/)
