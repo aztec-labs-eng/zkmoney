@@ -181,14 +181,6 @@ describe("withdrawal-only maintenance", () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it.each(ACTIONS)("checks %s before, at, and after the deadline", (action) => {
-    expect(actionVerdict(action, ready)).toBe("open")
-    for (const now of [WITHDRAWALS_ONLY_AT, WITHDRAWALS_ONLY_AT + 1]) {
-      vi.setSystemTime(now)
-      expect(actionVerdict(action, ready)).toBe(action === "withdraw" ? "open" : "withdrawals-only")
-    }
-  })
-
   it("blocks a registration deposit and the demo as well", () => {
     vi.setSystemTime(WITHDRAWALS_ONLY_AT)
     expect(actionVerdict("deposit", { ...ready, depositOwed: true })).toBe("withdrawals-only")

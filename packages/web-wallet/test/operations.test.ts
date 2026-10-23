@@ -1,9 +1,9 @@
-import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 /**
  * One path for every user transaction: an operation is tab-bound until its flow's record holds the
  * hash, and a reload or a takeover settles it either way. A record from before this tab became
  * active that never got a hash fails at once; one with a hash is left to the chain.
  */
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TransactionStorage, TxInFlightError, trackSubmission } from "@obsidion/front-core"

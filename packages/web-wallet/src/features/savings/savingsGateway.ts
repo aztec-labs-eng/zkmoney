@@ -1,9 +1,9 @@
-import { assertBeforeCutoff } from "../withdrawalsOnly"
 /**
  * Savings for the browser: the profile's sUSDS asset composed over the rails a withdrawal uses. A
  * move burns into a Sky escrow through `runBurn`; Main's relayer releases and runs the escrow; the
  * settle pass claims its deposit on the destination token. Nothing here calls a contract itself.
  */
+import { assertBeforeCutoff } from "../withdrawalsOnly"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"

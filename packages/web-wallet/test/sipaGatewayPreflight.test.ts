@@ -1,9 +1,9 @@
-import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 /**
  * The gateway's last check runs immediately before any transfer request, on the injected-wallet path and on the
  * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing. With the
  * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer.
  */
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import { createPortalCapacityStore, type PortalCapacityStore } from "@obsidion/front-core"

@@ -1,13 +1,13 @@
+/**
+ * Reaches the migration dialog from outside `MigrationDetectionMount`: a request to open it, and
+ * where the account's upgrade stands, which the mount derives and nothing persists.
+ */
 import {
   withdrawalsOnly,
   WITHDRAWALS_ONLY_TITLE,
   WITHDRAWALS_ONLY_MESSAGE,
 } from "../withdrawalsOnly"
 import { showErrorModal } from "../../errors/errorModal"
-/**
- * Reaches the migration dialog from outside `MigrationDetectionMount`: a request to open it, and
- * where the account's upgrade stands, which the mount derives and nothing persists.
- */
 import { useSyncExternalStore } from "react"
 import type { MetadataMigrationPhase } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"

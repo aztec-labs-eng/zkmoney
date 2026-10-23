@@ -1,4 +1,6 @@
 import React, { act } from "react"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -37,6 +39,21 @@ const h = vi.hoisted(() => ({
 const notes = vi.hoisted(() => ({
   store: undefined as unknown as import("@obsidion/front-core").AppNotificationStore,
 }))
+vi.mock("../src/platform/xmtp/XmtpMount", () => ({ XmtpMount: () => null }))
+vi.mock("../src/features/notifications/NotificationsMount", () => ({
+  NotificationsMount: () => null,
+}))
+vi.mock("../src/features/notifications/PaylinkClaimMount", () => ({
+  PaylinkClaimMount: () => null,
+}))
+vi.mock("../src/platform/transactions/TransferScannerMount", () => ({
+  TransferScannerMount: () => null,
+}))
+vi.mock("../src/features/deposit/useSipaDeposits", () => ({ SipaDepositsMount: () => null }))
+vi.mock("../src/features/savings/SavingsProvider", () => ({
+  WebSavingsProvider: ({ children }: { children: React.ReactNode }) => children,
+}))
+
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
   const memory = new Map<string, string>()
@@ -112,6 +129,7 @@ vi.mock("../src/features/migration/createWebMetadataMigration", () => ({
   webMetadataMigrationKey: () => "migration-test",
 }))
 vi.mock("../src/features/onboarding/sponsoredRailReadiness", () => ({
+  SponsoredRailReadinessMount: () => null,
   useSponsoredRailPending: () => h.railPending,
   useSponsoredRailReadFailed: () => h.railReadFailed,
 }))
@@ -154,7 +172,9 @@ const { markOldHoldingsRead, oldVersionScope, useOldVersionHoldings } = await im
   "../src/features/migration/oldVersionBalance"
 )
 const { BalanceStorage } = await import("@obsidion/front-core")
-const { acquireUpgradeLock, upgradeLock } = await import("../src/features/migration/upgradeLock")
+const { acquireUpgradeLock, upgradeLock, useUpgradeLock } = await import(
+  "../src/features/migration/upgradeLock"
+)
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
@@ -2835,4 +2855,32 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
 
     expect(lock()).toEqual({ state: "held", main: undefined })
   })
+})
+
+it("checks the upgrade lock on a non-demo wallet load after the cutoff", async () => {
+  vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+  const account = "0xcold-after-cutoff"
+  h.account.obsidionAccount = { getAddress: () => ({ toString: () => account }) }
+  let checked = false
+  function BalanceReadiness() {
+    checked = useUpgradeLock(account).checked
+    return <span>{checked ? "Balance ready" : "Loading balance"}</span>
+  }
+  const { WalletGate } = await import("../src/App")
+  expect(checked).toBe(false)
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Routes>
+            <Route element={<WalletGate />}>
+              <Route index element={<BalanceReadiness />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  })
+  expect(checked).toBe(true)
+  expect(container.textContent).toContain("Balance ready")
 })

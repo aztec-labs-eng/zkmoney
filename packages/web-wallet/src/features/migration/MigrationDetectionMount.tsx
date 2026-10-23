@@ -18,6 +18,7 @@ import { Modal } from "../../ui/Modal"
  * it closes into the bell and the exit and the arrival ride the withdrawal and deposit rails.
  * Residuals with nothing to do right now become a notification.
  */
+import { useWithdrawalsOnly } from "../withdrawalsOnly"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -148,6 +149,7 @@ function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): stri
 }
 
 export function MigrationDetectionMount() {
+  const restricted = useWithdrawalsOnly()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, loadAssets } = useAssetContext()
@@ -1055,6 +1057,8 @@ export function MigrationDetectionMount() {
     upgradeTarget?.ask !== undefined && depositTerms
       ? formatDepositDue(upgradeTarget.ask, depositTerms.decimals).replace(/\.00$/, "")
       : undefined
+
+  if (restricted) return null
 
   if (repointed && !repointDismissed && !losesTransaction) {
     return (

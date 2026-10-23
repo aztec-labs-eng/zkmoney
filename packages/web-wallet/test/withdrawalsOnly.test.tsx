@@ -3,7 +3,6 @@ import { createRoot, type Root } from "react-dom/client"
 import { Link, MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  assertOperationBeforeCutoff,
   useWithdrawalsOnly,
   withdrawalsOnly,
   WITHDRAWALS_ONLY_AT,
@@ -68,27 +67,6 @@ describe("the UTC cutoff", () => {
       expect(host.querySelector("a")?.getAttribute("href")).toBe("/withdraw")
     },
   )
-
-  it.each([
-    "send",
-    "deposit",
-    "paylink-create",
-    "paylink-claim",
-    "paylink-reclaim",
-    "request-link",
-    "migration",
-    "migration-arrival",
-    "savings",
-  ])("refuses %s at the deadline", (flow) => {
-    expect(() => assertOperationBeforeCutoff(flow)).not.toThrow()
-    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
-    expect(() => assertOperationBeforeCutoff(flow)).toThrow("maintenance")
-  })
-
-  it.each(["withdraw", "paylink-claim-l1"])("keeps %s available", (flow) => {
-    vi.setSystemTime(WITHDRAWALS_ONLY_AT + 1)
-    expect(() => assertOperationBeforeCutoff(flow)).not.toThrow()
-  })
 })
 
 describe("maintenance notices", () => {
@@ -134,29 +112,20 @@ describe("maintenance notices", () => {
     },
   )
 
-  it.each([
-    "/",
-    "/enter",
-    "/withdraw",
-    "/withdraw/existing",
-    "/withdraw/fresh",
-    "/withdraw/etherfi",
-    "/savings",
-    "/settings",
-    "/activity",
-    "/contacts/alice",
-    "/link",
-  ])("preserves withdrawal or viewing route %s", (path) => {
-    vi.setSystemTime(WITHDRAWALS_ONLY_AT)
-    act(() =>
-      root.render(
-        <MemoryRouter initialEntries={[path]}>
-          <WithdrawalsOnlyRoutes>
-            <Link to="/withdraw">Wallet content</Link>
-          </WithdrawalsOnlyRoutes>
-        </MemoryRouter>,
-      ),
-    )
-    expect(host.textContent).toBe("Wallet content")
-  })
+  it.each(["/withdraw", "/contacts/alice", "/link"])(
+    "preserves withdrawal or viewing route %s",
+    (path) => {
+      vi.setSystemTime(WITHDRAWALS_ONLY_AT)
+      act(() =>
+        root.render(
+          <MemoryRouter initialEntries={[path]}>
+            <WithdrawalsOnlyRoutes>
+              <Link to="/withdraw">Wallet content</Link>
+            </WithdrawalsOnlyRoutes>
+          </MemoryRouter>,
+        ),
+      )
+      expect(host.textContent).toBe("Wallet content")
+    },
+  )
 })

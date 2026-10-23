@@ -5,6 +5,7 @@ import {
   WITHDRAWALS_ONLY_MESSAGE,
   WITHDRAWALS_ONLY_TITLE,
 } from "./withdrawalsOnly"
+import { loadWalletIdentity } from "./identity/walletIdentity"
 import "../ui/configNotice.css"
 
 export function WithdrawalsOnlyNotice() {
@@ -12,13 +13,14 @@ export function WithdrawalsOnlyNotice() {
     <section role="status" style={{ padding: 24 }}>
       <h2>{WITHDRAWALS_ONLY_TITLE}</h2>
       <p>{WITHDRAWALS_ONLY_MESSAGE}</p>
-      <p>Do not send funds to this wallet or its deposit addresses.</p>
       <p>
         <Link to="/withdraw">Withdraw funds</Link>
       </p>
-      <p>
-        <Link to="/enter">Log in to withdraw</Link>
-      </p>
+      {!loadWalletIdentity() && (
+        <p>
+          <Link to="/enter">Log in to withdraw</Link>
+        </p>
+      )}
       <Link to="/">Back to wallet</Link>
     </section>
   )

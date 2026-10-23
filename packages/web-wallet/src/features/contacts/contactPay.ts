@@ -1,4 +1,3 @@
-import { assertBeforeCutoff } from "../withdrawalsOnly"
 /**
  * Send + request rails to a saved contact. Send is a ClaimFPC-sponsored
  * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
@@ -6,6 +5,7 @@ import { assertBeforeCutoff } from "../withdrawalsOnly"
  * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
  * announce, persisted to RequestStorage only on confirmed delivery.
  */
+import { assertBeforeCutoff } from "../withdrawalsOnly"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
