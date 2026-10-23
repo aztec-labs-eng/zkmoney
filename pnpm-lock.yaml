@@ -17,6 +17,12 @@ patchedDependencies:
   '@aztec/aztec':
     hash: wza5yyre4zk7hluyidh6ka6teu
     path: patches/@aztec__aztec.patch
+  '@aztec/kv-store@5.2.0':
+    hash: mqigxibr4w3eodbbobslonnwoy
+    path: patches/@aztec__kv-store@5.2.0.patch
+  '@aztec/sqlite3mc-wasm@5.2.0':
+    hash: bqj7xnzlgzoznzkgamb6524nse
+    path: patches/@aztec__sqlite3mc-wasm@5.2.0.patch
 
 importers:
 
@@ -602,7 +608,7 @@ importers:
         version: 5.2.0
       '@aztec/kv-store':
         specifier: v5.2.0
-        version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        version: 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts':
         specifier: v5.2.0
         version: 5.2.0
@@ -846,7 +852,7 @@ importers:
         version: 5.2.0
       '@aztec/kv-store':
         specifier: v5.2.0
-        version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        version: 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts':
         specifier: v5.2.0
         version: 5.2.0
@@ -1293,7 +1299,7 @@ importers:
         version: 5.2.0
       '@aztec/kv-store':
         specifier: v5.2.0
-        version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        version: 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts':
         specifier: v5.2.0
         version: 5.2.0
@@ -1372,7 +1378,7 @@ importers:
     devDependencies:
       '@aztec/sqlite3mc-wasm':
         specifier: v5.2.0
-        version: 5.2.0
+        version: 5.2.0(patch_hash=bqj7xnzlgzoznzkgamb6524nse)
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness
@@ -12080,7 +12086,7 @@ snapshots:
       '@aztec/epoch-cache': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts': 5.2.0
       '@aztec/noir-protocol-circuits-types': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/protocol-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12113,7 +12119,7 @@ snapshots:
       '@aztec/epoch-cache': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts': 5.2.0
       '@aztec/node-keystore': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/node-lib': 5.2.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -12186,7 +12192,7 @@ snapshots:
       '@aztec/entrypoints': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts': 5.2.0
       '@aztec/node-lib': 5.2.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec/noir-contracts.js': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12267,7 +12273,7 @@ snapshots:
       '@aztec/blob-lib': 5.2.0
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/stdlib': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/telemetry-client': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       express: 4.22.2
@@ -12300,7 +12306,7 @@ snapshots:
       '@aztec/entrypoints': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts': 5.2.0
       '@aztec/noir-contracts.js': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/noir-protocol-circuits-types': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12476,7 +12482,7 @@ snapshots:
     dependencies:
       '@aztec/constants': 5.2.0
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/stdlib': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -12487,13 +12493,13 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/kv-store@5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/kv-store@5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec/constants': 5.2.0
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
       '@aztec/native': 5.2.0
-      '@aztec/sqlite3mc-wasm': 5.2.0
+      '@aztec/sqlite3mc-wasm': 5.2.0(patch_hash=bqj7xnzlgzoznzkgamb6524nse)
       '@aztec/stdlib': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       idb: 8.0.3
       lmdb: 3.5.5
@@ -12546,7 +12552,7 @@ snapshots:
       '@aztec/epoch-cache': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/p2p': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec/protocol-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/prover-client': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12638,7 +12644,7 @@ snapshots:
   '@aztec/p2p-bootstrap@5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
     dependencies:
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/p2p': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec/telemetry-client': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       dotenv: 16.6.1
@@ -12662,7 +12668,7 @@ snapshots:
       '@aztec/epoch-cache': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/noir-contracts.js': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/noir-protocol-circuits-types': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/protocol-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12727,7 +12733,7 @@ snapshots:
       '@aztec/constants': 5.2.0
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/noir-protocol-circuits-types': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/noir-types': 5.2.0
       '@aztec/protocol-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12759,7 +12765,7 @@ snapshots:
       '@aztec/epoch-cache': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts': 5.2.0
       '@aztec/native': 5.2.0
       '@aztec/node-keystore': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12798,7 +12804,7 @@ snapshots:
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
       '@aztec/key-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/noir-protocol-circuits-types': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/noir-types': 5.2.0
       '@aztec/protocol-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12893,7 +12899,7 @@ snapshots:
       '@aztec/epoch-cache': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts': 5.2.0
       '@aztec/stdlib': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/telemetry-client': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -12911,7 +12917,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/sqlite3mc-wasm@5.2.0': {}
+  '@aztec/sqlite3mc-wasm@5.2.0(patch_hash=bqj7xnzlgzoznzkgamb6524nse)': {}
 
   '@aztec/standard-contracts@5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
@@ -12996,7 +13002,7 @@ snapshots:
       '@aztec/constants': 5.2.0
       '@aztec/foundation': 5.2.0
       '@aztec/key-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/protocol-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/pxe': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec/simulator': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -13056,7 +13062,7 @@ snapshots:
     dependencies:
       '@aztec/ethereum': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/stdlib': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/telemetry-client': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       node-pg-migrate: 8.0.4(@types/pg@8.20.0)(pg@8.23.0)
@@ -13113,7 +13119,7 @@ snapshots:
       '@aztec/aztec.js': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/entrypoints': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/protocol-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/pxe': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec/standard-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -13133,7 +13139,7 @@ snapshots:
       '@aztec/bb.js': 5.2.0
       '@aztec/constants': 5.2.0
       '@aztec/foundation': 5.2.0
-      '@aztec/kv-store': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 5.2.0(patch_hash=mqigxibr4w3eodbbobslonnwoy)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/native': 5.2.0
       '@aztec/protocol-contracts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/stdlib': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)

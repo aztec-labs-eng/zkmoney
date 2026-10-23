@@ -64,7 +64,9 @@
       }
     },
     "patchedDependencies": {
-      "@aztec/aztec": "patches/@aztec__aztec.patch"
+      "@aztec/aztec": "patches/@aztec__aztec.patch",
+      "@aztec/sqlite3mc-wasm@5.2.0": "patches/@aztec__sqlite3mc-wasm@5.2.0.patch",
+      "@aztec/kv-store@5.2.0": "patches/@aztec__kv-store@5.2.0.patch"
     }
   },
   "devDependencies": {

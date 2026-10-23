@@ -1,0 +1,30 @@
+diff --git a/vendor/jswasm/sqlite3.js b/vendor/jswasm/sqlite3.js
+index 5ea733328a993296ee83216efa2bde82539db254..07f144fb79c7baf627dc6a8c7027d8170bc626a0 100644
+--- a/vendor/jswasm/sqlite3.js
++++ b/vendor/jswasm/sqlite3.js
+@@ -13451,7 +13451,9 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+       const pool = getPoolForPFile(pFile);
+       pool.log('xCheckReservedLock');
+       pool.storeErr();
+-      wasm.poke32(pOut, 1);
++      // DO NOT MERGE: SQLite 3.54.0's fix. Reporting a lock only when held lets a leftover journal roll back.
++      const file = pool.getOFileForS3File(pFile);
++      wasm.poke32(pOut, file.lockType >= capi.SQLITE_LOCK_RESERVED ? 1 : 0);
+       return 0;
+     },
+     xClose: function(pFile){
+diff --git a/vendor/jswasm/sqlite3.mjs b/vendor/jswasm/sqlite3.mjs
+index 201383424f3b562447b071b84ce5d97bdcfa8fff..74d17ea0f293b18b1486f5925ee50d18e7f96587 100644
+--- a/vendor/jswasm/sqlite3.mjs
++++ b/vendor/jswasm/sqlite3.mjs
+@@ -13433,7 +13433,9 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+       const pool = getPoolForPFile(pFile);
+       pool.log('xCheckReservedLock');
+       pool.storeErr();
+-      wasm.poke32(pOut, 1);
++      // DO NOT MERGE: SQLite 3.54.0's fix. Reporting a lock only when held lets a leftover journal roll back.
++      const file = pool.getOFileForS3File(pFile);
++      wasm.poke32(pOut, file.lockType >= capi.SQLITE_LOCK_RESERVED ? 1 : 0);
+       return 0;
+     },
+     xClose: function(pFile){

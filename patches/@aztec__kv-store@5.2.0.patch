@@ -1,0 +1,13 @@
+diff --git a/dest/sqlite-opfs/worker.js b/dest/sqlite-opfs/worker.js
+index 013ad7f85012dc4563643d3d96dd7d0010ba7517..12ba5fa8151f576c19442ff4cb752dc44c74845e 100644
+--- a/dest/sqlite-opfs/worker.js
++++ b/dest/sqlite-opfs/worker.js
+@@ -30,6 +30,8 @@ async function ensurePool(directory) {
+             directory,
+             initialCapacity: 8
+         });
++        // DO NOT MERGE: aztec-node #551. initialCapacity only fills an empty pool.
++        await pool.reserveMinimumCapacity(8);
+         // Register a sqlite3mc-wrapped VFS pointing at our SAH Pool VFS.
+         // Encrypted DBs must be opened through this wrapper so sqlite3mc can
+         // intercept file I/O; plain DBs continue using the SAH Pool VFS directly.
