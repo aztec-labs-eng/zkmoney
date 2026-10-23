@@ -1,6 +1,7 @@
 // Vitest setup (vitest.config.ts `setupFiles`): the React 19 act() environment flag,
 // previously re-declared per test file.
 import { beforeEach } from "vitest"
+import { WITHDRAWALS_ONLY_AT } from "../src/features/withdrawalsOnly"
 import { activateTab } from "../src/platform/storage/activeTab"
 import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
@@ -12,6 +13,21 @@ import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+// Tests start before maintenance. Cutoff tests set their own time.
+const realDate = Date
+const realNow = Date.now.bind(Date)
+const started = realNow()
+const now = () => WITHDRAWALS_ONLY_AT - 86_400_000 + realNow() - started
+globalThis.Date = new Proxy(realDate, {
+  construct(target, args) {
+    return Reflect.construct(target, args.length ? args : [now()])
+  },
+  apply() {
+    return new realDate(now()).toString()
+  },
+})
+Date.now = now
 
 // The storage partition a booted wallet would have, so suites that never boot a profile can use
 // storage, and one that boots the sandbox fixture later lands on the same partition.
