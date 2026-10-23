@@ -105,6 +105,7 @@ const faster = vi.hoisted(() => ({
         standardEtaSeconds: number
         tippedEtaSeconds: number
         worstSpeedupSeconds: number
+        measured: boolean
       }
     | undefined,
   loading: false,
@@ -255,6 +256,7 @@ describe("WithdrawToWalletModal", () => {
       standardEtaSeconds: 44 * 60,
       tippedEtaSeconds: 12 * 60,
       worstSpeedupSeconds: 30 * 60,
+      measured: true,
     }
     const speed = () => container.querySelector('[aria-haspopup="listbox"]')?.textContent
     const settle = () =>
@@ -293,7 +295,9 @@ describe("WithdrawToWalletModal", () => {
 
     it("lists both speeds with their ETAs and the tip, defaulting to Faster", async () => {
       faster.offer = offer
-      await toConfirm("2")
+      balance.walletAsset = { balance: 10, balanceAtomic: parseUnits("10", 18) }
+      // The 0.5 DAI tip is 10% of this amount, the most Faster opens at.
+      await toConfirm("5")
       expect(speed()).toBe("Faster")
       await act(async () => {
         container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click()

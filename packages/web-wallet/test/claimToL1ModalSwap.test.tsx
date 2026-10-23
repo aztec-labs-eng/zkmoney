@@ -56,6 +56,7 @@ const faster = vi.hoisted(() => ({
         standardEtaSeconds: number
         tippedEtaSeconds: number
         worstSpeedupSeconds: number
+        measured: boolean
       }
     | undefined,
   loading: false,
@@ -329,6 +330,7 @@ describe("ClaimToL1Modal email swap speed", () => {
       standardEtaSeconds: 44 * 60,
       tippedEtaSeconds: 12 * 60,
       worstSpeedupSeconds: 30 * 60,
+      measured: true,
     }
   })
 

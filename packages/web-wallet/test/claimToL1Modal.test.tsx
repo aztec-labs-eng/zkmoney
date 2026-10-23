@@ -92,6 +92,7 @@ const faster = vi.hoisted(() => ({
         standardEtaSeconds: number
         tippedEtaSeconds: number
         worstSpeedupSeconds: number
+        measured: boolean
       }
     | undefined,
   loading: false,
@@ -555,6 +556,7 @@ describe("external-wallet claim — speed", () => {
     standardEtaSeconds: 44 * 60,
     tippedEtaSeconds: 12 * 60,
     worstSpeedupSeconds: 30 * 60,
+    measured: true,
   }
   const factRow = (label: string) =>
     Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
