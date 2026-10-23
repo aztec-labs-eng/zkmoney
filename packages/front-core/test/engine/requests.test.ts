@@ -287,6 +287,22 @@ describe("a request paid before payments were read from the chain", () => {
     expect(await requests.markReminded(REQ, 1)).toEqual({ applied: false })
   })
 
+  it("keeps a link paid when its address is funded again", () => {
+    const link = request({ kind: "link", contactTag: "", sipaAddress: SIPA })
+    const sweep = { inboxIndex: "1", sweepTxHash: "0xsweep", netAmount: "1000000" } as const
+    expect(
+      resolve([link], [], [deposit({ sweepTxHash: "0xsweep", sweeps: [sweep] })])[REQ],
+    ).toMatchObject({
+      status: "fulfilled",
+      fulfillmentTxHash: "0xclaim",
+    })
+    const fundedAgain = deposit({ phase: "sweeping", claimTxHash: undefined, sweeps: [sweep] })
+    expect(resolve([link], [], [fundedAgain])[REQ]).toMatchObject({
+      status: "fulfilled",
+      fulfillmentTxHash: "0xsweep",
+    })
+  })
+
   it("keeps a paid link paid, and its deposit pays no other request", async () => {
     const link = { ...request({ kind: "link", contactTag: "", sipaAddress: SIPA }) }
     const stored = await migrated([

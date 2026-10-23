@@ -84,8 +84,30 @@ export interface Requests {
 
 type SipaEvidence = Pick<
   SIPADepositRecord,
-  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "claimTxHash" | "sweepTxHash"
+  | "phase"
+  | "sipaAddress"
+  | "amount"
+  | "netAmount"
+  | "fee"
+  | "claimTxHash"
+  | "sweepTxHash"
+  | "sweeps"
 >
+
+/** Each claimed sweep at a deposit address is one payment; an address funded again keeps its past ones. */
+function sipaPayments(record: SipaEvidence): SipaEvidence[] {
+  const current = record.sweepTxHash?.toLowerCase()
+  const past = (record.sweeps ?? [])
+    .filter((sweep) => sweep.sweepTxHash.toLowerCase() !== current)
+    .map((sweep) => ({
+      phase: "claimed" as const,
+      sipaAddress: record.sipaAddress,
+      amount: "0",
+      netAmount: sweep.netAmount,
+      sweepTxHash: sweep.sweepTxHash,
+    }))
+  return record.phase === "claimed" ? [...past, record] : past
+}
 
 /** What pays a request: the activity rows and the SIPA deposits. */
 export interface RequestPayments {
@@ -255,8 +277,7 @@ export function resolveRequests(
 
   const used = new Set([...paid.values()].flatMap((hash) => (hash ? [hash.toLowerCase()] : [])))
   const rank = (r: StoredRequest) => (r.status === "cancelled" ? 0 : 1)
-  for (const record of payments.deposits) {
-    if (record.phase !== "claimed") continue
+  for (const record of payments.deposits.flatMap(sipaPayments)) {
     const txHash = record.claimTxHash ?? record.sweepTxHash
     const address = record.sipaAddress.toLowerCase()
     const consumed = txHash
