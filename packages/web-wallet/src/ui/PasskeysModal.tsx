@@ -60,7 +60,7 @@ import { authenticatorFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
 
-type KeyLabel = "Sign-up passkey" | "Backup passkey" | "Unknown key"
+type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 
 type Row = {
   pubkeyHex: string
@@ -81,11 +81,11 @@ type AccountKeys = {
 
 /** The sign-up passkey keeps its raw credential id; a backup passkey carries an envelope the opener accepts. */
 export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
-  if (parsed.kind === "credential-id") return "Sign-up passkey"
+  if (parsed.kind === "credential-id") return "Sign-up"
   if (parsed.kind !== "envelope-prefixed") return "Unknown key"
   try {
     envelopeSlot(parsed.payload)
-    return "Backup passkey"
+    return "Backup"
   } catch {
     return "Unknown key"
   }
@@ -288,8 +288,8 @@ function BackupEntry({
 }
 
 /**
- * One installed passkey: named by the user, else by its manager, else by its role, with the role
- * and the key id under it. The pencil edits the name in place; Enter or the check saves it.
+ * One installed passkey: named by the user, else by its manager, else by its role, which then
+ * sits under the name. The pencil edits the name in place; Enter or the check saves it.
  */
 function KeyRow({
   row,
@@ -301,23 +301,20 @@ function KeyRow({
   onRename: (name: string) => void
 }) {
   const [draft, setDraft] = useState<string>()
-  const icon = row.label === "Backup passkey" ? "shield-check" : "key"
-  const id = <code>{row.pubkeyHex.slice(0, 8)}</code>
+  const icon = row.label === "Backup" ? "shield-check" : "key"
   const named = name || row.provider
-  const description = named ? (
-    <>
-      {row.label} · {id}
-    </>
-  ) : (
-    id
-  )
+  const description = named ? row.label : undefined
   if (draft !== undefined) {
     const save = () => {
       onRename(draft)
       setDraft(undefined)
     }
     return (
-      <div className="zkm-settings-row zkm-settings-row--described ww-passkeys__row">
+      <div
+        className={`zkm-settings-row ww-passkeys__row${
+          description ? " zkm-settings-row--described" : ""
+        }`}
+      >
         <span className="zkm-settings-row__leading">
           <IconCircle name={icon} />
         </span>
@@ -335,7 +332,11 @@ function KeyRow({
           }}
           data-testid="passkey-name"
         />
-        <span className="zkm-settings-row__description">{description}</span>
+        {description ? (
+          <span className="zkm-settings-row__description">{description}</span>
+        ) : (
+          <span className="zkm-row-spacer" />
+        )}
         <span className="zkm-settings-row__trailing">
           <GlassCircleButton
             size={32}
@@ -357,7 +358,7 @@ function KeyRow({
       description={description}
       trailing={
         <span className="ww-passkeys__trailing">
-          {row.signsHere && <StatusPill label="This device" icon="check" />}
+          {row.signsHere && <StatusPill label="Signed in with" icon="check" />}
           <GlassCircleButton
             size={32}
             ariaLabel="Rename"

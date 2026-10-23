@@ -55,7 +55,7 @@ vi.mock("@obsidion/web-ds", () => ({
   }) => (
     <div className={className}>
       <span data-label>{label}</span>
-      {description}
+      {description && <span data-description>{description}</span>}
       {trailing}
     </div>
   ),
@@ -236,6 +236,10 @@ afterEach(async () => {
 
 const rowTitles = () =>
   [...container.querySelectorAll(".ww-passkeys__row [data-label]")].map((el) => el.textContent)
+const rowRoles = () =>
+  [...container.querySelectorAll(".ww-passkeys__row")].map(
+    (row) => row.querySelector("[data-description]")?.textContent,
+  )
 const press = (testId: string) =>
   act(async () => container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click())
 const nameInput = () => container.querySelector<HTMLInputElement>('[data-testid="passkey-name"]')!
@@ -253,15 +257,15 @@ describe("the Passkeys modal's key list", () => {
     h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD, [hexOf(key(0x21))]: ONEPASSWORD }
     await mount()
     expect(rowTitles()).toEqual(["iCloud Keychain", "1Password"])
-    expect(text()).toContain("Sign-up passkey · 10101010")
+    expect(rowRoles()).toEqual(["Sign-up", "Sign-up"])
   })
 
   it("keeps the role as the name where no manager is known", async () => {
     listKeys(2)
     h.authenticators = { [hexOf(key(0x21))]: "00000000-0000-0000-0000-000000000000" }
     await mount()
-    expect(rowTitles()).toEqual(["Sign-up passkey", "Sign-up passkey"])
-    expect(text()).not.toContain("·")
+    expect(rowTitles()).toEqual(["Sign-up", "Sign-up"])
+    expect(rowRoles()).toEqual([undefined, undefined])
   })
 
   it("renames a key on this browser, and an empty name goes back to the manager", async () => {
@@ -271,7 +275,7 @@ describe("the Passkeys modal's key list", () => {
     typeName("  Work   laptop ")
     await press("passkey-name-save")
     expect(rowTitles()).toEqual(["Work laptop"])
-    expect(text()).toContain("Sign-up passkey · 10101010")
+    expect(rowRoles()).toEqual(["Sign-up"])
     expect(JSON.parse(localStorage.getItem("webwallet.passkey-names")!)).toEqual({
       [hexOf(ROOT_KEY)]: "Work laptop",
     })

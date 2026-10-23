@@ -7,9 +7,6 @@
   align-items: center;
   gap: 12px;
 }
-.ww-passkeys .zkm-settings-row__description code {
-  font-size: 12px;
-}
 .ww-passkeys__trailing {
   display: inline-flex;
   align-items: center;
