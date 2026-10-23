@@ -225,9 +225,13 @@ describe("runBackupPasskeyCreation", () => {
 
   describe("refuses", () => {
     it("an unmeasured candidate, naming it, with the credential forgotten", async () => {
+      const candidates: BackupCandidates = {
+        ...BACKUP_CANDIDATES,
+        windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: false },
+      }
       const { ceremony, run } = backup(
         { route: "local", aaguid: WINDOWS_HELLO },
-        { userAgent: WINDOWS },
+        { userAgent: WINDOWS, candidates },
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
@@ -249,14 +253,10 @@ describe("runBackupPasskeyCreation", () => {
       expect(signalled).toHaveLength(1)
     })
 
-    it("a measured Windows Hello that returns no PRF, naming it", async () => {
-      const candidates: BackupCandidates = {
-        ...BACKUP_CANDIDATES,
-        windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: true },
-      }
+    it("Windows Hello that returns no PRF, naming it", async () => {
       const { run } = backup(
         { route: "local", aaguid: WINDOWS_HELLO, prfAtCreate: false, prfAtAssert: false },
-        { userAgent: WINDOWS, candidates },
+        { userAgent: WINDOWS },
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("no-prf"))
@@ -264,20 +264,10 @@ describe("runBackupPasskeyCreation", () => {
       expect((error as Error).message).toMatch(/^Windows Hello on this PC didn't give the key/)
     })
 
-    it("nothing once a candidate's measurement is set, on the OS it covers", async () => {
-      const candidates: BackupCandidates = {
-        ...BACKUP_CANDIDATES,
-        windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: true },
-      }
-      const onWindows = backup(
-        { route: "local", aaguid: WINDOWS_HELLO },
-        { userAgent: WINDOWS, candidates },
-      )
+    it("nothing for a measured candidate on the OS it covers, and it elsewhere", async () => {
+      const onWindows = backup({ route: "local", aaguid: WINDOWS_HELLO }, { userAgent: WINDOWS })
       expect((await onWindows.run).slot).toBe("second")
-      const onMac = backup(
-        { route: "local", aaguid: WINDOWS_HELLO },
-        { userAgent: MAC, candidates },
-      )
+      const onMac = backup({ route: "local", aaguid: WINDOWS_HELLO }, { userAgent: MAC })
       await expect(onMac.run).rejects.toThrow(refused("provider"))
     })
 

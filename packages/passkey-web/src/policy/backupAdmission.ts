@@ -30,7 +30,9 @@ export type BackupCandidates = Readonly<Record<BackupCandidateProvider, BackupCa
 
 /** Set a candidate's `measured` to true once its measurement passes. */
 export const BACKUP_CANDIDATES: BackupCandidates = {
-  windows_hello: { osFamilies: ["windows"], measured: false },
+  // Measured in Chrome 155 on Windows 11 (2026-10-23): its hardware authenticator returned the PRF
+  // at creation, user-verified, and a read naming the passkey returned the same value.
+  windows_hello: { osFamilies: ["windows"], measured: true },
   // Measured with its browser extension in Chrome 155 on macOS 26.4.1 and its Android app in Chrome
   // 155 on Android 16 (2026-10-22), admitted everywhere but iOS, where its app returns no PRF.
   proton_pass: {

@@ -109,10 +109,29 @@ describe("backupProviderAllowed", () => {
     expect(backupProviderAllowed(answer(YUBIKEY_5_NFC_AAGUID))).toBe(false)
   })
 
-  it("refuses the unmeasured candidate with the shipped table, and unmeasured managers", () => {
+  it("admits Windows Hello with the shipped table only from a Windows PC's own manager", () => {
+    const windows = { osFamily: "windows" as const }
+    for (const id of WINDOWS_HELLO_IDS) {
+      for (const osFamily of OS_FAMILIES) {
+        expect(backupProviderAllowed(answer(id, { osFamily }))).toBe(osFamily === "windows")
+      }
+      expect(backupProviderAllowed(answer(id, { ...windows, attachment: "cross-platform" }))).toBe(
+        false,
+      )
+      expect(backupProviderAllowed(answer(id, { ...windows, attachment: undefined }))).toBe(false)
+    }
+  })
+
+  it("refuses an unmeasured candidate, and unmeasured managers", () => {
+    const unmeasured: BackupCandidates = {
+      ...BACKUP_CANDIDATES,
+      windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: false },
+    }
     for (const osFamily of OS_FAMILIES) {
       for (const id of WINDOWS_HELLO_IDS) {
-        expect(backupProviderAllowed(answer(id, { osFamily }))).toBe(false)
+        expect(backupProviderAllowed(answer(id, { osFamily }), { candidates: unmeasured })).toBe(
+          false,
+        )
       }
     }
     // The first passkey's gate refuses managed iCloud, so a backup does too.

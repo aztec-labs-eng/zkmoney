@@ -803,7 +803,10 @@ back when the same manager reads it again, and that changes which rules apply
   Android** (2026-10-22): in Chrome 155 on Android 17 (a Galaxy SM-F971B) it made the passkey
   user-verified and backup-eligible with no PRF at creation, the chained assertion returned 32 bytes
   in both slots, and a read naming the passkey returned the same pair. Samsung Internet is
-  unmeasured. Windows Hello is not yet measured.
+  unmeasured. **Windows Hello is measured on Windows** (2026-10-23): in Chrome 155 on Windows 11
+  its hardware authenticator made the passkey user-verified and device-bound, returned 32 bytes at
+  creation with no second prompt, and a read naming the passkey and a discoverable read each
+  returned the same value. Other browsers on Windows are unmeasured.
 - **Steering.** The add request asks for no attachment, since asking for this device would hide
   security keys in browsers that ignore hints, and names `client-device` and `security-key`, never
   `hybrid`. With a security key named, 1Password's extension stands aside, so on Windows a 1Password
