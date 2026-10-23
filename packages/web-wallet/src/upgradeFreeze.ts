@@ -22,7 +22,8 @@ export function isFrozen(now = Date.now()): boolean {
  * would fire late after sleep.
  */
 export function reloadAtFreeze(
-  reload = () => location.reload(),
+  // Lazy, so the boot chunk does not take the wallet store.
+  reload = () => void import("./platform/storage/walletStorage").then((m) => m.reloadPage()),
   now = () => Date.now(),
 ): () => void {
   const timer = setInterval(() => {
