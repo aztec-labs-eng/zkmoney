@@ -44,7 +44,14 @@ export const PUBLISH_BOUND = 12
 // The one classifier of an L2 transaction, by hash alone.
 
 export type TxOutcome =
-  | { kind: "included"; blockNumber: number; blockHash: string; effect: "success" | "reverted" }
+  | {
+      kind: "included"
+      blockNumber: number
+      blockHash: string
+      effect: "success" | "reverted"
+      /** In an L1 checkpoint: past the tiers the sequencer alone can drop. */
+      checkpointed: boolean
+    }
   | { kind: "mined" }
   | { kind: "reverted" }
   | { kind: "pending" }
@@ -58,7 +65,8 @@ export interface OutcomeNode {
 }
 
 /**
- * `included` at a reorgable tier, with the block kept for re-reading; `mined` once final; `reverted`
+ * `included` at a reorgable tier, with the block kept for re-reading and whether an L1 checkpoint
+ * holds it; `mined` once final; `reverted`
  * only when final; a transaction the node does not hold is `pending` until both the wallet's clock
  * and the finalized tip are past its expiry (for good, with no expiry known), and `dead` once a
  * read taken after that still misses it. The expiry is capped by the wallet's clock, so a chain
@@ -92,6 +100,7 @@ function held(receipt: ReorgTxReceiptLike): TxOutcome | undefined {
       blockNumber: receipt.blockNumber ?? 0,
       blockHash: receipt.blockHash ?? "",
       effect: reverted ? "reverted" : "success",
+      checkpointed: receipt.status !== TxStatus.PROPOSED,
     }
   }
   return receipt.status === TxStatus.PENDING ? { kind: "pending" } : undefined
@@ -608,7 +617,7 @@ export async function rerootRotation(
 
 const chunkDone = (c: MoveChunkRecord) =>
   c.state === "mined" || (c.state === "included" && c.effect !== "reverted")
-/** A chunk a send holds or the node still decides: claimed, submitted, or included with its transfer reverted and not final. */
+/** A chunk a send holds or the node still decides: claimed, submitted, or included with its transfer reverted and not checkpointed. */
 const chunkOpen = (c: MoveChunkRecord) =>
   c.state === "claimed" ||
   c.state === "submitted" ||
@@ -628,8 +637,9 @@ const runsWith = (
 
 /**
  * The run's chunks after their transactions are read again; nothing is read for a chunk with no
- * hash, and one saved with no expiry ends by receipt alone. A claim from another life of the wallet
- * has no send behind it and is planned again.
+ * hash, and one saved with no expiry ends by receipt alone. A chunk is `mined` once an L1 checkpoint
+ * holds it; one that reverted there is planned again. A claim from another life of the wallet has
+ * no send behind it and is planned again.
  */
 async function readChunks(deps: RotationFlowDeps, run: MoveRun): Promise<MoveChunkRecord[]> {
   return Promise.all(
@@ -643,6 +653,11 @@ async function readChunks(deps: RotationFlowDeps, run: MoveRun): Promise<MoveChu
       const outcome = await txOutcome(deps.node, chunk.txHash, chunk.expiresAtMs, deps.now())
       switch (outcome.kind) {
         case "included":
+          if (outcome.checkpointed) {
+            return outcome.effect === "reverted"
+              ? { token: chunk.token, amount: chunk.amount, state: "planned" }
+              : { ...chunk, state: "mined", effect: undefined }
+          }
           return {
             ...chunk,
             state: "included",
@@ -678,7 +693,8 @@ async function cut(deps: RotationFlowDeps, token: string, owed: bigint) {
 /**
  * `rerooted` → `moved` → `done`: the one-key account's balance forwarded in chunks, one sponsored
  * transfer per chunk, each re-cut from the live shape and sent only while no chunk of the run is
- * in flight. `moved` once every chunk is included; `done` once every chunk is final and nothing is left to move.
+ * in flight. `moved` once every chunk is included; `done` once every chunk is checkpointed and nothing
+ * is left to move.
  */
 export async function moveRotation(
   deps: RotationFlowDeps,
@@ -727,7 +743,7 @@ export async function moveRotation(
   }
   if (!run || run.chunks.every(chunkDone)) {
     if (run && !run.chunks.every((c) => c.state === "mined")) {
-      // Nothing new until the run is final: a chunk that drops out is resent in this run.
+      // Nothing new until the run is checkpointed: a chunk that drops out is resent in this run.
       return {
         record: await save(deps, current, (c) =>
           c.phase === "rerooted" ? { phase: "moved" } : {},

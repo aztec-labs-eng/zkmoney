@@ -247,6 +247,7 @@ export interface BackupPublish {
   history: { txHash: Hex; l2Block: number; at: number }[]
 }
 
+/** `mined` once an L1 checkpoint holds the transaction; the sequencer alone can drop the tiers before. */
 export type MoveChunkState = "planned" | "claimed" | "submitted" | "included" | "mined"
 
 export interface MoveChunkRecord {

@@ -169,6 +169,7 @@ describe("txOutcome", () => {
         blockNumber: 9,
         blockHash: "0xb9",
         effect: "success",
+        checkpointed: status !== TxStatus.PROPOSED,
       })
     },
   )
@@ -292,21 +293,21 @@ describe("the happy path", () => {
       txHash: word(0x102),
     })
 
-    world.receipts.set(word(0x102), receipt(TxStatus.PROVEN))
+    world.receipts.set(word(0x102), receipt(TxStatus.PROPOSED))
     world.shape = { notes: [DAI], depositTotal: 0n, balance: DAI }
     const second = await moveRotation(deps, first.record)
     expect(second.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual([
       "included",
       "submitted",
     ])
-    world.receipts.set(word(0x103), receipt(TxStatus.PROVEN))
+    world.receipts.set(word(0x103), receipt(TxStatus.PROPOSED))
     world.shape = { notes: [], depositTotal: 0n, balance: 0n }
     const moved = await moveRotation(deps, second.record)
     expect(moved.record.phase).toBe("moved")
     expect(moved.record.move?.runs[0]?.chunks.every((c) => c.state === "included")).toBe(true)
 
-    world.receipts.set(word(0x102), receipt(TxStatus.FINALIZED))
-    world.receipts.set(word(0x103), receipt(TxStatus.FINALIZED))
+    world.receipts.set(word(0x102), receipt(TxStatus.CHECKPOINTED))
+    world.receipts.set(word(0x103), receipt(TxStatus.PROVEN))
     const done = (await moveRotation(deps, moved.record)).record
     expect(done.phase).toBe("done")
     expect(done.rotation?.signature).toBeUndefined()
@@ -1466,6 +1467,18 @@ describe("the move", () => {
     expect(deps.move.send).toHaveBeenCalledTimes(1)
   })
 
+  it("settles a chunk once an L1 checkpoint holds it, re-reading one the sequencer alone holds", async () => {
+    const { deps, store, world } = harness()
+    await store.put(signedRecord("rerooted"))
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
+    const proposed = await moveRotation(deps, first.record)
+    expect(proposed.record.move?.runs[0]?.chunks[0]?.state).toBe("included")
+    world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED))
+    const settled = await moveRotation(deps, proposed.record)
+    expect(settled.record.move?.runs[0]?.chunks[0]?.state).toBe("mined")
+  })
+
   it("re-cuts and resends a dead chunk, never while the node still holds it", async () => {
     const { deps, store, world } = harness()
     await store.put(signedRecord("rerooted"))
@@ -1522,7 +1535,7 @@ describe("the move", () => {
     world.shape = { notes: [DAI], depositTotal: 0n, balance: DAI }
     const second = await moveRotation(deps, first.record)
     expect(second.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(["mined", "submitted"])
-    world.receipts.set(word(0x102), receipt(TxStatus.PROVEN))
+    world.receipts.set(word(0x102), receipt(TxStatus.PROPOSED))
     world.shape = { notes: [], depositTotal: 0n, balance: 0n }
     const included = await moveRotation(deps, second.record)
     expect(included.record.phase).toBe("moved")
@@ -1651,7 +1664,7 @@ describe("the move", () => {
     const { deps, store, world } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
-    world.receipts.set(word(0x101), receipt(TxStatus.PROVEN))
+    world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
     let release!: () => void
     const proving = new Promise<void>((r) => (release = r))
     ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
@@ -1696,11 +1709,11 @@ describe("the move", () => {
     expect(deps.move.send).toHaveBeenCalledTimes(2)
   })
 
-  it("waits on an included chunk that reverted, moving nothing, and re-cuts it once final", async () => {
+  it("waits on an included chunk that reverted, moving nothing, and re-cuts it once checkpointed", async () => {
     const { deps, store, world } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
-    world.receipts.set(word(0x101), receipt(TxStatus.PROVEN, true))
+    world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED, true))
     const reverted = await moveRotation(deps, first.record)
     expect(reverted).toMatchObject({ wait: "chunk", record: { phase: "rerooted" } })
     expect(reverted.record.move?.runs[0]?.chunks[0]).toMatchObject({
@@ -1709,7 +1722,7 @@ describe("the move", () => {
     })
     expect(moveProgress(reverted.record)?.included).toBe(0)
     expect(deps.move.send).toHaveBeenCalledTimes(1)
-    world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED, true))
+    world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED, true))
     const recut = await moveRotation(deps, reverted.record)
     expect(recut.record.move?.runs[0]?.chunks[0]).toMatchObject({
       state: "submitted",
@@ -1730,17 +1743,17 @@ describe("the move", () => {
     expect(run?.chunks.map((c) => c.state)).toEqual(["mined", "submitted", "planned"])
   })
 
-  it("ends a run at its count and starts a new one for what arrives later, once the run is final", async () => {
+  it("ends a run at its count and starts a new one for what arrives later, once the run is checkpointed", async () => {
     const { deps, store, world } = harness()
     world.shape = { notes: [DAI], depositTotal: 0n, balance: DAI }
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
-    world.receipts.set(word(0x101), receipt(TxStatus.PROVEN))
+    world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
     world.shape = { notes: [DAI], depositTotal: 0n, balance: DAI }
     const waiting = await moveRotation(deps, first.record)
     expect(waiting).toMatchObject({ wait: "chunk", record: { phase: "moved" } })
     expect(waiting.record.move?.runs).toHaveLength(1)
-    world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))
+    world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED))
     const next = await moveRotation(deps, waiting.record)
     expect(next.record.move?.runs).toHaveLength(2)
     expect(next.record.move?.runs[0]?.chunks[0]?.state).toBe("mined")
