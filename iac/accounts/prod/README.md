@@ -16,7 +16,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
-| `github-actions-admin-prod` | AdministratorAccess | `environment:production`, `environment:launch-campaign-production` | Secret `AWS_DEPLOY_ROLE_PROD`; variable `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-production` |
+| `github-actions-admin-prod` | AdministratorAccess | `environment:production`, `environment:launch-campaign-production`, `environment:maintenance-production` | Secret `AWS_DEPLOY_ROLE_PROD` (in `production` and `maintenance-production`); variable `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-production` |
 | `obsidion-prod-slack-alerts` | CloudWatch read, for Amazon Q in Slack | `chatbot.amazonaws.com` | Slack channel configuration |
 
 ## Records in `dns.tf`

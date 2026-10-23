@@ -78,6 +78,18 @@ resource "aws_cloudfront_function" "viewer_request" {
   code = templatefile("${path.module}/function/viewer-request.js", {
     wallet_hostname     = length(var.aliases) > 0 ? var.aliases[0] : ""
     basic_auth_required = var.basic_auth_required
+    rp_hostname         = var.rp_hostname == null ? "" : var.rp_hostname
+    # A JS string literal holding the JSON document.
+    asset_links = jsonencode(jsonencode([
+      for app in var.android_apps : {
+        relation = ["delegate_permission/common.get_login_creds"]
+        target = {
+          namespace                = "android_app"
+          package_name             = app.package_name
+          sha256_cert_fingerprints = app.sha256_cert_fingerprints
+        }
+      }
+    ]))
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
 }
@@ -208,7 +220,7 @@ resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   is_ipv6_enabled     = true
   comment             = "web wallet — ${var.bucket_name}"
-  aliases             = var.aliases
+  aliases             = var.rp_hostname == null ? var.aliases : concat(var.aliases, [var.rp_hostname])
   price_class         = "PriceClass_100"
   default_root_object = "index.html"
   web_acl_id          = var.web_acl_arn

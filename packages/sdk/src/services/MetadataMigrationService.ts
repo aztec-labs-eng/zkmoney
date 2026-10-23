@@ -70,12 +70,14 @@ export interface MetadataMigrationSource {
     id: string
     netAmount: bigint
     operation?: BroadcastL1Operation
+    /** False for a batch whose proof asks the user nothing. */
+    asksApproval?: boolean
   }>
   /** Rebuild from source data and verify the selected batch still pays the specified SIPA. */
   restore(
     id: string,
     recipient: Address,
-  ): Promise<{ netAmount: bigint; operation?: BroadcastL1Operation }>
+  ): Promise<{ netAmount: bigint; operation?: BroadcastL1Operation; asksApproval?: boolean }>
   /**
    * Live burn only. Must durably record its tx before RPC and reconcile it on retries. A cancelled
    * `signal` stops it before recording a new hash.
@@ -122,7 +124,10 @@ export interface MigrationSourceQuote {
   waiting: bigint
   /** How many refund batches move it. */
   batches?: number
-  /** Approvals a run asks for: the consent until the first refund settles, and one per batch. */
+  /**
+   * Approvals a run asks for: the consent until the first refund settles, and one per batch that
+   * asks one. A source's own quote counts only its batches.
+   */
   approvals?: number
   /** What the batches pay: each one's relayer tip and its deposit's fee. */
   fees?: bigint
@@ -269,9 +274,9 @@ export class MetadataMigrationService {
     const sourceState = await o.source.state()
     // A current destination record publishes no bootstrap, so its refund would never be broadcast.
     const first = await this.firstBatch(async () => sourceState)
-    // The consent, then one approval per batch, counted up front for the run's screen.
+    // The consent, then each batch's approval, counted up front for the run's screen.
     const consent = await this.consentApprovals()
-    const total = consent + (sourceState === "frozen" ? await this.batches(first) : 0)
+    const total = consent + (sourceState === "frozen" ? await this.batchApprovals(first) : 0)
     await onApproval?.(0, total)
     signal?.throwIfAborted()
     const metadata = await prepareMetadataUpdate({
@@ -289,7 +294,7 @@ export class MetadataMigrationService {
       sourceState === "empty" || first.skipped
         ? undefined
         : await this.firstSourceBatch(saved, metadata.sipa, first, saveDraft, signal)
-    const before = consent + (batch ? 1 : 0)
+    const before = consent + (batch && batch.asksApproval !== false ? 1 : 0)
     if (batch) await onApproval?.(before, total)
     signal?.throwIfAborted()
     if (sourceState === "frozen")
@@ -327,13 +332,13 @@ export class MetadataMigrationService {
     return (await this.options.consentPrompts?.()) === false ? 0 : 1
   }
 
-  /** How many batches a frozen source moves now, by the rules preparing applies. */
-  private async batches(first: { minimum: bigint; skipped: boolean }): Promise<number> {
+  /** How many approvals a frozen source's batches ask now, by the rules preparing applies. */
+  private async batchApprovals(first: { minimum: bigint; skipped: boolean }): Promise<number> {
     const o = this.options
     if (!o.source.quote) return 0
     const later = (await readOrdinaryDepositFee(o.client, o.destination)) + 1n
     const quote = await o.source.quote({ first: first.skipped ? later : first.minimum, later })
-    return quote.batches ?? 0
+    return quote.approvals ?? quote.batches ?? 0
   }
 
   /** The draft's batch when it still pays this SIPA, else a new selection saved before its approval. */
@@ -509,7 +514,9 @@ export class MetadataMigrationService {
     const batches = BigInt(quote.batches)
     return {
       ...quote,
-      approvals: quote.batches + (opts.firstBatchSettled ? 0 : await this.consentApprovals()),
+      approvals:
+        (quote.approvals ?? quote.batches) +
+        (opts.firstBatchSettled ? 0 : await this.consentApprovals()),
       // The first deposit pays the fee its minimum covers; every later one the ordinary fee.
       fees: batches && batches * WITHDRAW_RELAYER_TIP + first - 1n + (batches - 1n) * ordinary,
     }

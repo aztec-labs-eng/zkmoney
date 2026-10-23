@@ -18,7 +18,6 @@
     "oxide:sandbox:fund-sipa": "tsx scripts/fundSipaSandbox.ts",
     "oxide:sandbox:fund-resolver": "tsx scripts/fundResolverL2Account.ts",
     "oxide:sandbox:flip-registry": "tsx scripts/updateRegistryRecordSandbox.ts",
-    "oxide:sandbox:pin-generations": "tsx scripts/pinGenerationsSandbox.ts",
     "sandbox:fund-oxide": "tsx scripts/fundSandboxOxideDeposit.ts",
     "sandbox:drive-blocks": "tsx scripts/driveSandboxBlocks.ts",
     "transfer:anvil": "tsx scripts/transferAnvil.ts"

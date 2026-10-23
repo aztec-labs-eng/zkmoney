@@ -42,12 +42,20 @@ const deposit = (id: string, amount = 20n * TIP) => ({
   kind: "frozen-deposit" as const,
 })
 
+const link = (id: string) => ({
+  id,
+  amount: String(20n * TIP),
+  kind: "escrow-note" as const,
+  owner: "0x0a",
+})
+
 function fixture(
-  candidates: { id: string; amount: string; kind: "note" | "frozen-deposit" }[] = [
-    deposit("a"),
-    deposit("b"),
-    deposit("c"),
-  ],
+  candidates: {
+    id: string
+    amount: string
+    kind: "note" | "frozen-deposit" | "escrow-note"
+    owner?: string
+  }[] = [deposit("a"), deposit("b"), deposit("c")],
   hooks: { depositSettled?(recipient: string): Promise<boolean> } = {},
 ) {
   const saved = new Map<string, MigrationFundingBatch>()
@@ -328,6 +336,50 @@ describe("sending the planned batches", () => {
     await expect(f.make().recoverRemaining(cancel.signal)).rejects.toThrow()
 
     expect(f.saved.get("remaining-0")!.broadcastTx).toBeUndefined()
+  })
+})
+
+describe("payment links", () => {
+  it("counts no approval for a link's batch, and proves it after the account's", async () => {
+    const f = fixture([link("l")])
+    f.build.mockRejectedValueOnce(new Error("source node down"))
+    await expect(f.make().prepareRemaining(3n)).rejects.toThrow("source node down")
+    f.candidates.push(deposit("a"))
+    const progress: [number, number][] = []
+
+    await f.make().prepareRemaining(3n, {
+      onApproval: async (approved, total) => void progress.push([approved, total]),
+    })
+
+    expect(f.order.map((o) => o.split(" ")[1])).toEqual(["a", "l"])
+    expect(progress).toEqual([
+      [0, 1],
+      [1, 1],
+      [1, 1],
+    ])
+  })
+
+  it("counts only the account's approvals beside a proven link batch, and once it is abandoned", async () => {
+    const f = fixture([link("l")])
+    await f.make().prepareRemaining(3n)
+    expect(f.saved.get("remaining-0")).toMatchObject({ approved: true })
+    f.candidates.push(deposit("a"))
+    const progress: [number, number][] = []
+    const onApproval = async (approved: number, total: number) =>
+      void progress.push([approved, total])
+
+    await f.make().prepareRemaining(3n, { onApproval })
+    f.spent.add("l")
+    await f.make().prepareRemaining(3n, { onApproval })
+
+    expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
+    expect(progress).toEqual([
+      [0, 1],
+      [1, 1],
+      [1, 1],
+      [1, 1],
+      [1, 1],
+    ])
   })
 })
 
