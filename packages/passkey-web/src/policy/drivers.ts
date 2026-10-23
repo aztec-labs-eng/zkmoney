@@ -393,7 +393,8 @@ export async function runBackupPasskeyCreation(
   const ending = options.signal ? { signal: options.signal } : {}
   const salts = await prfSalts()
   let written: string | undefined
-  // No attachment: asking for this device would hide security keys where hints are ignored.
+  // No attachment: asking for this device would hide security keys where hints are ignored. A
+  // backup may live in an extension the page's lock kept aside; the account's own passkey never does.
   const created = await ceremony
     .create({
       rpId,
@@ -401,6 +402,7 @@ export async function runBackupPasskeyCreation(
       userName: options.userName,
       hints: BACKUP_CREATION_HINTS,
       residentKey: residentKeyFor(posture, BACKUP_CREATION_HINTS),
+      extensionAllowed: true,
       provenance: creationProvenanceFor({
         posture,
         userAgent: options.userAgent,

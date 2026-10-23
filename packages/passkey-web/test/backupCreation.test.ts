@@ -189,6 +189,8 @@ describe("runBackupPasskeyCreation", () => {
     })
     const result = await run
     expect(ceremony.assertRequests[0]!.hints).toEqual(BACKUP_CREATION_HINTS)
+    // Named so the assertion reaches a kept wrapper, where the passkey just created may live.
+    expect(ceremony.assertRequests[0]!.hints).toContain("client-device")
     expect(result.facts.prfAtCreate).toBe(false)
 
     const phone = backup(
@@ -199,12 +201,13 @@ describe("runBackupPasskeyCreation", () => {
     expect(phone.ceremony.assertRequests[0]!.hints).toBeUndefined()
   })
 
-  it("asks for no attachment, steers to this device and a key, and sends both salts", async () => {
+  it("asks for no attachment, steers to this device and a key, lets a kept extension answer, and sends both salts", async () => {
     const { ceremony, run } = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
     await run
     const request = ceremony.creates[0]!
     expect(request.authenticatorAttachment).toBeUndefined()
     expect(request.hints).toEqual(["client-device", "security-key"])
+    expect(request.extensionAllowed).toBe(true)
     expect(request.prfFirstSalt).toHaveLength(32)
     expect(request.prfSecondSalt).toHaveLength(32)
     expect(request.timeoutMs).toBeUndefined()

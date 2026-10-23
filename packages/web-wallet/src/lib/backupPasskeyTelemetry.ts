@@ -27,7 +27,8 @@ export type BackupPasskeyOutcome = (typeof BACKUP_PASSKEY_OUTCOMES)[number]
  * The ceremony one backup add runs on. It has no passkey tracker, so an add never writes a
  * `passkey_ceremony` row, never joins an open attempt, and never takes the signup channel. Its
  * request hook hands over what the browser said about a passkey it saved, read before the
- * response is decoded, so an add that fails on the decode still names the provider.
+ * response is decoded, so an add that fails on the decode still names the provider. Its requests
+ * reach a Proton Pass wrapper the page's lock kept aside, where one exists.
  */
 function backupPasskeyCeremony(saved: (evidence: PasskeyAnswerEvidence) => void): PasskeyCeremony {
   const hook: PasskeyRequestHook = (signal) => {

@@ -110,11 +110,13 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
     )
-    // A key named after this computer, so 1Password's extension stands aside.
+    // A key named after this computer, so 1Password's extension stands aside; no kept wrapper
+    // answers the account's own passkey either.
     expect(ceremony.creates[0]).toMatchObject({
       authenticatorAttachment: "platform",
       hints: ["client-device", "security-key"],
     })
+    expect(ceremony.creates[0]!.extensionAllowed).toBeUndefined()
     expect(ceremony.creates[0]!.timeoutMs).toBeUndefined()
     expect(ceremony.creates[0]!.prfSecondSalt).toHaveLength(32)
   })
