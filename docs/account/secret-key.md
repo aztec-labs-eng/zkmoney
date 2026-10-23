@@ -1013,9 +1013,9 @@ the failure code `backup_envelope_failed`.
 **The ciphertext is public and permanent.** Anyone can read every envelope on the account, and
 nothing removes one. Three things stay apart: removing a backup key from the L1 account (no removal
 flow exists) stops it signing on L1 only, and its envelope still opens for whoever holds that passkey; the
-L2 set is immutable, so a different set is a different account, reached by a migration; and a
+L2 set is immutable, so a different set is a different account; and a
 compromised backup's PRF opens every copy of its envelope for as long as the MSK stands, so
-revoking one means a new MSK, which is a migration too.
+revoking one means a new MSK, which is a different account too.
 
 **The copied prefix.** The prefix is defined by a private helper of
 `oxide-client/src/passkey_rotation.ts`, a module the wallet cannot import at runtime: it pulls
