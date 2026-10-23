@@ -22,7 +22,7 @@ import {
   nextOperationId,
   prepareBackupRotation,
   quoteBackupSweep,
-  readMetadataDestination,
+  readBridgeDestination,
   readRotationFundability,
   readSpendShape,
   readTokenBalanceAt,
@@ -31,7 +31,7 @@ import {
   verifyPersistedRotation,
   type BackupPasskeyAdd,
   type FundingAmount,
-  type MetadataDestination,
+  type BackupRotationTuple,
   type ObsidionWallet,
   type PersistedRotation,
   type RotationIntent,
@@ -154,7 +154,7 @@ export async function buildBackupFlowDeps(input: {
   const { keys, rootPubkeyHex } = session
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [tuple, env] = await Promise.all([
-    readMetadataDestination(client, envTuple),
+    readBridgeDestination(client, envTuple),
     oxideEnvFor(config),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
@@ -485,7 +485,7 @@ export async function buildBackupFlowDeps(input: {
 
 function quoteSweep(
   client: PublicClient,
-  tuple: MetadataDestination,
+  tuple: BackupRotationTuple,
   args: {
     operation: Awaited<ReturnType<typeof buildBackupSweep>>
     owner: Address

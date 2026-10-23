@@ -10,7 +10,7 @@ import {
 import {
   ContractService,
   fundingAmount,
-  readMetadataDestination,
+  readBridgeDestination,
   readSpendShape,
   RotationRouteNotLiveError,
   type FundingAmount,
@@ -78,7 +78,7 @@ export async function readChainFacts(
   const client = l1PublicClient(config)
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [tuple, token] = await Promise.all([
-    readMetadataDestination(client, envTuple),
+    readBridgeDestination(client, envTuple),
     getWebOxideToken(wallet, contractService, requireTupleField(envTuple, "l2Token")),
   ])
   const [funding, shape, cap] = await Promise.all([
@@ -128,7 +128,8 @@ export function useBackupEntryFacts(
       (facts) => {
         if (!stale) setChain(facts)
       },
-      () => {
+      (err: unknown) => {
+        console.warn("[backup passkey] entry facts read failed", err)
         if (!stale) setChain("unreadable")
       },
     )

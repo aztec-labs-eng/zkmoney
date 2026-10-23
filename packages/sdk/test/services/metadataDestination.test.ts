@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "@aztec/viem"
 import {
+  readBridgeDestination,
   readMetadataDestination,
   readMetadataUpdateFee,
   readOrdinaryDepositFee,
@@ -48,7 +49,9 @@ it("routes metadata and ordinary sweeps through the portal's asset", async () =>
 
 it("does not use the manifest token when the portal asset read fails", async () => {
   const client = {
-    readContract: async () => { throw new Error("RPC unavailable") },
+    readContract: async () => {
+      throw new Error("RPC unavailable")
+    },
   } as unknown as PublicClient
   await expect(readMetadataDestination(client, tuple)).rejects.toThrow("RPC unavailable")
 })
@@ -61,7 +64,21 @@ it("refuses a table that routes deposits to another portal", async () => {
     } as unknown as PublicClient)
   const route = { forwardingTable: addr(20), token: addr(31), portal: addr(30) }
   expect(await readOrdinaryDepositFee(table(addr(30)), route)).toBe(3n)
-  await expect(readOrdinaryDepositFee(table(addr(5)), route)).rejects.toBeInstanceOf(
-    StalePlanError,
+  await expect(readOrdinaryDepositFee(table(addr(5)), route)).rejects.toBeInstanceOf(StalePlanError)
+})
+
+it("reads the bridge a rotation sweeps on without the metadata-update SIPA", async () => {
+  const { updateMetadataSIPAImplementation: _, ...bare } = tuple as unknown as Record<
+    string,
+    unknown
+  >
+  const client = {
+    readContract: async () => addr(20),
+  } as unknown as PublicClient
+  const bridge = await readBridgeDestination(client, bare as unknown as OxideEnvTuple)
+  expect(bridge.token.toLowerCase()).toBe(addr(20).toLowerCase())
+  expect("implementation" in bridge).toBe(false)
+  await expect(readMetadataDestination(client, bare as unknown as OxideEnvTuple)).rejects.toThrow(
+    "updateMetadataSIPAImplementation",
   )
 })
