@@ -1,7 +1,10 @@
+import { backupSignInFacts } from "@obsidion/passkey-web"
+import { reportBackupPasskeySignIn } from "../../lib/backupPasskeyTelemetry"
+
 /**
- * The seam for the backup sign-in event. The facts are what a reporter may learn about a backup
- * passkey that opened the wallet, or failed to: never the PRF output, the envelope or the
- * assertion. No reporter is wired: the call does nothing.
+ * The backup sign-in event: one per sign-in a backup passkey answered, once its outcome is known.
+ * The facts are what the event may learn about the passkey, never the PRF output, the envelope or
+ * the assertion.
  */
 export type BackupSignInOutcome = "succeeded" | "failed" | "cancelled" | "refused"
 
@@ -12,4 +15,9 @@ export interface BackupSignInFacts {
   aaguid?: string
 }
 
-export function noteBackupSignIn(_outcome: BackupSignInOutcome, _facts: BackupSignInFacts): void {}
+export function noteBackupSignIn(outcome: BackupSignInOutcome, facts: BackupSignInFacts): void {
+  reportBackupPasskeySignIn(
+    outcome,
+    backupSignInFacts({ backupEligible: facts.backupEligible }, { aaguid: facts.aaguid }),
+  )
+}
