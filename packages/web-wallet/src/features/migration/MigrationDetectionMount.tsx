@@ -1231,7 +1231,8 @@ export function MigrationDetectionMount() {
           // The run is over: the dialog shows how it stopped while the scan after it runs.
           if (migrationRun.current === run) migrationRun.current = undefined
           setRunActive(false)
-          // The run moved funds the last scan counted: scan again rather than quote over it.
+          // The run moved funds the old quote counted.
+          setChecked(undefined)
           rescans.current++
           try {
             await refresh()
@@ -1263,7 +1264,10 @@ export function MigrationDetectionMount() {
     } finally {
       if (migrationRun.current === run) migrationRun.current = undefined
       // Unless a press during the scan after this run started another.
-      if (!migrationRun.current) setRunActive(false)
+      if (!migrationRun.current) {
+        setRunActive(false)
+        setChecked(undefined)
+      }
       if (!migrationRun.current && !rescans.current) setMigrating(false)
     }
   }

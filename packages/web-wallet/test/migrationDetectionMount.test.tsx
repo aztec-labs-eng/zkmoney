@@ -1932,6 +1932,15 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Approvals 3")
   })
 
+  it("never offers a finished run's source again from the quote taken before it", async () => {
+    runTo({ phase: "arriving", plan: "p" })
+    runTo({ phase: "done", plan: "p" }, false)
+    await render()
+    h.probe.mockImplementation(() => new Promise(() => {}))
+    await act(async () => button("Upgrade now")!.click())
+    expect(upgradeStatus().state).not.toBe("offered")
+  })
+
   it("offers the upgrade on Home only while no run is going", async () => {
     let offered = () => false
     function Offer() {
