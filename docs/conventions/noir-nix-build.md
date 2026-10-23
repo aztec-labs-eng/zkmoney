@@ -32,7 +32,7 @@ Derivations are evaluated for `x86_64-linux` on every machine, and `docker.sh` r
 
 ## Parity with the host build
 
-The derivation runs the toolchain's own `aztec compile` from the npm release aztec-up installs, with the nargo release aztec-up installs (the same binary). Evaluation fails when the pins drift apart: nargo must be the version Aztec's `versions` file names for the release, `package-lock.json` must resolve the pinned `@aztec/aztec`, and the root `update-versions` script must target it.
+The derivation runs the toolchain's own `aztec compile` from the npm release aztec-up installs, with the nargo release aztec-up installs (the same binary). Evaluation fails when the pins drift apart: nargo must be the version Aztec's `versions` file names for the release, `package-lock.json` must resolve the pinned `@aztec/aztec`, and the root `update-versions` script must target it. Each fetch is named after its version, so a bump that misses a hash fails the fetch instead of reusing the previous release's download.
 
 The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here. For every contract the class id `@aztec/stdlib` computes matches the host build's.
 

@@ -1,10 +1,12 @@
 # Pins and helpers shared by default.nix and lock.nix.
 let
+  # nixos-26.05, 2026-10-06
+  nixpkgsRev = "b25309931cfda5f0b8805f462a29897eeae50168";
   pkgs =
     import
       (fetchTarball {
-        # nixos-26.05, 2026-10-06
-        url = "https://github.com/NixOS/nixpkgs/archive/b25309931cfda5f0b8805f462a29897eeae50168.tar.gz";
+        name = "nixpkgs-${nixpkgsRev}";
+        url = "https://github.com/NixOS/nixpkgs/archive/${nixpkgsRev}.tar.gz";
         sha256 = "1svxsx57g7x76cjsgpw5vvg0l194mshk57fdvdqqgd5xdy0ari58";
       })
       {

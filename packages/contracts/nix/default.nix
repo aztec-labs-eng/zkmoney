@@ -19,6 +19,8 @@ let
     fetchGitDep
     ;
 
+  # A fetch's store path is its name and hash, so each fetch is named after its version: a bump that misses a hash
+  # fails instead of reusing the previous release's download.
   aztecVersion = "5.2.0";
   noirVersion = "1.0.0-beta.25";
   nodejs = pkgs.nodejs_24;
@@ -27,6 +29,7 @@ let
   # with a stale compiler.
   aztecPins = builtins.readFile (
     pkgs.fetchurl {
+      name = "aztec-${aztecVersion}-versions";
       url = "https://install.aztec-labs.com/${aztecVersion}/versions";
       hash = "sha256-Hv/e4+ALBeYTUfwVd5CN+XtqxpOA5G0txJRaBwdQJ80=";
     }
@@ -48,6 +51,7 @@ let
     pname = "nargo";
     version = noirVersion;
     src = pkgs.fetchurl {
+      name = "nargo-${noirVersion}-x86_64-unknown-linux-gnu.tar.gz";
       url = "https://github.com/noir-lang/noir/releases/download/v${noirVersion}/nargo-x86_64-unknown-linux-gnu.tar.gz";
       hash = "sha256-vzQQq5STOkrr0fmItnrpdMbCJ/lFbtDx5KNxa7ijD+k=";
     };
@@ -169,17 +173,18 @@ in
 {
   inherit aztec nargo packages;
   # The client in-container.sh pushes builds to the Nimbus cache with.
-  nimbus = pkgs.stdenv.mkDerivation {
+  nimbus = pkgs.stdenv.mkDerivation (finalAttrs: {
     pname = "nimbus";
     version = "0.8.0";
     src = pkgs.fetchurl {
-      url = "https://github.com/kclejeune/nimbus/releases/download/v0.8.0/nimbus_Linux_x86_64.tar.gz";
+      name = "nimbus-${finalAttrs.version}_Linux_x86_64.tar.gz";
+      url = "https://github.com/kclejeune/nimbus/releases/download/v${finalAttrs.version}/nimbus_Linux_x86_64.tar.gz";
       sha256 = "5856b481ff7d44ba839953a8e606927792939af4ef8ec5f5d77479289bafc1fe";
     };
     sourceRoot = ".";
     installPhase = "install -Dm755 nimbus $out/bin/nimbus";
     dontFixup = true;
-  };
+  });
   # Each package's artifacts at <dir>/target, the way scripts/build_contracts.sh reads them.
   contracts = pkgs.linkFarm "obsidion-noir-contracts" (
     lib.mapAttrs' (dir: build: lib.nameValuePair "${dir}/target" build) packages
