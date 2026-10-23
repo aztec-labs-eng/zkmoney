@@ -74,7 +74,7 @@ const h = vi.hoisted(() => ({
   depsFailures: 0,
   depsBuilt: 0,
   identity: null as { address: string; handle?: string } | null,
-  authenticators: {} as Record<string, string | undefined>,
+  authenticators: {} as Record<string, AuthenticatorRecord | undefined>,
   contractService: {},
   obsidionWallet: {},
 }))
@@ -125,6 +125,7 @@ import {
   getBackupRotationStore,
   resetBackupRotationStoreForTests,
 } from "../src/features/backupPasskey/backupRotationStore"
+import type { AuthenticatorRecord } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import {
   OWNER,
@@ -149,8 +150,9 @@ const providerFor = (k: Key) => ({
 })
 const ROOT_KEY = key(0x10)
 const hexOf = (k: Key) => `${k.qx.slice(2)}${k.qy.slice(2)}`
-const ONEPASSWORD = "bada5566-a7aa-401f-bd96-45619a55120d"
-const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+const ONEPASSWORD = { prfAaguid: "bada5566-a7aa-401f-bd96-45619a55120d" }
+const ICLOUD = { prfAaguid: "fbfc3007-154e-4ecc-8c0b-6e020557d7bd" }
+const UNREPORTED = { prfAaguid: "00000000-0000-0000-0000-000000000000" }
 const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const ready = {
   status: "ready",
@@ -262,10 +264,22 @@ describe("the Passkeys modal's key list", () => {
 
   it("keeps the role as the name where no manager is known", async () => {
     listKeys(2)
-    h.authenticators = { [hexOf(key(0x21))]: "00000000-0000-0000-0000-000000000000" }
+    h.authenticators = { [hexOf(key(0x21))]: UNREPORTED }
     await mount()
     expect(rowTitles()).toEqual(["Sign-up", "Sign-up"])
     expect(rowRoles()).toEqual([undefined, undefined])
+  })
+
+  it("calls a hardware key no table names a security key", async () => {
+    listKeys(3)
+    h.authenticators = {
+      [hexOf(ROOT_KEY)]: { ...UNREPORTED, transports: ["usb"] },
+      [hexOf(key(0x21))]: { inferredTransports: ["usb", "nfc"] },
+      [hexOf(key(0x22))]: { authenticatorType: "security-key" },
+    }
+    await mount()
+    expect(rowTitles()).toEqual(["Security key", "Security key", "Security key"])
+    expect(rowRoles()).toEqual(["Sign-up", "Sign-up", "Sign-up"])
   })
 
   it("renames a key on this browser, and an empty name goes back to the manager", async () => {

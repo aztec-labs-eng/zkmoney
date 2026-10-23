@@ -23,7 +23,7 @@ import {
   useContractServiceContext,
   type ParsedKeyMetadata,
 } from "@obsidion/front-core"
-import { providerNameFor } from "@obsidion/passkey-web"
+import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { getConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
@@ -56,7 +56,7 @@ import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { generationAddresses } from "../features/onboarding/generationAddresses"
 import { loadOxideGenerations } from "../features/onboarding/oxideGenerations"
 import { getAuthService } from "../platform/auth/useAuthenticator"
-import { authenticatorFor } from "../platform/auth/WebPasskeyIdentityMap"
+import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
 
@@ -123,10 +123,22 @@ async function readAccountKeys(
       pubkeyHex,
       label: keyLabel(parseKeyMetadata(entry.metadata)),
       signsHere: pubkeyHex === session,
-      provider: providerNameFor(authenticatorFor(pubkeyHex)),
+      provider: providerFor(authenticatorFor(pubkeyHex)),
     }
   })
   return { rows, authKeyCount, owner: identity.identity.account, session }
+}
+
+/** The manager this browser recorded for a key; a hardware key no table names is called what it is. */
+function providerFor(record: AuthenticatorRecord | undefined): string | undefined {
+  if (!record) return undefined
+  const named = providerNameFor(record.prfAaguid)
+  if (named) return named
+  const securityKey =
+    record.authenticatorType === "security-key" ||
+    Boolean(record.inferredTransports) ||
+    isPhysicalOnly(record.transports)
+  return securityKey ? "Security key" : undefined
 }
 
 const actionLabel: Record<EntryAction, string> = {
