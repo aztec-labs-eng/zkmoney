@@ -39,7 +39,7 @@ export function UpgradeBanner() {
   return (
     <button
       type="button"
-      className="zkm-btn-reset ww-banner ww-banner--upgrade"
+      className={`zkm-btn-reset ww-banner ww-banner--upgrade${copy.cta ? " ww-banner--offer" : ""}`}
       data-testid="upgrade-banner"
       onClick={() => openMigrationDialog()}
     >
@@ -47,6 +47,7 @@ export function UpgradeBanner() {
       <span className="ww-banner__text">
         <span className="ww-banner__title">{copy.title}</span>
         {copy.body && <span className="ww-banner__body">{copy.body}</span>}
+        {copy.cta && <span className="ww-banner__cta">{copy.cta}</span>}
       </span>
     </button>
   )

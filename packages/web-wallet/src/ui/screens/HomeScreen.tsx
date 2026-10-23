@@ -546,7 +546,7 @@ export function HomeScreen() {
           </div>
         )}
       </div>
-      {!onSavings && <UpgradeBanner />}
+      <UpgradeBanner />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsEntries.length === 0 ? (

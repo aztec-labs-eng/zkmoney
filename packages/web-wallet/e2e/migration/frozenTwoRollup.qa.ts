@@ -217,7 +217,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await signInAsListed(page, handle)
     await approveAgainIfAsked(page, banner, stamp)
     // OX-2160: Home offers the upgrade on its banner; nothing opens by itself.
-    await expect(banner).toContainText("Faster zk.money available", { timeout: 600_000 })
+    await expect(banner).toContainText("Upgrade to keep using zk.money", { timeout: 600_000 })
     await expect(modal).toHaveCount(0)
     // OX-2170: every action asks to upgrade first, titled for it (Figma 12709:37036).
     await navigateTo(page, "Send")
