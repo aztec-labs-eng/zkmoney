@@ -59,6 +59,7 @@ test("the build wrapper replaces inherited dev settings and passes both node URL
     assert.equal(baked.VITE_NODE_URL, "https://v6.example.com")
     assert.equal(baked.VITE_V5_ARCHIVE_NODE_URL, "https://v5-archive.example.com")
     assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
+    assert.equal(baked.VITE_CONFIG_EDITOR, "true")
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

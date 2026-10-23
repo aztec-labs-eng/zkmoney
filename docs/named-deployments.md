@@ -25,7 +25,7 @@ Deployment names are lowercase slugs of 1–8 characters, beginning with a lette
 
 The Oxide manifest remains the authority for its registry, rollup, bridges, and other contract bindings. Operators select a suitable composition through its URL and Portal; there is no separate NameRegistry input or uniqueness rule. An AWS environment does not isolate on-chain state. Provision independent upstream components through Oxide when a test changes their shared state, especially before freezing a source Portal used by another deployment. Wallet-owned deployment salts include the deployment name; ClaimFPC still follows the upstream manifest's pinned configuration and counterfactual address.
 
-ALB priorities are derived from the deployment name. A hash collision is reported by AWS during apply; use another deployment name. Operators coordinate deployments and retain the identity they created. Playground pairs the existing wallet and account-service test registration modes, without campaign admission. External OAuth providers still need the new wallet origin configured.
+ALB priorities are derived from the deployment name. A hash collision is reported by AWS during apply; use another deployment name. Operators coordinate deployments and retain the identity they created. Playground pairs the existing wallet and account-service test registration modes, without campaign admission. Its wallets include the Settings config editor (`VITE_CONFIG_EDITOR=true`; see [the preview config editor](web-wallet/preview-config-editor.md)). External OAuth providers still need the new wallet origin configured.
 
 ## Bootstrap playground
 
