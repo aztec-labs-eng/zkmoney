@@ -118,13 +118,13 @@ export const panelCopy = {
 
 /**
  * What each attention state says and what the user can do about it from here. Once funded, only
- * the settlement can move the attempt on, so a funded state offers no action; dropping the attempt
- * is offered only where the flow allows it.
+ * the settlement can move the attempt on, so a funded state offers no action beyond running a
+ * paused move again; dropping the attempt is offered only where the flow allows it.
  */
 export function attentionCopy(
   reason: BackupRotationAttention,
   record: BackupRotationRecord,
-): { line: string; actions: ("checkAgain" | "cancel" | "startOver")[] } {
+): { line: string; actions: ("checkAgain" | "retry" | "cancel" | "startOver")[] } {
   switch (reason) {
     case "stranded":
       return {
@@ -150,7 +150,7 @@ export function attentionCopy(
     case "move":
       return {
         line: "Part of your balance could not be moved yet. It stays yours on your previous account.",
-        actions: [],
+        actions: ["retry"],
       }
     default:
       return unknownReason(reason)

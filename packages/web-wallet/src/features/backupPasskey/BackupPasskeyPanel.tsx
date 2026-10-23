@@ -7,6 +7,7 @@ import {
   fundingLanding,
   fundRotation,
   resumeRotation,
+  retryMove,
   RotationFlowError,
   signRotation,
   type BackupRotationRecord,
@@ -308,6 +309,7 @@ export function BackupPasskeyPanel({
       await cancelRotation(deps, record)
       onCancelled()
     })
+  const retry = () => run(() => retryMove(deps, record))
   const finish = () =>
     run(async () => {
       await deps.store.remove(record.owner)
@@ -415,6 +417,14 @@ export function BackupPasskeyPanel({
                 title={panelCopy.checkAgain}
                 isLoading={busy || checking}
                 onClick={checkAgain}
+              />
+            ) : action === "retry" ? (
+              <PrimaryGradientButton
+                key={action}
+                title={panelCopy.tryAgain}
+                isLoading={busy || checking}
+                onClick={retry}
+                testId="backup-move-retry"
               />
             ) : (
               <SecondaryButton

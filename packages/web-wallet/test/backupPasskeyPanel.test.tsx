@@ -463,6 +463,25 @@ describe("BackupPasskeyPanel", () => {
     expect(current()).toContain("Waiting for the network")
   })
 
+  it("runs a paused move again on Try again", async () => {
+    const made = await mount(
+      signedRecord({ phase: "attention", attention: "move", suspended: "rerooted", ...sent() }),
+      { world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) } },
+      NO_POLL,
+    )
+    await flush(2)
+    expect(text()).toContain("It stays yours on your previous account.")
+    expect(made.deps.move.send).not.toHaveBeenCalled()
+    await click("Try again")
+    await untilPhase(made.store, "rerooted")
+    expect(made.deps.move.send).toHaveBeenCalledTimes(1)
+    expect(await made.store.get(OWNER)).toMatchObject({
+      phase: "rerooted",
+      attention: undefined,
+      move: { runs: [{ chunks: [{ state: "submitted" }, { state: "planned" }] }] },
+    })
+  })
+
   it("starts over from a conflict by dropping the record", async () => {
     const { store } = await mount(createdRecord({ phase: "conflict" }))
     await click("Start over")
@@ -536,7 +555,7 @@ describe("BackupPasskeyPanel", () => {
         signedRecord({ phase: "attention", attention: "move", suspended: "rerooted", ...sent() }),
         pending,
         "It stays yours on your previous account.",
-        [],
+        ["Try again"],
       ],
       [
         signedRecord({ phase: "attention", attention: "route", suspended: "funded", ...sent() }),
