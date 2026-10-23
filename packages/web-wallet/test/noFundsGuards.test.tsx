@@ -60,11 +60,11 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => ({ handle: "me" }),
   loadWalletIdentity: () => ({ handle: "me", address: "0xme", claimedAt: 1 }),
 }))
-// An offline manifest and L1 client.
+// An offline manifest and L1 client, whose portal cap is above every amount here.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ portal: `0x${"70".repeat(20)}` }),
-  l1PublicClient: () => ({ readContract: async () => 0n }),
+  l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545", network: "sandbox" }),
