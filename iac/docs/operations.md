@@ -157,7 +157,7 @@ Run it from Actions as **Web Wallet Maintenance** (target, `on`/`off`, page, and
 Or by hand, with that tier's AWS credentials. Do not run it by hand while a wallet publish is running:
 
 ```sh
-.github/scripts/web-wallet-maintenance.sh $ENV on maintenance "2026-10-26 10:00"
+.github/scripts/web-wallet-maintenance.sh $ENV on maintenance "2026-10-26 13:00"
 .github/scripts/web-wallet-maintenance.sh $ENV off
 ```
 
