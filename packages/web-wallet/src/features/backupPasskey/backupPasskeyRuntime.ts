@@ -54,6 +54,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
 import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
@@ -606,6 +607,11 @@ export async function buildBackupFlowDeps(input: {
           userAccount: acting,
           useRawAmount: true,
           onTxHash,
+        })
+        maybeRefuelFpc({
+          wallet,
+          contractService,
+          fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
         })
       },
     },
