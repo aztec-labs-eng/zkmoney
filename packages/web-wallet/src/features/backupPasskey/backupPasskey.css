@@ -64,3 +64,20 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
+.ww-backup__error:empty {
+  display: none;
+}
+.ww-backup__fine {
+  font-size: 13px;
+  text-align: center;
+}
+.ww-passkeys {
+  max-height: 76dvh;
+}
+.ww-passkeys .ww-addresses__group > * + * {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ww-shell button.ww-addresses__row:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}

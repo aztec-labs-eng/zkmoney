@@ -218,13 +218,14 @@ describe("BackupPasskeyPanel", () => {
     await flush(3)
     expect(current()).toContain("Fund")
     expect(fundScreen()).not.toBeNull()
-    expect(text()).toContain(word(0x2b))
+    expect(row("Your new account")).toBe(`${word(0x2b).slice(0, 6)}…${word(0x2b).slice(-4)}`)
     expect(row("Fees")).toBe("0.60 DAI")
     expect(row("You'll receive")).toBe("1.40 DAI")
     expect(row("Approvals")).toBe("1 now, then 2 to move your balance")
     expect(row("Takes")).toBe("Up to 40 minutes")
-    expect(text()).toContain("You can close this tab while it waits.")
-    expect(text()).toContain("You cannot cancel once the funding is sent.")
+    expect(text()).toContain(
+      "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
+    )
     expect(text()).toContain("The approval you gave stays usable until your account next changes.")
 
     await click("Fund and continue")

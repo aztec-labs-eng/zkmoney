@@ -17,7 +17,7 @@ import {
 import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
-import { tokenFigure } from "../../ui/format"
+import { shortAddr, tokenFigure } from "../../ui/format"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { BackupStepError, LeftoverPasskeyError } from "./backupPasskeyAdd"
 import {
@@ -141,9 +141,8 @@ function FundScreen({
   const credited = BigInt(plan.credited)
   return (
     <div className="ww-backup__fund" data-testid="backup-fund">
-      <p className="ww-supportid__note">{fundCopy.destination}</p>
-      <code className="ww-addresses__value">{plan.address}</code>
       <div className="ww-backup__rows">
+        <ConfirmationSheetDetailRow label={fundCopy.destination} value={shortAddr(plan.address)} />
         <ConfirmationSheetDetailRow label={fundCopy.fees} value={formatDai(amount - credited)} />
         <ConfirmationSheetDetailRow label={fundCopy.receive} value={formatDai(credited)} />
         <ConfirmationSheetDetailRow
@@ -152,8 +151,6 @@ function FundScreen({
         />
         <ConfirmationSheetDetailRow label={fundCopy.takes} value={fundCopy.takesValue} />
       </div>
-      <p className="ww-supportid__note">{fundCopy.tabCanClose}</p>
-      <p className="ww-supportid__note">{fundCopy.noCancel}</p>
       <div className="ww-backup__actions">
         <PrimaryGradientButton
           title={fundCopy.fund}
@@ -170,6 +167,7 @@ function FundScreen({
           {panelCopy.cancel}
         </button>
       </div>
+      <p className="ww-supportid__note ww-backup__fine">{fundCopy.afterSend}</p>
     </div>
   )
 }
@@ -435,13 +433,17 @@ export function BackupPasskeyPanel({
     <section className="ww-contacts__section ww-backup" data-testid="backup-panel">
       <span className="ww-contacts__label">Backup passkey</span>
       <Steps record={record} />
-      {body}
-      {record.phase !== "created" && cancellable(record) && (
-        <p className="ww-supportid__note">{panelCopy.approvalStays}</p>
-      )}
-      <p className="ww-search__error" aria-live="assertive" data-testid="backup-error">
+      <p
+        className="ww-search__error ww-backup__error"
+        aria-live="assertive"
+        data-testid="backup-error"
+      >
         {errorInline ? undefined : error}
       </p>
+      {body}
+      {record.phase !== "created" && cancellable(record) && (
+        <p className="ww-supportid__note ww-backup__fine">{panelCopy.approvalStays}</p>
+      )}
     </section>
   )
 }

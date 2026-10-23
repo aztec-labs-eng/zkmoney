@@ -202,7 +202,7 @@ function BackupEntry({
   const action = typeof entry === "object" ? entry.action : undefined
   return (
     <section className="ww-contacts__section" data-testid="backup-entry">
-      <span className="ww-contacts__label">Backup</span>
+      <span className="ww-contacts__label">Backup passkey</span>
       <div className="ww-contacts__group ww-addresses__group">
         <button
           type="button"
@@ -360,7 +360,7 @@ export function PasskeysModal({
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         Passkeys
       </GradientText>
-      <div className="ww-addresses">
+      <div className="ww-addresses ww-passkeys">
         {keys === undefined && <p className="ww-supportid__note">Loading…</p>}
         {keys === "unreadable" && (
           <p className="ww-supportid__note">

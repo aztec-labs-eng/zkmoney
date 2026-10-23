@@ -86,8 +86,7 @@ export const fundCopy = {
   approvalsValue: (now: number, moves: number) => `${now} now, then ${moves} to move your balance`,
   takes: "Takes",
   takesValue: "Up to 40 minutes",
-  tabCanClose: "You can close this tab while it waits.",
-  noCancel: "You cannot cancel once the funding is sent.",
+  afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
   fund: "Fund and continue",
 }
 
