@@ -98,6 +98,14 @@ export function userHandleFor(rpId: string, credentialId: string): string | unde
   return entry?.rpId === rpId ? entry.userHandle : undefined
 }
 
+/** The authenticator id this browser recorded for the passkey holding `pubkeyHex`, if it ever held one. */
+export function authenticatorFor(pubkeyHex: string): string | undefined {
+  const key = normalKey(pubkeyHex)
+  return Object.values(readMap()?.entries ?? {}).find(
+    (e) => typeof e?.pubkey === "string" && normalKey(e.pubkey) === key,
+  )?.prfAaguid
+}
+
 /** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
 export type RememberedAccount = {
   credentialId: string

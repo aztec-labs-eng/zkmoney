@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  GlassCircleButton,
   GradientText,
   Icon,
   IconCircle,
@@ -22,6 +23,7 @@ import {
   useContractServiceContext,
   type ParsedKeyMetadata,
 } from "@obsidion/front-core"
+import { providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { getConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
@@ -54,11 +56,19 @@ import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { generationAddresses } from "../features/onboarding/generationAddresses"
 import { loadOxideGenerations } from "../features/onboarding/oxideGenerations"
 import { getAuthService } from "../platform/auth/useAuthenticator"
+import { authenticatorFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
+import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
 
 type KeyLabel = "Sign-up passkey" | "Backup passkey" | "Unknown key"
 
-type Row = { pubkeyHex: string; label: KeyLabel; signsHere: boolean }
+type Row = {
+  pubkeyHex: string
+  label: KeyLabel
+  signsHere: boolean
+  /** The passkey manager, where this browser recorded it at creation. */
+  provider?: string
+}
 
 type AccountKeys = {
   rows: Row[]
@@ -113,6 +123,7 @@ async function readAccountKeys(
       pubkeyHex,
       label: keyLabel(parseKeyMetadata(entry.metadata)),
       signsHere: pubkeyHex === session,
+      provider: providerNameFor(authenticatorFor(pubkeyHex)),
     }
   })
   return { rows, authKeyCount, owner: identity.identity.account, session }
@@ -276,6 +287,91 @@ function BackupEntry({
   )
 }
 
+/**
+ * One installed passkey: named by the user, else by its manager, else by its role, with the role
+ * and the key id under it. The pencil edits the name in place; Enter or the check saves it.
+ */
+function KeyRow({
+  row,
+  name,
+  onRename,
+}: {
+  row: Row
+  name?: string
+  onRename: (name: string) => void
+}) {
+  const [draft, setDraft] = useState<string>()
+  const icon = row.label === "Backup passkey" ? "shield-check" : "key"
+  const id = <code>{row.pubkeyHex.slice(0, 8)}</code>
+  const named = name || row.provider
+  const description = named ? (
+    <>
+      {row.label} · {id}
+    </>
+  ) : (
+    id
+  )
+  if (draft !== undefined) {
+    const save = () => {
+      onRename(draft)
+      setDraft(undefined)
+    }
+    return (
+      <div className="zkm-settings-row zkm-settings-row--described ww-passkeys__row">
+        <span className="zkm-settings-row__leading">
+          <IconCircle name={icon} />
+        </span>
+        <input
+          className="zkm-settings-row__label ww-passkeys__name"
+          aria-label="Passkey name"
+          value={draft}
+          maxLength={MAX_PASSKEY_NAME}
+          placeholder={row.provider ?? row.label}
+          autoFocus
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") save()
+            if (e.key === "Escape") setDraft(undefined)
+          }}
+          data-testid="passkey-name"
+        />
+        <span className="zkm-settings-row__description">{description}</span>
+        <span className="zkm-settings-row__trailing">
+          <GlassCircleButton
+            size={32}
+            ariaLabel="Save name"
+            onClick={save}
+            testId="passkey-name-save"
+          >
+            <Icon name="check" size={14} color="#fff" />
+          </GlassCircleButton>
+        </span>
+      </div>
+    )
+  }
+  return (
+    <SettingsRow
+      className="ww-passkeys__row"
+      leading={<IconCircle name={icon} />}
+      label={named ?? row.label}
+      description={description}
+      trailing={
+        <span className="ww-passkeys__trailing">
+          {row.signsHere && <StatusPill label="This device" icon="check" />}
+          <GlassCircleButton
+            size={32}
+            ariaLabel="Rename"
+            onClick={() => setDraft(name ?? "")}
+            testId="passkey-rename"
+          >
+            <Icon name="pencil" size={14} color="#fff" />
+          </GlassCircleButton>
+        </span>
+      }
+    />
+  )
+}
+
 /** Stands in for the chain facts on an account not registered yet: that condition is named first. */
 const UNREGISTERED_FACTS: EntryFacts = {
   routeLive: true,
@@ -301,6 +397,7 @@ export function PasskeysModal({
   const { obsidionWallet } = useAztecContext()
   const { setObsidionAccount } = useAccountContext()
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
+  const [names, setNames] = useState(readPasskeyNames)
   const [reads, setReads] = useState(0)
   const pending = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   // Any account's record stands in only once the key read has failed; while it is out, no record
@@ -412,17 +509,12 @@ export function PasskeysModal({
           <section className="ww-contacts__section">
             <span className="ww-contacts__label">Keys on the account</span>
             <div className="ww-contacts__group">
-              {keys.rows.map((row, i) => (
-                <SettingsRow
-                  key={i}
-                  leading={
-                    <IconCircle name={row.label === "Backup passkey" ? "shield-check" : "key"} />
-                  }
-                  label={row.label}
-                  description={<code>{row.pubkeyHex.slice(0, 8)}</code>}
-                  trailing={
-                    row.signsHere ? <StatusPill label="This device" icon="check" /> : undefined
-                  }
+              {keys.rows.map((row) => (
+                <KeyRow
+                  key={row.pubkeyHex}
+                  row={row}
+                  name={names[row.pubkeyHex]}
+                  onRename={(name) => setNames(savePasskeyName(row.pubkeyHex, name))}
                 />
               ))}
             </div>

@@ -26,18 +26,35 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   IconCircle: () => null,
   RowChevron: () => null,
+  GlassCircleButton: ({
+    onClick,
+    ariaLabel,
+    testId,
+    children,
+  }: {
+    onClick?: () => void
+    ariaLabel?: string
+    testId?: string
+    children: React.ReactNode
+  }) => (
+    <button aria-label={ariaLabel} data-testid={testId} onClick={onClick}>
+      {children}
+    </button>
+  ),
   StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
   SettingsRow: ({
+    className,
     label,
     description,
     trailing,
   }: {
+    className?: string
     label: string
     description?: React.ReactNode
     trailing?: React.ReactNode
   }) => (
-    <div>
-      <span>{label}</span>
+    <div className={className}>
+      <span data-label>{label}</span>
       {description}
       {trailing}
     </div>
@@ -57,6 +74,7 @@ const h = vi.hoisted(() => ({
   depsFailures: 0,
   depsBuilt: 0,
   identity: null as { address: string; handle?: string } | null,
+  authenticators: {} as Record<string, string | undefined>,
   contractService: {},
   obsidionWallet: {},
 }))
@@ -76,6 +94,10 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 }))
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
   loadOxideGenerations: async () => GENERATIONS,
+}))
+vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/platform/auth/WebPasskeyIdentityMap")>()),
+  authenticatorFor: (pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ sessionKeys: h.sessionKeys }),
@@ -126,6 +148,9 @@ const providerFor = (k: Key) => ({
   getPubkeys: async () => [Buffer.from(k.qx.slice(2), "hex"), Buffer.from(k.qy.slice(2), "hex")],
 })
 const ROOT_KEY = key(0x10)
+const hexOf = (k: Key) => `${k.qx.slice(2)}${k.qy.slice(2)}`
+const ONEPASSWORD = "bada5566-a7aa-401f-bd96-45619a55120d"
+const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
 const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const ready = {
   status: "ready",
@@ -181,7 +206,9 @@ function listKeys(count: number) {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   resetBackupRotationStoreForTests()
+  h.authenticators = {}
   h.identity = { address: L2_ADDRESS, handle: "brave-otter-42" }
   h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(ROOT_KEY) })
   h.depsFailures = 0
@@ -205,6 +232,64 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   vi.clearAllMocks()
+})
+
+const rowTitles = () =>
+  [...container.querySelectorAll(".ww-passkeys__row [data-label]")].map((el) => el.textContent)
+const press = (testId: string) =>
+  act(async () => container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click())
+const nameInput = () => container.querySelector<HTMLInputElement>('[data-testid="passkey-name"]')!
+const typeName = (value: string) => {
+  const el = nameInput()
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value)
+    el.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+
+describe("the Passkeys modal's key list", () => {
+  it("names each key by the manager this browser recorded, with its role under it", async () => {
+    listKeys(2)
+    h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD, [hexOf(key(0x21))]: ONEPASSWORD }
+    await mount()
+    expect(rowTitles()).toEqual(["iCloud Keychain", "1Password"])
+    expect(text()).toContain("Sign-up passkey · 10101010")
+  })
+
+  it("keeps the role as the name where no manager is known", async () => {
+    listKeys(2)
+    h.authenticators = { [hexOf(key(0x21))]: "00000000-0000-0000-0000-000000000000" }
+    await mount()
+    expect(rowTitles()).toEqual(["Sign-up passkey", "Sign-up passkey"])
+    expect(text()).not.toContain("·")
+  })
+
+  it("renames a key on this browser, and an empty name goes back to the manager", async () => {
+    h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD }
+    await mount()
+    await press("passkey-rename")
+    typeName("  Work   laptop ")
+    await press("passkey-name-save")
+    expect(rowTitles()).toEqual(["Work laptop"])
+    expect(text()).toContain("Sign-up passkey · 10101010")
+    expect(JSON.parse(localStorage.getItem("webwallet.passkey-names")!)).toEqual({
+      [hexOf(ROOT_KEY)]: "Work laptop",
+    })
+
+    await act(async () => root.unmount())
+    container.remove()
+    await mount()
+    expect(rowTitles()).toEqual(["Work laptop"])
+
+    await press("passkey-rename")
+    expect(nameInput().value).toBe("Work laptop")
+    typeName("")
+    await act(async () => {
+      nameInput().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    })
+    expect(rowTitles()).toEqual(["iCloud Keychain"])
+    expect(localStorage.getItem("webwallet.passkey-names")).toBe("{}")
+  })
 })
 
 describe("the Passkeys modal's add entry", () => {
