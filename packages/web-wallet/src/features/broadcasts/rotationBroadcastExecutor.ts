@@ -42,6 +42,7 @@ import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../..
 import { getBackupRotationStore } from "../backupPasskey/backupRotationStore"
 import { readSipaDeployed } from "../deposit/sipaSweep"
 import { getSipaSweepRoutes } from "../deposit/sipaSweepRoutes"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
@@ -144,6 +145,11 @@ export function rotationExecutor(
         fee: claimFpcSponsoredFee(policy, innerCalls),
       })
       if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
+      maybeRefuelFpc({
+        wallet,
+        contractService,
+        fpc: { address: fpcAddress, artifact: fpcArtifact },
+      })
       return receipt.txHash.toString()
     },
     // The landing's block is what a republish is judged against; a receipt that no longer shows the

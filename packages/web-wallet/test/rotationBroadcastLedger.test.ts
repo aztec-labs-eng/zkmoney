@@ -44,9 +44,15 @@ vi.mock("../src/features/onboarding/webRegistrationBroadcast", () => ({
   registeredBroadcaster: async () => ({}),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: {}, fpcArtifact: {}, railId: 1, policy: {} }),
+  claimSponsorContext: async () => ({
+    fpcAddress: "fpc",
+    fpcArtifact: "fpc-artifact",
+    railId: 1,
+    policy: {},
+  }),
   noteSubscribed: () => {},
 }))
+vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 vi.mock("../src/features/deposit/sipaSweep", () => ({ readSipaDeployed: async () => false }))
 vi.mock("../src/features/deposit/sipaSweepRoutes", () => ({ getSipaSweepRoutes: async () => [] }))
 vi.mock("../src/features/broadcasts/broadcastState", () => ({
@@ -76,6 +82,7 @@ const { getBackupRotationStore, resetBackupRotationStoreForTests } = await impor
 const { publishRotationAddress, republishRotationAddress } = await import(
   "../src/features/backupPasskey/rotationPublish"
 )
+const { maybeRefuelFpc } = await import("../src/features/fees/fpcRefuel")
 
 const unlocked = () => ({ account: { getAddress: () => ({ toString: () => "0x22" }) } })
 const wallet = {
@@ -137,6 +144,7 @@ beforeEach(async () => {
   h.block = 42
   h.inBlock = true
   h.sendFails = undefined
+  vi.mocked(maybeRefuelFpc).mockClear()
   await getBackupRotationStore().put(signedRecord())
 })
 
@@ -166,6 +174,16 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
     })
   })
 
+  it("checks the sponsor's fuel once the send resolved", async () => {
+    await owe()
+    start()
+    await vi.waitFor(() => expect(job()?.state).toBe("landed"))
+    expect(maybeRefuelFpc).toHaveBeenCalledTimes(1)
+    expect(maybeRefuelFpc).toHaveBeenCalledWith(
+      expect.objectContaining({ wallet, fpc: { address: "fpc", artifact: "fpc-artifact" } }),
+    )
+  })
+
   it("waits for an unlock without counting a failure or a send", async () => {
     h.keys = undefined
     await owe()
@@ -192,6 +210,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
     expect(job()).toMatchObject({ state: "queued", lastError: "proving died" })
     expect((await getBackupRotationStore().get(OWNER))?.publish).toBeUndefined()
     expect(publishLanded((await getBackupRotationStore().get(OWNER))!, 0)).toBe(false)
+    expect(maybeRefuelFpc).not.toHaveBeenCalled()
   })
 
   it("keeps a sent broadcast open while the node shows no block for it, and records the landing once it does", async () => {

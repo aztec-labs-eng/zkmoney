@@ -61,6 +61,7 @@ import { currentTxAmountCap, teeSignerOfToken } from "../token/oxideToken"
 import {
   currentDeployment,
   getWithdrawalStore,
+  noteSponsoredMine,
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
@@ -434,7 +435,7 @@ export async function buildBackupFlowDeps(input: {
         claimSponsorContext({ wallet, account: keys.account, contractService }, RAIL_REGISTERED),
         currentDeployment(envTuple),
       ])
-      await runOperation(
+      const { result } = await runOperation(
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",
@@ -475,6 +476,8 @@ export async function buildBackupFlowDeps(input: {
             reportContext: "backup:fund",
           }),
       )
+      if (!result) return
+      noteSponsoredMine({ wallet, account: keys.account, contractService }, sponsor, "funding")
     },
     reroot: () => {
       throw new RotationStepUnavailableError("reroot")
