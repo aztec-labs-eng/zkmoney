@@ -67,8 +67,7 @@ import {
 import {
   linkAnnounceInteraction,
   LinkKind,
-  linkSecret,
-  randomLinkSeed,
+  randomLinkKey,
 } from "../../../src/services/linkLocator/linkLocator.js"
 import {
   TEST_CLAIM_FPC_PASSWORD,
@@ -285,13 +284,13 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         const fresh = await freshFundedUser()
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
-        const secret = await linkSecret(LinkKind.Request, randomLinkSeed())
         const innerCalls = (
           await (
             await linkAnnounceInteraction(
               wallet,
               contractService,
-              secret,
+              LinkKind.Request,
+              randomLinkKey(),
               new TextEncoder().encode("a synthetic request packet"),
             )
           ).request()

@@ -1,7 +1,13 @@
-// A short link carries a 16-byte seed; everything else it needs sits in one LinkLocator log on
-// chain, found by a tag and sealed with a keystream that only the seed's holder can compute.
+// A short link carries a 16-byte seed: the hash of the link's public key. Everything else it needs
+// sits in a LinkLocator log on chain, found by a tag, encrypted under a key from the seed and signed
+// by the link's key. Anyone holding the link can read it and announce under its tag, but only the
+// key's holder can sign what it opens.
 
 import { Buffer } from "buffer"
+import { ctr } from "@noble/ciphers/aes"
+import { ed25519 } from "@noble/curves/ed25519"
+import { hkdf } from "@noble/hashes/hkdf"
+import { sha256 } from "@noble/hashes/sha2"
 import { Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -25,23 +31,32 @@ import { escrowInstancesForClasses } from "../paylink/paylinkEscrow.js"
 
 export const LINK_SEED_BYTES = 16
 
-/** What a link opens. Mixed into the secret, so one seed never opens two kinds of link. */
+/** What a link opens. Mixed into the secret, the cipher key and the signature. */
 export enum LinkKind {
   Paylink = 1,
   Request = 2,
 }
 
-// Frozen 4-byte ASCII selectors ("LKSE" / "LKTG" / "LKKY"). Changing one strands every link
-// minted under it.
+// Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
 const SECRET_SEPARATOR = 0x4c4b5345
 const TAG_SEPARATOR = 0x4c4b5447
-const KEY_SEPARATOR = 0x4c4b4b59
 
-// `announce` takes PRIVATE_LOG_CIPHERTEXT_LEN fields: a length, then 31-byte chunks.
-const PAYLOAD_FIELDS = 15
+// Bump to change the envelope; it is in the cipher key and the signed message.
+const ENVELOPE_VERSION = 1
+const CIPHER_INFO = new TextEncoder().encode("zk.money link cipher")
+const SIGNATURE_DOMAIN = new TextEncoder().encode("zk.money link")
+
+// `announce` takes PRIVATE_LOG_CIPHERTEXT_LEN fields, each holding 31 bytes of the envelope:
+// nonce ‖ AES-256-CTR(length ‖ public key ‖ signature ‖ data ‖ zero padding).
+const LOG_FIELDS = 15
 const CHUNK_BYTES = 31
-const CHUNK_LIMIT = 1n << BigInt(CHUNK_BYTES * 8)
-export const MAX_LINK_PAYLOAD_BYTES = (PAYLOAD_FIELDS - 1) * CHUNK_BYTES
+const ENVELOPE_BYTES = LOG_FIELDS * CHUNK_BYTES
+const NONCE_BYTES = 12
+const LENGTH_BYTES = 2
+const PUBLIC_KEY_BYTES = 32
+const SIGNATURE_BYTES = 64
+const DATA_OFFSET = LENGTH_BYTES + PUBLIC_KEY_BYTES + SIGNATURE_BYTES
+export const MAX_LINK_PAYLOAD_BYTES = ENVELOPE_BYTES - NONCE_BYTES - DATA_OFFSET
 
 /** The locator's classes here and their artifacts. */
 export type LinkLocatorClasses = Pick<ContractService, "getArtifactForClass" | "getKnownClassIds">
@@ -49,8 +64,20 @@ export type LinkLocatorClasses = Pick<ContractService, "getArtifactForClass" | "
 /** Those, plus the class the deployment announces under. */
 export type LinkAnnouncer = LinkLocatorClasses & Pick<ContractService, "getConfiguredClassId">
 
-export function randomLinkSeed(): Uint8Array {
-  return crypto.getRandomValues(new Uint8Array(LINK_SEED_BYTES))
+/** A link's Ed25519 signing key, and the seed it gives. */
+export interface LinkKey {
+  secretKey: Uint8Array
+  seed: Uint8Array
+}
+
+/** The seed is the hash of the public key, so a payload under another key never opens the link. */
+export function linkKeyFromSecret(secretKey: Uint8Array): LinkKey {
+  const seed = sha256(ed25519.getPublicKey(secretKey)).subarray(0, LINK_SEED_BYTES)
+  return { secretKey, seed: new Uint8Array(seed) }
+}
+
+export function randomLinkKey(): LinkKey {
+  return linkKeyFromSecret(crypto.getRandomValues(new Uint8Array(32)))
 }
 
 /** The link's secret: a field only the seed's holder can compute. */
@@ -64,44 +91,68 @@ export function linkTag(secret: Fr): Promise<Fr> {
   return poseidon2HashWithSeparator([secret], TAG_SEPARATOR)
 }
 
-function keystream(secret: Fr): Promise<Fr[]> {
-  return Promise.all(
-    Array.from({ length: PAYLOAD_FIELDS }, (_, i) =>
-      poseidon2HashWithSeparator([secret, new Fr(i)], KEY_SEPARATOR),
+function cipher(kind: LinkKind, seed: Uint8Array, nonce: Uint8Array) {
+  const info = Uint8Array.from([...CIPHER_INFO, ENVELOPE_VERSION, kind])
+  const key = hkdf(sha256, seed, undefined, info, 32)
+  // A 32-bit block counter after the nonce.
+  const counter = new Uint8Array(16)
+  counter.set(nonce)
+  return ctr(key, counter)
+}
+
+function signedMessage(kind: LinkKind, data: Uint8Array): Uint8Array {
+  return Uint8Array.from([...SIGNATURE_DOMAIN, ENVELOPE_VERSION, kind, ...data])
+}
+
+/** `data` signed by the link's key and encrypted under its seed, as a full-length log payload. */
+export function sealLinkPayload(kind: LinkKind, key: LinkKey, data: Uint8Array): Fr[] {
+  if (data.length > MAX_LINK_PAYLOAD_BYTES) {
+    throw new Error(`a link payload holds at most ${MAX_LINK_PAYLOAD_BYTES} bytes`)
+  }
+  const plain = new Uint8Array(ENVELOPE_BYTES - NONCE_BYTES)
+  new DataView(plain.buffer).setUint16(0, data.length)
+  plain.set(ed25519.getPublicKey(key.secretKey), LENGTH_BYTES)
+  plain.set(ed25519.sign(signedMessage(kind, data), key.secretKey), LENGTH_BYTES + PUBLIC_KEY_BYTES)
+  plain.set(data, DATA_OFFSET)
+  const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES))
+  const envelope = Buffer.concat([nonce, cipher(kind, key.seed, nonce).encrypt(plain)])
+  return Array.from({ length: LOG_FIELDS }, (_, i) =>
+    Fr.fromBuffer(
+      Buffer.concat([Buffer.alloc(1), envelope.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES)]),
     ),
   )
 }
 
-/** `bytes` as a full-length log payload, each field offset by the secret's keystream. */
-export async function sealLinkPayload(secret: Fr, bytes: Uint8Array): Promise<Fr[]> {
-  if (bytes.length > MAX_LINK_PAYLOAD_BYTES) {
-    throw new Error(`a link payload holds at most ${MAX_LINK_PAYLOAD_BYTES} bytes`)
+/**
+ * The data a log payload holds, or undefined unless it was sealed under `seed` and signed by the
+ * key that seed is the hash of. Nothing of `data` is read before the signature checks.
+ */
+export function openLinkPayload(
+  kind: LinkKind,
+  seed: Uint8Array,
+  fields: Fr[],
+): Uint8Array | undefined {
+  if (fields.length < LOG_FIELDS) return undefined
+  const chunks = fields.slice(0, LOG_FIELDS).map((field) => field.toBuffer())
+  if (chunks.some((chunk) => chunk[0] !== 0)) return undefined
+  const envelope = Buffer.concat(chunks.map((chunk) => chunk.subarray(1)))
+  const nonce = envelope.subarray(0, NONCE_BYTES)
+  const plain = cipher(kind, seed, nonce).decrypt(envelope.subarray(NONCE_BYTES))
+  const length = new DataView(plain.buffer, plain.byteOffset).getUint16(0)
+  if (length > MAX_LINK_PAYLOAD_BYTES) return undefined
+  if (plain.subarray(DATA_OFFSET + length).some((b) => b !== 0)) return undefined
+  const publicKey = plain.subarray(LENGTH_BYTES, LENGTH_BYTES + PUBLIC_KEY_BYTES)
+  if (!Buffer.from(sha256(publicKey).subarray(0, LINK_SEED_BYTES)).equals(Buffer.from(seed))) {
+    return undefined
   }
-  const plain = [new Fr(bytes.length)]
-  for (let i = 1; i < PAYLOAD_FIELDS; i++) {
-    const chunk = Buffer.alloc(CHUNK_BYTES)
-    Buffer.from(bytes.subarray((i - 1) * CHUNK_BYTES, i * CHUNK_BYTES)).copy(chunk)
-    plain.push(new Fr(BigInt(`0x${chunk.toString("hex")}`)))
+  const signature = plain.subarray(LENGTH_BYTES + PUBLIC_KEY_BYTES, DATA_OFFSET)
+  const data = plain.subarray(DATA_OFFSET, DATA_OFFSET + length)
+  try {
+    if (!ed25519.verify(signature, signedMessage(kind, data), publicKey)) return undefined
+  } catch {
+    return undefined
   }
-  const key = await keystream(secret)
-  return plain.map((field, i) => field.add(key[i]!))
-}
-
-/** The bytes a payload sealed under `secret` holds, or undefined when it was sealed otherwise. */
-export async function openLinkPayload(secret: Fr, fields: Fr[]): Promise<Uint8Array | undefined> {
-  if (fields.length < PAYLOAD_FIELDS) return undefined
-  const key = await keystream(secret)
-  const plain = fields.slice(0, PAYLOAD_FIELDS).map((field, i) => field.sub(key[i]!).toBigInt())
-  const length = plain[0]!
-  if (length > BigInt(MAX_LINK_PAYLOAD_BYTES)) return undefined
-  const chunks: Buffer[] = []
-  for (const value of plain.slice(1)) {
-    if (value >= CHUNK_LIMIT) return undefined
-    chunks.push(Buffer.from(value.toString(16).padStart(CHUNK_BYTES * 2, "0"), "hex"))
-  }
-  const bytes = Buffer.concat(chunks)
-  if (bytes.subarray(Number(length)).some((b) => b !== 0)) return undefined
-  return new Uint8Array(bytes.subarray(0, Number(length)))
+  return new Uint8Array(data)
 }
 
 // Spelled out: the browser Buffer polyfill has no "base64url" encoding.
@@ -192,16 +243,16 @@ export interface LocatedLink {
 }
 
 /**
- * Every payload announced under `secret`, oldest first. The locator nullifies each tag it
- * announces under, so a current locator holds at most one; a caller still checks a payload against
- * the chain where it can.
+ * Every payload the link's key signed under its tag, oldest first. Anyone holding the link can
+ * announce under the tag, so a payload under any other key is dropped.
  */
 export async function findLinkPayloads(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
   contractService: LinkLocatorClasses,
-  secret: Fr,
+  kind: LinkKind,
+  seed: Uint8Array,
 ): Promise<LocatedLink[]> {
-  const tag = await linkTag(secret)
+  const tag = await linkTag(await linkSecret(kind, seed))
   const tags = await Promise.all(
     (
       await linkLocatorAddresses(contractService)
@@ -210,7 +261,7 @@ export async function findLinkPayloads(
   const results = await node.getPrivateLogsByTags({ tags, includeEffects: true })
   const found: LocatedLink[] = []
   for (const log of results.flat()) {
-    const bytes = await openLinkPayload(secret, log.logData.slice(1))
+    const bytes = openLinkPayload(kind, seed, log.logData.slice(1))
     if (!bytes) continue
     found.push({
       bytes,
@@ -222,11 +273,12 @@ export async function findLinkPayloads(
   return found.sort((a, b) => a.blockNumber - b.blockNumber)
 }
 
-/** The `announce` call publishing `bytes` under `secret`, with the locator registered in the PXE. */
+/** The `announce` call publishing `bytes` signed by `key`, with the locator registered in the PXE. */
 export async function linkAnnounceInteraction(
   wallet: ObsidionWallet,
   contractService: LinkAnnouncer,
-  secret: Fr,
+  kind: LinkKind,
+  key: LinkKey,
   bytes: Uint8Array,
 ): Promise<ContractFunctionInteraction> {
   const classId = await announceClassId(contractService)
@@ -235,7 +287,7 @@ export async function linkAnnounceInteraction(
   const instance = await locatorInstance(artifact)
   await registerContractInPXE(wallet.pxe, instance, artifact)
   return Contract.at(instance.address, artifact, wallet).methods.announce!(
-    await linkTag(secret),
-    await sealLinkPayload(secret, bytes),
+    await linkTag(await linkSecret(kind, key.seed)),
+    sealLinkPayload(kind, key, bytes),
   )
 }

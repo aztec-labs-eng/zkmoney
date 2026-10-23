@@ -8,8 +8,8 @@ import { decodePaylinkLocatorPayload, LINK_CLASS_REFUSAL } from "./paylinkInline
 
 /**
  * The link a short paylink's seed stands for, read from its locator log. Undefined until the create
- * tx lands. Anyone holding the link can announce under its tag, so only a payload whose escrow the
- * announcing tx initialized counts.
+ * tx lands. Only a payload the link's key signed opens, and only one whose escrow the announcing tx
+ * initialized counts. Its terms then refuse any note but the one that create deposited.
  */
 export async function resolveShortPaylink(
   deps: {
@@ -20,7 +20,12 @@ export async function resolveShortPaylink(
 ): Promise<PaylinkParams | undefined> {
   const secret = await linkSecret(LinkKind.Paylink, seed)
   let refused = false
-  for (const found of await findLinkPayloads(deps.node, deps.contractService, secret)) {
+  for (const found of await findLinkPayloads(
+    deps.node,
+    deps.contractService,
+    LinkKind.Paylink,
+    seed,
+  )) {
     let params: PaylinkParams
     try {
       params = decodePaylinkLocatorPayload(found.bytes, secret, seed)

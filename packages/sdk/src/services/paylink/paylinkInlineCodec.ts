@@ -37,6 +37,8 @@ const KEY_FALLBACK_KEY_HASH = 7
 const KEY_ROLLUP_VERSION = 8
 // The 16 bytes a short link carries, kept so the creator's row can rebuild that link.
 const KEY_SEED = 9
+// `paylink_terms` of the deposited note, so every read and claim refuses any other note.
+const KEY_TERMS = 10
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -46,7 +48,7 @@ const TYPE_TO_INT: Record<string, number> = {
 }
 const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail"]
 
-const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~185 bytes.
+const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~220 bytes.
 const FIELD_BYTES = 32
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
@@ -70,6 +72,7 @@ function paylinkMap(params: Omit<PaylinkParams, "secret" | "seed">): Map<number,
   m.set(KEY_FALLBACK_KEY_HASH, params.fallbackKeyHash.toBuffer())
   m.set(KEY_ROLLUP_VERSION, params.rollupVersion)
   if (params.escrowTagSecret) m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
+  if (params.terms) m.set(KEY_TERMS, params.terms.toBuffer())
   return m
 }
 
@@ -105,7 +108,10 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
   }
 }
 
-/** A locator payload back into the link it stands for, given the secret and seed it was found by. */
+/**
+ * A locator payload back into the link it stands for, given the secret and seed it was found by. A
+ * short link is always made with terms, so a payload without them is refused.
+ */
 export function decodePaylinkLocatorPayload(
   bytes: Uint8Array,
   secret: Fr,
@@ -115,6 +121,7 @@ export function decodePaylinkLocatorPayload(
     if (bytes.length === 0 || bytes.length > MAX_FRAGMENT_BYTES) throw new Error("size")
     const m = decodeMap(bytes)
     if (m.has(KEY_SECRET) || m.has(KEY_SEED)) throw new Error("secret")
+    if (!m.has(KEY_TERMS)) throw new Error("terms")
     return { ...readPaylinkMap(m), secret, seed }
   } catch {
     throw new Error("Invalid paylink link")
@@ -149,6 +156,7 @@ function readPaylinkMap(m: Map<number, unknown>): Omit<PaylinkParams, "secret" |
     fallbackKeyHash: readField(m, KEY_FALLBACK_KEY_HASH),
     rollupVersion,
     escrowTagSecret,
+    ...(m.has(KEY_TERMS) ? { terms: readField(m, KEY_TERMS) } : {}),
   }
 }
 

@@ -23,15 +23,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
-  // Barretenberg's hash does not run under jsdom; the seed stands in for its secret.
-  linkSecret: async (_kind: number, seed: Uint8Array) => ({ toString: () => hex(seed) }),
   shortLinksEnabled: async () => h.enabled,
   linkAnnounceInteraction: async (
     _wallet: unknown,
     _contractService: unknown,
-    secret: { toString(): string },
+    _kind: number,
+    key: { seed: Uint8Array },
   ) => {
-    h.announced.push(secret.toString())
+    h.announced.push(hex(key.seed))
     return { request: async () => ({ calls: [] }) }
   },
 }))

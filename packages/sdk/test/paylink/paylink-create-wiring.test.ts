@@ -78,8 +78,14 @@ import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositS
 import { computeEscrowTagSecret } from "../../src/services/paylink/paylinkKeys.js"
 import {
   linkAnnounceInteraction,
+  LinkKind,
   shortLinksEnabled,
 } from "../../src/services/linkLocator/linkLocator.js"
+import {
+  packPaylinkData,
+  paylinkSenderHash,
+  paylinkTerms,
+} from "../../src/services/paylink/paylinkNoteData.js"
 import { encodePaylinkLocatorPayload } from "../../src/services/paylink/paylinkInlineCodec.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
@@ -292,18 +298,19 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
 
   it("announces a seeded link in the deposit's batch and returns its seed", async () => {
     const { service } = makeService()
-    const seed = new Uint8Array(16).fill(7)
+    const link = { secretKey: new Uint8Array(32).fill(3), seed: new Uint8Array(16).fill(7) }
     vi.mocked(computeEscrowTagSecret).mockResolvedValueOnce(Fr.fromString("0x5") as any)
     const params = await service.createPaylinkContract(
-      { ...emailInitParams, paylinkKeys: { ...emailInitParams.paylinkKeys, seed } },
+      { ...emailInitParams, paylinkKeys: { ...emailInitParams.paylinkKeys, link } },
       DEFAULT_CONTRACTS.paylinkDirect,
       { resolveSpendMetadata: async () => ({} as any) },
     )
-    expect(params.seed).toBe(seed)
+    expect(params.seed).toBe(link.seed)
     expect(linkAnnounceInteraction).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      emailInitParams.paylinkKeys.secretKey,
+      LinkKind.Paylink,
+      link,
       encodePaylinkLocatorPayload(params),
     )
     expect(vi.mocked(prepareDepositSubmit).mock.calls[0]![0].teeUnsignedInteractions).toEqual([
@@ -317,13 +324,37 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     const params = await service.createPaylinkContract(
       {
         ...emailInitParams,
-        paylinkKeys: { ...emailInitParams.paylinkKeys, seed: new Uint8Array(16).fill(7) },
+        paylinkKeys: {
+          ...emailInitParams.paylinkKeys,
+          link: { secretKey: new Uint8Array(32).fill(3), seed: new Uint8Array(16).fill(7) },
+        },
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { resolveSpendMetadata: async () => ({} as any) },
     )
     expect(params.seed).toBeUndefined()
     expect(linkAnnounceInteraction).not.toHaveBeenCalled()
+  })
+
+  it("carries the terms of the note its deposit args write", async () => {
+    const { service } = makeService()
+    const params = await service.createPaylinkContract(
+      emailInitParams,
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+    // PaylinkDirect.deposit(amount, from_claimable, until_claimable, refundable_until, token, sender, meta)
+    const [amount, from, until, refundable, token, sender] = depositSpy.mock.calls[0]! as any[]
+    const note = {
+      hash: Fr.ZERO,
+      sender_hash: await paylinkSenderHash(sender),
+      data: packPaylinkData(amount, from, until),
+      refundable_until: new Fr(refundable),
+      oidc_key_registry: AztecAddress.ZERO,
+      vkey_hash: Fr.ZERO,
+      token_address: token,
+    }
+    expect(params.terms).toEqual(await paylinkTerms(note))
   })
 
   it("announces nothing and returns no seed for keys without one", async () => {

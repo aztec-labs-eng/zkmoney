@@ -2,7 +2,7 @@
  * Short links end to end: a sponsored create announces the paylink's locator log in the same batch
  * as its deposit, a wallet holding only the 16-byte seed finds the link on chain and spends it, the
  * creator's master-secret scan still finds the escrow, a self-paid create announces in its own tx,
- * and a tag takes one announcement only.
+ * and a payload signed by any other key never opens a link.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -31,11 +31,12 @@ import {
 import { TokenService } from "../../src/services/TokenService.js"
 import {
   findLinkPayloads,
+  type LinkKey,
   linkAnnounceInteraction,
   LinkKind,
-  linkSecret,
-  randomLinkSeed,
+  randomLinkKey,
 } from "../../src/services/linkLocator/linkLocator.js"
+import { PAYLINK_TERMS_REFUSAL } from "../../src/services/paylink/paylinkNoteData.js"
 import { encodePaylinkInline } from "../../src/services/paylink/paylinkInlineCodec.js"
 import { scanPaylinkEscrows } from "../../src/services/paylink/paylinkRecovery.js"
 import { resolveShortPaylink } from "../../src/services/paylink/shortPaylink.js"
@@ -85,10 +86,10 @@ describe("short links (e2e)", () => {
   })
 
   /** The user's own sponsored announce, as the wallet sends it for a request link. */
-  async function announce(secret: Fr, bytes: Uint8Array) {
+  async function announce(kind: LinkKind, key: LinkKey, bytes: Uint8Array) {
     const innerCalls = (
       await (
-        await linkAnnounceInteraction(sandbox.wallet, sandbox.contractService, secret, bytes)
+        await linkAnnounceInteraction(sandbox.wallet, sandbox.contractService, kind, key, bytes)
       ).request()
     ).calls
     const payload = await buildClaimSponsorPayload({
@@ -202,6 +203,11 @@ describe("short links (e2e)", () => {
         params.seed!,
       )
       expect(resolved && encodePaylinkInline(resolved)).toBe(encodePaylinkInline(params))
+      expect(resolved!.terms).toBeDefined()
+      // A note other than the one the create deposited is refused.
+      await expect(paylinkService.sync_note({ ...resolved!, terms: Fr.random() })).rejects.toThrow(
+        PAYLINK_TERMS_REFUSAL,
+      )
 
       const holder = await ObsidionWalletTest.create(sandbox.node, {
         dataDirectory: `pxe-short-${Date.now()}`,
@@ -238,7 +244,7 @@ describe("short links (e2e)", () => {
         toDay: day + 1,
       })
       const hit = hits.find((h) => h.keys.secretKey.equals(params.secret))
-      expect(hit?.keys.seed).toEqual(params.seed)
+      expect(hit?.keys.link?.seed).toEqual(params.seed)
     },
     TIMEOUT,
   )
@@ -282,21 +288,32 @@ describe("short links (e2e)", () => {
   )
 
   it(
-    "publishes a request under a fresh seed, and refuses a second payload under its tag",
+    "publishes a request under a fresh key, and drops a payload any other key signed",
     async () => {
-      const secret = await linkSecret(LinkKind.Request, randomLinkSeed())
-      const request = new TextEncoder().encode("a synthetic request packet")
-      await announce(secret, request)
-      const found = await findLinkPayloads(sandbox.node, sandbox.contractService, secret)
-      expect(found.map((f) => new TextDecoder().decode(f.bytes))).toEqual([
-        "a synthetic request packet",
-      ])
+      const key = randomLinkKey()
+      const read = async () =>
+        (
+          await findLinkPayloads(sandbox.node, sandbox.contractService, LinkKind.Request, key.seed)
+        ).map((f) => new TextDecoder().decode(f.bytes))
+      await announce(LinkKind.Request, key, new TextEncoder().encode("a synthetic request packet"))
+      expect(await read()).toEqual(["a synthetic request packet"])
 
-      await expect(announce(secret, new TextEncoder().encode("another payload"))).rejects.toThrow()
-      expect(await findLinkPayloads(sandbox.node, sandbox.contractService, secret)).toHaveLength(1)
+      // A link holder can announce under the tag, but cannot sign as the link's key.
+      const forger = { secretKey: randomLinkKey().secretKey, seed: key.seed }
+      await announce(LinkKind.Request, forger, new TextEncoder().encode("another payload"))
+      expect(await read()).toEqual(["a synthetic request packet"])
 
-      // The paylink's tag is taken by its create tx, so its link cannot be redirected either.
-      await expect(announce(params.secret, request)).rejects.toThrow()
+      // Nor can one redirect a paylink.
+      await announce(
+        LinkKind.Paylink,
+        { secretKey: randomLinkKey().secretKey, seed: params.seed! },
+        new TextEncoder().encode("another escrow"),
+      )
+      const resolved = await resolveShortPaylink(
+        { node: sandbox.node, contractService: sandbox.contractService },
+        params.seed!,
+      )
+      expect(resolved && encodePaylinkInline(resolved)).toBe(encodePaylinkInline(params))
     },
     TIMEOUT,
   )

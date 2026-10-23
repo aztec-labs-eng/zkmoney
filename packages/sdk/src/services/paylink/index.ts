@@ -28,7 +28,11 @@ export {
 } from "./paylinkVoucher.js"
 export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 export {
+  assertPaylinkTerms,
   buildPaylinkNoteView,
+  packPaylinkData,
+  PAYLINK_TERMS_REFUSAL,
+  paylinkTerms,
   unpackPaylinkData,
   type PaylinkClaimWindowStatus,
   type PaylinkNoteData,

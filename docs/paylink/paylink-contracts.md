@@ -91,7 +91,8 @@ Both contracts use these functions from `paylink_note`:
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, meta, 0)`.                                                                                      |
 | `_get_note`                | Reads the note **and pushes a nullifier** `Poseidon2([this_address, storage_slot], 2)`.                                                                    |
-| `get_note_and_unpack_data` | Reads/nullifies the note, checks the commitment, and unpacks amount plus claim-window timestamps.                                                          |
+| `get_note_and_unpack_data` | Reads/nullifies the note, checks the commitment and the link's `terms`, and unpacks amount plus claim-window timestamps.                                    |
+| `paylink_terms`            | One Poseidon2 hash over every note field. A link carries it, so a claim spends only the escrow the link was made for.                                      |
 | `enforce_window`           | Gates `[from, until]` from the tx's anchor block with no public call: asserts the anchor timestamp is at or past `from` and sets the tx expiry to `until`. |
 | `is_past`                  | True once the anchor block already lies past a timestamp.                                                                                                  |
 | `execute_claim`            | Enforces the claim window via `enforce_window` and pays the recipient with the caller's transfer meta.                                                     |
@@ -162,14 +163,16 @@ Because the contract has no `#[initializer]` macro, claim/refund call
 
 ## 5. Per-flavour claim
 
-Both claims read and nullify the note, match its commitment, and call `execute_claim` with the
-authorized `recipient`. The difference is **what they verify before releasing the funds**.
+Both claims read and nullify the note, match its commitment and the link's `terms`, and call
+`execute_claim` with the authorized `recipient`. A link holder could otherwise be handed an escrow
+someone else initialized at the same address: the address depends only on the link's keys, never
+on what the deposit stored. The difference is **what they verify before releasing the funds**.
 
 ### `PaylinkDirect` — bearer
 
 ```noir
 #[authorize_once("recipient", "authwit_nonce")]
-fn claim(recipient: AztecAddress, authwit_nonce: Field, meta: [Field; TRANSFER_META_LEN]) {
+fn claim(recipient: AztecAddress, authwit_nonce: Field, meta: [Field; TRANSFER_META_LEN], terms: Field) {
     // read note and assert DIRECT_HASH, then transfer to recipient
 }
 ```
@@ -190,6 +193,7 @@ fn claim(
     recipient: AztecAddress,
     authwit_nonce: Field,
     meta: [Field; TRANSFER_META_LEN],
+    terms: Field,
 ) {
     verify_proof_with_type(
         zkjwt_vkey, zkjwt_proof,
@@ -231,10 +235,10 @@ Both flavours also expose `claim_to_l1`, which releases the escrow to Ethereum i
 
 ```noir
 // PaylinkDirect
-fn claim_to_l1(executor: EthAddress, user_payload_hash: Field, prover_tip: u128)
+fn claim_to_l1(executor: EthAddress, user_payload_hash: Field, prover_tip: u128, terms: Field)
 
 // PaylinkEmail — same zkJWT inputs as claim, then
-fn claim_to_l1(..., executor: EthAddress, user_payload_hash: Field, prover_tip: u128)
+fn claim_to_l1(..., executor: EthAddress, user_payload_hash: Field, prover_tip: u128, terms: Field)
 ```
 
 - **No authwit gate on either flavour.** The direct link is a bearer credential and the payout target is not an L2 identity, so there is nothing to authorize. For the email flavour the proof's `caller` public input is verified as `poseidon2(executor, user_payload_hash)`, so possession of a valid proof is the authorization and a proof cannot be replayed through another executor or to another payout. The zkJWT circuit is the one `claim` uses; the login nonce commits to that hash, which means the claimer fixes the destination before the OAuth round-trip and one login authorizes one payout (sdk `paylinkL1Caller`).
@@ -263,6 +267,7 @@ fn claim_with_withdrawal(
     user_payload_hash: Field,
     prover_tip: u128,
     meta: [Field; TRANSFER_META_LEN],
+    terms: Field,
 )
 ```
 

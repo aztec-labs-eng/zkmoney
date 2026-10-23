@@ -93,6 +93,7 @@ import {
 } from "../../utils/claimFpcFixture.js"
 import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../../utils/claimFpcShapes.js"
+import { escrowTerms } from "../../utils/escrowTerms.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   BOOTSTRAP_PK,
@@ -798,6 +799,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         user.getAddress(),
         Fr.random(),
         emptyTransferMeta(),
+        await escrowTerms(escrow, user.getAddress()),
       )
       const claimCall = (await claimInteraction.request()).calls[0]!
       const claimIntentHash = await computeAuthWitMessageHash(
@@ -968,6 +970,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         user.getAddress(),
         Fr.random(),
         emptyTransferMeta(),
+        await escrowTerms(escrow, user.getAddress()),
       )
       const claimIntentHash = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },

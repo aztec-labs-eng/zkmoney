@@ -12,47 +12,66 @@ import {
   encodeLinkFragment,
   LINK_SEED_BYTES,
   LinkKind,
+  linkKeyFromSecret,
   linkLocatorAddresses,
   linkSecret,
   MAX_LINK_PAYLOAD_BYTES,
   openLinkPayload,
+  randomLinkKey,
   sealLinkPayload,
   shortLinksEnabled,
 } from "./linkLocator.js"
 
 const seed = Uint8Array.from({ length: LINK_SEED_BYTES }, (_, i) => i + 1)
+const key = linkKeyFromSecret(Uint8Array.from({ length: 32 }, (_, i) => i + 1))
+const data = new TextEncoder().encode("a synthetic payload")
 
 describe("link payloads", () => {
-  it("round-trips under the same secret", async () => {
-    const secret = await linkSecret(LinkKind.Paylink, seed)
-    const bytes = new TextEncoder().encode("a synthetic payload")
-    const sealed = await sealLinkPayload(secret, bytes)
+  it("round-trips under the link's key, with a fresh nonce each seal", () => {
+    const sealed = sealLinkPayload(LinkKind.Paylink, key, data)
     expect(sealed).toHaveLength(15)
-    expect(await openLinkPayload(secret, sealed)).toEqual(bytes)
+    expect(openLinkPayload(LinkKind.Paylink, key.seed, sealed)).toEqual(data)
+    const again = sealLinkPayload(LinkKind.Paylink, key, data)
+    expect(again.some((field, i) => !field.equals(sealed[i]!))).toBe(true)
   })
 
-  it("round-trips an empty and a full payload", async () => {
-    const secret = await linkSecret(LinkKind.Request, seed)
+  it("round-trips an empty and a full payload", () => {
     for (const length of [0, MAX_LINK_PAYLOAD_BYTES]) {
       const bytes = Uint8Array.from({ length }, (_, i) => (i * 7) % 256)
-      expect(await openLinkPayload(secret, await sealLinkPayload(secret, bytes))).toEqual(bytes)
+      expect(
+        openLinkPayload(LinkKind.Request, key.seed, sealLinkPayload(LinkKind.Request, key, bytes)),
+      ).toEqual(bytes)
     }
   })
 
-  it("refuses a payload over the log's capacity", async () => {
-    const secret = await linkSecret(LinkKind.Request, seed)
-    await expect(
-      sealLinkPayload(secret, new Uint8Array(MAX_LINK_PAYLOAD_BYTES + 1)),
-    ).rejects.toThrow()
+  it("refuses a payload over the log's capacity", () => {
+    expect(() =>
+      sealLinkPayload(LinkKind.Request, key, new Uint8Array(MAX_LINK_PAYLOAD_BYTES + 1)),
+    ).toThrow()
   })
 
-  it("opens nothing under another secret", async () => {
-    const sealed = await sealLinkPayload(
-      await linkSecret(LinkKind.Paylink, seed),
-      new TextEncoder().encode("a synthetic payload"),
+  it("opens nothing under another kind or seed", () => {
+    const sealed = sealLinkPayload(LinkKind.Paylink, key, data)
+    expect(openLinkPayload(LinkKind.Request, key.seed, sealed)).toBeUndefined()
+    expect(openLinkPayload(LinkKind.Paylink, seed, sealed)).toBeUndefined()
+  })
+
+  it("drops a payload signed by any key but the one its seed hashes", () => {
+    const forged = sealLinkPayload(
+      LinkKind.Request,
+      { secretKey: randomLinkKey().secretKey, seed: key.seed },
+      data,
     )
-    expect(await openLinkPayload(await linkSecret(LinkKind.Request, seed), sealed)).toBeUndefined()
-    expect(await openLinkPayload(Fr.random(), sealed)).toBeUndefined()
+    expect(openLinkPayload(LinkKind.Request, key.seed, forged)).toBeUndefined()
+  })
+
+  it("drops a payload changed after it was sealed", () => {
+    const sealed = sealLinkPayload(LinkKind.Request, key, data)
+    for (const i of [0, 3, 14]) {
+      const tampered = [...sealed]
+      tampered[i] = tampered[i]!.add(new Fr(1))
+      expect(openLinkPayload(LinkKind.Request, key.seed, tampered)).toBeUndefined()
+    }
   })
 
   it("gives each kind its own secret", async () => {

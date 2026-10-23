@@ -31,6 +31,7 @@ import {
   decodePaylinkInline,
   nextOperationId,
   PaylinkActionEnum,
+  PAYLINK_TERMS_REFUSAL,
   QueueStatus,
   paylinkVoucherUses,
   readClaimFpcAllowance,
@@ -1750,7 +1751,9 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       commitment: resolved.commitment.toString(),
       txHash: resolved.txHash,
     }
-  } catch {
+  } catch (e) {
+    // A note other than the one the link was made for is refused outright.
+    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL) throw e
     // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
   }
   return { ...link, status: "unclaimed" }

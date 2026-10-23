@@ -18,11 +18,11 @@ import {
   type ContractService,
   findLinkPayloads,
   linkAnnounceInteraction,
+  type LinkKey,
   LinkKind,
   type LinkLocatorClasses,
-  linkSecret,
   MAX_LINK_PAYLOAD_BYTES,
-  randomLinkSeed,
+  randomLinkKey,
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
@@ -48,12 +48,12 @@ function codePayload(code: ShareableRequest): Uint8Array | undefined {
 }
 
 /**
- * Publish a code under its short link's seed: one sponsored call, no passkey. The FPC subscription
- * pays, folded into this tx when the account has none yet.
+ * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
+ * subscription pays, folded into this tx when the account has none yet.
  */
 async function announceCode(
   deps: ClaimSponsorDeps,
-  seed: Uint8Array,
+  key: LinkKey,
   bytes: Uint8Array,
   operationId: string,
 ) {
@@ -63,8 +63,13 @@ async function announceCode(
     deps,
     RAIL_REGISTERED,
   )
-  const secret = await linkSecret(LinkKind.Request, seed)
-  const announce = await linkAnnounceInteraction(wallet, contractService, secret, bytes)
+  const announce = await linkAnnounceInteraction(
+    wallet,
+    contractService,
+    LinkKind.Request,
+    key,
+    bytes,
+  )
   const innerCalls = (await announce.request()).calls
   // The locator matches the rail's `ByAny` entry: no class witness.
   const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
@@ -112,7 +117,7 @@ function chainOutcome(operationId: string): Promise<void> {
 async function publishCode(
   deps: ClaimSponsorDeps,
   requestId: string,
-  seed: Uint8Array,
+  key: LinkKey,
   bytes: Uint8Array,
   amount: number,
 ): Promise<void> {
@@ -122,7 +127,7 @@ async function publishCode(
     await runOperation({ operationId, flow: "request-link", summary }, async () => {
       // No screen waits on it, so the bell reports how it ends.
       await getOperationStore().markHandedOff(operationId)
-      await announceCode(deps, seed, bytes, operationId)
+      await announceCode(deps, key, bytes, operationId)
     })
   } catch (e) {
     if (!(e instanceof TxInFlightError)) throw e
@@ -130,17 +135,17 @@ async function publishCode(
   }
 }
 
-/** `idle` until handed out; `failed` already holds the fresh seed the next hand-out publishes. */
+/** `idle` until handed out; `failed` already holds the fresh key the next hand-out publishes. */
 export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"
 
 interface ShortLink {
-  seed: Uint8Array
+  key: LinkKey
   status: ShortLinkStatus
 }
 
 /**
  * The short link to share for a request, and the hand-out that publishes it. Each request gets
- * one seed, and its announce tx goes out once, on the first hand-out: codes re-mint unseen, so only
+ * one key, whose hash is the link's seed, and its announce tx goes out once, on the first hand-out: codes re-mint unseen, so only
  * a tap may send it. The code's own link stands in while the wallet can't publish, on a deployment
  * that states no locator, and in the QR until the short one resolves.
  */
@@ -161,10 +166,10 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const bytes = useMemo(() => (code ? codePayload(code) : undefined), [code])
   let link: ShortLink | undefined
   if (code && bytes && deps) {
-    link = links.current.get(code.requestId) ?? { seed: randomLinkSeed(), status: "idle" }
+    link = links.current.get(code.requestId) ?? { key: randomLinkKey(), status: "idle" }
     links.current.set(code.requestId, link)
   }
-  const url = link ? shortRequestUrl(link.seed) : code?.url
+  const url = link ? shortRequestUrl(link.key.seed) : code?.url
   const status = link?.status ?? "idle"
   const qrUrl = status === "ready" ? url : code?.url
 
@@ -175,18 +180,20 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     if (!current || current.status === "publishing" || current.status === "ready") return
     current.status = "publishing"
     rerender()
-    void publishCode(deps, requestId, current.seed, bytes, code.amount).then(
+    void publishCode(deps, requestId, current.key, bytes, code.amount).then(
       () => {
         current.status = "ready"
         rerender()
         // Later shares of this request, from Activity too, use the short link.
         void Promise.resolve()
-          .then(() => RequestStorage.get().setShortLink(requestId, shortRequestUrl(current.seed)))
+          .then(() =>
+            RequestStorage.get().setShortLink(requestId, shortRequestUrl(current.key.seed)),
+          )
           .catch((e: unknown) => console.warn("[request] short link not saved:", e))
       },
       (e: unknown) => {
         // The next hand-out shares and publishes a fresh link rather than one that never resolves.
-        links.current.set(requestId, { seed: randomLinkSeed(), status: "failed" })
+        links.current.set(requestId, { key: randomLinkKey(), status: "failed" })
         rerender()
         // The bell row and Receive tell the user; no dialog for a background publish.
         console.warn("[request] short link not published:", e)
@@ -210,13 +217,15 @@ function useShortLinksEnabled(contractService: ContractService | null | undefine
   return enabled
 }
 
-/** The fragment a short request link stands for, or undefined until its announce tx lands. */
+/**
+ * The fragment a short request link stands for, or undefined until its announce tx lands. Only
+ * what the link's key signed counts, so a link holder cannot redirect it.
+ */
 export async function resolveShortRequest(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
   contractService: LinkLocatorClasses,
   seed: Uint8Array,
 ): Promise<string | undefined> {
-  const secret = await linkSecret(LinkKind.Request, seed)
-  const [first] = await findLinkPayloads(node, contractService, secret)
+  const [first] = await findLinkPayloads(node, contractService, LinkKind.Request, seed)
   return first && bytesToBase64Url(first.bytes)
 }

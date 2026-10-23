@@ -4,7 +4,14 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import { linkTag, sealLinkPayload } from "../linkLocator/linkLocator.js"
+import {
+  type LinkKey,
+  LinkKind,
+  linkSecret,
+  linkTag,
+  randomLinkKey,
+  sealLinkPayload,
+} from "../linkLocator/linkLocator.js"
 import { linkEscrow } from "./paylinkEscrow.js"
 import { encodePaylinkInline, encodePaylinkLocatorPayload } from "./paylinkInlineCodec.js"
 import { deriveDeterministicPaylinkKeys } from "./paylinkKeys.js"
@@ -26,7 +33,7 @@ async function contractService() {
   }
 }
 
-async function shortLink(): Promise<{ params: PaylinkParams; seed: Uint8Array }> {
+async function shortLink(): Promise<{ params: PaylinkParams; key: LinkKey }> {
   const service = await contractService()
   const keys = await deriveDeterministicPaylinkKeys(Fr.random(), 20_700, 0, DIRECT)
   const params: PaylinkParams = {
@@ -36,61 +43,89 @@ async function shortLink(): Promise<{ params: PaylinkParams; seed: Uint8Array }>
     classId: service.classId,
     chainId: 31337,
     rollupVersion: 1,
-    seed: keys.seed,
+    seed: keys.link!.seed,
+    terms: Fr.random(),
   }
-  return { params, seed: keys.seed! }
+  return { params, key: keys.link! }
 }
 
-/** A node holding `payloads` under the link's tag, each in a tx with `nullifiers`. */
+/**
+ * A node holding `logs` under the link's tag, each in a tx with `nullifiers` and signed by `signer`,
+ * the link's own key unless given.
+ */
 async function nodeWith(
-  secret: Fr,
-  logs: { payload: Uint8Array; nullifiers: Fr[] }[],
+  key: LinkKey,
+  logs: { payload: Uint8Array; nullifiers: Fr[]; signer?: LinkKey }[],
 ): Promise<Pick<AztecNode, "getPrivateLogsByTags">> {
-  const tag = await linkTag(secret)
-  const sealed = await Promise.all(
-    logs.map(async ({ payload, nullifiers }, i) => ({
-      logData: [tag, ...(await sealLinkPayload(secret, payload))],
-      txHash: { toString: () => `0x${i}` },
-      blockNumber: i + 1,
-      nullifiers,
-    })),
-  )
+  const tag = await linkTag(await linkSecret(LinkKind.Paylink, key.seed))
+  const sealed = logs.map(({ payload, nullifiers, signer }, i) => ({
+    logData: [tag, ...sealLinkPayload(LinkKind.Paylink, signer ?? key, payload)],
+    txHash: { toString: () => `0x${i}` },
+    blockNumber: i + 1,
+    nullifiers,
+  }))
   return { getPrivateLogsByTags: async () => [sealed] } as never
 }
 
 describe("resolveShortPaylink", () => {
   it("returns the link whose escrow the announcing tx initialized", async () => {
     const service = await contractService()
-    const { params, seed } = await shortLink()
+    const { params, key } = await shortLink()
     const { instance } = await linkEscrow(service, params)
     const init = await computeSiloedPrivateInitializationNullifier(
       instance.address,
       instance.initializationHash,
     )
-    const node = await nodeWith(params.secret, [
+    const node = await nodeWith(key, [
       {
         payload: encodePaylinkLocatorPayload({ ...params, fallbackKeyHash: Fr.random() }),
         nullifiers: [init],
       },
       { payload: encodePaylinkLocatorPayload(params), nullifiers: [Fr.random(), init] },
     ])
-    const resolved = await resolveShortPaylink({ node, contractService: service }, seed)
+    const resolved = await resolveShortPaylink({ node, contractService: service }, key.seed)
     expect(resolved && encodePaylinkInline(resolved)).toBe(encodePaylinkInline(params))
+  })
+
+  it("drops a payload any other key signed, even in the tx that initialized the escrow", async () => {
+    const service = await contractService()
+    const { params, key } = await shortLink()
+    const { instance } = await linkEscrow(service, params)
+    const init = await computeSiloedPrivateInitializationNullifier(
+      instance.address,
+      instance.initializationHash,
+    )
+    const forger = { secretKey: randomLinkKey().secretKey, seed: key.seed }
+    const forged = {
+      payload: encodePaylinkLocatorPayload({ ...params, terms: Fr.random() }),
+      nullifiers: [init],
+      signer: forger,
+    }
+    const alone = await nodeWith(key, [forged])
+    expect(
+      await resolveShortPaylink({ node: alone, contractService: service }, key.seed),
+    ).toBeUndefined()
+    const both = await nodeWith(key, [
+      forged,
+      { payload: encodePaylinkLocatorPayload(params), nullifiers: [init] },
+    ])
+    const resolved = await resolveShortPaylink({ node: both, contractService: service }, key.seed)
+    expect(resolved?.terms).toEqual(params.terms)
   })
 
   it("ignores an announcement whose tx never initialized the escrow", async () => {
     const service = await contractService()
-    const { params, seed } = await shortLink()
-    const node = await nodeWith(params.secret, [
+    const { params, key } = await shortLink()
+    const node = await nodeWith(key, [
       { payload: encodePaylinkLocatorPayload(params), nullifiers: [Fr.random()] },
     ])
-    expect(await resolveShortPaylink({ node, contractService: service }, seed)).toBeUndefined()
+    expect(await resolveShortPaylink({ node, contractService: service }, key.seed)).toBeUndefined()
   })
 
   it("is undefined before the create tx lands", async () => {
     const service = await contractService()
-    const { params, seed } = await shortLink()
-    const node = await nodeWith(params.secret, [])
-    expect(await resolveShortPaylink({ node, contractService: service }, seed)).toBeUndefined()
+    const { key } = await shortLink()
+    const node = await nodeWith(key, [])
+    expect(await resolveShortPaylink({ node, contractService: service }, key.seed)).toBeUndefined()
   })
 })

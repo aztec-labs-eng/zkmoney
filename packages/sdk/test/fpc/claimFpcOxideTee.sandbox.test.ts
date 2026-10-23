@@ -45,6 +45,7 @@ import {
   type PlainWithdrawalContext,
 } from "../../src/index.js"
 import { readPublishedL1Claim } from "../utils/paylinkL1Claim.js"
+import { escrowTerms } from "../utils/escrowTerms.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -60,8 +61,7 @@ import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOpera
 import {
   linkAnnounceInteraction,
   LinkKind,
-  linkSecret,
-  randomLinkSeed,
+  randomLinkKey,
 } from "../../src/services/linkLocator/linkLocator.js"
 import type { Operation } from "../../src/oxide/index.js"
 import { buildOperationCall } from "../../src/services/paylink/paylinkClaimSubmit.js"
@@ -135,7 +135,8 @@ const linkAnnounce = async (
   linkAnnounceInteraction(
     wallet,
     contractService,
-    await linkSecret(LinkKind.Paylink, randomLinkSeed()),
+    LinkKind.Paylink,
+    randomLinkKey(),
     new TextEncoder().encode("a synthetic paylink locator"),
   )
 
@@ -329,7 +330,12 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const balanceBefore = (
         await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
       ).result
-      const claimInteraction = escrow.methods.claim!(userAddr, Fr.random(), emptyTransferMeta())
+      const claimInteraction = escrow.methods.claim!(
+        userAddr,
+        Fr.random(),
+        emptyTransferMeta(),
+        await escrowTerms(escrow, userAddr),
+      )
       const claimIntent = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },
         { chainId: user.getChainId(), version: user.getVersion() },
@@ -534,6 +540,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         userAddr,
         Fr.random(),
         emptyTransferMeta(),
+        await escrowTerms(escrow, userAddr),
       )
       const claimIntent = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },

@@ -244,9 +244,9 @@ const handshakeEffects = (count: number): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** link_locator.announce: the tag's nullifier and one log, the tag plus a full ciphertext. */
+/** link_locator.announce: one log, the tag plus a full ciphertext. */
 export const linkAnnounceEffects = (): SideEffects => ({
-  nullifiers: 1,
+  nullifiers: 0,
   noteHashes: 0,
   privateLogEmittedLengths: [1 + PRIVATE_LOG_CIPHERTEXT_LEN],
   l2ToL1Msgs: 0,

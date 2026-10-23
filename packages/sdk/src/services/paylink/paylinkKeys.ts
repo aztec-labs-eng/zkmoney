@@ -26,7 +26,12 @@ import {
 } from "@aztec/stdlib/keys"
 import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@obsidion/contracts"
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { LINK_SEED_BYTES, LinkKind, linkSecret } from "../linkLocator/linkLocator.js"
+import {
+  type LinkKey,
+  LinkKind,
+  linkKeyFromSecret,
+  linkSecret,
+} from "../linkLocator/linkLocator.js"
 
 /**
  * An escrow's keys. Every master key but fallback is a function of `secretKey`; the fallback key
@@ -41,8 +46,8 @@ export interface PaylinkKeyMaterial {
   fallbackSecret?: Fr
   /** The `(day, n)` slot under the master secret; absent for keys not derived from one. */
   nonce?: { day: number; n: number }
-  /** The short link's seed when `secretKey` derives from one. */
-  seed?: Uint8Array
+  /** The short link's signing key when `secretKey` derives from its seed. */
+  link?: LinkKey
 }
 
 export type PaylinkDerivedKeyMaterial = PaylinkKeyMaterial
@@ -86,11 +91,11 @@ type PatchedKeyStore = KeyStoreMethods & {
 
 const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
 
-// Frozen 4-byte ASCII selectors ("PLNK" / "PLSD" / "PLFB"). Changing one orphans the migration path
+// Frozen 4-byte ASCII selectors ("PLNK" / "PLSK" / "PLFB"). Changing one orphans the migration path
 // for every paylink already created under it. "PLNK" derives the secret of links made before short
 // links; those stay recoverable.
 const PAYLINK_SECRET_SEPARATOR = 0x504c4e4b
-const PAYLINK_SEED_SEPARATOR = 0x504c5344
+const PAYLINK_LINK_KEY_SEPARATOR = 0x504c534b
 const PAYLINK_FALLBACK_SEPARATOR = 0x504c4642
 
 // Frozen per-flavor domain ids mixed into the hash. 0 is unused so a missing field cannot collide.
@@ -117,17 +122,18 @@ function slotFields(masterSecret: Fr, day: number, n: number, flavor: ContractNa
   return [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)]
 }
 
-/** The short link's seed for a slot: the low 16 bytes of a hash of the slot. */
-async function slotSeed(fields: Fr[]): Promise<Uint8Array> {
-  const hash = await poseidon2HashWithSeparator(fields, PAYLINK_SEED_SEPARATOR)
-  return new Uint8Array(hash.toBuffer().subarray(32 - LINK_SEED_BYTES))
+/** The short link's signing key for a slot. A link holder has its seed, never the key. */
+async function slotLinkKey(fields: Fr[]): Promise<LinkKey> {
+  return linkKeyFromSecret(
+    (await poseidon2HashWithSeparator(fields, PAYLINK_LINK_KEY_SEPARATOR)).toBuffer(),
+  )
 }
 
 /**
  * The escrow's secrets bound to the creator's master secret and a `(day, n, flavor)` nonce — `day`
  * is days since the unix epoch at creation, `n` the first free slot that day for this flavor. The
  * secret derives from the short link's seed. A link holder knows the seed but not the master
- * secret, so the fallback secret stays creator-only.
+ * secret, so the link key and the fallback secret stay creator-only.
  */
 export async function deriveDeterministicPaylinkKeys(
   masterSecret: Fr,
@@ -136,12 +142,12 @@ export async function deriveDeterministicPaylinkKeys(
   flavor: ContractName,
 ): Promise<PaylinkKeyMaterial> {
   const fields = slotFields(masterSecret, day, n, flavor)
-  const [seed, fallbackSecret] = await Promise.all([
-    slotSeed(fields),
+  const [link, fallbackSecret] = await Promise.all([
+    slotLinkKey(fields),
     poseidon2HashWithSeparator(fields, PAYLINK_FALLBACK_SEPARATOR),
   ])
-  const secretKey = await linkSecret(LinkKind.Paylink, seed)
-  return { ...(await derivePaylinkKeys({ secretKey, fallbackSecret })), nonce: { day, n }, seed }
+  const secretKey = await linkSecret(LinkKind.Paylink, link.seed)
+  return { ...(await derivePaylinkKeys({ secretKey, fallbackSecret })), nonce: { day, n }, link }
 }
 
 /** A slot's keys as links made before short links derived them, straight from the slot. */
@@ -187,7 +193,7 @@ export async function findPaylinkKeysForDay(
   for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
     const fields = slotFields(masterSecret, day, n, flavor)
     const [seeded, legacy] = await Promise.all([
-      slotSeed(fields).then((seed) => linkSecret(LinkKind.Paylink, seed)),
+      slotLinkKey(fields).then((link) => linkSecret(LinkKind.Paylink, link.seed)),
       poseidon2HashWithSeparator(fields, PAYLINK_SECRET_SEPARATOR),
     ])
     if (seeded.equals(secret)) return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
