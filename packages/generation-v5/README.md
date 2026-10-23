@@ -17,7 +17,7 @@ The manifest holds the sha256 of every bundle file. `pnpm --filter @obsidion/gen
 
 ## Publication
 
-A push to `next` that changes the bundle publishes it to the `source-generations` release as `generation-v5-<wallet commit>.tar.zst`. The CI never replaces a published bundle. The deploys run `fetch:bundle` to download the pinned commit's bundle, and build it only when the release has none.
+A push to `next` or `v6` that changes the bundle publishes it to the `source-generations` release as `generation-v5-<wallet commit>.tar.zst`. The CI never replaces a published bundle. The deploys run `fetch:bundle` to download the pinned commit's bundle, and build it only when the release has none.
 
 `manifest.json` records `protocol`, the `SOURCE_GENERATION_PROTOCOL` that the bundle speaks. The web wallet refuses a bundle of another protocol. Change the constant in `packages/core/src/types/sourceGeneration.ts` on any boundary change that a built bundle cannot serve.
 
