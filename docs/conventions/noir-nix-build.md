@@ -40,7 +40,7 @@ The artifacts equal the host's except `file_map[*].path`, each source file's abs
 
 `build.sh` runs Nix in the `nixos/nix` image pinned by digest, with the repository mounted read-only. The container's `/nix` is the named volume `obsidion-nix-2.35.4`, which is this machine's store and so its local cache; `docker volume rm obsidion-nix-2.35.4` empties it.
 
-The Nix sandbox needs namespaces only a privileged container gets, so the container runs with `--privileged`. In the sandbox a build has no network and sees only its declared inputs, so a dependency missing from `lock.json` fails the build instead of being cloned unnoticed. `NOIR_NIX_SANDBOX=0` runs the container unprivileged and without the sandbox; such a build is never pushed.
+The Nix sandbox needs namespaces only a privileged container gets, so the container runs with `--privileged`. In the sandbox a build has no network and sees only its declared inputs, so a dependency missing from `lock.json` fails the build instead of being cloned unnoticed. `NOIR_NIX_SANDBOX=0` runs the container unprivileged and without the sandbox, with the store in its own volume, `obsidion-nix-2.35.4-unsandboxed`; such a build is never pushed, nor found by a sandboxed one.
 
 ## Nimbus
 

@@ -6,12 +6,14 @@ NIX_IMAGE="nixos/nix:2.35.4@sha256:f159a58f390677f41e8e900a74b6e2f9c7f27b364122a
 NIX_VOLUME="obsidion-nix-2.35.4"
 
 nix_container() {
-  local repo
+  local repo volume="$NIX_VOLUME"
   repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+  # An unsandboxed build gets its own store, so a later sandboxed run never finds it and pushes it.
+  [ "${NOIR_NIX_SANDBOX:-1}" != 0 ] || volume+="-unsandboxed"
   # Names without values pass the caller's settings through and keep the token off the command line.
   local args=(
     --rm --platform linux/amd64
-    -v "$NIX_VOLUME:/nix" -v "$repo:/repo:ro"
+    -v "$volume:/nix" -v "$repo:/repo:ro"
     -e NOIR_NIX_SANDBOX -e NOIR_NIX_PUSH
     -e NIMBUS_ENDPOINT -e NIMBUS_CACHE -e NIMBUS_CACHE_PUBLIC_KEY -e NIMBUS_AUTH_TOKEN
   )
