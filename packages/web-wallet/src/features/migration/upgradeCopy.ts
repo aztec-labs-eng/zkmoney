@@ -120,7 +120,7 @@ export function upgradeBannerCopy(
         title: status.external
           ? depositToUpgradeCopy.bannerTitle
           : "Upgrade to keep using zk.money",
-        body: "Sending, receiving and Savings are paused until you upgrade.",
+        body: "A better wallet with quicker transactions.",
         cta: "Upgrade now",
       }
     case "finishing":

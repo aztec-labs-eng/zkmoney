@@ -45,7 +45,8 @@ describe("Home's upgrade banner", () => {
   it("says the wallet waits on the upgrade, with a button that opens its dialog", async () => {
     const shown = await banner({ state: "offered", registration: true })
     expect(shown.text).toContain("Upgrade to keep using zk.money")
-    expect(shown.text).toContain("Sending, receiving and Savings are paused until you upgrade.")
+    expect(shown.text).toContain("A better wallet with quicker transactions.")
+    expect(shown.text).not.toContain("Tap to upgrade")
     expect(shown.cta).toBe("Upgrade now")
     expect(shown.opened).toBe(true)
   })
