@@ -31,7 +31,7 @@ export interface RecordStorageOptions<TRecord> {
   label?: string
   /**
    * Optional: rewrite each record as it comes off storage, given its key — e.g. drop keys the schema
-   * no longer has. A throw rejects the whole load.
+   * no longer has. A throw drops the record; a store that retries its loads rejects the load.
    */
   normalize?: (record: TRecord, key: string) => TRecord
   /**
@@ -40,16 +40,16 @@ export interface RecordStorageOptions<TRecord> {
    */
   strict?: boolean
   /**
-   * When true, a storage read that throws, or saved text that does not parse, does not count as
-   * loaded: the next `load()` retries and merges what it reads under records written meanwhile. For
-   * stores behind a key that can be locked, where an empty load followed by a write would replace
-   * the saved records. A successful write over a blob that still cannot be read counts as loaded, so
-   * an unreadable blob is replaced once.
+   * When true, a storage read that throws, saved text that does not parse, or a record `normalize`
+   * rejects does not count as loaded: the next `load()` retries and merges what it reads under
+   * records written meanwhile. For stores behind a key that can be locked, where an empty load
+   * followed by a write would replace the saved records. A successful write over a blob that still
+   * cannot be read counts as loaded, so an unreadable blob is replaced once.
    */
   retryLoadOnReadError?: boolean
 }
 
-/** An error by name only: a message may quote the record being written. */
+/** An error by name only: a message may quote a record. */
 const describe = (err: unknown) => (err instanceof Error ? err.name : typeof err)
 
 type UpdatedListener<TRecord> = (record: TRecord) => void
@@ -126,7 +126,15 @@ export class RecordStorage<TRecord> {
           // behind for the retry to mistake for a newer write.
           const loaded = new Map<string, TRecord>()
           for (const [k, record] of Object.entries(parsed as Record<string, TRecord>)) {
-            const next = this.normalize ? this.normalize(record, k) : record
+            let next: TRecord
+            try {
+              next = this.normalize ? this.normalize(record, k) : record
+            } catch (err) {
+              if (this.retryLoadOnReadError) throw err
+              logger.warn(`[${this.label}] Dropped record ${k}: ${describe(err)}`)
+              rewritten = true
+              continue
+            }
             if (JSON.stringify(next) !== JSON.stringify(record)) rewritten = true
             loaded.set(k, next)
           }
