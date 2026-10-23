@@ -596,7 +596,7 @@ export async function buildBackupFlowDeps(input: {
         const { source, destination } = await signedChange()
         const acting = await oneKeyAccount(source)
         const [tokenService, sponsor] = await Promise.all([
-          l2TokenService(wallet, acting, token),
+          sponsoredTokenService(wallet, acting, token),
           claimSponsorContext({ wallet, account: acting, contractService }, RAIL_REGISTERED),
         ])
         await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
