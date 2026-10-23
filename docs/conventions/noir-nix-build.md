@@ -62,4 +62,4 @@ The rest runs on the host: codegen and the transform, about 2 s a contract, and 
 ## Updating
 
 - New git dependency: `packages/contracts/nix/update-lock.sh <package dir>...` with the packages that name it. Existing entries keep their hashes.
-- Aztec bump: set `aztecVersion`, `noirVersion` and the `versions` and nargo hashes in `default.nix`, run `npm install --package-lock-only --ignore-scripts` in `aztec-toolchain/`, then `update-lock.sh` with every contract package, which refreshes `aztecToolchainNpmDeps` too.
+- Aztec bump: set `aztecVersion`, `noirVersion` and the `versions` and nargo hashes in `default.nix`, run `npm install --package-lock-only --ignore-scripts` in `aztec-toolchain/` (npm, not pnpm: `fetchNpmDeps` reads npm's `package-lock.json`, and the directory is no pnpm workspace member), then `update-lock.sh` with every contract package, which refreshes `aztecToolchainNpmDeps` too.
