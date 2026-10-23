@@ -39,6 +39,11 @@ export function stepIndex(record: BackupRotationRecord): number {
   }
 }
 
+/** The install waits on Ethereum finality, so the step says how long and that the tab can go. */
+const finalityWait =
+  "Ethereum has to finalize your funding before the key is installed, which can take up to 40 minutes. " +
+  "You can close this tab and come back later to finish."
+
 /** The line under the current step. */
 export function stepDetail(record: BackupRotationRecord): string | undefined {
   switch (record.phase) {
@@ -47,10 +52,10 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
     case "published":
       return landing(record) ? "Your funding is on its way." : undefined
     case "funded":
-      return "Your funding is on its way. Waiting for the network to install the key."
+      return `Your funding is on its way. ${finalityWait}`
     case "swept":
     case "installed":
-      return "Waiting for the network to install the key."
+      return finalityWait
     case "rerooted":
       return "Installing the key."
     case "moved": {

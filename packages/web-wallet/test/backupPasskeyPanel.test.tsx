@@ -214,6 +214,8 @@ describe("BackupPasskeyPanel", () => {
     expect(fundScreen()).toBeNull()
     expect(current()).toContain("Waiting for the network")
     expect(text()).toContain("Your funding is on its way.")
+    expect(text()).toContain("can take up to 40 minutes")
+    expect(text()).toContain("You can close this tab and come back later")
     expect(button("Cancel")).toBeUndefined()
 
     swept(made)
@@ -378,7 +380,8 @@ describe("BackupPasskeyPanel", () => {
     await untilText(NOT_YET)
     expect(made.deps.reroot).toHaveBeenCalled()
     expect(current()).toContain("Waiting for the network")
-    expect(text()).toContain("Waiting for the network to install the key.")
+    expect(text()).toContain("Ethereum has to finalize your funding before the key is installed")
+    expect(text()).not.toContain("Your funding is on its way.")
     expect(container.querySelector('[data-testid="backup-watch-retry"]')).not.toBeNull()
   })
 
