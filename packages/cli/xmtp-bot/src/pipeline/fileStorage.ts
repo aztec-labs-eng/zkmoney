@@ -55,6 +55,14 @@ export class FileStorageAdapter implements IStorageAdapter {
       if (!staged) return save(ops)
       for (const [key, value] of ops) staged.set(key, value)
     }
+    /** A failed background write is dropped and logged, as the wallet's store does. */
+    const background = (ops: readonly KvOp[]) => {
+      try {
+        write(ops)
+      } catch (e) {
+        console.error("[fileStorage] write failed:", e)
+      }
+    }
     return {
       getItem: (key) => (staged?.has(key) ? (staged.get(key) as string | null) : (this.map[key] ?? null)),
       keys: () => {
@@ -65,22 +73,27 @@ export class FileStorageAdapter implements IStorageAdapter {
         }
         return [...keys]
       },
-      setItem: (key, value) => write([[key, value]]),
-      removeItem: (key) => write([[key, null]]),
+      setItem: (key, value) => background([[key, value]]),
+      removeItem: (key) => background([[key, null]]),
       commitTransaction: async (ops) => write(ops),
       batch: (fn) => {
         if (staged) {
           fn()
           return Promise.resolve()
         }
-        staged = new Map()
+        const pending = new Map<string, string | null>()
+        staged = pending
         try {
           fn()
-          save([...staged])
         } finally {
           staged = undefined
         }
-        return Promise.resolve()
+        try {
+          save([...pending])
+          return Promise.resolve()
+        } catch (e) {
+          return Promise.reject(e)
+        }
       },
       onCommit: (listener) => {
         listeners.add(listener)

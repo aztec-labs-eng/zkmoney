@@ -120,7 +120,7 @@ export function kvContract(
     })
 
     if (failing) {
-      it("drops a failed write from reads and tells no listener", async () => {
+      it("drops a failed write from reads, throws only from a batch or transaction, and tells no listener", async () => {
         const kv = await open()
         await kv.commitTransaction([["f", "1"]])
         const heard: string[] = []
@@ -128,16 +128,11 @@ export function kvContract(
           ops.forEach(([key]) => key.startsWith("f") && heard.push(key)),
         )
         failing(true)
-        const attempt = async (write: () => void | Promise<void>) => {
-          try {
-            await write()
-          } catch {
-            // Expected: the save fails.
-          }
-        }
-        await attempt(() => kv.setItem("f", "2"))
-        await attempt(() => kv.batch(() => kv.setItem("f2", "2")))
-        await attempt(() => kv.commitTransaction([["f3", "3"]]))
+        // A background write never throws; a batch or transaction rejects.
+        expect(() => kv.setItem("f", "2")).not.toThrow()
+        const batched = kv.batch(() => kv.setItem("f2", "2"))
+        await expect(batched).rejects.toThrow()
+        await expect(kv.commitTransaction([["f3", "3"]])).rejects.toThrow()
         failing(false)
         await kv.commitTransaction([])
         off()
