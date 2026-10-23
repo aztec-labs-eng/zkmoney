@@ -25,7 +25,7 @@ esac
 case "${ENV}" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging|prod) BUCKET="obsidion-tfstate-${ENV}" ;;
-  playground) BUCKET="${PLAYGROUND_STATE_BUCKET:?}" ;;
+  playground) BUCKET="$(jq -r .stateBucket "${TARGET_FILE}")" ;;
   *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
 esac
 
@@ -35,7 +35,7 @@ export TF_DATA_DIR="${PWD}/.deploy-state/terraform/${TARGET_PROFILE_PREFIX}"
 export TF_VAR_installation="${TARGET_INSTALLATION}"
 if [ -n "${TARGET_INSTALLATION}" ]; then
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
-  export TF_VAR_aws_account_id="${PLAYGROUND_AWS_ACCOUNT_ID:?}"
+  export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
   export TF_VAR_aws_region="${AWS_REGION}"
   export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 else

@@ -55,6 +55,13 @@ export function resolveTarget(
       terraformRoot: "zkmoney-app",
     }
   }
+  env = {
+    PLAYGROUND_AWS_ACCOUNT_ID: "537528034684",
+    PLAYGROUND_STATE_BUCKET: "zkmoney-tfstate-dev",
+    ...Object.fromEntries(
+      Object.entries(env).filter(([, value]) => value !== "" && value !== undefined),
+    ),
+  }
   const installation = /^playground\/([a-z](?:[a-z0-9-]{0,18}[a-z0-9])?)$/.exec(selection)?.[1]
   if (!installation)
     throw new Error("Target must be dev, staging, prod, or playground/<installation>")

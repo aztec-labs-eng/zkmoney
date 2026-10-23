@@ -7,9 +7,12 @@ terraform {
     encrypt      = true
   }
 }
-variable "aws_account_id" { type = string }
+variable "aws_account_id" {
+  type    = string
+  default = "537528034684"
+}
 variable "existing_oidc_provider_arn" {
-  default = null
+  default = "arn:aws:iam::537528034684:oidc-provider/token.actions.githubusercontent.com"
   type    = string
 }
 variable "github_repo" { default = "aztec-labs-eng/obsidion-wallet" }

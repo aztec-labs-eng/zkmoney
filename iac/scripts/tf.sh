@@ -48,7 +48,7 @@ case "$ENV" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging) BUCKET="obsidion-tfstate-staging" ;;
   prod) BUCKET="obsidion-tfstate-prod" ;;
-  playground) BUCKET="${PLAYGROUND_STATE_BUCKET:?}" ;;
+  playground) BUCKET="$(jq -r .stateBucket "${TARGET_FILE}")" ;;
 esac
 
 DIR="$REPO_ROOT/iac/$(jq -r .terraformRoot "${TARGET_FILE}")"
@@ -56,7 +56,7 @@ KEY="$(jq -r .stateKey "${TARGET_FILE}")"
 if [ -n "${TARGET_INSTALLATION}" ]; then
   export TF_VAR_installation="${TARGET_INSTALLATION}"
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
-  export TF_VAR_aws_account_id="${PLAYGROUND_AWS_ACCOUNT_ID:?}"
+  export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
   export TF_VAR_aws_region="${AWS_REGION}"
   export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 fi
