@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "@aztec/aztec": "5.2.0",
+    "@aztec/bb.js": "5.2.0"
+  }
+}

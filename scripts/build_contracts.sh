@@ -168,9 +168,24 @@ SEARCH_ROOTS=()
 [[ -d "vendor/oxide/noir-projects/oxide_token_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/oxide_token_contract")
 [[ -d "vendor/oxide/noir-projects/broadcaster_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/broadcaster_contract")
 
+# `aztec compile` arguments for a contract package.
+#
+# The vendored oxide contracts must match oxide's deploy compile flags
+# exactly so the bytecode (and therefore the contract class id) matches the
+# on-chain instances deployed by oxide's pipeline. oxide compiles every
+# contract with `--inliner-aggressiveness 0` (`build_contract` in
+# vendor/oxide/noir-projects/bootstrap.sh, invoked by deploy/build.sh).
+compile_args() {
+  if [[ "$1" == "oxide_token_contract" || "$1" == "broadcaster_contract" ]]; then
+    echo "--silence-warnings --inliner-aggressiveness 0"
+  else
+    echo "--silence-warnings"
+  fi
+}
+
+PACKAGE_DIRS=()
 for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
-  PKG_TYPE=$(get_nargo_type "$NARGO_FILE")
 
   # Skip if we're targeting a specific contract and this isn't it
   if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
@@ -195,6 +210,34 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     continue
   fi
 
+  PACKAGE_DIRS+=("$CONTRACT_DIR")
+done
+
+# NOIR_NIX=1 compiles NIX_CONTRACTS, the slowest to compile, with Nix in Docker
+# (packages/contracts/nix), reusing a build of the same inputs from this
+# machine's Nix store or the Nimbus cache. Codegen and the copy below run as for
+# every other package. See docs/conventions/noir-nix-build.md.
+NIX_CONTRACTS=(oxide_token_contract claim_fpc broadcaster_contract test_token)
+NIX_BUILT=()
+if [[ "${NOIR_NIX:-0}" == "1" ]]; then
+  NIX_SPEC=""
+  for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
+    CONTRACT_NAME=$(basename "$CONTRACT_DIR")
+    if [[ " ${NIX_CONTRACTS[*]} " == *" $CONTRACT_NAME "* ]]; then
+      ARGS=$(compile_args "$CONTRACT_NAME")
+      NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\",\"args\":[\"${ARGS// /\",\"}\"]}"
+      NIX_BUILT+=("$CONTRACT_NAME")
+    fi
+  done
+  if [[ -n "$NIX_SPEC" ]]; then
+    echo "Compiling with Nix: ${NIX_BUILT[*]}"
+    "$REPO_ROOT/packages/contracts/nix/build.sh" "[$NIX_SPEC]"
+  fi
+fi
+
+for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
+  PKG_TYPE=$(get_nargo_type "$CONTRACT_DIR/Nargo.toml")
+
   echo "============================================================"
   if [[ "$PKG_TYPE" == "contract" ]]; then
     echo "Compiling contract in: $CONTRACT_DIR"
@@ -216,16 +259,11 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # Compile the Noir contract with VERSION environment variable.
     # Retry to absorb transient github.com 5xx during nargo's git fetch of
     # Aztec / Noir dependencies (see `with_retry` header above).
-    #
-    # The vendored oxide contracts must match oxide's deploy compile flags
-    # exactly so the bytecode (and therefore the contract class id) matches the
-    # on-chain instances deployed by oxide's pipeline. oxide compiles every
-    # contract with `--inliner-aggressiveness 0` (`build_contract` in
-    # vendor/oxide/noir-projects/bootstrap.sh, invoked by deploy/build.sh).
-    if [[ "$CONTRACT_NAME" == "oxide_token_contract" || "$CONTRACT_NAME" == "broadcaster_contract" ]]; then
-      with_retry env VERSION=$VERSION aztec compile --silence-warnings --inliner-aggressiveness 0
+    if [[ " ${NIX_BUILT[*]} " == *" $CONTRACT_NAME "* ]]; then
+      echo "Compiled with Nix: $CONTRACT_DIR/target"
     else
-      with_retry env VERSION=$VERSION aztec compile --silence-warnings
+      # shellcheck disable=SC2046
+      with_retry env VERSION=$VERSION aztec compile $(compile_args "$CONTRACT_NAME")
     fi
 
     # Postprocess the Noir contract, generates the VKEYS

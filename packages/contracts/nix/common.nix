@@ -1,0 +1,84 @@
+# Pins and helpers shared by default.nix and lock.nix.
+let
+  pkgs =
+    import
+      (fetchTarball {
+        # nixos-26.05, 2026-10-06
+        url = "https://github.com/NixOS/nixpkgs/archive/b25309931cfda5f0b8805f462a29897eeae50168.tar.gz";
+        sha256 = "1svxsx57g7x76cjsgpw5vvg0l194mshk57fdvdqqgd5xdy0ari58";
+      })
+      {
+        # One system for every machine, so all of them share one set of cache keys. docker.sh runs the
+        # container as linux/amd64 for the same reason.
+        system = "x86_64-linux";
+        config = { };
+        overlays = [ ];
+      };
+  inherit (pkgs) lib;
+
+  normalize =
+    path:
+    lib.concatStringsSep "/" (
+      lib.foldl' (
+        acc: part:
+        if part == "" || part == "." then
+          acc
+        else if part == ".." then
+          lib.init acc
+        else
+          acc ++ [ part ]
+      ) [ ] (lib.splitString "/" path)
+    );
+
+  manifest =
+    root: dir: builtins.fromTOML (builtins.readFile (root + "/${if dir == "" then "" else "${dir}/"}Nargo.toml"));
+  dependencies = root: dir: lib.attrValues ((manifest root dir).dependencies or { });
+in
+{
+  inherit pkgs lib;
+  repo = ../../..;
+  lock = lib.importJSON ./lock.json;
+
+  # One fixed-output fetch for every tarball aztec-toolchain/package-lock.json names, so a cold build asks a cache
+  # about one path rather than one per package.
+  aztecNpmDeps =
+    hash:
+    pkgs.fetchNpmDeps {
+      name = "aztec-toolchain-npm-deps";
+      src = ./aztec-toolchain;
+      inherit hash;
+    };
+
+  # The directory nargo clones a git dependency to under ~/nargo: the URL without its scheme or a trailing slash,
+  # then the tag. Two spellings of one URL are two clones there, so they are two keys here.
+  gitKey =
+    dep:
+    assert lib.assertMsg (dep ? tag) "nargo git dependency ${dep.git} has no tag";
+    "${lib.removeSuffix "/" (lib.last (lib.splitString "://" dep.git))}/${dep.tag}";
+
+  # The directories a package compiles from (itself and its `path` dependencies, transitively) under root, and the
+  # git dependencies their manifests name.
+  closure =
+    root: dir:
+    let
+      dirs = map (x: x.key) (
+        builtins.genericClosure {
+          startSet = [ { key = normalize dir; } ];
+          operator =
+            { key }: map (d: { key = normalize "${key}/${d.path}"; }) (lib.filter (d: d ? path) (dependencies root key));
+        }
+      );
+    in
+    {
+      inherit dirs;
+      gits = lib.unique (lib.concatMap (d: lib.filter (dep: dep ? git) (dependencies root d)) dirs);
+    };
+
+  fetchGitDep =
+    entry:
+    pkgs.fetchFromGitHub {
+      inherit (entry) owner repo hash;
+      rev = entry.tag;
+      sparseCheckout = entry.sparseCheckout or [ ];
+    };
+}
