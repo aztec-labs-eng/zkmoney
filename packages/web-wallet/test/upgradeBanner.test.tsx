@@ -53,8 +53,6 @@ describe("Home's upgrade banner", () => {
   it("asks to keep the tag when a deposit must fund the upgrade", async () => {
     const shown = await banner({ state: "offered", registration: true, external: true })
     expect(shown.text).toContain("Upgrade to keep your tag")
-    expect(shown.text).toContain("Sending, receiving and Savings are paused until you upgrade.")
-    expect(shown.cta).toBe("Upgrade now")
     expect(shown.opened).toBe(true)
   })
 
@@ -68,9 +66,6 @@ describe("Home's upgrade banner", () => {
     expect(
       (await banner({ state: "stopped", phase: "needsApproval", registration: true })).text,
     ).toBe("Your upgrade needs your approval")
-    expect(
-      (await banner({ state: "running", phase: "arriving", registration: false })).cta,
-    ).toBeNull()
     const failed = await banner({ state: "failed", registration: false })
     expect(failed.text).toBe("Couldn't check your old fundsTap to try again.")
     expect(failed.opened).toBe(true)

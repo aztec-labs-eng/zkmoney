@@ -115,7 +115,7 @@ export function upgradeBannerCopy(
 ): { title: string; body?: string; cta?: string } | null {
   switch (status.state) {
     case "offered":
-      // Every action waits on an offered upgrade (actionGate.ts), so the banner says so.
+      // actionGate.ts blocks every action while an upgrade is offered.
       return {
         title: status.external
           ? depositToUpgradeCopy.bannerTitle
