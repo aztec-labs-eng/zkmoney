@@ -13,7 +13,12 @@
 // supplies the enclave the migration burn is co-signed against.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
-import type { OxideEnvProfile, OxideEnvTuple, OxideFeature } from "../types/index.js"
+import type {
+  OxideEnvProfile,
+  OxideEnvTuple,
+  OxideFeature,
+  OxideTokenImmutablesData,
+} from "../types/index.js"
 import {
   bridgeByToken,
   deploymentOfTuples,
@@ -311,6 +316,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     bridgeKey: optionalString(entry.key),
     bridgeId: optionalString(entry.bridgeId),
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
+    l2TokenImmutables: parseTokenImmutables(entry.l2TokenImmutables, entry.portal),
     enclaveUrl: requireHttpUrl(entry.enclaveUrl, "enclaveUrl"),
     pcr0: optionalString(entry.pcr0) ?? "",
     rollupVersion: requirePattern(entry.rollupVersion, /^\d+$/, "rollupVersion"),
@@ -354,6 +360,47 @@ export function parseDeployment(entry: Record<string, unknown>): {
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+function parseTokenImmutables(
+  value: unknown,
+  portal: unknown,
+): Readonly<OxideTokenImmutablesData> | undefined {
+  if (value === undefined) return undefined
+  const field = "l2TokenImmutables"
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
+  }
+  const tokenPortal = requireNonZeroL1Address(value.portal, `${field}.portal`)
+  if (typeof portal !== "string" || tokenPortal.toLowerCase() !== portal.toLowerCase()) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field}.portal differs from portal`)
+  }
+  const teeRegistry = requireNonZeroL1Address(value.teeRegistry, `${field}.teeRegistry`)
+  const text = (key: "name" | "symbol"): string => {
+    const text = value[key]
+    if (typeof text !== "string" || new TextEncoder().encode(text).length > 31) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: ${field}.${key} must be a string of at most 31 UTF-8 bytes`,
+      )
+    }
+    return text
+  }
+  const decimals = value.decimals
+  if (typeof decimals !== "number" || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field}.decimals must fit in a u8`)
+  }
+  const maxNoteAmount = requirePattern(value.maxNoteAmount, /^(0|[1-9]\d*)$/, `${field}.maxNoteAmount`)
+  if (BigInt(maxNoteAmount) >= (1n << 128n)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field}.maxNoteAmount must fit in a u128`)
+  }
+  return Object.freeze({
+    portal: tokenPortal,
+    teeRegistry,
+    name: text("name"),
+    symbol: text("symbol"),
+    decimals,
+    maxNoteAmount,
+  })
 }
 
 const isStringRecord = (value: unknown): value is Record<string, string> =>

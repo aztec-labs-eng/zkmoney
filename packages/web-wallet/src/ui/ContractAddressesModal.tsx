@@ -36,6 +36,7 @@ type TupleNonAddress =
   | "bridgeKey"
   | "bridgeId"
   | "features"
+  | "l2TokenImmutables"
 
 const OXIDE_CHAIN = {
   portal: "L1",

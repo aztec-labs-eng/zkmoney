@@ -1,5 +1,4 @@
-// A counterfactual oxide token needs its immutables in every PXE that calls it. They are not in the
-// deployment manifest, so a wallet reads them from the token's L1 portal.
+// A counterfactual oxide token needs its address-bound immutables in every PXE that calls it.
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 

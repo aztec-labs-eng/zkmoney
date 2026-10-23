@@ -153,6 +153,16 @@ export interface OxideFeature {
   contracts: Readonly<Record<string, string>>
 }
 
+/** The L2 token's address-bound values, serialized by the bridge publisher. */
+export interface OxideTokenImmutablesData {
+  portal: string
+  teeRegistry: string
+  name: string
+  symbol: string
+  decimals: number
+  maxNoteAmount: string
+}
+
 export interface OxideEnvTuple {
   /** The deployment's `label` (its SSM scope and fleet name). */
   version: string
@@ -186,6 +196,8 @@ export interface OxideEnvTuple {
   bridgeId?: string
   /** L2 oxide-token address (32-byte hex). */
   l2Token: string
+  /** The published L2 token values; its name and symbol may differ from the underlying ERC-20. */
+  l2TokenImmutables?: Readonly<OxideTokenImmutablesData>
   /** Public TEE proxy /rpc endpoint for this version's enclave. */
   enclaveUrl: string
   pcr0: string
