@@ -67,6 +67,7 @@ vi.mock("../src/features/notifications/notifications", async () => {
     processing: new Map(),
     registrations: [],
     operations: { ended, running },
+    loaded: true,
   }))
   return {
     notificationSources: () => sources,

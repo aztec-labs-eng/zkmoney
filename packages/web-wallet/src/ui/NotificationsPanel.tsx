@@ -200,11 +200,11 @@ export function useNotificationList(scope?: NotificationScope) {
         events,
         now,
       ).filter((e) => !scope || scope.entry(e))
-      return { running, entries, state }
+      return { running, entries, state, sourcesLoaded: sources.loaded }
     },
     [scope],
   )
-  const { running, entries, state } = useStore(bell(), select)
+  const { running, entries, state, sourcesLoaded } = useStore(bell(), select)
   const loaded = useStore(operationsLoaded)
   const dismiss = useCallback((id: string) => {
     const operationId = operationIdOf(id)
@@ -241,7 +241,7 @@ export function useNotificationList(scope?: NotificationScope) {
   return {
     entries,
     running,
-    hydrated: loaded,
+    hydrated: loaded && sourcesLoaded,
     unreadCount: entries.filter((e) => !e.read).length,
     dismiss,
     opened,
