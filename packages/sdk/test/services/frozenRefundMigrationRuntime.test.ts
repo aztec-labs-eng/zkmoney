@@ -161,6 +161,28 @@ describe("FrozenRefundMigrationRuntime", () => {
     }
   })
 
+  it("accepts any Aztec 5 source node and refuses another major", async () => {
+    const validate = (nodeVersion: string) => {
+      const { runtime: r, options } = runtime()
+      const { address } = options.token
+      Object.assign(options.portal, {
+        getL2Portal: async () => address,
+        getRollup: async () => address,
+        getRollupVersion: async () => 1n,
+        isFrozen: async () => true,
+      })
+      options.node.getNodeInfo.mockResolvedValue({
+        nodeVersion,
+        rollupVersion: 1,
+        l1ContractAddresses: { rollupAddress: address },
+      })
+      return r.validate(address.toString())
+    }
+    await expect(validate("5.3.0-nightly.20261022")).resolves.toBeUndefined()
+    await expect(validate("v5.2.0")).resolves.toBeUndefined()
+    await expect(validate("6.0.0")).rejects.toThrow("does not match its pinned proof generation")
+  })
+
   it("keeps a frozen deposit and a closed-tree unprocessed one, and drops one claimed before the freeze or refunded", async () => {
     h.classify.mockImplementation(async (_p, _i, _c, deposit: { messageLeafIndex: bigint }) => ({
       kind: ["frozen-deposit", "consumed", "refunded", "unprocessed-deposit"][
