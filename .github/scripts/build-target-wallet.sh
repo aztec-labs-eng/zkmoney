@@ -12,11 +12,7 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export VITE_CONFIG_EXPECTED_PROFILE_ID="$(jq -r .expectedProfileId "${TARGET_FILE}")"
   export VITE_ACCOUNT_SERVICE_URL="https://account.$(jq -r .domain "${TARGET_FILE}")"
   export VITE_WALLET_URL="$(jq -r .walletOrigin "${TARGET_FILE}")"
-  export VITE_NODE_URL="${NODE_URL:?NODE_URL required for playground}"
-  export VITE_V5_ARCHIVE_NODE_URL="${V5_ARCHIVE_NODE_URL:-}"
-  if [ "${MANIFEST_AZTEC_VERSION}" = v6 ]; then
-    : "${VITE_V5_ARCHIVE_NODE_URL:?V5_ARCHIVE_NODE_URL required for v6 migration}"
-  fi
+  export VITE_NODE_URL="${NODE_URL:?Set NODE_URL or PLYG_V5_NODE_URL for playground}"
   export VITE_ZKMONEY_API_URL=/svc/usage
 else
   [ "${VITE_ADMISSION_GATE:-}" = true ] || { echo "Canonical wallet deployments require admission" >&2; exit 1; }

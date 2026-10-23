@@ -13,7 +13,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 
-test("the build wrapper replaces inherited dev settings and passes both node URLs to the wallet build", () => {
+test("the build wrapper uses the playground node default or override instead of inherited dev settings", () => {
   const root = mkdtempSync(join(tmpdir(), "plyg-build-"))
   const repository = resolve(import.meta.dirname, "../../../..")
   const write = (path: string, content: string) => {
@@ -31,7 +31,7 @@ test("the build wrapper replaces inherited dev settings and passes both node URL
       cpSync(join(repository, file), join(root, file))
     }
     write("package.json", '{"type":"module"}')
-    write("packages/contracts/package.json", '{"dependencies":{"@aztec/aztec.js":"v6.0.0"}}')
+    write("packages/contracts/package.json", '{"dependencies":{"@aztec/aztec.js":"v5.2.0"}}')
     write("scripts/passkeys/assert-target.mjs", "")
     write(
       "bin/pnpm",
@@ -43,23 +43,29 @@ test("the build wrapper replaces inherited dev settings and passes both node URL
       PATH: `${root}/bin:${process.env.PATH}`,
       PLYG_AWS_ACCOUNT_ID: "123456789012",
       PLYG_STATE_BUCKET: "plyg-state",
-      MANIFEST_AZTEC_VERSION: "v6",
-      NODE_URL: "https://v6.example.com",
-      V5_ARCHIVE_NODE_URL: "https://v5-archive.example.com",
+      MANIFEST_AZTEC_VERSION: "v5",
+      NODE_URL: "",
+      PLYG_V5_NODE_URL: "https://v5.example.com",
       VITE_NODE_URL: "https://wrong-dev.example.com",
       VITE_PASSKEY_RP_ID: "dev.zk.money",
     }
-    const built = spawnSync(
-      "bash",
-      [".github/scripts/build-target-wallet.sh", "playground/abcdefgh"],
-      { cwd: root, env, encoding: "utf8" },
-    )
-    assert.equal(built.status, 0, built.stderr)
-    const baked = JSON.parse(readFileSync(join(root, "build-env.json"), "utf8"))
-    assert.equal(baked.VITE_NODE_URL, "https://v6.example.com")
-    assert.equal(baked.VITE_V5_ARCHIVE_NODE_URL, "https://v5-archive.example.com")
+    const build = (nodeUrl: string) => {
+      const built = spawnSync(
+        "bash",
+        [".github/scripts/build-target-wallet.sh", "playground/abcdefgh"],
+        { cwd: root, env: { ...env, NODE_URL: nodeUrl }, encoding: "utf8" },
+      )
+      assert.equal(built.status, 0, built.stderr)
+      return JSON.parse(readFileSync(join(root, "build-env.json"), "utf8"))
+    }
+    const baked = build("")
+    assert.equal(baked.NODE_URL, "https://v5.example.com")
+    assert.equal(baked.VITE_NODE_URL, baked.NODE_URL)
     assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
     assert.equal(baked.VITE_CONFIG_EDITOR, "true")
+    const overridden = build("https://other-rollup.example.com")
+    assert.equal(overridden.NODE_URL, "https://other-rollup.example.com")
+    assert.equal(overridden.VITE_NODE_URL, overridden.NODE_URL)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

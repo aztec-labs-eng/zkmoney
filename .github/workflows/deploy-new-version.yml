@@ -45,9 +45,6 @@ on:
       node_url:
         required: false
         type: string
-      v5_archive_node_url:
-        required: false
-        type: string
       target:
         required: true
         type: string
@@ -154,12 +151,9 @@ jobs:
           REF: ${{ github.ref }}
           TARGET: ${{ inputs.target }}
           BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
-          PLYG_NODE: ${{ inputs.node_url }}
           PLYG_MANIFEST: ${{ inputs.oxide_manifest_url }}
           PLYG_PORTAL: ${{ inputs.oxide_portal }}
           PLYG_GENERATION: ${{ inputs.manifest_aztec_version }}
-          PLYG_ARCHIVE: ${{ inputs.v5_archive_node_url }}
-          DEPLOY_WEB: ${{ inputs.web_wallet }}
         run: |
           if [ "$BOOTSTRAP_INFRA" = true ] && { [ "${TARGET%%/*}" != dev ] && [ "${TARGET%%/*}" != playground ] || [ "${{ inputs.infra }}" != true ] || [ "${{ inputs.backend }}" = true ]; }; then
             echo "::error::bootstrap_infra requires dev or playground infra without backend"
@@ -169,12 +163,9 @@ jobs:
             playground/*)
               [[ "$REF" == refs/heads/* ]] || { echo "Playground requires a branch" >&2; exit 1; }
               [[ "${TARGET#playground/}" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid deployment name" >&2; exit 1; }
-              : "${PLYG_NODE:?node_url required}" "${PLYG_MANIFEST:?oxide_manifest_url required}" "${PLYG_PORTAL:?oxide_portal required}" "${PLYG_GENERATION:?manifest_aztec_version required}"
+              : "${PLYG_MANIFEST:?oxide_manifest_url required}" "${PLYG_PORTAL:?oxide_portal required}" "${PLYG_GENERATION:?manifest_aztec_version required}"
               source_generation="$(node --input-type=module -e 'import { generationForSource } from "./packages/tooling/deployctl/src/target.ts"; console.log(generationForSource(process.cwd()))')"
               [ "$PLYG_GENERATION" = "$source_generation" ] || { echo "Generation must match the source branch" >&2; exit 1; }
-              if [ "$PLYG_GENERATION" = v6 ] && [ "$DEPLOY_WEB" = true ]; then
-                : "${PLYG_ARCHIVE:?v5_archive_node_url required for v6 migration}"
-              fi
               ;;
             dev)
               [[ "$REF" == refs/heads/* ]] || { echo "::error::dev requires a branch ref"; exit 1; }
@@ -213,16 +204,27 @@ jobs:
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 60
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
+      node_url: ${{ steps.node.outputs.node_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24.22.1"
+
+      - name: Resolve playground node URL
+        if: startsWith(inputs.target, 'playground/')
+        id: node
+        env:
+          PLYG_V5_NODE_URL: ${{ vars.PLYG_V5_NODE_URL }}
+        run: |
+          source .github/scripts/target-env.sh "${REQUESTED_TARGET}"
+          : "${NODE_URL:?Set node_url or the playground variable PLYG_V5_NODE_URL}"
+          printf 'NODE_URL=%s\n' "$NODE_URL" >> "$GITHUB_ENV"
+          printf 'node_url=%s\n' "$NODE_URL" >> "$GITHUB_OUTPUT"
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -403,11 +405,10 @@ jobs:
     env:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
-      NODE_URL: ${{ inputs.node_url }}
+      NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -439,8 +440,8 @@ jobs:
 
       - name: Build + push
         run: >-
-          packages/tooling/deployctl/bin/deployctl backend deploy
-          --target "${REQUESTED_TARGET}" --build-only
+          packages/tooling/deployctl/bin/deployctl backend deploy --target "${REQUESTED_TARGET}"
+          --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
@@ -460,11 +461,10 @@ jobs:
     env:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
-      NODE_URL: ${{ inputs.node_url }}
+      NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -549,11 +549,10 @@ jobs:
     env:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
-      NODE_URL: ${{ inputs.node_url }}
+      NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 60
     steps:
       # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
@@ -628,9 +627,9 @@ jobs:
           # The address source; the endpoint vars below are optional per-field overrides.
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
-          VITE_NODE_URL: ${{ inputs.node_url || secrets.WEB_WALLET_NODE_URL }}
+          VITE_NODE_URL:
+            ${{ needs.prepare.outputs.node_url || inputs.node_url || secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
-          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT:
@@ -700,11 +699,10 @@ jobs:
     env:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
-      NODE_URL: ${{ inputs.node_url }}
+      NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 30
     outputs:
       version: ${{ steps.publish.outputs.version }}
@@ -760,11 +758,10 @@ jobs:
     env:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
-      NODE_URL: ${{ inputs.node_url }}
+      NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     concurrency:
       group: deploy-backend-${{ inputs.target }}
       cancel-in-progress: false
@@ -788,8 +785,8 @@ jobs:
         env:
           CONFIG_VERSION: ${{ needs['publish-profile'].outputs.version }}
         run: >-
-          packages/tooling/deployctl/bin/deployctl backend deploy
-          --target "${REQUESTED_TARGET}" --roll-only
+          packages/tooling/deployctl/bin/deployctl backend deploy --target "${REQUESTED_TARGET}"
+          --roll-only
 
   publish-web:
     name: Publish web wallet (${{ inputs.target }})
@@ -807,11 +804,10 @@ jobs:
     env:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
-      NODE_URL: ${{ inputs.node_url }}
+      NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     concurrency:
       group: deploy-web-${{ inputs.target }}
       cancel-in-progress: false
@@ -864,11 +860,10 @@ jobs:
     env:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
-      NODE_URL: ${{ inputs.node_url }}
+      NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

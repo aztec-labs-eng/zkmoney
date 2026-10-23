@@ -109,8 +109,7 @@ export function resolveTarget(
     assets: [],
     l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
     shared: { l1ChainId: 11155111, xmtpEnv: "dev" },
-    nodeUrl: endpoint(env.NODE_URL, "Aztec node URL"),
-    v5ArchiveNodeUrl: endpoint(env.V5_ARCHIVE_NODE_URL, "v5 archive node URL"),
+    nodeUrl: endpoint(env.NODE_URL || env.PLYG_V5_NODE_URL, "Aztec node URL"),
     oxide: { manifestUrl: endpoint(env.OXIDE_MANIFEST_URL, "Oxide manifest URL"), portal },
   }
 }

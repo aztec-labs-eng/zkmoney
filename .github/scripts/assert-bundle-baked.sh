@@ -26,7 +26,3 @@ check "${WEB_WALLET_L1_RPC_URL:?WEB_WALLET_L1_RPC_URL not set}" "L1 RPC URL"
 [ "${WEB_WALLET_PREDICATE_DISABLED:-}" = true ] ||
   [ -z "${WEB_WALLET_PREDICATE_VERIFICATION_HASH:-}" ] ||
   check "${WEB_WALLET_PREDICATE_VERIFICATION_HASH}" "Predicate verification hash"
-
-if [[ "${REQUESTED_TARGET:-}" == playground/* ]] && [ "${MANIFEST_AZTEC_VERSION:-}" = v6 ]; then
-  check "${V5_ARCHIVE_NODE_URL:?V5_ARCHIVE_NODE_URL required}" "v5 archive node URL"
-fi

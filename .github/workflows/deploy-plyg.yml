@@ -18,13 +18,10 @@ on:
         description: "Generation matching the selected source branch"
         required: true
         type: choice
-        options: [v5, v6]
+        options: [v5]
+        default: v5
       node_url:
-        description: "Active Aztec node URL"
-        required: true
-        type: string
-      v5_archive_node_url:
-        description: "Historical v5 archive node URL (required for v6 migration)"
+        description: "Aztec node override (defaults to playground's PLYG_V5_NODE_URL)"
         required: false
         type: string
       infra:
@@ -60,7 +57,6 @@ jobs:
       oxide_portal: ${{ inputs.oxide_portal }}
       manifest_aztec_version: ${{ inputs.manifest_aztec_version }}
       node_url: ${{ inputs.node_url }}
-      v5_archive_node_url: ${{ inputs.v5_archive_node_url }}
       infra: ${{ inputs.infra }}
       contracts: ${{ inputs.contracts }}
       backend: ${{ inputs.backend }}
