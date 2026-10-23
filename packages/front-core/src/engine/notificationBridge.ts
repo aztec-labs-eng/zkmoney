@@ -3,6 +3,7 @@
  * record still in flight, and one entry per record's ending. A registration's deposit and its
  * funding burn are the registration's story; an upgrade's deposits are its run's.
  */
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   hiddenBehindOwnWithdrawal,
   type ActivityItem,
@@ -194,13 +195,20 @@ export function bridgeLiveId(item: BridgeActivityItem): string {
     : `bridge:sipaDeposit:${item.record.sipaAddress.toLowerCase()}:inflight`
 }
 
-/** One claim of a re-used address, from its sweep ledger. */
+/**
+ * One claim of a re-used address, from its sweep ledger. A sweep credits its row's token, the
+ * wallet token where it names none, never ETH; the record's own token may name a later funding.
+ */
 function claimOf(record: SIPADepositRecord, sweep: SIPASweep): BridgeActivityItem {
   return {
     kind: "bridge.sipaDeposit",
     record: {
       ...record,
       phase: "claimed",
+      tokenAddress: sweep.tokenAddress,
+      tokenSymbol: sweep.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
+      tokenDecimals: sweep.tokenDecimals,
+      rowToken: undefined,
       inboxIndex: sweep.inboxIndex,
       sweepTxHash: sweep.sweepTxHash,
       netAmount: sweep.netAmount,
@@ -212,15 +220,23 @@ function claimOf(record: SIPADepositRecord, sweep: SIPASweep): BridgeActivityIte
   }
 }
 
+const tokenKey = (token: string | undefined) => token?.toLowerCase() ?? ""
+
 /**
  * Every ending a record reports: a deposit address paid more than once ends once per claim, so an
- * earlier claim keeps its entry when the address is paid again.
+ * earlier claim keeps its entry when the address is paid again. Another token's claims are that
+ * token's own deposit's.
  */
 function endings(item: BridgeActivityItem): BridgeActivityItem[] {
   if (item.kind !== "bridge.sipaDeposit") return [item]
   const { record } = item
+  const own = tokenKey(record.rowToken ?? record.tokenAddress)
   const current = record.phase === "claimed" ? record.inboxIndex : undefined
-  const earlier = (record.sweeps ?? []).filter((sweep) => sweep.inboxIndex !== current)
+  const earlier = (record.sweeps ?? []).filter(
+    (sweep) =>
+      sweep.inboxIndex !== current &&
+      (!sweep.tokenAddress || !own || tokenKey(sweep.tokenAddress) === own),
+  )
   return [...earlier.map((sweep) => claimOf(record, sweep)), item]
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { zeroAddress } from "viem"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
@@ -8,6 +9,7 @@ import type { OperationRecord } from "../../src/core/services/operations/Operati
 import type { PendingRegistrationRecord } from "../../src/core/services/registration/PendingRegistrationStore"
 import { WITHDRAWAL_PHASE_COPY } from "../../src/core/services/bridge/withdrawalCopy"
 import { LIVE_DEPOSIT_PHASES, LIVE_WITHDRAWAL_PHASES } from "../../src/engine/notificationBridge"
+import { isNativeEth } from "../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
   reorgEvent,
@@ -224,6 +226,22 @@ describe("bridge entries", () => {
       kind: "bridgeEnded",
       item: { record: { inboxIndex: "3", sweepTxHash: "0xs3" } },
     })
+  })
+
+  it("reports an earlier claim in the token it credited, whatever funded the address since", () => {
+    const first = { inboxIndex: "3", sweepTxHash: "0xs3", netAmount: (20n * E18).toString() }
+    const recovered = deposit({
+      phase: "recovered",
+      tokenAddress: zeroAddress,
+      tokenSymbol: "ETH",
+      sweeps: [first],
+    } as never)
+    const earlier = select(sources({ deposits: loaded([recovered]) })).find((e) =>
+      e.id.endsWith(":3:done"),
+    )!
+    expect(earlier.about).toMatchObject({ item: { record: { netAmount: first.netAmount } } })
+    const record = (earlier.about as { item: { record: SIPADepositRecord } }).item.record
+    expect(isNativeEth(record.tokenAddress)).toBe(false)
   })
 
   it("states a waiting deposit's reason on its live row once shown", () => {
