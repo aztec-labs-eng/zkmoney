@@ -301,7 +301,7 @@ describe("EndpointsModal", () => {
 
   it("a refused write stores nothing, says so and keeps the edits", async () => {
     h.overrides = { node: "https://old-node.example" }
-    h.isDefault = { node: false, l1Rpc: true, enclave: true }
+    h.isDefault = { node: false, sourceNode: true, l1Rpc: true, enclave: true }
     h.write.mockImplementation(() => ({ ok: false, reason: "storage" }))
     await mount()
     fill("node", "https://node.example")
@@ -336,7 +336,7 @@ describe("EndpointsModal", () => {
 
   it("clears an override through Use default on save", async () => {
     h.overrides = { node: "https://node.example", enclave: "https://enclave.example" }
-    h.isDefault = { node: false, l1Rpc: true, enclave: false }
+    h.isDefault = { node: false, sourceNode: true, l1Rpc: true, enclave: false }
     await mount()
     expect(useDefault("l1Rpc")).toBeUndefined()
     await act(async () => useDefault("node")!.click())
