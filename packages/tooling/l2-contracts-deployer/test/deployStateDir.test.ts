@@ -30,21 +30,21 @@ describe("resolveDeployStateDir", () => {
   it("keeps sibling installations and generations away from legacy resume state", () => {
     mkdirSync(join(legacyRoot, "testnet"), { recursive: true })
     writeFileSync(join(legacyRoot, "testnet/state.json"), '{"claim":"legacy"}')
-    vi.stubEnv("TARGET_INSTALLATION", "migration-a")
-    vi.stubEnv("TARGET_PROFILE_PREFIX", "playground-migration-a")
+    vi.stubEnv("TARGET_INSTALLATION", "migr-a")
+    vi.stubEnv("TARGET_PROFILE_PREFIX", "plyg-migr-a")
     vi.stubEnv("MANIFEST_AZTEC_VERSION", "v5")
     vi.stubEnv("OXIDE_PORTAL", "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
     const a5 = resolveDeployStateDir("testnet", stateRoot, [legacyRoot])
     vi.stubEnv("MANIFEST_AZTEC_VERSION", "v6")
     const a6 = resolveDeployStateDir("testnet", stateRoot, [legacyRoot])
-    vi.stubEnv("TARGET_INSTALLATION", "migration-b")
-    vi.stubEnv("TARGET_PROFILE_PREFIX", "playground-migration-b")
+    vi.stubEnv("TARGET_INSTALLATION", "migr-b")
+    vi.stubEnv("TARGET_PROFILE_PREFIX", "plyg-migr-b")
     const b6 = resolveDeployStateDir("testnet", stateRoot, [legacyRoot])
     expect(new Set([a5, a6, b6]).size).toBe(3)
     expect(a5).toBe(
       join(
         stateRoot,
-        "installations/playground-migration-a/v5/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/testnet",
+        "installations/plyg-migr-a/v5/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/testnet",
       ),
     )
     expect(readFileSync(join(legacyRoot, "testnet/state.json"), "utf8")).toContain("legacy")

@@ -19,24 +19,24 @@ resource "aws_acm_certificate_validation" "alb" {
 }
 module "core" {
   source                      = "../modules/app-tier/modules/core"
-  name_prefix                 = "obsidion-playground"
+  name_prefix                 = "obsidion-plyg"
   azs                         = ["${var.aws_region}a", "${var.aws_region}b"]
   alb_certificate_arn         = aws_acm_certificate_validation.alb.certificate_arn
   alb_ingress_prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
 }
 module "ecr" {
   source = "../modules/lib/ecr-repo"
-  name   = "obsidion-playground"
+  name   = "obsidion-plyg"
 }
 module "buildcache" {
   source               = "../modules/lib/ecr-repo"
-  name                 = "obsidion-playground-buildcache"
+  name                 = "obsidion-plyg-buildcache"
   image_tag_mutability = "MUTABLE"
   keep_image_count     = 10
 }
 module "bastion" {
   source      = "../modules/lib/bastion"
-  name_prefix = "obsidion-playground"
+  name_prefix = "obsidion-plyg"
   vpc_id      = module.core.vpc_id
   subnet_id   = module.core.private_subnet_ids[0]
 }
@@ -56,7 +56,7 @@ locals {
   }
 }
 resource "aws_ssm_parameter" "foundation" {
-  name  = "/obsidion/playground/facts/foundation"
+  name  = "/obsidion/plyg/facts/foundation"
   type  = "String"
   value = jsonencode(local.foundation)
 }

@@ -7,7 +7,7 @@ mock_provider "aws" {
   mock_resource "aws_acm_certificate" {
     defaults = {
       arn                       = "arn:aws:acm:eu-west-2:537528034684:certificate/11111111-1111-1111-1111-111111111111"
-      domain_validation_options = [{ domain_name = "*.migration-a.playground.zk.money", resource_record_name = "_mock.migration-a.playground.zk.money", resource_record_type = "CNAME", resource_record_value = "validation.example.com" }]
+      domain_validation_options = [{ domain_name = "*.migr-a.playground.zk.money", resource_record_name = "_mock.migr-a.playground.zk.money", resource_record_type = "CNAME", resource_record_value = "validation.example.com" }]
     }
   }
   mock_resource "aws_acm_certificate_validation" { defaults = { certificate_arn = "arn:aws:acm:eu-west-2:537528034684:certificate/11111111-1111-1111-1111-111111111111" } }
@@ -22,7 +22,7 @@ mock_provider "aws" {
   mock_resource "aws_acm_certificate" {
     defaults = {
       arn                       = "arn:aws:acm:us-east-1:537528034684:certificate/11111111-1111-1111-1111-111111111111"
-      domain_validation_options = [{ domain_name = "*.migration-a.playground.zk.money", resource_record_name = "_mock.migration-a.playground.zk.money", resource_record_type = "CNAME", resource_record_value = "validation.example.com" }]
+      domain_validation_options = [{ domain_name = "*.migr-a.playground.zk.money", resource_record_name = "_mock.migr-a.playground.zk.money", resource_record_type = "CNAME", resource_record_value = "validation.example.com" }]
     }
   }
   mock_resource "aws_acm_certificate_validation" { defaults = { certificate_arn = "arn:aws:acm:us-east-1:537528034684:certificate/11111111-1111-1111-1111-111111111111" } }
@@ -36,7 +36,7 @@ override_data {
 
 variables {
   aws_account_id                       = "537528034684"
-  installation                         = "migration-a"
+  installation                         = "migr-a"
   installation_listener_priority       = 1000
   profile_generation                   = "v5"
   account_service_track_deployed_image = false
@@ -47,15 +47,15 @@ variables {
 run "v5_installation" {
   command = plan
   assert {
-    condition     = module.app_tier.ecs_cluster_name == "playground" && output.ecr_url == "537528034684.dkr.ecr.eu-west-2.amazonaws.com/obsidion-playground"
+    condition     = module.app_tier.ecs_cluster_name == "obsidion-plyg" && output.ecr_url == "537528034684.dkr.ecr.eu-west-2.amazonaws.com/obsidion-plyg"
     error_message = "The installation must reuse the environment cluster."
   }
   assert {
-    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/playground/deployments/migration-a/account-service/"
+    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/plyg/deployments/migr-a/account-service/"
     error_message = "Runtime secrets must stay within this installation."
   }
   assert {
-    condition     = aws_ssm_parameter.fact["deploy/state-bucket"].name == "/obsidion/playground/deployments/migration-a/facts/deploy/state-bucket"
+    condition     = aws_ssm_parameter.fact["deploy/state-bucket"].name == "/obsidion/plyg/deployments/migr-a/facts/deploy/state-bucket"
     error_message = "Facts must be installation scoped."
   }
 }
@@ -81,11 +81,30 @@ override_module {
 run "sibling_installation" {
   command = plan
   variables {
-    installation                   = "migration-b"
+    installation                   = "migr-b"
     installation_listener_priority = 1002
   }
   assert {
-    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/playground/deployments/migration-b/account-service/" && output.secret_path_prefixes != run.v5_installation.secret_path_prefixes && output.alb_dns_name == run.v5_installation.alb_dns_name
+    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/plyg/deployments/migr-b/account-service/" && output.secret_path_prefixes != run.v5_installation.secret_path_prefixes && output.alb_dns_name == run.v5_installation.alb_dns_name
     error_message = "Sibling installations must have independent workloads on the same foundation."
   }
+}
+
+run "maximum_length_installation" {
+  command = plan
+  variables { installation = "abcdefgh" }
+  assert {
+    condition     = module.app_tier.web_wallet_proxy_function == "obsidion-plyg-abcdefgh-web-wallet-svc-proxy" && length("${module.app_tier.web_wallet_proxy_function}-lambda") <= 64
+    error_message = "The longest accepted installation must fit the proxy IAM role limit."
+  }
+  assert {
+    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/plyg/deployments/abcdefgh/account-service/"
+    error_message = "Secret namespaces must consistently use plyg."
+  }
+}
+
+run "reject_nine_character_installation" {
+  command = plan
+  variables { installation = "abcdefghi" }
+  expect_failures = [var.installation]
 }

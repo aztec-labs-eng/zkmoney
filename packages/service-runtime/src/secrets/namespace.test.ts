@@ -10,16 +10,28 @@ describe("installation secret namespaces", () => {
       pathPrefix({
         environment: "playground",
         service: "account-service",
-        namespace: "/obsidion/playground/deployments/migration-a",
+        namespace: "/obsidion/plyg/deployments/migr-a",
       }),
-    ).toBe("/obsidion/playground/deployments/migration-a/account-service/")
+    ).toBe("/obsidion/plyg/deployments/migr-a/account-service/")
   })
+  it("accepts the maximum installation name and rejects names beyond the limit", () => {
+    const opts = { environment: "playground" as const, service: "account-service" }
+    expect(pathPrefix({ ...opts, namespace: "/obsidion/plyg/deployments/abcdefgh" })).toBe(
+      "/obsidion/plyg/deployments/abcdefgh/account-service/",
+    )
+    for (const name of ["abcdefghi", "abcdefghijklmnopqrst", "a-"]) {
+      expect(() =>
+        pathPrefix({ ...opts, namespace: `/obsidion/plyg/deployments/${name}` }),
+      ).toThrow()
+    }
+  })
+
   it("rejects another tier, a parent namespace, and traversal", () => {
     for (const namespace of [
       "/obsidion/prod",
-      "/obsidion/playground/deployments/a/../b",
-      "/obsidion/playground/deployments",
-      "/obsidion/playground/deployments/a/common",
+      "/obsidion/plyg/deployments/a/../b",
+      "/obsidion/plyg/deployments",
+      "/obsidion/plyg/deployments/a/common",
     ]) {
       expect(() =>
         pathPrefix({ environment: "playground", service: "account-service", namespace }),
@@ -29,7 +41,7 @@ describe("installation secret namespaces", () => {
       pathPrefix({
         environment: "prod",
         service: "account-service",
-        namespace: "/obsidion/playground/deployments/a",
+        namespace: "/obsidion/plyg/deployments/a",
       }),
     ).toThrow()
     expect(() => pathPrefix({ environment: "dev", service: "../common" })).toThrow()

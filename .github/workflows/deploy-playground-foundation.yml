@@ -31,7 +31,7 @@ jobs:
       - name: Plan foundation
         working-directory: iac/playground-foundation
         run: |
-          terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}" -backend-config="key=iac/envs/playground/foundation/terraform.tfstate"
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}" -backend-config="key=iac/envs/plyg/foundation/terraform.tfstate"
           terraform plan -input=false -out=tfplan
       - name: Apply foundation
         if: ${{ !inputs.plan_only }}

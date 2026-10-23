@@ -62,9 +62,11 @@ export function resolveTarget(
       Object.entries(env).filter(([, value]) => value !== "" && value !== undefined),
     ),
   }
-  const installation = /^playground\/([a-z](?:[a-z0-9-]{0,18}[a-z0-9])?)$/.exec(selection)?.[1]
+  const installation = /^playground\/([a-z](?:[a-z0-9-]{0,6}[a-z0-9])?)$/.exec(selection)?.[1]
   if (!installation)
-    throw new Error("Target must be dev, staging, prod, or playground/<installation>")
+    throw new Error(
+      "Target must be dev, staging, prod, or playground/<installation> (1-8 lowercase slug characters)",
+    )
   if (!/^\d{12}$/.test(env.PLAYGROUND_AWS_ACCOUNT_ID ?? ""))
     throw new Error("PLAYGROUND_AWS_ACCOUNT_ID is required")
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.PLAYGROUND_STATE_BUCKET ?? ""))
@@ -72,7 +74,7 @@ export function resolveTarget(
   const selectedGeneration = generation ?? env.MANIFEST_AZTEC_VERSION ?? generationForSource(root)
   if (selectedGeneration !== generationForSource(root))
     throw new Error("MANIFEST_AZTEC_VERSION must match the checked-out source generation")
-  const prefix = `playground-${installation}`
+  const prefix = `plyg-${installation}`
   const domain = `${installation}.playground.zk.money`
   const portal = env.OXIDE_PORTAL?.toLowerCase()
   if (portal && !/^0x(?!0{40}$)[a-fA-F0-9]{40}$/.test(portal))
@@ -89,11 +91,11 @@ export function resolveTarget(
     generation: selectedGeneration,
     profilePrefix: prefix,
     resourcePrefix: `obsidion-${prefix}`,
-    ssmPrefix: `/obsidion/playground/deployments/${installation}`,
+    ssmPrefix: `/obsidion/plyg/deployments/${installation}`,
     awsAccountId: env.PLAYGROUND_AWS_ACCOUNT_ID!,
     awsRegion: region,
     stateBucket: env.PLAYGROUND_STATE_BUCKET,
-    stateKey: `iac/envs/playground/deployments/${installation}/terraform.tfstate`,
+    stateKey: `iac/envs/plyg/deployments/${installation}/terraform.tfstate`,
     terraformRoot: "playground-app",
     network: "testnet",
     domain,

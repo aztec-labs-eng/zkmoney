@@ -1,8 +1,8 @@
 variable "installation" {
   type = string
   validation {
-    condition     = can(regex("^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$", var.installation))
-    error_message = "Installation must be a lowercase slug of at most 20 characters."
+    condition     = can(regex("^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$", var.installation))
+    error_message = "Installation must be a lowercase slug of at most 8 characters."
   }
 }
 variable "profile_generation" {
@@ -17,12 +17,12 @@ variable "account_service_track_deployed_image" { default = true }
 variable "oidc_jwk_cron_track_deployed_image" { default = true }
 variable "zkmoney_api_track_deployed_image" { default = true }
 data "aws_ssm_parameter" "foundation" {
-  name            = "/obsidion/playground/facts/foundation"
+  name            = "/obsidion/plyg/facts/foundation"
   with_decryption = false
 }
 locals {
   domain = "${var.installation}.playground.zk.money"
-  prefix = "/obsidion/playground/deployments/${var.installation}"
+  prefix = "/obsidion/plyg/deployments/${var.installation}"
 }
 module "app_tier" {
   source                               = "../modules/app-tier"
@@ -55,7 +55,7 @@ module "app_tier" {
   origin_verify_enabled                = true
   l2_network                           = "testnet"
   account_service_chain_id             = "11155111"
-  address_registry_bucket_name         = "obsidion-playground-${var.installation}-address-registry"
+  address_registry_bucket_name         = "obsidion-plyg-${var.installation}-address-registry"
   enable_oidc_jwk_cron                 = true
   enable_zkmoney_api                   = true
   enable_config_service                = true
@@ -67,7 +67,7 @@ module "app_tier" {
   domain_owner_key_mode                = "raw"
   enable_account_service_profile       = true
   config_profile_generation            = var.profile_generation
-  config_expected_profile_id           = "playground-${var.installation}-${var.profile_generation}"
+  config_expected_profile_id           = "plyg-${var.installation}-${var.profile_generation}"
   account_service_track_deployed_image = var.account_service_track_deployed_image
   oidc_jwk_cron_track_deployed_image   = var.oidc_jwk_cron_track_deployed_image
   zkmoney_api_track_deployed_image     = var.zkmoney_api_track_deployed_image

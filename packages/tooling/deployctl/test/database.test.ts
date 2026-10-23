@@ -39,28 +39,31 @@ else if (args[0] === "ssm" && args[1] === "put-parameter") {
       SQL_CAPTURE: join(root, "sql"),
     }
     const script = resolve(import.meta.dirname, "../../../../iac/scripts/rds-bootstrap.sh")
-    for (const installation of ["migration-a", "migration-b"]) {
+    for (const installation of ["abcdefgh", "migr-b"]) {
       const result = spawnSync("bash", [script], {
         env: { ...env, TARGET_INSTALLATION: installation },
         encoding: "utf8",
       })
       assert.equal(result.status, 0, result.stderr)
     }
+    const tooLong = spawnSync("bash", [script], {
+      env: { ...env, TARGET_INSTALLATION: "abcdefghi" },
+      encoding: "utf8",
+    })
+    assert.notEqual(tooLong.status, 0)
+    assert.match(tooLong.stderr, /Invalid database installation/)
     const credentials = readFileSync(join(root, "ssm"), "utf8")
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line))
     assert.equal(credentials.length, 4)
-    for (const [i, installation] of ["migration-a", "migration-b"].entries()) {
+    for (const [i, installation] of ["abcdefgh", "migr-b"].entries()) {
       for (const [j, service] of ["account-service", "zkmoney-api"].entries()) {
         const credential = credentials[i * 2 + j]
-        const database = `playground_${installation.replaceAll("-", "_")}_${service.replaceAll(
-          "-",
-          "_",
-        )}`
+        const database = `plyg_${installation.replaceAll("-", "_")}_${service.replaceAll("-", "_")}`
         assert.equal(
           credential.name,
-          `/obsidion/playground/deployments/${installation}/${service}/DATABASE_URL`,
+          `/obsidion/plyg/deployments/${installation}/${service}/DATABASE_URL`,
         )
         const url = new URL(credential.value)
         assert.equal(url.username, database)
@@ -69,10 +72,7 @@ else if (args[0] === "ssm" && args[1] === "put-parameter") {
       }
     }
     const sql = readFileSync(join(root, "sql"), "utf8")
-    assert.match(
-      sql,
-      /REVOKE CONNECT ON DATABASE "playground_migration_a_account_service" FROM PUBLIC/,
-    )
+    assert.match(sql, /REVOKE CONNECT ON DATABASE "plyg_abcdefgh_account_service" FROM PUBLIC/)
     assert.match(sql, /CREATE ROLE "zkmoney_reporting" NOLOGIN/)
   } finally {
     rmSync(root, { recursive: true, force: true })

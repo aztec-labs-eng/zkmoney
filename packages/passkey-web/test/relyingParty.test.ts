@@ -5,22 +5,34 @@ import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../src/policy/relyi
 
 describe("deployment RP selection", () => {
   it("keeps one RP across generations and isolates sibling playground installations", () => {
-    const a = { VITE_PASSKEY_ENVIRONMENT: "playground", VITE_PASSKEY_INSTALLATION: "migration-a" }
-    expect(selectWebPasskeyRpId(a)).toBe("migration-a.playground.zk.money")
+    const a = { VITE_PASSKEY_ENVIRONMENT: "playground", VITE_PASSKEY_INSTALLATION: "migr-a" }
+    expect(selectWebPasskeyRpId(a)).toBe("migr-a.playground.zk.money")
     expect(selectWebPasskeyRpId({ ...a, VITE_NETWORK: "testnet", generation: "v6" })).toBe(
       selectWebPasskeyRpId(a),
     )
-    expect(selectWebPasskeyRpId({ ...a, VITE_PASSKEY_INSTALLATION: "migration-b" })).not.toBe(
+    expect(selectWebPasskeyRpId({ ...a, VITE_PASSKEY_INSTALLATION: "migr-b" })).not.toBe(
       selectWebPasskeyRpId(a),
     )
     expect(() =>
       assertWebPasskeyBuild({
         ...a,
-        VITE_WALLET_URL: "https://wallet.migration-b.playground.zk.money",
+        VITE_WALLET_URL: "https://wallet.migr-b.playground.zk.money",
       }),
     ).toThrow()
     expect(() => selectWebPasskeyRpId({ ...a, VITE_PASSKEY_ENVIRONMENT: "production" })).toThrow()
   })
+  it("accepts eight-character installation names and rejects longer or malformed names", () => {
+    const env = { VITE_PASSKEY_ENVIRONMENT: "playground" }
+    expect(selectWebPasskeyRpId({ ...env, VITE_PASSKEY_INSTALLATION: "abcdefgh" })).toBe(
+      "abcdefgh.playground.zk.money",
+    )
+    for (const installation of ["abcdefghi", "abcdefghijklmnopqrst", "a-", "A"]) {
+      expect(() =>
+        selectWebPasskeyRpId({ ...env, VITE_PASSKEY_INSTALLATION: installation }),
+      ).toThrow()
+    }
+  })
+
   it.each([
     ["production", "auth.zk.money"],
     ["dev", "dev.zk.money"],

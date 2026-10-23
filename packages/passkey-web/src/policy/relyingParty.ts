@@ -17,7 +17,7 @@ export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
   const installation = env.VITE_PASSKEY_INSTALLATION
   if (
     installation &&
-    (environment !== "playground" || !/^[a-z][a-z0-9-]{0,19}$/.test(installation))
+    (environment !== "playground" || !/^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$/.test(installation))
   ) {
     throw new Error("Named passkey installations require a valid playground installation")
   }

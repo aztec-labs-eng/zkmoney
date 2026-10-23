@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 _target_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 _target_selection="${1:?target required}"
-[[ "${_target_selection}" =~ ^(dev|staging|prod|playground/[a-z][a-z0-9-]{0,19})$ ]] || {
+[[ "${_target_selection}" =~ ^(dev|staging|prod|playground/[a-z]([a-z0-9-]{0,6}[a-z0-9])?)$ ]] || {
   echo "Invalid deployment target: ${_target_selection}" >&2; exit 1;
 }
-TARGET_FILE="${_target_root}/.deploy-state/targets/${_target_selection//\//-}.json"
+_target_key="${_target_selection//\//-}"
+_target_key="${_target_key/#playground-/plyg-}"
+TARGET_FILE="${_target_root}/.deploy-state/targets/${_target_key}.json"
 node "${_target_root}/packages/tooling/deployctl/src/cli.ts" resolve "${_target_selection}" "${TARGET_FILE}" || return 1
 TARGET="$(jq -r .target "${TARGET_FILE}")"
 TARGET_ENVIRONMENT="$(jq -r .environment "${TARGET_FILE}")"
@@ -19,4 +21,4 @@ if [ -n "${TARGET_INSTALLATION}" ]; then
   export OXIDE_PORTAL="$(jq -r '.oxide.portal // empty' "${TARGET_FILE}")"
   export PAYLINK_DOMAIN="$(jq -r .paylinkDomain "${TARGET_FILE}")"
 fi
-unset _target_root _target_selection
+unset _target_root _target_selection _target_key

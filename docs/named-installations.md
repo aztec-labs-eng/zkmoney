@@ -4,22 +4,22 @@ title: Playground installations and same-origin migration
 
 # Playground installations and same-origin migration
 
-Playground is an independent environment for multiple wallet installations. `playground/migration-a` owns its wallet, backend workloads, databases, secrets, config profiles, contract deployment namespace, and recovery state. Installations share playground's VPC, ALB, ECS cluster, ECR repositories, RDS server, and bastion. Playground never reads actual dev's foundation. Existing `dev`, `staging`, and `prod` targets retain their deployment behavior.
+Playground is an independent environment for multiple wallet installations. `playground/migr-a` owns its wallet, backend workloads, databases, secrets, config profiles, contract deployment namespace, and recovery state. Installations share playground's VPC, ALB, ECS cluster, ECR repositories, RDS server, and bastion. Playground never reads actual dev's foundation. Existing `dev`, `staging`, and `prod` targets retain their deployment behavior.
 
 ## Identity and inputs
 
-The installation name determines every namespace. There is no checked-in installation descriptor or registration step.
+Installation names are lowercase slugs of 1–8 characters, beginning with a letter and ending with a letter or digit. Generated resource, profile, database, secret, and state prefixes use `plyg`; the workflow/environment name and DNS zone remain `playground`. The installation name determines every namespace. There is no checked-in installation descriptor or registration step.
 
-| Property | `playground/migration-a` |
+| Property | `playground/migr-a` |
 | --- | --- |
-| Wallet origin | `https://wallet.migration-a.playground.zk.money` |
-| Passkey RP | `migration-a.playground.zk.money` |
-| Resource prefix | `obsidion-playground-migration-a` |
-| Secrets and facts | `/obsidion/playground/deployments/migration-a/` |
-| Profiles | `https://cdn.migration-a.playground.zk.money/profiles/<generation>/current.json` |
-| Profile IDs | `playground-migration-a-v5`, `playground-migration-a-v6` |
-| Terraform state key | `iac/envs/playground/deployments/migration-a/terraform.tfstate` |
-| Databases and login roles | `playground_migration_a_account_service`, `playground_migration_a_zkmoney_api` |
+| Wallet origin | `https://wallet.migr-a.playground.zk.money` |
+| Passkey RP | `migr-a.playground.zk.money` |
+| Resource prefix | `obsidion-plyg-migr-a` |
+| Secrets and facts | `/obsidion/plyg/deployments/migr-a/` |
+| Profiles | `https://cdn.migr-a.playground.zk.money/profiles/<generation>/current.json` |
+| Profile IDs | `plyg-migr-a-v5`, `plyg-migr-a-v6` |
+| Terraform state key | `iac/envs/plyg/deployments/migr-a/terraform.tfstate` |
+| Databases and login roles | `plyg_migr_a_account_service`, `plyg_migr_a_zkmoney_api` |
 
 `Deploy Playground` takes the installation name, Oxide manifest URL, Portal, manifest Aztec version (`v5` or `v6`), and active Aztec node URL. On v6 it also takes a **v5 archive node URL**: the active v6 node and historical v5 node are separate endpoints. The archive must serve the source rollup and retain the historical world state needed to prove frozen refunds. The selected source branch must match the generation input.
 
@@ -32,10 +32,10 @@ ALB priorities are derived from the installation name. A hash collision is repor
 Use Node 24, pnpm 9.14.4, Terraform 1.10 or newer, AWS CLI, and the normal contract toolchains. Playground uses the existing dev AWS account (`537528034684`) and Terraform state bucket (`zkmoney-tfstate-dev`), with independent state keys and foundation resources. Account permissions and quotas remain shared.
 
 1. Use the existing dev AWS account and state bucket; do not apply the actual dev application root for playground bring-up.
-2. Apply `iac/accounts/playground` from a workstation using `AWS_PROFILE=zkmoney-dev`. Initialize its backend with bucket `zkmoney-tfstate-dev` and key `iac/envs/playground/accounts/terraform.tfstate`. The root reuses the existing account GitHub OIDC provider. The account root creates the playground zone and deployment role; it does not create an AWS account.
+2. Apply `iac/accounts/playground` from a workstation using `AWS_PROFILE=zkmoney-dev`. Initialize its backend with bucket `zkmoney-tfstate-dev` and key `iac/envs/plyg/accounts/terraform.tfstate`. The root reuses the existing account GitHub OIDC provider. The account root creates the playground zone and deployment role; it does not create an AWS account.
 3. Delegate `playground.zk.money` to the resulting name servers through the usual DNS administration process.
 4. Create GitHub environment `playground`, allowing the v5 and v6 deployment branches. Set secret `AWS_DEPLOY_ROLE_PLAYGROUND` from the account root's role output. Configure the ordinary shared build settings, including `WEB_WALLET_L1_RPC_URL`, optional node API credentials, Google client ID, and screening settings. Installation domains, profiles, generation, and node selections are supplied by the workflow or derived from the installation name.
-5. Run `Deploy Playground Foundation`, review its plan, and dispatch with `plan_only=false` to apply. Its state is `iac/envs/playground/foundation/terraform.tfstate`. It publishes non-secret outputs under `/obsidion/playground/facts/foundation`.
+5. Run `Deploy Playground Foundation`, review its plan, and dispatch with `plan_only=false` to apply. Its state is `iac/envs/plyg/foundation/terraform.tfstate`. It publishes non-secret outputs under `/obsidion/plyg/facts/foundation`.
 
 The foundation root directly owns the shared resources. Each installation's `iac/playground-app` state consumes those outputs and owns its application resources. Default dev requires no bootstrap or foundation publication for playground to work. Shared module address changes use explicit `moved` blocks, so normal plans for existing tiers preserve their AWS identities.
 
@@ -44,14 +44,14 @@ The foundation root directly owns the shared resources. Each installation's `iac
 Seed independent installation secrets using the existing dev secret surface:
 
 ```sh
-AWS_PROFILE=zkmoney-dev iac/scripts/seed-secrets.sh playground/migration-a
+AWS_PROFILE=zkmoney-dev iac/scripts/seed-secrets.sh playground/migr-a
 ```
 
-Dispatch `Deploy Playground` from the v5 source branch with your installation and protocol inputs. For its first infrastructure apply, select infra only and `bootstrap_infra=true`. Then run `iac/scripts/rds-bootstrap.sh` on playground's bastion with `TIER=playground`, `TARGET_INSTALLATION=migration-a`, `AWS_REGION=eu-west-2`, and the RDS endpoint, port, and master-secret ARN from the installation root's outputs. This creates independent databases and roles and writes their own DATABASE_URL parameters. Fund and authorize this installation's deploy credentials through the usual procedure.
+Dispatch `Deploy Playground` from the v5 source branch with your installation and protocol inputs. For its first infrastructure apply, select infra only and `bootstrap_infra=true`. Then run `iac/scripts/rds-bootstrap.sh` on playground's bastion with `TIER=playground`, `TARGET_INSTALLATION=migr-a`, `AWS_REGION=eu-west-2`, and the RDS endpoint, port, and master-secret ARN from the installation root's outputs. This creates independent databases and roles and writes their own DATABASE_URL parameters. Fund and authorize this installation's deploy credentials through the usual procedure.
 
 Deploy infra, contracts, and backend with `bootstrap_generation=true`, initially leaving web off so the first profile exists before the wallet build. Then deploy the wallet. Subsequent normal deployments use the existing phase graph and profile promotion. Backend images remain immutable source-commit tags in playground's shared ECR repository; runtime profiles and secrets distinguish installations.
 
-Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION`, `NODE_URL`, `OXIDE_MANIFEST_URL`, and `OXIDE_PORTAL` with `AWS_PROFILE=zkmoney-dev`. On v6 also export `V5_ARCHIVE_NODE_URL`. `scripts/deployctl target resolve --target playground/migration-a` prints the derived identity. Use the normal root builds and `.github/scripts/build-target-wallet.sh playground/migration-a` before a workstation wallet publish.
+Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION`, `NODE_URL`, `OXIDE_MANIFEST_URL`, and `OXIDE_PORTAL` with `AWS_PROFILE=zkmoney-dev`. On v6 also export `V5_ARCHIVE_NODE_URL`. `scripts/deployctl target resolve --target playground/migr-a` prints the derived identity. Use the normal root builds and `.github/scripts/build-target-wallet.sh playground/migr-a` before a workstation wallet publish.
 
 ## Rehearse v5 to v6
 

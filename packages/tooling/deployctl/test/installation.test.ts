@@ -23,9 +23,9 @@ test("playground derives stable identity across generations and isolates sibling
       MANIFEST_AZTEC_VERSION: "v5",
     }
     generation(5)
-    const a5 = resolveTarget(root, "playground/migration-a", undefined, env)
+    const a5 = resolveTarget(root, "playground/migr-a", undefined, env)
     generation(6)
-    const a6 = resolveTarget(root, "playground/migration-a", undefined, {
+    const a6 = resolveTarget(root, "playground/migr-a", undefined, {
       ...env,
       MANIFEST_AZTEC_VERSION: "v6",
       NODE_URL: "https://v6.example.com",
@@ -40,13 +40,19 @@ test("playground derives stable identity across generations and isolates sibling
       "listenerPriority",
     ])
       assert.equal(a5[field], a6[field])
-    assert.equal(a6.walletOrigin, "https://wallet.migration-a.playground.zk.money")
-    assert.equal(a6.expectedProfileId, "playground-migration-a-v6")
+    assert.equal(a6.walletOrigin, "https://wallet.migr-a.playground.zk.money")
+    assert.equal(a6.expectedProfileId, "plyg-migr-a-v6")
     assert.equal(a6.terraformRoot, "playground-app")
-    const defaults = resolveTarget(root, "playground/migration-a", undefined, {})
+    const maximum = resolveTarget(root, "playground/abcdefgh", undefined, {})
+    assert.equal(maximum.resourcePrefix, "obsidion-plyg-abcdefgh")
+    assert.equal(maximum.ssmPrefix, "/obsidion/plyg/deployments/abcdefgh")
+    assert.equal(maximum.stateKey, "iac/envs/plyg/deployments/abcdefgh/terraform.tfstate")
+    assert.equal(resolveTarget(root, "playground/a", undefined, {}).installation, "a")
+
+    const defaults = resolveTarget(root, "playground/migr-a", undefined, {})
     assert.equal(defaults.awsAccountId, "537528034684")
     assert.equal(defaults.stateBucket, "zkmoney-tfstate-dev")
-    const b = resolveTarget(root, "playground/migration-b", undefined, {
+    const b = resolveTarget(root, "playground/migr-b", undefined, {
       ...env,
       MANIFEST_AZTEC_VERSION: "v6",
     })
@@ -54,14 +60,17 @@ test("playground derives stable identity across generations and isolates sibling
       assert.notEqual(a6[field], b[field])
     assert.equal(a6.v5ArchiveNodeUrl, "https://archive-v5.example.com")
     assert.equal(a6.nodeUrl, "https://v6.example.com")
-    assert.throws(() => resolveTarget(root, "playground/migration-a", undefined, env), /match/)
+    assert.throws(() => resolveTarget(root, "playground/migr-a", undefined, env), /match/)
     for (const selection of [
-      "dev/migration-a",
-      "staging/migration-a",
-      "prod/migration-a",
+      "dev/migr-a",
+      "staging/migr-a",
+      "prod/migr-a",
       "playground/../dev",
       "playground/a-",
       "playground/a/b",
+      "playground/abcdefghi",
+      "playground/abcdefghijklmnopqrst",
+      "playground/",
     ])
       assert.throws(() => resolveTarget(root, selection, undefined, env))
   } finally {

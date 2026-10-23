@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       installation:
-        description: "Stable installation name (for example migration-a)"
+        description: "Stable installation name, 1-8 lowercase slug characters (for example migr-a)"
         required: true
         type: string
       oxide_manifest_url:

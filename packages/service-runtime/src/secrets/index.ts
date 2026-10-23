@@ -21,13 +21,13 @@ export interface LoadSecretsOptions {
 }
 
 export function pathPrefix(opts: LoadSecretsOptions): string {
-  const root = `/obsidion/${opts.environment}`
+  const root = `/obsidion/${opts.environment === "playground" ? "plyg" : opts.environment}`
   const namespace = opts.namespace ?? root
   if (
     namespace !== root &&
     !(
       opts.environment === "playground" &&
-      /^\/obsidion\/playground\/deployments\/[a-z][a-z0-9-]{0,19}$/.test(namespace)
+      /^\/obsidion\/plyg\/deployments\/[a-z]([a-z0-9-]{0,6}[a-z0-9])?$/.test(namespace)
     )
   ) {
     throw new Error("Secret namespace does not belong to this environment")

@@ -50,7 +50,7 @@ test("the build wrapper separates the active node from the v5 archive and derive
       VITE_PASSKEY_RP_ID: "dev.zk.money",
     }
     const run = (values: NodeJS.ProcessEnv) =>
-      spawnSync("bash", [".github/scripts/build-target-wallet.sh", "playground/migration-a"], {
+      spawnSync("bash", [".github/scripts/build-target-wallet.sh", "playground/abcdefgh"], {
         cwd: root,
         env: values,
         encoding: "utf8",
@@ -60,11 +60,18 @@ test("the build wrapper separates the active node from the v5 archive and derive
     const baked = JSON.parse(readFileSync(join(root, "build-env.json"), "utf8"))
     assert.equal(baked.VITE_NODE_URL, "https://v6.example.com")
     assert.equal(baked.VITE_V5_ARCHIVE_NODE_URL, "https://v5-archive.example.com")
-    assert.equal(baked.VITE_PASSKEY_RP_ID, "migration-a.playground.zk.money")
-    assert.equal(baked.VITE_CONFIG_EXPECTED_PROFILE_ID, "playground-migration-a-v6")
+    assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.playground.zk.money")
+    assert.equal(baked.VITE_CONFIG_EXPECTED_PROFILE_ID, "plyg-abcdefgh-v6")
     assert.equal(baked.VITE_ACCOUNT_SERVICE_TEST_MODE, "true")
     assert.equal(baked.VITE_ADMISSION_GATE, "false")
     assert.notEqual(run({ ...env, V5_ARCHIVE_NODE_URL: "" }).status, 0)
+    const tooLong = spawnSync(
+      "bash",
+      [".github/scripts/build-target-wallet.sh", "playground/abcdefghi"],
+      { cwd: root, env, encoding: "utf8" },
+    )
+    assert.notEqual(tooLong.status, 0)
+    assert.match(tooLong.stderr, /Invalid deployment target/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -44,8 +44,8 @@ set -euo pipefail
 case "$TIER" in dev|staging|prod|playground) ;; *) echo "Invalid database environment" >&2; exit 1 ;; esac
 [ "$TIER" != playground ] || : "${TARGET_INSTALLATION:?Playground requires an installation}"
 if [ -n "${TARGET_INSTALLATION:-}" ]; then
-  [[ "$TIER" = playground && "$TARGET_INSTALLATION" =~ ^[a-z][a-z0-9-]{0,19}$ ]] || { echo "Invalid database installation" >&2; exit 1; }
-  expected_prefix="/obsidion/playground/deployments/${TARGET_INSTALLATION}"
+  [[ "$TIER" = playground && "$TARGET_INSTALLATION" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid database installation" >&2; exit 1; }
+  expected_prefix="/obsidion/plyg/deployments/${TARGET_INSTALLATION}"
 else
   expected_prefix="/obsidion/${TIER}"
 fi
@@ -137,7 +137,7 @@ ensure_roles() {
   case "$db" in
     # zkmoney-api's 004 migration grants SELECT on the k-anonymous paylink views
     # to this group; analysts get read access by being GRANTed into it.
-    zkmoney_api|playground_*_zkmoney_api) roles="zkmoney_reporting" ;;
+    zkmoney_api|plyg_*_zkmoney_api) roles="zkmoney_reporting" ;;
     *) roles="" ;;
   esac
   for role in $roles; do
@@ -172,7 +172,7 @@ for entry in "${SERVICES[@]}"; do
   pg_name="${entry##*:}"
 
   if [ -n "${TARGET_INSTALLATION:-}" ]; then
-    pg_name="playground_${TARGET_INSTALLATION//-/_}_${pg_name}"
+    pg_name="plyg_${TARGET_INSTALLATION//-/_}_${pg_name}"
   fi
   ensure_database "$pg_name"
   if [ -n "${TARGET_INSTALLATION:-}" ]; then

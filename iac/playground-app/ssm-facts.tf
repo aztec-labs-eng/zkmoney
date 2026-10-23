@@ -34,7 +34,7 @@ locals {
 resource "aws_ssm_parameter" "fact" {
   for_each = local.ssm_facts
 
-  name  = "/obsidion/playground/deployments/${var.installation}/facts/${each.key}"
+  name  = "/obsidion/plyg/deployments/${var.installation}/facts/${each.key}"
   type  = "String"
   value = each.value
 }

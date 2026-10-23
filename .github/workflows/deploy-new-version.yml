@@ -168,7 +168,7 @@ jobs:
           case "$TARGET" in
             playground/*)
               [[ "$REF" == refs/heads/* ]] || { echo "Playground requires a branch" >&2; exit 1; }
-              [[ "${TARGET#playground/}" =~ ^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$ ]] || { echo "Invalid installation name" >&2; exit 1; }
+              [[ "${TARGET#playground/}" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid installation name" >&2; exit 1; }
               : "${PLAYGROUND_NODE:?node_url required}" "${PLAYGROUND_MANIFEST:?oxide_manifest_url required}" "${PLAYGROUND_PORTAL:?oxide_portal required}" "${PLAYGROUND_GENERATION:?manifest_aztec_version required}"
               source_generation="$(node --input-type=module -e 'import { generationForSource } from "./packages/tooling/deployctl/src/target.ts"; console.log(generationForSource(process.cwd()))')"
               [ "$PLAYGROUND_GENERATION" = "$source_generation" ] || { echo "Generation must match the source branch" >&2; exit 1; }

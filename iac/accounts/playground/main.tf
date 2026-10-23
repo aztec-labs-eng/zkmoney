@@ -32,7 +32,7 @@ resource "aws_route53_zone" "playground" {
 module "deploy_role" {
   source                     = "../../modules/lib/github-oidc-role"
   env                        = "playground"
-  role_name                  = "github-actions-admin-playground"
+  role_name                  = "github-actions-admin-plyg"
   repo                       = var.github_repo
   allowed_refs               = ["environment:playground"]
   max_session_duration       = 7200
