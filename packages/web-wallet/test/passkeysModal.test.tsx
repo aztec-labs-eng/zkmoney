@@ -69,7 +69,7 @@ const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const envelope = (payloadHex: string) =>
   `0x01${credentialIdHash("backup-credential-id-01").slice(2)}${payloadHex}` as const
 const BACKUP_METADATA = envelope(`01${"00".repeat(61)}`)
-const SHORT_ENVELOPE_METADATA = envelope("01".repeat(10))
+const MALFORMED_ENVELOPE_METADATA = envelope(`02${"00".repeat(61)}`)
 const UNKNOWN_METADATA = `0x${"ab".repeat(4)}` as const
 
 let root: Root
@@ -143,7 +143,7 @@ describe("PasskeysModal", () => {
     h.readAuthKeysCounted.mockResolvedValue({
       entries: [
         { key: key(0x10), metadata: UNKNOWN_METADATA },
-        { key: key(0x20), metadata: SHORT_ENVELOPE_METADATA },
+        { key: key(0x20), metadata: MALFORMED_ENVELOPE_METADATA },
       ],
       authKeyCount: 2,
     })

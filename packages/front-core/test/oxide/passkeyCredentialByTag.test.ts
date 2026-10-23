@@ -253,7 +253,7 @@ describe("readPasskeyCredentialsByTag", () => {
       ])
     })
 
-    it("a 94-byte prefixed entry is envelope-prefixed; an 8-byte one is unknown and still listed", async () => {
+    it("a prefixed entry not at the envelope's length is a raw id; an 8-byte one is unknown and still listed", async () => {
       const short = key(passkeyMetadata(credentialIdToMetadata(BACKUP_ID), `0x${"ee".repeat(61)}`))
       const tiny = key(`0x${"07".repeat(8)}`)
       const out = await readPasskeyCredentialsByTag("alice", reader({ keys: [root, short, tiny] }))
@@ -261,7 +261,7 @@ describe("readPasskeyCredentialsByTag", () => {
       if (out.kind !== "resolved") return
       expect(out.keys.map((k) => k.parsed.kind)).toEqual([
         "credential-id",
-        "envelope-prefixed",
+        "credential-id",
         "unknown",
       ])
       expect(out.keys[2]!.pubkeyHex).toHaveLength(128)

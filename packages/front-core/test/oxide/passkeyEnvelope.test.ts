@@ -305,28 +305,26 @@ describe("metadata readers", () => {
     }
   })
 
-  it("judges by length and first byte only", () => {
+  it("reads oxide's prefix only at the envelope's length; a raw id may start with its version byte", () => {
     const prefixed = (len: number) =>
-      bytesToHex(new Uint8Array(len).fill(0x5c).map((b, i) => (i === 0 ? 0x01 : b)))
+      new Uint8Array(len).fill(0x5c).map((b, i) => (i === 0 ? 0x01 : b))
     const raw20 = patterned(20, 61)
     raw20[0] = 0x01
     expect(parseKeyMetadata(bytesToHex(raw20))).toEqual({
       kind: "credential-id",
       credentialId: toBase64Url(raw20),
     })
-    const raw40 = parseKeyMetadata(prefixed(40))
-    expect(raw40.kind).toBe("envelope-prefixed")
-    if (raw40.kind === "envelope-prefixed") expect(raw40.payload.length).toBe(7)
-    for (const [len, payloadLen] of [
-      [94, 61],
-      [96, 63],
-    ] as const) {
-      const parsed = parseKeyMetadata(prefixed(len))
-      expect(parsed.kind).toBe("envelope-prefixed")
-      if (parsed.kind !== "envelope-prefixed") return
-      expect(parsed.payload.length).toBe(payloadLen)
-      expect(() => envelopeSlot(parsed.payload)).toThrow(/version/)
+    for (const len of [40, 94, 96]) {
+      expect(parseKeyMetadata(bytesToHex(prefixed(len)))).toEqual({
+        kind: "credential-id",
+        credentialId: toBase64Url(prefixed(len)),
+      })
     }
+    const parsed = parseKeyMetadata(bytesToHex(prefixed(95)))
+    expect(parsed.kind).toBe("envelope-prefixed")
+    if (parsed.kind !== "envelope-prefixed") return
+    expect(parsed.payload.length).toBe(PASSKEY_ENVELOPE_BYTES)
+    expect(() => envelopeSlot(parsed.payload)).toThrow(/version/)
     expect(parseKeyMetadata("0x")).toEqual({ kind: "unknown" })
     expect(parseKeyMetadata(bytesToHex(new Uint8Array(8)))).toEqual({ kind: "unknown" })
     expect(parseKeyMetadata(bytesToHex(new Uint8Array(1024)))).toEqual({ kind: "unknown" })
@@ -351,7 +349,7 @@ describe("metadata readers", () => {
     expect(matchKind(bytesToHex(raw40), toBase64Url(raw40))).toBe("raw")
     const short = passkeyMetadata(credentialIdToMetadata(CRED), `0x${"ee".repeat(61)}`)
     expect(hexToBytes(short).length).toBe(94)
-    expect(matchKind(short, CRED)).toBe("hash")
+    expect(matchKind(short, CRED)).toBeUndefined()
   })
 })
 

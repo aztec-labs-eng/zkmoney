@@ -151,11 +151,15 @@ export function credentialIdHash(credentialId: string): Hex {
 export type ParsedKeyMetadata =
   /** The sign-up passkey's raw credential id. */
   | { kind: "credential-id"; credentialId: string }
-  /** Oxide's layout: `0x01 ‖ hash ‖ payload`, the payload unvalidated. */
+  /** Oxide's layout: `0x01 ‖ hash ‖ payload`, the payload an envelope's length but not yet opened. */
   | { kind: "envelope-prefixed"; credentialIdHash: Hex; payload: Uint8Array }
   | { kind: "unknown" }
 
-/** Classify an auth key's metadata by length and first byte only. */
+/**
+ * Classify an auth key's metadata by its length and first byte: oxide's prefix over an envelope-length
+ * payload, else a raw credential id. A raw id may itself start with oxide's version byte, so only the
+ * length a v1 envelope gives the layout reads as prefixed.
+ */
 export function parseKeyMetadata(metadata: Hex): ParsedKeyMetadata {
   const bytes = hexToBytes(metadata)
   const prefixed = splitPasskeyMetadata(bytes)
@@ -187,7 +191,7 @@ function splitPasskeyMetadata(
   bytes: Uint8Array,
 ): { credentialIdHash: Hex; payload: Uint8Array } | undefined {
   if (
-    bytes.length < METADATA_PREFIX_BYTES ||
+    bytes.length !== METADATA_PREFIX_BYTES + PASSKEY_ENVELOPE_BYTES ||
     bytesToHex(bytes.subarray(0, 1)) !== METADATA_VERSION
   ) {
     return undefined
