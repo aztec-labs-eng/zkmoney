@@ -51,7 +51,7 @@ import { HomeTransactions } from "./HomeTransactions"
 import { useActivityEntries } from "./useActivityEntries"
 import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
-import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
+import { UpgradeBanner, UpgradeCaution } from "../../features/migration/UpgradeIntro"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { useUpgradeLock } from "../../features/migration/upgradeLock"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
@@ -546,6 +546,7 @@ export function HomeScreen() {
           </div>
         )}
       </div>
+      <UpgradeCaution />
       {!onSavings && <UpgradeBanner />}
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (

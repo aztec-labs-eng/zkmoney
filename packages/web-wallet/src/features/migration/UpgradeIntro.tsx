@@ -1,7 +1,7 @@
-import { GradientText } from "@obsidion/web-ds"
+import { GradientText, Icon } from "@obsidion/web-ds"
 import badge from "../../assets/migration/upgrade-badge.webp"
 import { openMigrationDialog, useUpgradeStatus } from "./migrationDialog"
-import { upgradeBannerCopy } from "./upgradeCopy"
+import { keepOpenCaution, upgradeBannerCopy } from "./upgradeCopy"
 import "./migration.css"
 
 /** How each sheet that offers the upgrade opens (Figma 12709:36185). */
@@ -34,5 +34,19 @@ export function UpgradeBanner() {
         {copy.body && <span className="ww-banner__body">{copy.body}</span>}
       </span>
     </button>
+  )
+}
+
+/** Home's caution, apart from the upgrade banner, while closing the app would stop the run. */
+export function UpgradeCaution() {
+  if (!useUpgradeStatus().keepOpen) return null
+  return (
+    <div className="ww-upgrade-caution" role="alert" data-testid="upgrade-caution">
+      <Icon name="alert-triangle" size={24} />
+      <span className="ww-banner__text">
+        <span className="ww-banner__title">{keepOpenCaution.title}</span>
+        <span className="ww-banner__body">{keepOpenCaution.body}</span>
+      </span>
+    </div>
   )
 }

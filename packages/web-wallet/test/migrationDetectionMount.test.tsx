@@ -1724,8 +1724,10 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo(null, false)
     await render()
     expect(detectedModal()?.textContent).not.toContain(keep)
+    expect(upgradeStatus().keepOpen).toBeUndefined()
     await act(async () => button("Upgrade now")!.click())
     expect(detectedModal()?.textContent).toContain(keep)
+    expect(upgradeStatus().keepOpen).toBe(true)
     expect(h.runMetadata.mock.calls[0]![1]).toMatchObject({
       summary: { fees: (10n ** 18n).toString(), approvals: 3 },
     })
@@ -1754,9 +1756,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => openMigrationDialog())
     expect(operation()?.state).toBe("local")
     expect(detectedModal()?.textContent).toContain("Keep this tab open")
+    expect(upgradeStatus().keepOpen).toBe(true)
     await act(async () => finish({ phase: "arriving", plan: "p" }))
     expect(detectedModal()?.textContent).toContain("Your funds are on their way")
     expect(detectedModal()?.textContent).not.toContain("Keep this tab open")
+    expect(upgradeStatus().keepOpen).toBeUndefined()
   })
 
   it("continues a saved run on the quote its start saved", async () => {
