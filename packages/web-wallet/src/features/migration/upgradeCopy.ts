@@ -61,10 +61,7 @@ export const offerCopy = {
  * 12725:50430). `minimum` is the least to send, once read.
  */
 export const depositToUpgradeCopy = {
-  banner: {
-    title: "Upgrade to keep your tag",
-    body: "A better wallet with quicker transactions. Tap to upgrade.",
-  },
+  bannerTitle: "Upgrade to keep your tag",
   title: "Deposit to keep your tag",
   lead: (minimum?: string) =>
     `Your balance is too low to cover the network fee. ${
@@ -113,15 +110,19 @@ export const finishingCopy = {
 export const followingLead = "Your funds are on their way. Nothing more is needed from you."
 
 /** Home's banner for where the upgrade stands (Figma 12709:35478); none while there is nothing to say. */
-export function upgradeBannerCopy(status: UpgradeStatus): { title: string; body?: string } | null {
+export function upgradeBannerCopy(
+  status: UpgradeStatus,
+): { title: string; body?: string; cta?: string } | null {
   switch (status.state) {
     case "offered":
-      return status.external
-        ? depositToUpgradeCopy.banner
-        : {
-            title: "Faster zk.money available",
-            body: "A better wallet with quicker transactions. Tap to upgrade.",
-          }
+      // actionGate.ts blocks every action while an upgrade is offered.
+      return {
+        title: status.external
+          ? depositToUpgradeCopy.bannerTitle
+          : "Upgrade to keep using zk.money",
+        body: "A better wallet with quicker transactions.",
+        cta: "Upgrade now",
+      }
     case "finishing":
       return { title: finishingCopy.title }
     case "running":
