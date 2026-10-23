@@ -17,7 +17,10 @@ if [ -n "${NIMBUS_ENDPOINT:-}" ] && [ -n "${NIMBUS_CACHE:-}" ] && [ -n "${NIMBUS
   [ -n "${NIMBUS_AUTH_TOKEN:-}" ]; then
   nimbus=1
   host="${NIMBUS_ENDPOINT#*://}"
-  (umask 077 && printf 'machine %s password %s\n' "${host%%/*}" "$NIMBUS_AUTH_TOKEN" >/tmp/netrc)
+  host="${host%%/*}"
+  # curl matches a netrc entry on the host name alone.
+  [[ ! "$host" =~ ^(.*):[0-9]+$ ]] || host="${BASH_REMATCH[1]}"
+  (umask 077 && printf 'machine %s password %s\n' "$host" "$NIMBUS_AUTH_TOKEN" >/tmp/netrc)
   # A miss is asked again next time rather than remembered, since another machine may have pushed it since. A
   # download that fails after a hit is built here instead.
   NIX_CONFIG+="
