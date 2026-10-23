@@ -44,6 +44,9 @@ import {
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { TokenService } from "./TokenService.js"
 
+/** The Aztec major version this runtime proves refunds for. Older sources need their own SDK realm. */
+const SOURCE_AZTEC_MAJOR = "5"
+
 /** The source PXE a fresh scan syncs before it may establish completion. */
 type SourcePxe = Pick<ObsidionWallet["pxe"], "sync" | "getSyncedBlockHeader">
 
@@ -363,7 +366,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     this.identity = keccak256(
       toHex(
         JSON.stringify({
-          generation: "aztec-5.2.0",
+          generation: `aztec-${SOURCE_AZTEC_MAJOR}`,
           portal: o.portal.address.toString(),
           rollup: o.rollup,
           version: String(o.rollupVersion),
@@ -401,7 +404,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       o.portal.isFrozen(),
     ])
     if (
-      info.nodeVersion.replace(/^v/, "") !== "5.2.0" ||
+      info.nodeVersion.replace(/^v/, "").split(".")[0] !== SOURCE_AZTEC_MAJOR ||
       !frozen ||
       !token.equals(o.token.address) ||
       rollup.toString().toLowerCase() !== o.rollup.toLowerCase() ||
