@@ -2,7 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-type Kind = "node" | "l1Rpc" | "enclave"
+type Kind = "node" | "sourceNode" | "l1Rpc" | "enclave"
 type Overrides = Partial<Record<Kind | "nodeApiKey", string>>
 type Values = Record<Kind, string> & { nodeApiKey?: string }
 type WriteResult =
@@ -12,16 +12,12 @@ type WriteResult =
   | { ok: false; reason: "storage" }
 
 const h = vi.hoisted(() => ({
-  overrides: {} as Partial<Record<"node" | "l1Rpc" | "enclave" | "nodeApiKey", string>>,
-  isDefault: { node: true, l1Rpc: true, enclave: true },
+  overrides: {} as Partial<Record<Kind | "nodeApiKey", string>>,
+  isDefault: { node: true, sourceNode: true, l1Rpc: true, enclave: true },
+  /** What the profile names for the old network; empty when it names none. */
+  sourceNodes: new Map<string, string>(),
   losesTransaction: false,
-  write:
-    vi.fn<
-      (
-        next: Record<"node" | "l1Rpc" | "enclave", string> & { nodeApiKey?: string },
-        seen: Partial<Record<"node" | "l1Rpc" | "enclave" | "nodeApiKey", string>>,
-      ) => WriteResult
-    >(),
+  write: vi.fn<(next: Values, seen: Partial<Record<Kind | "nodeApiKey", string>>) => WriteResult>(),
 }))
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -51,8 +47,15 @@ vi.mock("../src/config/env", () => ({
     nodeUrl: h.overrides.node ?? "https://node.default.example/rpc",
     l1RpcUrl: h.overrides.l1Rpc ?? "https://rpc.default.example",
     enclaveUrl: h.overrides.enclave ?? "",
+    sourceRollupNodes: h.overrides.sourceNode
+      ? new Map([...h.sourceNodes.keys()].map((portal) => [portal, h.overrides.sourceNode!]))
+      : h.sourceNodes,
     endpoints: {
       node: { source: h.overrides.node ? "settings" : "default", isDefault: h.isDefault.node },
+      sourceNode: {
+        source: h.overrides.sourceNode ? "settings" : "default",
+        isDefault: h.isDefault.sourceNode,
+      },
       l1Rpc: { source: h.overrides.l1Rpc ? "settings" : "default", isDefault: h.isDefault.l1Rpc },
       enclave: {
         source: h.overrides.enclave ? "settings" : "default",
@@ -78,6 +81,7 @@ const COST =
   "Switching starts a fresh sync of your history for this node. Your history on the default node is kept."
 const LABELS: Record<Kind, string> = {
   node: "Aztec node URL",
+  sourceNode: "Old network node URL",
   l1Rpc: "Ethereum RPC URL",
   enclave: "Enclave URL",
 }
@@ -116,12 +120,13 @@ const save = () => act(async () => button("Save & reload")!.click())
 
 beforeEach(() => {
   h.overrides = {}
-  h.isDefault = { node: true, l1Rpc: true, enclave: true }
+  h.isDefault = { node: true, sourceNode: true, l1Rpc: true, enclave: true }
+  h.sourceNodes = new Map()
   h.losesTransaction = false
   // The fake writes through to the reader's store, so a read-back after a save sees the write.
   h.write.mockImplementation((next) => {
     h.overrides = {}
-    for (const kind of ["node", "l1Rpc", "enclave", "nodeApiKey"] as const) {
+    for (const kind of ["node", "sourceNode", "l1Rpc", "enclave", "nodeApiKey"] as const) {
       const value = next[kind]?.trim() ?? ""
       if (value !== "") h.overrides[kind] = value
     }
@@ -136,22 +141,26 @@ afterEach(async () => {
 })
 
 describe("EndpointsModal", () => {
-  it("shows the warning, the cost, the three fields and their current values", async () => {
+  it("shows the warning, the cost, the four fields and their current values", async () => {
     h.overrides = { node: "https://node.example" }
     h.isDefault.node = false
     await mount()
     expect(container.textContent).toContain(WARNING)
     expect(container.textContent).toContain(COST)
-    for (const kind of ["node", "l1Rpc", "enclave"] as const) {
+    for (const kind of ["node", "sourceNode", "l1Rpc", "enclave"] as const) {
       expect(container.querySelector(`label[for="endpoint-${kind}"]`)?.textContent).toBe(
         LABELS[kind],
       )
     }
     expect(input("node").value).toBe("https://node.example")
+    expect(input("sourceNode").value).toBe("")
     expect(input("l1Rpc").value).toBe("")
     expect(input("enclave").value).toBe("")
     expect(container.textContent).toContain(
       "How the wallet reads the Aztec Network and sends transactions. Any node serving the same network works.",
+    )
+    expect(container.textContent).toContain(
+      "Only used to upgrade funds from the old network: how the wallet reads the version being retired. Any node serving that network works.",
     )
     expect(container.textContent).toContain(
       "How the wallet reads Ethereum. Any provider's endpoint works, including one you pay for.",
@@ -181,6 +190,75 @@ describe("EndpointsModal", () => {
     expect(input("node").placeholder).toBe("Leave blank to use the address built into the app")
   })
 
+  describe("the old network's node", () => {
+    const PORTAL_A = "0x" + "ab".repeat(20)
+    const PORTAL_B = "0x" + "cd".repeat(20)
+
+    it("shows the profile's old node when its portals share one", async () => {
+      h.sourceNodes = new Map([
+        [PORTAL_A, "https://old.default.example/rpc"],
+        [PORTAL_B, "https://old.default.example/rpc"],
+      ])
+      await mount()
+      expect(input("sourceNode").placeholder).toBe("Default: old.default.example")
+    })
+
+    it.each([
+      ["none", new Map<string, string>()],
+      [
+        "several",
+        new Map([
+          [PORTAL_A, "https://old-a.example"],
+          [PORTAL_B, "https://old-b.example"],
+        ]),
+      ],
+    ])("shows the fixed placeholder when the profile names %s", async (_label, nodes) => {
+      h.sourceNodes = nodes
+      await mount()
+      expect(input("sourceNode").placeholder).toBe(
+        "Leave blank to use the address in zk.money's configuration",
+      )
+    })
+
+    it("hides the default a custom URL replaced", async () => {
+      h.sourceNodes = new Map([[PORTAL_A, "https://old.default.example"]])
+      h.overrides = { sourceNode: "https://old.example" }
+      h.isDefault.sourceNode = false
+      await mount()
+      expect(input("sourceNode").value).toBe("https://old.example")
+      expect(input("sourceNode").placeholder).toBe(
+        "Leave blank to use the address in zk.money's configuration",
+      )
+    })
+
+    it("saves with the node, each its own URL, and reloads", async () => {
+      await mount()
+      fill("node", "https://new.example")
+      fill("sourceNode", "https://old.example")
+      await save()
+      expect(h.write).toHaveBeenCalledWith(
+        {
+          node: "https://new.example",
+          sourceNode: "https://old.example",
+          l1Rpc: "",
+          enclave: "",
+          nodeApiKey: "",
+        },
+        {},
+      )
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it("refuses a bad URL inline", async () => {
+      await mount()
+      fill("sourceNode", "https:old.example")
+      expect(fieldError("sourceNode")).toBe(
+        "Enter a full http(s) URL, with no username or password.",
+      )
+      expect(button("Save & reload")!.disabled).toBe(true)
+    })
+  })
+
   it("saves a node URL, leaves the other fields alone and reloads", async () => {
     await mount()
     expect(button("Save & reload")!.disabled).toBe(true)
@@ -188,7 +266,7 @@ describe("EndpointsModal", () => {
     await save()
     expect(h.write).toHaveBeenCalledTimes(1)
     expect(h.write).toHaveBeenCalledWith(
-      { node: "https://node.example", l1Rpc: "", enclave: "", nodeApiKey: "" },
+      { node: "https://node.example", sourceNode: "", l1Rpc: "", enclave: "", nodeApiKey: "" },
       {},
     )
     expect(reload).toHaveBeenCalledTimes(1)
@@ -268,7 +346,7 @@ describe("EndpointsModal", () => {
     expect(h.write).toHaveBeenCalledTimes(1)
     // The record the editor opened with rides along, so a save another tab outran is refused.
     expect(h.write).toHaveBeenCalledWith(
-      { node: "", l1Rpc: "", enclave: "https://enclave.example", nodeApiKey: "" },
+      { node: "", sourceNode: "", l1Rpc: "", enclave: "https://enclave.example", nodeApiKey: "" },
       { node: "https://node.example", enclave: "https://enclave.example" },
     )
     expect(reload).toHaveBeenCalledTimes(1)
@@ -301,7 +379,7 @@ describe("EndpointsModal", () => {
 
   it("offers Use default only where an override exists", async () => {
     await mount()
-    for (const kind of ["node", "l1Rpc", "enclave"] as const) {
+    for (const kind of ["node", "sourceNode", "l1Rpc", "enclave"] as const) {
       expect(useDefault(kind)).toBeUndefined()
     }
   })
@@ -341,7 +419,7 @@ describe("EndpointsModal", () => {
       fill("nodeApiKey", "k-1")
       await save()
       expect(h.write).toHaveBeenCalledWith(
-        { node: "https://node.example", l1Rpc: "", enclave: "", nodeApiKey: "k-1" },
+        { node: "https://node.example", sourceNode: "", l1Rpc: "", enclave: "", nodeApiKey: "k-1" },
         {},
       )
       expect(reload).toHaveBeenCalledTimes(1)
@@ -355,7 +433,7 @@ describe("EndpointsModal", () => {
       fill("nodeApiKey", "new")
       await save()
       expect(h.write).toHaveBeenCalledWith(
-        { node: "https://node.example", l1Rpc: "", enclave: "", nodeApiKey: "new" },
+        { node: "https://node.example", sourceNode: "", l1Rpc: "", enclave: "", nodeApiKey: "new" },
         { node: "https://node.example", nodeApiKey: "old" },
       )
     })
@@ -390,7 +468,7 @@ describe("EndpointsModal", () => {
       expect(withheld()).not.toBeNull()
       await save()
       expect(h.write).toHaveBeenCalledWith(
-        { node: "https://b.example", l1Rpc: "", enclave: "", nodeApiKey: "" },
+        { node: "https://b.example", sourceNode: "", l1Rpc: "", enclave: "", nodeApiKey: "" },
         { node: "https://a.example", nodeApiKey: "k-a" },
       )
     })
@@ -406,7 +484,7 @@ describe("EndpointsModal", () => {
       fill("nodeApiKey", "k-b")
       await save()
       expect(h.write).toHaveBeenCalledWith(
-        { node: "https://b.example", l1Rpc: "", enclave: "", nodeApiKey: "k-b" },
+        { node: "https://b.example", sourceNode: "", l1Rpc: "", enclave: "", nodeApiKey: "k-b" },
         { node: "https://a.example", nodeApiKey: "k-a" },
       )
     })
@@ -421,7 +499,7 @@ describe("EndpointsModal", () => {
       expect(fieldError("nodeApiKey")).toBeUndefined()
       await save()
       expect(h.write).toHaveBeenCalledWith(
-        { node: "", l1Rpc: "", enclave: "", nodeApiKey: "" },
+        { node: "", sourceNode: "", l1Rpc: "", enclave: "", nodeApiKey: "" },
         { node: "https://node.example", nodeApiKey: "k" },
       )
     })

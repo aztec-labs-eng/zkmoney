@@ -54,6 +54,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
     endpoints: {
       node: { source: "default", isDefault: true },
       l1Rpc: { source: "default", isDefault: true },
+      sourceNode: { source: "default", isDefault: true },
       enclave: { source: "default", isDefault: true },
     },
   }),

@@ -46,7 +46,7 @@ When the pinned deployment publishes `updateMetadataSIPAImplementation`, the wal
 
 ## Another rollup
 
-A retired deployment on another rollup is reachable when the active manifest still lists it and a supported version in the active profile names its portal; that version's node is the source node. The wallet opens a second PXE on it, over the store this browser kept for that rollup, and reads and refunds the source there; the destination stays on the active wallet. Only a frozen source migrates across rollups, since a live withdrawal needs the destination's rollup. A deployment on a rollup with no node in the profile is not detected, though its account can still sign in. A source in another generation's profile document is not supported.
+A retired deployment on another rollup is reachable when the active manifest still lists it and a supported version in the active profile names its portal; that version's node is the source node, unless the user saved an old-network node in the endpoint editor, which then stands in for every such version ([custom endpoints](../web-wallet/custom-endpoints.md)). The wallet opens a second PXE on it, over the store this browser kept for that rollup (a custom source node gets its own store, as a custom active node does), and reads and refunds the source there; the destination stays on the active wallet, which the editor's node field sets. Only a frozen source migrates across rollups, since a live withdrawal needs the destination's rollup. A deployment on a rollup with no node in the profile is not detected, though its account can still sign in. A source in another generation's profile document is not supported.
 
 ## Limits
 

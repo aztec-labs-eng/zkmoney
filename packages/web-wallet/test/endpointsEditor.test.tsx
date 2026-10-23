@@ -52,11 +52,22 @@ describe("the endpoint editor without a wallet", () => {
   it("shows the fixed placeholders when no default is known", async () => {
     await mount()
     expect(input("node").placeholder).toBe("Leave blank to use the address built into the app")
+    expect(input("sourceNode").placeholder).toBe(
+      "Leave blank to use the address in zk.money's configuration",
+    )
     expect(input("l1Rpc").placeholder).toBe("Leave blank to use the address built into the app")
     expect(input("enclave").placeholder).toBe(
       "Leave blank to use the address in zk.money's configuration",
     )
     expect(input("nodeApiKey").placeholder).toBe("Leave blank if your node needs no key")
+  })
+
+  it("commits the old network's node beside the node", async () => {
+    await mount()
+    edit({ node: "https://new.example", sourceNode: "https://old.example" })
+    expect(await commit()).toEqual({ ok: true })
+    expect(stored()).toEqual({ node: "https://new.example", sourceNode: "https://old.example" })
+    expect(input("sourceNode").value).toBe("https://old.example")
   })
 
   it("shows a known default's host", async () => {

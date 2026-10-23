@@ -62,6 +62,8 @@ export type WebWalletConfig = {
   endpoints: Record<EndpointKind, EndpointProvenance>
   /** Digest of the node's normalized endpoint; set only when the node is not the default. */
   nodeEndpointDigest?: string
+  /** The same for the old network's node, for the source rollup's PXE store. */
+  sourceNodeEndpointDigest?: string
   /** The profile's `shared.rollupVersion`, read only by the rollup-skew report. */
   profileRollupVersion: string
   /**
@@ -70,7 +72,10 @@ export type WebWalletConfig = {
    * Resolved once here so no call site re-derives a manifest URL.
    */
   oxideProfile: OxideEnvProfile
-  /** Node of each lowercase portal that a cutover moved off this rollup; absent means none. */
+  /**
+   * Node of each lowercase portal that a cutover moved off this rollup; absent means none. A saved
+   * old-network node replaces every one of them.
+   */
   sourceRollupNodes?: ReadonlyMap<string, string>
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
@@ -408,6 +413,7 @@ function mergeProfileConfig(
   // `||`, not `??`: the deploy script writes every allow-listed key into .env.production even
   // when the operator left it unset, so an omitted var arrives as "" rather than undefined.
   const node = resolveEndpoint(stored.node, env.VITE_NODE_URL || boot.nodeUrl)
+  const sourceNode = resolveSourceNode(stored.sourceNode, retiredRollupNodes(boot.profile))
   const l1Rpc = resolveEndpoint(stored.l1Rpc, env.VITE_L1_RPC_URL || boot.version.l1RpcUrl)
   const enclave = resolveEndpoint(stored.enclave, defaultEnclaveUrl(env, base.network))
   return {
@@ -418,18 +424,22 @@ function mergeProfileConfig(
       (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
     l1RpcUrl: l1Rpc.url,
     enclaveUrl: enclave.url,
-    endpoints: { node: node.provenance, l1Rpc: l1Rpc.provenance, enclave: enclave.provenance },
+    endpoints: {
+      node: node.provenance,
+      sourceNode: sourceNode.provenance,
+      l1Rpc: l1Rpc.provenance,
+      enclave: enclave.provenance,
+    },
     // A stored URL the normalizer refuses still gets a stable digest; the dial fails later.
-    nodeEndpointDigest: node.provenance.isDefault
-      ? undefined
-      : endpointDigest(tryNormalizeEndpoint(node.url) ?? node.url),
+    nodeEndpointDigest: customDigest(node),
+    sourceNodeEndpointDigest: customDigest(sourceNode),
     profileRollupVersion: boot.profile.shared.rollupVersion,
     // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
     // same-origin proxy, which a document (absolute URLs only) cannot express.
     accountServiceUrl: accountServiceFrom(boot),
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
-    sourceRollupNodes: retiredRollupNodes(boot.profile),
+    sourceRollupNodes: sourceNode.nodes,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }
@@ -453,6 +463,28 @@ function resolveEndpoint(
     source === "default" ||
     (defaultNormalized !== undefined && tryNormalizeEndpoint(url) === defaultNormalized)
   return { url, provenance: { source, isDefault } }
+}
+
+function customDigest({ url, provenance }: { url: string; provenance: EndpointProvenance }) {
+  return provenance.isDefault ? undefined : endpointDigest(tryNormalizeEndpoint(url) ?? url)
+}
+
+/**
+ * The old network's node: the stored override for every portal the profile moved off this rollup,
+ * else each portal's own. It is the default when it matches the one node those portals share; a
+ * profile naming no old network, or several, makes any override custom.
+ */
+function resolveSourceNode(
+  stored: string | undefined,
+  profileNodes: ReadonlyMap<string, string>,
+): { url: string; provenance: EndpointProvenance; nodes: ReadonlyMap<string, string> } {
+  const shared = new Set(profileNodes.values())
+  const fallback = shared.size === 1 ? [...shared][0] : ""
+  const { url, provenance } = resolveEndpoint(stored, fallback)
+  const nodes = stored
+    ? new Map([...profileNodes.keys()].map((portal) => [portal, stored]))
+    : profileNodes
+  return { url, provenance, nodes }
 }
 
 /** Browser-restricted SIP ports reach the profile's local service through the app proxy. */

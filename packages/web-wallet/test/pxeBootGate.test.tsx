@@ -106,11 +106,11 @@ const baseConfig = () => ({
   profileRollupVersion: L1.rollupVersion,
   nodeEndpointDigest: undefined as string | undefined,
   oxideProfile: { portal: PORTAL },
-  endpoints: { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT },
+  endpoints: { node: DEFAULT, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT },
 })
 
 const customNode = () => {
-  h.config.endpoints = { node: SETTINGS, l1Rpc: DEFAULT, enclave: DEFAULT }
+  h.config.endpoints = { node: SETTINGS, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   h.config.nodeEndpointDigest = DIGEST
 }
 
@@ -311,7 +311,7 @@ describe("assertCustomL1RpcSimulates", () => {
   const customRpc = (network = "mainnet") => {
     h.config.network = network
     h.config.l1RpcUrl = CUSTOM_RPC
-    h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
+    h.config.endpoints = { node: DEFAULT, sourceNode: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
   }
   async function probe(): Promise<{ thrown?: unknown; error?: BootError }> {
     const { assertCustomL1RpcSimulates, describeBootError } = await import("../src/ui/PxeBoot")
@@ -470,7 +470,7 @@ describe("BootErrorScreen", () => {
   type Source = "default" | "settings" | "desktop"
   function nodeFrom(source: Source) {
     if (source === "default") return
-    h.config.endpoints = { node: SETTINGS, l1Rpc: DEFAULT, enclave: DEFAULT }
+    h.config.endpoints = { node: SETTINGS, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
     h.config.nodeEndpointDigest = DIGEST
     if (source === "desktop")
       vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
@@ -510,7 +510,7 @@ describe("BootErrorScreen", () => {
   })
 
   it("a custom RPC that cannot price swaps offers the defaults and the editor", async () => {
-    h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
+    h.config.endpoints = { node: DEFAULT, sourceNode: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
     const { L1RpcSimulationUnsupportedError } = await import("@obsidion/core/oxide")
     const { panel } = await showFailure(
       new L1RpcSimulationUnsupportedError("my-node.example", "not available"),
@@ -541,13 +541,13 @@ describe("BootErrorScreen", () => {
   })
 
   it("a Settings-set L1 RPC beside the default node offers the default endpoints on a wrong chain", async () => {
-    h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
+    h.config.endpoints = { node: DEFAULT, sourceNode: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
     await showFailure(await failWith("wrong-chain"))
     expect(byTestId("boot-use-default-endpoints")).not.toBeNull()
   })
 
   it("a profile mismatch under a Settings-set RPC points back to the defaults", async () => {
-    h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
+    h.config.endpoints = { node: DEFAULT, sourceNode: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
     h.config.profileRollupVersion = "4"
     const { panel } = await showFailure((await check()).thrown)
     expect(panel.dataset.kind).toBe("profile-skew")
@@ -557,7 +557,7 @@ describe("BootErrorScreen", () => {
   })
 
   it("a profile mismatch with only a custom enclave still points at the operator", async () => {
-    h.config.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: SETTINGS }
+    h.config.endpoints = { node: DEFAULT, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: SETTINGS }
     h.config.profileRollupVersion = "4"
     const { panel } = await showFailure((await check()).thrown)
     expect(panel.textContent).toContain("operator needs")

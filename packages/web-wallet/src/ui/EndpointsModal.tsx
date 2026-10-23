@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig } from "../config/env"
+import { getConfig, type WebWalletConfig } from "../config/env"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
 import type { EndpointKind } from "../config/endpointOverrides"
 import { reloadPage } from "../platform/storage/walletStorage"
@@ -9,10 +9,15 @@ import { Modal } from "./Modal"
 
 export { customEndpointsLabel } from "./endpointsEditor"
 
-const CONFIG_KEYS: Record<EndpointKind, "nodeUrl" | "l1RpcUrl" | "enclaveUrl"> = {
-  node: "nodeUrl",
-  l1Rpc: "l1RpcUrl",
-  enclave: "enclaveUrl",
+/** The URL each default dials; the old network's only when the profile names one node for it. */
+function defaultUrls(config: WebWalletConfig): Record<EndpointKind, string | undefined> {
+  const sourceNodes = new Set(config.sourceRollupNodes?.values())
+  return {
+    node: config.nodeUrl,
+    sourceNode: sourceNodes.size === 1 ? [...sourceNodes][0] : undefined,
+    l1Rpc: config.l1RpcUrl,
+    enclave: config.enclaveUrl,
+  }
 }
 const BUSY =
   "A transaction is still being sent, and saving reloads the wallet. Wait for it to finish."
@@ -20,9 +25,10 @@ const BUSY =
 type EndpointsModalProps = { onClose: () => void; reload?: () => void }
 
 /**
- * Edits the node (with its API key), L1 RPC and enclave overrides for this browser. Nothing is
- * probed here: the boot gate checks the node against the RPC after the reload, and the enclave is
- * checked against L1 on first use.
+ * Edits the node (with its API key), old-network node, L1 RPC and enclave overrides for this
+ * browser. Nothing is probed here: the boot gate checks the node against the RPC after the reload,
+ * the enclave is checked against L1 on first use, and the old network's node when an upgrade reads
+ * it.
  */
 export function EndpointsModal(props: EndpointsModalProps) {
   // Read live: the block lifts by itself once the transaction settles.
@@ -47,10 +53,8 @@ function EndpointsDialog({
 
   // A custom URL hides the default it replaced.
   const defaults: Partial<Record<EndpointKind, string>> = {}
-  for (const kind of Object.keys(CONFIG_KEYS) as EndpointKind[]) {
-    const host = config.endpoints[kind].isDefault
-      ? defaultHost(config[CONFIG_KEYS[kind]])
-      : undefined
+  for (const [kind, url] of Object.entries(defaultUrls(config)) as [EndpointKind, string?][]) {
+    const host = url && config.endpoints[kind].isDefault ? defaultHost(url) : undefined
     if (host) defaults[kind] = host
   }
 

@@ -11,8 +11,8 @@ import {
 } from "../src/config/endpointOverrides"
 
 const KEY = "webwallet.endpoints"
-const KINDS: EndpointKind[] = ["node", "l1Rpc", "enclave"]
-const NONE = { node: "", l1Rpc: "", enclave: "" }
+const KINDS: EndpointKind[] = ["node", "sourceNode", "l1Rpc", "enclave"]
+const NONE = { node: "", sourceNode: "", l1Rpc: "", enclave: "" }
 /** A write from the current record, as an editor opened just now would make it. */
 const write = (next: EndpointValues, seen = readEndpointOverrides()) =>
   writeEndpointOverrides(next, seen)
@@ -197,9 +197,22 @@ describe("stored overrides", () => {
     expect(readEndpointOverrides()).toEqual({})
   })
 
+  it("the old network's node is stored like the node, with no key of its own", () => {
+    expect(write({ ...NONE, sourceNode: " https://old.example/rpc?tenant=A " })).toEqual({
+      ok: true,
+    })
+    expect(readEndpointOverrides()).toEqual({ sourceNode: "https://old.example/rpc?tenant=A" })
+    expect(write({ ...NONE, sourceNode: "https://old.example", nodeApiKey: "k" })).toEqual({
+      ok: false,
+      reason: "invalid",
+      kind: "nodeApiKey",
+    })
+  })
+
   it("an all-default save removes the record; clearing all confirms the removal", () => {
     write({
       node: "https://n.example",
+      sourceNode: "https://old.example",
       l1Rpc: "https://l1.example",
       enclave: "https://e.example",
     })

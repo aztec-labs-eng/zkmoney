@@ -738,7 +738,12 @@ describe("endpoint overrides", () => {
     expect(config.nodeUrl).toBe("http://profile-node.test")
     expect(config.l1RpcUrl).toBe("http://profile-l1.test")
     expect(config.enclaveUrl).toBe("/svc/enclave")
-    expect(config.endpoints).toEqual({ node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT })
+    expect(config.endpoints).toEqual({
+      node: DEFAULT,
+      sourceNode: DEFAULT,
+      l1Rpc: DEFAULT,
+      enclave: DEFAULT,
+    })
     expect(config.nodeApiKey).toBe("gateway-key")
     expect(config.nodeEndpointDigest).toBeUndefined()
   })
@@ -794,7 +799,12 @@ describe("endpoint overrides", () => {
     expect(config.nodeUrl).toBe("https://n.example")
     expect(config.l1RpcUrl).toBe("https://l1.example")
     expect(config.enclaveUrl).toBe("https://e.example")
-    expect(config.endpoints).toEqual({ node: CUSTOM, l1Rpc: CUSTOM, enclave: CUSTOM })
+    expect(config.endpoints).toEqual({
+      node: CUSTOM,
+      sourceNode: DEFAULT,
+      l1Rpc: CUSTOM,
+      enclave: CUSTOM,
+    })
     expect(config.nodeApiKey).toBeUndefined()
     expect(config.nodeEndpointDigest).toBe(digestOf("https://n.example"))
   })
@@ -901,6 +911,74 @@ describe("endpoint overrides", () => {
       expect(config.nodeEndpointDigest).toBe(digestOf(url))
     },
   )
+
+  describe("the old network's node", () => {
+    const OLD_PORTAL = "0x" + "ab".repeat(20)
+    const OLD_NODE = "http://old-node.test"
+
+    /** The sandbox profile after a cutover: the earlier version stays, on its own node and portal. */
+    function cutOverProfile(oldNode = OLD_NODE) {
+      const profile = sandboxProfile() as Record<string, any>
+      profile.versions["0.0.2"] = profile.versions["0.0.1"]
+      profile.current = "0.0.2"
+      profile.versions["0.0.1"] = {
+        ...profile.versions["0.0.2"],
+        nodeUrl: oldNode,
+        oxide: { ...profile.versions["0.0.2"].oxide, portal: OLD_PORTAL },
+      }
+      return profile
+    }
+
+    function bootOn(profile: unknown, overrides: EndpointOverrides) {
+      return resolveBootConfig({
+        env: KEYED_ENV,
+        fetchImpl: serve(profile),
+        readEndpointOverrides: () => overrides,
+      })
+    }
+
+    it("no override: the profile's node for each retired portal, default, no digest", async () => {
+      const { config } = await bootOn(cutOverProfile(), {})
+
+      expect([...config.sourceRollupNodes!]).toEqual([[OLD_PORTAL, OLD_NODE]])
+      expect(config.endpoints.sourceNode).toEqual(DEFAULT)
+      expect(config.sourceNodeEndpointDigest).toBeUndefined()
+    })
+
+    it("a stored old node replaces the profile's for every retired portal, custom, a digest", async () => {
+      const { config } = await bootOn(cutOverProfile(), { sourceNode: "https://my-old.example" })
+
+      expect([...config.sourceRollupNodes!]).toEqual([[OLD_PORTAL, "https://my-old.example"]])
+      expect(config.endpoints.sourceNode).toEqual(CUSTOM)
+      expect(config.sourceNodeEndpointDigest).toBe(digestOf("https://my-old.example"))
+      // The active node is its own setting.
+      expect(config.nodeUrl).toBe("http://profile-node.test")
+      expect(config.endpoints.node).toEqual(DEFAULT)
+      expect(config.nodeEndpointDigest).toBeUndefined()
+    })
+
+    it("the profile's old node retyped is still the default", async () => {
+      const { config } = await bootOn(cutOverProfile(), { sourceNode: "http://OLD-NODE.test/" })
+
+      expect([...config.sourceRollupNodes!]).toEqual([[OLD_PORTAL, "http://OLD-NODE.test/"]])
+      expect(config.endpoints.sourceNode).toEqual({ source: "settings", isDefault: true })
+      expect(config.sourceNodeEndpointDigest).toBeUndefined()
+    })
+
+    it("with no retired portal in the profile, a stored old node is custom and reaches nothing", async () => {
+      const { config } = await bootOn(sandboxProfile(), { sourceNode: "https://my-old.example" })
+
+      expect(config.sourceRollupNodes!.size).toBe(0)
+      expect(config.endpoints.sourceNode).toEqual(CUSTOM)
+    })
+
+    it("a retired version on the active node is not an old network", async () => {
+      const { config } = await bootOn(cutOverProfile("http://profile-node.test"), {})
+
+      expect(config.sourceRollupNodes!.size).toBe(0)
+      expect(config.endpoints.sourceNode).toEqual(DEFAULT)
+    })
+  })
 
   it("takes no endpoint from the page URL", async () => {
     const evil = "https://evil.example"
