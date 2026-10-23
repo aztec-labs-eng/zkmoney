@@ -43,8 +43,6 @@ export function entryBlock(
         c.chunk.chunk,
       )} first.`,
     }
-  if (c.chunk.kind === "unknown")
-    return { line: "Part of your balance is still syncing. Try again in a moment." }
   if (!c.plan) return { line: "Part of your balance is still syncing. Try again in a moment." }
   if (!c.usesLeft) return { line: "Not enough sponsored transactions left this period" }
   return undefined

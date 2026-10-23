@@ -112,31 +112,46 @@ describe("planMove with an unknown deposit set", () => {
 describe("the funding preflight", () => {
   const notes = Array(20).fill(DAI)
   const deposits = Array(20).fill(DAI)
+  const held = (depositTotal = 0n) => ({ notes, depositTotal })
 
   it("fits within the 18 largest notes", () => {
-    expect(fundingFits(18n * DAI, CAP, { notes }, UNKNOWN)).toEqual({ kind: "fits" })
+    expect(fundingFits(18n * DAI, CAP, held(DAI), UNKNOWN)).toEqual({ kind: "fits" })
     expect(provableChunk(CAP, notes, UNKNOWN)).toBe(18n * DAI)
   })
 
   it("fits within the notes plus the 18 smallest deposits of an exact set", () => {
-    expect(fundingFits(36n * DAI, CAP, { notes }, exact(deposits))).toEqual({ kind: "fits" })
+    expect(fundingFits(36n * DAI, CAP, held(20n * DAI), exact(deposits))).toEqual({ kind: "fits" })
   })
 
   it("names the proven chunk when an exact set falls short", () => {
-    expect(fundingFits(37n * DAI, CAP, { notes }, exact(deposits))).toEqual({
+    expect(fundingFits(37n * DAI, CAP, held(20n * DAI), exact(deposits))).toEqual({
       kind: "short",
       chunk: 36n * DAI,
     })
   })
 
-  it("answers unknown when the notes fall short and the set is unknown", () => {
-    expect(fundingFits(19n * DAI, CAP, { notes }, UNKNOWN)).toEqual({ kind: "unknown" })
+  it("lets an unread set carry what the notes leave while its total covers it", () => {
+    expect(fundingFits(19n * DAI, CAP, held(DAI), UNKNOWN)).toEqual({ kind: "fits" })
+    expect(fundingFits(5n * DAI, CAP, { notes: [], depositTotal: 5n * DAI }, UNKNOWN)).toEqual({
+      kind: "fits",
+    })
+  })
+
+  it("names the notes' chunk when an unread set's total falls short", () => {
+    expect(fundingFits(20n * DAI, CAP, held(DAI), UNKNOWN)).toEqual({
+      kind: "short",
+      chunk: 18n * DAI,
+    })
   })
 
   it("never fits above the cap", () => {
-    expect(fundingFits(CAP + 1n, CAP, { notes: [CAP * 2n] }, NONE)).toEqual({
+    expect(fundingFits(CAP + 1n, CAP, { notes: [CAP * 2n], depositTotal: 0n }, NONE)).toEqual({
       kind: "short",
       chunk: CAP,
+    })
+    expect(fundingFits(CAP + 1n, CAP, { notes: [], depositTotal: CAP * 2n }, UNKNOWN)).toEqual({
+      kind: "short",
+      chunk: 0n,
     })
   })
 

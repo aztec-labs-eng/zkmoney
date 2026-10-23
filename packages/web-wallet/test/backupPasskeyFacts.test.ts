@@ -61,13 +61,22 @@ describe("chainFacts", () => {
     expect(facts.moves).toBe(1)
   })
 
-  it("cannot tell whether the funding fits one chunk while a balance in deposits is unread", () => {
+  it("lets an unread balance in deposits carry what the notes leave", () => {
     const facts = chainFacts({
       funding: funding(10n * DAI),
       shape: shape([3n * DAI, 2n * DAI], 6n * DAI),
       cap: 20n * DAI,
     })
-    expect(facts.chunk).toEqual({ kind: "unknown" })
+    expect(facts.chunk).toEqual({ kind: "fits" })
+  })
+
+  it("names the notes' chunk when the unread deposits cannot cover the rest", () => {
+    const facts = chainFacts({
+      funding: funding(10n * DAI),
+      shape: shape([3n * DAI, 2n * DAI], 4n * DAI),
+      cap: 20n * DAI,
+    })
+    expect(facts.chunk).toEqual({ kind: "short", chunk: 5n * DAI })
   })
 
   it("has no plan over a cap of nothing", () => {

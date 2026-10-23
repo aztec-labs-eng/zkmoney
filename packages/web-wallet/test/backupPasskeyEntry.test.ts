@@ -45,9 +45,6 @@ describe("the add entry's conditions", () => {
     expect(block({ chunk: { kind: "short", chunk: 3n * DAI } })?.line).toBe(
       "Your balance is in too many small pieces to fund this. Send yourself 3 DAI first.",
     )
-    expect(block({ chunk: { kind: "unknown" } })?.line).toBe(
-      "Part of your balance is still syncing. Try again in a moment.",
-    )
     expect(block({ plan: false })?.line).toBe(
       "Part of your balance is still syncing. Try again in a moment.",
     )
