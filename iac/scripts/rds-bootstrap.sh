@@ -42,6 +42,7 @@ set -euo pipefail
 : "${RDS_PORT:=5432}"
 
 case "$TIER" in dev|staging|prod|playground) ;; *) echo "Invalid database environment" >&2; exit 1 ;; esac
+[ "$TIER" != playground ] || : "${TARGET_INSTALLATION:?Playground requires an installation}"
 if [ -n "${TARGET_INSTALLATION:-}" ]; then
   [[ "$TIER" = playground && "$TARGET_INSTALLATION" =~ ^[a-z][a-z0-9-]{0,19}$ ]] || { echo "Invalid database installation" >&2; exit 1; }
   expected_prefix="/obsidion/playground/deployments/${TARGET_INSTALLATION}"
@@ -136,7 +137,7 @@ ensure_roles() {
   case "$db" in
     # zkmoney-api's 004 migration grants SELECT on the k-anonymous paylink views
     # to this group; analysts get read access by being GRANTed into it.
-    zkmoney_api) roles="zkmoney_reporting" ;;
+    zkmoney_api|playground_*_zkmoney_api) roles="zkmoney_reporting" ;;
     *) roles="" ;;
   esac
   for role in $roles; do

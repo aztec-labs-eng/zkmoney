@@ -112,33 +112,3 @@ export function resolveTarget(
     oxide: { manifestUrl: endpoint(env.OXIDE_MANIFEST_URL, "Oxide manifest URL"), portal },
   }
 }
-
-export function targetEnvironment(target: ResolvedTarget): Record<string, string> {
-  const values: Record<string, string> = {
-    TARGET_ENVIRONMENT: target.environment,
-    TARGET_PROFILE_PREFIX: target.profilePrefix,
-    TARGET_RESOURCE_PREFIX: target.resourcePrefix,
-    TARGET_INSTALLATION: target.installation ?? "",
-  }
-  if (target.installation)
-    Object.assign(values, {
-      MANIFEST_AZTEC_VERSION: target.generation,
-      PAYLINK_DOMAIN: target.paylinkDomain,
-      VITE_CONFIG_PROFILE_URL: target.configProfileUrl,
-      VITE_CONFIG_EXPECTED_PROFILE_ID: target.expectedProfileId,
-      VITE_PASSKEY_ENVIRONMENT: "playground",
-      VITE_PASSKEY_INSTALLATION: target.installation,
-      VITE_WALLET_URL: target.walletOrigin,
-      VITE_ACCOUNT_SERVICE_URL: `https://account.${target.domain}`,
-      VITE_NODE_URL: target.nodeUrl ?? "",
-      VITE_V5_ARCHIVE_NODE_URL: target.v5ArchiveNodeUrl ?? "",
-      VITE_NETWORK: "testnet",
-      VITE_ACCOUNT_SERVICE_TEST_MODE: "true",
-      VITE_ADMISSION_GATE: "false",
-      VITE_ZKMONEY_API_URL: "/svc/usage",
-      VITE_METRICS_ENVIRONMENT: "staging",
-    })
-  for (const value of Object.values(values))
-    if (/[\r\n]/.test(value)) throw new Error("Multiline deployment input")
-  return values
-}

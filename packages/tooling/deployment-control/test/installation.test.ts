@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { resolveTarget, targetEnvironment } from "../src/target.ts"
+import { resolveTarget } from "../src/target.ts"
 
 test("playground derives stable identity across generations and isolates siblings", () => {
   const root = mkdtempSync(join(tmpdir(), "playground-target-"))
@@ -52,8 +52,8 @@ test("playground derives stable identity across generations and isolates sibling
     })
     for (const field of ["walletOrigin", "passkeyRpId", "resourcePrefix", "ssmPrefix", "stateKey"])
       assert.notEqual(a6[field], b[field])
-    assert.equal(targetEnvironment(a6).VITE_V5_ARCHIVE_NODE_URL, "https://archive-v5.example.com")
-    assert.equal(targetEnvironment(a6).VITE_NODE_URL, "https://v6.example.com")
+    assert.equal(a6.v5ArchiveNodeUrl, "https://archive-v5.example.com")
+    assert.equal(a6.nodeUrl, "https://v6.example.com")
     assert.throws(() => resolveTarget(root, "playground/migration-a", undefined, env), /match/)
     for (const selection of [
       "dev/migration-a",
