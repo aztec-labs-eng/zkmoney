@@ -32,6 +32,8 @@ import { endedOperations, runningOperations } from "../operations/operations"
 let open:
   | { generation: number; scope: string | null; notifications: Notifications; stop: () => void }
   | undefined
+/** Account stores load once per page: another account gets no writer before the page reloads. */
+let pageScope: string | null = null
 
 export function getNotifications(): Notifications {
   const generation = walletStoreGeneration()
@@ -49,7 +51,9 @@ export function getNotifications(): Notifications {
         ? notifications.observe(...args)
         : Promise.resolve(void getNotifications()),
   }
-  opened.stop = watchNotifications(notificationSources(), wallClock, writer)
+  pageScope ??= scope
+  if (scope === null || scope === pageScope)
+    opened.stop = watchNotifications(notificationSources(), wallClock, writer)
   return notifications
 }
 
