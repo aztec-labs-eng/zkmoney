@@ -109,6 +109,7 @@ import {
   type MigrationDialogReason,
   type UpgradeState,
 } from "./migrationDialog"
+import { setWithdrawableSources, useOldVersionWithdrawals } from "./oldVersionWithdraw"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { DepositScreen } from "../deposit/DepositScreen"
 import type { DepositTarget, ShownAddress } from "../deposit/depositTarget"
@@ -640,6 +641,64 @@ export function MigrationDetectionMount() {
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitingPortals, refresh])
+  // Withdraw refunds a frozen source to L1 instead, while no upgrade run holds its funds.
+  const withdrawable = useMemo(
+    () =>
+      metadataFlow &&
+      obsidionWallet &&
+      obsidionAccount &&
+      current &&
+      tokenService &&
+      contractService &&
+      recordChecked &&
+      !resumeSource &&
+      !migrating
+        ? residuals
+            .filter((r) => r.frozen && !r.incomplete && holdsFunds(r) && !followed(r))
+            .map((r) => ({
+              source: r.tuple,
+              open: async () => {
+                const destination = destinationOf(r.tuple)!
+                return createWebMetadataMigration({
+                  wallet: obsidionWallet,
+                  account: obsidionAccount,
+                  contractService,
+                  toTokenService: await destinationTokenService(
+                    obsidionWallet,
+                    obsidionAccount,
+                    destination,
+                    current,
+                    tokenService,
+                  ),
+                  historic: r.tuple,
+                  current: destination,
+                })
+              },
+            }))
+        : [],
+    // `following` is what `followed` reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      metadataFlow,
+      obsidionWallet,
+      obsidionAccount,
+      current,
+      tokenService,
+      contractService,
+      recordChecked,
+      resumeSource,
+      migrating,
+      residuals,
+      following,
+      destinationOf,
+    ],
+  )
+  useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
+  useEffect(() => () => setWithdrawableSources([]), [])
+  const withdrawn = useOldVersionWithdrawals()
+  useEffect(() => {
+    if (withdrawn) void refresh()
+  }, [withdrawn, refresh])
   const migratable =
     residuals.find((r) => movableState(r) === true && destinationOf(r.tuple) === current) ??
     residuals.find((r) => movableState(r) === true)

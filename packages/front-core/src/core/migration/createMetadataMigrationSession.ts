@@ -221,6 +221,8 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   })
   return {
     service,
+    /** The source, for a withdrawal of its funds to L1 in place of the upgrade. */
+    source,
     controller: new MetadataMigrationController(storage, service, o.key, o.lock, gate),
     /** Reads and stores what the source holds; false when that failed. Never throws. */
     holdings,

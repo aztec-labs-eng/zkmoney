@@ -98,7 +98,12 @@ export async function createWebMetadataMigration(params: {
   }
   const paylinkRows = () =>
     sourceLinkRows({ tuple: params.historic, current: params.current, storageId })
-  return createMetadataMigrationSession({
+  const lock = <T>(fn: () => Promise<T>) =>
+    navigator.locks.request(`${storageId}/${key}`, async () => {
+      checkSession()
+      return fn()
+    })
+  const session = await createMetadataMigrationSession({
     wallet: params.wallet,
     account: params.account,
     contracts: params.contractService,
@@ -176,11 +181,7 @@ export async function createWebMetadataMigration(params: {
         await webStorage.setItem(key, value)
       },
     },
-    lock: (fn) =>
-      navigator.locks.request(`${storageId}/${key}`, async () => {
-        checkSession()
-        return fn()
-      }),
+    lock,
     passkey: {
       publicKey: pubkeyToR1KeyArg(keys.pubkeyHex),
       signChallenge: (digest, opts) => {
@@ -252,4 +253,6 @@ export async function createWebMetadataMigration(params: {
       })
     },
   })
+  /** Held by an upgrade run, so a withdrawal never refunds the funds a run plans. */
+  return { ...session, lock }
 }

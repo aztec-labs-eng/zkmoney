@@ -73,6 +73,7 @@ import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
+import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
@@ -357,6 +358,8 @@ export function ActionGate({ action }: { action: WalletAction }) {
       return <BootSplash inShell />
     case "upgrade":
       return <UpgradeFirst action={action} to="/" />
+    case "refund":
+      return <OldVersionWithdrawScreen />
     case "home":
       return <Navigate to="/" replace />
     default:

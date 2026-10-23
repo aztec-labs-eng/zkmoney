@@ -1,7 +1,8 @@
 /**
  * Whether the signed-in account may start an action now, and why not. One policy for the action
  * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
- * then the sponsored rail. A deposit stays open to the registration that owes it.
+ * then the sponsored rail. A deposit stays open to the registration that owes it. Withdraw refunds
+ * an old version's funds to L1 before anything else, since that needs none of them.
  */
 import { useCallback, useEffect, useRef } from "react"
 import { isDemoMode } from "../dev/demoFlag"
@@ -12,6 +13,7 @@ import {
   useUpgradeStatus,
   type UpgradeState,
 } from "./migration/migrationDialog"
+import { useWithdrawableSources } from "./migration/oldVersionWithdraw"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./onboarding/openRegistration"
 import { useSponsoredRailPending } from "./onboarding/sponsoredRailReadiness"
 
@@ -31,6 +33,7 @@ export type WalletAction =
  * - `holding`: whether it must upgrade is not known yet.
  * - `checking`: whether the sponsored rail carries the account is not known yet.
  * - `registering`: the account's registration has yet to reach the rollup.
+ * - `refund`: withdraw refunds an old version's funds to L1.
  */
 export type ActionVerdict =
   | "open"
@@ -40,6 +43,7 @@ export type ActionVerdict =
   | "holding"
   | "checking"
   | "registering"
+  | "refund"
 
 export interface ActionState {
   /** No identity reads as named. */
@@ -55,6 +59,8 @@ export interface ActionState {
   /** This page has read the account's upgrade runs, so the lock can be trusted. */
   lockChecked: boolean
   demo: boolean
+  /** A frozen old version holds funds that withdraw can refund to L1. */
+  oldWithdrawable: boolean
 }
 
 /** What each action needs besides the upgrade. */
@@ -70,6 +76,7 @@ const NEEDS: Record<WalletAction, { name?: true; claim?: true; rail?: true }> = 
 
 export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdict {
   const needs = NEEDS[action]
+  if (action === "withdraw" && s.oldWithdrawable && !s.demo) return "refund"
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
   if (needs.claim && s.claimPending) return "home"
@@ -120,6 +127,7 @@ export function useActionState(): ActionState {
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
+    oldWithdrawable: useWithdrawableSources().length > 0,
   }
 }
 
