@@ -195,6 +195,8 @@ async function mount() {
 const text = () => container.textContent ?? ""
 const entry = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add"]')
 const entryLine = () => container.querySelector('[data-testid="backup-entry-line"]')?.textContent
+const windowsLine = () =>
+  container.querySelector('[data-testid="backup-windows10-line"]')?.textContent
 const panel = () => container.querySelector('[data-testid="backup-panel"]')
 
 function listKeys(count: number) {
@@ -319,6 +321,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(text()).toContain(
       "To add a phone as your backup, use Chrome with Google Password Manager on this computer, or a security key.",
     )
+    expect(windowsLine()).toBeUndefined()
     expect(panel()).toBeNull()
   })
 
@@ -456,6 +459,90 @@ describe("the Passkeys modal's add entry", () => {
     await flush(2)
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
+  })
+
+  describe("on a Windows Chrome", () => {
+    const WINDOWS_CHROME =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+      "Chrome/155.0.0.0 Safari/537.36"
+    const LINE =
+      "On Windows 10, Windows Hello can't hold a backup passkey. Use a security key, Google Password " +
+      "Manager in Chrome, or 1Password."
+
+    function hints(read: () => Promise<{ platformVersion?: string }>) {
+      Object.defineProperty(navigator, "userAgent", { value: WINDOWS_CHROME, configurable: true })
+      Object.defineProperty(navigator, "userAgentData", {
+        value: {
+          platform: "Windows",
+          brands: [{ brand: "Google Chrome", version: "155" }],
+          getHighEntropyValues: read,
+        },
+        configurable: true,
+      })
+    }
+
+    afterEach(() => {
+      delete (navigator as { userAgent?: unknown }).userAgent
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    })
+
+    it("shows the Windows 10 line before the sheet, with the row open and the phone route kept", async () => {
+      hints(async () => ({ platformVersion: "10.0.0" }))
+      await mount()
+      expect(windowsLine()).toBe(LINE)
+      expect(entry()?.disabled).toBe(false)
+      expect(entryLine()).toBeUndefined()
+      expect(text()).toContain("To add a phone as your backup")
+    })
+
+    it("holds the row at checking until the hints settle, then opens it with the line", async () => {
+      let release: (value: { platformVersion: string }) => void = () => {}
+      hints(() => new Promise((resolve) => (release = resolve)))
+      await mount()
+      expect(entry()?.disabled).toBe(true)
+      expect(entryLine()).toBe("Checking…")
+      expect(windowsLine()).toBeUndefined()
+      release({ platformVersion: "10.0.0" })
+      await flush()
+      expect(entry()?.disabled).toBe(false)
+      expect(entryLine()).toBeUndefined()
+      expect(windowsLine()).toBe(LINE)
+    })
+
+    it("shows no line on Windows 11, and none when the hints read fails", async () => {
+      hints(async () => ({ platformVersion: "19.0.0" }))
+      await mount()
+      expect(windowsLine()).toBeUndefined()
+      expect(entry()?.disabled).toBe(false)
+      await act(async () => root.unmount())
+      container.remove()
+      hints(async () => {
+        throw new Error("denied")
+      })
+      await mount()
+      expect(windowsLine()).toBeUndefined()
+      expect(entry()?.disabled).toBe(false)
+    })
+
+    it("shows the line above a row blocked for another reason", async () => {
+      hints(async () => ({ platformVersion: "10.0.0" }))
+      h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
+      await mount()
+      expect(entry()?.disabled).toBe(true)
+      expect(entryLine()).toBe("Sponsored transactions are not set up")
+      expect(windowsLine()).toBe(LINE)
+    })
+
+    it("shows no line with the pending panel, which has no entry", async () => {
+      hints(async () => ({ platformVersion: "10.0.0" }))
+      listKeys(2)
+      await getBackupRotationStore().put(createdRecord())
+      await mount()
+      await flush(2)
+      expect(panel()).not.toBeNull()
+      expect(entry()).toBeNull()
+      expect(windowsLine()).toBeUndefined()
+    })
   })
 
   it("shows the pending panel when the account's keys cannot be read", async () => {

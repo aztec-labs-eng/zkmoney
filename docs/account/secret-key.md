@@ -844,6 +844,10 @@ back when the same manager reads it again, and that changes which rules apply
   Windows 11) the copy says Windows Hello can't make one there; otherwise, Firefox included, whose
   user-agent string says "Windows NT 10.0" on both, it says to update Windows. Both name the other
   managers, and say where to remove a passkey the manager kept, since a refused creation leaves one.
+  The add entry says the Windows 10 verdict before the sheet too: where Client Hints say Windows 10
+  while Windows Hello is a measured candidate, `windowsHelloBackupWarning` gives it one line under the
+  row, and the row stays at "Checking…" until the hints read settles (a one-second wait at most,
+  after which the user-agent string's claims stand alone and no line shows).
 - **Telemetry.** One `backup_passkey_add` per add attempt and one `backup_passkey_sign_in` per sign-in
   with a backup passkey; [dashboards.md](../analytics/dashboards.md) lists their props.
 

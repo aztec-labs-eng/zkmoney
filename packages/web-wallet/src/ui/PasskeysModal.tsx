@@ -23,7 +23,13 @@ import {
   useContractServiceContext,
   type ParsedKeyMetadata,
 } from "@obsidion/front-core"
-import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
+import {
+  currentUserAgentInfoSoon,
+  isPhysicalOnly,
+  providerNameFor,
+  windowsHelloBackupWarning,
+  type UserAgentInfo,
+} from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { getConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
@@ -178,6 +184,18 @@ function BackupEntry({
   const chain = useBackupEntryFacts(wallet, contractService, keys !== "unverified")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  // The row waits for this read, so a device whose own manager cannot hold a backup sees its line
+  // before any press opens the sheet.
+  const [device, setDevice] = useState<UserAgentInfo>()
+  useEffect(() => {
+    let live = true
+    void currentUserAgentInfoSoon().then((info) => {
+      if (live) setDevice(info)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
 
   // The entry shows on a one-key account only, where the installed key is the sign-up passkey by
   // definition, so the session is root when its key is the one installed; an unregistered account
@@ -188,7 +206,7 @@ function BackupEntry({
   const snapshot = allowance.snapshot
   const facts = keys === "unverified" ? UNREGISTERED_FACTS : chain.facts
   if (snapshot.status === "unavailable" || facts === "unreadable") entry = "unreadable"
-  else if (snapshot.status !== "ready" || facts === "checking") entry = "checking"
+  else if (snapshot.status !== "ready" || facts === "checking" || !device) entry = "checking"
   else
     entry =
       entryBlock(
@@ -232,6 +250,7 @@ function BackupEntry({
       : entry.line
   const action = typeof entry === "object" ? entry.action : undefined
   const ready = entry === "ready" && !busy
+  const deviceLine = device && windowsHelloBackupWarning(device)
   return (
     <section className="ww-contacts__section" data-testid="backup-entry">
       <span className="ww-contacts__label">Backup passkey</span>
@@ -289,6 +308,11 @@ function BackupEntry({
             </button>
           )}
         </div>
+      )}
+      {deviceLine && (
+        <p className="ww-sheet__note" data-testid="backup-windows10-line">
+          {deviceLine}
+        </p>
       )}
       <p className="ww-sheet__note">{entryCopy.phoneRoute}</p>
       {error && (
