@@ -137,6 +137,14 @@ vi.mock("../src/dev/demoFlag", async (importOriginal) => ({
 vi.mock("../src/features/migration/runIntraRollupMigration", () => ({
   runIntraRollupMigration: h.migrate,
 }))
+// The latest freeze watch's callback, fired as the poll would on a freeze.
+const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
+vi.mock("../src/features/migration/freezeWatch", () => ({
+  watchForFreeze: (_tuples: unknown, onFrozen: () => void) => {
+    freeze.onFrozen = onFrozen
+    return () => {}
+  },
+}))
 vi.mock("../src/features/migration/migrationFee", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/migration/migrationFee")>()),
   loadMigrationFee: h.fee,
@@ -765,6 +773,29 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(detectedModal()?.textContent).toContain(
       "Also there: $5.00 on the old version. You can upgrade it once that version freezes.",
     )
+  })
+
+  it("offers a source that freezes after boot, once the re-probe reads it", async () => {
+    withTokenService()
+    session({ movable: 5n * 10n ** 18n })
+    const live = { ...incomplete.tuple, portal: "0x" + "0c".repeat(20) }
+    const awaiting = { ...incomplete, tuple: live as never, balance: 5n * 10n ** 18n }
+    h.probe.mockResolvedValue({
+      current,
+      historic: [],
+      residuals: [{ ...awaiting, incomplete: false, awaitingFreeze: true }],
+      pendingWithdrawals: 0,
+    })
+    await render({ request: false })
+    expect(upgradeStatus().state).not.toBe("offered")
+    h.probe.mockResolvedValue({
+      current,
+      historic: [live],
+      residuals: [frozen({ tuple: live as never, balance: 5n * 10n ** 18n })],
+      pendingWithdrawals: 0,
+    })
+    await act(async () => freeze.onFrozen())
+    expect(upgradeStatus().state).toBe("offered")
   })
 
   it("names dust under a cent as such, never as nothing", async () => {
