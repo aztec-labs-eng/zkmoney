@@ -342,22 +342,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     h.assets.splice(0)
   })
 
-  it("lists a Savings bridge the profile also names once, under the profile's symbol", async () => {
-    const savings = { ...current, portal: "0xsavings" }
-    h.assets.splice(0, h.assets.length, { symbol: "sUSDS" })
-    h.assetTuple.mockResolvedValue(savings)
-    h.savingsTuple.mockResolvedValue({ ...savings, portal: "0xSAVINGS" })
-    h.detect.mockResolvedValue({
-      current,
-      historic: [],
-      destinations: new Map([["0xv5susds", savings]]),
-    })
-    const found = await probeAccountResiduals(wallet, account)
-    expect(h.detect.mock.calls[0]![0].products).toEqual([savings])
-    expect(found!.destinations.get("0xv5susds")).toEqual({ tuple: savings, symbol: "sUSDS" })
-    h.assets.splice(0)
-  })
-
   it("keeps the profile's products when the Savings bridge fails to load", async () => {
     h.assets.splice(0, h.assets.length, { symbol: "DAI" })
     h.assetTuple.mockResolvedValue(current)

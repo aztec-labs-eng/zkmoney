@@ -72,10 +72,7 @@ export interface ResidualDestination {
   symbol?: string
 }
 
-/**
- * The products another rollup's deployment of their asset moves into: the profile's assets, and the Savings bridge
- * the manifest's Sky feature names, which a profile need not list.
- */
+/** Products another rollup's deployment of their asset moves into. A profile need not list the Savings bridge. */
 async function assetProducts(
   config: ReturnType<typeof getConfig>,
 ): Promise<{ tuple: OxideEnvTuple; symbol?: string }[]> {
