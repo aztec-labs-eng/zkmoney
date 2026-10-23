@@ -31,6 +31,7 @@ vi.mock("../src/config/env", () => ({
     rpId: "localhost",
     endpoints: {
       node: { isDefault: true },
+      sourceNode: { isDefault: true },
       l1Rpc: { isDefault: true },
       enclave: { isDefault: true },
     },
