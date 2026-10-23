@@ -32,6 +32,7 @@ import {
   type BackupPasskeyAdd,
   type FundingAmount,
   type BackupRotationTuple,
+  type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
   type RotationIntent,
@@ -56,7 +57,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
 import { runOperation } from "../operations/operations"
 import { l2TokenService } from "../token/l2TokenService"
-import { currentTxAmountCap } from "../token/oxideToken"
+import { currentTxAmountCap, teeSignerOfToken } from "../token/oxideToken"
 import {
   currentDeployment,
   getWithdrawalStore,
@@ -88,6 +89,20 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
   const withdrawn = saved === undefined ? live.amount : BigInt(saved)
   const held = withdrawn - b.withdrawalFee - b.proverTip - b.relayerTip
   return held >= b.sweepTip + b.beneficiaryFee + b.minCredited ? held : undefined
+}
+
+/** The token's service for `account` with the co-signer its sponsored sends go through. */
+async function sponsoredTokenService(
+  wallet: ObsidionWallet,
+  account: ObsidionAccount,
+  token: string,
+) {
+  const [service, signer] = await Promise.all([
+    l2TokenService(wallet, account, token),
+    teeSignerOfToken(token),
+  ])
+  service.setTeeSigner(signer)
+  return service
 }
 
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
@@ -404,14 +419,16 @@ export async function buildBackupFlowDeps(input: {
         token: tuple.token,
       }),
     republish: async (record) => {
-      await republishRotationAddress(owner, record, async () => Number(await wallet.node.getBlockNumber()))
+      await republishRotationAddress(owner, record, async () =>
+        Number(await wallet.node.getBlockNumber()),
+      )
     },
     fund: async (record, funding, onTxHash) => {
       const plan = record.plan
       const sipa = record.rotation?.sipa
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
-      const tokenService = await l2TokenService(wallet, keys.account, l2Token)
+      const tokenService = await sponsoredTokenService(wallet, keys.account, l2Token)
       const [token, sponsor, deployment] = await Promise.all([
         tokenService.fetchTokenInformation(),
         claimSponsorContext({ wallet, account: keys.account, contractService }, RAIL_REGISTERED),
