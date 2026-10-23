@@ -109,8 +109,8 @@ rm -f "${env_file}"
 STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
 STATE_PREFIX="${NETWORK}"
-if [ -n "${TARGET_INSTALLATION}" ]; then
-  STATE_PREFIX="installations/${TARGET_PROFILE_PREFIX}/${MANIFEST_AZTEC_VERSION}/${OXIDE_PORTAL}/${NETWORK}"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  STATE_PREFIX="${TARGET_PROFILE_PREFIX}/${MANIFEST_AZTEC_VERSION}/${OXIDE_PORTAL}/${NETWORK}"
   STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${STATE_PREFIX}"
 fi
 if [ "${dry_run}" != true ]; then

@@ -37,8 +37,8 @@ Usage: pnpm deployctl <layer> <action> --target <target>
                     the bundle first). --bootstrap-generation starts the artifact history of a
                     generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump)
 
-Named targets use playground/<installation>; protocol selection comes from environment inputs.
-  target resolve --target <target> prints the selected installation and source generation.
+Named targets use playground/<deployment>; protocol selection comes from environment inputs.
+  target resolve --target <target> prints the selected deployment and source generation.
 Legacy targets are defined in targets/<target>.json.
 EOF
 }
@@ -220,7 +220,7 @@ case "${layer} ${action}" in
       trap 'rm -rf "${run_dir}"' EXIT
       export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
       export DEPLOY_SOURCE_COMMIT="${commit}"
-      if [ -n "${TARGET_INSTALLATION}" ] && [ -z "${MANIFEST_DIR:-}" ]; then
+      if [ -n "${TARGET_DEPLOYMENT}" ] && [ -z "${MANIFEST_DIR:-}" ]; then
         export MANIFEST_DIR="${run_dir}/profiles"
       fi
     fi

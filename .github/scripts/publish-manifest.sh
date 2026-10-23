@@ -497,7 +497,7 @@ case "${ACTION}" in
     [ -z "${drift}" ] ||
       { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
 
-    if [ -n "${TARGET_INSTALLATION}" ]; then
+    if [ -n "${TARGET_DEPLOYMENT}" ]; then
       rollup="$(jq -er '.oxide.rollupVersion' "${SLICE_FILE}")"
       doc="$(jq --arg rollup "${rollup}" '.shared.rollupVersion = $rollup' <<< "${doc}")"
     fi

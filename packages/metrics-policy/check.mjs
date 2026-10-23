@@ -146,8 +146,8 @@ try {
     const { api, proxy } = bundles(JSON.parse(readFileSync(0, "utf8")), tier)
     const target = validateWalletConfig(tier, api, proxy, {
       allowMissingDatabase: true,
-      expectedUsageUrl: process.env.TARGET_INSTALLATION
-        ? `https://api.${process.env.TARGET_INSTALLATION}.playground.zk.money/v1/usage`
+      expectedUsageUrl: process.env.TARGET_DEPLOYMENT
+        ? `https://api.${process.env.TARGET_DEPLOYMENT}.plyg.zk.money/v1/usage`
         : undefined,
       allowMissingProxy: true,
     })

@@ -2,8 +2,8 @@ name: Deploy Playground
 on:
   workflow_dispatch:
     inputs:
-      installation:
-        description: "Stable installation name, 1-8 lowercase slug characters (for example migr-a)"
+      deployment:
+        description: "Stable deployment name, 1-8 lowercase slug characters (for example migr-a)"
         required: true
         type: string
       oxide_manifest_url:
@@ -55,7 +55,7 @@ jobs:
     uses: ./.github/workflows/deploy-new-version.yml
     secrets: inherit
     with:
-      target: playground/${{ inputs.installation }}
+      target: playground/${{ inputs.deployment }}
       oxide_manifest_url: ${{ inputs.oxide_manifest_url }}
       oxide_portal: ${{ inputs.oxide_portal }}
       manifest_aztec_version: ${{ inputs.manifest_aztec_version }}

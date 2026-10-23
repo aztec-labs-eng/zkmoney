@@ -123,7 +123,7 @@ permissions:
 # have no other guard. The per-layer mutexes shared with deploy-backend and deploy-web-wallet sit
 # on the roll and publish jobs below.
 concurrency:
-  group: deploy-${{ startsWith(inputs.target, 'playground/') && 'playground' || inputs.target }}
+  group: deploy-${{ startsWith(inputs.target, 'playground/') && 'plyg' || inputs.target }}
   cancel-in-progress: false
 
 env:
@@ -154,11 +154,11 @@ jobs:
           REF: ${{ github.ref }}
           TARGET: ${{ inputs.target }}
           BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
-          PLAYGROUND_NODE: ${{ inputs.node_url }}
-          PLAYGROUND_MANIFEST: ${{ inputs.oxide_manifest_url }}
-          PLAYGROUND_PORTAL: ${{ inputs.oxide_portal }}
-          PLAYGROUND_GENERATION: ${{ inputs.manifest_aztec_version }}
-          PLAYGROUND_ARCHIVE: ${{ inputs.v5_archive_node_url }}
+          PLYG_NODE: ${{ inputs.node_url }}
+          PLYG_MANIFEST: ${{ inputs.oxide_manifest_url }}
+          PLYG_PORTAL: ${{ inputs.oxide_portal }}
+          PLYG_GENERATION: ${{ inputs.manifest_aztec_version }}
+          PLYG_ARCHIVE: ${{ inputs.v5_archive_node_url }}
           DEPLOY_WEB: ${{ inputs.web_wallet }}
         run: |
           if [ "$BOOTSTRAP_INFRA" = true ] && { [ "${TARGET%%/*}" != dev ] && [ "${TARGET%%/*}" != playground ] || [ "${{ inputs.infra }}" != true ] || [ "${{ inputs.backend }}" = true ]; }; then
@@ -168,12 +168,12 @@ jobs:
           case "$TARGET" in
             playground/*)
               [[ "$REF" == refs/heads/* ]] || { echo "Playground requires a branch" >&2; exit 1; }
-              [[ "${TARGET#playground/}" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid installation name" >&2; exit 1; }
-              : "${PLAYGROUND_NODE:?node_url required}" "${PLAYGROUND_MANIFEST:?oxide_manifest_url required}" "${PLAYGROUND_PORTAL:?oxide_portal required}" "${PLAYGROUND_GENERATION:?manifest_aztec_version required}"
+              [[ "${TARGET#playground/}" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid deployment name" >&2; exit 1; }
+              : "${PLYG_NODE:?node_url required}" "${PLYG_MANIFEST:?oxide_manifest_url required}" "${PLYG_PORTAL:?oxide_portal required}" "${PLYG_GENERATION:?manifest_aztec_version required}"
               source_generation="$(node --input-type=module -e 'import { generationForSource } from "./packages/tooling/deployctl/src/target.ts"; console.log(generationForSource(process.cwd()))')"
-              [ "$PLAYGROUND_GENERATION" = "$source_generation" ] || { echo "Generation must match the source branch" >&2; exit 1; }
-              if [ "$PLAYGROUND_GENERATION" = v6 ] && [ "$DEPLOY_WEB" = true ]; then
-                : "${PLAYGROUND_ARCHIVE:?v5_archive_node_url required for v6 migration}"
+              [ "$PLYG_GENERATION" = "$source_generation" ] || { echo "Generation must match the source branch" >&2; exit 1; }
+              if [ "$PLYG_GENERATION" = v6 ] && [ "$DEPLOY_WEB" = true ]; then
+                : "${PLYG_ARCHIVE:?v5_archive_node_url required for v6 migration}"
               fi
               ;;
             dev)
@@ -190,7 +190,7 @@ jobs:
               fi
               ;;
             *)
-              echo "::error::target must be dev, staging, prod, or playground/<installation>, got: $TARGET"
+              echo "::error::target must be dev, staging, prod, or playground/<deployment>, got: $TARGET"
               exit 1
               ;;
           esac
@@ -207,8 +207,8 @@ jobs:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
       'playground' || inputs.target }}
     env:
-      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
-      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
+      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
@@ -228,7 +228,7 @@ jobs:
         with:
           role-to-assume:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
-            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLYG || inputs.target == 'dev' &&
             secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
@@ -401,8 +401,8 @@ jobs:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
       'playground' || inputs.target }}
     env:
-      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
-      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
+      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
@@ -431,7 +431,7 @@ jobs:
         with:
           role-to-assume:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
-            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLYG || inputs.target == 'dev' &&
             secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
@@ -458,8 +458,8 @@ jobs:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
       'playground' || inputs.target }}
     env:
-      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
-      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
+      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
@@ -497,7 +497,7 @@ jobs:
         with:
           role-to-assume:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
-            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLYG || inputs.target == 'dev' &&
             secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
@@ -547,8 +547,8 @@ jobs:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
       'playground' || inputs.target }}
     env:
-      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
-      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
+      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
@@ -652,7 +652,7 @@ jobs:
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Named installations resolve their own registration mode in the build wrapper.
+          # Named deployments resolve their own registration mode in the build wrapper.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
           .github/scripts/build-target-wallet.sh "${REQUESTED_TARGET}"
@@ -698,8 +698,8 @@ jobs:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
       'playground' || inputs.target }}
     env:
-      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
-      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
+      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
@@ -719,7 +719,7 @@ jobs:
         with:
           role-to-assume:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
-            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLYG || inputs.target == 'dev' &&
             secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
@@ -758,8 +758,8 @@ jobs:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
       'playground' || inputs.target }}
     env:
-      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
-      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
+      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
@@ -780,7 +780,7 @@ jobs:
         with:
           role-to-assume:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
-            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLYG || inputs.target == 'dev' &&
             secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
@@ -805,8 +805,8 @@ jobs:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
       'playground' || inputs.target }}
     env:
-      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
-      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
+      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
@@ -827,7 +827,7 @@ jobs:
         with:
           role-to-assume:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
-            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLYG || inputs.target == 'dev' &&
             secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
@@ -862,8 +862,8 @@ jobs:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
       'playground' || inputs.target }}
     env:
-      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
-      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
+      PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ inputs.node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
@@ -881,7 +881,7 @@ jobs:
         with:
           role-to-assume:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
-            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLYG || inputs.target == 'dev' &&
             secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 

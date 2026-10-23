@@ -32,7 +32,7 @@ module "zkmoney_api" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = var.env
     AWS_REGION              = var.aws_region
-  }, var.installation == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix })
+  }, var.deployment == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix })
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["zkmoney-api"].arn_pattern, module.secrets["zkmoney-api"].path_arn]
 

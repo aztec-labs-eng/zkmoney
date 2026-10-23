@@ -6,7 +6,7 @@ import { join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 
 test("database bootstrap provisions separate sibling credentials and the reporting role", () => {
-  const root = mkdtempSync(join(tmpdir(), "playground-database-"))
+  const root = mkdtempSync(join(tmpdir(), "plyg-database-"))
   try {
     mkdirSync(join(root, "bin"))
     const executable = (name: string, source: string) => {
@@ -33,15 +33,15 @@ else if (args[0] === "ssm" && args[1] === "put-parameter") {
       PATH: `${root}/bin:${process.env.PATH}`,
       TIER: "playground",
       AWS_REGION: "eu-west-2",
-      RDS_ENDPOINT: "playground.example.invalid",
+      RDS_ENDPOINT: "plyg.example.invalid",
       RDS_MASTER_SECRET_ARN: "test-secret",
       CAPTURE: join(root, "ssm"),
       SQL_CAPTURE: join(root, "sql"),
     }
     const script = resolve(import.meta.dirname, "../../../../iac/scripts/rds-bootstrap.sh")
-    for (const installation of ["abcdefgh", "migr-b"]) {
+    for (const deployment of ["abcdefgh", "migr-b"]) {
       const result = spawnSync("bash", [script], {
-        env: { ...env, TARGET_INSTALLATION: installation },
+        env: { ...env, TARGET_DEPLOYMENT: deployment },
         encoding: "utf8",
       })
       assert.equal(result.status, 0, result.stderr)

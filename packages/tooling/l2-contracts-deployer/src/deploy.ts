@@ -90,7 +90,7 @@ import {
 } from "./manifestSlice.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
-import { deploymentSlotSeed } from "./installationScope.js"
+import { deploymentSlotSeed } from "./deploymentScope.js"
 import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
 import { ensureFunderBeneficiary, resolveDomainOwnerSigner } from "./registrationBeneficiary.js"
@@ -140,7 +140,7 @@ const CLAIM_FPC_MIN_BALANCE = 10n * 10n ** 18n
 
 const MAX_KEYS_PER_ISSUER = 10
 
-/** Per-slot address space: the deploy salt is a pure function of the registry slot. */
+/** Deterministic contract salt for a slot within the selected deployment. */
 export function slotSalt(version: string): Fr {
   return sha256ToField([Buffer.from(deploymentSlotSeed(version))])
 }
@@ -315,13 +315,13 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
     network,
   )
-  if (process.env.TARGET_INSTALLATION) {
+  if (process.env.TARGET_DEPLOYMENT) {
     const info = await createNode(env.nodeUrl, AZTEC_NODE_API_KEY).getNodeInfo()
     if (
       String(info.rollupVersion) !== oxideTuple.rollupVersion ||
       info.l1ChainId !== env.l1ChainId
     ) {
-      throw new Error("Aztec node does not serve the installation's selected chain and rollup")
+      throw new Error("Aztec node does not serve the deployment's selected chain and rollup")
     }
   }
   const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
@@ -577,7 +577,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     local: isSandbox,
     label: `${network}/${version}`,
     salt: slotSalt(version),
-    // Per network: the state file only keys on its directory, and one slot exists per network.
     stateDir: resolveDeployStateDir(network),
     accounts: { admin: { secret: env.adminSecretKey, salt: Fr.ZERO } },
     steps,

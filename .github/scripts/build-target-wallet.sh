@@ -2,10 +2,10 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "${HERE}/target-env.sh" "${1:?target required}"
-if [ -n "${TARGET_INSTALLATION}" ]; then
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export VITE_ACCOUNT_SERVICE_TEST_MODE=true VITE_ADMISSION_GATE=false
   export VITE_NETWORK=testnet VITE_PASSKEY_ENVIRONMENT=playground VITE_METRICS_ENVIRONMENT=staging
-  export VITE_PASSKEY_INSTALLATION="${TARGET_INSTALLATION}"
+  export VITE_PASSKEY_DEPLOYMENT="${TARGET_DEPLOYMENT}"
   export VITE_PASSKEY_RP_ID="$(jq -r .passkeyRpId "${TARGET_FILE}")"
   export VITE_CONFIG_PROFILE_URL="$(jq -r .configProfileUrl "${TARGET_FILE}")"
   export VITE_CONFIG_EXPECTED_PROFILE_ID="$(jq -r .expectedProfileId "${TARGET_FILE}")"

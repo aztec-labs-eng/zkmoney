@@ -9,7 +9,7 @@ variable "service" {
 }
 
 variable "namespace" {
-  description = "Installation-specific SSM namespace; null preserves the tier namespace."
+  description = "Deployment-specific SSM namespace; null preserves the tier namespace."
   type        = string
   default     = null
 }

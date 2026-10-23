@@ -10,13 +10,13 @@ TARGET_FILE="${_target_root}/.deploy-state/targets/${_target_key}.json"
 node "${_target_root}/packages/tooling/deployctl/src/cli.ts" resolve "${_target_selection}" "${TARGET_FILE}" || return 1
 TARGET="$(jq -r .target "${TARGET_FILE}")"
 TARGET_ENVIRONMENT="$(jq -r .environment "${TARGET_FILE}")"
-TARGET_INSTALLATION="$(jq -r '.installation // ""' "${TARGET_FILE}")"
+TARGET_DEPLOYMENT="$(jq -r '.deployment // ""' "${TARGET_FILE}")"
 TARGET_PROFILE_PREFIX="$(jq -r .profilePrefix "${TARGET_FILE}")"
 TARGET_RESOURCE_PREFIX="$(jq -r .resourcePrefix "${TARGET_FILE}")"
 TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
-export AWS_REGION TARGET_ENVIRONMENT TARGET_INSTALLATION TARGET_PROFILE_PREFIX TARGET_RESOURCE_PREFIX TARGET_SSM_PREFIX
-if [ -n "${TARGET_INSTALLATION}" ]; then
+export AWS_REGION TARGET_ENVIRONMENT TARGET_DEPLOYMENT TARGET_PROFILE_PREFIX TARGET_RESOURCE_PREFIX TARGET_SSM_PREFIX
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export MANIFEST_AZTEC_VERSION="$(jq -r .generation "${TARGET_FILE}")"
   export OXIDE_PORTAL="$(jq -r '.oxide.portal // empty' "${TARGET_FILE}")"
   export PAYLINK_DOMAIN="$(jq -r .paylinkDomain "${TARGET_FILE}")"

@@ -1,9 +1,9 @@
-# Application services and hosting for an environment or playground installation.
+# Application services and hosting for an environment or playground deployment.
 
 locals {
   environment_prefix  = var.env == "playground" ? "plyg" : var.env
-  name_prefix         = "obsidion-${local.environment_prefix}${var.installation == null ? "" : "-${var.installation}"}"
-  ssm_prefix          = "/obsidion/${local.environment_prefix}${var.installation == null ? "" : "/deployments/${var.installation}"}"
+  name_prefix         = "obsidion-${local.environment_prefix}${var.deployment == null ? "" : "-${var.deployment}"}"
+  ssm_prefix          = "/obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/deployments/${var.deployment}"}"
   core                = var.foundation == null ? module.core[0] : var.foundation.core
   ecr_url             = var.foundation == null ? module.ecr[0].url : var.foundation.ecr_url
   buildcache_url      = var.foundation == null ? one(module.ecr_buildcache[*].url) : var.foundation.buildcache_url

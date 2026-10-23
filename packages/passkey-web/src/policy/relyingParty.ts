@@ -5,7 +5,7 @@ export type WebPasskeyEnv = {
   [key: string]: unknown
   VITE_PASSKEY_ENVIRONMENT?: string
   VITE_PASSKEY_RP_ID?: string
-  VITE_PASSKEY_INSTALLATION?: string
+  VITE_PASSKEY_DEPLOYMENT?: string
 }
 
 /** Deployment identity is independent of the wallet's selected chain. */
@@ -14,17 +14,17 @@ export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
   if (environment !== "playground" && !Object.hasOwn(WEB_PASSKEY_RP_IDS, environment)) {
     throw new Error(`Unknown VITE_PASSKEY_ENVIRONMENT "${environment}"`)
   }
-  const installation = env.VITE_PASSKEY_INSTALLATION
+  const deployment = env.VITE_PASSKEY_DEPLOYMENT
   if (
-    installation &&
-    (environment !== "playground" || !/^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$/.test(installation))
+    deployment &&
+    (environment !== "playground" || !/^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$/.test(deployment))
   ) {
-    throw new Error("Named passkey installations require a valid playground installation")
+    throw new Error("Named passkey deployments require a valid playground deployment")
   }
-  if (environment === "playground" && !installation)
-    throw new Error("Playground requires an installation")
-  const rpId = installation
-    ? `${installation}.playground.zk.money`
+  if (environment === "playground" && !deployment)
+    throw new Error("Playground requires a deployment")
+  const rpId = deployment
+    ? `${deployment}.plyg.zk.money`
     : WEB_PASSKEY_RP_IDS[environment as keyof typeof WEB_PASSKEY_RP_IDS]
   if (env.VITE_PASSKEY_RP_ID && env.VITE_PASSKEY_RP_ID !== rpId) {
     throw new Error(
@@ -81,9 +81,9 @@ export function webPasskeyBuildPlugin(env: Parameters<typeof assertWebPasskeyBui
         source: JSON.stringify({
           environment: env.VITE_PASSKEY_ENVIRONMENT ?? "local",
           rpId,
-          ...(env.VITE_PASSKEY_INSTALLATION
+          ...(env.VITE_PASSKEY_DEPLOYMENT
             ? {
-                installation: env.VITE_PASSKEY_INSTALLATION,
+                deployment: env.VITE_PASSKEY_DEPLOYMENT,
                 profileUrl: env.VITE_CONFIG_PROFILE_URL,
                 profileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
               }

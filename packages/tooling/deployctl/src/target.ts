@@ -17,7 +17,7 @@ export interface ResolvedTarget {
   [key: string]: any
   target: string
   environment: string
-  installation: string | null
+  deployment: string | null
   generation: string
   profilePrefix: string
   resourcePrefix: string
@@ -46,7 +46,7 @@ export function resolveTarget(
       ...base,
       target: selection,
       environment: selection,
-      installation: null,
+      deployment: null,
       generation: generation ?? generationForSource(root),
       profilePrefix: selection,
       resourcePrefix: `obsidion-${selection}`,
@@ -56,47 +56,47 @@ export function resolveTarget(
     }
   }
   env = {
-    PLAYGROUND_AWS_ACCOUNT_ID: "537528034684",
-    PLAYGROUND_STATE_BUCKET: "zkmoney-tfstate-dev",
+    PLYG_AWS_ACCOUNT_ID: "537528034684",
+    PLYG_STATE_BUCKET: "zkmoney-tfstate-dev",
     ...Object.fromEntries(
       Object.entries(env).filter(([, value]) => value !== "" && value !== undefined),
     ),
   }
-  const installation = /^playground\/([a-z](?:[a-z0-9-]{0,6}[a-z0-9])?)$/.exec(selection)?.[1]
-  if (!installation)
+  const deployment = /^playground\/([a-z](?:[a-z0-9-]{0,6}[a-z0-9])?)$/.exec(selection)?.[1]
+  if (!deployment)
     throw new Error(
-      "Target must be dev, staging, prod, or playground/<installation> (1-8 lowercase slug characters)",
+      "Target must be dev, staging, prod, or playground/<deployment> (1-8 lowercase slug characters)",
     )
-  if (!/^\d{12}$/.test(env.PLAYGROUND_AWS_ACCOUNT_ID ?? ""))
-    throw new Error("PLAYGROUND_AWS_ACCOUNT_ID is required")
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.PLAYGROUND_STATE_BUCKET ?? ""))
-    throw new Error("PLAYGROUND_STATE_BUCKET is required")
+  if (!/^\d{12}$/.test(env.PLYG_AWS_ACCOUNT_ID ?? ""))
+    throw new Error("PLYG_AWS_ACCOUNT_ID is required")
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.PLYG_STATE_BUCKET ?? ""))
+    throw new Error("PLYG_STATE_BUCKET is required")
   const selectedGeneration = generation ?? env.MANIFEST_AZTEC_VERSION ?? generationForSource(root)
   if (selectedGeneration !== generationForSource(root))
     throw new Error("MANIFEST_AZTEC_VERSION must match the checked-out source generation")
-  const prefix = `plyg-${installation}`
-  const domain = `${installation}.playground.zk.money`
+  const prefix = `plyg-${deployment}`
+  const domain = `${deployment}.plyg.zk.money`
   const portal = env.OXIDE_PORTAL?.toLowerCase()
   if (portal && !/^0x(?!0{40}$)[a-fA-F0-9]{40}$/.test(portal))
     throw new Error("Invalid Oxide Portal")
-  const region = env.PLAYGROUND_AWS_REGION || "eu-west-2"
+  const region = env.PLYG_AWS_REGION || "eu-west-2"
   if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw new Error("Invalid playground AWS region")
-  // Two adjacent ALB priorities per installation. AWS reports a collision for the operator to resolve.
+  // Two adjacent ALB priorities per deployment. AWS reports a collision for the operator to resolve.
   const listenerPriority =
-    1000 + (createHash("sha256").update(installation).digest().readUInt32BE(0) % 24000) * 2
+    1000 + (createHash("sha256").update(deployment).digest().readUInt32BE(0) % 24000) * 2
   return {
     target: selection,
     environment: "playground",
-    installation,
+    deployment,
     generation: selectedGeneration,
     profilePrefix: prefix,
     resourcePrefix: `obsidion-${prefix}`,
-    ssmPrefix: `/obsidion/plyg/deployments/${installation}`,
-    awsAccountId: env.PLAYGROUND_AWS_ACCOUNT_ID!,
+    ssmPrefix: `/obsidion/plyg/deployments/${deployment}`,
+    awsAccountId: env.PLYG_AWS_ACCOUNT_ID!,
     awsRegion: region,
-    stateBucket: env.PLAYGROUND_STATE_BUCKET,
-    stateKey: `iac/envs/plyg/deployments/${installation}/terraform.tfstate`,
-    terraformRoot: "playground-app",
+    stateBucket: env.PLYG_STATE_BUCKET,
+    stateKey: `iac/envs/plyg/deployments/${deployment}/terraform.tfstate`,
+    terraformRoot: "playground/app",
     network: "testnet",
     domain,
     walletOrigin: `https://wallet.${domain}`,

@@ -1,4 +1,4 @@
-variable "installation" {
+variable "deployment" {
   type    = string
   default = null
 }
@@ -39,7 +39,7 @@ moved {
   to   = aws_vpc_security_group_ingress_rule.rds_ingress_from_bastion[0]
 }
 
-resource "aws_lb_listener_certificate" "installation" {
+resource "aws_lb_listener_certificate" "deployment" {
   count           = var.foundation == null ? 0 : 1
   listener_arn    = local.core.alb_https_listener_arn
   certificate_arn = aws_acm_certificate_validation.alb.certificate_arn

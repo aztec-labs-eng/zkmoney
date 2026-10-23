@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 
 test("the build wrapper replaces inherited dev settings and passes both node URLs to the wallet build", () => {
-  const root = mkdtempSync(join(tmpdir(), "playground-build-"))
+  const root = mkdtempSync(join(tmpdir(), "plyg-build-"))
   const repository = resolve(import.meta.dirname, "../../../..")
   const write = (path: string, content: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true })
@@ -41,8 +41,8 @@ test("the build wrapper replaces inherited dev settings and passes both node URL
     const env = {
       ...process.env,
       PATH: `${root}/bin:${process.env.PATH}`,
-      PLAYGROUND_AWS_ACCOUNT_ID: "123456789012",
-      PLAYGROUND_STATE_BUCKET: "playground-state",
+      PLYG_AWS_ACCOUNT_ID: "123456789012",
+      PLYG_STATE_BUCKET: "plyg-state",
       MANIFEST_AZTEC_VERSION: "v6",
       NODE_URL: "https://v6.example.com",
       V5_ARCHIVE_NODE_URL: "https://v5-archive.example.com",
@@ -58,7 +58,7 @@ test("the build wrapper replaces inherited dev settings and passes both node URL
     const baked = JSON.parse(readFileSync(join(root, "build-env.json"), "utf8"))
     assert.equal(baked.VITE_NODE_URL, "https://v6.example.com")
     assert.equal(baked.VITE_V5_ARCHIVE_NODE_URL, "https://v5-archive.example.com")
-    assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.playground.zk.money")
+    assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

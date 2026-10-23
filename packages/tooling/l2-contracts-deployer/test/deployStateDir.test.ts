@@ -27,10 +27,10 @@ describe("resolveDeployStateDir", () => {
     rmSync(root, { recursive: true, force: true })
   })
 
-  it("does not adopt legacy or another installation's pending bridge claim", () => {
+  it("does not adopt legacy or another deployment's pending bridge claim", () => {
     mkdirSync(join(legacyRoot, "testnet"), { recursive: true })
     writeFileSync(join(legacyRoot, "testnet/state.json"), '{"claim":"legacy"}')
-    vi.stubEnv("TARGET_INSTALLATION", "migr-a")
+    vi.stubEnv("TARGET_DEPLOYMENT", "migr-a")
     vi.stubEnv("TARGET_PROFILE_PREFIX", "plyg-migr-a")
     vi.stubEnv("MANIFEST_AZTEC_VERSION", "v5")
     vi.stubEnv("OXIDE_PORTAL", "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
@@ -41,7 +41,7 @@ describe("resolveDeployStateDir", () => {
     vi.stubEnv("MANIFEST_AZTEC_VERSION", "v6")
     const a6 = resolveDeployStateDir("testnet", stateRoot, [legacyRoot])
     expect(existsSync(join(a6, "state.json"))).toBe(false)
-    vi.stubEnv("TARGET_INSTALLATION", "migr-b")
+    vi.stubEnv("TARGET_DEPLOYMENT", "migr-b")
     vi.stubEnv("TARGET_PROFILE_PREFIX", "plyg-migr-b")
     vi.stubEnv("MANIFEST_AZTEC_VERSION", "v5")
     const b5 = resolveDeployStateDir("testnet", stateRoot, [legacyRoot])

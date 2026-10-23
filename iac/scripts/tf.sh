@@ -53,12 +53,12 @@ esac
 
 DIR="$REPO_ROOT/iac/$(jq -r .terraformRoot "${TARGET_FILE}")"
 KEY="$(jq -r .stateKey "${TARGET_FILE}")"
-if [ -n "${TARGET_INSTALLATION}" ]; then
-  export TF_VAR_installation="${TARGET_INSTALLATION}"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  export TF_VAR_deployment="${TARGET_DEPLOYMENT}"
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
   export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
   export TF_VAR_aws_region="${AWS_REGION}"
-  export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
+  export TF_VAR_deployment_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 fi
 export TF_DATA_DIR=".terraform-${TARGET_PROFILE_PREFIX}"
 default_profile="zkmoney-$ENV"

@@ -42,10 +42,10 @@ set -euo pipefail
 : "${RDS_PORT:=5432}"
 
 case "$TIER" in dev|staging|prod|playground) ;; *) echo "Invalid database environment" >&2; exit 1 ;; esac
-[ "$TIER" != playground ] || : "${TARGET_INSTALLATION:?Playground requires an installation}"
-if [ -n "${TARGET_INSTALLATION:-}" ]; then
-  [[ "$TIER" = playground && "$TARGET_INSTALLATION" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid database installation" >&2; exit 1; }
-  expected_prefix="/obsidion/plyg/deployments/${TARGET_INSTALLATION}"
+[ "$TIER" != playground ] || : "${TARGET_DEPLOYMENT:?Playground requires a deployment}"
+if [ -n "${TARGET_DEPLOYMENT:-}" ]; then
+  [[ "$TIER" = playground && "$TARGET_DEPLOYMENT" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid database deployment" >&2; exit 1; }
+  expected_prefix="/obsidion/plyg/deployments/${TARGET_DEPLOYMENT}"
 else
   expected_prefix="/obsidion/${TIER}"
 fi
@@ -171,11 +171,11 @@ for entry in "${SERVICES[@]}"; do
   service_dashed="${entry%%:*}"
   pg_name="${entry##*:}"
 
-  if [ -n "${TARGET_INSTALLATION:-}" ]; then
-    pg_name="plyg_${TARGET_INSTALLATION//-/_}_${pg_name}"
+  if [ -n "${TARGET_DEPLOYMENT:-}" ]; then
+    pg_name="plyg_${TARGET_DEPLOYMENT//-/_}_${pg_name}"
   fi
   ensure_database "$pg_name"
-  if [ -n "${TARGET_INSTALLATION:-}" ]; then
+  if [ -n "${TARGET_DEPLOYMENT:-}" ]; then
     psql_master -c "REVOKE CONNECT ON DATABASE \"${pg_name}\" FROM PUBLIC"
   fi
 

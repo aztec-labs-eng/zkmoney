@@ -40,14 +40,14 @@ MARKER="<!-- iac-plan:iac/${ROOT}:${TARGET_PROFILE_PREFIX} -->"
 ROOT="$(jq -r .terraformRoot "${TARGET_FILE}")"
 KEY="$(jq -r .stateKey "${TARGET_FILE}")"
 export TF_DATA_DIR="${PWD}/.deploy-state/terraform/${TARGET_PROFILE_PREFIX}"
-export TF_VAR_installation="${TARGET_INSTALLATION}"
-if [ -n "${TARGET_INSTALLATION}" ]; then
+export TF_VAR_deployment="${TARGET_DEPLOYMENT}"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
   export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
   export TF_VAR_aws_region="${AWS_REGION}"
-  export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
+  export TF_VAR_deployment_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 else
-  unset TF_VAR_installation
+  unset TF_VAR_deployment
 fi
 
 ENVIRONMENT_ARGS=()

@@ -41,7 +41,7 @@ module "oidc_jwk_cron" {
     CONFIG_EXPECTED_PROFILE_ID = var.config_expected_profile_id
     ONE_SHOT                   = "true"
     JWKS_STATE_PARAM           = local.oidc_jwk_cron_state_param
-  }, var.installation == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix })
+  }, var.deployment == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix })
 
   # Rollout transition: the new image reads only this service path; common stays authorized until
   # every running task is on that image, then the follow-up IAM change removes it.

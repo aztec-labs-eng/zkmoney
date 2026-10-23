@@ -72,8 +72,8 @@ seeded=0 skipped=0
 while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
   [ -z "${ROTATE_PATH}" ] || [ "${path}" = "${ROTATE_PATH}" ] || continue
   name="${SSM_PREFIX}/${path}"
-  if [ -n "${TARGET_INSTALLATION}" ] && [ "${path}" = "web-wallet/PROXY_ROUTES" ]; then
-    default="$(jq -c --arg url "https://api.${TARGET_INSTALLATION}.playground.zk.money/v1/usage" 'if .usage then .usage.upstream = $url else . end' <<< "$default")"
+  if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${path}" = "web-wallet/PROXY_ROUTES" ]; then
+    default="$(jq -c --arg url "https://api.${TARGET_DEPLOYMENT}.plyg.zk.money/v1/usage" 'if .usage then .usage.upstream = $url else . end' <<< "$default")"
   fi
 
   current="$(aws ssm get-parameter --name "${name}" --with-decryption \

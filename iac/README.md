@@ -33,7 +33,7 @@ Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, pro
 
 The app root takes one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
 
-Playground supports multiple isolated test installations on an independent foundation. See [Playground installations](../docs/named-installations.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
+Playground supports multiple isolated test deployments on an independent foundation. See [Playground deployments](../docs/named-deployments.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
 
 ## Set up your workstation
 

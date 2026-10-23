@@ -269,7 +269,7 @@ locals {
   posthog_alarms = var.enable_zkmoney_api ? {
     posthog-forward-dropped = {
       description         = "The zkmoney-api PostHog forwarding queue dropped an event."
-      namespace           = "Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}"
+      namespace           = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
       metric_name         = "PosthogForwardDropped"
       dimensions          = {}
       statistic           = "Sum"
@@ -320,7 +320,7 @@ locals {
   oidc_cron_alarms = var.enable_oidc_jwk_cron ? {
     oidc-jwk-cron-errors = {
       description         = "The OIDC JWK cron logged an error."
-      namespace           = "Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}"
+      namespace           = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
       metric_name         = "OidcJwkCronErrors"
       dimensions          = {}
       statistic           = "Sum"
@@ -337,7 +337,7 @@ locals {
     # pages on the second consecutive miss, whatever stopped the sync (not scheduled, crashed, or hung).
     oidc-jwk-sync-stale = {
       description         = "No OIDC JWK sync succeeded in the last two hours; the on-chain key set is going stale."
-      namespace           = "Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}"
+      namespace           = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
       metric_name         = "OidcJwkSyncSucceeded"
       dimensions          = {}
       statistic           = "Sum"
@@ -461,7 +461,7 @@ locals {
         properties = {
           title = "Analytics delivery", region = var.aws_region, period = 300, view = "timeSeries", stacked = false,
           metrics = [
-            ["Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}", "PosthogForwardDropped", { label = "PostHog drops", stat = "Sum" }],
+            ["Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}", "PosthogForwardDropped", { label = "PostHog drops", stat = "Sum" }],
           ]
         }
       },
@@ -509,8 +509,8 @@ locals {
             ["AWS/Scheduler", "InvocationAttemptCount", "ScheduleGroup", "default", { label = "Attempts", stat = "Sum" }],
             ["AWS/Scheduler", "TargetErrorCount", "ScheduleGroup", "default", { label = "Target errors", stat = "Sum" }],
             ["AWS/Scheduler", "InvocationDroppedCount", "ScheduleGroup", "default", { label = "Dropped", stat = "Sum" }],
-            ["Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}", "OidcJwkSyncSucceeded", { label = "Syncs succeeded", stat = "Sum" }],
-            ["Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}", "OidcJwkCronErrors", { label = "Cron errors", stat = "Sum" }],
+            ["Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}", "OidcJwkSyncSucceeded", { label = "Syncs succeeded", stat = "Sum" }],
+            ["Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}", "OidcJwkCronErrors", { label = "Cron errors", stat = "Sum" }],
           ]
         }
       },
@@ -533,7 +533,7 @@ module "observability" {
       posthog-forward-dropped = {
         log_group_name = module.zkmoney_api[0].log_group_name
         pattern        = "{ $.event = \"posthog.forward.dropped\" }"
-        namespace      = "Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}"
+        namespace      = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
         metric_name    = "PosthogForwardDropped"
         value          = "$.count"
         unit           = "Count"
@@ -543,13 +543,13 @@ module "observability" {
       oidc-jwk-cron-errors = {
         log_group_name = module.oidc_jwk_cron[0].log_group_name
         pattern        = "{ $.level = \"error\" }"
-        namespace      = "Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}"
+        namespace      = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
         metric_name    = "OidcJwkCronErrors"
       }
       oidc-jwk-sync-succeeded = {
         log_group_name = module.oidc_jwk_cron[0].log_group_name
         pattern        = "{ $.event = \"scheduled_job.completed\" && $.outcome = \"succeeded\" }"
-        namespace      = "Obsidion/${var.env}${var.installation == null ? "" : "/${var.installation}"}"
+        namespace      = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
         metric_name    = "OidcJwkSyncSucceeded"
       }
     } : {},

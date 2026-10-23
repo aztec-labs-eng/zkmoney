@@ -45,7 +45,7 @@ module "account_service" {
   is_critical = true
 
   env = merge(
-    var.installation == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix },
+    var.deployment == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix },
     {
       PORT                    = "5060"
       OBSIDION_SECRETS_SOURCE = "aws"

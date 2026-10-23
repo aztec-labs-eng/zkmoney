@@ -4,21 +4,21 @@ import { selectWebPasskeyRpId } from "../../packages/passkey-web/dist/index.js"
 
 const [directory, environment] = process.argv.slice(2)
 if (!directory || !environment) throw new Error("Usage: assert-target.mjs <dist> <environment>")
-const installation = process.env.TARGET_INSTALLATION || undefined
+const deployment = process.env.TARGET_DEPLOYMENT || undefined
 const rpId = selectWebPasskeyRpId({
   VITE_PASSKEY_ENVIRONMENT: environment,
-  VITE_PASSKEY_INSTALLATION: installation,
+  VITE_PASSKEY_DEPLOYMENT: deployment,
 })
 const target = JSON.parse(readFileSync(`${directory}/passkey-target.json`, "utf8"))
 if (target.environment !== environment || target.rpId !== rpId) {
   throw new Error(`Bundle targets ${JSON.stringify(target)}; expected ${environment} / ${rpId}`)
 }
 if (
-  installation &&
-  (target.installation !== installation ||
+  deployment &&
+  (target.deployment !== deployment ||
     target.profileId !== process.env.VITE_CONFIG_EXPECTED_PROFILE_ID)
 ) {
-  throw new Error("Bundle does not identify the selected installation and profile")
+  throw new Error("Bundle does not identify the selected deployment and profile")
 }
 console.log(`Passkey target verified: ${environment} / ${rpId}`)
 

@@ -1,8 +1,8 @@
-variable "installation" {
+variable "deployment" {
   type = string
   validation {
-    condition     = can(regex("^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$", var.installation))
-    error_message = "Installation must be a lowercase slug of at most 8 characters."
+    condition     = can(regex("^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$", var.deployment))
+    error_message = "Deployment must be a lowercase slug of at most 8 characters."
   }
 }
 variable "profile_generation" {
@@ -12,7 +12,7 @@ variable "profile_generation" {
     error_message = "Generation must be v5 or v6."
   }
 }
-variable "installation_listener_priority" { type = number }
+variable "deployment_listener_priority" { type = number }
 variable "account_service_track_deployed_image" { default = true }
 variable "oidc_jwk_cron_track_deployed_image" { default = true }
 variable "zkmoney_api_track_deployed_image" { default = true }
@@ -21,18 +21,18 @@ data "aws_ssm_parameter" "foundation" {
   with_decryption = false
 }
 locals {
-  domain = "${var.installation}.playground.zk.money"
-  prefix = "/obsidion/plyg/deployments/${var.installation}"
+  domain = "${var.deployment}.plyg.zk.money"
+  prefix = "/obsidion/plyg/deployments/${var.deployment}"
 }
 module "app_tier" {
-  source                               = "../modules/app-tier"
+  source                               = "../../modules/app-tier"
   providers                            = { aws = aws, aws.us_east_1 = aws.us_east_1 }
   single_nat_gateway                   = true
   db_multi_az                          = false
   db_apply_immediately                 = false
   db_instance_class                    = "db.t4g.micro"
   create_buildcache_repo               = false
-  waf_description                      = "Playground installation backend"
+  waf_description                      = "Playground deployment backend"
   backend_waf_log_retention_days       = 7
   backend_geo_enforce                  = false
   web_wallet_geo_enforce               = false
@@ -44,22 +44,22 @@ module "app_tier" {
   zkmoney_api_memory                   = 512
   zkmoney_api_autoscale                = { min = 1, max = 1, target_cpu = 60 }
   env                                  = "playground"
-  installation                         = var.installation
+  deployment                           = var.deployment
   foundation                           = jsondecode(nonsensitive(data.aws_ssm_parameter.foundation.value))
-  dns_zone_name                        = "playground.zk.money"
+  dns_zone_name                        = "plyg.zk.money"
   service_domain_zone                  = local.domain
   service_domain_suffix                = local.domain
-  listener_priority                    = var.installation_listener_priority
+  listener_priority                    = var.deployment_listener_priority
   aws_region                           = var.aws_region
   azs                                  = ["${var.aws_region}a", "${var.aws_region}b"]
   origin_verify_enabled                = true
   l2_network                           = "testnet"
   account_service_chain_id             = "11155111"
-  address_registry_bucket_name         = "obsidion-plyg-${var.installation}-address-registry"
+  address_registry_bucket_name         = "obsidion-plyg-${var.deployment}-address-registry"
   enable_oidc_jwk_cron                 = true
   enable_zkmoney_api                   = true
   enable_config_service                = true
-  web_wallet_proxy_lambda_zip_path     = "../scripts/lambda-stub.zip"
+  web_wallet_proxy_lambda_zip_path     = "../../scripts/lambda-stub.zip"
   enable_web_wallet                    = true
   web_wallet_basic_auth_required       = false
   enable_web_wallet_previews           = false
@@ -67,7 +67,7 @@ module "app_tier" {
   domain_owner_key_mode                = "raw"
   enable_account_service_profile       = true
   config_profile_generation            = var.profile_generation
-  config_expected_profile_id           = "plyg-${var.installation}-${var.profile_generation}"
+  config_expected_profile_id           = "plyg-${var.deployment}-${var.profile_generation}"
   account_service_track_deployed_image = var.account_service_track_deployed_image
   oidc_jwk_cron_track_deployed_image   = var.oidc_jwk_cron_track_deployed_image
   zkmoney_api_track_deployed_image     = var.zkmoney_api_track_deployed_image
