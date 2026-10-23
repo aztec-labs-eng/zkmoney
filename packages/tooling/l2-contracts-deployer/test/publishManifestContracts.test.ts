@@ -71,6 +71,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
     OXIDE_PORTAL: PORTAL,
     READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
     PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+    PREVIOUS_GENERATION_PROFILE: "",
     ...overrides,
   }
   const env: Record<string, string> = {}
@@ -244,6 +245,15 @@ describe("contracts publish: the envelope must describe this deployment", () => 
 })
 
 describe("contracts publish: composition", () => {
+  it("keeps the previous-generation URL when resuming an existing composition", () => {
+    const previousProfile = "https://config.example/profiles/v5/0.0.9.json"
+    write(envelope())
+    expect(runPublish({ PREVIOUS_GENERATION_PROFILE: previousProfile }).status).toBe(0)
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+    expect(composed().shared.previousGenerationProfile).toBe(previousProfile)
+  })
+
   it("takes contracts and vkeys from the envelope and pins the entry the deploy read", () => {
     write(envelope())
     const { status, stderr } = runPublish()
