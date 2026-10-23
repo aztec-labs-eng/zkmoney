@@ -204,6 +204,8 @@ jobs:
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          # The v5 archive node the migration reads anchor blocks from; its key is a separate secret.
+          VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
           # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on

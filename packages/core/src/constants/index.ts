@@ -630,7 +630,7 @@ const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
 
 // TODO: This is annoying we have all of these, they need to be cleaned and unified
-export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
+export const TESTNET_NODE_URL = "https://testnet-v5-archive.rpc2.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
@@ -743,7 +743,7 @@ export const GENERATIONS = [
     status: "canonical",
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (v5 aztec_* RPC)
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
-    nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
+    nodeUrl: "https://testnet-v5-archive.rpc2.aztec-labs.com",
     // Staging v5 band's portal. Verified against the manifest before pinning, per the v4 entry's
     // note: POOL() == current.pool and UNDERLYING() == shared.token.
     portalAddress: "0xc24b4B7d2fAD35D88306B72a0ed4c71D3c36e974",
