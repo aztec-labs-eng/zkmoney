@@ -8,6 +8,7 @@ import { sameChat, selectContactChat } from "../../src/engine/contactChat"
 import { memoryStore, derived } from "../../src/engine/store"
 import { resolveRequests, type StoredRequest } from "../../src/engine/requests"
 import type { Transaction } from "../../src/types/transactions"
+import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 
 const NOW = 1_800_000_000_000
 const E18 = 10n ** 18n
@@ -50,6 +51,7 @@ function feedAt(
     rows?: Transaction[]
     deposits?: SIPADepositRecord[]
     withdrawals?: WithdrawalRecord[]
+    contacts?: ContactRow[]
   },
   requests: ReturnType<typeof resolveRequests>,
   now: number,
@@ -69,7 +71,7 @@ function feedAt(
       now,
     } satisfies FeedSources,
     {
-      contacts: { rows: [], hydrated: true, failed: false },
+      contacts: { rows: sources.contacts ?? [], hydrated: true, failed: false },
       registrations: { records: [] },
     },
   )
@@ -209,6 +211,13 @@ describe("sameChat", () => {
     const before = messages.get()
     clock.set(NOW + 30_000)
     expect(messages.get()).toBe(before)
+  })
+
+  it("gives a new chat when the contact is renamed, so its details show the new name", () => {
+    const contact = (name: string): ContactRow => ({ id: "c", name, ...ada })
+    const at = (name: string) =>
+      selectContactChat(feedAt({ rows, contacts: [contact(name)] }, [], NOW), [], ada, NOW)
+    expect(sameChat(at("Ada"), at("Ada L"))).toBe(false)
   })
 
   it("gives a new chat when a tick expires a request", () => {

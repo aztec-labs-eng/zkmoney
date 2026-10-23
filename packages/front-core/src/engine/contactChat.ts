@@ -269,6 +269,10 @@ const sameAmount = (a: ChatItem["amount"], b: ChatItem["amount"]) =>
       a.money.atomic === b.money.atomic &&
       a.money.decimals === b.money.decimals
 
+/** The contact a bubble's detail names, so a rename reaches it. */
+const contactOf = (source: ChatItem["source"]) =>
+  source.kind === "tx" ? source.contact : undefined
+
 const sameItem = (a: ChatItem, b: ChatItem) => {
   const records = recordsOf(a.source)
   const others = recordsOf(b.source)
@@ -279,6 +283,7 @@ const sameItem = (a: ChatItem, b: ChatItem) => {
     a.status === b.status &&
     a.memo === b.memo &&
     sameAmount(a.amount, b.amount) &&
+    contactOf(a.source) === contactOf(b.source) &&
     records.length === others.length &&
     records.every((record, i) => record === others[i])
   )
