@@ -1,7 +1,7 @@
-import { GradientText } from "@obsidion/web-ds"
+import { GradientText, Icon } from "@obsidion/web-ds"
 import badge from "../../assets/migration/upgrade-badge.webp"
 import { openMigrationDialog, useUpgradeStatus } from "./migrationDialog"
-import { upgradeBannerCopy } from "./upgradeCopy"
+import { keepOpenCopy, upgradeBannerCopy } from "./upgradeCopy"
 import "./migration.css"
 
 /** How each sheet that offers the upgrade opens (Figma 12709:36185). */
@@ -14,6 +14,19 @@ export function UpgradeIntro({ title, lead }: { title: string; lead: string }) {
       </GradientText>
       <p className="ww-migration__lead ww-upgrade__lead">{lead}</p>
     </>
+  )
+}
+
+/** Closing the page, or a phone suspending it, stops the upgrade's proofs and sends. */
+export function UpgradeKeepOpen() {
+  return (
+    <div className="ww-upgrade__keep-open" role="note" data-testid="upgrade-keep-open">
+      <Icon name="alert-triangle" size={20} />
+      <span>
+        <strong>{keepOpenCopy.title}</strong>
+        {keepOpenCopy.body}
+      </span>
+    </div>
   )
 }
 

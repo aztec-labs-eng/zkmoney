@@ -86,7 +86,7 @@ import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { upgradeVerdict } from "../actionGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
-import { UpgradeIntro } from "./UpgradeIntro"
+import { UpgradeIntro, UpgradeKeepOpen } from "./UpgradeIntro"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -94,7 +94,6 @@ import {
   depositToUpgradeCopy,
   finishingCopy,
   followingLead,
-  keepTabOpen,
   offerCopy,
   upgradeFeeLabel,
   upgradeFeeTip,
@@ -1430,13 +1429,13 @@ export function MigrationDetectionMount() {
             onLeave={onLeave}
             renderWorking={(beat, _label, hint) => (
               <>
-                <PayWorking beat={beat} hint={hint} onCancel={close} />
+                <PayWorking beat={beat} hint={hint} onCancel={close} warn={false} />
                 {approvals && approvals.approved < approvals.total && (
                   <p className="ww-migration__note">
                     Approve {approvals.approved + 1} of {approvals.total}
                   </p>
                 )}
-                <p className="ww-migration__note">{keepTabOpen}</p>
+                <UpgradeKeepOpen />
               </>
             )}
           />
@@ -1516,12 +1515,13 @@ export function MigrationDetectionMount() {
                 <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
               </div>
             )}
-            {/* A frozen run's operation keeps the tab, as the bell says; a run without one, until sent. */}
+            {/* Before a start; then while a frozen run's operation holds the tab, or until a run without one is sent. */}
             {metadataFlow &&
-              runActive &&
-              (handsOff ? losesTransaction : !SENT.has(metadataRecord?.phase ?? "")) && (
-                <p className="ww-migration__note">{keepTabOpen}</p>
-              )}
+              (runActive
+                ? handsOff
+                  ? losesTransaction
+                  : !SENT.has(metadataRecord?.phase ?? "")
+                : offer && !external) && <UpgradeKeepOpen />}
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">

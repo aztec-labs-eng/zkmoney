@@ -168,3 +168,30 @@
 .ww-banner--upgrade .ww-banner__body {
   max-width: 206px;
 }
+/* The caution that the upgrade stops if the page closes. */
+.ww-upgrade__keep-open {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid rgba(245, 213, 71, 0.45);
+  border-radius: 14px;
+  background: rgba(245, 213, 71, 0.1);
+  color: #f5d547;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+}
+.ww-upgrade__keep-open svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ww-upgrade__keep-open span {
+  color: var(--text-primary);
+}
+.ww-upgrade__keep-open strong {
+  display: block;
+  margin-bottom: 2px;
+  color: #f5d547;
+  font-weight: 700;
+}

@@ -77,8 +77,11 @@ export const depositToUpgradeCopy = {
   creating: "Just a moment, we're making your address private.",
 }
 
-/** Under a running upgrade, until it no longer needs the tab. */
-export const keepTabOpen = "Keep this tab open until your funds are sent, usually a few minutes."
+/** On the offer and under a running upgrade, until it no longer needs the page. */
+export const keepOpenCopy = {
+  title: "Keep zk.money open",
+  body: "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a few minutes.",
+}
 
 /** The sheet's fee, and why it is charged behind its "?" (Figma 12725:37307). */
 export const upgradeFeeLabel = (fees: string) => `Costs ${fees} in network fees`
