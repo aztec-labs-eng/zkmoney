@@ -42,11 +42,12 @@ in
   lock = lib.importJSON ./lock.json;
 
   # One fixed-output fetch for every tarball aztec-toolchain/package-lock.json names, so a cold build asks a cache
-  # about one path rather than one per package.
+  # about one path rather than one per package. Named after the lockfile, so a hash recorded for an earlier one never
+  # matches that one's fetch in the store.
   aztecNpmDeps =
     hash:
     pkgs.fetchNpmDeps {
-      name = "aztec-toolchain-npm-deps";
+      name = "aztec-toolchain-npm-deps-${builtins.hashFile "sha256" ./aztec-toolchain/package-lock.json}";
       src = ./aztec-toolchain;
       inherit hash;
     };
