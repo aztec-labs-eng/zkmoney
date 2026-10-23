@@ -92,7 +92,12 @@ import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { UNASKED_PASSKEY_MESSAGE } from "./unaskedPasskey"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
-import { type PasskeyAnswer, WebPasskeyIdentityMap, opensWallet } from "./WebPasskeyIdentityMap"
+import {
+  type PasskeyAnswer,
+  type StoredRecoveryMetadata,
+  WebPasskeyIdentityMap,
+  opensWallet,
+} from "./WebPasskeyIdentityMap"
 
 /** The package's PRF candidates as the field elements the wallet's anchors compare. */
 const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({
@@ -384,6 +389,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /** The handle each passkey this session created was created under, base64url, for its record. */
   private readonly createdHandles = new Map<string, string>()
+
+  /** The passkeys this session created that the driver judged security keys, for their records. */
+  private readonly createdSecurityKeys = new Set<string>()
 
   /** Where each credential's passkey answered from this session, and the attempt that saw it. */
   private readonly answers = new Map<string, { where: PasskeyAnswer; owns?: () => boolean }>()
@@ -993,9 +1001,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const userAgent = await this.userAgent()
     // A screen that left during the read sends no request.
     opts?.signal?.throwIfAborted()
-    // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
-    // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
-    // no-backup acknowledgement, which land together with the screen that warns the user.
+    // The driver's `securityKey` never becomes the record's `authenticatorType`: every record this
+    // wallet writes says "platform", since the real class turns on front-core's no-anchor commit
+    // branch and the no-backup acknowledgement, which land together with the screen that warns the
+    // user. The record keeps the verdict as its own flag, for naming the key.
     const creating = runPasskeyCreation(asking, {
       posture,
       rpId: this.rpId,
@@ -1031,7 +1040,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         }
       },
     })
-    const { created, slot, prfOutput } = await (localCreation
+    const { created, slot, prfOutput, securityKey } = await (localCreation
       ? countingLocalRefusals(creating)
       : creating
     ).catch((err: unknown) => {
@@ -1042,6 +1051,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const pubkey = Buffer.from(created.pubkey).toString("hex")
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, [pubkey])
     this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))
+    if (securityKey) this.createdSecurityKeys.add(created.credentialId)
 
     return {
       authProvider,
@@ -1107,12 +1117,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** `stillOwns` is checked under the map's lock, so a cancel that landed while waiting writes nothing. */
-  async recordRecoveryMetadata(
-    meta: RecoveryMetadata & { userHandle?: string },
-    stillOwns?: () => boolean,
-  ): Promise<void> {
+  async recordRecoveryMetadata(meta: StoredRecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
-    await this.identityMap.upsert(userHandle ? { ...meta, userHandle } : meta, stillOwns)
+    const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
+    await this.identityMap.upsert(
+      {
+        ...meta,
+        ...(userHandle ? { userHandle } : {}),
+        ...(securityKey ? { securityKey: true } : {}),
+      },
+      stillOwns,
+    )
     const where = this.answerSeen(meta.credentialId)
     if (where) {
       await this.identityMap

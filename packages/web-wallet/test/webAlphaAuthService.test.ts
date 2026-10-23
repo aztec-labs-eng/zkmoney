@@ -249,6 +249,21 @@ describe("WebAlphaAuthService user handle", () => {
     const map = new WebPasskeyIdentityMap(storage, "localhost")
     expect((await map.get(created.credentialId))?.userHandle).toBe(handle)
   })
+
+  it("records a creation the driver judged a security key as one, beside its platform type", async () => {
+    const { service, storage } = laptop(KEY)
+    const created = await service.createPasskey("alice")
+    await record(service, created, "0xabc")
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    expect(entry?.securityKey).toBe(true)
+    expect(entry?.authenticatorType).toBeUndefined()
+
+    const synced = phone()
+    const other = await synced.service.createPasskey("alice")
+    await record(synced.service, other, "0xabc")
+    const map = new WebPasskeyIdentityMap(synced.storage, "localhost")
+    expect((await map.get(other.credentialId))?.securityKey).toBeUndefined()
+  })
 })
 
 describe("WebAlphaAuthService transports", () => {

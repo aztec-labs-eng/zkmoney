@@ -135,6 +135,7 @@ function providerFor(record: AuthenticatorRecord | undefined): string | undefine
   const named = providerNameFor(record.prfAaguid)
   if (named) return named
   const securityKey =
+    record.securityKey ||
     record.authenticatorType === "security-key" ||
     Boolean(record.inferredTransports) ||
     isPhysicalOnly(record.transports)

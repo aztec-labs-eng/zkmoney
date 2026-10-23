@@ -271,15 +271,16 @@ describe("the Passkeys modal's key list", () => {
   })
 
   it("calls a hardware key no table names a security key", async () => {
-    listKeys(3)
+    listKeys(4)
     h.authenticators = {
-      [hexOf(ROOT_KEY)]: { ...UNREPORTED, transports: ["usb"] },
-      [hexOf(key(0x21))]: { inferredTransports: ["usb", "nfc"] },
-      [hexOf(key(0x22))]: { authenticatorType: "security-key" },
+      [hexOf(ROOT_KEY)]: { ...UNREPORTED, transports: [], securityKey: true },
+      [hexOf(key(0x21))]: { transports: ["usb"] },
+      [hexOf(key(0x22))]: { inferredTransports: ["usb", "nfc"] },
+      [hexOf(key(0x23))]: { authenticatorType: "security-key" },
     }
     await mount()
-    expect(rowTitles()).toEqual(["Security key", "Security key", "Security key"])
-    expect(rowRoles()).toEqual(["Sign-up", "Sign-up", "Sign-up"])
+    expect(rowTitles()).toEqual(["Security key", "Security key", "Security key", "Security key"])
+    expect(rowRoles()).toEqual(["Sign-up", "Sign-up", "Sign-up", "Sign-up"])
   })
 
   it("renames a key on this browser, and an empty name goes back to the manager", async () => {
