@@ -945,6 +945,37 @@ describe("endpoint overrides", () => {
   })
 })
 
+describe("the v5 archive node", () => {
+  /** The live version plus a retired one on another node: the rollup a cutover left. */
+  function withRetiredRollup() {
+    const profile = sandboxProfile()
+    profile.versions["0.0.2"] = { ...profile.versions["0.0.1"] }
+    profile.versions["0.0.1"].nodeUrl = "http://retired-node.test"
+    profile.current = "0.0.2"
+    return profile
+  }
+
+  it("reads the retired rollup through the archive node the build names", async () => {
+    const { config } = await boot(
+      { ...PROFILE_ENV, VITE_V5_ARCHIVE_NODE_URL: "https://archive.example" },
+      serve(withRetiredRollup()),
+    )
+    expect(config.nodeUrl).toBe("http://profile-node.test")
+    expect(config.sourceRollups?.map((rollup) => rollup.nodeUrl)).toEqual([
+      "https://archive.example",
+    ])
+    expect(config.sourceRollupNodes?.get(PORTAL.toLowerCase())).toBe("https://archive.example")
+  })
+
+  it("keeps the retired rollup's own node when the build names none", async () => {
+    const { config } = await boot(PROFILE_ENV, serve(withRetiredRollup()))
+    expect(config.sourceRollups?.map((rollup) => rollup.nodeUrl)).toEqual([
+      "http://retired-node.test",
+    ])
+    expect(config.sourceRollupNodes?.get(PORTAL.toLowerCase())).toBe("http://retired-node.test")
+  })
+})
+
 describe("fetchLiveProfilePortal", () => {
   const NEW_PORTAL = "0x" + "77".repeat(20)
 

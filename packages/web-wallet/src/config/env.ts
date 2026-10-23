@@ -411,8 +411,14 @@ function mergeProfileConfig(
   const node = resolveEndpoint(stored.node, env.VITE_NODE_URL || boot.nodeUrl)
   const l1Rpc = resolveEndpoint(stored.l1Rpc, env.VITE_L1_RPC_URL || boot.version.l1RpcUrl)
   const enclave = resolveEndpoint(stored.enclave, defaultEnclaveUrl(env, base.network))
+  // The retired rollup is read through the v5 archive node the build names, over the node its
+  // profile document recorded: anchor-block reads need a node that keeps all historical state.
+  const archiveNode = env.VITE_V5_ARCHIVE_NODE_URL || undefined
+  const sourceRollups = archiveNode
+    ? boot.sourceRollups.map((source) => ({ ...source, nodeUrl: archiveNode }))
+    : boot.sourceRollups
   const sourceRollupNodes = new Map<string, string>()
-  for (const source of boot.sourceRollups) {
+  for (const source of sourceRollups) {
     for (const { portal } of source.pins)
       sourceRollupNodes.set(portal.toLowerCase(), source.nodeUrl)
   }
@@ -437,7 +443,7 @@ function mergeProfileConfig(
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
     sourceRollupNodes,
-    sourceRollups: boot.sourceRollups,
+    sourceRollups,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }

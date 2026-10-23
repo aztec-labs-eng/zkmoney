@@ -11,7 +11,7 @@ import { buildClaimFpcPolicy, KIND_BY_ANY, serializeClaimFpcPolicy } from "@obsi
 import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidion/core/constants"
 import { hashClaimFpcConfig } from "../src/claimFpcConfig.js"
 
-const NODE = "https://v5.testnet.rpc.aztec-labs.com"
+const NODE = "https://testnet-v5-archive.rpc2.aztec-labs.com"
 
 // Storage: password_hash (1) + its WithHash (2), then Config's 14 fields at 3..16.
 const CONFIG_SLOTS = 14
