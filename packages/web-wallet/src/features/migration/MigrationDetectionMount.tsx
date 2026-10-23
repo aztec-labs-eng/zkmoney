@@ -971,10 +971,21 @@ export function MigrationDetectionMount() {
       : undefined
   // The metadata flow is what registers the account on this version.
   const registration = metadataFlow && (!!source || finishing)
+  // A frozen run's operation keeps the tab, as the bell says; a run without one, until sent.
+  const keepOpen =
+    metadataFlow &&
+    runActive &&
+    (handsOff ? losesTransaction : !SENT.has(metadataRecord?.phase ?? ""))
   useEffect(
     () =>
-      setUpgradeStatus({ state, phase: runPhase, registration, external: external || undefined }),
-    [state, runPhase, registration, external],
+      setUpgradeStatus({
+        state,
+        phase: runPhase,
+        registration,
+        external: external || undefined,
+        keepOpen: keepOpen || undefined,
+      }),
+    [state, runPhase, registration, external, keepOpen],
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
   // Fully upgraded here: Home shows the live balance again.
@@ -1515,13 +1526,9 @@ export function MigrationDetectionMount() {
                 <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
               </div>
             )}
-            {/* A frozen run's operation keeps the tab, as the bell says; a run without one, until sent. */}
-            {metadataFlow &&
-              (runActive
-                ? handsOff
-                  ? losesTransaction
-                  : !SENT.has(metadataRecord?.phase ?? "")
-                : offer && !external) && <UpgradeKeepOpen />}
+            {(keepOpen || (metadataFlow && !runActive && offer && !external)) && (
+              <UpgradeKeepOpen />
+            )}
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">

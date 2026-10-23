@@ -161,6 +161,7 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
 const { openMigrationDialog, useUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
+const { UpgradeKeepOpenBanner } = await import("../src/features/migration/UpgradeIntro")
 const { markOldHoldingsRead, oldVersionScope, useOldVersionHoldings } = await import(
   "../src/features/migration/oldVersionBalance"
 )
@@ -1743,7 +1744,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
-  it("asks to keep the tab open at arriving while the run still holds it", async () => {
+  it("keeps zk.money open at arriving, on every screen once the dialog closes, until the run lets go", async () => {
     let finish!: (record: RunRecord) => void
     h.runMetadata.mockImplementationOnce(async (_c: unknown, o: { onPrepared?: () => void }) => {
       o.onPrepared?.()
@@ -1756,9 +1757,15 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => openMigrationDialog())
     expect(operation()?.state).toBe("local")
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
+    const shell = document.createElement("div")
+    const shellRoot = createRoot(shell)
+    await act(async () => shellRoot.render(<UpgradeKeepOpenBanner />))
+    await act(async () => button("Close")!.click())
+    expect(detectedModal()).toBeNull()
+    expect(shell.textContent).toContain("Keep zk.money open")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
-    expect(detectedModal()?.textContent).toContain("Your funds are on their way")
-    expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
+    expect(shell.textContent).toBe("")
+    await act(async () => shellRoot.unmount())
   })
 
   it("continues a saved run on the quote its start saved", async () => {

@@ -33,6 +33,7 @@ import { ensClient } from "../lib/ens"
 import { isDemoMode } from "../dev/demoFlag"
 import { REQUESTS_PATH } from "../features/requests/nonContactView"
 import { useSavingsAvailable } from "../features/savings/savingsGateway"
+import { UpgradeKeepOpenBanner } from "../features/migration/UpgradeIntro"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
@@ -474,6 +475,7 @@ export function SidebarLayout({
                 </div>
               </div>
             )}
+            <UpgradeKeepOpenBanner />
             <Outlet />
           </div>
         </main>
