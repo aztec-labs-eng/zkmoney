@@ -46,7 +46,10 @@ build() {
     [[ " $sigs " != *" ultimate "* ]] || paths+=("$path")
   done < <(nix path-info --sigs $(nix-store --query --references /tmp/result))
   [ "${#paths[@]}" -gt 0 ] || return 0
-  nimbus_bin="$(nix-build "$nix_dir" -A nimbus --no-out-link)/bin/nimbus"
+  nimbus_bin="$(nix-build "$nix_dir" -A nimbus --no-out-link)/bin/nimbus" || {
+    echo "noir-nix: warning: the build succeeded but fetching the Nimbus client failed, so it was not pushed" >&2
+    return 0
+  }
   echo "noir-nix: pushing ${#paths[@]} store paths to $NIMBUS_CACHE" >&2
   "$nimbus_bin" push "$NIMBUS_CACHE" "${paths[@]}" >&2 ||
     echo "noir-nix: warning: the build succeeded but pushing it to the Nimbus cache failed" >&2
