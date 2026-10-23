@@ -14,7 +14,7 @@ Only where `NOIR_NIX=1` is set: development machines, such as Conductor cloud wo
 
 ## Which packages
 
-Every package `build_contracts.sh` selects whose `Nargo.toml` has `type = "contract"`, the vendored oxide contracts included, in one `nix-build`, so the packages that miss every cache compile in parallel. A new contract package needs no change here; if it names a git dependency `lock.json` lacks, the build stops and says to run `update-lock.sh`. The circuits (`aztec-nargo compile`), codegen and the artifact transform run on the host.
+Every package `build_contracts.sh` selects whose `Nargo.toml` has `type = "contract"`, the vendored oxide contracts included, in one `nix-build`, so the packages that miss every cache compile in parallel. A new contract package needs no change here; if it names a git dependency `lock.json` lacks, the build stops and says to run `update-lock.sh`. That check knows each locked clone's dependencies only from the parts of it the locked packages use, so a dependency named from another part, such as a new aztec-packages crate, instead fails nargo's clone in the sandbox; `update-lock.sh` fixes that too. The circuits (`aztec-nargo compile`), codegen and the artifact transform run on the host.
 
 ## The cache key
 
