@@ -683,7 +683,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(text).toContain("It takes about 40 minutes, and your balance stays safe.")
     expect(text).toContain("Costs $1.50 in network fees")
     expect(text).toContain("Approvals 4")
-    expect(text).toContain("Don't close this app or browser, switch apps, or lock your phone")
+    expect(text).toContain("Don't close this tab or browser until your funds are sent")
     for (const dropped of ["Amount", "Fees $", "You'll receive", "About an hour"])
       expect(text).not.toContain(dropped)
   })
