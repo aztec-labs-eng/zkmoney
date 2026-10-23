@@ -6,8 +6,9 @@
 #
 # Env compose: config/desktop.env supplies the committed defaults; values already
 # set in the shell win. The keyed RPC URLs (VITE_NODE_URL, VITE_L1_RPC_URL) and the node
-# API key (VITE_NODE_API_KEY, needed only for a gateway-fronted node) are secrets —
-# export them, or keep them in a local uncommitted copy.
+# API keys (VITE_NODE_API_KEY for a gateway-fronted node, VITE_V5_ARCHIVE_NODE_API_KEY for the
+# v5 archive node the migration reads) are secrets — export them, or keep them in a local
+# uncommitted copy.
 #
 #   VITE_NODE_URL=… VITE_L1_RPC_URL=… ./scripts/build-web.sh
 #   SKIP_MONOREPO_BUILD=1 …   # skip contracts/config-client/front-core; just bake + vite build + copy
@@ -107,7 +108,7 @@ fi
 BAKE_KEYS=("${REQUIRED_KEYS[@]}" VITE_APP_VERSION VITE_DESKTOP_BUILD)
 # Optional keys, baked only when set — mirrors deploy-web-wallet.yml's optional block.
 for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID \
-                VITE_NODE_API_KEY VITE_V5_ARCHIVE_NODE_URL VITE_PASSKEY_RP_ID \
+                VITE_NODE_API_KEY VITE_V5_ARCHIVE_NODE_URL VITE_V5_ARCHIVE_NODE_API_KEY VITE_PASSKEY_RP_ID \
                 VITE_PREDICATE_VERIFICATION_HASH VITE_PREDICATE_CHAIN VITE_PREDICATE_DISABLED; do
   [[ -n "${!optional:-}" ]] && BAKE_KEYS+=("$optional")
 done

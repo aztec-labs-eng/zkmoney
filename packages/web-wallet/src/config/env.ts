@@ -59,8 +59,9 @@ export type WebWalletConfig = {
    */
   nodeApiKey?: string
   /**
-   * The build's key alone, for the profile's retired rollup nodes: they sit behind the same gateway
-   * as the default node, and a Settings key never leaves the node it was saved beside.
+   * The build's key for the profile's retired rollup nodes, the v5 archive node among them. The
+   * archive node sits behind its own gateway with its own key, and a Settings key never leaves the
+   * node it was saved beside.
    */
   sourceRollupApiKey?: string
   /**
@@ -302,7 +303,7 @@ export function loadConfig(
     network,
     nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
-    sourceRollupApiKey: env.VITE_NODE_API_KEY || undefined,
+    sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     rpId: selectWebPasskeyRpId(env),
@@ -428,7 +429,7 @@ function mergeProfileConfig(
     nodeApiKey:
       (node.provenance.source === "settings" ? stored.nodeApiKey : undefined) ??
       (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
-    sourceRollupApiKey: env.VITE_NODE_API_KEY || undefined,
+    sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || undefined,
     l1RpcUrl: l1Rpc.url,
     enclaveUrl: enclave.url,
     endpoints: { node: node.provenance, l1Rpc: l1Rpc.provenance, enclave: enclave.provenance },

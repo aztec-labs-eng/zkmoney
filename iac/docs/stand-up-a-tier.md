@@ -79,7 +79,7 @@ In the repository settings, create the environment from the table above and set:
 | Variable | `WEB_WALLET_ACCOUNT_SERVICE_URL` | `https://account.<zone>` |
 | Variable | `WEB_WALLET_ADMISSION_GATE` | `true` |
 | Variable | `WEB_WALLET_GOOGLE_CLIENT_ID`, `WEB_WALLET_PREDICATE_VERIFICATION_HASH`, `WEB_WALLET_PREDICATE_CHAIN` | Tier values. Mainnet refuses to build without Predicate |
-| Secret | `WEB_WALLET_NODE_URL`, `WEB_WALLET_NODE_API_KEY`, `WEB_WALLET_V5_ARCHIVE_NODE_URL`, `WEB_WALLET_L1_RPC_URL` | Endpoints baked into the wallet build; the archive node is where the migration reads the retired v5 rollup |
+| Secret | `WEB_WALLET_NODE_URL`, `WEB_WALLET_NODE_API_KEY`, `WEB_WALLET_V5_ARCHIVE_NODE_URL`, `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY`, `WEB_WALLET_L1_RPC_URL` | Endpoints baked into the wallet build; the archive node and its own key are where the migration reads the retired v5 rollup |
 
 Set the environment's deployment branch policy: `dev` allows the branches you deploy from; `staging` allows `next`; `production` admits only protected `v*` tags. Prod releases also need the `release-production` environment with required reviewers and the deployer GitHub App's secrets, `DEPLOYER_APP_ID` and `DEPLOYER_APP_PRIVATE_KEY`. `Release Prod` uses that app to push the protected `v*` tag.
 

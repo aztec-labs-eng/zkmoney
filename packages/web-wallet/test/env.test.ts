@@ -92,6 +92,13 @@ describe("loadConfig", () => {
       expect(loadConfig(keyed).nodeApiKey).toBe("baked-key")
       expect(loadConfig(testnetEnv).nodeApiKey).toBeUndefined()
     })
+
+    it("sends only the archive key to the retired rollup nodes", () => {
+      const archived = { ...keyed, VITE_V5_ARCHIVE_NODE_API_KEY: "archive-key" }
+      expect(loadConfig(archived).sourceRollupApiKey).toBe("archive-key")
+      expect(loadConfig(archived).nodeApiKey).toBe("baked-key")
+      expect(loadConfig(keyed).sourceRollupApiKey).toBeUndefined()
+    })
   })
 
   describe("the campaign", () => {
