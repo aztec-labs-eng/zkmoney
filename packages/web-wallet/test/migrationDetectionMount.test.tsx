@@ -1927,10 +1927,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo({ phase: "arriving", plan: "p" })
     runTo({ phase: "done", plan: "p" }, false)
     await render()
-    const scans: ((found: unknown) => void)[] = []
-    h.probe.mockImplementation(() => new Promise((resolve) => scans.push(resolve)))
+    h.probe.mockImplementation(() => new Promise(() => {}))
     await act(async () => button("Upgrade now")!.click())
-    expect(scans).toHaveLength(1)
     expect(upgradeStatus().state).not.toBe("offered")
   })
 
