@@ -398,6 +398,29 @@ export const SIGN_UP_SHEET_COPY = {
   },
 } as const
 
+/** The settings sheet's backup picker; `backupAddOptionsFor` picks among these and the sign-up's. */
+export const BACKUP_ADD_SHEET_COPY = {
+  pickerLabel: "Where should your backup passkey live?",
+  /** The destination, not the script: on some browsers the extension hands the request back. */
+  onePassword: { description: "Saved in 1Password" },
+  proton: { label: "Proton Pass", description: "Saved in Proton Pass" },
+  computer: { description: "Saved by your browser's own passkey prompt" },
+  phone: {
+    /** The managers admitted over QR; any other on the phone is refused by name. */
+    managers:
+      "On your phone, save it in iCloud Keychain, Google Password Manager or 1Password. Other " +
+      "passkey managers can't hold a backup over QR.",
+  },
+  /** A key keeps the only copy of the backup; the wallet's other passkey still opens it. */
+  keyWarning: {
+    label: PHONE_STEPS_COPY.noPhone.detailsLabel,
+    note:
+      "Your security key keeps the only copy of this backup passkey. Lose the key and the backup " +
+      "is gone; your other passkey still opens the wallet.",
+    models: PHONE_STEPS_COPY.noPhone.models,
+  },
+} as const
+
 /**
  * The laptop sign-in sheet. The browser cannot be steered to one device — its own account chooser
  * lists every passkey it can reach and honours no routing hint — so the sheet does not promise a
