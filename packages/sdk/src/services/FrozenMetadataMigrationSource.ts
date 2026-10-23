@@ -193,6 +193,15 @@ export function selectFrozenBatch(o: {
 /** A payment link's refund is signed by the link's fallback key, so it asks the user nothing. */
 const asksApproval = (kind?: FrozenRefundKind) => kind !== "escrow-note"
 
+/**
+ * How long a batch whose tip L1 gas outgrew waits for gas to fall. Planning it again asks for its
+ * approval and proof again, so a short spike is waited out.
+ */
+export const TIP_SHORTFALL_WAIT_MS = 60 * 60 * 1000
+
+const outwaited = (batch: MigrationFundingBatch) =>
+  Date.now() - (batch.createdAt ?? 0) > TIP_SHORTFALL_WAIT_MS
+
 type Options = Pick<
   LiveMetadataMigrationSourceOptions,
   | "client"
@@ -395,8 +404,12 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const amount = ids.reduce((sum, id) => sum + available.get(id)!, 0n)
     if (amount !== BigInt(batch.amount) || amount > maxBatchAmount)
       throw new StalePlanError("Restored source selection amount changed")
-    if ((await this.quoteTip()).minPayout > BigInt(batch.exitFee))
-      throw new StalePlanError("The frozen refund relayer tip no longer covers L1 gas")
+    if ((await this.quoteTip()).minPayout > BigInt(batch.exitFee)) {
+      if (outwaited(batch))
+        throw new StalePlanError("The frozen refund relayer tip no longer covers L1 gas")
+      // Not stale: the run keeps the plan and retries.
+      throw new Error("L1 gas is above the frozen refund relayer tip; waiting for it to fall")
+    }
     const key = this.proofKey(recipient, kind, ids, batch.exitFee)
     const built =
       this.prepared.get(key) ??
@@ -473,15 +486,15 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const { candidates, waiting: _, ...limits } = await o.runtime.candidates()
     const available = new Map(candidates.map((c) => [c.id, BigInt(c.amount)]))
     const { relayerTip: tip, minPayout } = await this.quoteTip()
-    // An unsent batch whose selection lost an id, or overlaps the first batch, or whose tip no
-    // longer covers L1 gas, is planned again.
+    // An unsent batch whose selection lost an id, or overlaps the first batch, or whose tip L1 gas
+    // outgrew past the wait, is planned again.
     const saved: { id: string; batch: MigrationFundingBatch }[] = []
     for (const entry of await this.remaining()) {
       const ids = entry.batch.sourceSelection!
       const holds =
         ids.every((id) => available.has(id) && !first.has(id)) &&
         ids.reduce((sum, id) => sum + available.get(id)!, 0n) === BigInt(entry.batch.amount) &&
-        BigInt(entry.batch.exitFee) >= minPayout
+        (BigInt(entry.batch.exitFee) >= minPayout || !outwaited(entry.batch))
       if (entry.batch.broadcastTx || holds) saved.push(entry)
       else await o.batches.set(entry.id, { ...entry.batch, abandoned: true })
     }

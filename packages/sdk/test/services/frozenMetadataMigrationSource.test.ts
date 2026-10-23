@@ -17,9 +17,10 @@ vi.mock("../../src/services/migrationDeposit.js", async (original) => ({
   }),
 }))
 
-const { FrozenMetadataMigrationSource, selectFrozenBatch } = await import(
+const { FrozenMetadataMigrationSource, selectFrozenBatch, TIP_SHORTFALL_WAIT_MS } = await import(
   "../../src/services/FrozenMetadataMigrationSource.js"
 )
+const { StalePlanError } = await import("../../src/services/metadataMigration.js")
 type Runtime = import("../../src/services/FrozenMetadataMigrationSource.js").FrozenMigrationRuntime
 type Candidate = import("../../src/services/FrozenMetadataMigrationSource.js").FrozenRefundCandidate
 
@@ -423,14 +424,54 @@ describe("frozen migration batch selection and restart", () => {
     expect(f.saved.size).toBe(0)
   })
 
-  it("refuses to restore a tip below the relayer's floor now", async () => {
+  it("keeps a batch whose tip L1 gas outgrew, and sends nothing until gas falls", async () => {
     const f = fixture()
     const prepared = await f.make().prepare(f.recipient, 15n * TIP)
     quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: TIP + 1n })
-    await expect(f.make().restore(prepared.id, f.recipient)).rejects.toThrow("no longer covers")
+    const short = f.make().restore(prepared.id, f.recipient)
+    await expect(short).rejects.toThrow("L1 gas is above")
+    await expect(short).rejects.not.toBeInstanceOf(StalePlanError)
+    quoteTip.mockResolvedValue({ relayerTip: TIP, minPayout: TIP })
+    await expect(f.make().restore(prepared.id, f.recipient)).resolves.toMatchObject({
+      operation: expect.anything(),
+    })
   })
 
-  it("plans again a remainder never sent whose tip no longer covers L1 gas", async () => {
+  it("plans again a batch whose tip L1 gas outgrew past the wait", async () => {
+    const f = fixture()
+    const prepared = await f.make().prepare(f.recipient, 15n * TIP)
+    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: TIP + 1n })
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + TIP_SHORTFALL_WAIT_MS + 1)
+    try {
+      await expect(f.make().restore(prepared.id, f.recipient)).rejects.toBeInstanceOf(
+        StalePlanError,
+      )
+    } finally {
+      vi.mocked(Date.now).mockRestore()
+    }
+  })
+
+  it("keeps a remainder never sent whose tip L1 gas outgrew within the wait", async () => {
+    const f = fixture([note("large")])
+    f.saved.set("remaining-0", {
+      binding: f.make().identity,
+      recipient: f.recipient,
+      amount: String(20n * TIP),
+      exitFee: String(TIP),
+      fromBlock: "1",
+      day: 1,
+      nonce: 1,
+      sourceSelection: ["large"],
+      createdAt: Date.now(),
+    })
+    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: 2n * TIP })
+    await expect(f.make().prepareRemaining(ORDINARY_FEE)).rejects.toThrow("L1 gas is above")
+    expect(f.saved.get("remaining-0")!.abandoned).toBeUndefined()
+    expect(f.saved.has("remaining-1")).toBe(false)
+    expect(f.runtime.build).not.toHaveBeenCalled()
+  })
+
+  it("plans again a remainder never sent whose tip L1 gas outgrew past the wait", async () => {
     const f = fixture([note("large")])
     f.saved.set("remaining-0", {
       binding: f.make().identity,
