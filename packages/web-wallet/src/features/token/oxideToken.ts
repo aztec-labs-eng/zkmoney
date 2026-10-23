@@ -24,6 +24,7 @@ import {
 const RETRY_DELAYS_MS = [500, 1_000]
 
 const immutablesByPortal = new Map<string, Promise<OxideTokenImmutables>>()
+const capsByPortal = new Map<string, Promise<bigint>>()
 
 export const portalContract = (client: PublicClient, portal: Address) =>
   new OxidePortalContract(
@@ -31,38 +32,44 @@ export const portalContract = (client: PublicClient, portal: Address) =>
     portal,
   )
 
-async function readWithRetry(client: PublicClient, portal: Address): Promise<OxideTokenImmutables> {
+async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read()
+    } catch (err) {
+      if (attempt >= RETRY_DELAYS_MS.length) throw err
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+    }
+  }
+}
+
+async function readTokenImmutables(client: PublicClient, portal: Address): Promise<OxideTokenImmutables> {
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge =
     find(await getManifestBridges(getConfig())) ??
     find(await getManifestBridges(getConfig(), { fresh: true }))
   const published = bridge?.l2TokenImmutables
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const contract = portalContract(client, portal)
-      if (!published) return await readOxideTokenImmutables(contract)
-      const [teeRegistry, maxNoteAmount] = await Promise.all([
-        contract.getTeeRegistry(),
-        contract.getTxAmountCap(),
-      ])
-      if (
-        teeRegistry.toString().toLowerCase() !== published.teeRegistry.toLowerCase() ||
-        maxNoteAmount !== BigInt(published.maxNoteAmount)
-      ) {
-        throw new Error(`Published L2 token immutables disagree with portal ${portal}`)
-      }
-      return {
-        ...published,
-        portal: EthAddress.fromString(published.portal),
-        teeRegistry,
-        maxNoteAmount,
-      }
-    } catch (err) {
-      if (attempt >= RETRY_DELAYS_MS.length) throw err
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+  return readWithRetry(async () => {
+    const contract = portalContract(client, portal)
+    if (!published) return await readOxideTokenImmutables(contract)
+    const [teeRegistry, maxNoteAmount] = await Promise.all([
+      contract.getTeeRegistry(),
+      contract.getTxAmountCap(),
+    ])
+    if (
+      teeRegistry.toString().toLowerCase() !== published.teeRegistry.toLowerCase() ||
+      maxNoteAmount !== BigInt(published.maxNoteAmount)
+    ) {
+      throw new Error(`Published L2 token immutables disagree with portal ${portal}`)
     }
-  }
+    return {
+      ...published,
+      portal: EthAddress.fromString(published.portal),
+      teeRegistry,
+      maxNoteAmount,
+    }
+  })
 }
 
 /** The immutables of the token `portal` binds. */
@@ -73,7 +80,7 @@ export function tokenImmutables(
   const key = portal.toLowerCase()
   let value = immutablesByPortal.get(key)
   if (!value) {
-    const pending = readWithRetry(client, portal)
+    const pending = readTokenImmutables(client, portal)
     immutablesByPortal.set(key, pending)
     pending.catch(() => {
       if (immutablesByPortal.get(key) === pending) immutablesByPortal.delete(key)
@@ -84,8 +91,18 @@ export function tokenImmutables(
 }
 
 /** The portal's `TX_AMOUNT_CAP()`: the most one operation may move, in settlement-token units. */
-export async function txAmountCap(client: PublicClient, portal: Address): Promise<bigint> {
-  return (await tokenImmutables(client, portal)).maxNoteAmount
+export function txAmountCap(client: PublicClient, portal: Address): Promise<bigint> {
+  const key = portal.toLowerCase()
+  let value = capsByPortal.get(key)
+  if (!value) {
+    const pending = readWithRetry(() => portalContract(client, portal).getTxAmountCap())
+    capsByPortal.set(key, pending)
+    pending.catch(() => {
+      if (capsByPortal.get(key) === pending) capsByPortal.delete(key)
+    })
+    value = pending
+  }
+  return value
 }
 
 /** The cap of the active deployment, for callers holding neither a client nor the tuple. */
