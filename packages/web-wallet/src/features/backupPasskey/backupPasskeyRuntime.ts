@@ -55,6 +55,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
+import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
@@ -571,6 +572,8 @@ export async function buildBackupFlowDeps(input: {
             const identity = loadWalletIdentity()
             if (identity)
               await saveWalletIdentity({ ...identity, address: account.getAddress().toString() })
+            // New on this version: nothing older to upgrade.
+            markCreatedHere(account.getAddress().toString())
           },
           switchAccount: input.switchAccount ?? (() => {}),
         },

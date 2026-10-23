@@ -13,7 +13,15 @@ const h = vi.hoisted(() => ({
   whenReady: vi.fn(async (_reader: string) => {}),
   refreshBalance: vi.fn(async () => {}),
   syncSource: undefined as unknown,
+  account: undefined as unknown,
+  balance: undefined as { scope: string } | undefined,
 }))
+
+/** The page's account, as the mount reads it. */
+const accountAt = (complete: string) => ({
+  getAddress: () => ({ toString: () => complete }),
+  getCompleteAddress: () => ({ toString: () => complete }),
+})
 
 /** The Savings token as the lookup answers it: its deployment's label and its service. */
 const savingsOf = (balance: bigint) => ({
@@ -24,12 +32,11 @@ const savingsOf = (balance: bigint) => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: {}, currentNetwork: { type: "testnet" } }),
-  useAccountContext: () => ({ obsidionAccount: {} }),
+  useAccountContext: () => ({ obsidionAccount: h.account }),
   useAssetContext: () => ({
     tokenService: {
       fetchTokenInformation: h.fetchTokenInformation,
       readBalanceAssumingSynced: async () => 0n,
-      account: { getCompleteAddress: () => ({ toString: () => "0xcomplete" }) },
     },
   }),
   useContractServiceContext: () => ({ contractService: {} }),
@@ -39,6 +46,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createTagForwardResolver: () => ({}),
   createWalletSyncSource: (deps: unknown) => ((h.syncSource = deps), {}),
   WalletSyncCoordinator: class {
+    constructor(opts: { balance: { scope: string } }) {
+      h.balance = opts.balance
+    }
     start = h.start
     stop = h.stop
     static refreshBalance = h.refreshBalance
@@ -73,6 +83,7 @@ beforeEach(() => {
   h.whenReady.mockImplementation(async () => {})
   h.savingsToken.mockImplementation(async () => undefined)
   h.syncSource = undefined
+  h.account = accountAt("0xcomplete")
   // jsdom reports a hidden document; the mount only scans while visible.
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
   // The setup's Web Locks polyfill takes no options; without locks the mount scans directly.
@@ -103,6 +114,22 @@ describe("TransferScannerMount", () => {
       networkId: NETWORK_ID,
       endpointScope: "digest",
     })
+  })
+
+  it("scans again for the account the page switches to, caching its balance under its own address", async () => {
+    await act(async () => {
+      root.render(<TransferScannerMount />)
+    })
+    await vi.waitFor(() => expect(h.start).toHaveBeenCalledTimes(1))
+    expect(h.balance?.scope).toBe("testnet:0xcomplete")
+
+    h.account = accountAt("0xtwokey")
+    await act(async () => {
+      root.render(<TransferScannerMount />)
+    })
+    await vi.waitFor(() => expect(h.start).toHaveBeenCalledTimes(2))
+    expect(h.stop).toHaveBeenCalled()
+    expect(h.balance?.scope).toBe("testnet:0xtwokey")
   })
 
   it("rescans Main's withdrawals only; Savings' burns are rebuilt with its moves", async () => {
