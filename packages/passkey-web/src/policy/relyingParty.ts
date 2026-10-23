@@ -1,6 +1,6 @@
 import { WEB_PASSKEY_PRODUCTION_ORIGINS, WEB_PASSKEY_RP_IDS } from "@obsidion/core/constants"
 
-export type WebPasskeyEnvironment = keyof typeof WEB_PASSKEY_RP_IDS
+export type WebPasskeyEnvironment = keyof typeof WEB_PASSKEY_RP_IDS | "playground"
 export type WebPasskeyEnv = {
   [key: string]: unknown
   VITE_PASSKEY_ENVIRONMENT?: string
@@ -25,7 +25,7 @@ export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
     throw new Error("Playground requires an installation")
   const rpId = installation
     ? `${installation}.playground.zk.money`
-    : WEB_PASSKEY_RP_IDS[environment as WebPasskeyEnvironment]
+    : WEB_PASSKEY_RP_IDS[environment as keyof typeof WEB_PASSKEY_RP_IDS]
   if (env.VITE_PASSKEY_RP_ID && env.VITE_PASSKEY_RP_ID !== rpId) {
     throw new Error(
       `VITE_PASSKEY_RP_ID "${env.VITE_PASSKEY_RP_ID}" conflicts with ${environment}: expected ${rpId}`,
