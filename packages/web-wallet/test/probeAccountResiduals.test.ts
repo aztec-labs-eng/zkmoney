@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   probe: vi.fn(),
   detect: vi.fn(),
   assetTuple: vi.fn(),
+  savingsTuple: vi.fn(),
   assets: [] as { symbol: string }[],
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   getOtherManifestSources: h.otherSources,
   getAssetTuple: h.assetTuple,
 }))
+vi.mock("../src/features/savings/savingsGateway", () => ({ getSavingsTuple: h.savingsTuple }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
     getSecretKey: async () => {
@@ -133,6 +135,7 @@ beforeEach(() => {
   h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
   h.isReadableSource.mockResolvedValue(true)
   h.otherSources.mockResolvedValue([])
+  h.savingsTuple.mockResolvedValue(undefined)
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
@@ -325,6 +328,43 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     const found = await probeAccountResiduals(wallet, account)
     expect(h.detect.mock.calls[0]![0].products).toEqual([current, savings])
     expect(found!.destinations.get(v5.portal)).toEqual({ tuple: savings, symbol: "sUSDS" })
+    h.assets.splice(0)
+  })
+
+  it("moves a source into the Savings bridge the manifest names when the profile lists no sUSDS", async () => {
+    const savings = { ...current, portal: "0xSavings" }
+    h.assets.splice(0, h.assets.length, { symbol: "DAI" })
+    h.assetTuple.mockResolvedValue(current)
+    h.savingsTuple.mockResolvedValue(savings)
+    h.detect.mockResolvedValue({ current, historic: [], destinations: new Map() })
+    await probeAccountResiduals(wallet, account)
+    expect(h.detect.mock.calls[0]![0].products).toEqual([current, savings])
+    h.assets.splice(0)
+  })
+
+  it("lists a Savings bridge the profile also names once, under the profile's symbol", async () => {
+    const savings = { ...current, portal: "0xsavings" }
+    h.assets.splice(0, h.assets.length, { symbol: "sUSDS" })
+    h.assetTuple.mockResolvedValue(savings)
+    h.savingsTuple.mockResolvedValue({ ...savings, portal: "0xSAVINGS" })
+    h.detect.mockResolvedValue({
+      current,
+      historic: [],
+      destinations: new Map([["0xv5susds", savings]]),
+    })
+    const found = await probeAccountResiduals(wallet, account)
+    expect(h.detect.mock.calls[0]![0].products).toEqual([savings])
+    expect(found!.destinations.get("0xv5susds")).toEqual({ tuple: savings, symbol: "sUSDS" })
+    h.assets.splice(0)
+  })
+
+  it("keeps the profile's products when the Savings bridge fails to load", async () => {
+    h.assets.splice(0, h.assets.length, { symbol: "DAI" })
+    h.assetTuple.mockResolvedValue(current)
+    h.savingsTuple.mockRejectedValue(new Error("manifest down"))
+    h.detect.mockResolvedValue({ current, historic: [], destinations: new Map() })
+    await probeAccountResiduals(wallet, account)
+    expect(h.detect.mock.calls[0]![0].products).toEqual([current])
     h.assets.splice(0)
   })
 

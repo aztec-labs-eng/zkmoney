@@ -28,6 +28,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
+import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
@@ -67,27 +68,44 @@ export async function reconcilePendingPaylinks(
 /** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
 export interface ResidualDestination {
   tuple: OxideEnvTuple
-  /** The profile asset's symbol; absent for the pinned deployment when no asset names it. */
+  /** The profile asset's symbol; absent where no profile asset names the deployment. */
   symbol?: string
 }
 
-/** The profile's other assets, each a product that another rollup's deployment of it moves into. */
+/**
+ * The products another rollup's deployment of their asset moves into: the profile's assets, and the Savings bridge
+ * the manifest's Sky feature names, which a profile need not list.
+ */
 async function assetProducts(
   config: ReturnType<typeof getConfig>,
-): Promise<{ tuple: OxideEnvTuple; symbol: string }[]> {
-  const found = await Promise.all(
-    config.assets.map(async ({ symbol }) => {
+): Promise<{ tuple: OxideEnvTuple; symbol?: string }[]> {
+  const found = await Promise.all([
+    ...config.assets.map(async ({ symbol }) => {
       try {
         const tuple = await getAssetTuple(config, symbol)
-        return tuple && [{ tuple, symbol }]
+        return tuple ? [{ tuple, symbol }] : []
       } catch (error) {
         // Under-report; next boot retries.
         console.warn(`[migration] the ${symbol} deployment failed to load:`, error)
         return []
       }
     }),
-  )
-  return found.flatMap((products) => products ?? [])
+    (async () => {
+      try {
+        const tuple = await getSavingsTuple(config)
+        return tuple ? [{ tuple }] : []
+      } catch (error) {
+        console.warn("[migration] the Savings deployment failed to load:", error)
+        return []
+      }
+    })(),
+  ])
+  const products = new Map<string, { tuple: OxideEnvTuple; symbol?: string }>()
+  for (const product of found.flat()) {
+    const portal = product.tuple.portal.toLowerCase()
+    if (!products.has(portal)) products.set(portal, product)
+  }
+  return [...products.values()]
 }
 
 export async function probeAccountResiduals(

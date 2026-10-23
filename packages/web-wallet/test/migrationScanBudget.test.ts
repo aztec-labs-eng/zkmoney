@@ -211,6 +211,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   getOtherManifestSources: async () => [],
   getAssetTuple: () => undefined,
 }))
+vi.mock("../src/features/savings/savingsGateway", () => ({ getSavingsTuple: async () => undefined }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),
 }))
