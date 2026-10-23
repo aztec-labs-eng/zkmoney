@@ -14,6 +14,10 @@ on:
         description: "Portal selected from the Oxide manifest"
         required: true
         type: string
+      susds_portal:
+        description: "Optional sUSDS Portal from the same Oxide manifest, enabling Savings"
+        required: false
+        type: string
       manifest_aztec_version:
         description: "Generation matching the selected source branch"
         required: true
@@ -55,6 +59,7 @@ jobs:
       target: playground/${{ inputs.deployment }}
       oxide_manifest_url: ${{ inputs.oxide_manifest_url }}
       oxide_portal: ${{ inputs.oxide_portal }}
+      susds_portal: ${{ inputs.susds_portal }}
       manifest_aztec_version: ${{ inputs.manifest_aztec_version }}
       node_url: ${{ inputs.node_url }}
       infra: ${{ inputs.infra }}
