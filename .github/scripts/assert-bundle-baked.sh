@@ -11,6 +11,10 @@
 set -euo pipefail
 
 ASSETS="${1:?dist directory required}/assets"
+if [[ "${REQUESTED_TARGET:-}" == playground/* ]]; then
+  source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${REQUESTED_TARGET}"
+  WEB_WALLET_NODE_URL="${NODE_URL:?NODE_URL required}"
+fi
 [ -d "${ASSETS}" ] || { echo "::error::${ASSETS} does not exist — the bundle did not build"; exit 1; }
 
 check() {

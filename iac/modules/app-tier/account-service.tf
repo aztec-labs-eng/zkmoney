@@ -31,7 +31,7 @@ module "account_service" {
   cpu    = var.account_service_cpu
   memory = 2048
 
-  image = "${module.ecr.url}:account-service-${var.account_service_image_tag}"
+  image = "${local.ecr_url}:account-service-${var.account_service_image_tag}"
 
   # A brand-new task-def family must use false on its first apply (the track data
   # source errors when the family doesn't exist yet); flip to true after bring-up
@@ -45,6 +45,7 @@ module "account_service" {
   is_critical = true
 
   env = merge(
+    var.deployment == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix },
     {
       PORT                    = "5060"
       OBSIDION_SECRETS_SOURCE = "aws"
@@ -93,15 +94,15 @@ module "account_service" {
 
   listener_rule = {
     host_headers = [local.account_service_host]
-    priority     = 140
+    priority     = var.listener_priority == null ? 140 : var.listener_priority
   }
 
-  vpc_id                      = module.core.vpc_id
-  subnet_ids                  = module.core.private_subnet_ids
-  ecs_cluster_arn             = module.core.ecs_cluster_arn
-  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
-  alb_https_listener_arn      = module.core.alb_https_listener_arn
+  vpc_id                      = local.core.vpc_id
+  subnet_ids                  = local.core.private_subnet_ids
+  ecs_cluster_arn             = local.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = local.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = local.core.ecs_tasks_security_group_id
+  alb_https_listener_arn      = local.core.alb_https_listener_arn
   origin_verify_secret        = local.origin_verify_secret
 }
 
@@ -135,7 +136,7 @@ module "account_service_cloudfront" {
 
   name               = "${local.name_prefix}-account-service"
   comment            = "account-service edge (TTL=0, mutating)"
-  origin_domain_name = module.core.alb_dns_name
+  origin_domain_name = local.core.alb_dns_name
 
   aliases             = [local.account_service_host]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn

@@ -9,12 +9,12 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "${REPO_ROOT}"
 
 usage() {
   cat <<'EOF'
-Usage: scripts/deployctl <layer> <action> --target <target>
+Usage: pnpm deployctl <layer> <action> --target <target>
 
   infra deploy      --target dev|staging|prod [--dry-run]
                     terraform apply of iac/zkmoney-app (--dry-run plans only)
@@ -37,7 +37,9 @@ Usage: scripts/deployctl <layer> <action> --target <target>
                     the bundle first). --bootstrap-generation starts the artifact history of a
                     generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump)
 
-Targets are defined in targets/<target>.json.
+Named targets use playground/<deployment>; protocol selection comes from environment inputs.
+  target resolve --target <target> prints the selected deployment and source generation.
+Legacy targets are defined in targets/<target>.json.
 EOF
 }
 
@@ -76,8 +78,9 @@ done
   die "--root applies to 'infra plan', not '${layer} ${action}'"
 [ "${bootstrap_generation}" = false ] || [ "${layer} ${action}" = "all deploy" ] ||
   die "--bootstrap-generation applies to 'all deploy', not '${layer} ${action}'"
-target_file="targets/${target}.json"
-[ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
+source "${REPO_ROOT}/.github/scripts/target-env.sh" "${target}"
+target="${TARGET}"
+target_file="${TARGET_FILE}"
 
 check_aws_account() {
   need jq
@@ -105,6 +108,10 @@ skips="${skip_infra}${skip_contracts}${skip_backend}${promote}${web}"
 phase() { printf '\n=== %s ===\n' "$*"; }
 
 case "${layer} ${action}" in
+  "target resolve")
+    cat "${target_file}"
+    exit 0
+    ;;
   "infra deploy"|"infra plan")
     if [ "${action}" = deploy ]; then
       allowed_args="--target and --dry-run"
@@ -213,9 +220,12 @@ case "${layer} ${action}" in
       trap 'rm -rf "${run_dir}"' EXIT
       export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
       export DEPLOY_SOURCE_COMMIT="${commit}"
+      if [ -n "${TARGET_DEPLOYMENT}" ] && [ -z "${MANIFEST_DIR:-}" ]; then
+        export MANIFEST_DIR="${run_dir}/profiles"
+      fi
     fi
 
-    self="${REPO_ROOT}/scripts/deployctl"
+    self="${REPO_ROOT}/packages/tooling/deployctl/bin/deployctl"
 
     # Every remaining gate before the first mutation: env the publishes will demand, the contract
     # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —
@@ -244,7 +254,7 @@ case "${layer} ${action}" in
       .github/scripts/contracts-deploy.sh "${p_args[@]}"
     fi
     if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
-      TIER="${target}" iac/scripts/validate-secrets.sh
+      TIER="${TARGET_ENVIRONMENT}" TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${target_file}")" iac/scripts/validate-secrets.sh
     fi
 
     # Infra first: iac/zkmoney-app publishes the facts bus the other layers resolve names from.
@@ -258,6 +268,7 @@ case "${layer} ${action}" in
     else
       phase "1/3 infra — skipped"
     fi
+
 
     # Contracts before the roll, so a freshly rolled service never reads an unwritten slot.
     if [ "${skip_contracts}" != true ]; then

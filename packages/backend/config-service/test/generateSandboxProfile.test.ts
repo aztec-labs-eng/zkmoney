@@ -75,6 +75,7 @@ function envelopeDoc(): any {
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
       portal: PORTAL,
       timestamp: "2026-08-12T00:00:00.000Z",
+      rollupVersion: "1821665230",
     },
     contracts: {
       adminAccount: { address: ADMIN_ACCOUNT, classId: classIdOf("adminAccount") },

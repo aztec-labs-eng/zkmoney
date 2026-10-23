@@ -133,6 +133,7 @@ export interface ManifestSlice {
 
 /** Provenance of the oxide read this deployment bound itself to. */
 export interface ManifestOxideProvenance {
+  rollupVersion?: string
   manifestUrl: string
   portal: string
   timestamp: string
@@ -144,13 +145,14 @@ const FULL_GIT_SHA = /^[0-9a-f]{40}$/
 
 export function manifestOxideProvenance(read: {
   manifestUrl: string
-  tuple: { timestamp: string; gitSha: string; portal: string }
+  tuple: { timestamp: string; gitSha: string; portal: string; rollupVersion?: string }
 }): ManifestOxideProvenance {
   const { manifestUrl, tuple } = read
   return {
     manifestUrl,
     portal: tuple.portal,
     timestamp: tuple.timestamp,
+    ...(tuple.rollupVersion ? { rollupVersion: tuple.rollupVersion } : {}),
     ...(FULL_GIT_SHA.test(tuple.gitSha) && !/^0{40}$/.test(tuple.gitSha)
       ? { gitSha: tuple.gitSha }
       : {}),

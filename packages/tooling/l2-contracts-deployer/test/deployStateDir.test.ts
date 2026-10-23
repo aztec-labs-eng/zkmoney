@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resolveDeployStateDir } from "../src/deployStateDir.js"
 
 describe("resolveDeployStateDir", () => {
@@ -23,7 +23,31 @@ describe("resolveDeployStateDir", () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     rmSync(root, { recursive: true, force: true })
+  })
+
+  it("does not adopt legacy or another deployment's pending bridge claim", () => {
+    mkdirSync(join(legacyRoot, "testnet"), { recursive: true })
+    writeFileSync(join(legacyRoot, "testnet/state.json"), '{"claim":"legacy"}')
+    vi.stubEnv("TARGET_DEPLOYMENT", "migr-a")
+    vi.stubEnv("TARGET_PROFILE_PREFIX", "plyg-migr-a")
+    vi.stubEnv("MANIFEST_AZTEC_VERSION", "v5")
+    vi.stubEnv("OXIDE_PORTAL", "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    const a5 = resolveDeployStateDir("testnet", stateRoot, [legacyRoot])
+    expect(existsSync(join(a5, "state.json"))).toBe(false)
+    mkdirSync(a5, { recursive: true })
+    writeFileSync(join(a5, "state.json"), '{"claim":"a5"}')
+    vi.stubEnv("MANIFEST_AZTEC_VERSION", "v6")
+    const a6 = resolveDeployStateDir("testnet", stateRoot, [legacyRoot])
+    expect(existsSync(join(a6, "state.json"))).toBe(false)
+    vi.stubEnv("TARGET_DEPLOYMENT", "migr-b")
+    vi.stubEnv("TARGET_PROFILE_PREFIX", "plyg-migr-b")
+    vi.stubEnv("MANIFEST_AZTEC_VERSION", "v5")
+    const b5 = resolveDeployStateDir("testnet", stateRoot, [legacyRoot])
+    expect(existsSync(join(b5, "state.json"))).toBe(false)
+    expect(readFileSync(join(a5, "state.json"), "utf8")).toBe('{"claim":"a5"}')
+    expect(readFileSync(join(legacyRoot, "testnet/state.json"), "utf8")).toContain("legacy")
   })
 
   it("returns the per-network dir when no state exists anywhere", () => {

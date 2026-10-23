@@ -39,13 +39,12 @@ cd "${HERE}/../.."
 ACTION="${1:?action required (preflight|snapshot-current|infra|contracts|finalize|seed-envelope)}"
 TARGET="${2:?target required}"
 
-TARGET_FILE="targets/${TARGET}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 GENERATION="${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — cannot publish}"
-PROFILE_ID="${TARGET}-${GENERATION}"
+PROFILE_ID="${TARGET_PROFILE_PREFIX}-${GENERATION}"
 SHARED="$(jq -ec .shared "${TARGET_FILE}")" ||
   { echo "no shared block in ${TARGET_FILE}" >&2; exit 1; }
 export AWS_REGION
@@ -497,6 +496,11 @@ case "${ACTION}" in
       ] | join("; ")' "${SLICE_FILE}")"
     [ -z "${drift}" ] ||
       { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
+
+    if [ -n "${TARGET_DEPLOYMENT}" ]; then
+      rollup="$(jq -er '.oxide.rollupVersion' "${SLICE_FILE}")"
+      doc="$(jq --arg rollup "${rollup}" '.shared.rollupVersion = $rollup' <<< "${doc}")"
+    fi
 
     # The target's other assets sit in the same manifest, each pinned to the cut its entry names.
     extra_assets="$(jq -c '.assets // []' "${TARGET_FILE}")"
