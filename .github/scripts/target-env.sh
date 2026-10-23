@@ -5,7 +5,7 @@ _target_selection="${1:?target required}"
   echo "Invalid deployment target: ${_target_selection}" >&2; exit 1;
 }
 TARGET_FILE="${_target_root}/.deploy-state/targets/${_target_selection//\//-}.json"
-node "${_target_root}/packages/tooling/deployment-control/src/cli.ts" resolve "${_target_selection}" "${TARGET_FILE}" || return 1
+node "${_target_root}/packages/tooling/deployctl/src/cli.ts" resolve "${_target_selection}" "${TARGET_FILE}" || return 1
 TARGET="$(jq -r .target "${TARGET_FILE}")"
 TARGET_ENVIRONMENT="$(jq -r .environment "${TARGET_FILE}")"
 TARGET_INSTALLATION="$(jq -r '.installation // ""' "${TARGET_FILE}")"

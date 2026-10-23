@@ -39,7 +39,7 @@
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
-    "@obsidion/deployment-control": "workspace:*",
+    "@obsidion/deployctl": "workspace:*",
     "@types/node": "^18.7.23",
     "typescript": "5.7.3",
     "vitest": "^2.1.5"

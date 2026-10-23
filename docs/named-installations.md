@@ -65,7 +65,7 @@ Reload the same origin without clearing localStorage, IndexedDB, OPFS, or passke
 
 There are no additional S3 leases, pending-binding gates, composite release records, or bundle composition hashes. Existing Terraform state locks, workflow concurrency, profile promotion checks, and contract bridge-claim resume handling remain. Contract recovery paths are scoped by installation, generation, selected Portal, and network. Failed deployments still upload their resume files. Coordinate workstation operations; never delete funding state merely to retry a deploy, and settle pending work before changing protocol bindings.
 
-`pnpm --filter @obsidion/deployment-control test` checks name derivation, sibling separation, stable identity across generations, and distinct active/archive URLs. Passkey, secret, and deployer tests cover the runtime namespaces. Mocked Terraform plans require Terraform 1.11 or newer:
+`pnpm --filter @obsidion/deployctl test` checks name derivation, sibling separation, stable identity across generations, and distinct active/archive URLs. Passkey, secret, and deployer tests cover the runtime namespaces. Mocked Terraform plans require Terraform 1.11 or newer:
 
 ```sh
 terraform -chdir=iac/playground-app init -backend=false -lockfile=readonly

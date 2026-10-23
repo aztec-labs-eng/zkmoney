@@ -1024,7 +1024,7 @@ importers:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
-  packages/tooling/deployment-control:
+  packages/tooling/deployctl:
     devDependencies:
       '@types/node':
         specifier: ^22.19.6
@@ -1087,9 +1087,9 @@ importers:
         specifier: npm:@aztec/viem@2.38.2
         version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)'
     devDependencies:
-      '@obsidion/deployment-control':
+      '@obsidion/deployctl':
         specifier: workspace:*
-        version: link:../deployment-control
+        version: link:../deployctl
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130

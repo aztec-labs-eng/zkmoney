@@ -24,8 +24,8 @@ test("the build wrapper separates the active node from the v5 archive and derive
     for (const file of [
       ".github/scripts/build-target-wallet.sh",
       ".github/scripts/target-env.sh",
-      "packages/tooling/deployment-control/src/target.ts",
-      "packages/tooling/deployment-control/src/cli.ts",
+      "packages/tooling/deployctl/src/target.ts",
+      "packages/tooling/deployctl/src/cli.ts",
     ]) {
       mkdirSync(dirname(join(root, file)), { recursive: true })
       cpSync(join(repository, file), join(root, file))
