@@ -77,7 +77,6 @@ export const depositToUpgradeCopy = {
   creating: "Just a moment, we're making your address private.",
 }
 
-/** On the offer and under a running upgrade, until it no longer needs the page. */
 export const keepOpenCopy = {
   title: "Keep zk.money open",
   body: "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a few minutes.",

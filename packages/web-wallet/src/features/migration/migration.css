@@ -168,7 +168,6 @@
 .ww-banner--upgrade .ww-banner__body {
   max-width: 206px;
 }
-/* The caution that the upgrade stops if the page closes. */
 .ww-upgrade__keep-open {
   display: flex;
   gap: 10px;

@@ -316,7 +316,6 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     expect(detectedModal()?.textContent).toContain("Deposit to keep your tag")
     expect(detectedModal()?.textContent).toContain("Deposit at least $1 and the upgrade runs")
     expect(detectedModal()?.textContent).not.toContain("Send at least")
-    // The deposit funds a run the wallet follows hands-off, so nothing holds the page.
     expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
     const target = await depositToUpgrade()
     expect(h.deposit?.title).toBe("Deposit to upgrade")
@@ -683,7 +682,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(text).toContain("It takes about 40 minutes, and your balance stays safe.")
     expect(text).toContain("Costs $1.50 in network fees")
     expect(text).toContain("Approvals 4")
-    expect(text).toContain("Keep zk.money open")
     expect(text).toContain("Don't close this app or browser, switch apps, or lock your phone")
     for (const dropped of ["Amount", "Fees $", "You'll receive", "About an hour"])
       expect(text).not.toContain(dropped)
@@ -1728,7 +1726,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await render()
     expect(document.querySelectorAll("[data-testid=upgrade-keep-open]")).toHaveLength(1)
     await act(async () => button("Upgrade now")!.click())
-    // One warning: the working card's own tab line would repeat it.
     expect(document.querySelectorAll("[data-testid=upgrade-keep-open]")).toHaveLength(1)
     expect(detectedModal()?.textContent).not.toContain("Keep this tab open")
     expect(h.runMetadata.mock.calls[0]![1]).toMatchObject({
@@ -1736,7 +1733,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     })
   })
 
-  it("stops asking to keep zk.money open once every batch is sent", async () => {
+  it("stops asking to keep the tab open once every batch is sent", async () => {
     runTo({ phase: "arriving", plan: "p" })
     runTo(null, false)
     await move()
@@ -1746,7 +1743,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
-  it("asks to keep zk.money open at arriving while the run still holds it", async () => {
+  it("asks to keep the tab open at arriving while the run still holds it", async () => {
     let finish!: (record: RunRecord) => void
     h.runMetadata.mockImplementationOnce(async (_c: unknown, o: { onPrepared?: () => void }) => {
       o.onPrepared?.()

@@ -1515,7 +1515,7 @@ export function MigrationDetectionMount() {
                 <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
               </div>
             )}
-            {/* Before a start; then while a frozen run's operation holds the tab, or until a run without one is sent. */}
+            {/* A frozen run's operation keeps the tab, as the bell says; a run without one, until sent. */}
             {metadataFlow &&
               (runActive
                 ? handsOff

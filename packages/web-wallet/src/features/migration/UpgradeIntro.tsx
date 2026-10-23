@@ -17,7 +17,7 @@ export function UpgradeIntro({ title, lead }: { title: string; lead: string }) {
   )
 }
 
-/** Closing the page, or a phone suspending it, stops the upgrade's proofs and sends. */
+/** A closed or suspended page stops the upgrade's proofs and sends. */
 export function UpgradeKeepOpen() {
   return (
     <div className="ww-upgrade__keep-open" role="note" data-testid="upgrade-keep-open">
