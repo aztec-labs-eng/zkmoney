@@ -139,9 +139,8 @@ export function useActionVerdict(action: WalletAction): ActionVerdict {
 }
 
 export const FROZEN_COPY = {
-  title: "This version of zk.money is closed",
-  message:
-    "Only withdrawals to Ethereum are open. Withdraw moves all your funds to your own wallet.",
+  title: "zk.money is down for its upgrade",
+  message: "Your funds are safe. You can still withdraw to Ethereum.",
 }
 
 /**

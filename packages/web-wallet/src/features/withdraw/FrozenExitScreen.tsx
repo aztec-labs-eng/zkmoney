@@ -23,14 +23,14 @@ import { ExitWalletRow } from "./ExitWalletRow"
 import { frozenExitRuntime, frozenExitSummary, runFrozenExit } from "./frozenExit"
 
 const STAGE_LABEL: Record<L1ExitStage | "proving", string> = {
-  "proving": "Preparing the refund. Approve your passkey if asked",
-  "signing": "Approve the transaction in your wallet",
-  "awaiting-browser": "Approve the transaction in your browser",
-  "confirming": "Waiting for Ethereum confirmation",
+  "proving": "Passkey",
+  "signing": "Approve in wallet",
+  "awaiting-browser": "Approve in your browser",
+  "confirming": "On its way",
 }
 
 const EXPLAINER =
-  "This version of zk.money is closed, so its funds can only leave to Ethereum. Withdraw sends all of them to your connected wallet. Your wallet sends each transaction and pays its gas. Large balances take more than one transaction."
+  "Your funds are safe. Withdraw sends all of them to your connected wallet. It costs gas in ETH from your wallet, and it is public. Large balances take more than one transaction."
 
 type Summary = { refundable: bigint; waiting: bigint }
 type Done = { refunded: bigint; hashes: Hex[]; left: bigint }
@@ -97,7 +97,7 @@ export function FrozenExitScreen() {
         <div className="ww-withdraw__head ww-modal__head">
           <span className="ww-modal__head-title">
             <GradientText size={24} weight={700}>
-              Withdraw
+              {done ? "Done" : "Withdraw to Ethereum"}
             </GradientText>
           </span>
         </div>
@@ -142,16 +142,19 @@ export function FrozenExitScreen() {
               !working && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
             )}
             {working ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <Spinner size={20} />
-                <span style={{ fontSize: 15 }}>
-                  {STAGE_LABEL[stage!]}
-                  {sent && ` · ${usdAtomicFloor(sent.refunded)} sent`}
-                </span>
-              </div>
+              <>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <Spinner size={20} />
+                  <span style={{ fontSize: 15 }}>
+                    {STAGE_LABEL[stage!]}
+                    {sent && ` · ${usdAtomicFloor(sent.refunded)} sent`}
+                  </span>
+                </div>
+                <p className="ww-sheet__note">Keep zk.money open until funds are sent.</p>
+              </>
             ) : (
               <PrimaryGradientButton
-                title="Withdraw everything"
+                title="Withdraw"
                 isDisabled={!ready}
                 onClick={() => void submit()}
                 style={{ width: "100%", height: 48 }}
