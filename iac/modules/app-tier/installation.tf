@@ -4,7 +4,7 @@ variable "installation" {
 }
 
 variable "foundation" {
-  description = "Non-secret outputs published by the environment's default installation."
+  description = "Non-secret outputs from a separately managed environment foundation."
   type        = any
   default     = null
 }
