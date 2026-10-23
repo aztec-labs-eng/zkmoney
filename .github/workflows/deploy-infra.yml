@@ -62,4 +62,4 @@ jobs:
         run: |
           args=(infra deploy --target staging)
           [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
-          scripts/deployctl "${args[@]}"
+          packages/tooling/deployctl/bin/deployctl "${args[@]}"

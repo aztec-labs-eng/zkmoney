@@ -24,5 +24,5 @@ export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
 export DEPLOY_SOURCE_COMMIT="${COMMIT}"
 
 "${HERE}/publish-manifest.sh" seed-envelope "${TARGET}"
-scripts/deployctl contracts deploy --target "${TARGET}"
+packages/tooling/deployctl/bin/deployctl contracts deploy --target "${TARGET}"
 "${HERE}/publish-manifest.sh" contracts "${TARGET}" "${COMMIT}"

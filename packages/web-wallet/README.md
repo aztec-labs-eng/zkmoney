@@ -178,8 +178,8 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 `.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's
 S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). A merge to `next` publishes staging; production ships only from a
-release tag through `Deploy zkMoney` with `web_wallet: true`, or `scripts/deployctl all deploy --web`
-/ `scripts/deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
+release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl all deploy --web`
+/ `pnpm deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
 the Aztec/Foundry toolchains the statically-imported contract artifacts need).
 

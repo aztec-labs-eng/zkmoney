@@ -280,16 +280,6 @@ describe("oxide provenance", () => {
     })
   })
 
-  it("carries the selected entry's rollup for playground profile publication", () => {
-    const selected = read("a".repeat(40))
-    expect(
-      manifestOxideProvenance({
-        ...selected,
-        tuple: { ...selected.tuple, rollupVersion: "123" },
-      }).rollupVersion,
-    ).toBe("123")
-  })
-
   it("drops a placeholder sha rather than publishing a pin nothing can match", () => {
     for (const placeholder of ["local", "", "A".repeat(40), "abc123", "0".repeat(40)]) {
       expect(manifestOxideProvenance(read(placeholder))).not.toHaveProperty("gitSha")

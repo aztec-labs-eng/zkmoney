@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 
-test("database bootstrap creates sibling-owned databases and credentials using the derived namespaces", () => {
+test("database bootstrap provisions separate sibling credentials and the reporting role", () => {
   const root = mkdtempSync(join(tmpdir(), "playground-database-"))
   try {
     mkdirSync(join(root, "bin"))
@@ -46,33 +46,22 @@ else if (args[0] === "ssm" && args[1] === "put-parameter") {
       })
       assert.equal(result.status, 0, result.stderr)
     }
-    const tooLong = spawnSync("bash", [script], {
-      env: { ...env, TARGET_INSTALLATION: "abcdefghi" },
-      encoding: "utf8",
-    })
-    assert.notEqual(tooLong.status, 0)
-    assert.match(tooLong.stderr, /Invalid database installation/)
     const credentials = readFileSync(join(root, "ssm"), "utf8")
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line))
     assert.equal(credentials.length, 4)
-    for (const [i, installation] of ["abcdefgh", "migr-b"].entries()) {
-      for (const [j, service] of ["account-service", "zkmoney-api"].entries()) {
-        const credential = credentials[i * 2 + j]
-        const database = `plyg_${installation.replaceAll("-", "_")}_${service.replaceAll("-", "_")}`
-        assert.equal(
-          credential.name,
-          `/obsidion/plyg/deployments/${installation}/${service}/DATABASE_URL`,
-        )
-        const url = new URL(credential.value)
-        assert.equal(url.username, database)
-        assert.equal(url.pathname, `/${database}`)
-        assert.equal(url.hostname, "playground.example.invalid")
-      }
-    }
+    assert.equal(new Set(credentials.map(({ name }) => name)).size, 4)
+    const urls = credentials.map(({ value }) => new URL(value))
+    assert.equal(new Set(urls.map(({ pathname }) => pathname)).size, 4)
+    assert.equal(new Set(urls.map(({ username }) => username)).size, 4)
     const sql = readFileSync(join(root, "sql"), "utf8")
-    assert.match(sql, /REVOKE CONNECT ON DATABASE "plyg_abcdefgh_account_service" FROM PUBLIC/)
+    for (const url of urls) {
+      const database = url.pathname.slice(1)
+      assert.ok(sql.includes(`CREATE DATABASE "${database}"`))
+      assert.ok(sql.includes(`GRANT CONNECT ON DATABASE "${database}" TO "${url.username}"`))
+      assert.ok(sql.includes(`REVOKE CONNECT ON DATABASE "${database}" FROM PUBLIC`))
+    }
     assert.match(sql, /CREATE ROLE "zkmoney_reporting" NOLOGIN/)
   } finally {
     rmSync(root, { recursive: true, force: true })

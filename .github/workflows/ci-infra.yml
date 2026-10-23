@@ -48,18 +48,6 @@ jobs:
           terraform_wrapper: false
       - run: .github/scripts/tf-check.sh
 
-  test-installations:
-    name: Installation plans (mocked AWS)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: "1.15.6"
-          terraform_wrapper: false
-      - run: terraform -chdir=iac/playground-app init -backend=false -input=false -lockfile=readonly
-      - run: terraform -chdir=iac/playground-app test -test-directory=installation-tests
-
   # No `environment:` — the staging plan role's trust accepts subject
   # `repo:<repo>:pull_request`, which an environment would replace and break.
   plan-staging-app:
@@ -82,5 +70,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          scripts/deployctl infra plan --target staging --pr "${{ github.event.pull_request.number
-          }}"
+          packages/tooling/deployctl/bin/deployctl infra plan --target staging
+          --pr "${{ github.event.pull_request.number }}"

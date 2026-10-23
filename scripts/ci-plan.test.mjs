@@ -219,8 +219,7 @@ test("root developer-tool configuration is repository-only", () => {
   assert.deepEqual(enabled(p.capabilities), ["repoChecks"])
 })
 
-test("external source and operator inputs still select their independently managed targets", () => {
-  assert.deepEqual(classify(["scripts/deployctl"]).externalTargets, ["iac"])
+test("standalone Electron sources select their independently managed target", () => {
   const desktop = plan(["packages/web-wallet-desktop/src/main.ts"])
   assert.deepEqual(desktop.externalTargets, ["desktop"])
   assert.deepEqual(enabled(desktop.capabilities), ["desktop", "repoChecks"])

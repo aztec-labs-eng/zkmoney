@@ -15,7 +15,7 @@
 # environment (prod additionally behind required reviewers — expect up to five approval waves: prepare, the
 # build/contracts fan-out, publish-profile, roll/publish, finalize), and a credential-free guard
 # refuses production unless the caller is running from a release tag.
-# `scripts/deployctl all deploy --promote` remains the workstation-parity path; each job here drives
+# `pnpm deployctl all deploy --promote` remains the workstation-parity path; each job here drives
 # the same layer scripts it does.
 #
 # The web build bakes the tier's config profile (fetched from WEB_WALLET_CONFIG_PROFILE_URL) into
@@ -275,7 +275,7 @@ jobs:
             export TF_VAR_account_service_track_deployed_image=false
             export TF_VAR_zkmoney_api_track_deployed_image=false
           fi
-          scripts/deployctl infra deploy --target "${REQUESTED_TARGET}"
+          packages/tooling/deployctl/bin/deployctl infra deploy --target "${REQUESTED_TARGET}"
 
       # Read the service list after a first tier apply has published its facts.
       - name: Check the tier's service set
@@ -438,7 +438,9 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build + push
-        run: scripts/deployctl backend deploy --target "${REQUESTED_TARGET}" --build-only
+        run: >-
+          packages/tooling/deployctl/bin/deployctl backend deploy
+          --target "${REQUESTED_TARGET}" --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
@@ -785,7 +787,9 @@ jobs:
       - name: Roll services
         env:
           CONFIG_VERSION: ${{ needs['publish-profile'].outputs.version }}
-        run: scripts/deployctl backend deploy --target "${REQUESTED_TARGET}" --roll-only
+        run: >-
+          packages/tooling/deployctl/bin/deployctl backend deploy
+          --target "${REQUESTED_TARGET}" --roll-only
 
   publish-web:
     name: Publish web wallet (${{ inputs.target }})
@@ -839,7 +843,7 @@ jobs:
           path: .deploy-state/profiles
 
       - name: Publish web wallet
-        run: scripts/deployctl web deploy --target "${REQUESTED_TARGET}"
+        run: packages/tooling/deployctl/bin/deployctl web deploy --target "${REQUESTED_TARGET}"
 
   finalize:
     name: Promote (${{ inputs.target }})

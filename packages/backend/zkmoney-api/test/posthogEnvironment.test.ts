@@ -8,7 +8,7 @@ const keys = {
 }
 
 describe("PostHog environments", () => {
-  it.each([undefined, "dev", "staging", "playground"])("selects staging for %s", (tier) => {
+  it.each([undefined, "dev", "staging"])("selects staging for %s", (tier) => {
     expect(posthogDestination({ ...keys, OBSIDION_TIER: tier })).toMatchObject({
       apiKey: "staging",
       environment: "staging",

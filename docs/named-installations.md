@@ -51,7 +51,7 @@ Dispatch `Deploy Playground` from the v5 source branch with your installation an
 
 Deploy infra, contracts, and backend with `bootstrap_generation=true`, initially leaving web off so the first profile exists before the wallet build. Then deploy the wallet. Subsequent normal deployments use the existing phase graph and profile promotion. Backend images remain immutable source-commit tags in playground's shared ECR repository; runtime profiles and secrets distinguish installations.
 
-Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION`, `NODE_URL`, `OXIDE_MANIFEST_URL`, and `OXIDE_PORTAL` with `AWS_PROFILE=zkmoney-dev`. On v6 also export `V5_ARCHIVE_NODE_URL`. `scripts/deployctl target resolve --target playground/migr-a` prints the derived identity. Use the normal root builds and `.github/scripts/build-target-wallet.sh playground/migr-a` before a workstation wallet publish.
+Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION`, `NODE_URL`, `OXIDE_MANIFEST_URL`, and `OXIDE_PORTAL` with `AWS_PROFILE=zkmoney-dev`. On v6 also export `V5_ARCHIVE_NODE_URL`. `pnpm deployctl target resolve --target playground/migr-a` prints the derived identity. Use the normal root builds and `.github/scripts/build-target-wallet.sh playground/migr-a` before a workstation wallet publish.
 
 ## Rehearse v5 to v6
 
@@ -65,11 +65,4 @@ Reload the same origin without clearing localStorage, IndexedDB, OPFS, or passke
 
 There are no additional S3 leases, pending-binding gates, composite release records, or bundle composition hashes. Existing Terraform state locks, workflow concurrency, profile promotion checks, and contract bridge-claim resume handling remain. Contract recovery paths are scoped by installation, generation, selected Portal, and network. Failed deployments still upload their resume files. Coordinate workstation operations; never delete funding state merely to retry a deploy, and settle pending work before changing protocol bindings.
 
-`pnpm --filter @obsidion/deployctl test` checks name derivation, sibling separation, stable identity across generations, and distinct active/archive URLs. Passkey, secret, and deployer tests cover the runtime namespaces. Mocked Terraform plans require Terraform 1.11 or newer:
-
-```sh
-terraform -chdir=iac/playground-app init -backend=false -lockfile=readonly
-terraform -chdir=iac/playground-app test -test-directory=installation-tests
-```
-
-These checks create no AWS resources. Review live Terraform plans and run the funded migration rehearsal before relying on an installation for tests.
+`pnpm --filter @obsidion/deployctl test` exercises build-input propagation and database bootstrap side effects. The deployer suite checks that installations do not adopt another deployment's recovery files. Infrastructure uses the normal Terraform format, validation, and plan checks. Review live Terraform plans and run the funded migration rehearsal before relying on an installation for tests.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes packages/web-wallet/dist to the tier's web-wallet CDN and rolls the /svc proxy
 # Lambda's code (Terraform ships the stub zip; this script owns the real code — the same contract
-# as the paylink Lambdas). Dispatch via `scripts/deployctl web deploy --target <t>`.
+# as the paylink Lambdas). Dispatch via `pnpm deployctl web deploy --target <t>`.
 #
 # Upload order: hashed assets first (immutable), the unhashed sqlite pair next, the HTML pages last
 # and index.html last of all, so a live page never references a missing asset. The

@@ -511,7 +511,7 @@ describe("the handoff the deploy and the publish share", () => {
   const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8")
 
   it("names the same variables on both sides of every hop", () => {
-    const deployctl = read("scripts/deployctl")
+    const deployctl = read("packages/tooling/deployctl/bin/deployctl")
     const contractsDeploy = read(".github/scripts/contracts-deploy.sh")
     const publishManifest = read(".github/scripts/publish-manifest.sh")
     const deployCli = read("packages/tooling/l2-contracts-deployer/scripts/deploy.ts")
@@ -547,7 +547,7 @@ describe("the handoff the deploy and the publish share", () => {
   })
 
   it("allocates the run directory before anything writes into it", () => {
-    const deployctl = read("scripts/deployctl")
+    const deployctl = read("packages/tooling/deployctl/bin/deployctl")
 
     expect(deployctl.indexOf("mkdir -p")).toBeLessThan(deployctl.indexOf("mktemp -d"))
     expect(deployctl).toContain("trap 'rm -rf \"${run_dir}\"' EXIT")

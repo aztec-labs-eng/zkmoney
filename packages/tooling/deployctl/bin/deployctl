@@ -9,12 +9,12 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "${REPO_ROOT}"
 
 usage() {
   cat <<'EOF'
-Usage: scripts/deployctl <layer> <action> --target <target>
+Usage: pnpm deployctl <layer> <action> --target <target>
 
   infra deploy      --target dev|staging|prod [--dry-run]
                     terraform apply of iac/zkmoney-app (--dry-run plans only)
@@ -225,7 +225,7 @@ case "${layer} ${action}" in
       fi
     fi
 
-    self="${REPO_ROOT}/scripts/deployctl"
+    self="${REPO_ROOT}/packages/tooling/deployctl/bin/deployctl"
 
     # Every remaining gate before the first mutation: env the publishes will demand, the contract
     # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —

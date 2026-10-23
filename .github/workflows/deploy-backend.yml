@@ -244,7 +244,7 @@ jobs:
         env:
           REQUESTED_SERVICES: ${{ inputs.services }}
         run: |
-          scripts/deployctl backend deploy \
+          packages/tooling/deployctl/bin/deployctl backend deploy \
             --target staging \
             ${REQUESTED_SERVICES:+--services "${REQUESTED_SERVICES}"} \
             --build-only
@@ -284,9 +284,9 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll
-        run:
-          scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}"
-          --roll-only
+        run: >-
+          packages/tooling/deployctl/bin/deployctl backend deploy --target staging
+          --services "${{ matrix.service.name }}" --roll-only
 
       - name: Summary
         if: always()

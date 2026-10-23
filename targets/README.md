@@ -1,9 +1,6 @@
 # targets/ — non-secret deployment-target metadata
 
-One JSON file per deploy target, read by `scripts/deployctl` (shell) and, over time, the
-TypeScript layer packages. Everything here is public-by-nature identity metadata — account
-IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets
-Manager and are resolved at the consumption point.
+One JSON file per legacy deploy target, read by `@obsidion/deployctl`. Playground installations derive their identity from the installation name; see the [runbook](../docs/named-installations.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
 
 | Field          | Meaning                                                                 |
 | -------------- | ----------------------------------------------------------------------- |

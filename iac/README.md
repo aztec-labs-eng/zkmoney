@@ -94,11 +94,11 @@ iac/scripts/tf.sh staging zkmoney-app output -raw bastion_instance_id
 
 Account roots are plain `terraform` with a hard-coded backend. See each account README.
 
-`scripts/deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
+`pnpm deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
 
 ```sh
-scripts/deployctl infra plan --target staging              # plan iac/zkmoney-app
-scripts/deployctl infra deploy --target staging --dry-run  # same as plan
+pnpm deployctl infra plan --target staging              # plan iac/zkmoney-app
+pnpm deployctl infra deploy --target staging --dry-run  # same as plan
 ```
 
 > [!IMPORTANT]
