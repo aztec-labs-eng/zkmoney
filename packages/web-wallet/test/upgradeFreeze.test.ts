@@ -4,7 +4,7 @@ import { FREEZE_AT, freezesBuild, reloadAtFreeze, showFreezePage } from "../src/
 
 it("freezes the v5 build only", () => {
   expect(freezesBuild(packageJson.dependencies, false)).toBe(true)
-  expect(freezesBuild({ "@aztec-labs/aztec.js": "v6.0.0" }, false)).toBe(false)
+  expect(freezesBuild({ "@aztec/aztec.js": "v6.0.0" }, false)).toBe(false)
 })
 
 it("reloads an open tab once the freeze passes", () => {
