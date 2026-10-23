@@ -285,8 +285,8 @@ export function payerForPaidLink(
 }
 
 /** The paid screen's "Added to your contacts": the payer is now a full contact. */
-export function payerAddedToContacts(payer: PaidLinkPayer | undefined): boolean {
-  return !!payer?.contact && payer.contact.addressKind === "aztec-l2" && !payer.contact.autoAdded
+export function payerAddedToContacts(contact: ContactRow | undefined): boolean {
+  return !!contact && contact.addressKind === "aztec-l2" && !contact.autoAdded
 }
 
 const directoryOf = (contacts: readonly ContactRow[]): TxContactDirectory => ({

@@ -41,11 +41,14 @@ export interface CodePayment {
   via: "private" | "ethereum"
   /** Who paid; an Ethereum payment names nobody. */
   payer?: string
-  /** The payer is now a full contact. */
+  /** The payer is a full contact. */
   added?: boolean
   /** The paid code held an address, so the next one holds a new one. */
   hadAddress: boolean
 }
+
+/** A payment as saved: `added` is read from the payer's contact as it changes. */
+type PaidCode = Omit<CodePayment, "added"> & { payerId?: string }
 
 /** What a claimed deposit to the code's address credited; the request's own amount without one. */
 async function sweptAmount(code: ReceiveCode, requested: number): Promise<number> {
@@ -67,11 +70,19 @@ export function useReceiveCode(enabled: boolean) {
   const { contractService } = useContractServiceContext()
   const { tokenService } = useAssetContext()
   const [code, setCode] = useState<ReceiveCode>()
-  const [payment, setPayment] = useState<CodePayment>()
+  const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
   const contacts = useContactsDirectory()
   const directory = useRef(contacts)
   directory.current = contacts
+
+  // Approval can land after the receipt shows, so `added` follows the contacts.
+  const payerContact = contacts.contacts.find((c) => c.id === paidWith?.payerId)
+  const payment = useMemo((): CodePayment | undefined => {
+    if (!paidWith) return undefined
+    const { payerId: _, ...shown } = paidWith
+    return { ...shown, added: payerAddedToContacts(payerContact) }
+  }, [paidWith, payerContact])
 
   const walletDeps = useMemo((): CodeDeps | null => {
     if (!enabled || !tag || !rollupAddress || !obsidionWallet || !contractService || !tokenService)
@@ -170,7 +181,7 @@ export function useReceiveCode(enabled: boolean) {
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(retry.current), [])
   const paid = useCallback(
-    (paidCode: ReceiveCode, found: Omit<CodePayment, "hadAddress">) => {
+    (paidCode: ReceiveCode, found: Omit<PaidCode, "hadAddress">) => {
       if (!deps) return
       setPayment({ ...found, hadAddress: !!paidCode.address })
       setCode(undefined)
@@ -221,7 +232,7 @@ export function useReceiveCode(enabled: boolean) {
         via: "private",
         amount: tx.token.amount * (tx.token.price || 1),
         payer: payer?.displayName,
-        added: payerAddedToContacts(payer),
+        payerId: payer?.contact?.id,
       })
     }
     const onChange = () =>
