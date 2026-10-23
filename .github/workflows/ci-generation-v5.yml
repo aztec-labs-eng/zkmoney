@@ -1,11 +1,10 @@
 name: CI — v5 source generation
 
-# Builds the Aztec v5 source generation bundle from its pinned v5 wallet commit, and checks it
-# against pin.json. It takes the Aztec 5.2.0 toolchain and a full v5 build on a cache miss, so it
+# Builds the Aztec v5 source generation bundle from its pinned v5 wallet commit. It takes the Aztec 5.2.0 toolchain and a full v5 build on a cache miss, so it
 # runs only when an input of the bundle changes, not as a package task.
 #
-# A push to next publishes the bundle to the source-generations release, named by its manifest
-# digest, for the web deploys to download. A published bundle is never replaced. The build job has
+# A push to next publishes the bundle to the source-generations release, named by its wallet
+# commit, for the web deploys to download. A published bundle is never replaced. The build job has
 # a read-only token. Only the publish job, which runs no repository code, can write.
 
 on:
@@ -64,7 +63,7 @@ jobs:
         id: pack
         run: |
           set -euo pipefail
-          file="generation-v5-$(node -p 'require("./packages/generation-v5/pin.json").manifestSha256').tar.zst"
+          file="generation-v5-$(node -p 'require("./packages/generation-v5/source.json").walletCommit').tar.zst"
           mkdir -p "$RUNNER_TEMP/bundle"
           tar --zstd -cf "$RUNNER_TEMP/bundle/$file" -C packages/generation-v5/dist .
           echo "file=$file" >> "$GITHUB_OUTPUT"
@@ -97,8 +96,7 @@ jobs:
           name: generation-v5
           path: ${{ runner.temp }}/bundle
 
-      # The asset name holds the manifest digest, and the manifest holds every file's digest, so
-      # an asset of the same name is the same bundle.
+      # An asset of the same name was built from the same wallet commit.
       - name: Publish without replacing an existing bundle
         working-directory: ${{ runner.temp }}/bundle
         env:
