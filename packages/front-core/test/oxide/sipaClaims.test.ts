@@ -192,13 +192,16 @@ vi.mock("../../src/oxide/sipaObservation", async () => {
             outflows,
             recoveries,
             inflows,
-            balances: (
-              await sdk.readSipaBalancesMany(
-                client as never,
-                [address as never],
-                params.tokens as never,
-              )
-            ).get(address.toLowerCase()),
+            // As the observation does, a direct deposit's key is never read.
+            balances: (subject as { direct?: boolean }).direct
+              ? new Map()
+              : (
+                  await sdk.readSipaBalancesMany(
+                    client as never,
+                    [address as never],
+                    params.tokens as never,
+                  )
+                ).get(address.toLowerCase()),
           })
         }
         return { observed: out, strays: [] }
@@ -4966,5 +4969,104 @@ describe("syncSipaDeposits per-recipient passes", () => {
     expect(twoKey.tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
     expect(oneKey.tokenService.claimSweptDeposit).toHaveBeenCalledTimes(2)
     expect(store.records.get(SIPA_B)).toMatchObject({ claimedInboxIndexes: ["8", "9"] })
+
+describe("a direct migration deposit", () => {
+  /** The record key of a direct deposit: no SIPA holds it. */
+  const KEY = "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1" as Address
+  const COMMITMENT = `0xhash${SECRET_A.toString().slice(4, 8)}`
+  const FROM_BLOCK = HEAD - 5_000n
+  const DEPOSIT_BLOCK = HEAD - 4_000n
+  /** The record written when its batch is sent, before the deposit lands. */
+  const ensured = () => ({
+    phase: "broadcast",
+    recipientL2Address: RECIPIENT_HEX,
+    messageSecret: SECRET_A.toString(),
+    recipientHash: COMMITMENT,
+    recoveryAddress: "",
+    l1ChainId: 11155111,
+    amount: "0",
+    tokenSymbol: DAI.symbol,
+    tokenAddress: DAI.address,
+    tokenDecimals: DAI.decimals,
+    startTime: 1,
+    direct: { recipientCommitment: COMMITMENT, executor: SIPA_C },
+    fee: "0",
+    observedFrom: FROM_BLOCK.toString(),
+    rescanFrom: FROM_BLOCK.toString(),
+  })
+  const landed = { index: 7n, amount: 990_000n, blockNumber: DEPOSIT_BLOCK, txHash: TX_HASH }
+
+  it("is read with every SIPA from its batch's block, by its commitment alone, at no other L1 read", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 10n
+    store.records.set(KEY, ensured())
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([])
+    mocks.readSweepEvents.mockResolvedValue([])
+
+    await syncSipaDeposits(deps)
+
+    expect(vi.mocked(observeSipas).mock.calls[0]![1].subjects).toEqual([
+      { address: KEY, commitment: COMMITMENT, fromBlock: FROM_BLOCK, inflows: false, direct: true },
+    ])
+    const client = deps.publicClient as unknown as Record<string, ReturnType<typeof vi.fn>>
+    expect(client.getBalance).not.toHaveBeenCalled()
+    expect(client.readContract).not.toHaveBeenCalled()
+    expect(mocks.readSipaFundingStatus).not.toHaveBeenCalled()
+    expect(mocks.readDepositFee).not.toHaveBeenCalled()
+    expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
+    expect(store.records.get(KEY)).toMatchObject({ phase: "broadcast", amount: "0" })
+    expect(store.records.get(KEY)?.rescanFrom).toBeUndefined()
+  })
+
+  it("takes its seen deposit's claim inputs, then claims it like a sweep and reads it no more", async () => {
+    const store = makeStore()
+    store.cursor = HEAD - 10n
+    store.records.set(KEY, ensured())
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([])
+    mocks.readSweepEvents.mockImplementation(async (_c: unknown, address: string) =>
+      address.toLowerCase() === KEY ? [landed] : [],
+    )
+    mocks.isL1ToL2MessageReady.mockResolvedValueOnce(false)
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(KEY)).toMatchObject({
+      phase: "pendingClaim",
+      inboxIndex: "7",
+      sweepTxHash: TX_HASH,
+      netAmount: "990000",
+      fee: "0",
+      pendingSweeps: [
+        {
+          inboxIndex: "7",
+          amount: "990000",
+          messageKey: `0x${"0a".repeat(32)}`,
+          blockNumber: DEPOSIT_BLOCK.toString(),
+          sweepTxHash: TX_HASH,
+        },
+      ],
+    })
+    expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
+
+    // A later pass reads from the cursor: the saved claim inputs carry the deposit.
+    mocks.readSweepEvents.mockResolvedValue([])
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 0 })
+    const [claim] = tokenService.claimSweptDeposit.mock.calls[0]! as unknown as [
+      { inboxIndex: bigint; amount: bigint; sharedSecretSalt: { toString(): string } },
+    ]
+    expect(claim).toMatchObject({ inboxIndex: 7n, amount: 990_000n })
+    expect(claim.sharedSecretSalt.toString()).toBe(SECRET_A.toString())
+    const record = store.records.get(KEY)
+    expect(record).toMatchObject({ phase: "claimed", claimedInboxIndexes: ["7"], fee: "0" })
+    expect(record?.pendingSweeps).toBeUndefined()
+    expect(sipaSweepsReceived(record as never)).toBe(true)
+
+    vi.mocked(observeSipas).mockClear()
+    await syncSipaDeposits(deps)
+    expect(vi.mocked(observeSipas).mock.calls[0]?.[1].subjects ?? []).toEqual([])
   })
 })

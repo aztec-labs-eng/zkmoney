@@ -1,9 +1,10 @@
-import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { EthAddress, type AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { isContractDeployed } from "@oxide/l1-contracts"
 import type { SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
-import type { Address, PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
+import { computeStealthRecipientHash } from "../oxide/contentHash.js"
 import type { MetadataDestination } from "./metadataMigration.js"
 import {
   assertSubsidySweepsSipa,
@@ -60,6 +61,35 @@ export function resolveMigrationDeposit(
     forwardingTable: c.destination.forwardingTable,
     rollupVersion: c.destination.rollupVersion,
   })
+}
+
+/**
+ * The deposit commitment at `(day, nonce)` for a deposit straight into the destination portal, with no SIPA. It uses
+ * the same stealth secret that {@link resolveMigrationDeposit} derives for the account, its recovery account and
+ * `(day, nonce)`, and it is the recipient commitment of that DepositSIPA. It does not deploy, predict or announce a
+ * SIPA, and it reads no chain.
+ *
+ * The destination's `MigrationExecutor` deposits a refund into the portal under this commitment. No SIPA event
+ * announces that deposit: the deposit rail finds it in the portal's `Deposit` events by this commitment and claims it
+ * on L2 with `sharedSecret` as the shared-secret salt. Use coordinates from {@link migrationSipaCoordinates}, and do
+ * not use the same coordinates for a SIPA.
+ */
+export async function migrationDirectCommitment(
+  c: Pick<MigrationDestinationContext, "selfResolver" | "recipient" | "recoveryAccount">,
+  day: number,
+  nonce: number,
+): Promise<{ recipientCommitment: Hex; sharedSecret: bigint }> {
+  const { messageSecret } = await c.selfResolver.resolve(
+    c.recipient,
+    day,
+    nonce,
+    EthAddress.fromString(c.recoveryAccount),
+  )
+  const sharedSecret = messageSecret.toBigInt()
+  return {
+    recipientCommitment: await computeStealthRecipientHash(sharedSecret, c.recipient),
+    sharedSecret,
+  }
 }
 
 /** The calls that announce `resolved` to its recipient and broadcast its sweep. */

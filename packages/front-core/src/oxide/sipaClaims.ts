@@ -94,6 +94,7 @@ import {
 import {
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
+  sipaSweepsReceived,
   type SIPADepositRecord,
   type SIPAPendingSweep,
   type SIPASweep,
@@ -489,14 +490,14 @@ export async function syncSipaDeposits(
   // Records are the authoritative list of self-initiated SIPAs, so one whose event is absent
   // (discovery raced the broadcast, PXE reset) still syncs, settled or not: a settled address can
   // be paid again.
-  const eventless = deps.store
-    .list()
-    .filter(
-      (r) =>
-        !!r.messageSecret &&
-        r.recipientL2Address?.toLowerCase() === recipientKey &&
-        !recordSeen({ ...r, messageSecret: r.messageSecret }, new Set(eventPins.keys())),
-    )
+  const eventless = deps.store.list().filter(
+    (r) =>
+      !!r.messageSecret &&
+      r.recipientL2Address?.toLowerCase() === recipientKey &&
+      // No SIPA can pay a claimed direct deposit's commitment again.
+      !(r.direct && sipaSweepsReceived(r)) &&
+      !recordSeen({ ...r, messageSecret: r.messageSecret }, new Set(eventPins.keys())),
+  )
   const total = [...eventPins.values()].reduce((sum, n) => sum + n, 0) + eventless.length
   let done = 0
   const stepProgress = () => deps.onProgress?.(Math.min(++done, total), total)
@@ -591,7 +592,8 @@ export async function syncSipaDeposits(
           // The stored hash is what the address was derived with.
           commitment: (plan.owner?.recipientHash || plan.recipientCommitment.toString()) as Hex,
           fromBlock: windowOf(plan).fromBlock,
-          inflows: !plan.owner?.fundingFromAddress,
+          inflows: !plan.owner?.fundingFromAddress && !plan.owner?.direct,
+          ...(plan.owner?.direct ? { direct: true } : {}),
         })),
       ),
     })
@@ -1458,6 +1460,8 @@ async function scanOne(due: DueScan): Promise<void> {
   // record marked unclaimed until a later pass reconciles it.
   const sweepFee = async (row: SipaRow): Promise<string | undefined> => {
     const stored = deps.store.get(sipaAddress) ?? record
+    // A direct deposit has no sweep, so it pays no sweep fee.
+    if (stored?.direct) return "0"
     const [read] = await Promise.allSettled([run.feeFor(sipaRecordIntent(intent), row)])
     if (read.status !== "fulfilled") return undefined
     return bigMax(read.value, BigInt(stored?.registrationFee ?? 0)).toString()
@@ -1504,6 +1508,15 @@ async function scanOne(due: DueScan): Promise<void> {
         { phase: current?.phase ?? phase, heldBalance: held },
         fallback,
       )
+  }
+
+  if (sweeps.length === 0 && (deps.store.get(sipaAddress) ?? record)?.direct) {
+    // A direct deposit's key holds nothing and nothing sweeps it: until its deposit is seen, the
+    // pass only notes the window it read.
+    const patch = covered(due)
+    if (Object.keys(patch).length > 0)
+      await deps.store.upsert(sipaAddress, { phase: record?.phase ?? phase, ...patch }, fallback)
+    return
   }
 
   if (sweeps.length === 0) {

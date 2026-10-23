@@ -63,7 +63,7 @@ jobs:
         id: pack
         run: |
           set -euo pipefail
-          file="generation-v5-$(node -p 'require("./packages/generation-v5/source.json").walletCommit').tar.zst"
+          file="$(node --input-type=module -e 'import("./packages/generation-v5/scripts/check.mjs").then(m => console.log(m.assetName))')"
           mkdir -p "$RUNNER_TEMP/bundle"
           tar --zstd -cf "$RUNNER_TEMP/bundle/$file" -C packages/generation-v5/dist .
           echo "file=$file" >> "$GITHUB_OUTPUT"

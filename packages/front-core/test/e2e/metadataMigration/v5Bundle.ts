@@ -230,8 +230,9 @@ export async function startV5Bundle(o: {
           identity,
           validate: (asset) => call("validate", [asset]),
           candidates: (opts) => call("candidates", [opts]),
-          build: (selection, recipient, relayerTip) =>
-            call("build", [selection, recipient, relayerTip]),
+          plainExecutorCall: (recipient, relayerTip) =>
+            call("plainExecutorCall", [recipient, relayerTip]),
+          build: (selection, executorCall) => call("build", [selection, executorCall]),
           refunded: (ids) => call("refunded", [ids]),
         }
       },

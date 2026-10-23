@@ -222,23 +222,30 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
    B and the Obsidion contracts go on rollup 2, with B's own NamePortal. The profile keeps A's version, two relayers run (historic on :8080, current on :8081), and resolver-service and account-service restart onto rollup 2. It refuses to start while the deployer holds a pending bridge claim from rollup 1.
-5. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
+5. [A] Deploy the migration feature for A on B. It deploys a `MigrationExecutor` from A into B and its `MigrationSubsidy`, funds the subsidy with 1000 DAI, and adds the feature to B's deployment in the served manifest. Run it again to replace the entry; it uses the executor that the manifest lists for A unless you add `--redeploy`:
+   ```shell
+   A=$(jq -r '.deployments[0] | .feeToken as $fee | .bridges[] | select(.token == $fee) | .portal' \
+     packages/backend/config-service/generated/oxide/sandbox.historic.json)
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:migration-feature --source-portal $A
+   ```
+   With the feature present, the wallet moves A's funds through the executor with no relayer tip: the subsidy pays the relayer. The tag moves through the DAI modal when nothing else can pay for it. The subsidy pays in B's DAI, also for an sUSDS source. `--help` lists the config flags (`--fund`, `--profit`, `--max`, `--min`).
+6. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
    ```shell
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal --unprocessed-after <sweep tx hash>
    ```
-6. [D] Drive rollup 2's blocks:
+7. [D] Drive rollup 2's blocks:
    ```shell
    AZTEC_NODE_URL=http://localhost:8081 pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks
    ```
-7. [A] Check the profile: the current version is on :8081, and A's version on :8080.
+8. [A] Check the profile: the current version is on :8081, and A's version on :8080.
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, with the **Upgrade to keep using zk.money** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its network fee and its approvals, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
-9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. The link's refund asks none. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
-10. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches. Once that row is complete and the banner is gone, **Send** opens the Send screen.
+9. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, with the **Upgrade to keep using zk.money** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its network fee and its approvals, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
+10. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. The link's refund asks none. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
+11. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches. Once that row is complete and the banner is gone, **Send** opens the Send screen.
 
-Expect steps 3–5 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
+Expect steps 3–6 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
 
 Manual acceptance, in a real Chrome with a real passkey (the automated run's virtual authenticator needs no focus or user activation):
 - **Cancel** the second prompt: **Continue approving (2 of N)** finishes, and no approval is asked twice.

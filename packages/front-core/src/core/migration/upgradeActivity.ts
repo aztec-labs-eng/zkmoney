@@ -1,7 +1,11 @@
-import type { MigrationFundingBatch } from "@obsidion/core/types"
+import type { MigrationDirectDeposit, MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { depositAmounts } from "../services/deposits/depositAmounts"
-import { isSettledSipaPhase, type SIPADepositRecord } from "../services/deposits/SIPADepositStore"
+import {
+  directDepositKey,
+  isSettledSipaPhase,
+  type SIPADepositRecord,
+} from "../services/deposits/SIPADepositStore"
 import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 import { logger } from "src/utils/logger"
 
@@ -12,8 +16,15 @@ export interface UpgradeBatchItem {
   id: string
   /** The batch the bootstrap carries; the others ride their own sends. */
   first: boolean
-  /** The destination SIPA the refund pays. */
+  /** The destination SIPA the refund pays; for a direct batch, its deposit record's key. */
   recipient: string
+  /**
+   * Set when the migration executor deposits the refund straight into the destination portal:
+   * there is no SIPA, and the user pays no tip.
+   */
+  direct?: MigrationDirectDeposit
+  /** The source block its plan was read at: no deposit of it is older. */
+  fromBlock?: string
   /** What the source refunds, before its exit fee. */
   amount: string
   exitFee: string
@@ -178,8 +189,17 @@ export class UpgradeActivity {
   ): Promise<MigrationFundingBatch | undefined> {
     const raw = await this.storage.getItem(`${run}/source/${id}`)
     const batch = raw ? (JSON.parse(raw) as MigrationFundingBatch) : undefined
-    if (batch) recipients.add(batch.recipient.toLowerCase())
+    if (batch) recipients.add(batchRecipient(batch).toLowerCase())
     return batch?.sourceSelection || (live && batch) ? batch : undefined
+  }
+
+  /**
+   * Every sent batch the migration executor deposits straight into a portal, with no SIPA. The
+   * deposit rail finds each one's deposit by its commitment.
+   */
+  async directBatches(): Promise<UpgradeBatchItem[]> {
+    const { items } = await this.load()
+    return items.filter((item) => item.direct && item.state !== "planned")
   }
 
   private async load(): Promise<{ items: UpgradeBatchItem[]; recipients: Set<string> }> {
@@ -224,12 +244,19 @@ export class UpgradeActivity {
   }
 }
 
+/** Where a batch's deposit is recorded: its SIPA, or a direct deposit's record key. */
+function batchRecipient(batch: MigrationFundingBatch): string {
+  return batch.direct ? directDepositKey(batch.direct.recipientCommitment) : batch.recipient
+}
+
 function item(run: string, id: string, batch: MigrationFundingBatch, first: boolean) {
   return {
     run,
     id,
     first,
-    recipient: batch.recipient,
+    recipient: batchRecipient(batch),
+    ...(batch.direct ? { direct: batch.direct } : {}),
+    fromBlock: batch.fromBlock,
     amount: batch.amount,
     exitFee: batch.exitFee,
     depositFee: batch.depositFee,

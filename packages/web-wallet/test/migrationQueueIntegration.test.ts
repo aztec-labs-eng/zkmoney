@@ -231,7 +231,14 @@ function mixedFixture(route: "other-token" | "same-token") {
           const read = await runtime.candidates()
           return { ...read, maxBatchAmount: String(read.maxBatchAmount) }
         },
-        build: async (selection: unknown, recipient: string) => {
+        // The executor call carries the recipient, so a build reads it back from the call.
+        plainExecutorCall: async (recipient: string) => ({
+          executor: recipient,
+          userPayload: "0x",
+          relayerPayload: "0x",
+        }),
+        build: async (selection: unknown, call: { executor: string }) => {
+          const recipient = call.executor
           const built = await runtime.build(selection, recipient)
           operations.set(recipient, built.operation)
           return {

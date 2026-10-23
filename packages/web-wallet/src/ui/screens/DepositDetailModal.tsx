@@ -191,8 +191,11 @@ export function DepositDetailModal({
             </b>
           </DepositFact>
         )}
-        <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
-        {record.sweepTxHash && (
+        {/* A direct migration deposit has no deposit address: its key holds nothing on L1. */}
+        {!record.direct && (
+          <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
+        )}
+        {record.sweepTxHash && !record.direct && (
           <DepositHashFact
             label="Sweep tx"
             hash={record.sweepTxHash}

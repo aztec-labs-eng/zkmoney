@@ -13,6 +13,7 @@ import {
   createLocalMetadataMigrationSource,
   FrozenMetadataMigrationSource,
   frozenRuntimeFromSourceGeneration,
+  migrationRouteFor,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -24,6 +25,7 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import {
   getFeeTokenBridgeTuple,
+  getOxideDeployment,
   getRetiredRollupSources,
   l1PublicClient,
 } from "../../config/oxideTuple"
@@ -201,12 +203,22 @@ export async function createWebMetadataMigration(params: {
           paylinkRows,
         })
         const asset = await portalContract(client, context.destination.portal).getUnderlying()
+        // A migration feature for the source portal routes its refunds through the executor.
+        const route = migrationRouteFor(
+          (await getOxideDeployment(config)).deployment,
+          params.historic.portal as Address,
+          context.destination.portal,
+        )
         return new FrozenMetadataMigrationSource({
           ...context,
           client,
           wallet: params.wallet,
           batches,
-          runtime: frozenRuntimeFromSourceGeneration(runtime, beforeSourceApproval),
+          runtime: frozenRuntimeFromSourceGeneration(
+            runtime,
+            beforeSourceApproval,
+            route && { route, client },
+          ),
           destinationAsset: asset.toString() as Address,
         })
       }
@@ -231,6 +243,8 @@ export async function createWebMetadataMigration(params: {
         teeSigner: sourceContext.teeSigner,
         account: params.account,
         batches,
+        // A migration feature for the source portal routes its refunds through the executor.
+        destinationDeployment: (await getOxideDeployment(config)).deployment,
         wrapRefundSigner: savedRefundSigner,
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,

@@ -1,33 +1,108 @@
-import { describe, expect, it, vi } from "vitest"
-import type { SourceRefundRuntime } from "@obsidion/core/types"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { SourceExecutorCall, SourceRefundRuntime } from "@obsidion/core/types"
 import { L1OperationConditionKind } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { frozenRuntimeFromSourceGeneration } from "../../src/services/sourceGenerationRuntime.js"
+import { decodeMigrationPayload } from "@oxide/oxide-lib/migration_executor.js"
 
-const PORTAL = "0x" + "11".repeat(20)
-const DAI = "0x" + "22".repeat(20)
+const h = vi.hoisted(() => ({ readStatus: vi.fn() }))
+vi.mock("@oxide/l1-contracts/migration.js", async (original) => ({
+  ...(await original<typeof import("@oxide/l1-contracts/migration.js")>()),
+  readMigrationSubsidyStatus: h.readStatus,
+}))
 
-function source(calldata = "0xabcd"): SourceRefundRuntime {
+const { frozenRuntimeFromSourceGeneration } = await import(
+  "../../src/services/sourceGenerationRuntime.js"
+)
+const { MigrationSubsidyNotReadyError } = await import(
+  "../../src/services/FrozenMetadataMigrationSource.js"
+)
+
+const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
+const PORTAL = addr("11")
+const DAI = addr("22")
+const RECIPIENT = addr("33")
+const DEST = addr("de")
+const EXECUTOR = addr("e1")
+const SUBSIDY = addr("5b")
+const COMMITMENT = new Fr(1234n).toString() as `0x${string}`
+const NOW = 10_000n
+
+const PLAIN_CALL: SourceExecutorCall = {
+  executor: addr("9a"),
+  userPayload: `0x${"01".repeat(64)}`,
+  relayerPayload: `0x${"02".repeat(64)}`,
+}
+
+function source(calldata = "0xabcd", amount = "500"): SourceRefundRuntime {
   return {
     identity: "v5-identity",
     validate: vi.fn(async () => {}),
     candidates: vi.fn(async () => ({
       maxNotesPerBatch: 10,
       maxBatchAmount: "2583000000000000000000",
-      candidates: [{ id: "0x01", amount: "5", kind: "note" as const }],
+      candidates: [{ id: "0x01", amount, kind: "note" as const }],
     })),
+    plainExecutorCall: vi.fn(async () => PLAIN_CALL),
     build: vi.fn(async () => ({
-      amount: "5",
+      amount,
       operation: { target: PORTAL, payoutToken: DAI, calldata },
     })),
     refunded: vi.fn(async () => true),
   }
 }
 
+const route = {
+  executor: EXECUTOR,
+  subsidy: SUBSIDY,
+  payoutToken: DAI,
+  sourcePortal: PORTAL,
+  destinationPortal: DEST,
+}
+
+const status = (over: Record<string, unknown> = {}) => ({
+  subsidy: SUBSIDY,
+  token: DAI,
+  tokenDecimals: 18,
+  balance: 10n ** 21n,
+  config: {
+    targetRelayerProfit: 10n ** 18n,
+    maxSubsidyPerOperation: 10n ** 20n,
+    minMigratedAmount: 100n,
+  },
+  sourcePortal: PORTAL,
+  sourceFrozen: true,
+  destinationPortal: DEST,
+  executor: EXECUTOR,
+  operationExecutorCodeHash: `0x${"00".repeat(32)}`,
+  gasCeilings: { withdrawal: 1n, frozenNotes: 500_000n, frozenDeposit: 1n, unprocessedDeposit: 1n },
+  freshBalanceGas: 30_000n,
+  priceFeed: { address: addr("fe"), answer: 3000n * 10n ** 8n, decimals: 8, updatedAt: NOW - 60n },
+  ...over,
+})
+
+const migration = () => ({
+  route,
+  client: {
+    readContract: vi.fn(),
+    getBlock: vi.fn(async () => ({ number: 1n, timestamp: NOW, baseFeePerGas: 10n ** 9n })),
+    getGasPrice: vi.fn(async () => 2n * 10n ** 9n),
+  } as never,
+})
+
+const note = { kind: "note" as const, ids: ["0x01"] }
+
+beforeEach(() => {
+  h.readStatus.mockReset()
+  h.readStatus.mockResolvedValue(status())
+})
+
 describe("frozenRuntimeFromSourceGeneration", () => {
   it("reads amounts back as bigints and passes plain arguments through", async () => {
     const plain = source()
     const runtime = frozenRuntimeFromSourceGeneration(plain)
     expect(runtime.identity).toBe("v5-identity")
+    expect(runtime.migration).toBeUndefined()
+    expect(runtime.assertMigrationReady).toBeUndefined()
     await expect(runtime.candidates({ fresh: true })).resolves.toMatchObject({
       maxBatchAmount: 2583000000000000000000n,
     })
@@ -62,39 +137,119 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     expect(read).not.toHaveProperty("waiting")
   })
 
-  it("builds an immediate L1 operation from the plain one", async () => {
+  it("refunds an address through the generation's plain executor call", async () => {
     const plain = source()
-    const built = await frozenRuntimeFromSourceGeneration(plain).build(
-      { kind: "note", ids: ["0x01"] },
-      PORTAL as never,
-      3n,
-    )
-    expect(plain.build).toHaveBeenCalledWith({ kind: "note", ids: ["0x01"] }, PORTAL, "3")
-    expect(built.amount).toBe(5n)
+    const built = await frozenRuntimeFromSourceGeneration(plain).build(note, RECIPIENT, 3n)
+    expect(plain.plainExecutorCall).toHaveBeenCalledWith(RECIPIENT, "3")
+    expect(plain.build).toHaveBeenCalledWith(note, PLAIN_CALL)
+    expect(built.amount).toBe(500n)
     expect(built.operation.target.toString()).toBe(PORTAL)
     expect(built.operation.payoutToken.toString()).toBe(DAI)
     expect(built.operation.calldata).toEqual(Buffer.from("abcd", "hex"))
     expect(built.operation.condition.kind).toBe(L1OperationConditionKind.Immediate)
   })
 
-  it("refuses calldata that is not hex", async () => {
+  it("refuses a commitment without a migration route", async () => {
+    const plain = source()
     await expect(
-      frozenRuntimeFromSourceGeneration(source("abcd")).build(
-        { kind: "note", ids: ["0x01"] },
-        PORTAL as never,
-        3n,
-      ),
+      frozenRuntimeFromSourceGeneration(plain).build(note, { recipientCommitment: COMMITMENT }, 0n),
+    ).rejects.toThrow(/plain refund pays a deposit address/)
+    expect(plain.build).not.toHaveBeenCalled()
+  })
+
+  it("checks on this side that the amount covers the tip", async () => {
+    await expect(
+      frozenRuntimeFromSourceGeneration(source("0xabcd", "3")).build(note, RECIPIENT, 3n),
+    ).rejects.toThrow(/cannot cover its relayer tip/)
+    const plain = source()
+    await expect(
+      frozenRuntimeFromSourceGeneration(plain).build(note, RECIPIENT, -1n),
+    ).rejects.toThrow(/cannot cover its relayer tip/)
+    expect(plain.build).not.toHaveBeenCalled()
+  })
+
+  it("refuses calldata or an executor call that is not hex", async () => {
+    await expect(
+      frozenRuntimeFromSourceGeneration(source("abcd")).build(note, RECIPIENT, 3n),
     ).rejects.toThrow(/malformed calldata/)
+    const plain = source()
+    vi.mocked(plain.plainExecutorCall).mockResolvedValueOnce({ ...PLAIN_CALL, userPayload: "01" })
+    await expect(
+      frozenRuntimeFromSourceGeneration(plain).build(note, RECIPIENT, 3n),
+    ).rejects.toThrow(/malformed executor call/)
+    expect(plain.build).not.toHaveBeenCalled()
+  })
+
+  it("does not open another source approval after the upgrade queue is prepared", async () => {
+    const plain = source()
+    const runtime = frozenRuntimeFromSourceGeneration(plain, () => {
+      throw new Error("approval required")
+    })
+    await expect(runtime.build(note, RECIPIENT, 3n)).rejects.toThrow("approval required")
+    expect(plain.build).not.toHaveBeenCalled()
   })
 })
 
-it("does not open another source approval after the upgrade queue is prepared", async () => {
-  const plain = source()
-  const runtime = frozenRuntimeFromSourceGeneration(plain, () => {
-    throw new Error("approval required")
+describe("frozenRuntimeFromSourceGeneration on a migration route", () => {
+  it("refunds a commitment through the migration executor with no tip", async () => {
+    const plain = source()
+    const runtime = frozenRuntimeFromSourceGeneration(plain, undefined, migration())
+    expect(runtime.migration).toEqual(route)
+    expect(runtime.identity).not.toBe("v5-identity")
+    const built = await runtime.build(note, { recipientCommitment: COMMITMENT }, 0n)
+    expect(plain.plainExecutorCall).not.toHaveBeenCalled()
+    const [, call] = vi.mocked(plain.build).mock.calls[0]!
+    expect(call.executor.toLowerCase()).toBe(EXECUTOR)
+    const userPayload = Buffer.from(call.userPayload.slice(2), "hex")
+    expect(userPayload).toHaveLength(64)
+    expect(decodeMigrationPayload(userPayload)).toEqual({
+      recipientCommitment: Fr.fromString(COMMITMENT),
+      relayerTip: 0n,
+    })
+    expect(call.relayerPayload).toBe(`0x${"00".repeat(20)}`)
+    expect(built.amount).toBe(500n)
+    expect(built.operation.target.toString()).toBe(SUBSIDY)
+    expect(built.operation.payoutToken.toString()).toBe(DAI)
+    expect(built.operation.calldata).toEqual(Buffer.from("abcd", "hex"))
   })
-  await expect(runtime.build({ kind: "note", ids: ["0x01"] }, PORTAL as never, 3n)).rejects.toThrow(
-    "approval required",
-  )
-  expect(plain.build).not.toHaveBeenCalled()
+
+  it("refuses an address, a tip, and a refund of another portal", async () => {
+    const runtime = frozenRuntimeFromSourceGeneration(source(), undefined, migration())
+    await expect(runtime.build(note, RECIPIENT, 0n)).rejects.toThrow(/deposits under a commitment/)
+    await expect(runtime.build(note, { recipientCommitment: COMMITMENT }, 1n)).rejects.toThrow(
+      /pays no relayer tip/,
+    )
+    const other = source()
+    vi.mocked(other.build).mockResolvedValueOnce({
+      amount: "500",
+      operation: { target: addr("44"), payoutToken: DAI, calldata: "0xabcd" },
+    })
+    await expect(
+      frozenRuntimeFromSourceGeneration(other, undefined, migration()).build(
+        note,
+        { recipientCommitment: COMMITMENT },
+        0n,
+      ),
+    ).rejects.toThrow(/route's source portal/)
+  })
+
+  it("validates the subsidy against the route", async () => {
+    await frozenRuntimeFromSourceGeneration(source(), undefined, migration()).validate(DAI)
+    h.readStatus.mockResolvedValue(status({ executor: addr("e2") }))
+    await expect(
+      frozenRuntimeFromSourceGeneration(source(), undefined, migration()).validate(DAI),
+    ).rejects.toThrow(/does not serve this source/)
+  })
+
+  it("reports a subsidy that does not pay, and its minimum", async () => {
+    h.readStatus.mockResolvedValue(status({ sourceFrozen: false }))
+    const runtime = frozenRuntimeFromSourceGeneration(source(), undefined, migration())
+    await expect(runtime.minimumMigratedAmount!()).resolves.toBe(100n)
+    await expect(runtime.assertMigrationReady!(note, 500n)).rejects.toBeInstanceOf(
+      MigrationSubsidyNotReadyError,
+    )
+    await expect(
+      runtime.build(note, { recipientCommitment: COMMITMENT }, 0n),
+    ).rejects.toBeInstanceOf(MigrationSubsidyNotReadyError)
+  })
 })

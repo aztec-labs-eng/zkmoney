@@ -452,6 +452,32 @@ it("prepares a DAI-bound queue follower without a metadata consent or excluded f
   expect(f.source.restore).not.toHaveBeenCalled()
 })
 
+it("runs a funds-only source as a recovery: no consent, no first batch, ordinary deposit fees", async () => {
+  const f = fixture({
+    client: {
+      getBlockNumber: async () => 100n,
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "decimals" ? 18 : "sUSDS",
+    },
+  })
+  Object.assign(f.source, { fundsOnly: true })
+  const raw = await f.service.prepare()
+  expect(JSON.parse(raw)).toMatchObject({
+    recoveryOnly: true,
+    sourceState: "frozen",
+    intentData: "0x",
+    proofs: "0x",
+  })
+  expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
+  expect(chain.bootstrap).not.toHaveBeenCalled()
+  expect(f.source.prepare).not.toHaveBeenCalled()
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
+    3n,
+    expect.objectContaining({ depositFee: 2n, exclude: undefined }),
+  )
+  expect(await f.service.fundingTerms()).toMatchObject({ fee: 2n, minimumAmount: 3n })
+})
+
 it("rejects an unfrozen ordinary-recovery follower", async () => {
   const f = fixture({ recoveryOnly: true })
   f.source.state.mockResolvedValue("live" as never)

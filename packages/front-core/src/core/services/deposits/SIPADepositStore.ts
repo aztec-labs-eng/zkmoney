@@ -13,7 +13,7 @@
 
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../../storages/adapter"
-import type { Address, Hash, Hex } from "viem"
+import { getAddress, keccak256, type Address, type Hash, type Hex } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
@@ -84,6 +84,10 @@ export interface SIPAPendingSweep {
   fundingToken?: Address
 }
 
+/**
+ * One portal deposit the rail tracks: a SIPA's sweep, or a direct (migration) deposit that no SIPA made.
+ * TODO: Rename to PortalDepositRecord, as this type is used for more than just SIPA deposits.
+ */
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
   sipaAddress: Address
@@ -132,6 +136,11 @@ export interface SIPADepositRecord {
    * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
    */
   intent?: "registration" | "metadata" | "user-op"
+  /**
+   * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
+   * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
+   */
+  direct?: { recipientCommitment: Hex; executor: Address }
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /**
@@ -240,6 +249,23 @@ export function sipaSweepsReceived(record: SIPADepositRecord | null | undefined)
     !!record.claimedInboxIndexes?.length &&
     !record.pendingSweeps?.length
   )
+}
+
+/**
+ * The key of a direct deposit's record: an address-shaped value from its commitment. It holds
+ * nothing on L1, and no SIPA has it.
+ */
+export function directDepositKey(recipientCommitment: Hex): Address {
+  return getAddress(`0x${keccak256(recipientCommitment.toLowerCase() as Hex).slice(-40)}`)
+}
+
+/** Whether the rail has claimed the direct deposit to `recipientCommitment`. */
+export async function directDepositClaimed(
+  store: Pick<SIPADepositStore, "load" | "get">,
+  recipientCommitment: Hex,
+): Promise<boolean> {
+  await store.load()
+  return sipaSweepsReceived(store.get(directDepositKey(recipientCommitment)))
 }
 
 /**

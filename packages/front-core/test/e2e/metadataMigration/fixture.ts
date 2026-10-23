@@ -15,10 +15,12 @@ import {
   setUserRecord,
   signDomainAuth,
   updateRegistrationController,
+  MigrationSubsidyAbi,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
+import { deployMigrationExecutor } from "@oxide/l1-contracts/deploy/deploy_migration_executor.js"
 import type { MetadataDestination } from "@obsidion/sdk"
-import { createWalletClient, http, toHex, type Address, type Hex } from "viem"
+import { createWalletClient, http, keccak256, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { p256 } from "@noble/curves/p256"
@@ -28,6 +30,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { syncSipaDeposits } from "../../../src/oxide/sipaClaims"
+import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import {
   SIPADepositStore,
@@ -111,7 +114,12 @@ export async function registerMigrationIdentity(
     chain: foundry,
     transport: http(L1_URL),
   })
-  await updateRegistrationController(relayerWallet, publicClient, d.nameRegistry, domainOwner.address)
+  await updateRegistrationController(
+    relayerWallet,
+    publicClient,
+    d.nameRegistry,
+    domainOwner.address,
+  )
   await claimName(
     asDomainOwner,
     publicClient,
@@ -149,7 +157,10 @@ export async function installEthUsdFeed(sandbox: OxideTokenSandbox) {
   )
   await publicClient.request({
     method: "anvil_setCode" as never,
-    params: [ETH_USD_FEED, await publicClient.getCode({ address: feed.address.toString() })] as never,
+    params: [
+      ETH_USD_FEED,
+      await publicClient.getCode({ address: feed.address.toString() }),
+    ] as never,
   })
   for (const [slot, value] of [
     [0n, 8n],
@@ -183,6 +194,71 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
   return {
     depositSubsidy: depositSubsidy.toString() as Address,
     operationExecutor: operationExecutor.toString() as Address,
+  }
+}
+
+/** The subsidy config Oxide's own direct-migration harness sets: profit, cap per operation, least migrated. */
+const MIGRATION_SUBSIDY_CONFIG = [10n ** 17n, 50n * 10n ** 18n, 10n ** 18n] as const
+const MIGRATION_SUBSIDY_FUNDING = 1_000n * 10n ** 18n
+
+/**
+ * A `MigrationExecutor` from `sourcePortal` into the harness portal, as the destination deploys one before the freeze,
+ * and the manifest feature that publishes it. Its subsidy pays in the harness token, accepts only the sweep's
+ * `OperationExecutor`, and is configured and funded, so the relayer runs a migration at a profit.
+ */
+export async function deployMigrationExecutorFeature(
+  sandbox: OxideTokenSandbox,
+  args: {
+    sourcePortal: Address
+    sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
+    /** The ETH/USD feed the subsidy prices gas with (`installEthUsdFeed`). */
+    priceFeed: Address
+  },
+) {
+  const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
+  const client = l1Client(sandbox)
+  const code = await publicClient.getCode({ address: args.sweep.operationExecutor })
+  if (!code) throw new Error(`OperationExecutor ${args.sweep.operationExecutor} has no code`)
+  const deployed = await deployMigrationExecutor(client, {
+    sourcePortal: EthAddress.fromString(args.sourcePortal),
+    destinationPortal: EthAddress.fromString(d.tokenPortal),
+    payoutToken: EthAddress.fromString(d.testToken),
+    subsidyOwner: EthAddress.fromString(client.account.address),
+    operationExecutorCodeHash: keccak256(code),
+    priceFeed: EthAddress.fromString(args.priceFeed),
+  })
+  const executor = deployed.executor.toString() as Address
+  const subsidy = deployed.subsidy.toString() as Address
+  const hash = await client.writeContract({
+    address: subsidy,
+    abi: MigrationSubsidyAbi,
+    functionName: "setConfig",
+    args: [...MIGRATION_SUBSIDY_CONFIG],
+  })
+  await client.waitForTransactionReceipt({ hash })
+  await mintTestTokens(
+    relayerWallet,
+    publicClient,
+    d.testToken as Address,
+    subsidy,
+    MIGRATION_SUBSIDY_FUNDING,
+  )
+  return {
+    executor,
+    subsidy,
+    /** The deployment's `features`, as the manifest lists them. */
+    features: {
+      "fea-migration-harness": {
+        project: "migration",
+        bridges: { destination: "harness" },
+        contracts: { migrationExecutor: executor, migrationExecutorSubsidy: subsidy },
+        variables: {
+          sourcePortal: args.sourcePortal,
+          payoutToken: d.testToken,
+          operationExecutorCodeHash: keccak256(code),
+        },
+      },
+    },
   }
 }
 
@@ -326,7 +402,11 @@ export function sandboxDepositRail(
         {
           portal: d.tokenPortal as Address,
           l2Token: tuple.l2Token,
-          token: { address: d.testToken as Address, symbol: "TST", decimals: sandbox.tokenDecimals },
+          token: {
+            address: d.testToken as Address,
+            symbol: "TST",
+            decimals: sandbox.tokenDecimals,
+          },
           swapped: [],
           intents: ["deposit", "registration", "metadata"],
         },

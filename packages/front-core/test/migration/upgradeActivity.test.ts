@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { UpgradeActivity } from "../../src/core/migration/upgradeActivity"
+import { directDepositKey } from "../../src/core/services/deposits/SIPADepositStore"
 
 const RUN = "metadata-migration/0xnew/0xold/0xaccount"
 
@@ -240,5 +241,44 @@ describe("upgrade activity", () => {
     await writes.setItem(`${RUN}/source/remaining-0`, JSON.stringify(batch({ broadcastTx: "0xa" })))
 
     expect(s.items.has(`${RUN}/source/remaining-0`)).toBe(true)
+  })
+
+  it("lists a direct batch under its deposit record's key, and hands the rail each sent one", async () => {
+    const s = storage()
+    const direct = (n: string) => ({
+      executor: "0xe0" as `0x${string}`,
+      subsidy: "0xf0" as `0x${string}`,
+      day: 1,
+      nonce: Number(n),
+      recipientCommitment: `0x${n.repeat(64)}` as `0x${string}`,
+    })
+    s.items.set(RUN, JSON.stringify({ phase: "recovering", plan: JSON.stringify({}) }))
+    s.items.set(
+      `${RUN}/source/remaining-0`,
+      JSON.stringify(
+        batch({
+          recipient: direct("1").recipientCommitment,
+          direct: direct("1"),
+          broadcastTx: "0xa",
+        }),
+      ),
+    )
+    s.items.set(
+      `${RUN}/source/remaining-1`,
+      JSON.stringify(batch({ recipient: direct("2").recipientCommitment, direct: direct("2") })),
+    )
+    s.items.set(`${RUN}/source/remaining-2`, JSON.stringify(batch({ broadcastTx: "0xb" })))
+    const activity = UpgradeActivity.get(s)
+
+    await activity.addRun(RUN)
+
+    const key = directDepositKey(direct("1").recipientCommitment)
+    expect(activity.items()[0]).toMatchObject({
+      recipient: key,
+      direct: direct("1"),
+      fromBlock: "1",
+    })
+    expect(activity.recipients().has(key.toLowerCase())).toBe(true)
+    expect((await activity.directBatches()).map((i) => i.id)).toEqual(["remaining-0"])
   })
 })

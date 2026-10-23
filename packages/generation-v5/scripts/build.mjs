@@ -20,6 +20,7 @@ import {
 import { homedir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { boundaryFile, protocol } from "./check.mjs"
 
 const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const repo = path.resolve(pkg, "../..")
@@ -74,12 +75,7 @@ if (!existsSync(stamp) || readFileSync(stamp, "utf8") !== walletCommit) {
 // The adapter compiles beside the v5 wallet, against the protocol this checkout declares.
 const adapter = path.join(source, "packages/web-wallet/generation-adapter")
 cpSync(path.join(pkg, "adapter"), adapter, { recursive: true })
-const boundary = readFileSync(
-  path.join(repo, "packages/core/src/types/sourceGeneration.ts"),
-  "utf8",
-)
-const protocol = Number(/SOURCE_GENERATION_PROTOCOL = (\d+)/.exec(boundary)?.[1])
-if (!protocol) throw new Error("No SOURCE_GENERATION_PROTOCOL in sourceGeneration.ts")
+const boundary = readFileSync(boundaryFile, "utf8")
 writeFileSync(
   path.join(adapter, "protocol.ts"),
   boundary.replace('"./index.js"', '"@obsidion/core/types"'),

@@ -31,7 +31,11 @@ import {
 } from "../../oxide/metadataMigrationBinding"
 import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
-import { sipaSweepsReceived, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
+import {
+  directDepositClaimed,
+  sipaSweepsReceived,
+  type SIPADepositStore,
+} from "../services/deposits/SIPADepositStore"
 import { MetadataMigrationController } from "./MetadataMigrationController"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import {
@@ -86,7 +90,12 @@ export interface MetadataMigrationSessionOptions {
       | "destination"
       | "received"
       | "swept"
-    > & { tokenService: TokenService; depositSettled(recipient: Address): Promise<boolean> },
+    > & {
+      tokenService: TokenService
+      depositSettled(recipient: Address): Promise<boolean>
+      /** Whether the rail claimed the direct deposit to `recipientCommitment`, which has no SIPA. */
+      directDepositClaimed(recipientCommitment: Hex): Promise<boolean>
+    },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
@@ -176,7 +185,13 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const depositSettled = async (recipient: Address) =>
     legSettled({ arrival: (await o.deposit?.(recipient)) ?? undefined })
   const source = await o.source(
-    { ...context, destination: depositDestination, depositSettled },
+    {
+      ...context,
+      destination: depositDestination,
+      depositSettled,
+      directDepositClaimed: (recipientCommitment) =>
+        directDepositClaimed(o.deposits, recipientCommitment),
+    },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
     () => gate.check(),
@@ -229,5 +244,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     controller: new MetadataMigrationController(storage, service, o.key, o.lock, gate),
     /** Reads and stores what the source holds; false when that failed. Never throws. */
     holdings,
+    /** The source moves only funds, through its destination's migration executor, with no tip. */
+    fundsOnly: !!source.fundsOnly,
   }
 }

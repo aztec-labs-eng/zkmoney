@@ -18,9 +18,26 @@ export interface FrozenDepositDescriptor {
   amount: string
 }
 
+/**
+ * A batch that the destination's `MigrationExecutor` deposits straight into the destination portal, with no SIPA.
+ * The deposit rail claims it from the portal's `Deposit` events by `recipientCommitment`.
+ */
+export interface MigrationDirectDeposit {
+  /** The `MigrationExecutor` the refund names. */
+  executor: `0x${string}`
+  /** The `MigrationSubsidy` the L1 operation targets. */
+  subsidy: `0x${string}`
+  /** The coordinates the commitment derives from, as a DepositSIPA's do. */
+  day: number
+  nonce: number
+  /** The deposit commitment on the destination portal, 32-byte hex. */
+  recipientCommitment: `0x${string}`
+}
+
 /** Public recovery coordinates. Never contains source keys or a destination message secret. */
 export interface MigrationFundingBatch {
   binding: string
+  /** The deposit address the refund pays. On a `direct` batch, its `recipientCommitment`. */
   recipient: string
   amount: string
   /** What the source withholds before the recipient: relayer tip plus any source funding cut. */
@@ -46,4 +63,6 @@ export interface MigrationFundingBatch {
   sourceSelection?: string[]
   /** Absent on records written before deposit refunds: notes. */
   sourceKind?: FrozenRefundKind
+  /** Set when the batch goes through the migration executor; it then has no SIPA and no top-level `day`/`nonce`. */
+  direct?: MigrationDirectDeposit
 }

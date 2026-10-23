@@ -50,14 +50,17 @@ export function UpgradeBatchDetailModal({
         <DepositFact label="Status">
           <DepositStatusValue {...batchStatus(batch)} />
         </DepositFact>
+        {/* The migration executor deposits a direct batch with no tip and no deposit address. */}
         <DepositFact label="Relayer tip">
-          <b>{figure(batch.exitFee)}</b>
+          <b>{batch.direct ? "None" : figure(batch.exitFee)}</b>
         </DepositFact>
-        <DepositHashFact
-          label="Paid to"
-          hash={batch.recipient}
-          url={l1AddressUrl(batch.recipient)}
-        />
+        {!batch.direct && (
+          <DepositHashFact
+            label="Paid to"
+            hash={batch.recipient}
+            url={l1AddressUrl(batch.recipient)}
+          />
+        )}
         {batch.tx && (
           <DepositHashFact
             label="Sent in"

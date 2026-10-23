@@ -475,6 +475,8 @@ export function MigrationDetectionMount() {
     quotes: ReadonlyMap<string, MigrationSourceQuote>
     /** The sUSDS share price of each destination other than the pinned one, by portal. */
     prices: ReadonlyMap<string, bigint>
+    /** Sources that move only funds, through their destination's migration executor, by portal. */
+    fundsOnly: ReadonlySet<string>
     failed: boolean
   }>()
   // Past the saved run's first refund, its source's rest pays only ordinary deposit fees.
@@ -503,6 +505,7 @@ export function MigrationDetectionMount() {
     void (async () => {
       const next = new Map<string, MigrationSourceQuote>()
       const prices = new Map<string, bigint>()
+      const executorRoutes = new Set<string>()
       let failed = false
       // A product destination holds sUSDS: its share price values its sources in dollars.
       for (const r of funded) {
@@ -567,6 +570,7 @@ export function MigrationDetectionMount() {
             historic: tuple,
             current: destination,
           })
+          if (session.fundsOnly) executorRoutes.add(portal)
           if (!(await session.holdings())) unread = true
           if (quoting) {
             const quote = await session.service.quote({
@@ -584,7 +588,7 @@ export function MigrationDetectionMount() {
         }
       }
       if (cancelled) return
-      setChecked({ residuals, quotes: next, prices, failed })
+      setChecked({ residuals, quotes: next, prices, fundsOnly: executorRoutes, failed })
       setHoldingsUnread(unread)
       if (!unread) markOldHoldingsRead(obsidionAccount.getAddress().toString())
     })()
@@ -642,9 +646,15 @@ export function MigrationDetectionMount() {
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitingPortals, refresh])
+  // A source that moves through its destination's migration executor deposits straight into that
+  // portal and funds no registration update, so it never drives the registration.
+  const viaExecutor = (r: HistoricResidualSummary) =>
+    !!quoted?.fundsOnly.has(r.tuple.portal.toLowerCase())
   const migratable =
     residuals.find((r) => movableState(r) === true && destinationOf(r.tuple) === current) ??
-    residuals.find((r) => movableState(r) === true)
+    residuals.find((r) => movableState(r) === true && !viaExecutor(r))
+  // Movable sources that only move funds, after whatever updates the registration.
+  const fundsOnly = residuals.filter((r) => movableState(r) === true && viaExecutor(r))
   // A source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some((r) => movableState(r) === undefined)
   const scanFailed = residuals.some((r) => r.incomplete) || !!quoted?.failed
@@ -748,7 +758,13 @@ export function MigrationDetectionMount() {
   // No check has read every old version yet, and the last one left one unread.
   const holdingsMissing =
     holdingsUnread && !!obsidionAccount && !oldHoldingsRead(obsidionAccount.getAddress().toString())
-  const source = resumeSource ?? migratable?.tuple ?? (registrationOnly ? current : undefined)
+  // TODO: this will change soon: users holding only sUSDS will keep their tag without a DAI
+  // deposit. Until then, with only executor-route funds to move, the registration update is funded
+  // by the DAI deposit, and those funds move after it.
+  const source =
+    resumeSource ??
+    migratable?.tuple ??
+    (registrationOnly ? current : registrationOnly === false ? fundsOnly[0]?.tuple : undefined)
   const request = useMigrationDialogRequest()
   const seenRequest = useRef(request)
   useEffect(() => {
@@ -769,6 +785,8 @@ export function MigrationDetectionMount() {
   // when it reaches it, and an externally funded run waits on the user's transfer: both stay here.
   // With nothing to move from, the user funds the upgrade themselves.
   const external = !!source && source.portal.toLowerCase() === current?.portal.toLowerCase()
+  // What moves after an externally funded registration update.
+  const externalFollowers = external ? fundsOnly.map((r) => r.tuple) : []
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // What a fresh run's batches pay, and the approvals they ask for. A resumed run keeps the
@@ -793,6 +811,14 @@ export function MigrationDetectionMount() {
       : source
       ? [source]
       : []
+  // Every source the sheet moves goes through its migration executor, so there is no fee to show.
+  const noTip =
+    !external &&
+    upgradeSources.length > 0 &&
+    upgradeSources.every((tuple) => {
+      const r = residuals.find((x) => x.tuple.portal.toLowerCase() === tuple.portal.toLowerCase())
+      return !!r && viaExecutor(r)
+    })
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
   const singleSummary: MetadataMigrationSummary | undefined =
     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
@@ -883,6 +909,7 @@ export function MigrationDetectionMount() {
       executing:
         r === executing ||
         followed(r) ||
+        externalFollowers.includes(r.tuple) ||
         (upgradeSources.length > 1 &&
           upgradeSources.some(
             (tuple) => tuple.portal.toLowerCase() === r.tuple.portal.toLowerCase(),
@@ -937,6 +964,7 @@ export function MigrationDetectionMount() {
   const settled =
     probed &&
     nothingToMove &&
+    fundsOnly.length === 0 &&
     (!metadataFlow ||
       (registrationOnly === false &&
         !railUnread &&
@@ -1063,6 +1091,66 @@ export function MigrationDetectionMount() {
     setRequested(false)
   }, [])
 
+  type QueueJob = MigrationQueueJob & { tuple: OxideEnvTuple }
+  /** One source of a queued run; a follower prepares only ordinary deposits. */
+  const queueJob = async (
+    tuple: OxideEnvTuple,
+    recoveryOnly: boolean,
+    signal: AbortSignal,
+  ): Promise<QueueJob> => {
+    const destination = destinationOf(tuple)!
+    const session = await createWebMetadataMigration({
+      wallet: obsidionWallet!,
+      account: obsidionAccount!,
+      contractService: contractService!,
+      toTokenService: await destinationTokenService(
+        obsidionWallet!,
+        obsidionAccount!,
+        destination,
+        current!,
+        tokenService!,
+      ),
+      historic: tuple,
+      current: destination,
+      ...(recoveryOnly ? { recoveryOnly: true } : {}),
+    })
+    await session.controller.load()
+    const residual = residuals.find(
+      (r) => r.tuple.portal.toLowerCase() === tuple.portal.toLowerCase(),
+    )
+    const quote = residual && quoteOf(residual)
+    return {
+      tuple,
+      controller: session.controller,
+      summary:
+        quote?.fees !== undefined && quote.approvals !== undefined
+          ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }
+          : undefined,
+      onProgress: fundingProgress(session, signal, setFunding),
+    }
+  }
+
+  /**
+   * Moves the funds of the sources that follow an externally funded registration update. The
+   * dialog keeps showing the update's deposit, so these runs report only to the bell.
+   */
+  const moveFollowers = async (tuples: OxideEnvTuple[], signal: AbortSignal) => {
+    const jobs: QueueJob[] = []
+    for (const tuple of tuples) jobs.push(await queueJob(tuple, true, signal))
+    await runOperation(
+      { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
+      async () => {
+        const sent = await runMigrationQueue(jobs, {
+          signal,
+          onPrepared: () => {},
+          onActive: () => () => {},
+          onArriving: (job) => followRun.current(job.tuple, false),
+        })
+        if (!sent) throw new UpgradeStopped("Upgrade stopped before every source was sent")
+      },
+    )
+  }
+
   const onMigrate = async () => {
     if (migrationRun.current || sourceFollowed || figurePending) return
     if (
@@ -1076,6 +1164,8 @@ export function MigrationDetectionMount() {
       return
     }
     const run = new AbortController()
+    // Read at the press: the scan after the update's bootstrap may change them.
+    const followers = externalFollowers
     migrationRun.current = run
     setMigrating(true)
     setRunActive(true)
@@ -1087,39 +1177,9 @@ export function MigrationDetectionMount() {
         const address = obsidionAccount.getAddress().toString()
         await acquireUpgradeLock(address, heldMain, heldSavings)
         if (upgradeSources.length > 1) {
-          const jobs: (MigrationQueueJob & { tuple: OxideEnvTuple })[] = []
-          for (const [index, tuple] of upgradeSources.entries()) {
-            const destination = destinationOf(tuple)!
-            const session = await createWebMetadataMigration({
-              wallet: obsidionWallet,
-              account: obsidionAccount,
-              contractService,
-              toTokenService: await destinationTokenService(
-                obsidionWallet,
-                obsidionAccount,
-                destination,
-                current,
-                tokenService,
-              ),
-              historic: tuple,
-              current: destination,
-              ...(index > 0 ? { recoveryOnly: true } : {}),
-            })
-            await session.controller.load()
-            const residual = residuals.find(
-              (r) => r.tuple.portal.toLowerCase() === tuple.portal.toLowerCase(),
-            )
-            const quote = residual && quoteOf(residual)
-            jobs.push({
-              tuple,
-              controller: session.controller,
-              summary:
-                quote?.fees !== undefined && quote.approvals !== undefined
-                  ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }
-                  : undefined,
-              onProgress: fundingProgress(session, run.signal, setFunding),
-            })
-          }
+          const jobs: QueueJob[] = []
+          for (const [index, tuple] of upgradeSources.entries())
+            jobs.push(await queueJob(tuple, index > 0, run.signal))
           try {
             const sent = await runOperation(
               {
@@ -1223,7 +1283,10 @@ export function MigrationDetectionMount() {
                 })
               : sent
           if (run.signal.aborted) return
-          if (external && record && unattended(record)) followRun.current(source, true)
+          if (external && record && unattended(record)) {
+            followRun.current(source, true)
+            if (followers.length) await moveFollowers(followers, run.signal)
+          }
           if (record?.phase === "done") {
             setResumeSource(null)
             await loadAssets()
@@ -1501,9 +1564,11 @@ export function MigrationDetectionMount() {
             )}
             {offer && metadataFlow && summary && (
               <>
-                <UpgradeFee label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}>
-                  {upgradeFeeTip}
-                </UpgradeFee>
+                {!noTip && (
+                  <UpgradeFee label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}>
+                    {upgradeFeeTip}
+                  </UpgradeFee>
+                )}
                 {/* Each batch of the account's own funds asks its own passkey approval. */}
                 <div className="ww-pay__summary">
                   <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />

@@ -50,6 +50,11 @@ import {
 export interface MetadataMigrationSource {
   /** Includes source rollup, portal, asset and proof generation. */
   identity: string
+  /**
+   * The source moves only funds, never the metadata update: its run is a recovery-only run, as with
+   * {@link MetadataMigrationServiceOptions.recoveryOnly}. Another source, or a deposit, funds the update.
+   */
+  readonly fundsOnly?: boolean
   /** Read actual source state. This must not freeze a live deployment. */
   state(): Promise<"live" | "frozen" | "empty">
   /**
@@ -139,7 +144,10 @@ export interface MetadataMigrationServiceOptions
   wallet: MigrationBootstrapOptions["wallet"]
   /** Ordinary deposits can preserve an asset after the fee-token registration update. */
   depositDestination?: MigrationDestinationContext["destination"]
-  /** Another queued source establishes registration; prepare only ordinary deposits. */
+  /**
+   * Another queued source establishes registration; prepare only ordinary deposits. A source with
+   * `fundsOnly` runs so too, but still waits for registration as an asset recovery does.
+   */
   recoveryOnly?: boolean
   /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
@@ -209,8 +217,13 @@ export class MetadataMigrationService {
     )
   }
 
+  /** Whether this run makes only ordinary deposits: another source funds the update, or this one moves only funds. */
+  private get fundsOnly(): boolean {
+    return !!this.options.recoveryOnly || !!this.options.source.fundsOnly
+  }
+
   /** What funding the update takes, before any plan: its sweep's fee and the least it sweeps. */
-  async fundingTerms(recoveryOnly = !!this.options.recoveryOnly) {
+  async fundingTerms(recoveryOnly = this.fundsOnly) {
     const o = this.options
     const assetRecovery =
       !!o.depositDestination &&
@@ -288,7 +301,7 @@ export class MetadataMigrationService {
     const resolution = await this.resolve(day, nonce)
     const sourceState = await o.source.state()
     if (
-      o.recoveryOnly ||
+      this.fundsOnly ||
       (o.depositDestination &&
         o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase())
     ) {
@@ -585,7 +598,7 @@ export class MetadataMigrationService {
     }
     const assetRecovery =
       opts.registrationPrepared ||
-      o.recoveryOnly ||
+      this.fundsOnly ||
       (!!o.depositDestination &&
         o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase())
     const first =

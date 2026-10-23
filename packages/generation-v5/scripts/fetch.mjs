@@ -1,5 +1,5 @@
-// Puts the pinned wallet commit's bundle in dist/: kept when dist/ already holds it, else
-// downloaded from the source-generations release through the GitHub REST API. Exits 2 only when
+// Puts the pinned wallet commit's bundle of this checkout's protocol in dist/: kept when dist/
+// already holds it, else downloaded from the source-generations release through the GitHub REST API. Exits 2 only when
 // the release or its asset for the commit is absent. Any other failure (no token, auth, network)
 // exits 1.
 //
@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { dist, readBundle } from "./check.mjs"
+import { assetName, dist, protocol, readBundle } from "./check.mjs"
 
 const RELEASE = "source-generations"
 const API = "https://api.github.com"
@@ -17,16 +17,18 @@ const pin = JSON.parse(
   readFileSync(new URL("../source.json", import.meta.url), "utf8"),
 ).walletCommit
 
+const holds = (bundle) => bundle?.walletCommit === pin && bundle.protocol === protocol
+
 const held = () => {
   try {
-    return readBundle()?.walletCommit
+    return holds(readBundle())
   } catch {
-    return undefined
+    return false
   }
 }
 
-if (held() === pin) {
-  console.error(`dist/ already holds the pinned bundle ${pin}`)
+if (held()) {
+  console.error(`dist/ already holds the pinned bundle ${pin} of protocol ${protocol}`)
   process.exit(0)
 }
 
@@ -69,7 +71,7 @@ if (release.status === 404) {
 }
 const { id } = await release.json()
 
-const asset = `generation-v5-${pin}.tar.zst`
+const asset = assetName
 let found
 for (let page = 1; !found; page++) {
   const response = await request(
@@ -90,11 +92,13 @@ try {
   const unpacked = path.join(work, "dist")
   mkdirSync(unpacked)
   execFileSync("tar", ["--zstd", "-xf", path.join(work, asset), "-C", unpacked])
-  if (readBundle(unpacked)?.walletCommit !== pin)
-    throw new Error(`${asset} does not hold the bundle of wallet commit ${pin}`)
+  if (!holds(readBundle(unpacked)))
+    throw new Error(
+      `${asset} does not hold the bundle of wallet commit ${pin} and protocol ${protocol}`,
+    )
   rmSync(dist, { recursive: true, force: true })
   cpSync(unpacked, dist, { recursive: true })
-  console.error(`Fetched the pinned bundle ${pin}`)
+  console.error(`Fetched the pinned bundle ${pin} of protocol ${protocol}`)
 } finally {
   rmSync(work, { recursive: true, force: true })
 }

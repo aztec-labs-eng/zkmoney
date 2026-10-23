@@ -36,6 +36,7 @@ vi.mock("@obsidion/sdk", () => ({
     }
   },
   frozenRuntimeFromSourceGeneration: h.fromGeneration,
+  migrationRouteFor: () => undefined,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", oxideProfile: { portal: "0xcurrent" } }),
@@ -44,6 +45,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 9n }),
   getRetiredRollupSources: async () => [historic],
   getFeeTokenBridgeTuple: async () => current,
+  getOxideDeployment: async () => ({ deployment: destinationDeployment }),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 vi.mock("../src/platform/storage/activeStorage", () => ({
@@ -83,6 +85,7 @@ const { createWebMetadataMigration } = await import(
 )
 
 const account = { getAddress: () => "0xacct" } as never
+const destinationDeployment = { features: [], bridges: [] }
 const current = { portal: "0xcurrent", rollupVersion: "7" } as never
 const historic = { portal: "0xv5portal", rollupVersion: "5", l2Token: "0xsource-token" } as never
 const context = {
@@ -155,6 +158,25 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
   })
 })
 
+it("hands the frozen source the rail's answer for a direct deposit", async () => {
+  h.sourceChain.mockResolvedValue({
+    kind: "generation",
+    session: { refundRuntime: async () => ({ identity: "v5" }) },
+  })
+  const directDepositClaimed = vi.fn(async () => true)
+  await createWebMetadataMigration({
+    wallet: {} as never,
+    account,
+    contractService: {} as never,
+    toTokenService: {} as never,
+    historic,
+    current,
+  })
+  const { source } = h.session.mock.calls[0]![0]
+  await source({ ...(context as object), directDepositClaimed }, "batches")
+  expect(h.frozenSource.mock.calls[0]![0].directDepositClaimed).toBe(directDepositClaimed)
+})
+
 describe("createWebMetadataMigration — a source this release reads", () => {
   it("keeps the local refund runtime and its token context", async () => {
     const chain = { kind: "pxe", wallet: "w", account: "a" }
@@ -167,6 +189,7 @@ describe("createWebMetadataMigration — a source this release reads", () => {
       teeSigner: "tee",
       source: { tuple: historic, tokenService: "ts" },
       sourceChain: chain,
+      destinationDeployment,
     })
     expect(h.frozenSource).not.toHaveBeenCalled()
     await h.localSource.mock.calls[0]![0].escrows()

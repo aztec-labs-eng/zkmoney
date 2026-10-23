@@ -1196,6 +1196,166 @@ describe("MigrationDetectionMount — frozen sources", () => {
   })
 })
 
+describe("MigrationDetectionMount — sUSDS through the migration executor", () => {
+  const DAI = 10n ** 18n
+  const current = {
+    ...incomplete.tuple,
+    portal: "0x" + "02".repeat(20),
+    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+  }
+  const SUSDS_PORTAL = "0x" + "0b".repeat(20)
+  const savings = { ...current, portal: "0x" + "03".repeat(20), l2Token: "0x" + "04".repeat(32) }
+  const frozen = (over: Partial<HistoricResidualSummary>): HistoricResidualSummary => ({
+    ...incomplete,
+    frozen: true,
+    incomplete: false,
+    ...over,
+  })
+  const dai = frozen({
+    tuple: { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) } as never,
+    sweptDeposits: 1,
+  })
+  const susds = frozen({
+    tuple: { ...incomplete.tuple, portal: SUSDS_PORTAL } as never,
+    balance: 10n * DAI,
+  })
+  const terms = {
+    fee: 5n * 10n ** 17n,
+    minimumAmount: 5n * 10n ** 17n + 1n,
+    token: "0x" + "34".repeat(20),
+    symbol: "DAI",
+    decimals: 18,
+  }
+  /** Sessions by source: the sUSDS source moves only funds, through its migration executor. */
+  const sessions = ({ daiMovable = 0n, registration = true } = {}) =>
+    h.metadataSession.mockImplementation(
+      async ({ historic }: { historic: { portal: string } }) => ({
+        fundsOnly: historic.portal === SUSDS_PORTAL,
+        controller: {
+          historic,
+          load: async () => {},
+          getSnapshot: () => null,
+          subscribe: () => () => {},
+        },
+        service: {
+          quote: async () =>
+            historic.portal === SUSDS_PORTAL
+              ? { movable: 10n * DAI, stranded: 0n, waiting: 0n, fees: 0n, approvals: 1 }
+              : { movable: daiMovable, stranded: 0n, waiting: 0n, fees: DAI, approvals: 2 },
+          needsMigration: async () => registration,
+          fundingTerms: async () => terms,
+          funding: async () => ({ ...terms, address: "0x" + "12".repeat(20), external: true }),
+        },
+      }),
+    )
+  const probe = (residuals: HistoricResidualSummary[]) =>
+    h.probe.mockResolvedValue({
+      current,
+      historic: residuals.map((r) => r.tuple),
+      destinations: new Map([[SUSDS_PORTAL.toLowerCase(), { tuple: savings, symbol: "sUSDS" }]]),
+      residuals,
+      pendingWithdrawals: 0,
+    })
+  const sessionFor = (portal: string) =>
+    h.metadataSession.mock.calls.map(([o]) => o).filter((o) => o.historic.portal === portal)
+  type Controller = { historic: { portal: string } }
+  type Options = { signal: AbortSignal; prepareOnly?: boolean; prompts?: boolean }
+  const runsOf = (portal: string) =>
+    h.runMetadata.mock.calls
+      .filter(([controller]) => (controller as Controller).historic.portal === portal)
+      .map(([, options]) => options as Options)
+
+  beforeEach(() => {
+    withTokenService()
+    h.tokenCreate.mockResolvedValue("savings-token-service")
+  })
+
+  it("lets the DAI source drive the tag, and moves sUSDS after it as funds only", async () => {
+    sessions({ daiMovable: 100n * DAI })
+    probe([susds, dai])
+    await render()
+    expect(detectedModal()?.textContent).toContain("Costs $1.00 in network fees")
+    expect(detectedModal()?.textContent).not.toContain("You pay no tip")
+    h.runMetadata.mockImplementation(async (_controller, options) => ({
+      plan: "signed",
+      phase: options.prepareOnly ? "broadcasting" : "done",
+    }))
+    probe([])
+    h.metadataSession.mockClear()
+    await act(async () => button("Upgrade now")!.click())
+
+    expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({ historic: dai.tuple, current })
+    expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBeUndefined()
+    expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
+      historic: susds.tuple,
+      current: savings,
+      recoveryOnly: true,
+    })
+  })
+
+  it("with only sUSDS to move, keeps the tag through the DAI deposit and still moves the sUSDS", async () => {
+    sessions()
+    probe([susds])
+    await render()
+    const text = detectedModal()?.textContent
+    expect(text).toContain("Deposit to keep your tag")
+    expect(button("Upgrade now")).toBeUndefined()
+    // The registration update is funded from outside; the sUSDS source never drives it.
+    expect(sessionFor(SUSDS_PORTAL).every((o) => o.current === savings)).toBe(true)
+
+    const bootstrapped = {
+      plan: JSON.stringify({ sourceState: "empty" }),
+      phase: "awaitingMessages",
+      bootstrapTx: "0x" + "b0".repeat(32),
+    }
+    const untilAborted = (signal: AbortSignal) =>
+      new Promise((resolve) => signal.addEventListener("abort", () => resolve(null)))
+    h.runMetadata.mockImplementation(
+      async (
+        controller: Controller,
+        options: Options & {
+          promptless?: boolean
+          observeOnly?: boolean
+        },
+      ) => {
+        if (controller.historic.portal === current.portal)
+          return options.promptless ? untilAborted(options.signal) : bootstrapped
+        if (options.observeOnly) return untilAborted(options.signal)
+        return { plan: "signed", phase: options.prepareOnly ? "broadcasting" : "arriving" }
+      },
+    )
+    const target = await depositToUpgrade()
+    await act(async () => target().create!())
+
+    expect(sessionFor(current.portal).at(-1)).toMatchObject({ historic: current, current })
+    expect(sessionFor(SUSDS_PORTAL).find((o) => o.recoveryOnly)).toMatchObject({
+      historic: susds.tuple,
+      current: savings,
+      recoveryOnly: true,
+    })
+    expect(
+      runsOf(SUSDS_PORTAL)
+        .filter((o) => !("observeOnly" in o && o.observeOnly))
+        .map((o) => ({ prepare: !!o.prepareOnly, prompts: o.prompts })),
+    ).toEqual([
+      { prepare: true, prompts: undefined },
+      { prepare: false, prompts: false },
+    ])
+  })
+
+  it("offers sUSDS alone once the tag is current, without a fee line", async () => {
+    sessions({ registration: false })
+    probe([susds])
+    await render()
+    const text = detectedModal()?.textContent
+    expect(button("Upgrade now")).toBeDefined()
+    expect(text).not.toContain("pay no tip")
+    expect(text).not.toContain("network fees")
+    expect(text).not.toContain("Deposit to keep your tag")
+    expect(text).toContain("Approvals 1")
+  })
+})
+
 describe("MigrationDetectionMount — what is left on an old version", () => {
   const current = {
     ...incomplete.tuple,

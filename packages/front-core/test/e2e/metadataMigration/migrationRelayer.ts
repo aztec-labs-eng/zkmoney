@@ -20,6 +20,8 @@ export interface RelayerDeployment {
   withdrawalSubsidy?: string
   plainWithdrawalExecutor?: string
   operationExecutor?: string
+  /** The deployment's features by id, such as a migration executor (`deployMigrationExecutorFeature`). */
+  features?: Record<string, unknown>
 }
 
 export interface RelayerOptions {
@@ -27,7 +29,13 @@ export interface RelayerOptions {
   /** Earlier deployments on the same rollup; the relayer settles their withdrawals. */
   historical?: RelayerDeployment[]
   /** Signs withdrawals released from a historical deployment's portal: its key and TeeRegistry leaf. */
-  teeSigner?: { secret: string; portal: string; l2Token: string; teeRegistry: string; leafIndex: bigint }
+  teeSigner?: {
+    secret: string
+    portal: string
+    l2Token: string
+    teeRegistry: string
+    leafIndex: bigint
+  }
   /** Rows to report, by operation id. More can be added while the relayer runs. */
   watch?: Hex[]
   disableSubmission?: boolean
@@ -75,10 +83,7 @@ const deploymentOf = ({ portal, token, l2Token, ...shared }: ReturnType<typeof e
 export class MigrationRelayer {
   private worker?: ChildProcess
 
-  private constructor(
-    private readonly configPath: string,
-    private readonly statusPath: string,
-  ) {}
+  private constructor(private readonly configPath: string, private readonly statusPath: string) {}
 
   static async start(options: RelayerOptions): Promise<MigrationRelayer> {
     const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-relayer-"))
@@ -144,7 +149,8 @@ export class MigrationRelayer {
   }
 
   async status(): Promise<{ ready?: boolean; operations?: Record<string, OperationRow> }> {
-    if (this.worker?.exitCode != null) throw new Error(`Relayer exited with ${this.worker.exitCode}`)
+    if (this.worker?.exitCode != null)
+      throw new Error(`Relayer exited with ${this.worker.exitCode}`)
     return JSON.parse(await readFile(this.statusPath, "utf8").catch(() => "{}"))
   }
 
