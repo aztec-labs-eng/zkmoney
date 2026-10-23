@@ -558,9 +558,9 @@ describe("funding", () => {
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
-  it("moves on without a send when the deposit address already holds the funding amount", async () => {
+  it("moves on without a send when the deposit address already holds settled money", async () => {
     const { deps, store, world } = harness()
-    world.balance = 2000n
+    world.balance = 1400n
     await store.put(
       signedRecord("published", {
         fundings: [funding({ txHash: undefined, outcome: "never-sent" })],
@@ -570,9 +570,8 @@ describe("funding", () => {
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
-  it("sends the funding when the deposit address holds the credit but not the whole funding amount", async () => {
-    const { deps, store, world } = harness()
-    world.balance = 1999n
+  it("sends the funding when the deposit address holds nothing", async () => {
+    const { deps, store } = harness()
     await store.put(signedRecord("published"))
     const funded = (await fundRotation(deps, (await store.get(OWNER))!)).record
     expect(funded.phase).toBe("funded")
@@ -724,12 +723,12 @@ describe("resume: reconciliation before any precondition", () => {
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
-  it("treats a deposit address holding the funding amount as funded, and the credit alone as not", async () => {
+  it("treats a deposit address holding settled money as funded, and an empty one as not", async () => {
     const { deps, store, world } = harness()
-    world.balance = 2000n
+    world.balance = 1400n
     await store.put(signedRecord("published"))
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
-    world.balance = 1999n
+    world.balance = 0n
     await store.put(signedRecord("published"))
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("published")
   })
@@ -1894,13 +1893,13 @@ describe("cancelling", () => {
     )
   })
 
-  it("keeps a published change crediting nothing while money sits at its deposit address", async () => {
+  it("judges a published change funded by settled money at its deposit address, whatever the plan credits", async () => {
     const { deps, store } = harness({ balance: 5n })
     await store.put(signedRecord("published", { plan: { ...PLAN, credited: "0" } }))
     const record = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(record.phase).toBe("published")
-    expect(cancellable(record)).toBe(true)
-    await expect(cancelRotation(deps, record)).rejects.toThrow("may have reached")
+    expect(record.phase).toBe("funded")
+    expect(cancellable(record)).toBe(false)
+    await expect(cancelRotation(deps, record)).rejects.toThrow("cannot be cancelled")
     expect(await store.get(OWNER)).toEqual(record)
   })
 

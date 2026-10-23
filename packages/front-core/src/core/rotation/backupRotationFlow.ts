@@ -446,7 +446,7 @@ export async function publishRotation(
  * written to the record and the tracker's row before the node takes the transaction; a write that
  * fails aborts the send, as does a record a resume parked meanwhile. A throw before the hash marks
  * the entry `never-sent`; the phase moves on the hash alone. A deposit address that already holds
- * the funding amount moves on with no send.
+ * settled money moves on with no send.
  */
 export async function fundRotation(
   deps: RotationFlowDeps,
@@ -870,38 +870,37 @@ export async function fundingEvidence(
 
 /**
  * The deposit address, read once at both block tags. Every decision about money there takes one of
- * three answers: `held` (money on the latest or the finalized block) guards whatever drops or strips
- * the salt; `settled` (money on the finalized block) and `covers` (the finalized balance reaches an
- * amount) are what the flow counts on past the sweep window.
+ * two answers: `held` (money on the latest or the finalized block) guards whatever drops or strips
+ * the salt; `settled` (money on the finalized block) is what the flow counts on past the sweep
+ * window.
  */
 interface Deposit {
   held: boolean
   settled: boolean
-  covers(amount: bigint): boolean
 }
 
 async function readDeposit(deps: Pick<RotationFlowDeps, "l1">, sipa: Address): Promise<Deposit> {
   const latest = await deps.l1.sipaBalance(sipa, "latest")
   const finalized = await deps.l1.sipaBalance(sipa)
-  return {
-    held: latest > 0n || finalized > 0n,
-    settled: finalized > 0n,
-    covers: (amount) => amount > 0n && finalized >= amount,
-  }
+  return { held: latest > 0n || finalized > 0n, settled: finalized > 0n }
 }
 
 async function depositHeld(deps: Pick<RotationFlowDeps, "l1">, sipa: Address): Promise<boolean> {
   return (await readDeposit(deps, sipa)).held
 }
 
-/** Whether the deposit address already holds the plan's funding amount, so no funding need go out. */
+/**
+ * Whether this wallet's funding already reached the deposit address, so none need go out. Nothing
+ * else pays that address, and what lands is the plan's amount less the withdrawal's fees, so any
+ * settled balance is the funding.
+ */
 async function depositFunded(
   deps: Pick<RotationFlowDeps, "l1">,
   record: BackupRotationRecord,
 ): Promise<boolean> {
   const sipa = record.rotation?.sipa
   if (!sipa) return false
-  return (await readDeposit(deps, sipa)).covers(BigInt(record.plan?.fundingAmount ?? "0"))
+  return (await readDeposit(deps, sipa)).settled
 }
 
 /** Whether money sits at the deposit address, or a sweep took some since the attempt began. */
