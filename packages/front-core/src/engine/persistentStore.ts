@@ -28,7 +28,7 @@ export interface Migrated<T> {
 export interface PersistentStore<T> {
   /** Saved records only: a write shows here once it lands, and a failed one never does. */
   readonly records: ReadonlyStore<ReadonlyMap<string, T>>
-  /** Settles once the open's migration or wipe is saved. */
+  /** Resolves once the open's migration or wipe is saved; a failed one retries until it is. */
   readonly ready: Promise<void>
   /** The latest write, saved or not: what a writer reads. A failed write drops out of it. */
   get(id: string): T | undefined
@@ -38,6 +38,8 @@ export interface PersistentStore<T> {
 }
 
 const BIGINT = "$bigint"
+const FIRST_RETRY_MS = 1_000
+const MAX_RETRY_MS = 30_000
 
 /** JSON with every bigint kept exactly, as `{ "$bigint": "<decimal>" }`. */
 export function encodeRecord(value: unknown): string {
@@ -107,20 +109,37 @@ export function persistentStore<T>(kv: KvStore, spec: PersistentStoreSpec<T>): P
     if (next) store.set(next)
   })
 
-  let ready = Promise.resolve()
-  if (!current) {
-    const migrated = upgrade(spec, from, saved, kv)
+  const migrate = (held: ReadonlyMap<string, unknown>) => {
+    const migrated = upgrade(spec, from, held, kv)
     const records = new Map(migrated.records)
     const ops: KvOp[] = [...(migrated.ops ?? [])]
-    for (const id of saved.keys()) if (!records.has(id)) ops.push([prefix + id, null])
+    for (const id of held.keys()) if (!records.has(id)) ops.push([prefix + id, null])
     for (const [id, record] of records) {
       const raw = encodeRecord(record)
       decoded.set(id, [raw, record])
       ops.push([prefix + id, raw])
     }
     ops.push([metaKey, String(spec.version)])
-    ready = kv.commitTransaction(ops)
+    return kv.commitTransaction(ops)
   }
+  /** What the kv holds under the prefix now, writes made since the open included. */
+  const held = () =>
+    new Map(
+      kv
+        .keys()
+        .filter((key) => key.startsWith(prefix))
+        .flatMap((key) => {
+          const id = key.slice(prefix.length)
+          const record = get(id)
+          return record === undefined ? [] : [[id, record] as const]
+        }),
+    )
+  // A failed migration runs again over what the kv then holds, until it lands.
+  const retry = (delayMs: number): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, delayMs)).then(() =>
+      migrate(held()).catch(() => retry(Math.min(delayMs * 2, MAX_RETRY_MS))),
+    )
+  const ready = current ? Promise.resolve() : migrate(saved).catch(() => retry(FIRST_RETRY_MS))
 
   return {
     records: store.readonly,

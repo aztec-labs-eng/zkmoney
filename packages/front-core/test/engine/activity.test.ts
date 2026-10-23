@@ -361,6 +361,28 @@ describe("activity: migration from the legacy blob", () => {
     expect(open(kv).activity.byHash("0xnew")).toBeUndefined()
   })
 
+  it("runs a failed import again until it lands, keeping rows written meanwhile", async () => {
+    vi.useFakeTimers()
+    try {
+      const disk = diskKv()
+      disk.kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
+      await disk.land()
+      disk.fail(true)
+      const { activity } = open(disk.kv)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(activity.rows.get()).toEqual([])
+      disk.fail(false)
+      activity.upsertScanned(scanned({ txHash: "0xNEW" }))
+      await vi.advanceTimersByTimeAsync(1_000)
+      await activity.ready
+      const ids = activity.rows.get().map((row) => row.id)
+      expect(ids).toEqual(expect.arrayContaining(["op-a", "0xc", "0xnew"]))
+      expect(disk.kv.getItem("acct/meta/activity")).toBe("1")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("keeps saved rows when the import runs again after its version write was lost", () => {
     const kv = createMemoryKv()
     kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
