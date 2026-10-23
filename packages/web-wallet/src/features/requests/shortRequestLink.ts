@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import {
@@ -143,6 +143,11 @@ interface ShortLink {
   status: ShortLinkStatus
 }
 
+// One record per request across every mount, so a remounted sheet neither re-keys nor re-sends.
+const links = new Map<string, ShortLink>()
+const listeners = new Set<() => void>()
+const changed = () => listeners.forEach((listener) => listener())
+
 /**
  * The short link to share for a request, and the hand-out that publishes it. Each request gets
  * one key, whose hash is the link's seed, and its announce tx goes out once, on the first hand-out: codes re-mint unseen, so only
@@ -153,9 +158,11 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  // One record per request, so the link a tap shares is always the one it publishes.
-  const links = useRef(new Map<string, ShortLink>())
   const [, rerender] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    listeners.add(rerender)
+    return () => void listeners.delete(rerender)
+  }, [])
 
   const enabled = useShortLinksEnabled(contractService)
   const deps = useMemo((): ClaimSponsorDeps | undefined => {
@@ -166,8 +173,8 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const bytes = useMemo(() => (code ? codePayload(code) : undefined), [code])
   let link: ShortLink | undefined
   if (code && bytes && deps) {
-    link = links.current.get(code.requestId) ?? { key: randomLinkKey(), status: "idle" }
-    links.current.set(code.requestId, link)
+    link = links.get(code.requestId) ?? { key: randomLinkKey(), status: "idle" }
+    links.set(code.requestId, link)
   }
   const url = link ? shortRequestUrl(link.key.seed) : code?.url
   const status = link?.status ?? "idle"
@@ -176,14 +183,14 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const publish = useCallback(() => {
     if (!code || !bytes || !deps) return
     const requestId = code.requestId
-    const current = links.current.get(requestId)
+    const current = links.get(requestId)
     if (!current || current.status === "publishing" || current.status === "ready") return
     current.status = "publishing"
-    rerender()
+    changed()
     void publishCode(deps, requestId, current.key, bytes, code.amount).then(
       () => {
         current.status = "ready"
-        rerender()
+        changed()
         // Later shares of this request, from Activity too, use the short link.
         void Promise.resolve()
           .then(() =>
@@ -193,8 +200,8 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
       },
       (e: unknown) => {
         // The next hand-out shares and publishes a fresh link rather than one that never resolves.
-        links.current.set(requestId, { key: randomLinkKey(), status: "failed" })
-        rerender()
+        links.set(requestId, { key: randomLinkKey(), status: "failed" })
+        changed()
         // The bell row and Receive tell the user; no dialog for a background publish.
         console.warn("[request] short link not published:", e)
       },

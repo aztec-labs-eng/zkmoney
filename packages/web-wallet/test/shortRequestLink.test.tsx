@@ -56,12 +56,13 @@ const lastPublish = () =>
     .filter((r) => r.flow === "request-link")
     .sort((a, b) => b.startedAt - a.startedAt)[0]
 
-const CODE = {
+let CODE = {
   requestId: "0x0a1b",
   url: "https://wallet.zk.money/pay/someone#oWFhAQ",
   amount: 0,
   expiresAt: 0,
 }
+let requests = 0
 
 /** The seed a short URL carries, as the announce sees it. */
 function seedOf(url: string): string {
@@ -76,11 +77,15 @@ async function mount() {
   }
   const root = createRoot(document.createElement("div"))
   await act(async () => root.render(<Probe />))
-  return () => seen!
+  const hook = () => seen!
+  hook.unmount = () => act(async () => root.unmount())
+  return hook
 }
 
 describe("useShortRequestLink", () => {
   beforeEach(() => {
+    // Links are kept per request for the session, so each case shares a request of its own.
+    CODE = { ...CODE, requestId: `0x0a1b${++requests}` }
     h.announced.length = 0
     h.sendTx.mockReset()
     h.enabled = true
@@ -103,6 +108,26 @@ describe("useShortRequestLink", () => {
     await act(async () => hook().publish())
     await act(async () => hook().publish())
     expect(h.announced).toEqual([seedOf(url)])
+  })
+
+  it("a tap on a remounted or second sheet joins the publish in flight", async () => {
+    let land!: () => void
+    h.sendTx.mockReturnValue(new Promise((resolve) => (land = () => resolve({}))))
+    const first = await mount()
+    const url = first().url!
+    await act(async () => first().publish())
+    await first.unmount()
+    const again = await mount()
+    const beside = await mount()
+    expect(again().url).toBe(url)
+    expect(again().status).toBe("publishing")
+    await act(async () => again().publish())
+    await act(async () => beside().publish())
+    await act(async () => land())
+    expect(h.announced).toEqual([seedOf(url)])
+    expect(h.sendTx).toHaveBeenCalledTimes(1)
+    expect(again().status).toBe("ready")
+    expect(beside().status).toBe("ready")
   })
 
   it("after a failed publish, shares a fresh link and publishes that one", async () => {
@@ -130,12 +155,12 @@ describe("useShortRequestLink", () => {
     expect(hook().status).toBe("ready")
     expect(hook().qrUrl).toBe(hook().url)
     expect(hook().qrUrl).not.toBe(CODE.url)
-    expect(h.setShortLink).toHaveBeenLastCalledWith("0x0a1b", hook().url)
+    expect(h.setShortLink).toHaveBeenLastCalledWith(CODE.requestId, hook().url)
     expect(operationEntry(lastPublish())).toMatchObject({
       title: "Request link ready",
       description: "Request for any amount",
       severity: "success",
-      target: { type: "request.share", requestId: "0x0a1b" },
+      target: { type: "request.share", requestId: CODE.requestId },
     })
   })
 
@@ -149,7 +174,7 @@ describe("useShortRequestLink", () => {
       title: "Request link not published",
       description: "Request for any amount. It didn't go through. Share again for a new link.",
       severity: "error",
-      target: { type: "request.share", requestId: "0x0a1b" },
+      target: { type: "request.share", requestId: CODE.requestId },
     })
   })
 })
