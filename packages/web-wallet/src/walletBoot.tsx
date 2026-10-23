@@ -6,6 +6,7 @@ import { demoScenario } from "./dev/demoFlag"
 import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
 import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
+import { FREEZES, isFrozen, showFreezePage } from "./upgradeFreeze"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
@@ -45,9 +46,17 @@ async function resolveAndSeed(): Promise<WebBootConfig> {
     : resolveBootConfig(await previewInput({ bakedProfile }))
 }
 
+const portalFrozen = () =>
+  import("./features/withdraw/portalFrozen").then((m) => m.readPortalFrozen()).catch(() => false)
+
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */
 async function resolveAndPrefetch(): Promise<WebBootConfig> {
   const resolved = await resolveAndSeed()
+  // A frozen build opens again, for its refund exit alone, once its portal is frozen.
+  if (FREEZES && isFrozen() && !(await portalFrozen())) {
+    await showFreezePage()
+    return new Promise<never>(() => {})
+  }
   prefetchLiveSavingsApy()
   return resolved
 }

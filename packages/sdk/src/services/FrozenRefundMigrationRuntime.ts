@@ -40,6 +40,7 @@ import {
   type FrozenMigrationRuntime,
   type FrozenRefundCandidates,
   type FrozenRefundSelection,
+  selectFrozenBatch,
 } from "./FrozenMetadataMigrationSource.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { TokenService } from "./TokenService.js"
@@ -169,7 +170,9 @@ export async function readRefundableFrozenNotes(o: {
         await computeNoteNullifier(
           note.provenNoteHash,
           o.token.address,
-          (await o.resolveSpendMetadata(note)).masterNullifierHidingKey,
+          (
+            await o.resolveSpendMetadata(note)
+          ).masterNullifierHidingKey,
         )
       ).toString(),
     })),
@@ -284,6 +287,11 @@ export async function syncSourcePxe(o: {
     header.globalVariables.version.toBigInt() !== o.rollupVersion
   )
     throw new Error("The source wallet did not sync to the source rollup's tip")
+}
+
+/** Whether `portal` is frozen: its rollup is retired, and funds leave it only by refund. */
+export function isPortalFrozen(client: unknown, portal: Address): Promise<boolean> {
+  return new OxidePortalContract(client as ViemClient, portal).isFrozen()
 }
 
 async function depositInbox(client: ViemClient, portal: OxidePortalContract) {
@@ -605,40 +613,94 @@ export async function createLocalMetadataMigrationSource(
 ) {
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple
-  const portal = new OxidePortalContract(client, tuple.portal as Address)
-  if (!(await portal.isFrozen())) {
+  if (!(await new OxidePortalContract(client, tuple.portal as Address).isFrozen())) {
     const { LiveMetadataMigrationSource } = await import("./LiveMetadataMigrationSource.js")
     return new LiveMetadataMigrationSource(options)
   }
-  if (!tuple.plainWithdrawalExecutor)
-    throw new Error("The frozen source has no withdrawal executor")
-  const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
-  const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
   return new FrozenMetadataMigrationSource({
     ...options,
     destinationAsset: (await destination.getUnderlying()).toString() as Address,
-    runtime: new FrozenRefundMigrationRuntime({
-      node: chain.wallet.node,
-      pxe: chain.wallet.pxe,
+    runtime: await createFrozenRefundRuntime({
+      client,
+      tuple,
+      chain: options.sourceChain ?? { wallet: options.wallet, account: options.account },
       token: await options.source.tokenService.getTokenContract(),
-      portal,
-      inbox: await depositInbox(client, portal),
-      rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
-      rollupVersion: BigInt(info.rollupVersion),
-      owner: await passkeyRefundOwner(chain.wallet, chain.account, options.wrapRefundSigner),
-      resolveSpendMetadata: await chain.account.makeSpendMetadataResolver(),
-      depositMetadata: await (
-        await chain.account.makeDepositSpendMetadataResolver()
-      )(chain.account.getAddress()),
+      teeSigner: options.teeSigner,
       depositDescriptors: options.depositDescriptors,
       escrows: options.escrows,
-      teeSigner: options.teeSigner,
-      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
-      withdrawalSubsidy: tuple.withdrawalSubsidy
-        ? EthAddress.fromString(tuple.withdrawalSubsidy)
-        : undefined,
+      wrapRefundSigner: options.wrapRefundSigner,
       tipRecipient: EthAddress.fromString(options.destination.operationExecutor),
     }),
   })
+}
+
+/** The refund runtime for `tuple`'s frozen portal and `chain`'s account on its rollup. */
+export async function createFrozenRefundRuntime(o: {
+  client: unknown
+  tuple: OxideEnvTuple
+  chain: { wallet: ObsidionWallet; account: ObsidionAccount }
+  token: Contract
+  teeSigner: TeeSigner
+  depositDescriptors: Options["depositDescriptors"]
+  escrows?: Options["escrows"]
+  wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
+  tipRecipient: EthAddress
+}) {
+  const { tuple, chain } = o
+  if (!tuple.plainWithdrawalExecutor)
+    throw new Error("The frozen source has no withdrawal executor")
+  const client = o.client as ViemClient
+  const portal = new OxidePortalContract(client, tuple.portal as Address)
+  const info = await chain.wallet.node.getNodeInfo()
+  return new FrozenRefundMigrationRuntime({
+    node: chain.wallet.node,
+    pxe: chain.wallet.pxe,
+    token: o.token,
+    portal,
+    inbox: await depositInbox(client, portal),
+    rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
+    rollupVersion: BigInt(info.rollupVersion),
+    owner: await passkeyRefundOwner(chain.wallet, chain.account, o.wrapRefundSigner),
+    resolveSpendMetadata: await chain.account.makeSpendMetadataResolver(),
+    depositMetadata: await (
+      await chain.account.makeDepositSpendMetadataResolver()
+    )(chain.account.getAddress()),
+    depositDescriptors: o.depositDescriptors,
+    escrows: o.escrows,
+    teeSigner: o.teeSigner,
+    executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
+    withdrawalSubsidy: tuple.withdrawalSubsidy
+      ? EthAddress.fromString(tuple.withdrawalSubsidy)
+      : undefined,
+    tipRecipient: o.tipRecipient,
+  })
+}
+
+/**
+ * The next refund of a frozen portal that `recipient` submits itself, paid to it in full: no relayer
+ * tip, so the runtime must name `recipient` as its tip recipient to take the deployment's subsidy.
+ * None once nothing refundable is left; `waiting` is what the portal cannot refund yet.
+ */
+export async function nextFrozenSelfRefund(
+  runtime: Pick<FrozenMigrationRuntime, "candidates" | "build">,
+  recipient: Address,
+  opts: { fresh?: boolean } = {},
+) {
+  const candidates = await runtime.candidates(opts)
+  const waiting = candidates.waiting ?? 0n
+  const remaining = candidates.candidates.reduce((sum, c) => sum + BigInt(c.amount), 0n)
+  const batch = selectFrozenBatch({ ...candidates, minimumNetAmount: 1n, tip: 0n })
+  if (!batch) return { remaining, waiting }
+  const { amount, operation } = await runtime.build(batch, recipient, 0n)
+  return {
+    remaining,
+    waiting,
+    refund: {
+      ids: batch.ids,
+      amount,
+      to: operation.target.toString() as Address,
+      data: toHex(operation.calldata),
+    },
+  }
 }

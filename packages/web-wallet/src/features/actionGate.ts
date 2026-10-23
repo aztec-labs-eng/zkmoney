@@ -1,10 +1,12 @@
 /**
  * Whether the signed-in account may start an action now, and why not. One policy for the action
  * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
- * then the sponsored rail. A deposit stays open to the registration that owes it.
+ * then the sponsored rail. A deposit stays open to the registration that owes it. A frozen portal
+ * closes every action except the withdrawal, which becomes its refund exit.
  */
 import { useCallback, useEffect, useRef } from "react"
 import { isDemoMode } from "../dev/demoFlag"
+import { showErrorModal } from "../errors/errorModal"
 import { useUpgradeLock } from "./migration/upgradeLock"
 import { loadWalletIdentity } from "./identity/walletIdentity"
 import {
@@ -14,6 +16,7 @@ import {
 } from "./migration/migrationDialog"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./onboarding/openRegistration"
 import { useSponsoredRailPending } from "./onboarding/sponsoredRailReadiness"
+import { usePortalFrozen } from "./withdraw/portalFrozen"
 
 export type WalletAction =
   | "send"
@@ -31,6 +34,8 @@ export type WalletAction =
  * - `holding`: whether it must upgrade is not known yet.
  * - `checking`: whether the sponsored rail carries the account is not known yet.
  * - `registering`: the account's registration has yet to reach the rollup.
+ * - `frozen`: the deployment's portal is frozen, so the action is closed.
+ * - `exit`: the deployment's portal is frozen, so a withdrawal refunds everything to L1.
  */
 export type ActionVerdict =
   | "open"
@@ -40,6 +45,8 @@ export type ActionVerdict =
   | "holding"
   | "checking"
   | "registering"
+  | "frozen"
+  | "exit"
 
 export interface ActionState {
   /** No identity reads as named. */
@@ -55,6 +62,8 @@ export interface ActionState {
   /** This page has read the account's upgrade runs, so the lock can be trusted. */
   lockChecked: boolean
   demo: boolean
+  /** The deployment's portal is frozen. */
+  frozen: boolean
 }
 
 /** What each action needs besides the upgrade. */
@@ -69,6 +78,7 @@ const NEEDS: Record<WalletAction, { name?: true; claim?: true; rail?: true }> = 
 }
 
 export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdict {
+  if (s.frozen) return action === "withdraw" ? "exit" : "frozen"
   const needs = NEEDS[action]
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
@@ -120,11 +130,18 @@ export function useActionState(): ActionState {
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
+    frozen: usePortalFrozen(),
   }
 }
 
 export function useActionVerdict(action: WalletAction): ActionVerdict {
   return actionVerdict(action, useActionState())
+}
+
+export const FROZEN_COPY = {
+  title: "This version of zk.money is closed",
+  message:
+    "Only withdrawals to Ethereum are open. Withdraw moves all your funds to your own wallet.",
 }
 
 /**
@@ -144,7 +161,8 @@ export function useActionGuard(): (action: WalletAction, run: () => void) => voi
   }, [])
   return useCallback((action, run) => {
     const verdict = actionVerdict(action, state.current)
-    if (verdict === "upgrade") openMigrationDialog({ action })
+    if (verdict === "frozen") showErrorModal(FROZEN_COPY)
+    else if (verdict === "upgrade") openMigrationDialog({ action })
     else if (verdict === "holding")
       openMigrationDialog({ action, then: () => mounted.current && run() })
     else run()

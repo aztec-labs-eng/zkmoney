@@ -1,0 +1,91 @@
+/**
+ * The exit from a deployment whose portal is frozen: refund every source fund to the user's own L1
+ * account, one capped batch per transaction, each sent from that account. Nothing is broadcast on L2
+ * and no relayer takes part, so the refund carries no tip.
+ */
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import {
+  createFrozenRefundRuntime,
+  nextFrozenSelfRefund,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import type { Address, Hex } from "viem"
+import { getConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { SessionChangedError } from "../../platform/auth/sessionErrors"
+import { historicTokenContext } from "../migration/historicTokenContext"
+import { frozenSourceReads } from "../migration/frozenSourceReads"
+import type { L1ExitChannel } from "../deposit/sipaRecovery"
+
+export type FrozenExitRuntime = Awaited<ReturnType<typeof createFrozenRefundRuntime>>
+
+/**
+ * `recipient` is paid each refund and, as its submitter, the deployment's withdrawal subsidy. A
+ * runtime without one only reads.
+ */
+export async function frozenExitRuntime(
+  chain: { wallet: ObsidionWallet; account: ObsidionAccount },
+  recipient?: Address,
+): Promise<FrozenExitRuntime> {
+  const config = getConfig()
+  const client = l1PublicClient(config)
+  const tuple = await getOxideTuple(config)
+  const storageId = getActiveStorageId()
+  const masterSecret = await getAuthService().getSecretKey()
+  if (!storageId || !masterSecret) throw new SessionChangedError()
+  const { tokenService, teeSigner } = await historicTokenContext(chain.wallet, chain.account, tuple)
+  return createFrozenRefundRuntime({
+    client,
+    tuple,
+    chain,
+    token: await tokenService.getTokenContract(),
+    teeSigner,
+    ...frozenSourceReads({ chain, tuple, current: tuple, client, masterSecret, storageId }),
+    tipRecipient: recipient ? EthAddress.fromString(recipient) : EthAddress.ZERO,
+  })
+}
+
+/** What the frozen portal refunds now, and what it cannot refund yet. */
+export async function frozenExitSummary(runtime: FrozenExitRuntime) {
+  const { candidates, waiting } = await runtime.candidates({ fresh: true })
+  return {
+    refundable: candidates.reduce((sum, c) => sum + BigInt(c.amount), 0n),
+    waiting: waiting ?? 0n,
+  }
+}
+
+export interface FrozenExitProgress {
+  /** Refunded so far in this run. */
+  refunded: bigint
+  hashes: Hex[]
+}
+
+/**
+ * Refunds batches until none is left. A batch that reverts or comes back after its own refund
+ * stops the run. Resolves to what moved and what is left behind.
+ */
+export async function runFrozenExit(
+  runtime: FrozenExitRuntime,
+  channel: L1ExitChannel,
+  onBatch?: (progress: FrozenExitProgress) => void,
+) {
+  const progress: FrozenExitProgress = { refunded: 0n, hashes: [] }
+  const sent = new Set<string>()
+  for (let fresh = true; ; fresh = false) {
+    const next = await nextFrozenSelfRefund(runtime, channel.target, { fresh })
+    if (!next.refund) return { ...progress, stranded: next.remaining, waiting: next.waiting }
+    const { ids, amount, to, data } = next.refund
+    if (ids.some((id) => sent.has(id)))
+      throw new Error("A refund already sent is still unconfirmed. Wait a minute and try again.")
+    const hash = await channel.sendTransaction(to, data)
+    if (!(await channel.waitForReceipt(hash)))
+      throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
+    ids.forEach((id) => sent.add(id))
+    progress.refunded += amount
+    progress.hashes.push(hash)
+    onBatch?.({ ...progress, hashes: [...progress.hashes] })
+  }
+}

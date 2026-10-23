@@ -6,7 +6,7 @@ import { captureLandingSource } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
 import { UnsupportedBrowser } from "./ui/UnsupportedBrowser"
-import { FREEZES, isFrozen, reloadAtFreeze, showFreezePage } from "./upgradeFreeze"
+import { FREEZES, isFrozen, reloadAtFreeze } from "./upgradeFreeze"
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail.
 const WalletBoot = React.lazy(() => import("./walletBoot"))
@@ -68,9 +68,6 @@ function startWallet() {
   )
 }
 
-if (FREEZES && isFrozen()) {
-  void showFreezePage()
-} else {
-  if (FREEZES) reloadAtFreeze()
-  startWallet()
-}
+// A frozen build shows the freeze page once its profile resolves (walletBoot).
+if (FREEZES && !isFrozen()) reloadAtFreeze()
+startWallet()
