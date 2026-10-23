@@ -4,14 +4,14 @@ name: CI — v5 source generation
 # against pin.json. It takes the Aztec 5.2.0 toolchain and a full v5 build on a cache miss, so it
 # runs only when an input of the bundle changes, not as a package task.
 #
-# A push to next publishes the bundle to the source-generations release, named by its manifest
-# digest, for the web deploys to download. A published bundle is never replaced. The build job has
-# a read-only token. Only the publish job, which runs no repository code, can write.
+# A push to next or v6 publishes the bundle to the source-generations release, named by its
+# manifest digest, for the web deploys to download. A published bundle is never replaced. The
+# build job has a read-only token. Only the publish job, which runs no repository code, can write.
 
 on:
   workflow_dispatch:
   push:
-    branches: [next]
+    branches: [next, v6]
     paths:
       - ".github/workflows/ci-generation-v5.yml"
       - ".github/actions/setup-generation-v5/**"

@@ -21,7 +21,7 @@ To move the pin, change `walletCommit` to a v5 commit and rebuild. The adapter i
 
 ## Publication
 
-A push to `next` that changes the bundle publishes it to the `source-generations` release as `generation-v5-<manifest sha256>.tar.zst`. The CI never replaces a published bundle. The deploys run `fetch:bundle` to download the pinned bundle, and build it only when the release has none.
+A push to `next` or `v6` that changes the bundle publishes it to the `source-generations` release as `generation-v5-<manifest sha256>.tar.zst`. The CI never replaces a published bundle. The deploys run `fetch:bundle` to download the pinned bundle, and build it only when the release has none.
 
 `manifest.json` records `protocol`, the `SOURCE_GENERATION_PROTOCOL` that the bundle speaks. The web wallet refuses a bundle of another protocol. Change the constant in `packages/core/src/types/sourceGeneration.ts` on any boundary change that a built bundle cannot serve.
 
