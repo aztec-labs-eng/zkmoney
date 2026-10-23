@@ -5,7 +5,7 @@
 # Change-gate state: last-written key-set fingerprints, app-created and app-mutated. Lives outside
 # /obsidion/<env>/<service>/ so the secrets loader and validate-secrets.sh manifest never see it.
 locals {
-  oidc_jwk_cron_state_param = "/obsidion/${var.env}/state/oidc-jwk-cron/jwks"
+  oidc_jwk_cron_state_param = "${local.ssm_prefix}/state/oidc-jwk-cron/jwks"
 
   # The cron boots from a profile document, so a tier that runs it needs the store that serves one.
   # Empty when the store is off, which the precondition below rejects before anything applies.
@@ -24,7 +24,7 @@ module "oidc_jwk_cron" {
   cpu    = 512
   memory = 2048
 
-  image = "${module.ecr.url}:oidc-jwk-cron-${var.oidc_jwk_cron_image_tag}"
+  image = "${local.ecr_url}:oidc-jwk-cron-${var.oidc_jwk_cron_image_tag}"
 
   track_deployed_image = var.oidc_jwk_cron_track_deployed_image
   command              = ["node", "--import", "tsx", "jwk-cron.ts"]
@@ -32,7 +32,7 @@ module "oidc_jwk_cron" {
   # Hourly on the hour, UTC.
   schedule_expression = "cron(0 * * * ? *)"
 
-  env = {
+  env = merge({
     NETWORK                    = var.l2_network
     OBSIDION_SECRETS_SOURCE    = "aws"
     OBSIDION_TIER              = var.env
@@ -41,17 +41,17 @@ module "oidc_jwk_cron" {
     CONFIG_EXPECTED_PROFILE_ID = var.config_expected_profile_id
     ONE_SHOT                   = "true"
     JWKS_STATE_PARAM           = local.oidc_jwk_cron_state_param
-  }
+  }, var.deployment == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix })
 
   # Rollout transition: the new image reads only this service path; common stays authorized until
   # every running task is on that image, then the follow-up IAM change removes it.
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["oidc-jwk-cron"].arn_pattern, module.secrets["oidc-jwk-cron"].path_arn]
 
-  vpc_id                      = module.core.vpc_id
-  subnet_ids                  = module.core.private_subnet_ids
-  ecs_cluster_arn             = module.core.ecs_cluster_arn
-  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  vpc_id                      = local.core.vpc_id
+  subnet_ids                  = local.core.private_subnet_ids
+  ecs_cluster_arn             = local.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = local.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = local.core.ecs_tasks_security_group_id
 }
 
 data "aws_iam_policy_document" "oidc_jwk_cron_state" {

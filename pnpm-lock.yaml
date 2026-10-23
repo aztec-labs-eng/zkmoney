@@ -1036,6 +1036,15 @@ importers:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
+  packages/tooling/deployctl:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+
   packages/tooling/l2-contracts-deployer:
     dependencies:
       '@aws-sdk/client-kms':

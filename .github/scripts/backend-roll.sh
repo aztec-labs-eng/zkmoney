@@ -20,15 +20,14 @@ SOURCE_COMMIT="${2:?full source commit required}"
 SHA="${SOURCE_COMMIT}"
 REQUESTED="${3:-}"
 
-TARGET_FILE="targets/${TARGET}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
 { read -r ECR_URL; read -r CLUSTER; } < <(
   "${HERE}/read-ssm-facts.sh" "${TARGET}" backend/ecr-url backend/cluster
 )
-NAME_PREFIX="${CLUSTER%-cluster}"
+NAME_PREFIX="${TARGET_RESOURCE_PREFIX}"
 REPO_NAME="${ECR_URL##*/}"
 
 SERVICES="$("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}")"
