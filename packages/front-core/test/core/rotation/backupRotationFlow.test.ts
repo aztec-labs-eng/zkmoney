@@ -752,6 +752,41 @@ describe("resume: reconciliation before any precondition", () => {
     expect(cancellable(restarted)).toBe(true)
   })
 
+  it("strands a funded record whose signed change can no longer run, keeping the salt", async () => {
+    const { deps, store } = harness()
+    ;(deps.fundability as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new BackupSetConflictError("keys", [], []),
+    )
+    await store.put(signedRecord("funded", { fundings: [funding()] }))
+    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "funded" })
+    expect(parked.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
+    expect(cancellable(parked)).toBe(false)
+    expect(deps.fund).not.toHaveBeenCalled()
+  })
+
+  it("marks a published record whose signed change can no longer run a conflict, unless money sits at its deposit address", async () => {
+    const { deps, store } = harness()
+    ;(deps.fundability as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new BackupSetConflictError("keys", [], []),
+    )
+    await store.put(signedRecord("published", { publish: { count: 3, history: [] } }))
+    const result = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(result.wait).toBeUndefined()
+    expect(result.record).toMatchObject({ phase: "conflict", attention: undefined })
+    expect(await store.get(OWNER)).toEqual(result.record)
+    expect(cancellable(result.record)).toBe(true)
+    balances(deps, 5n, 0n)
+    await store.put(signedRecord("published"))
+    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({
+      phase: "attention",
+      attention: "stranded",
+      suspended: "published",
+    })
+    expect(parked.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
+  })
+
   it("strands a superseded signed change whose deposit address holds money, keeping the salt", async () => {
     const { deps, store } = harness({ balance: 5n })
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")

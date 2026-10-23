@@ -269,6 +269,8 @@ const RESTART: Partial<BackupRotationRecord> = {
   publish: undefined,
   ...CLEARED,
 }
+/** The account's keys changed elsewhere, so the signed change cannot run; nothing of it was funded. */
+const CONFLICT: Partial<BackupRotationRecord> = { phase: "conflict", ...CLEARED }
 
 const SETTLED: readonly BackupRotationPhase[] = ["funded", "swept", "rerooted", "moved", "done"]
 const rank = (phase: BackupRotationPhase) => SETTLED.indexOf(phase)
@@ -403,7 +405,7 @@ async function preconditions(
   if ((await deps.route(rotation)) !== "ok") return { patch: fenced((c) => attention(c, "route")) }
   switch (await readFundability(deps, rotation)) {
     case "conflict":
-      return { patch: fenced(() => ({ phase: "conflict" })) }
+      return { patch: fenced(() => CONFLICT) }
     case "applied":
       return { patch: fenced(await installedPatch(deps, rotation)) }
     case "applied-pending":
@@ -1059,10 +1061,11 @@ async function resumeOnce(
           const verdict = await readFundability(deps, rotation)
           if (verdict === "applied") {
             then = await installedPatch(deps, rotation)
-          } else if (verdict === "superseded") {
+          } else if (verdict === "superseded" || verdict === "conflict") {
             // Money already sent to the deposit address of a change that cannot run is the user's to recover.
             const held = await depositHeld(deps, sipa)
-            then = (c) => (acting(c) === "funded" || held ? attention(c, "stranded") : RESTART)
+            const stop = verdict === "conflict" ? CONFLICT : RESTART
+            then = (c) => (acting(c) === "funded" || held ? attention(c, "stranded") : stop)
           }
         }
       }
