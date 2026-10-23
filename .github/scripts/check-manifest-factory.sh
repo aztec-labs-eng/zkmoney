@@ -51,4 +51,3 @@ entry="$(printf '%s' "${manifest}" | jq -c --arg p "${portal}" \
   exit 1
 }
 require_factory "$(printf '%s' "${entry}" | jq -c '.accountFactory')" "portal ${portal}"
-printf '%s' "${entry}" | "$(dirname "${BASH_SOURCE[0]}")/check-installation-binding.sh"

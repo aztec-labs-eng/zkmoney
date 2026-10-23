@@ -7,7 +7,7 @@ mock_provider "aws" {
   mock_resource "aws_acm_certificate" {
     defaults = {
       arn                       = "arn:aws:acm:eu-west-2:537528034684:certificate/11111111-1111-1111-1111-111111111111"
-      domain_validation_options = [{ domain_name = "*.migration-a.dev.zk.money", resource_record_name = "_mock.migration-a.dev.zk.money", resource_record_type = "CNAME", resource_record_value = "validation.example.com" }]
+      domain_validation_options = [{ domain_name = "*.migration-a.playground.zk.money", resource_record_name = "_mock.migration-a.playground.zk.money", resource_record_type = "CNAME", resource_record_value = "validation.example.com" }]
     }
   }
   mock_resource "aws_acm_certificate_validation" { defaults = { certificate_arn = "arn:aws:acm:eu-west-2:537528034684:certificate/11111111-1111-1111-1111-111111111111" } }
@@ -22,7 +22,7 @@ mock_provider "aws" {
   mock_resource "aws_acm_certificate" {
     defaults = {
       arn                       = "arn:aws:acm:us-east-1:537528034684:certificate/11111111-1111-1111-1111-111111111111"
-      domain_validation_options = [{ domain_name = "*.migration-a.dev.zk.money", resource_record_name = "_mock.migration-a.dev.zk.money", resource_record_type = "CNAME", resource_record_value = "validation.example.com" }]
+      domain_validation_options = [{ domain_name = "*.migration-a.playground.zk.money", resource_record_name = "_mock.migration-a.playground.zk.money", resource_record_type = "CNAME", resource_record_value = "validation.example.com" }]
     }
   }
   mock_resource "aws_acm_certificate_validation" { defaults = { certificate_arn = "arn:aws:acm:us-east-1:537528034684:certificate/11111111-1111-1111-1111-111111111111" } }
@@ -30,14 +30,13 @@ mock_provider "aws" {
 mock_provider "random" {}
 
 override_data {
-  target = data.aws_ssm_parameter.foundation[0]
+  target = data.aws_ssm_parameter.foundation
   values = { value = file("installation-tests/foundation.json") }
 }
 
 variables {
-  environment                          = "dev"
+  aws_account_id                       = "537528034684"
   installation                         = "migration-a"
-  installation_registration_mode       = "test"
   installation_listener_priority       = 1000
   profile_generation                   = "v5"
   account_service_track_deployed_image = false
@@ -48,15 +47,15 @@ variables {
 run "v5_installation" {
   command = plan
   assert {
-    condition     = module.app_tier.ecs_cluster_name == "dev" && output.ecr_url == "537528034684.dkr.ecr.eu-west-2.amazonaws.com/obsidion-dev"
+    condition     = module.app_tier.ecs_cluster_name == "playground" && output.ecr_url == "537528034684.dkr.ecr.eu-west-2.amazonaws.com/obsidion-playground"
     error_message = "The installation must reuse the environment cluster."
   }
   assert {
-    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/dev/deployments/migration-a/account-service/"
+    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/playground/deployments/migration-a/account-service/"
     error_message = "Runtime secrets must stay within this installation."
   }
   assert {
-    condition     = aws_ssm_parameter.fact["deploy/state-bucket"].name == "/obsidion/dev/deployments/migration-a/facts/deploy/state-bucket"
+    condition     = aws_ssm_parameter.fact["deploy/state-bucket"].name == "/obsidion/playground/deployments/migration-a/facts/deploy/state-bucket"
     error_message = "Facts must be installation scoped."
   }
 }
@@ -86,7 +85,7 @@ run "sibling_installation" {
     installation_listener_priority = 1002
   }
   assert {
-    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/dev/deployments/migration-b/account-service/" && output.secret_path_prefixes != run.v5_installation.secret_path_prefixes && output.alb_dns_name == run.v5_installation.alb_dns_name
+    condition     = output.secret_path_prefixes["account-service"] == "/obsidion/playground/deployments/migration-b/account-service/" && output.secret_path_prefixes != run.v5_installation.secret_path_prefixes && output.alb_dns_name == run.v5_installation.alb_dns_name
     error_message = "Sibling installations must have independent workloads on the same foundation."
   }
 }

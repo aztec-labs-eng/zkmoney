@@ -37,7 +37,7 @@ Usage: scripts/deployctl <layer> <action> --target <target>
                     the bundle first). --bootstrap-generation starts the artifact history of a
                     generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump)
 
-Named targets use dev/<installation> and deployments/dev/<installation>.json.
+Named targets use playground/<installation>; protocol selection comes from environment inputs.
   target resolve --target <target> prints the selected installation and source generation.
 Legacy targets are defined in targets/<target>.json.
 EOF
@@ -183,10 +183,6 @@ case "${layer} ${action}" in
       die "--promote with both publishes skipped — no slice would carry the promoted entry"
     [ "${bootstrap_generation}" != true ] || [ "${skip_infra}${skip_contracts}" = falsefalse ] ||
       die "--bootstrap-generation needs both profile slices — the first manifest is pinned into the version they compose"
-    if [ -n "${TARGET_INSTALLATION}" ] && [ "${web}${promote}" = truetrue ]; then
-      [ "${skip_infra}${skip_contracts}${skip_backend}" = falsefalsefalse ] && [ -z "${services}" ] ||
-        die "A composed installation release requires every layer and the complete backend service set"
-    fi
     export BOOTSTRAP_GENERATION="${bootstrap_generation}"
 
     need jq
@@ -273,9 +269,6 @@ case "${layer} ${action}" in
       phase "1/3 infra — skipped"
     fi
 
-    if [ "${web}" = true ] && [ "${dry_run}" != true ]; then
-      .github/scripts/release-record.sh snapshot "${target}"
-    fi
 
     # Contracts before the roll, so a freshly rolled service never reads an unwritten slot.
     if [ "${skip_contracts}" != true ]; then
@@ -333,9 +326,6 @@ case "${layer} ${action}" in
         phase "web wallet — skipped (dry run)"
       else
         phase "web wallet — publish (${target})"
-        if [ "${skip_infra}${skip_contracts}" = falsefalse ]; then
-          .github/scripts/release-record.sh validate "${target}"
-        fi
         .github/scripts/web-wallet-publish.sh "${target}"
       fi
     fi
@@ -358,9 +348,6 @@ case "${layer} ${action}" in
       fi
     fi
 
-    if [ "${web}${promote}${dry_run}" = truetruefalse ]; then
-      .github/scripts/release-record.sh publish "${target}"
-    fi
     phase "done — ${target} at ${commit:0:8}"
     ;;
   *)

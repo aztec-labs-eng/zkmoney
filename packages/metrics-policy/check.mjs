@@ -19,8 +19,16 @@ function bundles(parameters, tier) {
 }
 
 function databaseConfig(values) {
-  const names = ["DATABASE_URL", "DATABASE_CONNECTION_MODE", "DATABASE_PROXY_HOST", "DATABASE_PROXY_DATABASE", "DATABASE_PROXY_PORT"]
-  return Object.fromEntries(names.filter((name) => values[name] !== undefined).map((name) => [name, values[name]]))
+  const names = [
+    "DATABASE_URL",
+    "DATABASE_CONNECTION_MODE",
+    "DATABASE_PROXY_HOST",
+    "DATABASE_PROXY_DATABASE",
+    "DATABASE_PROXY_PORT",
+  ]
+  return Object.fromEntries(
+    names.filter((name) => values[name] !== undefined).map((name) => [name, values[name]]),
+  )
 }
 
 function aws(tier, args, region = process.env.AWS_REGION || "eu-west-2") {
@@ -60,18 +68,34 @@ function readCampaign(tier, wallet, { preProvisionProdFacts = false } = {}) {
   const useApi = !hosted || (tier === "prod" && preProvisionProdFacts)
   const lambda = aws(
     tier,
-    ["lambda", "get-function-configuration", "--function-name", `launch-campaign-${useApi ? "api" : "facts"}-${tier}`],
+    [
+      "lambda",
+      "get-function-configuration",
+      "--function-name",
+      `launch-campaign-${useApi ? "api" : "facts"}-${tier}`,
+    ],
     region,
   )
   const variables = lambda.Environment?.Variables || {}
-  if (hosted && !useApi && (variables.CAMPAIGN_ENV !== tier || variables.FACTS_SSM_REGION !== "eu-west-2")) {
+  if (
+    hosted &&
+    !useApi &&
+    (variables.CAMPAIGN_ENV !== tier || variables.FACTS_SSM_REGION !== "eu-west-2")
+  ) {
     throw new Error(`${tier} facts worker must read its tier from eu-west-2 SSM`)
   }
   let secret = {}
-  if (useApi || ((variables.DATABASE_CONNECTION_MODE || "direct") === "direct" && !variables.DATABASE_URL)) {
+  if (
+    useApi ||
+    ((variables.DATABASE_CONNECTION_MODE || "direct") === "direct" && !variables.DATABASE_URL)
+  ) {
     const secretId = useApi ? `launch-campaign-api-${tier}` : variables.CAMPAIGN_SECRETS_ARN
     if (!secretId) throw new Error(`${tier} facts worker has no database secret`)
-    const response = aws(tier, ["secretsmanager", "get-secret-value", "--secret-id", secretId], region)
+    const response = aws(
+      tier,
+      ["secretsmanager", "get-secret-value", "--secret-id", secretId],
+      region,
+    )
     let values
     try {
       values = JSON.parse(response.SecretString)
@@ -84,11 +108,29 @@ function readCampaign(tier, wallet, { preProvisionProdFacts = false } = {}) {
   if (hosted) {
     const selected = tier === "prod" ? "POSTHOG_PRODUCTION" : "POSTHOG_STAGING"
     const prefix = `/obsidion/${tier}/zkmoney-api/`
-    const names = [`${selected}_API_KEY`, `${selected}_PROJECT_ID`, `${selected}_HOST`, "POSTHOG_HOST"]
-    const response = aws(tier, [
-      "ssm", "get-parameters", "--names", ...names.map((name) => `${prefix}${name}`), "--with-decryption",
-    ], "eu-west-2")
-    posthog = Object.fromEntries((response.Parameters || []).map((parameter) => [parameter.Name.slice(prefix.length), parameter.Value]))
+    const names = [
+      `${selected}_API_KEY`,
+      `${selected}_PROJECT_ID`,
+      `${selected}_HOST`,
+      "POSTHOG_HOST",
+    ]
+    const response = aws(
+      tier,
+      [
+        "ssm",
+        "get-parameters",
+        "--names",
+        ...names.map((name) => `${prefix}${name}`),
+        "--with-decryption",
+      ],
+      "eu-west-2",
+    )
+    posthog = Object.fromEntries(
+      (response.Parameters || []).map((parameter) => [
+        parameter.Name.slice(prefix.length),
+        parameter.Value,
+      ]),
+    )
   }
   const campaign = hosted
     ? { ...databaseConfig(secret), ...databaseConfig(variables), ...posthog }
@@ -105,7 +147,7 @@ try {
     const target = validateWalletConfig(tier, api, proxy, {
       allowMissingDatabase: true,
       expectedUsageUrl: process.env.TARGET_INSTALLATION
-        ? `https://api.${process.env.TARGET_INSTALLATION}.dev.zk.money/v1/usage`
+        ? `https://api.${process.env.TARGET_INSTALLATION}.playground.zk.money/v1/usage`
         : undefined,
       allowMissingProxy: true,
     })
@@ -114,8 +156,13 @@ try {
         target.proxyConfigured ? "checked" : "deferred (not configured)"
       }`,
     )
-  } else if (args.length === 0 || (args.length === 1 && args[0] === "--require-forwarding") ||
-    (args.length === 2 && args[0] === "--require-forwarding" && args[1] === "--pre-provision-prod-facts")) {
+  } else if (
+    args.length === 0 ||
+    (args.length === 1 && args[0] === "--require-forwarding") ||
+    (args.length === 2 &&
+      args[0] === "--require-forwarding" &&
+      args[1] === "--pre-provision-prod-facts")
+  ) {
     const preProvisionProdFacts = args[1] === "--pre-provision-prod-facts"
     const staging = readWallet("staging")
     const production = readWallet("prod")
@@ -142,8 +189,13 @@ try {
         }; project ${target.posthog.projectId || "ID not configured"}`,
       )
     }
-    console.log(`Campaign destinations checked: dev/staging → staging; prod → production${preProvisionProdFacts ? " (production worker not yet provisioned)" : ""}`)
-  } else throw new Error("Usage: pnpm metrics:check [--require-forwarding [--pre-provision-prod-facts]]")
+    console.log(
+      `Campaign destinations checked: dev/staging → staging; prod → production${
+        preProvisionProdFacts ? " (production worker not yet provisioned)" : ""
+      }`,
+    )
+  } else
+    throw new Error("Usage: pnpm metrics:check [--require-forwarding [--pre-provision-prod-facts]]")
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

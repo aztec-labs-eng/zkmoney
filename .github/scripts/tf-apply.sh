@@ -25,20 +25,25 @@ esac
 case "${ENV}" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging|prod) BUCKET="obsidion-tfstate-${ENV}" ;;
+  playground) BUCKET="${PLAYGROUND_STATE_BUCKET:?}" ;;
   *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
 esac
 
+ROOT="$(jq -r .terraformRoot "${TARGET_FILE}")"
 KEY="$(jq -r .stateKey "${TARGET_FILE}")"
 export TF_DATA_DIR="${PWD}/.deploy-state/terraform/${TARGET_PROFILE_PREFIX}"
 export TF_VAR_installation="${TARGET_INSTALLATION}"
 if [ -n "${TARGET_INSTALLATION}" ]; then
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
-  export TF_VAR_installation_registration_mode="${INSTALLATION_REGISTRATION_MODE}"
+  export TF_VAR_aws_account_id="${PLAYGROUND_AWS_ACCOUNT_ID:?}"
+  export TF_VAR_aws_region="${AWS_REGION}"
   export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 else
   unset TF_VAR_installation
 fi
 
+ENVIRONMENT_ARGS=()
+[ "${ENV}" = playground ] || ENVIRONMENT_ARGS=(-var "environment=${ENV}")
 mkdir -p "${TF_DATA_DIR}"
 cd "iac/${ROOT}"
 
@@ -47,7 +52,7 @@ terraform init \
   -input=false \
   -backend-config="bucket=${BUCKET}" \
   -backend-config="key=${KEY}"
-terraform plan -input=false -lock-timeout=120s -var "environment=${ENV}" -out="${TF_DATA_DIR}/tfplan"
+terraform plan -input=false -lock-timeout=120s "${ENVIRONMENT_ARGS[@]}" -out="${TF_DATA_DIR}/tfplan"
 
 terraform show -json "${TF_DATA_DIR}/tfplan" > "${TF_DATA_DIR}/plan.json"
 terraform show -no-color "${TF_DATA_DIR}/tfplan" > "${TF_DATA_DIR}/plan.txt"

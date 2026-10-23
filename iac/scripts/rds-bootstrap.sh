@@ -41,10 +41,10 @@ set -euo pipefail
 : "${RDS_ENDPOINT:?RDS_ENDPOINT is required}"
 : "${RDS_PORT:=5432}"
 
-case "$TIER" in dev|staging|prod) ;; *) echo "Invalid database environment" >&2; exit 1 ;; esac
+case "$TIER" in dev|staging|prod|playground) ;; *) echo "Invalid database environment" >&2; exit 1 ;; esac
 if [ -n "${TARGET_INSTALLATION:-}" ]; then
-  [[ "$TIER" = dev && "$TARGET_INSTALLATION" =~ ^[a-z][a-z0-9-]{0,19}$ ]] || { echo "Invalid database installation" >&2; exit 1; }
-  expected_prefix="/obsidion/dev/deployments/${TARGET_INSTALLATION}"
+  [[ "$TIER" = playground && "$TARGET_INSTALLATION" =~ ^[a-z][a-z0-9-]{0,19}$ ]] || { echo "Invalid database installation" >&2; exit 1; }
+  expected_prefix="/obsidion/playground/deployments/${TARGET_INSTALLATION}"
 else
   expected_prefix="/obsidion/${TIER}"
 fi

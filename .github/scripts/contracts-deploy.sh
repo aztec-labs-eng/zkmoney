@@ -97,16 +97,9 @@ rm -f "${env_file}"
 # Keyed on the network, not env presence: on a remote-manifest tier a missing OXIDE_MANIFEST_URL
 # must fail the gate loudly, never skip it. Sandbox generates its manifest locally at deploy time.
 [ "${NETWORK}" = sandbox ] || "${HERE}/check-manifest-factory.sh"
-"${HERE}/contracts-binding.sh" check "${TARGET}"
 
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
-
-if [ -n "${TARGET_INSTALLATION}" ] && [ "${dry_run}" != true ] && [ "${DEPLOY_CONTRACTS_LEASE_HELD:-}" != true ]; then
-  lease_args=("${TARGET}")
-  [ -z "${slot}" ] || lease_args+=(--slot "${slot}")
-  exec "${HERE}/contracts-lease.sh" "${TARGET}" "${HERE}/contracts-deploy.sh" "${lease_args[@]}"
-fi
 
 # A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing these files
 # between runs strands the bridged funds. Everything else re-derives from the chain. Two files, two
@@ -117,7 +110,7 @@ STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
 STATE_PREFIX="${NETWORK}"
 if [ -n "${TARGET_INSTALLATION}" ]; then
-  STATE_PREFIX="installations/${TARGET_PROFILE_PREFIX}/${MANIFEST_AZTEC_VERSION}/${DEPLOY_ROLLUP_VERSION}/${NETWORK}"
+  STATE_PREFIX="installations/${TARGET_PROFILE_PREFIX}/${MANIFEST_AZTEC_VERSION}/${OXIDE_PORTAL}/${NETWORK}"
   STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${STATE_PREFIX}"
 fi
 if [ "${dry_run}" != true ]; then
@@ -145,7 +138,6 @@ args=(--network "${NETWORK}" --version "${SLOT}")
 [ -z "${NODE_URL:-}" ] || args+=(--nodeUrl "${NODE_URL}")
 [ "${dry_run}" != true ] || args+=(--dryRun)
 
-[ "${dry_run}" = true ] || "${HERE}/contracts-binding.sh" pending "${TARGET}"
 status=0
 (cd packages/tooling/l2-contracts-deployer && pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
 
@@ -162,5 +154,4 @@ for f in "${STATE_FILES[@]}"; do
       --content-type application/json --cache-control "no-store"
   fi
 done
-[ "${status}" -ne 0 ] || "${HERE}/contracts-binding.sh" settled "${TARGET}"
 exit "${status}"

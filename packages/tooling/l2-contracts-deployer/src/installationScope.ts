@@ -3,11 +3,11 @@ export function installationScope(): string | undefined {
   if (!installation) return undefined
   if (
     !/^[a-z][a-z0-9-]{0,19}$/.test(installation) ||
-    process.env.TARGET_PROFILE_PREFIX !== `dev-${installation}`
+    process.env.TARGET_PROFILE_PREFIX !== `playground-${installation}`
   ) {
     throw new Error("Incomplete installation namespace")
   }
-  return `dev-${installation}`
+  return `playground-${installation}`
 }
 
 export function deploymentSlotSeed(version: string): string {

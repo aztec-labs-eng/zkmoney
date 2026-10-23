@@ -6,7 +6,7 @@ const usageUrls = {
 }
 
 export function metricsEnvironment(tier) {
-  if (!["dev", "staging", "prod", "production"].includes(tier))
+  if (!["dev", "staging", "prod", "production", "playground"].includes(tier))
     throw new Error("Unknown metrics tier")
   return tier === "prod" || tier === "production" ? "production" : "staging"
 }

@@ -28,6 +28,7 @@ esac
 case "${ENV}" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging|prod) BUCKET="obsidion-tfstate-${ENV}" ;;
+  playground) BUCKET="${PLAYGROUND_STATE_BUCKET:?}" ;;
   *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
 esac
 
@@ -36,17 +37,21 @@ esac
 # each other.
 MARKER="<!-- iac-plan:iac/${ROOT}:${TARGET_PROFILE_PREFIX} -->"
 
+ROOT="$(jq -r .terraformRoot "${TARGET_FILE}")"
 KEY="$(jq -r .stateKey "${TARGET_FILE}")"
 export TF_DATA_DIR="${PWD}/.deploy-state/terraform/${TARGET_PROFILE_PREFIX}"
 export TF_VAR_installation="${TARGET_INSTALLATION}"
 if [ -n "${TARGET_INSTALLATION}" ]; then
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
-  export TF_VAR_installation_registration_mode="${INSTALLATION_REGISTRATION_MODE}"
+  export TF_VAR_aws_account_id="${PLAYGROUND_AWS_ACCOUNT_ID:?}"
+  export TF_VAR_aws_region="${AWS_REGION}"
   export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 else
   unset TF_VAR_installation
 fi
 
+ENVIRONMENT_ARGS=()
+[ "${ENV}" = playground ] || ENVIRONMENT_ARGS=(-var "environment=${ENV}")
 mkdir -p "${TF_DATA_DIR}"
 cd "iac/${ROOT}" || exit 1
 
@@ -60,7 +65,7 @@ terraform init \
 status=0
 # PR plans are advisory and never applied; the deploy path replans with locking. Avoid taking a
 # remote lock here because superseded CI runs are cancellable and can strand an S3 lock file.
-terraform plan -input=false -lock=false -no-color -var "environment=${ENV}" -out="${TF_DATA_DIR}/tfplan" 2>&1 |
+terraform plan -input=false -lock=false -no-color "${ENVIRONMENT_ARGS[@]}" -out="${TF_DATA_DIR}/tfplan" 2>&1 |
   tee "${TF_DATA_DIR}/plan_output.txt" || status=$?
 
 outcome=success

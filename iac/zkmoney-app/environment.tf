@@ -46,16 +46,12 @@ module "app_tier" {
     aws.us_east_1 = aws.us_east_1
   }
 
-  installation      = var.installation
-  foundation        = var.installation == null ? null : jsondecode(nonsensitive(data.aws_ssm_parameter.foundation[0].value))
-  dns_zone_name     = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
-  listener_priority = var.installation_listener_priority
-  env               = var.environment
-  aws_region        = var.aws_region
-  azs               = ["${var.aws_region}a", "${var.aws_region}b"]
+  env        = var.environment
+  aws_region = var.aws_region
+  azs        = ["${var.aws_region}a", "${var.aws_region}b"]
   # Prod is the apex; dev and staging use delegated subzones.
-  service_domain_zone   = var.installation != null ? local.installation_domain : var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
-  service_domain_suffix = var.installation != null ? local.installation_domain : var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
+  service_domain_zone   = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
+  service_domain_suffix = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
   publish_dns           = var.publish_dns
 
   # Prod: HA NAT (one per AZ, ~$32/mo more than single) + synchronous RDS standby; staging is
@@ -93,7 +89,7 @@ module "app_tier" {
   l2_network = var.environment == "prod" ? "mainnet" : "testnet"
   # Sepolia on testnet tiers. Unset, config.ts defaults to 31337 (which would also bypass auth).
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
-  address_registry_bucket_name = var.installation != null ? "obsidion-${var.environment}-${var.installation}-address-registry" : var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
+  address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
   # The cron boots from the tier's config profile.
   enable_oidc_jwk_cron = true
@@ -144,8 +140,11 @@ module "app_tier" {
   )
   # "domain" is the whole claim server; config.ts refuses any other sub-service name.
   account_service_enabled_services = coalesce(var.account_service_enabled_services, "domain")
-  # Named test installations pair the signer bypass with the wallet's test credential.
-  account_service_test_mode = var.installation != null && var.installation_registration_mode == "test"
+  # Full auth bypass on the registration signer (any tag, no bootstrap-key credential, no rate
+  # limits) — sandbox/CI only, never a deployed tier: a test-mode wallet presents the placeholder
+  # keyId "test", which breaks the campaign<->wallet same-keyId hand-off. The module refuses it on
+  # prod outright.
+  account_service_test_mode = false
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
@@ -177,8 +176,8 @@ module "app_tier" {
   # MANIFEST_AZTEC_VERSION (services fetch profiles/<generation>/current.json); the expected id is
   # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
   # here — which is the deliberate redeploy.
-  config_profile_generation  = coalesce(var.profile_generation, "v5")
-  config_expected_profile_id = "${var.environment}${var.installation == null ? "" : "-${var.installation}"}-${coalesce(var.profile_generation, "v5")}"
+  config_profile_generation  = "v5"
+  config_expected_profile_id = "${var.environment}-v5"
 
   # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
   # deployed reader. A tier set to null gets no reader from them.

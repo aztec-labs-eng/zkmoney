@@ -11,15 +11,20 @@ export type WebPasskeyEnv = {
 /** Deployment identity is independent of the wallet's selected chain. */
 export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
   const environment = env.VITE_PASSKEY_ENVIRONMENT ?? "local"
-  if (!Object.hasOwn(WEB_PASSKEY_RP_IDS, environment)) {
+  if (environment !== "playground" && !Object.hasOwn(WEB_PASSKEY_RP_IDS, environment)) {
     throw new Error(`Unknown VITE_PASSKEY_ENVIRONMENT "${environment}"`)
   }
   const installation = env.VITE_PASSKEY_INSTALLATION
-  if (installation && (environment !== "dev" || !/^[a-z][a-z0-9-]{0,19}$/.test(installation))) {
-    throw new Error("Named passkey installations require a valid dev installation")
+  if (
+    installation &&
+    (environment !== "playground" || !/^[a-z][a-z0-9-]{0,19}$/.test(installation))
+  ) {
+    throw new Error("Named passkey installations require a valid playground installation")
   }
+  if (environment === "playground" && !installation)
+    throw new Error("Playground requires an installation")
   const rpId = installation
-    ? `${installation}.dev.zk.money`
+    ? `${installation}.playground.zk.money`
     : WEB_PASSKEY_RP_IDS[environment as WebPasskeyEnvironment]
   if (env.VITE_PASSKEY_RP_ID && env.VITE_PASSKEY_RP_ID !== rpId) {
     throw new Error(

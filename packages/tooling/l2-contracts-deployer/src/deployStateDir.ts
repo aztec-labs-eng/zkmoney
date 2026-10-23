@@ -28,11 +28,15 @@ export function resolveDeployStateDir(
   const scope = installationScope()
   if (scope) {
     const generation = process.env.MANIFEST_AZTEC_VERSION
-    const rollup = process.env.DEPLOY_ROLLUP_VERSION
-    if (network !== "testnet" || !/^v[56]$/.test(generation ?? "") || !/^\d+$/.test(rollup ?? "")) {
+    const portal = process.env.OXIDE_PORTAL?.toLowerCase()
+    if (
+      network !== "testnet" ||
+      !/^v[56]$/.test(generation ?? "") ||
+      !/^0x[a-f0-9]{40}$/.test(portal ?? "")
+    ) {
       throw new Error("Incomplete installation resume namespace")
     }
-    return resolvePath(stateRoot, "installations", scope, generation!, rollup!, network)
+    return resolvePath(stateRoot, "installations", scope, generation!, portal!, network)
   }
   const stateDir = resolvePath(stateRoot, network)
   for (const file of RESUME_STATE_FILES) {

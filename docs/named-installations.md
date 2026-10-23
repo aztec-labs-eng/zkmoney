@@ -1,115 +1,77 @@
 ---
-title: Named dev installations and same-origin migration
+title: Playground installations and same-origin migration
 ---
 
-# Named dev installations and same-origin migration
+# Playground installations and same-origin migration
 
-`dev/<installation>` selects an independent wallet installation inside the existing dev AWS account. Its identity survives a v5 (`next`) to v6 (`v6`) upgrade. The checked-out contracts package selects the generation; changing branches does not create a new installation.
+Playground is an independent environment for multiple wallet installations. `playground/migration-a` owns its wallet, backend workloads, databases, secrets, config profiles, contract deployment namespace, and recovery state. Installations share playground's VPC, ALB, ECS cluster, ECR repositories, RDS server, and bastion. Playground never reads actual dev's foundation. Existing `dev`, `staging`, and `prod` targets retain their deployment behavior.
 
-| Property | `dev/migration-a` |
+## Identity and inputs
+
+The installation name determines every namespace. There is no checked-in installation descriptor or registration step.
+
+| Property | `playground/migration-a` |
 | --- | --- |
-| Wallet origin | `https://wallet.migration-a.dev.zk.money` |
-| Passkey RP | `migration-a.dev.zk.money` |
-| Backend names | `obsidion-dev-migration-a-<service>` |
-| Secrets | `/obsidion/dev/deployments/migration-a/<service>/` |
-| Config profiles | `https://cdn.migration-a.dev.zk.money/profiles/<generation>/current.json` |
-| Profile IDs | `dev-migration-a-v5`, `dev-migration-a-v6` |
-| Terraform key | `iac/envs/dev/deployments/migration-a/terraform.tfstate` |
-| Postgres databases and login roles | `dev_migration_a_account_service`, `dev_migration_a_zkmoney_api` |
-| Private deployment state | `obsidion-deploy-state-dev-migration-a` |
+| Wallet origin | `https://wallet.migration-a.playground.zk.money` |
+| Passkey RP | `migration-a.playground.zk.money` |
+| Resource prefix | `obsidion-playground-migration-a` |
+| Secrets and facts | `/obsidion/playground/deployments/migration-a/` |
+| Profiles | `https://cdn.migration-a.playground.zk.money/profiles/<generation>/current.json` |
+| Profile IDs | `playground-migration-a-v5`, `playground-migration-a-v6` |
+| Terraform state key | `iac/envs/playground/deployments/migration-a/terraform.tfstate` |
+| Databases and login roles | `playground_migration_a_account_service`, `playground_migration_a_zkmoney_api` |
 
-The VPC, subnets, NAT, ALB/listener, ECS cluster, image repositories, RDS instance, and bastion come from dev's default installation. Each named installation creates its own ECS workloads, ALB host rules, certificates, CDN distributions, buckets, service roles, secret namespaces, databases, and wallet contract address space. `dev`, `staging`, and `prod` retain their existing resource names and state keys; `dev/default` resolves to `dev`.
+`Deploy Playground` takes the installation name, Oxide manifest URL, Portal, manifest Aztec version (`v5` or `v6`), and active Aztec node URL. On v6 it also takes a **v5 archive node URL**: the active v6 node and historical v5 node are separate endpoints. The archive must serve the source rollup and retain the historical world state needed to prove frozen refunds. The selected source branch must match the generation input.
 
-## Register an installation
+The Oxide manifest remains the authority for its registry, rollup, bridges, and other contract bindings. Operators select a suitable composition through its URL and Portal; there is no separate NameRegistry input or uniqueness rule. An AWS environment does not isolate on-chain state. Provision independent upstream components through Oxide when a test changes their shared state, especially before freezing a source Portal used by another deployment. Wallet-owned deployment salts include the installation name; ClaimFPC still follows the upstream manifest's pinned configuration and counterfactual address.
 
-Use Node 24, the repository's pinned pnpm, Terraform, AWS CLI v2 with conditional S3 write/delete support, and the normal wallet contract toolchains. Copy [`deployments/dev/migration-a.example.json`](../deployments/dev/migration-a.example.json) to `deployments/dev/migration-a.json` and replace every `REPLACE` value. The example is deliberately undeployable. Commit the completed descriptor to both deployment branches.
+ALB priorities are derived from the installation name. A hash collision is reported by AWS during apply; use another installation name. Operators coordinate deployments and retain the identity they created. Playground pairs the existing wallet and account-service test registration modes, without campaign admission. External OAuth providers still need the new wallet origin configured.
 
-The descriptor selects `registrationMode: "test"` for direct testnet registration or `"campaign"` for campaign admission (the default when omitted). Test mode pairs the existing wallet and account-service bypasses; it is available only to named dev installations. Campaign mode requires a campaign front configured for the installation's RP. The descriptor also holds an owner, two consecutive ALB priorities beginning at `listenerPriority` (1000–49998), and a binding for each supported generation. `target resolve` rejects priority overlap, invalid inputs, or a Portal or NameRegistry shared with a sibling descriptor. Reserve priorities by merging descriptors before dispatching deployments. A descriptor must exist in the selected source branch; examples do not reserve resources.
+## Bootstrap playground
 
-Provision the upstream compositions through Oxide's deployer first. For A and B to be independent, their accounts/NameRegistry, resolver state, mutable bridges, and ClaimFPC configuration must be independent. Sharing a testnet, factory, or compatible fleet does not establish that independence. Two app labels can still resolve to the same contracts. Record the real manifest URL, Portal, source commit, NameRegistry, node URL, and rollup version. Within A, its v5 and v6 bindings may deliberately share the account authority required for migration. Additional assets belong in that installation's `assets` list and must point to its own provisioned bridges; the default dev asset list is not inherited.
+Use Node 24, pnpm 9.14.4, Terraform 1.10 or newer, AWS CLI, and the normal contract toolchains. Select the playground AWS account explicitly. A dedicated account provides an account boundary; using the existing dev account still creates an independent playground foundation but shares account permissions and quotas.
 
-```sh
-scripts/deployctl target resolve --target dev/migration-a
-```
+1. Bootstrap a Terraform state bucket with `iac/scripts/bootstrap-tfstate.sh <bucket> eu-west-2 --account <account-id>`.
+2. Apply `iac/accounts/playground` from a workstation with `TF_VAR_aws_account_id=<account-id>`. Initialize its backend with the bucket and key `iac/envs/playground/accounts/terraform.tfstate`. In an account that already has GitHub OIDC, set `TF_VAR_existing_oidc_provider_arn` to that provider's ARN. The account root creates the playground zone and deployment role; it does not create an AWS account.
+3. Delegate `playground.zk.money` to the resulting name servers through the usual DNS administration process.
+4. Create GitHub environment `playground`, allowing the v5 and v6 deployment branches. Set variables `PLAYGROUND_AWS_ACCOUNT_ID` and `PLAYGROUND_STATE_BUCKET`, and secret `AWS_DEPLOY_ROLE_PLAYGROUND` from the account root's role output. Configure the ordinary shared build settings, including `WEB_WALLET_L1_RPC_URL`, optional node API credentials, Google client ID, and screening settings. Installation domains, profiles, generation, and node selections are supplied by the workflow or derived from the installation name.
+5. Run `Deploy Playground Foundation`, review its plan, and dispatch with `plan_only=false` to apply. Its state is `iac/envs/playground/foundation/terraform.tfstate`. It publishes non-secret outputs under `/obsidion/playground/facts/foundation`.
 
-Review the resulting origin, RP, state key, secret prefix, generation, node, and protocol pins before running a deployment. The manifest gate checks the selected entry's source pin, chain, rollup, and NameRegistry. The contract deployer also checks the node's chain and rollup before it sends transactions. Existing bridge bootstrap records retain their own chain-incarnation checks.
+The foundation root directly owns the shared resources. Each installation's `iac/playground-app` state consumes those outputs and owns its application resources. Default dev requires no bootstrap or foundation publication for playground to work. Shared module address changes use explicit `moved` blocks, so normal plans for existing tiers preserve their AWS identities.
 
-## Publish the shared foundation once
+## Deploy an installation
 
-The default dev state publishes a non-secret JSON fact at `/obsidion/dev/facts/foundation`. Named states read it; they do not own those resources. Apply the shared changes to the default state from the branch matching its currently deployed generation. If default dev already runs v6, use the v6 companion branch. Review the plan: `core`, `ecr`, and `bastion` move to indexed module addresses through explicit `moved` blocks, with their existing AWS identities preserved.
-
-```sh
-AWS_PROFILE=zkmoney-dev scripts/deployctl infra plan --target dev
-AWS_PROFILE=zkmoney-dev scripts/deployctl infra deploy --target dev
-```
-
-Use the existing account bootstrap and IAM configuration. The dev deploy role is account-wide; installation namespaces isolate workloads and state, while the shared account remains a common operational trust boundary.
-
-## Bring up v5
-
-Start on the v5 branch with the completed descriptor. Seed this installation's secrets using the existing manifest, with fresh installation-owned keys and passwords. Preserve those secrets for its later v6 deployment. Authorize its domain-owner key in its own upstream accounts composition and fund its deployer as in the normal dev procedure. Register the new wallet origin with Google OAuth when testing Google authentication. External provider configuration still needs its normal setup. The example selects test registration, so creating a test account does not require a campaign credential from another RP.
+Seed independent installation secrets using the existing dev secret surface:
 
 ```sh
-AWS_PROFILE=zkmoney-dev iac/scripts/seed-secrets.sh dev/migration-a
+export PLAYGROUND_AWS_ACCOUNT_ID=<account-id>
+export PLAYGROUND_STATE_BUCKET=<state-bucket>
+AWS_PROFILE=zkmoney-playground iac/scripts/seed-secrets.sh playground/migration-a
 ```
 
-Bootstrap infrastructure before a complete release. The workflow's `bootstrap_infra=true` is restricted to dev with backend deployment disabled; it avoids reading task-definition families that do not exist yet. For a workstation:
+Dispatch `Deploy Playground` from the v5 source branch with your installation and protocol inputs. For its first infrastructure apply, select infra only and `bootstrap_infra=true`. Then run `iac/scripts/rds-bootstrap.sh` on playground's bastion with `TIER=playground`, `TARGET_INSTALLATION=migration-a`, `AWS_REGION=eu-west-2`, and the RDS endpoint, port, and master-secret ARN from the installation root's outputs. This creates independent databases and roles and writes their own DATABASE_URL parameters. Fund and authorize this installation's deploy credentials through the usual procedure.
+
+Deploy infra, contracts, and backend with `bootstrap_generation=true`, initially leaving web off so the first profile exists before the wallet build. Then deploy the wallet. Subsequent normal deployments use the existing phase graph and profile promotion. Backend images remain immutable source-commit tags in playground's shared ECR repository; runtime profiles and secrets distinguish installations.
+
+Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION`, `NODE_URL`, `OXIDE_MANIFEST_URL`, and `OXIDE_PORTAL` alongside the playground account settings. On v6 also export `V5_ARCHIVE_NODE_URL`. `scripts/deployctl target resolve --target playground/migration-a` prints the derived identity. Use the normal root builds and `.github/scripts/build-target-wallet.sh playground/migration-a` before a workstation wallet publish.
+
+## Rehearse v5 to v6
+
+Create and fund A's v5 account at its installation origin. Keep the browser profile and passkey. Deploy A again from the v6 companion branch with the same installation name, v6 manifest selection and node, and the source rollup's v5 archive URL. Keep its secrets and backend data. The v6 publisher retains A's immutable v5 profile reference through the existing generation lineage mechanism; subsequent v6 deployments retain that ancestor. The archive override changes the source read endpoint without rewriting the historical profile. Keep the published v5 artifacts and recovery files.
+
+The v6 branch includes Cheetah's archive-node runtime and source-generation bundle changes. The shared deployment layer does not implement migration proofs. Configure the archive node's API key separately when it differs from the active node's key; see the companion branch's workflow configuration.
+
+Reload the same origin without clearing localStorage, IndexedDB, OPFS, or passkeys. Exercise migration and interrupted/reloaded recovery. Leave B on v5 as a control. A deployment passing does not establish that a funded browser migration passed.
+
+## Operator responsibility and verification
+
+There are no additional S3 leases, pending-binding gates, composite release records, or bundle composition hashes. Existing Terraform state locks, workflow concurrency, profile promotion checks, and contract bridge-claim resume handling remain. Contract recovery paths are scoped by installation, generation, selected Portal, and network. Failed deployments still upload their resume files. Coordinate workstation operations; never delete funding state merely to retry a deploy, and settle pending work before changing protocol bindings.
+
+`pnpm --filter @obsidion/deployment-control test` checks name derivation, sibling separation, stable identity across generations, and distinct active/archive URLs. Passkey, secret, and deployer tests cover the runtime namespaces. Mocked Terraform plans require Terraform 1.11 or newer:
 
 ```sh
-AWS_PROFILE=zkmoney-dev \
-  TF_VAR_account_service_track_deployed_image=false \
-  TF_VAR_oidc_jwk_cron_track_deployed_image=false \
-  TF_VAR_zkmoney_api_track_deployed_image=false \
-  scripts/deployctl infra deploy --target dev/migration-a
+terraform -chdir=iac/playground-app init -backend=false -lockfile=readonly
+terraform -chdir=iac/playground-app test -test-directory=installation-tests
 ```
 
-Run [`iac/scripts/rds-bootstrap.sh`](../iac/scripts/rds-bootstrap.sh) on the shared bastion with `TIER=dev`, `TARGET_INSTALLATION=migration-a`, `AWS_REGION=eu-west-2`, and the installation root's `rds_endpoint`, `rds_port`, and `rds_master_secret_arn` outputs. It derives the scoped database names and SSM paths and revokes PUBLIC connectivity to the named databases. Do not copy the default dev DATABASE_URL. The shared RDS server and master credentials remain administrative resources; application roles receive privileges on their own database.
-
-Build the contracts and workspace using the normal clean-checkout commands. For a local wallet build, provide the ordinary dev build secrets and admission settings, then use the target-aware build wrapper:
-
-```sh
-pnpm build-contracts
-pnpm codegen
-pnpm build:web-deps
-.github/scripts/build-target-wallet.sh dev/migration-a
-```
-
-The wrapper overrides the installation's node, profile, account-service endpoint, origin, RP, and same-origin metrics route after the shared dev build inputs. It emits `deployment-build.json` with the source commit and a digest over the complete artifact tree. Publication verifies the digest and installation metadata before uploading. The `/svc/usage` route is seeded to this installation's API.
-
-Use `Deploy zkMoney` from the v5 branch, with target `dev/migration-a`, all layers selected, and `bootstrap_generation=true` for the first v5 profile. The workstation equivalent, with an already-built wallet bundle, is:
-
-```sh
-AWS_PROFILE=zkmoney-dev scripts/deployctl all deploy \
-  --target dev/migration-a --web --promote --bootstrap-generation
-```
-
-Leave deployed-image tracking disabled only for the first infrastructure apply; enable it after the first backend roll, as in the existing tier bring-up procedure. A complete release validates the actual backend image tags/digests, profile/artifact pin, wallet digest, and protocol binding. It records an immutable composition under `releases/<sha256>.json` in the private state bucket and conditionally advances `releases/current.json`. Each fresh named deployment run allocates a new profile version, including redeployments of the same source commit; stored named versions cannot be corrected in place. Workstation deployments use a private profile-composition directory per run. Partial infrastructure, backend, or wallet operations remain available through their existing commands; only a complete composed deployment produces this release record.
-
-## Upgrade the same installation to v6
-
-Create the v5 test account, passkey, and funded source state at `https://wallet.migration-a.dev.zk.money`. Keep the same browser profile and storage. Record the active v5 profile version and release digest. Create B as a separate control installation if the test needs an unaffected sibling.
-
-Switch to the v6 companion branch with the same installation descriptor. Use that branch's normal generation-v5 source-bundle procedure and pinned source manifest; the named-installation layer does not replace or bypass that verification. The current source-generation pin must match the source code revision intended for the test, including the v5 node-version compatibility fixes. Provide the v6 build's existing source-node API key inputs when required.
-
-Dispatch the same complete deployment with target `dev/migration-a` and `bootstrap_generation=true` for its first v6 profile. The v6 publisher snapshots A's promoted v5 **version URL**, expected profile ID, and exact version as its `previousGenerationProfile`. Later v6 releases retain that ancestor. Release validation refuses another installation's history or a mutable `current.json` ancestor. The shared code on the v5 branch does not implement the migration runtime; the v6 branch composes its existing runtime with the same installation support.
-
-Reload the existing origin without clearing localStorage, IndexedDB, OPFS, or passkeys. Exercise source discovery, freeze/refund where applicable, destination settlement, and interrupted/reloaded migration progress. Check B still has its own profile, generation, backend data, and funds. Deployment validation is not evidence that this browser migration has passed; record the live rehearsal separately.
-
-## Failure and recovery
-
-Contract deployments acquire a conditional S3 lease per installation. A failed or interrupted deployment leaves `contracts-binding.json` pending. Resume with the same generation, rollup, and upstream binding before switching them. Resume files remain separated under `installations/<profile-prefix>/<generation>/<rollup>/<network>/`; the deployment uploads them even when the deployer fails. Never remove those files to retry a bridge.
-
-If a process dies without releasing `contracts-lease.json`, inspect its owner and start time and confirm the process stopped before removing the abandoned lease. There is no automatic expiry that could allow a second funder to race the first. GitHub serializes dev deployment workflows across branches. For workstation operations, serialize complete releases; the contract lease protects funding and conditional profile/release writes reject stale pointer updates, but the cloud deployment is not a transaction across ECS, S3, and CloudFront. A failed final promotion can require a new complete deployment to reconcile already-published layers.
-
-Keep v5 profiles, artifacts, and recovery state when deploying v6. The wallet publisher retains existing hashed assets and generation bundles. The existing unhashed SQLite files still follow the wallet hosting contract; this change does not add a general guarantee that every old tab can spawn workers after a new publish. Do not reset an installation by changing its ID or deleting its state. Decommission only after funds and pending claims have been settled and recovery material retained.
-
-## Local verification
-
-`pnpm --filter @obsidion/deployment-control test` covers target identity, sibling refusal, immutable ancestry, and wallet artifact integrity. Package tests cover passkey RP selection, secret namespace validation, metrics routing, and resume-state separation. The Terraform plan tests use only mocked providers and require Terraform 1.11 or newer for plan-time mock values:
-
-```sh
-terraform -chdir=iac/zkmoney-app init -backend=false
-terraform -chdir=iac/zkmoney-app test -test-directory=installation-tests
-```
-
-These checks do not create AWS resources. A real reviewed plan, provisioning of independent Oxide components, and the browser migration rehearsal remain deployment-time verification.
+These checks create no AWS resources. Review live Terraform plans and run the funded migration rehearsal before relying on an installation for tests.

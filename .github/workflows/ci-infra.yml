@@ -57,8 +57,8 @@ jobs:
         with:
           terraform_version: "1.15.6"
           terraform_wrapper: false
-      - run: terraform -chdir=iac/zkmoney-app init -backend=false -input=false -lockfile=readonly
-      - run: terraform -chdir=iac/zkmoney-app test -test-directory=installation-tests
+      - run: terraform -chdir=iac/playground-app init -backend=false -input=false -lockfile=readonly
+      - run: terraform -chdir=iac/playground-app test -test-directory=installation-tests
 
   # No `environment:` — the staging plan role's trust accepts subject
   # `repo:<repo>:pull_request`, which an environment would replace and break.

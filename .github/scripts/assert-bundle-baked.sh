@@ -11,9 +11,9 @@
 set -euo pipefail
 
 ASSETS="${1:?dist directory required}/assets"
-if [[ "${REQUESTED_TARGET:-}" == dev/* ]]; then
+if [[ "${REQUESTED_TARGET:-}" == playground/* ]]; then
   source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${REQUESTED_TARGET}"
-  WEB_WALLET_NODE_URL="$(jq -r .nodeUrl "${TARGET_FILE}")"
+  WEB_WALLET_NODE_URL="${NODE_URL:?NODE_URL required}"
 fi
 [ -d "${ASSETS}" ] || { echo "::error::${ASSETS} does not exist — the bundle did not build"; exit 1; }
 
@@ -26,3 +26,7 @@ check "${WEB_WALLET_L1_RPC_URL:?WEB_WALLET_L1_RPC_URL not set}" "L1 RPC URL"
 [ "${WEB_WALLET_PREDICATE_DISABLED:-}" = true ] ||
   [ -z "${WEB_WALLET_PREDICATE_VERIFICATION_HASH:-}" ] ||
   check "${WEB_WALLET_PREDICATE_VERIFICATION_HASH}" "Predicate verification hash"
+
+if [[ "${REQUESTED_TARGET:-}" == playground/* ]] && [ "${MANIFEST_AZTEC_VERSION:-}" = v6 ]; then
+  check "${V5_ARCHIVE_NODE_URL:?V5_ARCHIVE_NODE_URL required}" "v5 archive node URL"
+fi

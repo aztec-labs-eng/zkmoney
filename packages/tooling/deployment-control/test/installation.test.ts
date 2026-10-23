@@ -1,206 +1,91 @@
 import assert from "node:assert/strict"
+import { test } from "node:test"
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, test } from "node:test"
 import { resolveTarget, targetEnvironment } from "../src/target.ts"
-import { composeRelease, digest } from "../src/release.ts"
 
-const roots: string[] = []
-afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })))
-const pin = "a".repeat(40)
-const portal = `0x${"1".repeat(40)}`
-
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "wallet-installation-"))
-  roots.push(root)
-  for (const directory of ["targets", "deployments/dev", "packages/contracts"])
-    mkdirSync(join(root, directory), { recursive: true })
-  const write = (path: string, value: unknown) =>
-    writeFileSync(join(root, path), JSON.stringify(value))
-  write("targets/dev.json", {
-    target: "dev",
-    network: "testnet",
-    awsAccountId: "537528034684",
-    awsRegion: "eu-west-2",
-    ssmPrefix: "/obsidion/dev",
-    shared: { l1ChainId: 11155111 },
-  })
-  write("packages/contracts/package.json", { dependencies: { "@aztec/aztec.js": "v5.2.0" } })
-  const binding = {
-    nodeUrl: "https://v5.example.com",
-    rollupVersion: "123",
-    nameRegistry: `0x${"3".repeat(40)}`,
-    oxide: { manifestUrl: "https://oxide.example.com/releases.json", portal, expectedGitSha: pin },
-  }
-  const installation = {
-    schemaVersion: 1,
-    installation: "migration-a",
-    owner: "wallet-qa",
-    listenerPriority: 1000,
-    generations: {
-      v5: binding,
-      v6: { ...binding, nodeUrl: "https://v6.example.com", rollupVersion: "456" },
-    },
-  }
-  write("deployments/dev/migration-a.json", installation)
-  write("deployments/dev/migration-b.json", {
-    ...installation,
-    installation: "migration-b",
-    listenerPriority: 1002,
-    generations: {
-      v5: {
-        ...binding,
-        nameRegistry: `0x${"4".repeat(40)}`,
-        oxide: { ...binding.oxide, portal: `0x${"2".repeat(40)}` },
-      },
-    },
-  })
-  return { root, write, installation }
-}
-
-test("generation transitions preserve origin, RP, namespace and state, while installations remain independent", () => {
-  const { root } = fixture()
-  const a5 = resolveTarget(root, "dev/migration-a", "v5")
-  const a6 = resolveTarget(root, "dev/migration-a", "v6")
-  const b5 = resolveTarget(root, "dev/migration-b", "v5")
-  for (const key of ["walletOrigin", "passkeyRpId", "ssmPrefix", "stateKey", "resourcePrefix"]) {
-    assert.equal(a5[key], a6[key], key)
-    assert.notEqual(a6[key], b5[key], key)
-  }
-  assert.notEqual(a5.configProfileUrl, a6.configProfileUrl)
-  assert.notEqual(a5.shared.rollupVersion, a6.shared.rollupVersion)
-  assert.equal(targetEnvironment(a6).VITE_PASSKEY_INSTALLATION, "migration-a")
-})
-
-test("legacy aliases keep canonical resource and secret names", () => {
-  const { root } = fixture()
-  const target = resolveTarget(root, "dev/default")
-  assert.equal(target.target, "dev")
-  assert.equal(target.ssmPrefix, "/obsidion/dev")
-  assert.equal(target.resourcePrefix, "obsidion-dev")
-  assert.equal(target.stateKey, "iac/envs/dev/app/terraform.tfstate")
-})
-
-test("shared ALB priorities cannot overlap", () => {
-  const { root, write, installation } = fixture()
-  write("deployments/dev/migration-b.json", {
-    ...installation,
-    installation: "migration-b",
-    listenerPriority: 1001,
-  })
-  assert.throws(() => resolveTarget(root, "dev/migration-a"), /overlaps/)
-})
-
-test("target selection refuses path traversal and non-dev installations", () => {
-  const { root } = fixture()
-  for (const target of [
-    "dev/../prod",
-    "prod/migration-a",
-    "dev/a;whoami",
-    "dev/a\nb",
-    "dev/a/other",
-  ]) {
-    assert.throws(() => resolveTarget(root, target))
+test("playground derives stable identity across generations and isolates siblings", () => {
+  const root = mkdtempSync(join(tmpdir(), "playground-target-"))
+  try {
+    mkdirSync(join(root, "packages/contracts"), { recursive: true })
+    const generation = (major: number) =>
+      writeFileSync(
+        join(root, "packages/contracts/package.json"),
+        JSON.stringify({ dependencies: { "@aztec/aztec.js": `v${major}.0.0` } }),
+      )
+    const env = {
+      PLAYGROUND_AWS_ACCOUNT_ID: "123456789012",
+      PLAYGROUND_STATE_BUCKET: "playground-state",
+      NODE_URL: "https://v5.example.com",
+      OXIDE_MANIFEST_URL: "https://oxide.example.com/releases.json",
+      OXIDE_PORTAL: `0x${"a".repeat(40)}`,
+      MANIFEST_AZTEC_VERSION: "v5",
+    }
+    generation(5)
+    const a5 = resolveTarget(root, "playground/migration-a", undefined, env)
+    generation(6)
+    const a6 = resolveTarget(root, "playground/migration-a", undefined, {
+      ...env,
+      MANIFEST_AZTEC_VERSION: "v6",
+      NODE_URL: "https://v6.example.com",
+      V5_ARCHIVE_NODE_URL: "https://archive-v5.example.com",
+    })
+    for (const field of [
+      "walletOrigin",
+      "passkeyRpId",
+      "resourcePrefix",
+      "ssmPrefix",
+      "stateKey",
+      "listenerPriority",
+    ])
+      assert.equal(a5[field], a6[field])
+    assert.equal(a6.walletOrigin, "https://wallet.migration-a.playground.zk.money")
+    assert.equal(a6.expectedProfileId, "playground-migration-a-v6")
+    assert.equal(a6.terraformRoot, "playground-app")
+    const b = resolveTarget(root, "playground/migration-b", undefined, {
+      ...env,
+      MANIFEST_AZTEC_VERSION: "v6",
+    })
+    for (const field of ["walletOrigin", "passkeyRpId", "resourcePrefix", "ssmPrefix", "stateKey"])
+      assert.notEqual(a6[field], b[field])
+    assert.equal(targetEnvironment(a6).VITE_V5_ARCHIVE_NODE_URL, "https://archive-v5.example.com")
+    assert.equal(targetEnvironment(a6).VITE_NODE_URL, "https://v6.example.com")
+    assert.throws(() => resolveTarget(root, "playground/migration-a", undefined, env), /match/)
+    for (const selection of [
+      "dev/migration-a",
+      "staging/migration-a",
+      "prod/migration-a",
+      "playground/../dev",
+      "playground/a-",
+      "playground/a/b",
+    ])
+      assert.throws(() => resolveTarget(root, selection, undefined, env))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 
-test("release composition preserves immutable generation ancestry and refuses sibling history", () => {
-  const { root } = fixture()
-  const a6 = resolveTarget(root, "dev/migration-a", "v6")
-  const profile = {
-    profileId: a6.expectedProfileId,
-    current: "0.1.0",
-    shared: {
-      rollupVersion: a6.shared.rollupVersion,
-      previousGenerationProfile: {
-        profileUrl: "https://cdn.migration-a.dev.zk.money/profiles/v5/0.2.0.json",
-        expectedProfileId: "dev-migration-a-v5",
-        expectedVersion: "0.2.0",
-      },
-    },
-    versions: {
-      "0.1.0": {
-        gitSha: pin,
-        nodeUrl: a6.nodeUrl,
-        oxide: a6.oxide,
-        contracts: { token: { classId: "0x01" } },
-        artifactManifestSha256: "b".repeat(64),
-      },
-    },
+test("legacy targets retain their environment state and namespace", () => {
+  const root = mkdtempSync(join(tmpdir(), "legacy-target-"))
+  try {
+    mkdirSync(join(root, "targets"))
+    for (const tier of ["dev", "staging", "prod"]) {
+      writeFileSync(
+        join(root, `targets/${tier}.json`),
+        JSON.stringify({
+          awsAccountId: "123456789012",
+          awsRegion: "eu-west-2",
+          ssmPrefix: `/obsidion/${tier}`,
+        }),
+      )
+      const target = resolveTarget(root, tier, "v5", {})
+      assert.equal(target.ssmPrefix, `/obsidion/${tier}`)
+      assert.equal(target.stateKey, `iac/envs/${tier}/app/terraform.tfstate`)
+      assert.equal(target.terraformRoot, "zkmoney-app")
+      assert.equal(target.installation, null)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
-  const bundle = {
-    registrationMode: a6.registrationMode,
-    target: a6.target,
-    generation: "v6",
-    origin: a6.walletOrigin,
-    rpId: a6.passkeyRpId,
-    profileId: a6.expectedProfileId,
-    gitSha: pin,
-    bundleSha256: "c".repeat(64),
-  }
-  const backend = {
-    "account-service": {
-      image: `registry/repo:account-service-${pin}`,
-      digest: `sha256:${"e".repeat(64)}`,
-    },
-  }
-  const compose = (p = profile, b = bundle) => composeRelease(a6, p, b, backend)
-  const release = compose()
-  assert.equal(release.record.previousGenerationProfile.expectedProfileId, "dev-migration-a-v5")
-  assert.deepEqual(compose(), release)
-  assert.throws(() => compose(profile, { ...bundle, target: "dev/migration-b" }), /artifact/)
-  const previous = profile.shared.previousGenerationProfile
-  previous.expectedProfileId = "dev-migration-b-v5"
-  assert.throws(() => compose(), /ancestor/)
-  previous.expectedProfileId = "dev-migration-a-v5"
-  previous.profileUrl = "https://cdn.migration-a.dev.zk.money/profiles/v5/current.json"
-  assert.throws(() => compose(), /ancestor/)
-})
-
-test("installation inputs reject multiline URLs and sibling protocol reuse", () => {
-  const { root, write, installation } = fixture()
-  write("deployments/dev/migration-b.json", {
-    ...installation,
-    installation: "migration-b",
-    listenerPriority: 1002,
-  })
-  assert.throws(() => resolveTarget(root, "dev/migration-a"), /portal is shared/)
-  write("deployments/dev/migration-b.json", {
-    ...installation,
-    installation: "migration-b",
-    listenerPriority: 1002,
-    generations: {
-      v5: {
-        ...installation.generations.v5,
-        oxide: { ...installation.generations.v5.oxide, portal: `0x${"5".repeat(40)}` },
-      },
-    },
-  })
-  assert.throws(() => resolveTarget(root, "dev/migration-a"), /NameRegistry is shared/)
-  write("deployments/dev/migration-b.json", {
-    ...installation,
-    installation: "migration-b",
-    listenerPriority: 1002,
-    generations: {},
-  })
-  installation.generations.v5.nodeUrl += "\nGITHUB_ENV=bad"
-  write("deployments/dev/migration-a.json", installation)
-  assert.throws(() => resolveTarget(root, "dev/migration-a"), /Aztec node URL/)
-})
-
-test("release digests are independent of object key order", () => {
-  assert.equal(digest({ a: 1, b: { d: 4, c: 3 } }), digest({ b: { c: 3, d: 4 }, a: 1 }))
-})
-
-test("registration mode configures paired wallet and backend test behavior", () => {
-  const { root, write, installation } = fixture()
-  const campaign = resolveTarget(root, "dev/migration-a")
-  assert.equal(targetEnvironment(campaign).VITE_ACCOUNT_SERVICE_TEST_MODE, "false")
-  write("deployments/dev/migration-a.json", { ...installation, registrationMode: "test" })
-  const target = resolveTarget(root, "dev/migration-a")
-  assert.equal(target.registrationMode, "test")
-  assert.equal(targetEnvironment(target).VITE_ACCOUNT_SERVICE_TEST_MODE, "true")
-  assert.equal(targetEnvironment(target).VITE_ADMISSION_GATE, "false")
-  assert.equal(target.walletOrigin, campaign.walletOrigin)
 })

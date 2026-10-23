@@ -37,7 +37,7 @@ function read(tier, f = fixture(tier)) {
 
 test("named deployment metrics must stay on the selected API", () => {
   const f = fixture("dev")
-  const expectedUsageUrl = "https://api.migration-a.dev.zk.money/v1/usage"
+  const expectedUsageUrl = "https://api.migration-a.playground.zk.money/v1/usage"
   const options = { expectedUsageUrl }
   assert.throws(() => validateWalletConfig("dev", f.api, f.proxy, options), /proxy/)
   const routes = JSON.parse(f.proxy.PROXY_ROUTES)

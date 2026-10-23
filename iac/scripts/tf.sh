@@ -25,7 +25,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../.github/scripts/target-env.sh" "${E
 ENV="${TARGET_ENVIRONMENT}"
 
 case "$ENV" in
-  dev | staging | prod) ;;
+  dev | staging | prod | playground) ;;
   *)
     echo "unknown environment: $ENV (dev|staging|prod)" >&2
     exit 1
@@ -48,13 +48,16 @@ case "$ENV" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging) BUCKET="obsidion-tfstate-staging" ;;
   prod) BUCKET="obsidion-tfstate-prod" ;;
+  playground) BUCKET="${PLAYGROUND_STATE_BUCKET:?}" ;;
 esac
 
+DIR="$REPO_ROOT/iac/$(jq -r .terraformRoot "${TARGET_FILE}")"
 KEY="$(jq -r .stateKey "${TARGET_FILE}")"
 if [ -n "${TARGET_INSTALLATION}" ]; then
   export TF_VAR_installation="${TARGET_INSTALLATION}"
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
-  export TF_VAR_installation_registration_mode="${INSTALLATION_REGISTRATION_MODE}"
+  export TF_VAR_aws_account_id="${PLAYGROUND_AWS_ACCOUNT_ID:?}"
+  export TF_VAR_aws_region="${AWS_REGION}"
   export TF_VAR_installation_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
 fi
 export TF_DATA_DIR=".terraform-${TARGET_PROFILE_PREFIX}"
@@ -77,6 +80,9 @@ case "$CMD" in
     ;;
   plan | apply | destroy | refresh | import | console)
     shift
+    if [ "$ENV" = playground ]; then
+      exec terraform "$CMD" "$@"
+    fi
     exec terraform "$CMD" -var "environment=$ENV" "$@"
     ;;
   *)

@@ -1,29 +1,8 @@
-import { readFileSync, readdirSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { createHash } from "node:crypto"
 
-type Json = Record<string, any>
-
-function object(value: unknown, label: string): Json {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error(`${label} must be an object`)
-  return value as Json
-}
-
-function text(value: unknown, pattern: RegExp, label: string): string {
-  if (typeof value !== "string" || !pattern.test(value)) throw new Error(`Invalid ${label}`)
-  return value
-}
-
-function url(value: unknown, label: string): string {
-  const parsed = new URL(text(value, /^https:\/\/[^\s]+$/, label))
-  if (parsed.username || parsed.password || parsed.hash || parsed.search)
-    throw new Error(`Invalid ${label}`)
-  return parsed.toString().replace(/\/$/, "")
-}
-
-const slug = /^[a-z](?:[a-z0-9-]{0,18}[a-z0-9])?$/
-const hash = /^[a-f0-9]{40}$/
-const nonzeroAddress = /^0x(?!0{40}$)[a-fA-F0-9]{40}$/
+type Values = Record<string, string | undefined>
 
 export function generationForSource(root: string): string {
   const pkg = JSON.parse(readFileSync(join(root, "packages/contracts/package.json"), "utf8"))
@@ -34,7 +13,8 @@ export function generationForSource(root: string): string {
   return `v${major}`
 }
 
-export interface ResolvedTarget extends Json {
+export interface ResolvedTarget {
+  [key: string]: any
   target: string
   environment: string
   installation: string | null
@@ -46,119 +26,84 @@ export interface ResolvedTarget extends Json {
   awsRegion: string
 }
 
+function endpoint(value: string | undefined, label: string): string | undefined {
+  if (!value) return undefined
+  const url = new URL(value)
+  if (url.protocol !== "https:" || url.username || url.password || /[\r\n]/.test(value))
+    throw new Error(`Invalid ${label}`)
+  return value.replace(/\/$/, "")
+}
+
 export function resolveTarget(
   root: string,
   selection: string,
   generation?: string,
+  env: Values = process.env,
 ): ResolvedTarget {
-  const match = /^(dev|staging|prod)(?:\/([a-z0-9-]+))?$/.exec(selection)
-  if (!match) throw new Error("Target must be dev, staging, prod, or dev/<installation>")
-  const environment = match[1]!
-  const installation = match[2] === "default" ? undefined : match[2]
-  if (
-    installation &&
-    (environment !== "dev" || !slug.test(installation) || installation.length > 20)
-  ) {
-    throw new Error("Named installations require dev and a lowercase slug of at most 20 characters")
-  }
-  const base = object(
-    JSON.parse(readFileSync(join(root, `targets/${environment}.json`), "utf8")),
-    "environment",
-  )
-  text(base.awsAccountId, /^\d{12}$/, "AWS account")
-  text(base.awsRegion, /^[a-z]{2}-[a-z]+-\d$/, "AWS region")
-  const selectedGeneration = generation ?? generationForSource(root)
-  text(selectedGeneration, /^v[56]$/, "generation")
-  const target = installation ? `${environment}/${installation}` : environment
-  const common = {
-    ...base,
-    awsAccountId: base.awsAccountId as string,
-    awsRegion: base.awsRegion as string,
-    target,
-    environment,
-    installation: installation ?? null,
-    generation: selectedGeneration,
-    profilePrefix: installation ? `${environment}-${installation}` : environment,
-    resourcePrefix: `obsidion-${environment}${installation ? `-${installation}` : ""}`,
-    stateBucket: environment === "dev" ? "zkmoney-tfstate-dev" : `obsidion-tfstate-${environment}`,
-    stateKey: installation
-      ? `iac/envs/${environment}/deployments/${installation}/terraform.tfstate`
-      : `iac/envs/${environment}/app/terraform.tfstate`,
-    ssmPrefix: installation ? `${base.ssmPrefix}/deployments/${installation}` : base.ssmPrefix,
-  }
-  if (!installation) return common as ResolvedTarget
-  if (base.network !== "testnet") throw new Error("Named dev deployments require testnet")
-  const directory = join(root, "deployments/dev")
-  const document = object(
-    JSON.parse(readFileSync(join(directory, `${installation}.json`), "utf8")),
-    "installation",
-  )
-  if (document.schemaVersion !== 1 || document.installation !== installation)
-    throw new Error("Installation identity mismatch")
-  text(document.owner, /^\S.{0,119}$/, "installation owner")
-  const registrationMode = document.registrationMode ?? "campaign"
-  text(registrationMode, /^(campaign|test)$/, "registration mode")
-  const priority = document.listenerPriority
-  if (!Number.isInteger(priority) || priority < 1000 || priority > 49998)
-    throw new Error("listenerPriority must be 1000..49998")
-  const siblings = readdirSync(directory).filter(
-    (name) => name.endsWith(".json") && !name.endsWith(".example.json"),
-  )
-  for (const file of siblings) {
-    if (file === `${installation}.json`) continue
-    const other = JSON.parse(readFileSync(join(directory, file), "utf8"))
-    if (Math.abs(other.listenerPriority - priority) < 2)
-      throw new Error(`ALB priority overlaps ${file}`)
-  }
-  const binding = object(
-    object(document.generations, "generations")[selectedGeneration],
-    `${selectedGeneration} binding`,
-  )
-  const nodeUrl = url(binding.nodeUrl, "Aztec node URL")
-  const oxide = object(binding.oxide, "oxide binding")
-  const manifestUrl = url(oxide.manifestUrl, "Oxide manifest URL")
-  text(oxide.portal, nonzeroAddress, "Oxide portal")
-  text(oxide.expectedGitSha, hash, "Oxide source pin")
-  text(binding.rollupVersion, /^\d+$/, "rollup version")
-  text(binding.nameRegistry, nonzeroAddress, "installation NameRegistry")
-  for (const file of siblings) {
-    if (file === `${installation}.json`) continue
-    const other = JSON.parse(readFileSync(join(directory, file), "utf8"))
-    for (const otherBinding of Object.values(other.generations ?? {}) as Json[]) {
-      if (otherBinding.oxide?.portal?.toLowerCase() === oxide.portal.toLowerCase()) {
-        throw new Error(`Oxide portal is shared with sibling installation ${file}`)
-      }
-      if (otherBinding.nameRegistry?.toLowerCase() === binding.nameRegistry.toLowerCase()) {
-        throw new Error(`NameRegistry is shared with sibling installation ${file}`)
-      }
+  if (["dev", "staging", "prod"].includes(selection)) {
+    const base = JSON.parse(readFileSync(join(root, `targets/${selection}.json`), "utf8"))
+    return {
+      ...base,
+      target: selection,
+      environment: selection,
+      installation: null,
+      generation: generation ?? generationForSource(root),
+      profilePrefix: selection,
+      resourcePrefix: `obsidion-${selection}`,
+      stateBucket: selection === "dev" ? "zkmoney-tfstate-dev" : `obsidion-tfstate-${selection}`,
+      stateKey: `iac/envs/${selection}/app/terraform.tfstate`,
+      terraformRoot: "zkmoney-app",
     }
   }
-  const assets = binding.assets ?? []
-  if (!Array.isArray(assets)) throw new Error("assets must be an array")
-  for (const asset of assets) {
-    text(asset.symbol, /^[A-Za-z][A-Za-z0-9]{0,15}$/, "asset symbol")
-    text(asset.portal, nonzeroAddress, "asset portal")
-  }
-  const domain = `${installation}.dev.zk.money`
+  const installation = /^playground\/([a-z](?:[a-z0-9-]{0,18}[a-z0-9])?)$/.exec(selection)?.[1]
+  if (!installation)
+    throw new Error("Target must be dev, staging, prod, or playground/<installation>")
+  if (!/^\d{12}$/.test(env.PLAYGROUND_AWS_ACCOUNT_ID ?? ""))
+    throw new Error("PLAYGROUND_AWS_ACCOUNT_ID is required")
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.PLAYGROUND_STATE_BUCKET ?? ""))
+    throw new Error("PLAYGROUND_STATE_BUCKET is required")
+  const selectedGeneration = generation ?? env.MANIFEST_AZTEC_VERSION ?? generationForSource(root)
+  if (selectedGeneration !== generationForSource(root))
+    throw new Error("MANIFEST_AZTEC_VERSION must match the checked-out source generation")
+  const prefix = `playground-${installation}`
+  const domain = `${installation}.playground.zk.money`
+  const portal = env.OXIDE_PORTAL?.toLowerCase()
+  if (portal && !/^0x(?!0{40}$)[a-fA-F0-9]{40}$/.test(portal))
+    throw new Error("Invalid Oxide Portal")
+  const region = env.PLAYGROUND_AWS_REGION || "eu-west-2"
+  if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw new Error("Invalid playground AWS region")
+  // Two adjacent ALB priorities per installation. AWS reports a collision for the operator to resolve.
+  const listenerPriority =
+    1000 + (createHash("sha256").update(installation).digest().readUInt32BE(0) % 24000) * 2
   return {
-    ...common,
-    listenerPriority: priority,
-    owner: document.owner,
-    registrationMode,
+    target: selection,
+    environment: "playground",
+    installation,
+    generation: selectedGeneration,
+    profilePrefix: prefix,
+    resourcePrefix: `obsidion-${prefix}`,
+    ssmPrefix: `/obsidion/playground/deployments/${installation}`,
+    awsAccountId: env.PLAYGROUND_AWS_ACCOUNT_ID!,
+    awsRegion: region,
+    stateBucket: env.PLAYGROUND_STATE_BUCKET,
+    stateKey: `iac/envs/playground/deployments/${installation}/terraform.tfstate`,
+    terraformRoot: "playground-app",
+    network: "testnet",
     domain,
     walletOrigin: `https://wallet.${domain}`,
     passkeyRpId: domain,
     configProfileUrl: `https://cdn.${domain}/profiles/${selectedGeneration}/current.json`,
-    expectedProfileId: `${common.profilePrefix}-${selectedGeneration}`,
-    paylinkDomain: binding.paylinkDomain
-      ? url(binding.paylinkDomain, "paylink domain")
-      : `https://wallet.${domain}`,
-    oxide: { ...oxide, manifestUrl },
-    nodeUrl,
-    nameRegistry: binding.nameRegistry,
-    assets,
-    shared: { ...base.shared, rollupVersion: binding.rollupVersion },
-  } as ResolvedTarget
+    expectedProfileId: `${prefix}-${selectedGeneration}`,
+    paylinkDomain: `https://wallet.${domain}`,
+    listenerPriority,
+    registrationMode: "test",
+    assets: [],
+    l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+    shared: { l1ChainId: 11155111, xmtpEnv: "dev" },
+    nodeUrl: endpoint(env.NODE_URL, "Aztec node URL"),
+    v5ArchiveNodeUrl: endpoint(env.V5_ARCHIVE_NODE_URL, "v5 archive node URL"),
+    oxide: { manifestUrl: endpoint(env.OXIDE_MANIFEST_URL, "Oxide manifest URL"), portal },
+  }
 }
 
 export function targetEnvironment(target: ResolvedTarget): Record<string, string> {
@@ -171,24 +116,22 @@ export function targetEnvironment(target: ResolvedTarget): Record<string, string
   if (target.installation)
     Object.assign(values, {
       MANIFEST_AZTEC_VERSION: target.generation,
-      OXIDE_MANIFEST_URL: target.oxide.manifestUrl,
-      OXIDE_PORTAL: target.oxide.portal,
       PAYLINK_DOMAIN: target.paylinkDomain,
       VITE_CONFIG_PROFILE_URL: target.configProfileUrl,
       VITE_CONFIG_EXPECTED_PROFILE_ID: target.expectedProfileId,
-      VITE_PASSKEY_ENVIRONMENT: "dev",
+      VITE_PASSKEY_ENVIRONMENT: "playground",
       VITE_PASSKEY_INSTALLATION: target.installation,
       VITE_WALLET_URL: target.walletOrigin,
       VITE_ACCOUNT_SERVICE_URL: `https://account.${target.domain}`,
-      VITE_NODE_URL: target.nodeUrl,
+      VITE_NODE_URL: target.nodeUrl ?? "",
+      VITE_V5_ARCHIVE_NODE_URL: target.v5ArchiveNodeUrl ?? "",
       VITE_NETWORK: "testnet",
-      VITE_ACCOUNT_SERVICE_TEST_MODE: String(target.registrationMode === "test"),
-      VITE_ADMISSION_GATE: String(target.registrationMode !== "test"),
+      VITE_ACCOUNT_SERVICE_TEST_MODE: "true",
+      VITE_ADMISSION_GATE: "false",
       VITE_ZKMONEY_API_URL: "/svc/usage",
-      VITE_METRICS_ENVIRONMENT: "dev",
+      VITE_METRICS_ENVIRONMENT: "staging",
     })
-  for (const [key, value] of Object.entries(values)) {
-    if (/[\r\n]/.test(value)) throw new Error(`Multiline deployment input: ${key}`)
-  }
+  for (const value of Object.values(values))
+    if (/[\r\n]/.test(value)) throw new Error("Multiline deployment input")
   return values
 }

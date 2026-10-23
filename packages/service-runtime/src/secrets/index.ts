@@ -8,7 +8,7 @@
 
 import { SSMClient, GetParametersByPathCommand } from "@aws-sdk/client-ssm"
 
-export type SecretsEnvironment = "dev" | "staging" | "prod"
+export type SecretsEnvironment = "dev" | "staging" | "prod" | "playground"
 
 export interface LoadSecretsOptions {
   environment: SecretsEnvironment
@@ -26,8 +26,8 @@ export function pathPrefix(opts: LoadSecretsOptions): string {
   if (
     namespace !== root &&
     !(
-      opts.environment === "dev" &&
-      /^\/obsidion\/dev\/deployments\/[a-z][a-z0-9-]{0,19}$/.test(namespace)
+      opts.environment === "playground" &&
+      /^\/obsidion\/playground\/deployments\/[a-z][a-z0-9-]{0,19}$/.test(namespace)
     )
   ) {
     throw new Error("Secret namespace does not belong to this environment")

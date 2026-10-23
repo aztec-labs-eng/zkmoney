@@ -33,6 +33,21 @@ name: Deploy zkMoney
 on:
   workflow_call:
     inputs:
+      oxide_manifest_url:
+        required: false
+        type: string
+      oxide_portal:
+        required: false
+        type: string
+      manifest_aztec_version:
+        required: false
+        type: string
+      node_url:
+        required: false
+        type: string
+      v5_archive_node_url:
+        required: false
+        type: string
       target:
         required: true
         type: string
@@ -108,7 +123,7 @@ permissions:
 # have no other guard. The per-layer mutexes shared with deploy-backend and deploy-web-wallet sit
 # on the roll and publish jobs below.
 concurrency:
-  group: deploy-${{ startsWith(inputs.target, 'dev/') && 'dev' || inputs.target }}
+  group: deploy-${{ startsWith(inputs.target, 'playground/') && 'playground' || inputs.target }}
   cancel-in-progress: false
 
 env:
@@ -139,13 +154,29 @@ jobs:
           REF: ${{ github.ref }}
           TARGET: ${{ inputs.target }}
           BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
+          PLAYGROUND_NODE: ${{ inputs.node_url }}
+          PLAYGROUND_MANIFEST: ${{ inputs.oxide_manifest_url }}
+          PLAYGROUND_PORTAL: ${{ inputs.oxide_portal }}
+          PLAYGROUND_GENERATION: ${{ inputs.manifest_aztec_version }}
+          PLAYGROUND_ARCHIVE: ${{ inputs.v5_archive_node_url }}
+          DEPLOY_WEB: ${{ inputs.web_wallet }}
         run: |
-          if [ "$BOOTSTRAP_INFRA" = true ] && { [ "${TARGET%%/*}" != dev ] || [ "${{ inputs.infra }}" != true ] || [ "${{ inputs.backend }}" = true ]; }; then
-            echo "::error::bootstrap_infra requires dev infra without backend"
+          if [ "$BOOTSTRAP_INFRA" = true ] && { [ "${TARGET%%/*}" != dev ] && [ "${TARGET%%/*}" != playground ] || [ "${{ inputs.infra }}" != true ] || [ "${{ inputs.backend }}" = true ]; }; then
+            echo "::error::bootstrap_infra requires dev or playground infra without backend"
             exit 1
           fi
           case "$TARGET" in
-            dev|dev/*)
+            playground/*)
+              [[ "$REF" == refs/heads/* ]] || { echo "Playground requires a branch" >&2; exit 1; }
+              [[ "${TARGET#playground/}" =~ ^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$ ]] || { echo "Invalid installation name" >&2; exit 1; }
+              : "${PLAYGROUND_NODE:?node_url required}" "${PLAYGROUND_MANIFEST:?oxide_manifest_url required}" "${PLAYGROUND_PORTAL:?oxide_portal required}" "${PLAYGROUND_GENERATION:?manifest_aztec_version required}"
+              source_generation="$(node --input-type=module -e 'import { generationForSource } from "./packages/tooling/deployment-control/src/target.ts"; console.log(generationForSource(process.cwd()))')"
+              [ "$PLAYGROUND_GENERATION" = "$source_generation" ] || { echo "Generation must match the source branch" >&2; exit 1; }
+              if [ "$PLAYGROUND_GENERATION" = v6 ] && [ "$DEPLOY_WEB" = true ]; then
+                : "${PLAYGROUND_ARCHIVE:?v5_archive_node_url required for v6 migration}"
+              fi
+              ;;
+            dev)
               [[ "$REF" == refs/heads/* ]] || { echo "::error::dev requires a branch ref"; exit 1; }
               ;;
             staging) ;;
@@ -159,7 +190,7 @@ jobs:
               fi
               ;;
             *)
-              echo "::error::target must be dev, staging, or prod, got: $TARGET"
+              echo "::error::target must be dev, staging, prod, or playground/<installation>, got: $TARGET"
               exit 1
               ;;
           esac
@@ -173,8 +204,16 @@ jobs:
     needs: guard
     runs-on: ubuntu-latest
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') && 'dev' ||
-      inputs.target }}
+      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
+      'playground' || inputs.target }}
+    env:
+      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
+      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      NODE_URL: ${{ inputs.node_url }}
+      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 60
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
@@ -188,9 +227,9 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume:
-            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || (inputs.target == 'dev'
-            || startsWith(inputs.target, 'dev/')) && secrets.AWS_DEPLOY_ROLE_DEV ||
-            secrets.AWS_DEPLOY_ROLE_STAGING }}
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
@@ -199,16 +238,18 @@ jobs:
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           DEPLOY_BACKEND: ${{ inputs.backend }}
           DEPLOY_WEB: ${{ inputs.web_wallet }}
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          MANIFEST_AZTEC_VERSION:
+            ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
-          OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
-          OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
+          OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+          OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
         run: .github/scripts/deploy-gates.sh "${REQUESTED_TARGET}"
 
       - name: Verify the artifact-history base
         if: inputs.infra && inputs.contracts
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          MANIFEST_AZTEC_VERSION:
+            ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
         run: .github/scripts/publish-artifacts.sh preflight "${REQUESTED_TARGET}"
 
@@ -216,7 +257,8 @@ jobs:
         if: inputs.infra && inputs.contracts
         id: current-pointer
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          MANIFEST_AZTEC_VERSION:
+            ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
         run: .github/scripts/publish-manifest.sh snapshot-current "${REQUESTED_TARGET}"
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
@@ -235,10 +277,6 @@ jobs:
           fi
           scripts/deployctl infra deploy --target "${REQUESTED_TARGET}"
 
-      - name: Snapshot installation release
-        if: inputs.infra && inputs.web_wallet
-        run: .github/scripts/release-record.sh snapshot "${REQUESTED_TARGET}"
-
       # Read the service list after a first tier apply has published its facts.
       - name: Check the tier's service set
         env:
@@ -248,7 +286,8 @@ jobs:
       - name: Compose infra profile slice
         if: inputs.infra
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          MANIFEST_AZTEC_VERSION:
+            ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
         run: .github/scripts/publish-manifest.sh infra "${REQUESTED_TARGET}" "${{ github.sha }}"
 
@@ -359,8 +398,16 @@ jobs:
       fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
           || 'gantry-x64-8cpu' }}
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') && 'dev' ||
-      inputs.target }}
+      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
+      'playground' || inputs.target }}
+    env:
+      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
+      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      NODE_URL: ${{ inputs.node_url }}
+      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -383,9 +430,9 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume:
-            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || (inputs.target == 'dev'
-            || startsWith(inputs.target, 'dev/')) && secrets.AWS_DEPLOY_ROLE_DEV ||
-            secrets.AWS_DEPLOY_ROLE_STAGING }}
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -406,8 +453,16 @@ jobs:
     if: inputs.contracts
     runs-on: ubuntu-latest
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') && 'dev' ||
-      inputs.target }}
+      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
+      'playground' || inputs.target }}
+    env:
+      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
+      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      NODE_URL: ${{ inputs.node_url }}
+      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -439,9 +494,9 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume:
-            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || (inputs.target == 'dev'
-            || startsWith(inputs.target, 'dev/')) && secrets.AWS_DEPLOY_ROLE_DEV ||
-            secrets.AWS_DEPLOY_ROLE_STAGING }}
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # The infra slice composed by prepare; the contracts slice composes on top of it, so the
@@ -454,15 +509,17 @@ jobs:
 
       - name: Deploy contract graph + compose slice
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
-          OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
-          OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
+          MANIFEST_AZTEC_VERSION:
+            ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+          OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+          OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
         run: .github/scripts/contracts-stage.sh "${REQUESTED_TARGET}"
 
       - name: Prepare artifact release
         if: inputs.infra
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          MANIFEST_AZTEC_VERSION:
+            ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
         run: .github/scripts/publish-artifacts.sh prepare "${REQUESTED_TARGET}" "${{ github.sha }}"
 
@@ -485,8 +542,16 @@ jobs:
     if: inputs.web_wallet
     runs-on: ubuntu-latest
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') && 'dev' ||
-      inputs.target }}
+      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
+      'playground' || inputs.target }}
+    env:
+      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
+      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      NODE_URL: ${{ inputs.node_url }}
+      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 60
     steps:
       # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
@@ -501,7 +566,7 @@ jobs:
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
-          if [[ "$REQUESTED_TARGET" = dev/* ]]; then
+          if [[ "$REQUESTED_TARGET" = playground/* ]]; then
             [ -n "$S_L1" ] || { echo "::error::WEB_WALLET_L1_RPC_URL is unset"; exit 1; }
             exit 0
           fi
@@ -561,17 +626,18 @@ jobs:
           # The address source; the endpoint vars below are optional per-field overrides.
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
-          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          VITE_NODE_URL: ${{ inputs.node_url || secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT:
-            ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') &&
-            'dev' || inputs.target }}
+            ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/')
+            && 'playground' || inputs.target }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_METRICS_ENVIRONMENT:
-            ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') &&
-            'dev' || inputs.target }}
+            ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/')
+            && 'playground' || inputs.target }}
           VITE_APP_VERSION: ${{ github.sha }}
           # Contract artifacts ship without their debug data (vite.config.ts).
           STRIP_CONTRACT_DEBUG: "true"
@@ -627,8 +693,16 @@ jobs:
       'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') && 'dev' ||
-      inputs.target }}
+      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
+      'playground' || inputs.target }}
+    env:
+      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
+      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      NODE_URL: ${{ inputs.node_url }}
+      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 30
     outputs:
       version: ${{ steps.publish.outputs.version }}
@@ -642,9 +716,9 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume:
-            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || (inputs.target == 'dev'
-            || startsWith(inputs.target, 'dev/')) && secrets.AWS_DEPLOY_ROLE_DEV ||
-            secrets.AWS_DEPLOY_ROLE_STAGING }}
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -659,7 +733,8 @@ jobs:
       - name: Publish this deploy's version, leaving current alone
         id: publish
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          MANIFEST_AZTEC_VERSION:
+            ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
         run: |
           .github/scripts/publish-artifacts.sh publish "${REQUESTED_TARGET}" "${{ github.sha }}"
           .github/scripts/publish-manifest.sh finalize "${REQUESTED_TARGET}" "${{ github.sha }}"
@@ -678,8 +753,16 @@ jobs:
       'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') && 'dev' ||
-      inputs.target }}
+      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
+      'playground' || inputs.target }}
+    env:
+      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
+      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      NODE_URL: ${{ inputs.node_url }}
+      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     concurrency:
       group: deploy-backend-${{ inputs.target }}
       cancel-in-progress: false
@@ -694,9 +777,9 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume:
-            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || (inputs.target == 'dev'
-            || startsWith(inputs.target, 'dev/')) && secrets.AWS_DEPLOY_ROLE_DEV ||
-            secrets.AWS_DEPLOY_ROLE_STAGING }}
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll services
@@ -715,8 +798,16 @@ jobs:
       (!inputs.contracts || needs.contracts.result == 'success') }}
     runs-on: ubuntu-latest
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') && 'dev' ||
-      inputs.target }}
+      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
+      'playground' || inputs.target }}
+    env:
+      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
+      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      NODE_URL: ${{ inputs.node_url }}
+      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     concurrency:
       group: deploy-web-${{ inputs.target }}
       cancel-in-progress: false
@@ -731,9 +822,9 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume:
-            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || (inputs.target == 'dev'
-            || startsWith(inputs.target, 'dev/')) && secrets.AWS_DEPLOY_ROLE_DEV ||
-            secrets.AWS_DEPLOY_ROLE_STAGING }}
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -746,10 +837,6 @@ jobs:
         with:
           name: profile-contracts
           path: .deploy-state/profiles
-
-      - name: Validate installation release before publishing the wallet
-        if: inputs.infra && inputs.contracts
-        run: .github/scripts/release-record.sh validate "${REQUESTED_TARGET}"
 
       - name: Publish web wallet
         run: scripts/deployctl web deploy --target "${REQUESTED_TARGET}"
@@ -768,8 +855,16 @@ jobs:
       needs.publish-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment:
-      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'dev/') && 'dev' ||
-      inputs.target }}
+      ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
+      'playground' || inputs.target }}
+    env:
+      PLAYGROUND_AWS_ACCOUNT_ID: ${{ vars.PLAYGROUND_AWS_ACCOUNT_ID }}
+      PLAYGROUND_STATE_BUCKET: ${{ vars.PLAYGROUND_STATE_BUCKET }}
+      NODE_URL: ${{ inputs.node_url }}
+      OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
+      OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+      MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -781,9 +876,9 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume:
-            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || (inputs.target == 'dev'
-            || startsWith(inputs.target, 'dev/')) && secrets.AWS_DEPLOY_ROLE_DEV ||
-            secrets.AWS_DEPLOY_ROLE_STAGING }}
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
+            'playground/') && secrets.AWS_DEPLOY_ROLE_PLAYGROUND || inputs.target == 'dev' &&
+            secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # The contracts artifact contains both required profile slices.
@@ -806,13 +901,8 @@ jobs:
 
       - name: Promote — the single store write
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          MANIFEST_AZTEC_VERSION:
+            ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           EXPECTED_CURRENT_ETAG: ${{ needs.prepare.outputs.current_etag }}
         run: |
-          if [ "${{ inputs.web_wallet }}" = true ]; then
-            .github/scripts/release-record.sh validate "${REQUESTED_TARGET}"
-          fi
           PROMOTE=true .github/scripts/publish-manifest.sh finalize "${REQUESTED_TARGET}" "${{ github.sha }}"
-          if [ "${{ inputs.web_wallet }}" = true ]; then
-            .github/scripts/release-record.sh publish "${REQUESTED_TARGET}"
-          fi

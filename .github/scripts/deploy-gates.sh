@@ -27,11 +27,6 @@ layers=()
 [ "${#layers[@]}" -eq 0 ] || "${HERE}/publish-manifest.sh" preflight "${TARGET}" "${layers[@]}"
 
 source "${HERE}/target-env.sh" "${TARGET}"
-if [ -n "${TARGET_INSTALLATION}" ] && [ "${DEPLOY_WEB}" = true ] && [ "${DEPLOY_INFRA}${DEPLOY_CONTRACTS}" != falsefalse ]; then
-  [ "${DEPLOY_INFRA}${DEPLOY_CONTRACTS}${DEPLOY_BACKEND}" = truetruetrue ] || {
-    echo "A composed installation release requires infra, contracts, and the complete backend" >&2; exit 1;
-  }
-fi
 TIER="${TARGET_ENVIRONMENT}" TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")" iac/scripts/validate-secrets.sh
 
 # The deploy binds oxide's manifest accountFactory immutably into ClaimFPC; refuse before the
@@ -41,5 +36,4 @@ TIER="${TARGET_ENVIRONMENT}" TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FIL
 # gate loudly (the script's own :? expansion does), never skip it.
 if [ "${DEPLOY_CONTRACTS}" = true ] && [ "$(jq -r .network "${TARGET_FILE}")" != sandbox ]; then
   "${HERE}/check-manifest-factory.sh"
-  "${HERE}/contracts-binding.sh" check "${TARGET}"
 fi
