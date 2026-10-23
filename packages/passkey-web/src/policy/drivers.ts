@@ -8,7 +8,9 @@ import {
   extensionAnswersPasskeys,
 } from "../ceremony/passkeyCeremony.js"
 import { bytesToBase64Url } from "../ceremony/bytes.js"
+import type { BackupAddChoice } from "./backupAddOptions.js"
 import {
+  BACKUP_CANDIDATES,
   BACKUP_CREATION_HINTS,
   type BackupCandidates,
   type BackupPasskeyFacts,
@@ -43,6 +45,8 @@ import {
 import { creationProvenanceFor } from "./provenance.js"
 import { bitwardenLineFor } from "./refusalCopy.js"
 import {
+  LAPTOP_CREATION_HINTS,
+  LAPTOP_LOCAL_HINTS,
   checkAssertionRoute,
   checkCreationRoute,
   creationHintsFor,
@@ -358,6 +362,8 @@ export type BackupPasskeyCreationOptions = {
   userName: string
   /** The browser's claims: its OS decides the candidates, and the handle records them. */
   userAgent?: UserAgentInfo
+  /** Where the settings picker said the backup will live; absent sends a phone's request. */
+  choice?: BackupAddChoice
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** A test seam; production reads `BACKUP_CANDIDATES`. */
@@ -380,10 +386,40 @@ export type BackupPasskeyCreation = {
   facts: BackupPasskeyFacts
 }
 
+type BackupRequest = {
+  hints: readonly PasskeyHint[]
+  /** Only Proton Pass's pick reaches the wrapper the page's lock kept aside. */
+  extensionAllowed?: true
+  /** This device's own manager, as the handle and the deadline read it. */
+  local: boolean
+}
+
+/**
+ * The request a pick asks for. "This computer" names a security key so 1Password's extension stands
+ * aside, as a phone's request does; 1Password and Proton Pass name this device alone so the one
+ * picked answers. No pick is a phone's request.
+ */
+function backupRequestFor(choice: BackupAddChoice | undefined): BackupRequest {
+  switch (choice) {
+    case "1password":
+      return { hints: LAPTOP_LOCAL_HINTS, local: true }
+    case "proton":
+      return { hints: LAPTOP_LOCAL_HINTS, extensionAllowed: true, local: true }
+    case "phone":
+    case "phone-or-key":
+      return { hints: LAPTOP_CREATION_HINTS, local: false }
+    case "key":
+      return { hints: ["security-key"], local: false }
+    default:
+      return { hints: BACKUP_CREATION_HINTS, local: true }
+  }
+}
+
 /**
  * Create a backup passkey and return its PRF output, or refuse it with the credential forgotten.
- * The PRF and the user-verified flag are read from the same response: `hmac-secret` gives an
- * unverified read a different secret.
+ * The request follows the pick, and so does the follow-up read when creation returned no PRF: the
+ * manager that made the passkey is the one asked to read it. The PRF and the user-verified flag
+ * are read from the same response: `hmac-secret` gives an unverified read a different secret.
  */
 export async function runBackupPasskeyCreation(
   ceremony: PasskeyCeremony,
@@ -392,21 +428,24 @@ export async function runBackupPasskeyCreation(
   const { posture, rpId } = options
   const ending = options.signal ? { signal: options.signal } : {}
   const salts = await prfSalts()
+  const request = backupRequestFor(options.choice)
+  const timeoutMs = creationTimeoutMs(posture, request.local)
   let written: string | undefined
-  // No attachment: asking for this device would hide security keys where hints are ignored. A
-  // backup may live in an extension the page's lock kept aside; the account's own passkey never does.
+  // No attachment: asking for this device would hide security keys where hints are ignored.
   const created = await ceremony
     .create({
       rpId,
       rpName: options.rpName,
       userName: options.userName,
-      hints: BACKUP_CREATION_HINTS,
-      residentKey: residentKeyFor(posture, BACKUP_CREATION_HINTS),
-      extensionAllowed: true,
+      hints: request.hints,
+      residentKey: residentKeyFor(posture, request.hints),
+      ...(request.extensionAllowed ? { extensionAllowed: true } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       provenance: creationProvenanceFor({
         posture,
         userAgent: options.userAgent,
-        requested: posture === "laptop" ? "platform" : undefined,
+        requested: requestedAttachment(posture, request.local),
+        laptopHints: request.hints,
       }),
       onWritten: (id) => {
         written = id
@@ -432,7 +471,16 @@ export async function runBackupPasskeyCreation(
       { extraProviders: options.extraProviders, candidates: options.candidates },
     )
     const refusal = { providerName: providerNameFor(created.aaguid), userAgent: options.userAgent }
-    if (!admitted) throw new BackupPasskeyRefusedError("provider", refusal)
+    if (!admitted) {
+      const candidate = Object.hasOwn(
+        options.candidates ?? BACKUP_CANDIDATES,
+        providerSlugFor(created.aaguid),
+      )
+      throw new BackupPasskeyRefusedError("provider", {
+        ...refusal,
+        overQr: candidate && created.authenticatorAttachment === "cross-platform",
+      })
+    }
 
     let read = backupPrfFrom(created)
     let userVerified = created.userVerified
@@ -444,7 +492,7 @@ export async function runBackupPasskeyCreation(
             hints: ["security-key"] as const,
             ...(created.transports?.length ? { transports: created.transports } : {}),
           }
-        : { hints: posture === "laptop" ? BACKUP_CREATION_HINTS : undefined }
+        : { hints: posture === "laptop" ? request.hints : undefined }
       chained = await ceremony.assert({
         rpId,
         challenge,
