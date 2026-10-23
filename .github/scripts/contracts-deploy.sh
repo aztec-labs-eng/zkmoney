@@ -12,6 +12,10 @@
 #        contracts-deploy.sh <target> --preflight   resolve facts, slot, deploy params, and the
 #        oxide manifest's accountFactory, then stop — proves the deploy CAN start before anything
 #        upstream mutates (all deploy's gate)
+#        contracts-deploy.sh <target> --fund [--recipient <l2 address>]... [--amount <fee juice>]
+#                            [--threshold <fee juice>] [--slot <version>] [--dry-run]
+#        top up the slot's FPCs (or the named ones) through the deployer's fund run instead of
+#        walking the graph; same secrets, same resume state, no envelope
 #
 # The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
 #   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
@@ -25,15 +29,23 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 shift
-slot="" dry_run=false preflight=false
+slot="" dry_run=false preflight=false fund=false amount="" threshold=""
+recipients=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --preflight) preflight=true; shift ;;
+    --fund) fund=true; shift ;;
+    --recipient) recipients+=("${2:?--recipient needs a value}"); shift 2 ;;
+    --amount) amount="${2:?--amount needs a value}"; shift 2 ;;
+    --threshold) threshold="${2:?--threshold needs a value}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
+if [ "${fund}" != true ] && { [ "${#recipients[@]}" -gt 0 ] || [ -n "${amount}${threshold}" ]; }; then
+  echo "--recipient, --amount and --threshold apply to --fund only" >&2; exit 1
+fi
 
 TARGET_FILE="targets/${TARGET}.json"
 [ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
@@ -71,8 +83,9 @@ SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 
 # Deploy secrets: SSM → this process's environment, via fetch-deploy-params.sh writing a private temp
 # file that is parsed (not sourced) and deleted. Values are never echoed. CLAIM_FPC_PASSWORD is
-# required: every run walks the full step graph, ClaimFPC included. The tier's one L1 RPC / node URL
-# is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
+# required: every deploy walks the full step graph, ClaimFPC included (the fund run leaves it
+# unread). The tier's one L1 RPC / node URL is aliased onto both per-network env slots deploy.ts
+# reads — the unused network's slot is inert.
 env_file="$(mktemp)"
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ ADMIN_SECRET_KEY
@@ -133,9 +146,16 @@ fi
 
 args=(--network "${NETWORK}" --version "${SLOT}")
 [ "${dry_run}" != true ] || args+=(--dryRun)
+script=scripts/deploy.ts
+if [ "${fund}" = true ]; then
+  script=scripts/fund.ts
+  for r in ${recipients[@]+"${recipients[@]}"}; do args+=(--recipient "${r}"); done
+  [ -z "${amount}" ] || args+=(--amount "${amount}")
+  [ -z "${threshold}" ] || args+=(--threshold "${threshold}")
+fi
 
 status=0
-(cd packages/tooling/l2-contracts-deployer && pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
+(cd packages/tooling/l2-contracts-deployer && pnpm exec tsx "${script}" "${args[@]}") || status=$?
 
 if [ "${dry_run}" = true ]; then
   exit "${status}"

@@ -23,6 +23,10 @@ Usage: scripts/deployctl <layer> <action> --target <target>
   backend deploy    --target dev|staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target dev|staging|prod [--slot <version>] [--dry-run]
                     always the full contract graph; the on-chain inventory decides what deploys
+  contracts fund    --target dev|staging|prod [--recipient <l2 address>]... [--amount <fee juice>]
+                    [--threshold <fee juice>] [--slot <version>] [--dry-run]
+                    top up the slot's FPCs — PasswordFPC, ClaimFPC and (off mainnet) SponsorFPC —
+                    or only the named ones; no graph walk, no profile write
   web deploy        --target dev|staging|prod
                     publish packages/web-wallet/dist to the tier's CDN + roll the /svc proxy code
                     (build the bundle first; not part of 'all deploy')
@@ -49,9 +53,14 @@ layer="$1" action="$2"; shift 2
 
 target="" pr="" root=zkmoney-app dry_run=false services="" slot="" build_only=false roll_only=false
 skip_infra=false skip_contracts=false skip_backend=false promote=false web=false bootstrap_generation=false
+amount="" threshold=""
+recipients=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
+    --recipient) recipients+=("${2:?--recipient needs a value}"); shift 2 ;;
+    --amount) amount="${2:?--amount needs a value}"; shift 2 ;;
+    --threshold) threshold="${2:?--threshold needs a value}"; shift 2 ;;
     --pr) pr="${2:?--pr needs a value}"; shift 2 ;;
     --root) root="${2:?--root needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
@@ -76,6 +85,8 @@ done
   die "--root applies to 'infra plan', not '${layer} ${action}'"
 [ "${bootstrap_generation}" = false ] || [ "${layer} ${action}" = "all deploy" ] ||
   die "--bootstrap-generation applies to 'all deploy', not '${layer} ${action}'"
+[ "${#recipients[@]}" -eq 0 ] && [ -z "${amount}${threshold}" ] || [ "${layer} ${action}" = "contracts fund" ] ||
+  die "--recipient, --amount and --threshold apply to 'contracts fund', not '${layer} ${action}'"
 target_file="targets/${target}.json"
 [ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
 
@@ -155,6 +166,20 @@ case "${layer} ${action}" in
     args=("${target}")
     [ -z "${slot}" ] || args+=(--slot "${slot}")
     [ "${dry_run}" != true ] || args+=(--dry-run)
+    exec .github/scripts/contracts-deploy.sh "${args[@]}"
+    ;;
+  "contracts fund")
+    [ -z "${pr}${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+      [ "${skips}" = falsefalsefalsefalsefalse ] ||
+      die "'contracts fund' takes only --target, --slot, --recipient, --amount, --threshold, and --dry-run"
+    need pnpm
+    check_aws_account
+    args=("${target}" --fund)
+    [ -z "${slot}" ] || args+=(--slot "${slot}")
+    [ "${dry_run}" != true ] || args+=(--dry-run)
+    for r in ${recipients[@]+"${recipients[@]}"}; do args+=(--recipient "${r}"); done
+    [ -z "${amount}" ] || args+=(--amount "${amount}")
+    [ -z "${threshold}" ] || args+=(--threshold "${threshold}")
     exec .github/scripts/contracts-deploy.sh "${args[@]}"
     ;;
   "web deploy")

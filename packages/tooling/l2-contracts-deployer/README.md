@@ -15,6 +15,10 @@ export CLAIM_FPC_PASSWORD="..."
 export OXIDE_MANIFEST_URL="https://..."
 export OXIDE_PORTAL="0x..."
 pnpm run:deploy -n testnet
+
+# Top the slot's FPCs up without deploying (same secrets minus the OIDC and ClaimFPC ones)
+pnpm run:fund -n testnet
+pnpm run:fund -n testnet --recipient 0x1e19... --amount 50   # one named FPC, 50 fee juice
 ```
 
 A manual run loads `.env` from this directory; `.env.example` lists the keys and the table below describes them. In CI the secrets come from SSM through `.github/scripts/contracts-deploy.sh`; never commit a real key.
@@ -73,7 +77,8 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec/aztec
 | `OXIDE_PORTAL`                           | Portal of the manifest entry to pin                            | Always                                               |
 | `L1_PRIVATE_KEY`                         | L1 private key for fee bridging                                | For testnet/mainnet                                  |
 | `FPC_PASSWORD`                           | PasswordFPC secret (≤31 printable ASCII; baked immutably)      | For testnet/mainnet                                  |
-| `CLAIM_FPC_PASSWORD`                     | ClaimFPC configure password                                    | For testnet/mainnet (sandbox has a built-in default) |
+| `CLAIM_FPC_PASSWORD`                     | ClaimFPC configure password                                    | For testnet/mainnet deploys (sandbox has a built-in default); not the fund run |
+| `FPC_FEE_JUICE_AMOUNT` / `FPC_MIN_BALANCE` | Default FPC float and threshold (wei)                        | Optional                                             |
 | `CLAIM_FPC_DOMAIN_OWNER_PUBKEY`          | Domain-owner pubkey bound into the ClaimFPC config             | One of the domain-owner sources                      |
 | `CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN`     | KMS key the pubkey is read from                                | One of the domain-owner sources                      |
 | `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY` | Locally held domain-owner key (sandbox)                        | One of the domain-owner sources                      |
@@ -97,7 +102,15 @@ There is nothing to force: a contract's address is deterministic in (artifact, c
 
 ### Fee payment
 
-Sandbox deploys pay through Aztec's canonical SponsoredFPC (free in sandbox). Testnet/mainnet deploys pay through `passwordFPC`, which the run bootstraps before the step graph: fee juice is bridged from L1 (`L1_PRIVATE_KEY`) to the FPC's counterfactual address, and one batch claims it and deploys the contract, paid for by the contract being deployed. The admin signs every deploy transaction and holds no fee juice. `passwordFPC` is therefore not a step in the table above, and is not topped up by the deploy at all: a dry reserve fails the run rather than bridging, since nobody runs a deploy in order to refill an FPC. The contract carries a `refuel` entrypoint for an operator top-up tool. The remaining `fund:*` steps bridge a float into each other FPC; mainnet deliberately leaves `sponsorFPC` unfunded.
+Sandbox deploys pay through Aztec's canonical SponsoredFPC (free in sandbox). Testnet/mainnet deploys pay through `passwordFPC`, which the run bootstraps before the step graph: fee juice is bridged from L1 (`L1_PRIVATE_KEY`) to the FPC's counterfactual address, and one batch claims it and deploys the contract, paid for by the contract being deployed. The admin signs every deploy transaction and holds no fee juice. `passwordFPC` is therefore not a step in the table above, and is not topped up by the deploy at all: a dry reserve fails the run rather than bridging, since nobody runs a deploy in order to refill an FPC. Refilling it is the fund run's job (below). The remaining `fund:*` steps bridge a float into each other FPC; mainnet deliberately leaves `sponsorFPC` unfunded.
+
+### Funding without deploying
+
+`pnpm run:fund` (`scripts/fund.ts`, on `src/fund.ts`) tops the slot's FPCs up and nothing else: no graph walk, no OIDC seeding, no envelope. Without `--recipient` it keeps the slot's `passwordFPC`, `claimFpc` and (off mainnet) `sponsorFPC` at the floats the deploy bridges, each only when its public fee-juice balance is below that FPC's threshold. `--recipient <address>` (repeatable) names FPCs instead — a retired ClaimFPC generation, or one from another slot — sized by `--amount` / `--threshold` (whole fee juice) or the default float. Every recipient must already be live on chain; the run refuses an address with no contract rather than strand the juice.
+
+`passwordFPC` refuels itself: the run bridges to its address and sends the contract's `refuel`, which claims the deposit and pays for the claim out of it — the one thing that works at a balance of zero. The other FPCs are funded through the framework's fund steps, paid for through `passwordFPC` (sandbox: the canonical SponsoredFPC), so a run that names other FPCs still needs a non-empty `passwordFPC`. Both paths record their bridge claims in the deploy's own `.deploy-state/<network>/` files, so an interrupted claim resumes on the next run of either, and a deposit a bootstrap left unconsumed is consumed here.
+
+In CI, **Fund FPCs** (`.github/workflows/fund-fpcs.yml`) dispatches this for dev and staging with the tier's deploy secrets; from a workstation it is `scripts/deployctl contracts fund --target <tier>`. Mainnet runs `pnpm run:fund:mainnet` with the operator's funded key, the way it is deployed.
 
 An interrupted L1→L2 bridge claim resumes from `.deploy-state/<network>/state.json` in this package for the graph's own bridges and from `passwordFpcBootstrap.json` beside it for the bootstrap's (both gitignored); CI round-trips them through S3. The bootstrap's record is a marker before the L1 send and the claim once it mines, so a crash in between strands that deposit and the next run refuses until an operator clears the marker; every record is checked against the fee-juice message nullifier, and one that is still live — for this FPC once it is whole, for another address, or for another chain — refuses the run by name rather than being dropped. A run moves either file over once from an older checkout's `packages/backend/.deploy-state`, and refuses when a file exists in two places.
 
@@ -109,7 +122,7 @@ Re-running is safe at any time: the on-chain inventory decides whether a step de
 
 ## Tests
 
-`pnpm test` runs the sandbox-free suite. `pnpm test:fpc` runs the FPC helper integration tests against a running sandbox.
+`pnpm test` runs the sandbox-free suite. `pnpm test:fpc` runs the FPC helper integration tests (bootstrap, refuel, bridging) against a running sandbox.
 
 ## Troubleshooting
 

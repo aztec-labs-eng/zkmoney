@@ -136,11 +136,12 @@ oxide's env-registry manifest at runtime.
   before the L1 send and the claim once it mines: a run that finds a marker refuses rather than
   bridging again — check the funder's L1 history, then clear the record, writing the deposit off if
   one was broadcast, since the marker holds no secret. A record whose claim is still unconsumed
-  refuses too: consume it (the operator `refuel` tool) or clear it deliberately. An instance whose
-  bootstrap claimed and then failed is left funded and unpublished; completing it needs that same
-  tool, and a fresh `--version` slot is the workaround. The deploy creates it but never
-  refills it — a dry reserve fails the run — so `FPC_PASSWORD` is required on testnet and mainnet,
-  and a job that only needs to cover fees can be handed `FPC_PASSWORD` and nothing else.
+  refuses too: consume it (`pnpm run:fund:mainnet`, which sends the FPC's `refuel`) or clear it
+  deliberately. An instance whose bootstrap claimed and then failed is left funded and unpublished;
+  nothing completes it, and a fresh `--version` slot is the workaround. The deploy creates it but
+  never refills it — a dry reserve fails the run — so `FPC_PASSWORD` is required on testnet and
+  mainnet, and a job that only needs to cover fees can be handed `FPC_PASSWORD` and nothing else.
+  Refill it, and the other FPCs, with `pnpm run:fund:mainnet` (see [Funding sizes](#funding-sizes)).
 - **There is no account recovery entrypoint.** The account contract has no path that enrolls a
   signing key by master-key knowledge; nothing here depends on `sponsorFPC` for it.
 
@@ -197,6 +198,17 @@ The deployer EOA must hold:
 
 Onboarding gas is Pimlico's: we cap it with a sponsorship policy in the Pimlico dashboard, so no
 on-chain float or deposit is funded here.
+
+### Topping up later
+
+The deploy funds each FPC once. When a reserve runs low, fund it without deploying:
+
+```sh
+pnpm run:fund:mainnet --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc>   # the slot's passwordFPC + claimFpc, at the deploy's floats
+pnpm run:fund:mainnet --recipient <fpc address> --amount 100 ...             # one named FPC, 100 fee juice
+```
+
+Same keys as the deploy minus the OIDC and ClaimFPC ones: `ADMIN_SECRET_KEY`, `L1_PRIVATE_KEY` (holding the fee-juice asset), `FPC_PASSWORD`, and the oxide manifest pointer unless `--recipient` names every FPC. `passwordFPC` claims its own deposit through `refuel`; the rest pay their claims through it. Mainnet never funds `sponsorFPC`, named or not.
 
 ## Hand off
 

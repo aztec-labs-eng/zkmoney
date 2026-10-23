@@ -17,8 +17,10 @@ reserved for development and sandbox use.
 
 `oidc-jwk-cron` uses the password-gated PasswordFPC to pay for OidcKeyRegistry updates, and on
 testnet+ PasswordFPC also pays for the contract deploy itself — bootstrapped ahead of the deploy
-graph so the deploy admin, a governance key, never holds fee juice. PasswordFPC is otherwise outside
-the scope of this document. See the
+graph so the deploy admin, a governance key, never holds fee juice. Its reserve, and the other FPCs'
+floats, are topped up by the deployer's fund run (`pnpm run:fund`; the **Fund FPCs** workflow on dev
+and staging) — see [Funding without deploying](../../packages/tooling/l2-contracts-deployer/README.md#funding-without-deploying).
+PasswordFPC is otherwise outside the scope of this document. See the
 [JWK cron fee setup](../../packages/backend/oidc-jwk-cron/jwk-cron.ts#L113) and
 [PasswordFPC contract](../../packages/contracts/contracts/fee_paying/password_fpc/src/main.nr).
 

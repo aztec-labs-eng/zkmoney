@@ -27,7 +27,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ContractBase } from "@aztec/aztec.js/contracts"
 import type { Wallet } from "@aztec/aztec.js/wallet"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
 import { runDeployment } from "@aztec/aztec/deploy"
 import type {
   Ctx,
@@ -40,7 +39,6 @@ import type {
 import {
   DEFAULT_CONTRACTS,
   Network,
-  L1_RPC_URL,
   createNode,
   getHardcodedArtifact,
   SponsorFPCContract,
@@ -55,13 +53,9 @@ import {
   getBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
-  AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
-  L1_CHAIN_ID,
-  MAINNET_CLAIM_FPC_FLOAT,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
-  TESTNET_NODE_URL,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
@@ -77,6 +71,16 @@ import {
   resolveDomainOwnerPubKey,
 } from "./claimFpcConfig.js"
 import type { DeployOptions } from "./deploy.types.js"
+import {
+  claimFpcFloat,
+  DEFAULT_FPC_FLOAT,
+  FPC_FEE_JUICE_AMOUNT,
+  FPC_MAX_FEE,
+  FPC_MIN_BALANCE,
+  resolveChainEnv,
+  slotSalt,
+  type ChainEnv,
+} from "./deployEnv.js"
 import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
@@ -97,52 +101,7 @@ import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPa
 import dotenv from "dotenv"
 dotenv.config()
 
-// Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
-const NETWORK_DEFAULTS = {
-  sandbox: {
-    nodeUrl: AZTEC_NODE_URL,
-    l1RpcUrl: L1_RPC_URL.LOCAL,
-    l1ChainId: L1_CHAIN_ID.LOCAL,
-  },
-  testnet: {
-    nodeUrl: TESTNET_NODE_URL,
-    l1RpcUrl: process.env.L1_RPC_URL_TESTNET || L1_RPC_URL.SEPOLIA,
-    l1ChainId: L1_CHAIN_ID.SEPOLIA,
-  },
-  mainnet: {
-    nodeUrl: process.env.NODE_URL_MAINNET || "",
-    l1RpcUrl: process.env.L1_RPC_URL_MAINNET || "",
-    l1ChainId: L1_CHAIN_ID.MAINNET,
-  },
-} as const
-
-// Generous per-tx fee ceiling for the FPCs' immutable max_fee constructor arg: it must clear the
-// inflated gas limits of the wallet's fee-estimation pass, so it is a sanity ceiling rather than a
-// tight drain bound. Drain protection rests on each FPC's own gate.
-const FPC_MAX_FEE = 1000000000000000000000n // 1e21
-
-// FPC float: bridged into each FPC when its public balance drops below the threshold.
-const FPC_FEE_JUICE_AMOUNT = process.env.FPC_FEE_JUICE_AMOUNT
-  ? BigInt(process.env.FPC_FEE_JUICE_AMOUNT)
-  : 1000n * 10n ** 18n
-const FPC_MIN_BALANCE = process.env.FPC_MIN_BALANCE
-  ? BigInt(process.env.FPC_MIN_BALANCE)
-  : 100n * 10n ** 18n
-
-// ClaimFPC float off sandbox: skim refuels are the funding path past bootstrap, so testnet gets a
-// deliberately small float — it drains within hours of real use, which is what exercises the refuel
-// race on staging. Mainnet gets a launch-sized float. The threshold sits under the float so re-runs
-// skip instead of stacking a float each run. Sandbox keeps the fat defaults — its e2e suites spend
-// from the deployed FPC and have no skim pool to refuel from.
-const TESTNET_CLAIM_FPC_FEE_JUICE_AMOUNT = 100n * 10n ** 18n
-const CLAIM_FPC_MIN_BALANCE = 10n * 10n ** 18n
-
 const MAX_KEYS_PER_ISSUER = 10
-
-/** Per-slot address space: the deploy salt is a pure function of the registry slot. */
-export function slotSalt(version: string): Fr {
-  return sha256ToField([Buffer.from(`obsidion-deploy-slot:${version}`)])
-}
 
 /** Adapts a codegen'd contract class (whose `.at` takes the artifact) to the framework's shape. */
 function generated<T extends ContractBase>(
@@ -163,58 +122,14 @@ function padJwkIds(jwkIds: bigint[]): bigint[] {
   return [...jwkIds, ...Array(MAX_KEYS_PER_ISSUER - jwkIds.length).fill(0n)]
 }
 
-interface ResolvedEnv {
-  nodeUrl: string
-  l1RpcUrl: string
-  l1ChainId: number
-  adminSecretKey: Fr
-  l1FunderKey?: Hex
+interface ResolvedEnv extends ChainEnv {
   googleClientIds: string[]
   appleAud: string
 }
 
 function resolveEnv(options: DeployOptions): ResolvedEnv {
   const { network } = options
-  const networkDefaults = NETWORK_DEFAULTS[network]
-
-  const nodeUrl = options.nodeUrl ?? networkDefaults.nodeUrl
-  if (!nodeUrl) {
-    throw new Error(
-      `Aztec node URL is not configured for network=${network}. Pass --nodeUrl — mainnet has no ` +
-        `default node until oxide's mainnet deployment is live.`,
-    )
-  }
-
-  const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
-  if (!l1RpcUrl) {
-    const envVar = network === Network.MAINNET ? "L1_RPC_URL_MAINNET" : "L1_RPC_URL_TESTNET"
-    throw new Error(
-      `L1 RPC URL is not configured for network=${network}. Set ${envVar} in env (or pass ` +
-        `--l1RpcUrl). Mainnet has no public fallback — provide your own private endpoint. ` +
-        `Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
-    )
-  }
-  const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
-
-  // ADMIN_SECRET_KEY must come from env; we won't auto-generate (leaks to logs).
-  if (!options.adminSecretKey && !process.env.ADMIN_SECRET_KEY) {
-    throw new Error(
-      "ADMIN_SECRET_KEY is required. Generate one out-of-band (e.g. `openssl rand -hex 32`) " +
-        "and provide it via env or the configured secret manager.",
-    )
-  }
-  const adminSecretKey = options.adminSecretKey ?? Fr.fromString(process.env.ADMIN_SECRET_KEY!)
-
-  // Off sandbox every bridge (admin fee juice + FPC floats) signs with this key; on sandbox the
-  // framework defaults to anvil's dev key and the fee-asset faucet.
-  let l1FunderKey: Hex | undefined
-  if (network !== Network.SANDBOX) {
-    const raw = process.env.L1_PRIVATE_KEY
-    if (!raw) {
-      throw new Error("L1_PRIVATE_KEY env is required for testnet/mainnet fee-juice bridging")
-    }
-    l1FunderKey = (raw.startsWith("0x") ? raw : `0x${raw}`) as Hex
-  }
+  const chain = resolveChainEnv(options)
 
   // Network-specific Google client env vars. Three-way so a mainnet deploy doesn't register
   // against the testnet Google client; the generic (unsuffixed) var remains the final fallback.
@@ -223,8 +138,8 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
     (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
       : network === Network.MAINNET
-      ? process.env.GOOGLE_CLIENT_ID_MAINNET
-      : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
+        ? process.env.GOOGLE_CLIENT_ID_MAINNET
+        : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
   const googleClientIds = parseGoogleClientIds(googleClientIdEnv)
   if (googleClientIds.length === 0) {
@@ -232,11 +147,7 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
   }
 
   return {
-    nodeUrl,
-    l1RpcUrl,
-    l1ChainId,
-    adminSecretKey,
-    l1FunderKey,
+    ...chain,
     googleClientIds,
     appleAud: process.env.APPLE_AUD || "xyz.obsidion.mobile",
   }
@@ -311,9 +222,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
       : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
-    network,
-  )
+  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } =
+    await loadOxideTupleForDeploy(network)
   const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
   // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
@@ -449,12 +359,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     "fund:claimFpc": {
       kind: "fund",
       recipient: (r) => r.contract("claimFpc"),
-      threshold: isSandbox ? FPC_MIN_BALANCE : CLAIM_FPC_MIN_BALANCE,
-      amount: isSandbox
-        ? FPC_FEE_JUICE_AMOUNT
-        : network === Network.MAINNET
-        ? MAINNET_CLAIM_FPC_FLOAT
-        : TESTNET_CLAIM_FPC_FEE_JUICE_AMOUNT,
+      ...claimFpcFloat(network),
       from: (r) => r.account("admin"),
       ...l1,
     },
@@ -515,16 +420,15 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           "fund:sponsorFPC": {
             kind: "fund",
             recipient: (r) => r.contract("sponsorFPC"),
-            threshold: FPC_MIN_BALANCE,
-            amount: FPC_FEE_JUICE_AMOUNT,
+            ...DEFAULT_FPC_FLOAT,
             from: (r) => r.account("admin"),
             ...l1,
           } satisfies StepSpec,
         }
       : {}),
     // PasswordFPC is not in the graph: it pays for this deploy, so it has to exist before the
-    // framework resolves fees. It is bootstrapped above; refilling a live one is an operator
-    // action, not something this run does.
+    // framework resolves fees. It is bootstrapped above; refilling a live one is the fund run's
+    // job (fund.ts), not something this run does.
   }
 
   // ─── Catalog: the instances this run deploys — the envelope's addresses come from it ───

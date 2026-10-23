@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     "./cli": "./scripts/deploy.ts",
+    "./fund": "./scripts/fund.ts",
     "./fpc": "./src/fpc/index.ts"
   },
   "scripts": {
@@ -17,6 +18,9 @@
     "run:deploy": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts",
     "run:deploy:testnet": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts --network testnet",
     "run:deploy:mainnet": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts --network mainnet",
+    "run:fund": "pnpm --workspace-root build:service-runtime && tsx scripts/fund.ts",
+    "run:fund:testnet": "pnpm --workspace-root build:service-runtime && tsx scripts/fund.ts --network testnet",
+    "run:fund:mainnet": "pnpm --workspace-root build:service-runtime && tsx scripts/fund.ts --network mainnet",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts"
   },
   "dependencies": {

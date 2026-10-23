@@ -205,6 +205,17 @@ TIER=$ENV iac/scripts/validate-secrets.sh                          # the same ch
 
 Then [re-roll](#re-roll-a-service) the service that reads it. Details, and how to add a new secret: [Secrets](../secrets/README.md).
 
+## Fund an FPC
+
+The L2 fee-paying contracts hold bridged fee juice and run down with use. ClaimFPC refuels itself from Oxide's deposit and withdrawal skim once wallets are active; the PasswordFPC (pays the deploy and the JWK cron) and SponsorFPC do not. A deploy tops up the ones it owns but never the PasswordFPC, and nobody deploys in order to refill, so fund directly:
+
+| Tier | How |
+| --- | --- |
+| dev, staging | Dispatch **Fund FPCs** with `target=<env>`. Leave `recipient` empty to keep the slot's PasswordFPC, ClaimFPC and SponsorFPC at the deploy's floats; set it to one FPC's L2 address to fund only that one, with `amount` (whole fee juice) when the default float is wrong |
+| prod | From a workstation, with the operator's funded key: `pnpm run:fund:mainnet` in `packages/tooling/l2-contracts-deployer`, per the [deploy runbook](../../docs/deploy-runbook.md#topping-up-later) |
+
+From a workstation with the tier's AWS credentials, `scripts/deployctl contracts fund --target $ENV [--recipient <address>] [--amount <fee juice>]` is the same run the workflow dispatches. Each FPC is only topped up when its balance is below its threshold, so a re-run is safe; the run refuses an address nothing is deployed at. The deploy's L1 funder key (`deploy/L1_PRIVATE_KEY` in SSM) must hold the fee-juice asset on L1 — it is bridged, not minted.
+
 ## Run migrations by hand
 
 Each roll runs pending migrations as a one-off Fargate task before it updates the service, so a normal deploy needs nothing. Run them by hand only to repair a database whose schema drifted, or before a service's first roll.

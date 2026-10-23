@@ -22,6 +22,6 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["src/**/*.ts", "scripts/deploy.ts"],
+  "include": ["src/**/*.ts", "scripts/deploy.ts", "scripts/fund.ts"],
   "exclude": ["test/**"]
 }

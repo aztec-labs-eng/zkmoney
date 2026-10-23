@@ -166,6 +166,7 @@ Rules that keep this safe:
 | Workflow | Inputs | Use it to |
 | --- | --- | --- |
 | Deploy zkMoney | `target`, layer toggles, `bootstrap_*` | Deploy dev or staging end to end |
+| Fund FPCs | `target`, `recipient`, `amount`, `threshold`, `dry_run` | Top up a tier's fee-paying contracts without deploying |
 | CD — Backend APIs | `services`, `build_only` | Build and roll staging backend images from `next` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | CD — Web Wallet | none | Republish the staging wallet |

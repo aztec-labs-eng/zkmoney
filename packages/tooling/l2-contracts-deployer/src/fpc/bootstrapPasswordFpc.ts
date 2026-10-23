@@ -16,7 +16,7 @@
  * fee-juice message nullifier on each run: spent records are dropped, a live one for another
  * address or for an instance that is already whole refuses the run by name.
  *
- * Creation and crash-resume only. Refilling a live FPC is an operator action with its own script:
+ * Creation and crash-resume only. Refilling a live FPC is the fund run's job (refuelPasswordFpc.ts):
  * nobody runs a deploy in order to top up an FPC, and folding it in would make every deploy carry a
  * bridge it almost never needs.
  */
@@ -74,9 +74,9 @@ export type BootstrapAction =
  * an instance that is not yet whole is completed before its balance is allowed to decide anything,
  * because the transaction that completes it is also the one that funds it.
  *
- * Topping a live FPC up is deliberately NOT here. Nobody runs a deploy in order to refill an FPC,
- * and folding it in would make every deploy carry a bridge it almost never needs. A live reserve
- * that has run dry is reported, not repaired.
+ * Topping a live FPC up is deliberately NOT here (see refuelPasswordFpc.ts). Nobody runs a deploy
+ * in order to refill an FPC, and folding it in would make every deploy carry a bridge it almost
+ * never needs. A live reserve that has run dry is reported, not repaired.
  */
 export function planBootstrap(inv: BootstrapInventory, threshold: bigint): BootstrapAction {
   const whole = inv.classPublished && inv.instancePublished && inv.initialised
@@ -123,7 +123,7 @@ export interface BootstrapDeps {
 
 /** Derive the counterfactual. Universal deploy: the address must not depend on who sends. */
 export async function derivePasswordFpcInstance(
-  params: BootstrapParams,
+  params: Pick<BootstrapParams, "salt" | "password" | "maxFee" | "artifact">,
   admin: AztecAddress,
 ): Promise<ContractInstanceWithAddress> {
   const passwordHash = await computeFpcPasswordHash(params.password)
@@ -144,8 +144,8 @@ export interface BootstrapResult {
 /**
  * Bring a PasswordFPC into existence without the admin holding any fee juice.
  *
- * Creation only. A live FPC is used as-is; refilling one is an operator action with its own script,
- * not something a deploy should carry.
+ * Creation only. A live FPC is used as-is; refilling one is the fund run's job, not something a
+ * deploy should carry.
  */
 export async function bootstrapPasswordFpc(
   deps: BootstrapDeps,
@@ -170,7 +170,7 @@ export async function bootstrapPasswordFpc(
     if (pending) {
       throw new Error(
         `PasswordFPC ${address} needs no deployment, but an unclaimed deposit of ` +
-          `${pending.claimAmount} is still outstanding for it. Consume it (refuel) or clear the ` +
+          `${pending.claimAmount} is still outstanding for it. Consume it (the fund run) or clear the ` +
           `record before re-running — a whole instance proves some batch claimed some deposit, ` +
           `not this one.`,
       )
@@ -178,7 +178,7 @@ export async function bootstrapPasswordFpc(
     if (action.kind === "empty") {
       throw new Error(
         `PasswordFPC ${address} is live but its reserve is empty, and every step of this deploy ` +
-          `pays through it. Top it up (refuel) before re-running.`,
+          `pays through it. Top it up (the fund run) before re-running.`,
       )
     }
     if (inventory.balance < params.threshold) {
@@ -210,7 +210,7 @@ export async function bootstrapPasswordFpc(
   return { instance, artifact: params.artifact, created: true }
 }
 
-function toPendingClaim(record: ClaimRecord): PendingClaim {
+export function toPendingClaim(record: ClaimRecord): PendingClaim {
   return {
     claimAmount: BigInt(record.claimAmount),
     claimSecret: Fr.fromHexString(record.claimSecret),
@@ -222,8 +222,8 @@ function toPendingClaim(record: ClaimRecord): PendingClaim {
  * Drop records the chain shows as spent; refuse on anything still live that this run cannot
  * consume. Returns our own live claim, if there is one.
  */
-async function reconcileRecords(
-  deps: BootstrapDeps,
+export async function reconcileRecords(
+  deps: Pick<BootstrapDeps, "node" | "store" | "chain">,
   address: string,
 ): Promise<ClaimRecord | undefined> {
   let ours: ClaimRecord | undefined
@@ -283,9 +283,9 @@ function sameChain(a: ChainIdentity, b: ChainIdentity): boolean {
  * only after the deposit mines, so the marker is all that stands between a crash in that window and
  * a retry bridging a second time.
  */
-async function bridgeAndRecord(
-  deps: BootstrapDeps,
-  params: BootstrapParams,
+export async function bridgeAndRecord(
+  deps: Pick<BootstrapDeps, "store" | "chain" | "bridge">,
+  params: Pick<BootstrapParams, "bridgeAmount">,
   recipient: AztecAddress,
   address: string,
 ): Promise<ClaimRecord> {
@@ -329,7 +329,7 @@ async function inventoryPasswordFpc(
   }
 }
 
-async function feeJuiceBalance(
+export async function feeJuiceBalance(
   wallet: ObsidionWalletBackend,
   owner: AztecAddress,
   from: AztecAddress,
@@ -342,8 +342,8 @@ async function feeJuiceBalance(
   return BigInt(result.toString())
 }
 
-/** The shape `sendBootstrapBatch` spends. */
-interface PendingClaim {
+/** The shape `sendBootstrapBatch` and a refuel spend. */
+export interface PendingClaim {
   claimAmount: bigint
   claimSecret: Fr
   messageLeafIndex: bigint

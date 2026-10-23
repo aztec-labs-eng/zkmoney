@@ -1,7 +1,7 @@
 /**
  * Deploy-side entry point for the PasswordFPC bootstrap: stands up the node client, wallet, admin
  * account, L1 client and claim store, runs the bootstrap, and hands back the fee policy the deploy
- * graph pays through.
+ * graph pays through. The fund run builds the same plumbing to refuel a live instance.
  *
  * Kept out of `deploy.ts` so the declarative spec stays the readable part of that file, and free of
  * framework imports so it can run before `runDeployment`.
@@ -23,6 +23,7 @@ import {
   bootstrapPasswordFpc,
   graphGasSettings,
   passwordFpcFeePolicy,
+  type BootstrapDeps,
 } from "./bootstrapPasswordFpc.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
 
@@ -98,15 +99,33 @@ export async function warpUntilMessageReady(
   )
 }
 
-/** Bootstrap the payer and return the fee policy the deploy graph pays through. */
-export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOptions) {
+/** The chain-side half of {@link DeployBootstrapOptions}: everything but the instance parameters. */
+export type PasswordFpcBridgeOptions = Pick<
+  DeployBootstrapOptions,
+  | "nodeUrl"
+  | "nodeApiKey"
+  | "adminSecretKey"
+  | "l1FunderKey"
+  | "l1RpcUrl"
+  | "l1ChainId"
+  | "stateDir"
+  | "local"
+>
+
+/**
+ * Node client, wallet, admin, L1 bridge, message wait and claim store: what a bootstrap and a
+ * refuel both need to move fee juice to a PasswordFPC.
+ */
+export async function passwordFpcBridgeDeps(
+  options: PasswordFpcBridgeOptions,
+): Promise<BootstrapDeps> {
   // Off sandbox the funder key is required and never defaulted. On sandbox it is anvil's dev key,
   // mirroring the framework's own resolution.
   if (!options.l1RpcUrl || options.l1ChainId === undefined) {
-    throw new Error("PasswordFPC bootstrap needs an L1 RPC URL and chain id — it bridges fee juice")
+    throw new Error("PasswordFPC bridging needs an L1 RPC URL and chain id")
   }
   if (!options.local && !options.l1FunderKey) {
-    throw new Error("PasswordFPC bootstrap needs an L1 funder key — it bridges fee juice to the FPC")
+    throw new Error("PasswordFPC bridging needs an L1 funder key — it bridges fee juice to the FPC")
   }
 
   const node = createNode(options.nodeUrl, options.nodeApiKey)
@@ -124,50 +143,53 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
         options.l1RpcUrl,
         options.l1ChainId,
       )
+  const chain = await resolveChainIdentity(node, l1)
+  const portalManager = await L1FeeJuicePortalManager.new(node, l1, log)
+
+  return {
+    node,
+    wallet,
+    admin,
+    store: fileBootstrapClaimStore(options.stateDir),
+    chain,
+    bridge: async (recipient, amount) => {
+      // Sandbox's funder starts with no fee-juice asset and has a faucet; a real network's funder
+      // must already hold it. Either way the bridge moves exactly `amount`, so the recorded claim
+      // and the caller's threshold arithmetic agree on every network.
+      if (options.local) await mintUntilFunded(portalManager, l1.account.address, amount)
+      return await portalManager.bridgeTokensPublic(recipient, amount, false)
+    },
+    awaitMessageReady: async (messageHash: Fr) => {
+      if (options.local) {
+        await warpUntilMessageReady(node, options.nodeUrl, messageHash)
+      } else {
+        await waitForL1ToL2MessageReady(node, messageHash, {
+          timeoutSeconds: MESSAGE_READY_TIMEOUT_SECONDS,
+        })
+      }
+    },
+  }
+}
+
+/** Bootstrap the payer and return the fee policy the deploy graph pays through. */
+export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOptions) {
+  const deps = await passwordFpcBridgeDeps(options)
 
   // Preflight, before a single wei is bridged: if the settings the graph will declare exceed the
   // FPC's immutable ceiling, the constructor rejects in private and a raised ceiling is a different
   // address — so there is no in-place remedy once the deposit is spent.
-  assertWithinFpcMaxFee(await graphGasSettings(node), options.maxFee)
+  assertWithinFpcMaxFee(await graphGasSettings(deps.node), options.maxFee)
 
-  const chain = await resolveChainIdentity(node, l1)
-  const portalManager = await L1FeeJuicePortalManager.new(node, l1, log)
+  const result = await bootstrapPasswordFpc(deps, {
+    salt: options.salt,
+    password: options.password,
+    maxFee: options.maxFee,
+    threshold: options.threshold,
+    bridgeAmount: options.bridgeAmount,
+    artifact: options.artifact,
+  })
 
-  const result = await bootstrapPasswordFpc(
-    {
-      node,
-      wallet,
-      admin,
-      store: fileBootstrapClaimStore(options.stateDir),
-      chain,
-      bridge: async (recipient, amount) => {
-        // Sandbox's funder starts with no fee-juice asset and has a faucet; a real network's funder
-        // must already hold it. Either way the bridge moves exactly `amount`, so the recorded claim
-        // and the caller's threshold arithmetic agree on every network.
-        if (options.local) await mintUntilFunded(portalManager, l1.account.address, amount)
-        return await portalManager.bridgeTokensPublic(recipient, amount, false)
-      },
-      awaitMessageReady: async (messageHash: Fr) => {
-        if (options.local) {
-          await warpUntilMessageReady(node, options.nodeUrl, messageHash)
-        } else {
-          await waitForL1ToL2MessageReady(node, messageHash, {
-            timeoutSeconds: MESSAGE_READY_TIMEOUT_SECONDS,
-          })
-        }
-      },
-    },
-    {
-      salt: options.salt,
-      password: options.password,
-      maxFee: options.maxFee,
-      threshold: options.threshold,
-      bridgeAmount: options.bridgeAmount,
-      artifact: options.artifact,
-    },
-  )
-
-  const fees = await passwordFpcFeePolicy(node, result, options.password)
+  const fees = await passwordFpcFeePolicy(deps.node, result, options.password)
 
   log.info(
     `PasswordFPC ${result.instance.address.toString()} ${result.created ? "bootstrapped" : "already live"}`,
