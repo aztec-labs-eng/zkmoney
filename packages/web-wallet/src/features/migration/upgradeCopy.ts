@@ -77,8 +77,8 @@ export const depositToUpgradeCopy = {
 export const keepOpenCopy = {
   title: "Keep zk.money open",
   phone:
-    "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a few minutes.",
-  desktop: "Don't close this tab or browser until your funds are sent, usually a few minutes.",
+    "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a couple of minutes.",
+  desktop: "Don't close this tab or browser until your funds are sent, usually a couple of minutes.",
 }
 
 /** The sheet's fee, and why it is charged behind its "?" (Figma 12725:37307). */
