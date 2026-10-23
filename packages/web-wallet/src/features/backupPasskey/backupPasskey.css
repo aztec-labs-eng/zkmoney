@@ -1,83 +1,75 @@
-.ww-backup__steps {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0 0 0 4px;
-  list-style: none;
-  counter-reset: backup-step;
+.ww-passkeys {
+  max-height: 76dvh;
 }
-.ww-backup__step {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 28px;
-  position: relative;
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-.ww-backup__step::before {
-  counter-increment: backup-step;
-  content: counter(backup-step);
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 1px solid currentColor;
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-}
-.ww-backup__step--done {
-  color: var(--accent-green);
-}
-.ww-backup__step--done::before {
-  content: "✓";
-}
-.ww-backup__step--current {
-  color: var(--text-primary);
-  font-weight: 500;
-}
-.ww-backup__detail {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
-.ww-backup__fund,
-.ww-backup__rows {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ww-backup__actions {
+.ww-passkeys__head {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  width: 100%;
 }
-.ww-backup__entry-line {
-  margin: 0 12px;
+.ww-passkeys .zkm-settings-row__description code {
+  font-size: 12px;
+}
+.ww-shell .ww-passkeys__add {
+  color: var(--text-primary);
+  text-align: left;
+}
+.ww-passkeys__add .zkm-settings-row__label {
+  font-size: 16px;
+}
+.ww-shell .ww-passkeys__add:disabled {
+  cursor: default;
+}
+.ww-passkeys__add:disabled .zkm-settings-row__label {
+  color: rgba(255, 255, 255, 0.4);
+}
+.ww-passkeys__links {
+  display: flex;
+  gap: 16px;
   font-size: 13px;
-  line-height: 1.5;
+}
+.ww-backup__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ww-backup__step .zkm-step-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 7px;
+}
+.ww-backup__step--todo .zkm-step-row__bullet,
+.ww-backup__step--todo .zkm-step-row__text,
+.ww-backup__step--done .zkm-step-row__text {
   color: var(--text-secondary);
+}
+.ww-backup__step--done .zkm-step-row__bullet {
+  background: rgba(86, 231, 157, 0.12);
+}
+.ww-backup__step--current .ww-backup__step-label {
+  font-weight: 600;
+}
+.ww-backup__detail {
+  color: var(--text-secondary);
+}
+.ww-backup__fund {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ww-backup__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
 }
 .ww-backup__error:empty {
   display: none;
 }
 .ww-backup__fine {
-  font-size: 13px;
   text-align: center;
-}
-.ww-passkeys {
-  max-height: 76dvh;
-}
-.ww-passkeys .ww-addresses__group > * + * {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-.ww-shell button.ww-addresses__row:disabled {
-  color: var(--text-secondary);
-  cursor: default;
 }

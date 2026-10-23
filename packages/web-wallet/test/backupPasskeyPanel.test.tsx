@@ -23,9 +23,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: string }) => (
-    <div data-row={label}>{value}</div>
-  ),
+  Icon: () => null,
   Spinner: () => null,
 }))
 
@@ -163,7 +161,10 @@ const steps = () =>
       ? "current"
       : "todo",
   )
-const row = (label: string) => container.querySelector(`[data-row="${label}"]`)?.textContent
+const row = (label: string) =>
+  [...container.querySelectorAll(".ww-sheet__fact")]
+    .find((fact) => fact.firstElementChild?.textContent === label)
+    ?.querySelector("b")?.textContent
 const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
 const errorText = () => container.querySelector('[data-testid="backup-error"]')?.textContent
 

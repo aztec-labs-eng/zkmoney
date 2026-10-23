@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { GradientText } from "@obsidion/web-ds"
+import {
+  GradientText,
+  Icon,
+  IconCircle,
+  RowChevron,
+  SettingsRow,
+  StatusPill,
+} from "@obsidion/web-ds"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import {
   MAX_PASSKEY_CANDIDATES,
@@ -200,51 +207,66 @@ function BackupEntry({
       ? undefined
       : entry.line
   const action = typeof entry === "object" ? entry.action : undefined
+  const ready = entry === "ready" && !busy
   return (
     <section className="ww-contacts__section" data-testid="backup-entry">
       <span className="ww-contacts__label">Backup passkey</span>
-      <div className="ww-contacts__group ww-addresses__group">
+      <div className="ww-contacts__group">
         <button
           type="button"
-          className="ww-addresses__row"
-          disabled={entry !== "ready" || busy}
+          className={`zkm-btn-reset zkm-settings-row ww-passkeys__add${
+            line ? " zkm-settings-row--described" : ""
+          }`}
+          disabled={!ready}
           onClick={() => void start()}
           data-testid="backup-add"
         >
-          <span className="ww-addresses__head">
-            <span className="ww-addresses__label">{entryCopy.row}</span>
+          <span className="zkm-settings-row__leading">
+            <IconCircle name="plus" />
           </span>
-          {line && (
-            <span className="ww-addresses__value" data-testid="backup-entry-line">
+          <span className="zkm-settings-row__label">{entryCopy.row}</span>
+          {line ? (
+            <span className="zkm-settings-row__description" data-testid="backup-entry-line">
               {line}
+            </span>
+          ) : (
+            <span className="zkm-row-spacer" />
+          )}
+          {ready && (
+            <span className="zkm-settings-row__trailing">
+              <RowChevron />
             </span>
           )}
         </button>
       </div>
-      {action && onAction && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          onClick={() => onAction(action)}
-          data-testid="backup-entry-action"
-        >
-          {actionLabel[action]}
-        </button>
+      {((action && onAction) || entry === "unreadable") && (
+        <div className="ww-passkeys__links">
+          {action && onAction && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__link"
+              onClick={() => onAction(action)}
+              data-testid="backup-entry-action"
+            >
+              {actionLabel[action]}
+            </button>
+          )}
+          {entry === "unreadable" && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__link"
+              onClick={() => {
+                allowance.refresh()
+                chain.refresh()
+              }}
+              data-testid="backup-entry-retry"
+            >
+              {panelCopy.tryAgain}
+            </button>
+          )}
+        </div>
       )}
-      {entry === "unreadable" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          onClick={() => {
-            allowance.refresh()
-            chain.refresh()
-          }}
-          data-testid="backup-entry-retry"
-        >
-          {panelCopy.tryAgain}
-        </button>
-      )}
-      <p className="ww-backup__entry-line">{entryCopy.phoneRoute}</p>
+      <p className="ww-sheet__note">{entryCopy.phoneRoute}</p>
       {error && (
         <p className="ww-search__error" aria-live="assertive">
           {error}
@@ -357,13 +379,18 @@ export function PasskeysModal({
 
   return (
     <Modal variant="create" label="Passkeys" onClose={onClose} className="ww-feedback">
-      <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        Passkeys
-      </GradientText>
+      <div className="ww-passkeys__head">
+        <span className="ww-deposit__connect-icon">
+          <Icon name="key" size={24} color="#fff" />
+        </span>
+        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+          Passkeys
+        </GradientText>
+      </div>
       <div className="ww-addresses ww-passkeys">
-        {keys === undefined && <p className="ww-supportid__note">Loading…</p>}
+        {keys === undefined && <p className="ww-sheet__note">Loading…</p>}
         {keys === "unreadable" && (
-          <p className="ww-supportid__note">
+          <p className="ww-sheet__note">
             Couldn't read the account's keys.{" "}
             <button
               type="button"
@@ -379,26 +406,28 @@ export function PasskeysModal({
           </p>
         )}
         {keys === "unverified" && (
-          <p className="ww-supportid__note">Keys appear once the account is registered.</p>
+          <p className="ww-sheet__note">Keys appear once the account is registered.</p>
         )}
         {typeof keys === "object" && (
           <section className="ww-contacts__section">
             <span className="ww-contacts__label">Keys on the account</span>
-            <div className="ww-contacts__group ww-addresses__group">
+            <div className="ww-contacts__group">
               {keys.rows.map((row, i) => (
-                <div key={i} className="ww-addresses__row">
-                  <span className="ww-addresses__head">
-                    <span className="ww-addresses__label">{row.label}</span>
-                    {row.signsHere && (
-                      <span className="ww-addresses__chain">Signs on this device</span>
-                    )}
-                  </span>
-                  <code className="ww-addresses__value">{row.pubkeyHex.slice(0, 8)}</code>
-                </div>
+                <SettingsRow
+                  key={i}
+                  leading={
+                    <IconCircle name={row.label === "Backup passkey" ? "shield-check" : "key"} />
+                  }
+                  label={row.label}
+                  description={<code>{row.pubkeyHex.slice(0, 8)}</code>}
+                  trailing={
+                    row.signsHere ? <StatusPill label="This device" icon="check" /> : undefined
+                  }
+                />
               ))}
             </div>
             {keys.authKeyCount > keys.rows.length && (
-              <p className="ww-supportid__note">
+              <p className="ww-sheet__note">
                 The account has {keys.authKeyCount} keys; this version shows {keys.rows.length}.
               </p>
             )}
@@ -416,7 +445,7 @@ export function PasskeysModal({
           />
         )}
         {backupPasskeySettingsEnabled && obsidionWallet && record && !panelDeps && (
-          <p className="ww-supportid__note" aria-live="polite">
+          <p className="ww-sheet__note" aria-live="polite">
             {depsFailed ? (
               <>
                 {entryCopy.unreadable}{" "}
@@ -435,7 +464,7 @@ export function PasskeysModal({
           </p>
         )}
         {backupPasskeySettingsEnabled && pending === "unreadable" && (
-          <p className="ww-supportid__note" aria-live="polite">
+          <p className="ww-sheet__note" aria-live="polite">
             {entryCopy.unreadable}{" "}
             <button
               type="button"
@@ -450,7 +479,7 @@ export function PasskeysModal({
         {showEntry && (
           <>
             {cancelled && (
-              <p className="ww-supportid__note" data-testid="backup-cancelled">
+              <p className="ww-sheet__note" data-testid="backup-cancelled">
                 {panelCopy.cancelled} {panelCopy.leftoverPasskey}
               </p>
             )}

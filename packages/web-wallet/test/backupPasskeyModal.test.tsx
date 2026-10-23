@@ -24,8 +24,23 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: string }) => (
-    <div data-row={label}>{value}</div>
+  IconCircle: () => null,
+  RowChevron: () => null,
+  StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
+  SettingsRow: ({
+    label,
+    description,
+    trailing,
+  }: {
+    label: string
+    description?: React.ReactNode
+    trailing?: React.ReactNode
+  }) => (
+    <div>
+      <span>{label}</span>
+      {description}
+      {trailing}
+    </div>
   ),
 }))
 
