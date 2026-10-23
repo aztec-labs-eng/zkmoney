@@ -15,6 +15,7 @@ import {
   type RegistryTagResolution,
 } from "../core/services/RegistryTagResolver"
 import type { BoundedAuthKeys } from "./oxideRegistration"
+import { metadataToCredentialId } from "./oxideWebAuthn"
 import { matchKind, parseKeyMetadata, type ParsedKeyMetadata } from "./passkeyEnvelope"
 
 /** Output cap, and the bound the caller's key read should honour. */
@@ -75,6 +76,23 @@ export function answeringKey(
     if (key) return { key, by }
   }
   return undefined
+}
+
+/**
+ * The credential ids a sign-in prompt is held to, one per key: a root key's raw id, a backup key's
+ * appended id. A prefixed-looking entry with no appended id is a root whose raw id begins with
+ * `0x01`, named by its whole metadata: every backup the wallet installs carries its id. `unknown`
+ * entries cannot answer and are skipped.
+ */
+export function candidateCredentialIds(keys: readonly InstalledPasskey[]): string[] {
+  const ids: string[] = []
+  for (const key of keys) {
+    const { parsed } = key
+    if (parsed.kind === "unknown") continue
+    if (parsed.kind === "credential-id") ids.push(parsed.credentialId)
+    else ids.push(parsed.credentialId ?? metadataToCredentialId(key.metadata))
+  }
+  return ids
 }
 
 /**

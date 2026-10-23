@@ -7,6 +7,7 @@ import {
   PasskeyEnvelopeError,
   StoredAddressMismatchError,
   answeringKey,
+  candidateCredentialIds,
   deriveKeyFromSecret,
   envelopeSlot,
   selectRecoveredMsk,
@@ -1549,19 +1550,18 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * A sign-in by tag: one assertion against the account's installed keys. The answering credential
    * must name one of them, and its signature must carry that key, before anything is committed; a
    * key named by its raw credential id derives the master key from the PRF, one named by the hash
-   * oxide's prefix carries opens its envelope. The sheet is held to the raw ids when every key has
-   * one; an envelope key hides its id behind a hash, so the list is then left open. A record this
-   * browser holds for the credential outranks the hint, and its set outranks the chain's list when
-   * the record is strictly ahead of it; a record the list is strictly ahead of is stale.
+   * oxide's prefix carries opens its envelope. The sheet is held to the credential ids the keys
+   * name (a root's raw id, a backup's id behind its envelope), so a passkey the browser cannot
+   * list still answers. A record this browser holds for the credential outranks the hint, and its
+   * set outranks the chain's list when the record is strictly ahead of it; a record the list is
+   * strictly ahead of is stale.
    */
   async adoptAccountPasskey(
     hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
   ): Promise<WebRecoverResult> {
     const posture = this.posture()
     const { account, keys } = hint
-    const rawIds = keys.some((k) => k.parsed.kind === "envelope-prefixed")
-      ? []
-      : keys.flatMap((k) => (k.parsed.kind === "credential-id" ? [k.parsed.credentialId] : []))
+    const rawIds = candidateCredentialIds(keys)
     // Steering from this browser's record applies when exactly one credential is named.
     const pinned = rawIds.length === 1 ? rawIds[0] : undefined
     const known = pinned ? await this.identityMap.get(pinned) : undefined
@@ -1598,7 +1598,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       }
       return this.recovered({ assertion, candidates, pubkey, passkeys, record, steered, staleSet })
     }
-    const envelope = answer.key.parsed.payload
+    const envelope = answer.key.parsed.envelope
     const opened = await this.openedCandidate(assertion, envelope, account, record, steered)
     return this.recovered({
       assertion,

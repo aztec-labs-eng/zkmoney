@@ -93,7 +93,11 @@ const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const envelope = (payloadHex: string) =>
   `0x01${credentialIdHash("backup-credential-id-01").slice(2)}${payloadHex}` as const
 const BACKUP_METADATA = envelope(`01${"00".repeat(61)}`)
-const MALFORMED_ENVELOPE_METADATA = envelope(`02${"00".repeat(61)}`)
+/** The wallet's layout: the raw credential id behind the envelope. */
+const BACKUP_NAMED_METADATA = envelope(
+  `01${"00".repeat(61)}${credentialIdToMetadata("backup-credential-id-01").slice(2)}`,
+)
+const SHORT_ENVELOPE_METADATA = envelope("01".repeat(10))
 const UNKNOWN_METADATA = `0x${"ab".repeat(4)}` as const
 
 let root: Root
@@ -140,13 +144,14 @@ describe("PasskeysModal", () => {
       entries: [
         { key: rootKey, metadata: ROOT_METADATA },
         { key: backupKey, metadata: BACKUP_METADATA },
+        { key: key(0x30), metadata: BACKUP_NAMED_METADATA },
       ],
-      authKeyCount: 2,
+      authKeyCount: 3,
     })
     h.sessionKeys.mockResolvedValue(sessionWith(backupKey))
     await mount()
-    expect(labels()).toEqual(["Sign-up", "Backup"])
-    expect(signsHere()).toEqual([false, true])
+    expect(labels()).toEqual(["Sign-up", "Backup", "Backup"])
+    expect(signsHere()).toEqual([false, true, false])
     expect(container.textContent).not.toContain(pubkeyOf(rootKey).slice(0, 8))
     expect(h.generationAddresses).toHaveBeenCalledWith(h.config, `0x${pubkeyOf(backupKey)}`)
     expect(h.addressesFor).toHaveBeenCalledWith(MSK, L2_ADDRESS)
@@ -164,7 +169,7 @@ describe("PasskeysModal", () => {
     h.readAuthKeysCounted.mockResolvedValue({
       entries: [
         { key: key(0x10), metadata: UNKNOWN_METADATA },
-        { key: key(0x20), metadata: MALFORMED_ENVELOPE_METADATA },
+        { key: key(0x20), metadata: SHORT_ENVELOPE_METADATA },
       ],
       authKeyCount: 2,
     })

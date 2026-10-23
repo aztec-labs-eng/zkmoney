@@ -120,12 +120,29 @@ const rootKey = (created: Passkey): InstalledPasskey => {
   const metadata = credentialIdToMetadata(created.credentialId)
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
 }
-/** The chain's entry for a backup key: oxide's prefix over the id's hash, then its envelope. */
+/** The chain's entry for a backup key: oxide's prefix over the id's hash, the envelope, then the raw id. */
 const backupKey = (created: Passkey, envelope: Uint8Array): InstalledPasskey => {
+  const metadata = `${backupKeyUnnamed(created, envelope).metadata}${credentialIdToMetadata(
+    created.credentialId,
+  ).slice(2)}` as const
+  return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
+}
+/** A backup entry with no appended id: the prefix and the envelope alone. */
+const backupKeyUnnamed = (created: Passkey, envelope: Uint8Array): InstalledPasskey => {
   const metadata = `0x01${credentialIdHash(created.credentialId).slice(2)}${Buffer.from(
     envelope,
   ).toString("hex")}` as const
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
+}
+/** The same passkey under `credentialId`, as an authenticator with its own id format mints it. */
+const rekeyed = (
+  ceremony: FakePasskeyCeremony,
+  created: Passkey,
+  credentialId: string,
+): Passkey => {
+  ceremony.creds.set(credentialId, ceremony.creds.get(created.credentialId)!)
+  ceremony.creds.delete(created.credentialId)
+  return { ...created, credentialId }
 }
 /** What a tag read hands `adoptAccountPasskey`: the account and its listed keys. */
 const accountOf = (...keys: InstalledPasskey[]) => ({ account: ACCOUNT, keys })
@@ -2536,7 +2553,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
   const ADDR = `0x${"aa".repeat(32)}`
   beforeEach(() => h.noteBackupSignIn.mockClear())
 
-  it("a backup key's assertion opens its envelope: the sheet is left open, the master key is the envelope's", async () => {
+  it("a backup key's assertion opens its envelope: the sheet names both ids, the master key is the envelope's", async () => {
     const { service, ceremony } = phone()
     const root = await service.createPasskey("@alice")
     const backup = await service.createPasskey("@alice")
@@ -2547,7 +2564,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
     const adopted = await service.adoptAccountPasskey(
       accountOf(rootKey(root), backupKey(backup, envelope)),
     )
-    expect(ceremony.asserts).toEqual([undefined])
+    expect(ceremony.asserts).toEqual([[root.credentialId, backup.credentialId]])
     expect(adopted.credentialId).toBe(backup.credentialId)
     expect(adopted.pubkey).toBe(backup.pubkey)
     expect(adopted.candidates.first).toBeUndefined()
@@ -2556,6 +2573,116 @@ describe("WebAlphaAuthService backup passkeys", () => {
     expect(adopted.backup).toEqual({ account: ACCOUNT, envelope: hex(envelope) })
     expect(adopted.backupFacts).toEqual({ backupEligible: true })
     expect(h.noteBackupSignIn).not.toHaveBeenCalled()
+  })
+
+  it("a backup whose metadata carries no id is named by its whole metadata beside the root, which answers", async () => {
+    const { service, ceremony } = phone()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    const unnamed = backupKeyUnnamed(backup, envelope)
+    service.clear()
+    ceremony.asserts = []
+    ceremony.opts.assertOverride = () => root.credentialId
+    const adopted = await service.adoptAccountPasskey(accountOf(rootKey(root), unnamed))
+    expect(ceremony.asserts).toEqual([
+      [root.credentialId, bytesToBase64Url(Buffer.from(unnamed.metadata.slice(2), "hex"))],
+    ])
+    expect(adopted.credentialId).toBe(root.credentialId)
+    expect(adopted.candidates[root.prfSlot ?? "first"]?.toString()).toBe(root.secretKey.toString())
+    expect(adopted.backup).toBeUndefined()
+  })
+
+  it("a root whose raw id begins with 0x01, even shaped like an envelope, is named, alone and beside a backup, and derives from its PRF", async () => {
+    const { service, ceremony } = phone()
+    const made = await service.createPasskey("@alice")
+    // 95 bytes: prefix-shaped, with a well-formed envelope header where a backup's would sit.
+    const raw95 = new Uint8Array(95).map((_, i) => (i * 37 + 11) & 0xff)
+    raw95[0] = 0x01
+    raw95[33] = 0x01
+    raw95[34] = 0x00
+    const root = rekeyed(ceremony, made, bytesToBase64Url(raw95))
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    service.clear()
+    ceremony.asserts = []
+    const slot = root.prfSlot ?? "first"
+    ceremony.opts.assertOverride = () => root.credentialId
+    const alone = await service.adoptAccountPasskey(accountOf(rootKey(root)))
+    expect(alone.candidates[slot]?.toString()).toBe(root.secretKey.toString())
+    ceremony.opts.assertOverride = () => root.credentialId
+    const beside = await service.adoptAccountPasskey(
+      accountOf(rootKey(root), backupKey(backup, envelope)),
+    )
+    expect(ceremony.asserts).toEqual([
+      [root.credentialId],
+      [root.credentialId, backup.credentialId],
+    ])
+    expect(beside.credentialId).toBe(root.credentialId)
+    expect(beside.candidates[slot]?.toString()).toBe(root.secretKey.toString())
+    expect(beside.backup).toBeUndefined()
+  })
+
+  it("one listed key whose id is on chain is pinned: this browser's record steers it, as for a root", async () => {
+    const { service, ceremony } = phone({ transports: ["hybrid", "internal"] })
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    await service.recordRecoveryMetadata({
+      credentialId: backup.credentialId,
+      l2Address: ADDR,
+      pubkey: backup.pubkey,
+      isMskRoot: false,
+      backup: { account: ACCOUNT, envelope: hex(envelope) },
+      transports: backup.transports,
+    })
+    service.clear()
+    ceremony.asserts = []
+    const adopted = await service.adoptAccountPasskey(accountOf(backupKey(backup, envelope)))
+    expect(ceremony.asserts).toEqual([[backup.credentialId]])
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["hybrid", "internal"])
+    expect(adopted.expectedAddress).toBe(ADDR)
+  })
+
+  it("an assertion without a user handle still signs in, for a named root and a named backup", async () => {
+    const { service, ceremony } = phone({ assertHandle: false })
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    service.clear()
+    const listed = accountOf(rootKey(root), backupKey(backup, envelope))
+    ceremony.opts.assertOverride = () => root.credentialId
+    const asRoot = await service.adoptAccountPasskey(listed)
+    expect(asRoot.userHandle).toBeUndefined()
+    expect(asRoot.candidates[root.prfSlot ?? "first"]?.toString()).toBe(root.secretKey.toString())
+    ceremony.opts.assertOverride = () => backup.credentialId
+    const asBackup = await service.adoptAccountPasskey(listed)
+    expect(asBackup.userHandle).toBeUndefined()
+    expect(asBackup.candidates.first?.toString()).toBe(root.secretKey.toString())
+  })
+
+  it("a sign-in by tag steered to the phone keeps the cross-device routes with the ids named", async () => {
+    const { service, ceremony } = laptop()
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, backup, root.secretKey)
+    service.clear()
+    ceremony.asserts = []
+    ceremony.opts.assertOverride = () => root.credentialId
+    const adopted = await service.adoptAccountPasskey({
+      ...accountOf(rootKey(root), backupKey(backup, envelope)),
+      phone: true,
+    })
+    expect(ceremony.asserts).toEqual([[root.credentialId, backup.credentialId]])
+    expect(ceremony.assertRequests.at(-1)!.hints).toEqual(["hybrid", "security-key"])
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual([
+      "hybrid",
+      "usb",
+      "nfc",
+      "ble",
+      "smart-card",
+    ])
+    expect(adopted.candidates.first?.toString()).toBe(root.secretKey.toString())
   })
 
   it("a key the chain lists twice is one member of the set", async () => {

@@ -2,7 +2,11 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { p256 } from "@noble/curves/p256"
 import { sha256 as sha256Hex, hexToBytes, concatBytes } from "viem"
-import { verifyWebAuthnUserOpSignature, RootKeyNotInstalledError } from "@obsidion/sdk"
+import {
+  backupKeyPayload,
+  verifyWebAuthnUserOpSignature,
+  RootKeyNotInstalledError,
+} from "@obsidion/sdk"
 import {
   AccountMetadataRegistryAbi,
   encodeAddAuthKey,
@@ -94,7 +98,7 @@ const A = new SoftwareKey()
 const B = new SoftwareKey()
 const ADD = {
   pubkey: B.key,
-  credentialId: "0x0102" as Hex,
+  credentialId: `0x${"0102".repeat(8)}` as Hex,
   envelope: `0x${"33".repeat(62)}` as Hex,
 }
 
@@ -153,8 +157,9 @@ const expected: ExpectedUserOp = {
 
 let rotation: RotationIntent
 
-beforeAll(async () => {
-  rotation = await buildRotationIntent(fakeClient({ nonce: 7n, keys: [] }), {
+/** Oxide's rotation installing `ADD` with `encryptedWalletKey` behind its prefix. */
+const build = (encryptedWalletKey: Hex) =>
+  buildRotationIntent(fakeClient({ nonce: 7n, keys: [] }), {
     sipaFactory: FACTORY,
     implementation: IMPL,
     forwardingTable: TABLE,
@@ -164,9 +169,12 @@ beforeAll(async () => {
     owner: OWNER,
     record: RECORD,
     recipient: AztecAddress.fromStringUnsafe(TWO_KEY),
-    add: [{ passkey: B.key, credentialId: ADD.credentialId, encryptedWalletKey: ADD.envelope }],
+    add: [{ passkey: B.key, credentialId: ADD.credentialId, encryptedWalletKey }],
     remove: [],
   })
+
+beforeAll(async () => {
+  rotation = await build(backupKeyPayload(ADD))
 })
 
 const BATCH = parseAbiParameters("(address target,uint256 value,bytes data)[]")
@@ -218,6 +226,11 @@ describe("checkUserOpIntent", () => {
     ],
   ])("refuses %s", (_, edit) => {
     expect(() => checkUserOpIntent(edit(rotation.intent), expected)).toThrow(UserOpMismatchError)
+  })
+
+  it("refuses an install that carries the envelope without the credential id behind it", async () => {
+    const bare = await build(ADD.envelope)
+    expect(() => checkUserOpIntent(bare.intent, expected)).toThrow(UserOpMismatchError)
   })
 
   it("refuses another recipient or record field", () => {

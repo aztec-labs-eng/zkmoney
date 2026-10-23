@@ -1276,8 +1276,8 @@ export async function buildClaimSubscribeWitness(
  * `unknown`, with nothing committed or written.
  *
  * `hints` names either a remembered credential, which pins the ceremony to it on any posture, or
- * the tag's L1 account with its keys: the sheet is then held to the keys' raw credential ids, or
- * left open when a backup key hides its id behind a hash. Either way the answering key is checked
+ * the tag's L1 account with its keys: the sheet is then held to the credential ids the keys name
+ * (a root's raw id, a backup's id behind its envelope). Either way the answering key is checked
  * against the signature, never trusted, and the anchors decide as always. `strictTag` (implied by
  * `hints`) lets only `handle` name the claim.
  * `cacheOnly` enters from a ceremony-free source or reports `ceremony-required` before any gate or

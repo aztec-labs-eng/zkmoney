@@ -43,11 +43,14 @@ import {
   AccountRecordMismatchError,
   AccountStateReorgedError,
   BACKUP_FUNDING_MARGIN,
+  BackupCredentialIdLengthError,
   BackupSetConflictError,
+  MAX_BACKUP_CREDENTIAL_ID_BYTES,
   RootKeyNotInstalledError,
   RotationRouteNotLiveError,
   VerificationUnavailableError,
   backupKeyEntry,
+  backupKeyPayload,
   buildBackupSweep,
   fundingAmount,
   prepareBackupRotation,
@@ -332,7 +335,10 @@ describe("prepareBackupRotation", () => {
     expect(calls.every((call) => call.value === 0n)).toBe(true)
     const install = decodeFunctionData({ abi: OxideAccountAbi, data: calls[0]!.data })
     expect(install.functionName).toBe("addAuthKey")
-    expect(install.args).toEqual([ADD.pubkey, passkeyMetadata(ADD.credentialId, ADD.envelope)])
+    // Behind oxide's prefix: the envelope, then the raw credential id.
+    const payload = `${ADD.envelope}${ADD.credentialId.slice(2)}` as Hex
+    expect(install.args).toEqual([ADD.pubkey, passkeyMetadata(ADD.credentialId, payload)])
+    expect(backupKeyEntry(ADD).metadata).toBe(passkeyMetadata(ADD.credentialId, payload))
     const repoint = decodeFunctionData({ abi: AccountMetadataRegistryAbi, data: calls[1]!.data })
     expect(repoint.functionName).toBe("setUserRecord")
     const [repointed, written] = repoint.args as readonly unknown[] as [Address, UserRecordArg]
@@ -404,6 +410,19 @@ describe("prepareBackupRotation", () => {
     const chain = fakeChain()
     chain.state.implementationFor = ZERO
     await expect(prepareBackupRotation(chain.client, PREPARE)).rejects.toThrow(/user-op/)
+  })
+
+  it("carries a credential id up to the cap, and refuses one outside 16..cap before any intent", async () => {
+    const id = (bytes: number): Hex => `0x${"5e".repeat(bytes)}`
+    const longest = { ...ADD, credentialId: id(MAX_BACKUP_CREDENTIAL_ID_BYTES) }
+    expect(backupKeyPayload(longest)).toBe(`${ADD.envelope}${longest.credentialId.slice(2)}`)
+    for (const bytes of [MAX_BACKUP_CREDENTIAL_ID_BYTES + 1, 15]) {
+      const add = { ...ADD, credentialId: id(bytes) }
+      expect(() => backupKeyPayload(add)).toThrow(BackupCredentialIdLengthError)
+      await expect(
+        prepareBackupRotation(fakeChain().client, { ...PREPARE, add }),
+      ).rejects.toBeInstanceOf(BackupCredentialIdLengthError)
+    }
   })
 })
 
@@ -709,6 +728,9 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({}, { ...TUPLE, rollupVersion: 8n })).toBe("the rollup version")
     expect(await corrupt({ intent: { ...intent, owner: OTHER_IMPL } })).toBe("the owner")
     expect(await corrupt({ add: { ...ADD, envelope: `0x${"cd".repeat(48)}` } })).toBe(
+      "the call data",
+    )
+    expect(await corrupt({ add: { ...ADD, credentialId: toHex("other-credential") } })).toBe(
       "the call data",
     )
     expect(await corrupt({}, { ...TUPLE, metadataRegistry: OTHER_IMPL })).toBe("the call data")
