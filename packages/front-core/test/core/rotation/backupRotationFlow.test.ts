@@ -206,6 +206,15 @@ describe("txOutcome", () => {
     })
   })
 
+  it("a missing transaction stays pending while the wallet's clock is before the expiry, whatever the tip says", async () => {
+    expect(await txOutcome(node(receipt(TxStatus.DROPPED), 11), "0x1", 10, 9)).toEqual({
+      kind: "pending",
+    })
+    expect(await txOutcome(node(receipt(TxStatus.DROPPED), 11), "0x1", 10, 11)).toEqual({
+      kind: "dead",
+    })
+  })
+
   it("reads a missing transaction again once the tip passed its expiry, so an inclusion between the reads counts", async () => {
     const receipts = [receipt(TxStatus.DROPPED), receipt(TxStatus.FINALIZED)]
     const racing = {
@@ -821,6 +830,7 @@ describe("resume: reconciliation before any precondition", () => {
   it("returns a funded record to published once its funding is dead, and not before", async () => {
     const { deps, store, world } = harness()
     await store.put(signedRecord("funded", { fundings: [funding({ expiresAtMs: 5000 })] }))
+    world.clock.t = 5001
     world.finalizedAt = 4999
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
     world.finalizedAt = 5001
@@ -1331,6 +1341,7 @@ describe("the watch", () => {
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done", unswept: true })
+    world.clock.t = 5001
     world.finalizedAt = 5001
     const dead = (await resumeRotation(deps, parked)).record
     expect(dead).toMatchObject({ phase: "attention", fundings: [{ outcome: "dead" }] })
@@ -1461,6 +1472,7 @@ describe("the move", () => {
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     expect(first.record.move?.runs[0]?.chunks[0]?.txHash).toBe(word(0x101))
     world.receipts.delete(word(0x101))
+    world.clock.t = 5001
     world.finalizedAt = 4999
     await moveRotation(deps, first.record)
     expect(deps.move.send).toHaveBeenCalledTimes(1)
@@ -1533,6 +1545,7 @@ describe("the move", () => {
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     world.receipts.delete(word(0x101))
+    world.clock.t = 6000
     world.finalizedAt = 6000
     let release!: () => void
     const cutting = new Promise<void>((r) => (release = r))

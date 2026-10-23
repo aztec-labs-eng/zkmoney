@@ -59,20 +59,23 @@ export interface OutcomeNode {
 
 /**
  * `included` at a reorgable tier, with the block kept for re-reading; `mined` once final; `reverted`
- * only when final; a transaction the node does not hold is `pending` until the finalized tip is
- * past its expiry (for good, with no expiry known), and `dead` once a read taken after that tip
- * still misses it. A read that fails answers `unknown` and moves nothing.
+ * only when final; a transaction the node does not hold is `pending` until both the wallet's clock
+ * and the finalized tip are past its expiry (for good, with no expiry known), and `dead` once a
+ * read taken after that still misses it. The expiry is capped by the wallet's clock, so a chain
+ * whose clock runs ahead of the wallet's cannot kill a transaction it has yet to receive. A read
+ * that fails answers `unknown` and moves nothing.
  */
 export async function txOutcome(
   node: OutcomeNode,
   txHash: string,
   expiresAtMs: number | undefined,
+  nowMs: number = Date.now(),
 ): Promise<TxOutcome> {
   try {
     const seen = held(await node.getTxReceipt(txHash))
     if (seen) return seen
-    if (expiresAtMs === undefined || (await node.finalizedTimestampMs()) <= expiresAtMs)
-      return { kind: "pending" }
+    if (expiresAtMs === undefined || nowMs <= expiresAtMs) return { kind: "pending" }
+    if ((await node.finalizedTimestampMs()) <= expiresAtMs) return { kind: "pending" }
     return held(await node.getTxReceipt(txHash)) ?? { kind: "dead" }
   } catch {
     return { kind: "unknown" }
@@ -637,7 +640,7 @@ async function readChunks(deps: RotationFlowDeps, run: MoveRun): Promise<MoveChu
           : { token: chunk.token, amount: chunk.amount, state: "planned" }
       }
       if (!chunk.txHash || chunk.state === "mined") return chunk
-      const outcome = await txOutcome(deps.node, chunk.txHash, chunk.expiresAtMs)
+      const outcome = await txOutcome(deps.node, chunk.txHash, chunk.expiresAtMs, deps.now())
       switch (outcome.kind) {
         case "included":
           return {
@@ -930,7 +933,7 @@ async function reconcileFundings(
       // A hash only the row holds comes with no expiry: a receipt alone ends that funding.
       const txHash = funding.txHash ?? (row?.l2TxHash as Hex | undefined)
       if (txHash) {
-        const outcome = await txOutcome(deps.node, txHash, funding.expiresAtMs)
+        const outcome = await txOutcome(deps.node, txHash, funding.expiresAtMs, deps.now())
         const next =
           outcome.kind === "mined" || outcome.kind === "reverted" || outcome.kind === "dead"
             ? outcome.kind
