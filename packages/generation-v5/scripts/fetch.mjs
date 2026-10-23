@@ -1,22 +1,25 @@
-// Puts the pinned bundle in dist/: kept when dist/ already holds it, else downloaded from the
-// source-generations release through the GitHub REST API. Exits 2 only when the release or its
-// asset for the pin is absent. Any other failure (no token, auth, network) exits 1.
+// Puts the pinned wallet commit's bundle in dist/: kept when dist/ already holds it, else
+// downloaded from the source-generations release through the GitHub REST API. Exits 2 only when
+// the release or its asset for the commit is absent. Any other failure (no token, auth, network)
+// exits 1.
 //
 // Env: GH_TOKEN or GITHUB_TOKEN. GH_REPO or GITHUB_REPOSITORY names the repository, else the
 // origin remote of the checkout does.
 import { execFileSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { dist, pinnedManifest, readBundle } from "./check.mjs"
+import { dist, readBundle } from "./check.mjs"
 
 const RELEASE = "source-generations"
 const API = "https://api.github.com"
-const pin = pinnedManifest()
+const pin = JSON.parse(
+  readFileSync(new URL("../source.json", import.meta.url), "utf8"),
+).walletCommit
 
 const held = () => {
   try {
-    return readBundle()?.manifestSha256
+    return readBundle()?.walletCommit
   } catch {
     return undefined
   }
@@ -87,8 +90,8 @@ try {
   const unpacked = path.join(work, "dist")
   mkdirSync(unpacked)
   execFileSync("tar", ["--zstd", "-xf", path.join(work, asset), "-C", unpacked])
-  if (readBundle(unpacked)?.manifestSha256 !== pin)
-    throw new Error(`${asset} does not hold the bundle with manifest ${pin}`)
+  if (readBundle(unpacked)?.walletCommit !== pin)
+    throw new Error(`${asset} does not hold the bundle of wallet commit ${pin}`)
   rmSync(dist, { recursive: true, force: true })
   cpSync(unpacked, dist, { recursive: true })
   console.error(`Fetched the pinned bundle ${pin}`)
