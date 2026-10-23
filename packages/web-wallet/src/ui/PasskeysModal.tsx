@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import {
   GlassCircleButton,
   GradientText,
@@ -24,10 +24,14 @@ import {
   type ParsedKeyMetadata,
 } from "@obsidion/front-core"
 import {
+  BACKUP_ADD_SHEET_COPY,
+  currentDevicePosture,
   currentUserAgentInfoSoon,
   isPhysicalOnly,
   providerNameFor,
   windowsHelloBackupWarning,
+  type BackupAddChoice,
+  type PhoneReach,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
@@ -35,6 +39,7 @@ import { getConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
+import { BACKUP_ADD_ICONS, backupAddSheetOptions } from "../features/backupPasskey/backupAddOptions"
 import { startBackupAdd } from "../features/backupPasskey/backupPasskeyAdd"
 import { entryCopy, panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
 import {
@@ -58,6 +63,8 @@ import {
   rereadBackupRotation,
   useBackupRotation,
 } from "../features/backupPasskey/backupRotationStore"
+import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
+import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { generationAddresses } from "../features/onboarding/generationAddresses"
 import { loadOxideGenerations } from "../features/onboarding/oxideGenerations"
@@ -160,9 +167,9 @@ type EntryState = "checking" | "unreadable" | "ready" | EntryBlock
 const FIXED_USES = 2
 
 /**
- * The add entry for a one-key account, or one not registered yet: a row that presses only once
- * every condition holds, the first unmet one named under it, and the line for a device with no
- * fitting option.
+ * The add entry for a one-key account, or one not registered yet: on a laptop, a picker for where
+ * the backup passkey lives, then a row that presses only once every condition holds, the first
+ * unmet one named under it. The picker waits on the phone probe; a phone has no picker.
  */
 function BackupEntry({
   keys,
@@ -196,6 +203,30 @@ function BackupEntry({
       live = false
     }
   }, [])
+  const [laptop] = useState(() => currentDevicePosture() === "laptop")
+  const [reach, setReach] = useState<PhoneReach>()
+  const [picked, setPicked] = useState<BackupAddChoice>()
+  const pickerLabel = useId()
+  useEffect(() => {
+    if (!laptop) return
+    let cancelled = false
+    void getAuthService()
+      .probePhoneReach()
+      .catch((): PhoneReach => "unknown")
+      .then((answer) => {
+        if (!cancelled) setReach(answer)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [laptop])
+  // The page's own reads are taken once, when the probe settles.
+  const sheet = useMemo(
+    () => (laptop && reach ? backupAddSheetOptions({ reach }) : undefined),
+    [laptop, reach],
+  )
+  const option =
+    sheet && (sheet.options.find((o) => o.id === (picked ?? sheet.selected)) ?? sheet.options[0])
 
   // The entry shows on a one-key account only, where the installed key is the sign-up passkey by
   // definition, so the session is root when its key is the one installed; an unregistered account
@@ -219,6 +250,8 @@ function BackupEntry({
         },
         formatDai,
       ) ?? "ready"
+  // Only a ready laptop entry waits on the probe; a blocked one keeps its reason.
+  if (entry === "ready" && laptop && !sheet) entry = "checking"
 
   const start = async () => {
     if (keys === "unverified") return
@@ -227,7 +260,11 @@ function BackupEntry({
     const abort = new AbortController()
     attempt.current = abort
     try {
-      const deps = await buildBackupAddDeps({ wallet, owner: keys.owner })
+      const deps = await buildBackupAddDeps({
+        wallet,
+        owner: keys.owner,
+        ...(option ? { choice: option.id } : {}),
+      })
       await startBackupAdd(deps, abort.signal)
       onStarted()
     } catch (err) {
@@ -254,6 +291,34 @@ function BackupEntry({
   return (
     <section className="ww-contacts__section" data-testid="backup-entry">
       <span className="ww-contacts__label">Backup passkey</span>
+      {sheet && option && entry === "ready" && (
+        <>
+          <p className="ww-passkeys__picker-label" id={pickerLabel}>
+            {BACKUP_ADD_SHEET_COPY.pickerLabel}
+          </p>
+          <SignUpChoiceSelect
+            options={sheet.options.map((o) => ({
+              id: o.id,
+              icon: BACKUP_ADD_ICONS[o.id],
+              label: o.label,
+              description: o.description,
+            }))}
+            selected={option.id}
+            onChange={setPicked}
+            labelledBy={pickerLabel}
+            disabled={busy}
+            testId="backup-add"
+          />
+          {(option.advice.length > 0 || option.keyWarning) && (
+            <div className="ww-phone-steps__advice" data-testid="backup-add-advice">
+              {option.advice.map((text) => (
+                <StepsNote key={text}>{text}</StepsNote>
+              ))}
+              {option.keyWarning && <KeyWarningLine warning={option.keyWarning} />}
+            </div>
+          )}
+        </>
+      )}
       <div className="ww-contacts__group">
         <button
           type="button"
@@ -314,7 +379,6 @@ function BackupEntry({
           {deviceLine}
         </p>
       )}
-      <p className="ww-sheet__note">{entryCopy.phoneRoute}</p>
       {error && (
         <p className="ww-search__error" aria-live="assertive">
           {error}

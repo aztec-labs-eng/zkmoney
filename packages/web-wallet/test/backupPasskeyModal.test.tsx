@@ -61,10 +61,34 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
+const MAC_CHROME_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+const WINDOWS_CHROME_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+/** What this page reads of the browser: the extension on `create`, the kept wrapper, the device. */
+const page = vi.hoisted(() => ({
+  extension: "none" as string,
+  kept: undefined as unknown,
+  posture: "laptop" as string,
+  userAgent: "",
+}))
+vi.mock("@obsidion/passkey-web", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@obsidion/passkey-web")>()
+  return {
+    ...original,
+    passkeyExtensionFor: () => page.extension,
+    keptPasskeyApiFor: () => page.kept,
+    currentDevicePosture: () => page.posture,
+    currentUserAgentInfoSync: () => original.parseUserAgent({ userAgent: page.userAgent }),
+  }
+})
+
 const h = vi.hoisted(() => ({
   readAuthKeysCounted: vi.fn(),
   resolveOxideIdentity: vi.fn(),
   sessionKeys: vi.fn(),
+  probePhoneReach: vi.fn(),
+  addInputs: [] as unknown[],
   refresh: vi.fn(),
   allowance: { status: "loading", scope: "s" } as unknown,
   deps: undefined as unknown,
@@ -100,13 +124,16 @@ vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => 
   authenticatorFor: (pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ sessionKeys: h.sessionKeys }),
+  getAuthService: () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach }),
 }))
 vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: h.allowance, refresh: h.refresh }),
 }))
 vi.mock("../src/features/backupPasskey/backupPasskeyRuntime", () => ({
-  buildBackupAddDeps: async () => h.deps,
+  buildBackupAddDeps: async (input: unknown) => {
+    h.addInputs.push(input)
+    return h.deps
+  },
   buildBackupFlowDeps: async () => {
     h.depsBuilt++
     if (h.depsFailures > 0) {
@@ -121,6 +148,7 @@ vi.mock("../src/features/backupPasskey/backupPasskeyFacts", () => ({
 }))
 
 import { BACKUP_ROTATION_STORAGE_KEY, credentialIdToMetadata } from "@obsidion/front-core"
+import { BACKUP_ADD_SHEET_COPY, SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
 import {
   getBackupRotationStore,
   resetBackupRotationStoreForTests,
@@ -198,6 +226,18 @@ const entryLine = () => container.querySelector('[data-testid="backup-entry-line
 const windowsLine = () =>
   container.querySelector('[data-testid="backup-windows10-line"]')?.textContent
 const panel = () => container.querySelector('[data-testid="backup-panel"]')
+const choice = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add-choice"]')
+const chosen = () => choice()?.querySelector(".ww-choice__text b")?.textContent
+const advice = () => container.querySelector('[data-testid="backup-add-advice"]')?.textContent
+const keyWarning = () => container.querySelector('[data-testid="phone-steps-key-warning"]')
+const lastAddInput = () => h.addInputs.at(-1) as { owner?: string; choice?: string } | undefined
+/** Opens the picker's list and names its options in order. */
+const openChoices = async () => {
+  await press("backup-add-choice")
+  return [...container.querySelectorAll<HTMLElement>('[data-testid^="backup-add-option-"]')].map(
+    (el) => el.dataset.testid!.slice("backup-add-option-".length),
+  )
+}
 
 function listKeys(count: number) {
   h.readAuthKeysCounted.mockResolvedValue({
@@ -212,6 +252,13 @@ function listKeys(count: number) {
 beforeEach(() => {
   localStorage.clear()
   resetBackupRotationStoreForTests()
+  page.extension = "none"
+  page.kept = undefined
+  page.posture = "laptop"
+  page.userAgent = MAC_CHROME_UA
+  h.probePhoneReach.mockReset()
+  h.probePhoneReach.mockResolvedValue("ok")
+  h.addInputs.length = 0
   h.authenticators = {}
   h.identity = { address: L2_ADDRESS, handle: "brave-otter-42" }
   h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(ROOT_KEY) })
@@ -313,14 +360,141 @@ describe("the Passkeys modal's key list", () => {
   })
 })
 
+describe("the Passkeys modal's backup picker", () => {
+  it("offers this computer, the phone and the key on a laptop, and opens on this computer", async () => {
+    await mount()
+    expect(chosen()).toBe(SIGN_UP_SHEET_COPY.computer.macLabel)
+    expect(advice()).toBeUndefined()
+    expect(await openChoices()).toEqual(["computer", "phone", "key"])
+    await press("backup-add-option-key")
+    expect(chosen()).toBe(SIGN_UP_SHEET_COPY.key.label)
+    expect(keyWarning()).not.toBeNull()
+  })
+
+  it.each([
+    ["1Password's extension", { extension: "1password" }, "1Password", ["1password", "computer"]],
+    [
+      "Proton Pass's kept wrapper",
+      { kept: (): null => null },
+      "Proton Pass",
+      ["proton", "computer"],
+    ],
+    [
+      "both, 1Password first",
+      { extension: "1password", kept: (): null => null },
+      "1Password",
+      ["1password", "proton", "computer"],
+    ],
+  ])("opens on the manager the page detected: %s", async (_, reads, label, first) => {
+    Object.assign(page, reads)
+    await mount()
+    expect(chosen()).toBe(label)
+    expect(await openChoices()).toEqual([...first, "phone", "key"])
+  })
+
+  it("sends the phone pick with the add, with the managers a phone may hold it in named", async () => {
+    await mount()
+    await openChoices()
+    await press("backup-add-option-phone")
+    expect(chosen()).toBe(SIGN_UP_SHEET_COPY.phone.label)
+    expect(advice()).toContain(BACKUP_ADD_SHEET_COPY.phone.managers)
+    expect(keyWarning()).toBeNull()
+    await act(async () => entry()!.click())
+    await flush(3)
+    expect(lastAddInput()).toMatchObject({ choice: "phone" })
+  })
+
+  it("merges the phone and the key where the browser ignores hints, with the Windows prompt advice", async () => {
+    page.userAgent = WINDOWS_CHROME_UA
+    await mount()
+    expect(chosen()).toBe(SIGN_UP_SHEET_COPY.computer.label)
+    expect(await openChoices()).toEqual(["computer", "phone-or-key"])
+    await press("backup-add-option-phone-or-key")
+    expect(advice()).toContain(SIGN_UP_SHEET_COPY.phoneOrKey.windows)
+    expect(keyWarning()).not.toBeNull()
+  })
+
+  it("shows no picker on a phone, asks no probe, and sends no pick", async () => {
+    page.posture = "phone"
+    await mount()
+    expect(choice()).toBeNull()
+    expect(h.probePhoneReach).not.toHaveBeenCalled()
+    expect(entry()?.disabled).toBe(false)
+    await act(async () => entry()!.click())
+    await flush(3)
+    expect(lastAddInput()).not.toHaveProperty("choice")
+  })
+
+  it("a ready entry waits on the phone probe; a blocked one keeps its reason and action", async () => {
+    let answer: (reach: string) => void = () => {}
+    h.probePhoneReach.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await mount()
+    expect(entry()?.disabled).toBe(true)
+    expect(entryLine()).toBe("Checking…")
+    expect(choice()).toBeNull()
+    await act(async () => answer("ok"))
+    expect(entry()?.disabled).toBe(false)
+    expect(entryLine()).toBeUndefined()
+    expect(choice()).not.toBeNull()
+
+    await act(async () => root.unmount())
+    container.remove()
+    h.probePhoneReach.mockReturnValue(new Promise(() => {}))
+    h.allowance = { status: "unavailable", scope: "s", error: new Error("rpc") }
+    await mount()
+    expect(entryLine()).toBe("Could not check, try again")
+    expect(container.querySelector('[data-testid="backup-entry-retry"]')).not.toBeNull()
+    expect(choice()).toBeNull()
+  })
+
+  it("drops the phone when it can't be reached, and the probe's answer after the sheet closed", async () => {
+    h.probePhoneReach.mockResolvedValue("no-hybrid")
+    await mount()
+    expect(await openChoices()).toEqual(["computer", "key"])
+    await act(async () => root.unmount())
+    container.remove()
+
+    let answer: (reach: string) => void = () => {}
+    h.probePhoneReach.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    await mount()
+    await act(async () => root.unmount())
+    container.remove()
+    answer("ok")
+    await flush()
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
+    await mount()
+  })
+
+  it("holds the picker while the add runs, and closing the sheet ends the creation", async () => {
+    const seen: { signal?: AbortSignal } = {}
+    h.deps = makeBackupAddDeps({
+      store: getBackupRotationStore(),
+      driver: (_, options) => {
+        seen.signal = options.signal
+        return new Promise(() => {})
+      },
+    }).deps
+    await mount()
+    await act(async () => entry()!.click())
+    await flush(2)
+    expect(choice()?.disabled).toBe(true)
+    expect(entry()?.disabled).toBe(true)
+    expect(seen.signal?.aborted).toBe(false)
+    await act(async () => root.unmount())
+    container.remove()
+    expect(seen.signal?.aborted).toBe(true)
+    await mount()
+  })
+})
+
 describe("the Passkeys modal's add entry", () => {
-  it("offers the add on a one-key account with every condition met, and names the other routes", async () => {
+  it("offers the add on a one-key account with every condition met", async () => {
     await mount()
     expect(entry()?.disabled).toBe(false)
     expect(entryLine()).toBeUndefined()
-    expect(text()).toContain(
-      "To add a phone as your backup, use Chrome with Google Password Manager on this computer, or a security key.",
-    )
+    expect(text()).not.toContain("Google Password Manager on this computer")
     expect(windowsLine()).toBeUndefined()
     expect(panel()).toBeNull()
   })
@@ -375,6 +549,7 @@ describe("the Passkeys modal's add entry", () => {
       "Approve the change",
     )
     expect((await getBackupRotationStore().get(OWNER))?.phase).toBe("created")
+    expect(lastAddInput()).toMatchObject({ owner: OWNER, choice: "computer" })
   })
 
   it("a failure after the passkey was created says the passkey stays on the device", async () => {
@@ -486,13 +661,12 @@ describe("the Passkeys modal's add entry", () => {
       delete (navigator as { userAgentData?: unknown }).userAgentData
     })
 
-    it("shows the Windows 10 line before the sheet, with the row open and the phone route kept", async () => {
+    it("shows the Windows 10 line before the sheet, with the row open", async () => {
       hints(async () => ({ platformVersion: "10.0.0" }))
       await mount()
       expect(windowsLine()).toBe(LINE)
       expect(entry()?.disabled).toBe(false)
       expect(entryLine()).toBeUndefined()
-      expect(text()).toContain("To add a phone as your backup")
     })
 
     it("holds the row at checking until the hints settle, then opens it with the line", async () => {

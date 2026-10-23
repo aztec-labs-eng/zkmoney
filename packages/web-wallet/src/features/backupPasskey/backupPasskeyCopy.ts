@@ -73,9 +73,6 @@ export const entryCopy = {
   row: "Add a backup passkey",
   checking: "Checking…",
   unreadable: "Could not check, try again",
-  /** Shown under the entry whenever it shows: the browser cannot tell which options this device has. */
-  phoneRoute:
-    "To add a phone as your backup, use Chrome with Google Password Manager on this computer, or a security key.",
 }
 
 export const fundCopy = {

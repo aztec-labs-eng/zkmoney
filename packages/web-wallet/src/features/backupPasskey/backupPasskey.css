@@ -47,6 +47,13 @@
   gap: 16px;
   font-size: 13px;
 }
+/* Over the backup picker; the section's own gap spaces it. */
+.ww-passkeys__picker-label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
 .ww-backup__steps {
   display: flex;
   flex-direction: column;
