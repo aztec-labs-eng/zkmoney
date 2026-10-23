@@ -552,9 +552,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * so the assertion admits the local copy (`localAllowed`) and sends no transport restriction; a
    * `platform` or a cross-device answer is accepted either way, and the anchors settle it.
    * `securityKey` names a hardware key in the hints, so the sheet keeps that row and a password
-   * manager's extension stands aside; for anything else the extension may answer. `signal` can end
-   * it. `phone` steers the sheet to another device, and refuses this computer's answer only where
-   * the browser's label for it can be believed: elsewhere a phone's answer may carry that label.
+   * manager's extension stands aside; for anything else the extension may answer, a Proton Pass
+   * wrapper the page's lock kept aside included. `signal` can end it. `phone` steers the sheet to
+   * another device, which no kept wrapper sees, and refuses this computer's answer only where the
+   * browser's label for it can be believed: elsewhere a phone's answer may carry that label.
    */
   private async assertForRecovery(
     posture: DevicePosture,
