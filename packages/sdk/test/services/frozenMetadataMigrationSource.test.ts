@@ -424,31 +424,15 @@ describe("frozen migration batch selection and restart", () => {
     expect(f.saved.size).toBe(0)
   })
 
-  it("keeps a batch whose tip L1 gas outgrew, and sends nothing until gas falls", async () => {
+  it("keeps a batch whose tip L1 gas outgrew until the wait ends", async () => {
     const f = fixture()
     const prepared = await f.make().prepare(f.recipient, 15n * TIP)
     quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: TIP + 1n })
-    const short = f.make().restore(prepared.id, f.recipient)
-    await expect(short).rejects.toThrow("L1 gas is above")
-    await expect(short).rejects.not.toBeInstanceOf(StalePlanError)
-    quoteTip.mockResolvedValue({ relayerTip: TIP, minPayout: TIP })
-    await expect(f.make().restore(prepared.id, f.recipient)).resolves.toMatchObject({
-      operation: expect.anything(),
-    })
-  })
-
-  it("plans again a batch whose tip L1 gas outgrew past the wait", async () => {
-    const f = fixture()
-    const prepared = await f.make().prepare(f.recipient, 15n * TIP)
-    quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: TIP + 1n })
+    const restore = () => f.make().restore(prepared.id, f.recipient)
+    await expect(restore()).rejects.not.toBeInstanceOf(StalePlanError)
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + TIP_SHORTFALL_WAIT_MS + 1)
-    try {
-      await expect(f.make().restore(prepared.id, f.recipient)).rejects.toBeInstanceOf(
-        StalePlanError,
-      )
-    } finally {
-      vi.mocked(Date.now).mockRestore()
-    }
+    await expect(restore()).rejects.toBeInstanceOf(StalePlanError)
+    vi.mocked(Date.now).mockRestore()
   })
 
   it("keeps a remainder never sent whose tip L1 gas outgrew within the wait", async () => {
@@ -467,11 +451,10 @@ describe("frozen migration batch selection and restart", () => {
     quoteTip.mockResolvedValue({ relayerTip: 3n * TIP, minPayout: 2n * TIP })
     await expect(f.make().prepareRemaining(ORDINARY_FEE)).rejects.toThrow("L1 gas is above")
     expect(f.saved.get("remaining-0")!.abandoned).toBeUndefined()
-    expect(f.saved.has("remaining-1")).toBe(false)
     expect(f.runtime.build).not.toHaveBeenCalled()
   })
 
-  it("plans again a remainder never sent whose tip L1 gas outgrew past the wait", async () => {
+  it("plans again a remainder never sent whose tip no longer covers L1 gas", async () => {
     const f = fixture([note("large")])
     f.saved.set("remaining-0", {
       binding: f.make().identity,

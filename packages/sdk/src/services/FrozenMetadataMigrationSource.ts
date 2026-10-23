@@ -193,10 +193,7 @@ export function selectFrozenBatch(o: {
 /** A payment link's refund is signed by the link's fallback key, so it asks the user nothing. */
 const asksApproval = (kind?: FrozenRefundKind) => kind !== "escrow-note"
 
-/**
- * How long a batch whose tip L1 gas outgrew waits for gas to fall. Planning it again asks for its
- * approval and proof again, so a short spike is waited out.
- */
+/** Re-planning asks for every approval and proof again, so a shorter gas spike is waited out. */
 export const TIP_SHORTFALL_WAIT_MS = 60 * 60 * 1000
 
 const outwaited = (batch: MigrationFundingBatch) =>

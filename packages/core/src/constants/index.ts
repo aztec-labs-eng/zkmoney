@@ -555,10 +555,7 @@ export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
  */
 export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
 
-/**
- * `L1_OPERATION_TIP_MARGIN_BPS` for a frozen-portal refund. Its proof commits the tip and can wait an hour
- * before it is sent, so gas has longer to rise.
- */
+/** A frozen refund's proof commits its tip long before the send, so gas has longer to rise. */
 export const FROZEN_REFUND_TIP_MARGIN_BPS = 15_000n
 
 // ── Local config ─────────────────────────────────────────────────────
