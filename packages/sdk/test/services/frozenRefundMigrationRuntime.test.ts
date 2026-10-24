@@ -37,9 +37,8 @@ vi.mock("@oxide/oxide-client/atlatl/refund.js", () => ({
   buildRefundFrozenNotesCalldata: h.buildNotesRefund,
 }))
 
-const { FrozenRefundMigrationRuntime, readRefundableFrozenDeposits } = await import(
-  "../../src/services/FrozenRefundMigrationRuntime.js"
-)
+const { FrozenRefundMigrationRuntime, nextFrozenSelfRefund, readRefundableFrozenDeposits } =
+  await import("../../src/services/FrozenRefundMigrationRuntime.js")
 
 const descriptor = (n: number): FrozenDepositDescriptor => ({
   messageKey: new Fr(n).toString(),
@@ -247,5 +246,62 @@ describe("FrozenRefundMigrationRuntime", () => {
     options.node.getBlockNumber.mockResolvedValue(10)
     expect((await r.candidates({ fresh: true })).candidates).toHaveLength(1)
     expect(options.depositDescriptors).toHaveBeenLastCalledWith({ fresh: true })
+  })
+})
+
+describe("nextFrozenSelfRefund", () => {
+  const recipient = "0x00000000000000000000000000000000000000aa"
+  const selfRuntime = (candidates: Array<{ id: string; amount: string }>, waiting = 0n) => ({
+    candidates: vi.fn(async () => ({
+      maxNotesPerBatch: 2,
+      maxBatchAmount: 1000n,
+      waiting,
+      candidates: candidates.map((c) => ({ ...c, kind: "note" as const })),
+    })),
+    build: vi.fn(async (selection: { ids: string[] }) => ({
+      amount: 5n,
+      operation: {
+        target: EthAddress.fromString("0x00000000000000000000000000000000000000bb"),
+        calldata: Buffer.from([0x12, 0x34]),
+      },
+    })),
+  })
+
+  it("proves a capped batch paid in full to the submitter, with no relayer tip", async () => {
+    const rt = selfRuntime(
+      [
+        { id: "a", amount: "1" },
+        { id: "b", amount: "2" },
+        { id: "c", amount: "3" },
+      ],
+      7n,
+    )
+    const next = await nextFrozenSelfRefund(rt as never, recipient, { fresh: true })
+    expect(rt.candidates).toHaveBeenCalledWith({ fresh: true })
+    expect(rt.build).toHaveBeenCalledWith(
+      { kind: "note", ids: expect.any(Array), amount: expect.any(BigInt) },
+      recipient,
+      0n,
+    )
+    expect(rt.build.mock.calls[0]![0].ids).toHaveLength(2)
+    expect(next).toEqual({
+      remaining: 6n,
+      waiting: 7n,
+      refund: {
+        ids: rt.build.mock.calls[0]![0].ids,
+        amount: 5n,
+        to: "0x00000000000000000000000000000000000000bb",
+        data: "0x1234",
+      },
+    })
+  })
+
+  it("builds nothing once no refundable batch is left", async () => {
+    const rt = selfRuntime([], 7n)
+    expect(await nextFrozenSelfRefund(rt as never, recipient)).toEqual({
+      remaining: 0n,
+      waiting: 7n,
+    })
+    expect(rt.build).not.toHaveBeenCalled()
   })
 })

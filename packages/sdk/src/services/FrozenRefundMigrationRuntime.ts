@@ -33,6 +33,7 @@ import {
   type FrozenMigrationRuntime,
   type FrozenRefundCandidates,
   type FrozenRefundSelection,
+  selectFrozenBatch,
 } from "./FrozenMetadataMigrationSource.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { TokenService } from "./TokenService.js"
@@ -161,7 +162,9 @@ export async function readRefundableFrozenNotes(o: {
         await computeNoteNullifier(
           note.provenNoteHash,
           o.token.address,
-          (await o.resolveSpendMetadata(note)).masterNullifierHidingKey,
+          (
+            await o.resolveSpendMetadata(note)
+          ).masterNullifierHidingKey,
         )
       ).toString(),
     })),
@@ -573,6 +576,8 @@ export async function createLocalMetadataMigrationSource(
     /** The source account's payment link escrows, registered in the source chain's wallet. */
     escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
+    /** Takes the deployment's subsidy; the destination's executor unless the user submits. */
+    tipRecipient?: Address
   } & Pick<ConstructorParameters<typeof FrozenMetadataMigrationSource>[0], "depositSettled">,
 ) {
   const client = options.client as unknown as ViemClient
@@ -606,7 +611,37 @@ export async function createLocalMetadataMigrationSource(
       escrows: options.escrows,
       teeSigner: options.teeSigner,
       executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
-      tipRecipient: EthAddress.fromString(options.destination.operationExecutor),
+      tipRecipient: EthAddress.fromString(
+        options.tipRecipient ?? options.destination.operationExecutor,
+      ),
     }),
   })
+}
+
+/**
+ * The next refund of a frozen portal that `recipient` submits itself, paid to it in full: no relayer
+ * tip, so the runtime must name `recipient` as its tip recipient to take the deployment's subsidy.
+ * None once nothing refundable is left; `waiting` is what the portal cannot refund yet.
+ */
+export async function nextFrozenSelfRefund(
+  runtime: Pick<FrozenMigrationRuntime, "candidates" | "build">,
+  recipient: Address,
+  opts: { fresh?: boolean } = {},
+) {
+  const candidates = await runtime.candidates(opts)
+  const waiting = candidates.waiting ?? 0n
+  const remaining = candidates.candidates.reduce((sum, c) => sum + BigInt(c.amount), 0n)
+  const batch = selectFrozenBatch({ ...candidates, minimumNetAmount: 1n, tip: 0n })
+  if (!batch) return { remaining, waiting }
+  const { amount, operation } = await runtime.build(batch, recipient, 0n)
+  return {
+    remaining,
+    waiting,
+    refund: {
+      ids: batch.ids,
+      amount,
+      to: operation.target.toString() as Address,
+      data: toHex(operation.calldata),
+    },
+  }
 }

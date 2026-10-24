@@ -57,6 +57,8 @@ export async function createWebMetadataMigration(params: {
   historic: OxideEnvTuple
   current: OxideEnvTuple
   recoveryOnly?: boolean
+  /** A withdrawal's L1 submitter, which takes the source's subsidy. */
+  tipRecipient?: Address
 }) {
   const config = getConfig()
   const client = l1PublicClient(config)
@@ -193,7 +195,7 @@ export async function createWebMetadataMigration(params: {
       if (chain?.kind === "generation") {
         const runtime = await chain.session.refundRuntime({
           tuple: params.historic,
-          tipRecipient: context.destination.operationExecutor,
+          tipRecipient: params.tipRecipient ?? context.destination.operationExecutor,
           depositDescriptors,
           paylinkRows,
         })
@@ -232,6 +234,7 @@ export async function createWebMetadataMigration(params: {
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,
+        tipRecipient: params.tipRecipient,
         escrows: async () =>
           sourceFrozenEscrows({
             chain:

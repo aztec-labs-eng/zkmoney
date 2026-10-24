@@ -303,62 +303,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return { movable, stranded, waiting, batches, approvals, tip }
   }
 
-  /** Every batch that refunds the whole refundable balance with no relayer tip. */
-  private async withdrawalBatches() {
-    const { candidates, waiting: _, ...limits } = await this.inventory(true)
-    const batches: NonNullable<ReturnType<typeof selectFrozenBatch>>[] = []
-    for (let left = candidates; ; ) {
-      const batch = selectFrozenBatch({
-        ...limits,
-        candidates: left,
-        minimumNetAmount: 1n,
-        tip: 0n,
-      })
-      if (!batch) return batches
-      batches.push(batch)
-      left = left.filter((c) => !batch.ids.includes(c.id))
-    }
-  }
-
-  /** What a withdrawal to L1 refunds, the L1 transactions it takes, and the approvals it asks. */
-  async withdrawalQuote(): Promise<{ amount: bigint; transactions: number; approvals: number }> {
-    const batches = await this.withdrawalBatches()
-    return {
-      amount: batches.reduce((sum, b) => sum + b.amount, 0n),
-      transactions: batches.length,
-      approvals: batches.filter((b) => asksApproval(b.kind)).length,
-    }
-  }
-
-  /**
-   * Refund everything the source can refund to `recipient` on L1, for the user to submit: no relayer
-   * and no tip. Every batch is proven before `send` gets the first; `send` resolves once its refund
-   * is included.
-   */
-  async withdraw(
-    recipient: Address,
-    send: (operation: BroadcastL1Operation) => Promise<void>,
-    onApproval?: (approved: number, total: number) => void,
-  ): Promise<void> {
-    const batches = await this.withdrawalBatches()
-    if (!batches.length) throw new Error("Nothing on the old version can be withdrawn")
-    // The batches that ask an approval go first, so a refused prompt never waits behind proofs.
-    const order = [
-      ...batches.filter((b) => asksApproval(b.kind)),
-      ...batches.filter((b) => !asksApproval(b.kind)),
-    ]
-    const approvals = batches.filter((b) => asksApproval(b.kind)).length
-    let approved = 0
-    onApproval?.(0, approvals)
-    const operations: BroadcastL1Operation[] = []
-    for (const { kind, ids, amount } of order) {
-      const built = await this.o.runtime.build({ kind, ids }, recipient, 0n)
-      if (built.amount !== amount) throw new Error("Source proof amount differs from the selection")
-      await this.validateOperation(built.operation, recipient)
-      operations.push(built.operation)
-      if (asksApproval(kind)) onApproval?.(++approved, approvals)
-    }
-    for (const operation of operations) await send(operation)
+  /** The refund runtime, for a withdrawal the user submits on L1 in place of the upgrade. */
+  get runtime(): FrozenMigrationRuntime {
+    return this.o.runtime
   }
 
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */

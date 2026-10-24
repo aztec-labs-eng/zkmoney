@@ -1,9 +1,9 @@
 /**
  * Withdraw while an old version holds the account's funds: one press refunds all of them to the
  * connected Ethereum wallet, which sends each refund and pays its gas. Funds on this version stay.
+ * One old version per run: the next Withdraw offers any other.
  */
 import { useEffect, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { useBalance } from "@obsidion/front-core"
 import {
@@ -16,166 +16,168 @@ import {
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { shortL1Addr } from "../../ui/format"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
-import { injectedWalletChannel } from "../deposit/sipaRecovery"
-import { UpgradeKeepOpen } from "../migration/UpgradeIntro"
+import { injectedWalletChannel, type L1ExitStage } from "../deposit/sipaRecovery"
 import {
   noteOldVersionWithdrawn,
-  openOldVersionWithdrawals,
+  openOldVersionExit,
   useWithdrawableSources,
-  type OldVersionWithdrawal,
 } from "../migration/oldVersionWithdraw"
 import { isFlowCancelled, runOperation } from "../operations/operations"
 import { ExitWalletRow } from "./ExitWalletRow"
+import { frozenExitSummary, runFrozenExit } from "./frozenExit"
 
-type Step =
-  | { kind: "approving"; done: number; of: number }
-  | { kind: "sending"; done: number; of: number }
+const STAGE_LABEL: Record<L1ExitStage | "proving", string> = {
+  "proving": "Preparing your withdrawal",
+  "signing": "Approve the transfer in your wallet",
+  "awaiting-browser": "Approve the transfer in your browser",
+  "confirming": "Waiting for Ethereum confirmation",
+}
 
-const stepLabel = (step?: Step) =>
-  !step || (step.kind === "approving" && step.done === step.of)
-    ? "Preparing…"
-    : step.kind === "approving"
-    ? `Approve with your passkey (${step.done + 1} of ${step.of})`
-    : `Confirm in your wallet (${step.done + 1} of ${step.of})`
+type Read = { refundable: bigint; waiting: bigint; symbol: string; decimals: number }
 
 export function OldVersionWithdrawScreen() {
   const config = getConfig()
-  const navigate = useNavigate()
-  const sources = useWithdrawableSources()
+  const [source] = useWithdrawableSources()
   const { walletBalance } = useBalance()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const desktop = isDesktopL1SubmitActive()
-  const [withdrawals, setWithdrawals] = useState<OldVersionWithdrawal[]>()
-  const [readFailed, setReadFailed] = useState(false)
-  const [phase, setPhase] = useState<"form" | "working" | "done">("form")
-  const [step, setStep] = useState<Step>()
-  const [reads, setReads] = useState(0)
-  // The sources the screen opened with: a scan after the withdrawal must not reset it.
-  const read = useRef(sources)
+  const bridgeMode = isDesktopL1SubmitActive()
+  // The source the screen opened with: a scan after the withdrawal must not reset it.
+  const opened = useRef(source!)
+  const [read, setRead] = useState<Read>()
+  const [scan, setScan] = useState(0)
+  const [stage, setStage] = useState<L1ExitStage | "proving">()
+  const [sent, setSent] = useState(0n)
+  const [done, setDone] = useState<{ left: bigint }>()
+  const format = (value: bigint) => read && `${formatUnits(value, read.decimals)} ${read.symbol}`
 
   useEffect(() => {
-    let cancelled = false
-    void openOldVersionWithdrawals(read.current)
-      .then((next) => !cancelled && setWithdrawals(next))
-      .catch((error) => {
-        console.warn("[withdraw] old version read failed:", error)
-        if (!cancelled) setReadFailed(true)
-      })
+    let live = true
+    setRead(undefined)
+    openOldVersionExit(opened.current)
+      .then(async (exit) => ({ ...(await frozenExitSummary(exit.runtime)), ...exit }))
+      .then((next) => live && setRead(next))
+      .catch((e) => live && showReportableError(e, "withdraw:old-version-scan"))
     return () => {
-      cancelled = true
+      live = false
     }
-  }, [reads])
+  }, [scan])
   // Read again once the user leaves: before that, the gate would replace this screen.
   useEffect(() => {
-    if (phase === "done") return noteOldVersionWithdrawn
-  }, [phase])
+    if (done) return noteOldVersionWithdrawn
+  }, [done])
 
-  const amounts = withdrawals?.filter((w) => w.amount > 0n) ?? []
-  const transactions = amounts.reduce((sum, w) => sum + w.transactions, 0)
-  const ready = !desktop && !!l1.account && !l1.wrongChain && amounts.length > 0
+  const ready = !!l1.account && !l1.wrongChain && !!read?.refundable && !bridgeMode
+  const working = !!stage
 
   const submit = async () => {
-    setPhase("working")
-    setStep(undefined)
-    let sent = 0
+    if (!l1.account) return
+    setStage("proving")
+    setSent(0n)
+    let moved = false
     try {
-      await runOperation(
+      const result = await runOperation(
         { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
         async () => {
-          const channel = await injectedWalletChannel(config, { from: l1.account ?? undefined })
-          for (const w of amounts)
-            await w.withdraw(channel, {
-              onApproval: (done, of) => of && setStep({ kind: "approving", done, of }),
-              onSend: () => setStep({ kind: "sending", done: sent++, of: transactions }),
-            })
+          const exit = await openOldVersionExit(opened.current, l1.account!)
+          const channel = await injectedWalletChannel(config, {
+            from: l1.account!,
+            onStage: setStage,
+          })
+          return exit.lock(() =>
+            runFrozenExit(exit.runtime, channel, (progress) => {
+              moved = true
+              setSent(progress.refunded)
+              setStage("proving")
+            }),
+          )
         },
       )
-      setPhase("done")
-    } catch (error) {
-      setPhase("form")
-      // Show what is left after the refunds that went out.
-      if (sent) {
-        setWithdrawals(undefined)
-        setReads((n) => n + 1)
-        noteOldVersionWithdrawn()
-      }
-      if (isFlowCancelled(error) || isWalletRejection(error)) return
-      showReportableError(error, "withdraw:old-version", { title: "Withdrawal failed" })
+      setDone({ left: result.stranded + result.waiting })
+    } catch (e) {
+      if (moved) noteOldVersionWithdrawn()
+      if (!isFlowCancelled(e) && !isWalletRejection(e))
+        showReportableError(e, "withdraw:old-version", { title: "Withdrawal stopped" })
+      setScan((n) => n + 1)
+    } finally {
+      setStage(undefined)
     }
   }
 
   return (
-    <div className="ww-panel ww-withdraw" data-testid="old-version-withdraw">
-      <h2 className="ww-chat__head ww-invite-modal-title">
-        <GradientText weight={700}>
-          {phase === "done" ? "Funds withdrawn" : "Withdraw your funds"}
-        </GradientText>
-      </h2>
-      <div className="ww-panel__scroll">
-        <div className="ww-paymethods" style={{ gap: 16 }}>
-          {phase === "form" && (
-            <>
-              <p className="ww-sheet__note" style={{ margin: 0 }}>
-                Your funds are on the previous version of zk.money. Withdrawing sends all of them to
-                your Ethereum wallet instead of upgrading them. Your wallet sends{" "}
-                {transactions === 1 ? "one transaction" : `${transactions || "a few"} transactions`}{" "}
-                and pays the gas.
+    <div className="ww-panel ww-deposit ww-withdraw" data-testid="old-version-withdraw">
+      <div className="ww-deposit__stealth">
+        <div className="ww-withdraw__head ww-modal__head">
+          <span className="ww-modal__head-slot" />
+          <span className="ww-modal__head-title">
+            <GradientText size={24} weight={700}>
+              {done ? `${format(sent)} withdrawn` : "Review your withdrawal"}
+            </GradientText>
+          </span>
+          <span className="ww-modal__head-slot" />
+        </div>
+
+        {done ? (
+          <div className="ww-deposit__fields" style={{ textAlign: "center" }}>
+            <DoubleCheckIcon size={40} />
+            <p className="ww-sheet__note">
+              It's in your wallet ({shortL1Addr(l1.account ?? "")}).
+              {done.left > 0n && ` ${format(done.left)} can't be withdrawn yet. Come back later.`}
+            </p>
+          </div>
+        ) : (
+          <div className="ww-deposit__fields">
+            <p className="ww-sheet__note" style={{ margin: 0 }}>
+              Everything moves at once. The gas is paid in ETH from your wallet. Large balances take
+              more than one transaction.
+            </p>
+            <div>
+              <ConfirmationSheetDetailRow
+                label="Amount"
+                value={format(read?.refundable ?? 0n) ?? "Finding your funds…"}
+              />
+              {!!read?.waiting && (
+                <ConfirmationSheetDetailRow
+                  label="Not yet withdrawable"
+                  value={format(read.waiting)!}
+                />
+              )}
+            </div>
+            {Number(walletBalance) > 0 && (
+              <p className="ww-sheet__note" data-testid="old-version-withdraw-current">
+                Your ${walletBalance} on this version stays in your wallet.
               </p>
-              {readFailed ? (
-                <p role="alert" className="ww-sheet__note">
-                  Couldn't read your funds on the previous version. Try again in a little while.
-                </p>
-              ) : !withdrawals ? (
-                <Spinner size={20} />
-              ) : (
-                <div>
-                  {amounts.map((w) => (
-                    <ConfirmationSheetDetailRow
-                      key={w.source.portal}
-                      label="Amount"
-                      value={`${formatUnits(w.amount, w.decimals)} ${w.symbol}`}
-                    />
-                  ))}
-                  <ConfirmationSheetDetailRow label="Recipient" value="Your connected wallet" />
+            )}
+            <p className="ww-sheet__note">
+              This cannot be undone. Funds leave zk.money for good once sent.
+            </p>
+            {bridgeMode ? (
+              <p className="ww-sheet__note">Open zk.money in your browser to withdraw.</p>
+            ) : (
+              !working && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
+            )}
+            {working ? (
+              <>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <Spinner size={20} />
+                  <span style={{ fontSize: 15 }}>
+                    {STAGE_LABEL[stage!]}
+                    {sent > 0n && ` · ${format(sent)} sent`}
+                  </span>
                 </div>
-              )}
-              {Number(walletBalance) > 0 && (
-                <p className="ww-sheet__note" data-testid="old-version-withdraw-current">
-                  Your ${walletBalance} on this version stays in your wallet.
-                </p>
-              )}
-              {desktop ? (
-                <p role="alert" className="ww-sheet__note">
-                  Open zk.money in your browser to withdraw these funds.
-                </p>
-              ) : (
-                <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
-              )}
+                <p className="ww-sheet__note">Keep zk.money open until funds are sent.</p>
+              </>
+            ) : (
               <PrimaryGradientButton
-                title="Withdraw all"
+                title="Confirm withdrawal"
                 isDisabled={!ready}
                 onClick={() => void submit()}
+                style={{ width: "100%", height: 48 }}
               />
-            </>
-          )}
-          {phase === "working" && (
-            <>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <Spinner size={20} />
-                <span style={{ fontSize: 15 }}>{stepLabel(step)}</span>
-              </div>
-              <UpgradeKeepOpen />
-            </>
-          )}
-          {phase === "done" && (
-            <div style={{ textAlign: "center" }}>
-              <DoubleCheckIcon size={40} />
-              <p className="ww-sheet__note">Your funds were sent to your Ethereum wallet.</p>
-              <PrimaryGradientButton title="Done" onClick={() => navigate("/")} />
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -57,7 +57,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { formatUnits, parseUnits } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
@@ -657,7 +657,7 @@ export function MigrationDetectionMount() {
             .filter((r) => r.frozen && !r.incomplete && holdsFunds(r) && !followed(r))
             .map((r) => ({
               source: r.tuple,
-              open: async () => {
+              open: async (tipRecipient?: Address) => {
                 const destination = destinationOf(r.tuple)!
                 return createWebMetadataMigration({
                   wallet: obsidionWallet,
@@ -672,6 +672,7 @@ export function MigrationDetectionMount() {
                   ),
                   historic: r.tuple,
                   current: destination,
+                  tipRecipient,
                 })
               },
             }))

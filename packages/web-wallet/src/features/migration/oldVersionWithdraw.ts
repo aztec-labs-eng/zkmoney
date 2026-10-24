@@ -11,14 +11,14 @@ import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
-import type { L1ExitChannel } from "../deposit/sipaRecovery"
+import type { FrozenExitRuntime } from "../withdraw/frozenExit"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
 /** A frozen old version with refundable funds. */
 export interface WithdrawableSource {
   source: OxideEnvTuple
   /** The source's migration session, which holds its refund runtime. */
-  open(): ReturnType<typeof createWebMetadataMigration>
+  open(tipRecipient?: Address): ReturnType<typeof createWebMetadataMigration>
 }
 
 const withdrawable = createExternalState<readonly WithdrawableSource[]>([])
@@ -47,63 +47,28 @@ export function useOldVersionWithdrawals(): number {
   return useSyncExternalStore(withdrawals.subscribe, withdrawals.get)
 }
 
-export interface OldVersionWithdrawal {
-  source: OxideEnvTuple
-  /** Paid in the L1 token the source portal holds. */
-  amount: bigint
+export interface OldVersionExit {
+  runtime: FrozenExitRuntime
+  /** The upgrade run's lock, so a withdrawal never refunds the funds a run plans. */
+  lock: <T>(fn: () => Promise<T>) => Promise<T>
+  /** The L1 token the source portal refunds. */
   symbol: string
   decimals: number
-  transactions: number
-  approvals: number
-  withdraw(
-    channel: L1ExitChannel,
-    opts: {
-      onApproval?: (approved: number, total: number) => void
-      /** Before each refund goes to the wallet. */
-      onSend?: () => void
-    },
-  ): Promise<void>
 }
 
-/** Reads what each source refunds, ready to withdraw. */
-export async function openOldVersionWithdrawals(
-  sources: readonly WithdrawableSource[],
-): Promise<OldVersionWithdrawal[]> {
+/** A source's refund runtime. Without `recipient`, which submits each refund, it only reads. */
+export async function openOldVersionExit(
+  { source, open }: WithdrawableSource,
+  recipient?: Address,
+): Promise<OldVersionExit> {
   const client = l1PublicClient(getConfig())
-  const out: OldVersionWithdrawal[] = []
-  for (const { source, open } of sources) {
-    const session = await open()
-    const refunds = session.source
-    if (!(refunds instanceof FrozenMetadataMigrationSource))
-      throw new Error("This version's funds can't be withdrawn yet")
-    const token = bridgeUnderlying(source) as Address
-    const [quote, symbol, decimals] = await Promise.all([
-      refunds.withdrawalQuote(),
-      client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
-      client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-    ])
-    out.push({
-      source,
-      ...quote,
-      symbol,
-      decimals,
-      withdraw: (channel, opts) =>
-        session.lock(() =>
-          refunds.withdraw(
-            channel.target,
-            async (operation) => {
-              opts.onSend?.()
-              const hash = await channel.sendTransaction(
-                operation.target.toString() as Address,
-                `0x${operation.calldata.toString("hex")}`,
-              )
-              if (!(await channel.waitForReceipt(hash)))
-                throw new Error(`Refund transaction ${hash} reverted. Nothing moved. Try again.`)
-            },
-            opts.onApproval,
-          ),
-        ),
-    })
-  }
-  return out
+  const token = bridgeUnderlying(source) as Address
+  const [session, symbol, decimals] = await Promise.all([
+    open(recipient),
+    client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
+    client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+  ])
+  if (!(session.source instanceof FrozenMetadataMigrationSource))
+    throw new Error("This version's funds can't be withdrawn yet")
+  return { runtime: session.source.runtime, lock: session.lock, symbol, decimals }
 }
