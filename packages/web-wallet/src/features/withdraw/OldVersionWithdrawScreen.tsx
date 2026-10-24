@@ -1,26 +1,18 @@
 /**
- * Withdraw while an old version holds the account's funds: one press refunds all of them to the
- * connected Ethereum wallet, which sends each refund and pays its gas. Funds on this version stay.
- * One old version per run: the next Withdraw offers any other.
+ * Withdraw while old versions hold the account's funds: one press refunds all of them to the user's
+ * Ethereum wallet, which sends each refund and pays its gas. Funds on this version stay.
  */
 import { useEffect, useRef, useState } from "react"
-import { formatUnits, isAddress, type Address } from "viem"
-import { useBalance } from "@obsidion/front-core"
-import {
-  ConfirmationSheetDetailRow,
-  DoubleCheckIcon,
-  GradientText,
-  Icon,
-  PrimaryGradientButton,
-  Spinner,
-  TextField,
-} from "@obsidion/web-ds"
+import { useNavigate } from "react-router-dom"
+import { isAddress, type Address } from "viem"
+import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { shortL1Addr } from "../../ui/format"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { usdAtomicFloor } from "../../ui/format"
+import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import {
   desktopBridgeChannel,
@@ -32,56 +24,101 @@ import {
   openOldVersionExit,
   skipUnrefundableSource,
   useWithdrawableSources,
+  type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
 import { isFlowCancelled, runOperation } from "../operations/operations"
 import { ExitWalletRow } from "./ExitWalletRow"
-import { frozenExitSummary, runFrozenExit } from "./frozenExit"
+import {
+  Eyebrow,
+  FrozenExitApprove,
+  FrozenExitCard,
+  FrozenExitDoneCard,
+  FrozenExitPreparing,
+  FrozenWalletRoute,
+  HashRows,
+  HowToSend,
+  Lead,
+  step,
+  TextButton,
+  Title,
+  type FrozenExitDone,
+  type FrozenExitSent,
+  type FrozenFunds,
+  type FrozenSourceFunds,
+} from "./frozenExitParts"
+import { frozenExitSummary, runFrozenExit } from "./frozenExitRun"
 
-const STAGE_LABEL: Record<L1ExitStage | "proving", string> = {
-  "proving": "Preparing your withdrawal",
-  "signing": "Approve the transfer in your wallet",
-  "awaiting-browser": "Approve the transfer in your browser",
-  "confirming": "Waiting for Ethereum confirmation",
+const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
+const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({
+  refundable: a.refundable + b.refundable,
+  links: a.links + b.links,
+  waiting: a.waiting + b.waiting,
+})
+
+/** What every source refunds now and what waits, Main and Savings apart. */
+async function scanSources(sources: readonly WithdrawableSource[]) {
+  const read = (ws: WithdrawableSource) =>
+    openOldVersionExit(ws).then(async (exit) => ({
+      ...(await frozenExitSummary(exit.runtime)),
+      symbol: exit.symbol,
+    }))
+  const [main, savings] = await Promise.all([
+    Promise.all(sources.filter((s) => !s.savings).map(read)),
+    Promise.allSettled(sources.filter((s) => s.savings).map(read)),
+  ])
+  const savingsRead = savings.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))
+  const total = main.reduce(add, NONE)
+  // This version keeps no record of the old version's links, so the refund's count stands.
+  const funds: FrozenFunds = { main: total, openLinks: total.links }
+  if (savingsRead.length) funds.savings = savingsRead.reduce(add, NONE)
+  if (savingsRead.length < savings.length) funds.savingsFailed = true
+  return { funds, savingsSymbol: savingsRead[0]?.symbol ?? "sUSDS" }
 }
-
-type Read = { refundable: bigint; waiting: bigint; symbol: string; decimals: number }
 
 export function OldVersionWithdrawScreen() {
   const config = getConfig()
-  const [source] = useWithdrawableSources()
-  const { walletBalance } = useBalance()
+  const navigate = useNavigate()
+  const sources = useWithdrawableSources()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
-  // The source the screen opened with: a scan after the withdrawal must not reset it.
-  const opened = useRef(source!)
+  const sharePrice = useSavingsPosition().position?.sharePrice
+  // The sources the screen opened with: a scan after the withdrawal must not reset them.
+  const opened = useRef(sources)
   const [destination, setDestination] = useState("")
-  const [read, setRead] = useState<Read>()
+  const [scanned, setScanned] = useState<{ funds: FrozenFunds; savingsSymbol: string }>()
   const [scan, setScan] = useState(0)
-  const [scanFailed, setScanFailed] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [stage, setStage] = useState<L1ExitStage | "proving">()
-  const [sent, setSent] = useState(0n)
-  const [done, setDone] = useState<{ left: bigint; to: Address }>()
-  const format = (value: bigint) => read && `${formatUnits(value, read.decimals)} ${read.symbol}`
+  const [sent, setSent] = useState<FrozenExitSent>()
+  const [done, setDone] = useState<FrozenExitDone>()
+  const shareUsd = (shares: bigint) =>
+    sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
+  const home = () => navigate("/")
+  const funds = scanned?.funds
 
   useEffect(() => {
     let live = true
-    setRead(undefined)
-    setScanFailed(false)
-    openOldVersionExit(opened.current)
-      .then(async (exit) => ({ ...(await frozenExitSummary(exit.runtime)), ...exit }))
-      .then((next) => live && setRead(next))
+    setScanned(undefined)
+    setFailed(false)
+    scanSources(opened.current)
+      .then((next) => live && setScanned(next))
       .catch((e) => {
         if (!live) return
-        setScanFailed(true)
+        setFailed(true)
         showReportableError(e, "withdraw:old-version-scan")
       })
     return () => {
       live = false
     }
   }, [scan])
+  // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
   useEffect(() => {
-    if (read && !read.refundable && !done) skipUnrefundableSource(opened.current.source)
-  }, [read, done])
+    if (!funds || done) return
+    if (!funds.main.refundable)
+      opened.current.filter((s) => !s.savings).forEach((s) => skipUnrefundableSource(s.source))
+    if (funds.savings && !funds.savings.refundable)
+      opened.current.filter((s) => s.savings).forEach((s) => skipUnrefundableSource(s.source))
+  }, [funds, done])
   // Read again once the user leaves: before that, the gate would replace this screen.
   const mounted = useRef(true)
   useEffect(
@@ -94,42 +131,64 @@ export function OldVersionWithdrawScreen() {
     if (done) return noteOldVersionWithdrawn
   }, [done])
 
-  const typedValid = isAddress(destination)
-  // The desktop helper page picks its account after the refund is proven, so the user names it.
-  const to = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
-  const { verdict, cleared, rescreen } = useScreenedAddress(to, "withdraw")
-  const ready = !!to && cleared && (bridgeMode || !l1.wrongChain) && !!read?.refundable
-  const working = !!stage
+  // The desktop helper page picks its account after the refund is proven, so the user names it and
+  // the helper refuses any other payer.
+  const to = bridgeMode
+    ? isAddress(destination)
+      ? (destination as Address)
+      : null
+    : l1.wrongChain
+    ? null
+    : l1.account
+  const screening = useScreenedAddress(to, "withdraw")
+  const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
+  const ready = !!to && screening.cleared && refundable
 
   const submit = async () => {
-    if (!to) return
+    if (!to || !funds) return
     setStage("proving")
-    setSent(0n)
+    setSent(undefined)
+    const progress: FrozenExitSent = { refunded: 0n, hashes: [] }
+    let left = 0n
     let moved = false
     try {
-      const result = await runOperation(
+      await runOperation(
         { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
         async () => {
-          const exit = await openOldVersionExit(opened.current, to)
           const channel = bridgeMode
             ? desktopBridgeChannel({
                 destination: to,
+                from: to,
                 chainId: config.l1ChainId,
                 publicClient: l1PublicClient(config),
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
               })
             : await injectedWalletChannel(config, { from: to, onStage: setStage })
-          return exit.lock(() =>
-            runFrozenExit(exit.runtime, channel, (progress) => {
-              moved = true
-              setSent(progress.refunded)
-              setStage("proving")
-            }),
-          )
+          // Main first, then Savings, which pays out its own token.
+          const order = [
+            ...opened.current.filter((s) => !s.savings),
+            ...opened.current.filter((s) => s.savings && funds.savings?.refundable),
+          ]
+          for (const source of order) {
+            const usd = (amount: bigint) => (source.savings ? shareUsd(amount) : amount)
+            const exit = await openOldVersionExit(source, to)
+            let before = 0n
+            const result = await exit.lock(() =>
+              runFrozenExit(exit.runtime, channel, (batch) => {
+                moved = true
+                progress.refunded += usd(batch.refunded - before)
+                progress.hashes.push(batch.hashes[batch.hashes.length - 1]!)
+                before = batch.refunded
+                setSent({ ...progress, hashes: [...progress.hashes] })
+                setStage("proving")
+              }),
+            )
+            left += usd(result.stranded + result.waiting)
+          }
         },
       )
-      if (mounted.current) setDone({ left: result.stranded + result.waiting, to })
+      if (mounted.current) setDone({ ...progress, left, to })
       else noteOldVersionWithdrawn()
     } catch (e) {
       if (moved) noteOldVersionWithdrawn()
@@ -141,119 +200,62 @@ export function OldVersionWithdrawScreen() {
     }
   }
 
-  return (
-    <div className="ww-panel ww-deposit ww-withdraw" data-testid="old-version-withdraw">
-      <div className="ww-deposit__stealth">
-        <div className="ww-withdraw__head ww-modal__head">
-          <span className="ww-modal__head-slot" />
-          <span className="ww-modal__head-title">
-            <GradientText size={24} weight={700}>
-              {done ? `${format(sent)} withdrawn` : "Review your withdrawal"}
-            </GradientText>
-          </span>
-          <span className="ww-modal__head-slot" />
-        </div>
+  if (done) return <FrozenExitDoneCard done={done} onClose={home} />
+  if (stage === "proving") return <FrozenExitPreparing sent={sent} bridgeMode={bridgeMode} />
+  if (stage) return <FrozenExitApprove stage={stage} sent={sent} bridgeMode={bridgeMode} />
 
-        {done ? (
-          <div className="ww-deposit__fields" style={{ textAlign: "center" }}>
-            <DoubleCheckIcon size={40} />
-            <p className="ww-sheet__note">
-              It's in your wallet ({shortL1Addr(done.to)}).
-              {done.left > 0n && ` ${format(done.left)} can't be withdrawn yet. Come back later.`}
-            </p>
-          </div>
-        ) : (
-          <div className="ww-deposit__fields">
-            <p className="ww-sheet__note" style={{ margin: 0 }}>
-              Everything moves at once. The gas is paid in ETH from your wallet. Large balances need
-              more than one transfer.
-            </p>
-            <div>
-              <ConfirmationSheetDetailRow
-                label="Amount"
-                value={
-                  scanFailed
-                    ? "Couldn't find your funds"
-                    : format(read?.refundable ?? 0n) ?? "Finding your funds…"
-                }
-              />
-              {!!read?.waiting && (
-                <ConfirmationSheetDetailRow
-                  label="Not yet withdrawable"
-                  value={format(read.waiting)!}
-                />
-              )}
-              <ConfirmationSheetDetailRow
-                label="Network fee"
-                value="Gas in ETH, from your wallet"
-              />
-            </div>
-            {Number(walletBalance) > 0 && (
-              <p className="ww-sheet__note" data-testid="old-version-withdraw-current">
-                Your ${walletBalance} on this version stays in your wallet.
-              </p>
-            )}
-            <div className="ww-withdraw__warning" data-tone="error" role="note">
-              <span className="ww-withdraw__warning-head">
-                <Icon name="shield-exclamation" size={16} />
-                This cannot be undone
-              </span>
-              <div className="ww-withdraw__warning-body">
-                <p>Funds leave zk.money for good once sent.</p>
-              </div>
-            </div>
-            {!working &&
-              (bridgeMode ? (
-                <TextField
-                  label="Your Ethereum address"
-                  placeholder="0x…"
-                  value={destination}
-                  onChange={setDestination}
-                  error={
-                    destination && !typedValid ? "That isn't a valid Ethereum address" : undefined
-                  }
-                />
-              ) : (
-                <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
-              ))}
-            {to && !cleared && (
-              <ScreeningNotice
-                verdict={verdict}
-                checkingCopy="Checking address…"
-                blockedFallback="This address can't be used here. Use a different one."
-                errorCopy="Couldn't verify this address. Check your internet connection and retry."
-                onRetry={rescreen}
-              />
-            )}
-            {working ? (
-              <>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <Spinner size={20} />
-                  <span style={{ fontSize: 15 }}>
-                    {STAGE_LABEL[stage!]}
-                    {sent > 0n && ` · ${format(sent)} sent`}
-                  </span>
-                </div>
-                <p className="ww-sheet__note">Keep zk.money open until funds are sent.</p>
-              </>
-            ) : (
-              <>
-                {sent > 0n && read && (
-                  <p className="ww-sheet__note">
-                    {format(sent)} already sent. Withdraw again to send the rest.
-                  </p>
-                )}
-                <PrimaryGradientButton
-                  title={scanFailed ? "Try again" : "Confirm withdrawal"}
-                  isDisabled={!scanFailed && !ready}
-                  onClick={() => (scanFailed ? setScan((n) => n + 1) : void submit())}
-                  style={{ width: "100%", height: 48 }}
-                />
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+  const connect = !bridgeMode && (!l1.account || l1.wrongChain)
+  return (
+    <FrozenExitCard>
+      <Eyebrow>{step(1)}</Eyebrow>
+      <Title>Review your withdrawal</Title>
+      <Lead>
+        Everything moves at once. The gas is paid in ETH from your wallet. Large balances need more
+        than one transfer.
+      </Lead>
+      <HowToSend />
+      <FrozenWalletRoute
+        bridgeMode={bridgeMode}
+        wallet={<ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
+        destination={destination}
+        onDestination={setDestination}
+        to={to}
+        screening={screening}
+        status={funds ? undefined : failed ? "Couldn't find your funds" : "Finding your funds…"}
+        funds={funds}
+        savingsSymbol={scanned?.savingsSymbol ?? "sUSDS"}
+        shareUsd={shareUsd}
+      />
+      {sent && (
+        <>
+          <p className="ww-sheet__note">
+            {usdAtomicFloor(sent.refunded)} already sent. Withdraw again to send the rest.
+          </p>
+          <HashRows hashes={sent.hashes} />
+        </>
+      )}
+      {failed ? (
+        <PrimaryGradientButton
+          title="Try again"
+          onClick={() => setScan((n) => n + 1)}
+          style={{ width: "100%", height: 48 }}
+        />
+      ) : connect ? (
+        <PrimaryGradientButton
+          title={l1.account ? `Switch to ${config.l1Chain.name}` : "Connect your wallet"}
+          isDisabled={l1.connecting}
+          onClick={() => void (l1.account ? l1.switchNetwork() : l1.connect())}
+          style={{ width: "100%", height: 48 }}
+        />
+      ) : (
+        <PrimaryGradientButton
+          title="Confirm withdrawal"
+          isDisabled={!ready}
+          onClick={() => void submit()}
+          style={{ width: "100%", height: 48 }}
+        />
+      )}
+      <TextButton onClick={home}>Back</TextButton>
+    </FrozenExitCard>
   )
 }

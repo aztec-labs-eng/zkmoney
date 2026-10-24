@@ -657,6 +657,7 @@ export function MigrationDetectionMount() {
             .filter((r) => r.frozen && !r.incomplete && holdsFunds(r) && !followed(r))
             .map((r) => ({
               source: r.tuple,
+              savings: destinationOf(r.tuple) !== current,
               open: async (tipRecipient?: Address) => {
                 const destination = destinationOf(r.tuple)!
                 return createWebMetadataMigration({

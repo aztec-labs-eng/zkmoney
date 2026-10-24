@@ -1,7 +1,7 @@
 /**
- * The exit from a frozen portal: refund every source fund to the user's own L1 account, one capped
- * batch per transaction, each sent from that account. Nothing is broadcast on L2 and no relayer takes
- * part, so the refund carries no tip.
+ * The exit from a deployment whose portal is frozen: refund every source fund to the user's own L1
+ * account, one capped batch per transaction, each sent from that account. Nothing is broadcast on L2
+ * and no relayer takes part, so the refund carries no tip.
  */
 import { nextFrozenSelfRefund, type FrozenMigrationRuntime } from "@obsidion/sdk"
 import type { Hex } from "viem"
@@ -9,17 +9,21 @@ import type { L1ExitChannel } from "../deposit/sipaRecovery"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 
-/** What the frozen portal refunds now, and what it cannot refund yet. */
+/** What the frozen portal refunds now, the part of it in payment links, and what waits. */
 export async function frozenExitSummary(runtime: FrozenExitRuntime) {
   const { candidates, waiting, maxBatchAmount } = await runtime.candidates({ fresh: true })
   let refundable = 0n
+  let links = 0n
   // A note above the portal's cap fits no refund.
   let overCap = 0n
   for (const c of candidates) {
-    if (BigInt(c.amount) <= maxBatchAmount) refundable += BigInt(c.amount)
-    else overCap += BigInt(c.amount)
+    if (BigInt(c.amount) > maxBatchAmount) overCap += BigInt(c.amount)
+    else {
+      refundable += BigInt(c.amount)
+      if (c.kind === "escrow-note") links += BigInt(c.amount)
+    }
   }
-  return { refundable, waiting: (waiting ?? 0n) + overCap }
+  return { refundable, links, waiting: (waiting ?? 0n) + overCap }
 }
 
 export interface FrozenExitProgress {
@@ -72,8 +76,7 @@ async function refundAll(
     pending = hash
     const ok = await channel.waitForReceipt(hash)
     pending = undefined
-    if (!ok)
-      throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
+    if (!ok) throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount
     progress.hashes.push(hash)

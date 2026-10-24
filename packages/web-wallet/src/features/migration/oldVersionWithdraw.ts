@@ -11,12 +11,14 @@ import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
-import type { FrozenExitRuntime } from "../withdraw/frozenExit"
+import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
 /** A frozen old version with refundable funds. */
 export interface WithdrawableSource {
   source: OxideEnvTuple
+  /** A Savings source, which refunds sUSDS shares. */
+  savings: boolean
   /** The source's migration session, which holds its refund runtime. */
   open(tipRecipient?: Address): ReturnType<typeof createWebMetadataMigration>
 }

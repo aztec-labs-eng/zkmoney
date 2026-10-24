@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 
-const { frozenExitSummary, runFrozenExit } = await import("../src/features/withdraw/frozenExit")
+const { frozenExitSummary, runFrozenExit } = await import("../src/features/withdraw/frozenExitRun")
 
 const USER = `0x${"44".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}`
@@ -61,7 +61,29 @@ describe("the frozen-portal exit", () => {
 
   it("counts a note above the portal's cap as not yet withdrawable", async () => {
     const { runtime } = frozenPortal({ a: 1n, big: 5_000n })
-    expect(await frozenExitSummary(runtime as never)).toEqual({ refundable: 1n, waiting: 5_009n })
+    expect(await frozenExitSummary(runtime as never)).toEqual({
+      refundable: 1n,
+      links: 0n,
+      waiting: 5_009n,
+    })
+  })
+
+  it("refunds payment link notes with the account's and names their part", async () => {
+    const { runtime } = frozenPortal({ a: 1n })
+    runtime.candidates.mockResolvedValueOnce({
+      maxNotesPerBatch: 2,
+      maxBatchAmount: 1_000n,
+      waiting: 0n,
+      candidates: [
+        { id: "a", amount: "1", kind: "note" as const },
+        { id: "l", amount: "4", kind: "escrow-note" as never },
+      ],
+    })
+    expect(await frozenExitSummary(runtime as never)).toEqual({
+      refundable: 5n,
+      links: 4n,
+      waiting: 0n,
+    })
   })
 
   it("stops on a reverted refund", async () => {
