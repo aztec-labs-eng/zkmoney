@@ -263,7 +263,7 @@ function mixedFixture(route: "other-token" | "same-token") {
         },
       },
       received: async () => true,
-      directDepositClaimed: async () => true,
+      directDepositClaimed: async () => 0n,
     } as never)
     const service = fixture({
       source,

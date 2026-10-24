@@ -18,6 +18,7 @@ import { ensureDirectMigrationDepositRecords } from "../../src/oxide/directMigra
 import {
   directDepositClaimed,
   directDepositKey,
+  directDepositSettled,
   type SIPADepositRecord,
 } from "../../src/core/services/deposits/SIPADepositStore"
 import type { SipaRow } from "../../src/oxide/sipaRows"
@@ -71,12 +72,32 @@ function makeStore() {
       records.set(address.toLowerCase(), created)
       return created
     }),
+    update: vi.fn(
+      async (
+        address: Address,
+        patch: (current: SIPADepositRecord) => Partial<SIPADepositRecord> | null,
+      ) => {
+        const current = records.get(address.toLowerCase())
+        const next = current && patch(current)
+        if (!current || !next) return null
+        const updated = { ...current, ...next } as SIPADepositRecord
+        records.set(address.toLowerCase(), updated)
+        return updated
+      },
+    ),
   }
 }
 
 const RUN = `metadata-migration/${SUSDS_PORTAL}/0xold/${RECIPIENT}`
+/** What the batch deposits, raw units. */
+const AMOUNT = "5000000000000000000"
 
-function makeDeps(store = makeStore(), batches = [{ run: RUN, direct, fromBlock: "1500" }]) {
+function makeDeps(
+  store = makeStore(),
+  batches: { run: string; direct: typeof direct; fromBlock: string; amount: string }[] = [
+    { run: RUN, direct, fromBlock: "1500", amount: AMOUNT },
+  ],
+) {
   const secret = vi.fn(async () => ({ recipientCommitment: COMMITMENT, sharedSecret: SECRET }))
   return {
     store,
@@ -132,7 +153,7 @@ describe("ensureDirectMigrationDepositRecords", () => {
       phase: "broadcast",
       recipientL2Address: RECIPIENT,
       recipientHash: COMMITMENT,
-      direct: { recipientCommitment: COMMITMENT, executor: EXECUTOR },
+      direct: { recipientCommitment: COMMITMENT, executor: EXECUTOR, expected: AMOUNT },
       amount: "0",
       fee: "0",
       tokenSymbol: "sUSDS",
@@ -154,6 +175,27 @@ describe("ensureDirectMigrationDepositRecords", () => {
 
     expect(await ensureDirectMigrationDepositRecords(deps)).toBe(0)
     expect(store.create).not.toHaveBeenCalled()
+    expect(store.update).not.toHaveBeenCalled()
+  })
+
+  it("gives a record written from the deposit's announcement the batch's amount", async () => {
+    const { deps, store } = makeDeps()
+    const key = directDepositKey(COMMITMENT).toLowerCase()
+    store.records.set(key, {
+      sipaAddress: key,
+      phase: "claimed",
+      claimedInboxIndexes: ["1"],
+      direct: { recipientCommitment: COMMITMENT },
+    } as never)
+
+    expect(await ensureDirectMigrationDepositRecords(deps)).toBe(0)
+
+    expect(store.create).not.toHaveBeenCalled()
+    expect(store.records.get(key)).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["1"],
+      direct: { recipientCommitment: COMMITMENT, expected: AMOUNT },
+    })
   })
 
   it("refuses a batch whose commitment its coordinates do not derive", async () => {
@@ -171,8 +213,9 @@ describe("ensureDirectMigrationDepositRecords", () => {
         run: "metadata-migration/0xunknown/0xold/0xacct",
         direct: { ...direct, recipientCommitment: other },
         fromBlock: "1",
+        amount: AMOUNT,
       },
-      { run: RUN, direct, fromBlock: "1500" },
+      { run: RUN, direct, fromBlock: "1500", amount: AMOUNT },
     ])
 
     expect(await ensureDirectMigrationDepositRecords(deps)).toBe(1)
@@ -224,9 +267,9 @@ describe("ensureDirectMigrationDepositRecords", () => {
 })
 
 describe("directDepositClaimed", () => {
-  it("holds once the rail claimed every deposit it saw to the commitment", async () => {
+  it("is the total the rail claimed under the commitment, with no deposit it has only seen", async () => {
     const store = makeStore()
-    expect(await directDepositClaimed(store, COMMITMENT)).toBe(false)
+    expect(await directDepositClaimed(store, COMMITMENT)).toBe(0n)
 
     const key = directDepositKey(COMMITMENT).toLowerCase()
     store.records.set(key, {
@@ -234,18 +277,52 @@ describe("directDepositClaimed", () => {
       inboxIndex: "42",
       pendingSweeps: [{ inboxIndex: "42" }],
     } as never)
-    expect(await directDepositClaimed(store, COMMITMENT)).toBe(false)
+    expect(await directDepositClaimed(store, COMMITMENT)).toBe(0n)
+
+    // Another sender's dust is claimed first; the batch's deposit waits for its claim.
+    store.records.set(key, {
+      phase: "pendingClaim",
+      inboxIndex: "43",
+      claimedInboxIndexes: ["42"],
+      sweeps: [{ inboxIndex: "42", netAmount: "1" }],
+      pendingSweeps: [{ inboxIndex: "43" }],
+    } as never)
+    expect(await directDepositClaimed(store, COMMITMENT)).toBe(1n)
 
     store.records.set(key, {
       phase: "claimed",
-      inboxIndex: "42",
-      claimedInboxIndexes: ["42"],
+      inboxIndex: "43",
+      claimedInboxIndexes: ["42", "43"],
+      sweeps: [
+        { inboxIndex: "42", netAmount: "1" },
+        { inboxIndex: "43", netAmount: AMOUNT },
+      ],
     } as never)
-    expect(await directDepositClaimed(store, COMMITMENT)).toBe(true)
+    expect(await directDepositClaimed(store, COMMITMENT)).toBe(BigInt(AMOUNT) + 1n)
     // The key is the commitment's, whatever its case.
     expect(
       await directDepositClaimed(store, COMMITMENT.toUpperCase().replace("0X", "0x") as Hex),
-    ).toBe(true)
+    ).toBe(BigInt(AMOUNT) + 1n)
     expect(store.load).toHaveBeenCalled()
+  })
+})
+
+describe("directDepositSettled", () => {
+  const record = (claimed: string[], expected?: string) =>
+    ({
+      phase: "claimed",
+      claimedInboxIndexes: claimed,
+      sweeps: claimed.map((inboxIndex) => ({
+        inboxIndex,
+        netAmount: inboxIndex === "1" ? "1" : AMOUNT,
+      })),
+      direct: { recipientCommitment: COMMITMENT, ...(expected ? { expected } : {}) },
+    } as never)
+
+  it("settles once the claimed total reaches the batch's amount, and never without one", () => {
+    expect(directDepositSettled(record(["1"], AMOUNT))).toBe(false)
+    expect(directDepositSettled(record(["1", "2"], AMOUNT))).toBe(true)
+    expect(directDepositSettled(record(["2"], AMOUNT))).toBe(true)
+    expect(directDepositSettled(record(["2"]))).toBe(false)
   })
 })

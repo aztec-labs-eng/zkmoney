@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { ApprovalNeededError, StalePlanError } from "@obsidion/sdk"
+import { ApprovalNeededError, MigrationSubsidyNotReadyError, StalePlanError } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 import {
   advanceMetadataMigration,
@@ -280,9 +280,74 @@ describe("shared metadata migration", () => {
     observed.sent = true
     await drive({ observeOnly: true })
     expect(stored().phase).toBe("arriving")
-    expect(steps.reconcileRemaining).toHaveBeenCalledWith("signed-plan")
+    expect(steps.reconcileRemaining).toHaveBeenCalledWith("signed-plan", undefined)
     expect(steps.recoverRemaining).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
+  })
+
+  it("waits, with no stop, for another run's registration before a funds-only run sends", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    Object.assign(steps, { waitsForRegistration: true })
+    await drive({ start: true })
+    expect(stored()).toMatchObject({ phase: "waiting", plan: "signed-plan" })
+    // The registration run spent the bootstrap allowance; its subscription is not there yet.
+    observed.bootstrapSpent = true
+    await drive({ promptless: true })
+    expect(stored().phase).toBe("waiting")
+    expect(stored().error).toBeUndefined()
+    observed.metadataSettled = true
+    await drive({ promptless: true })
+    expect(stored().phase).toBe("waiting")
+    expect(steps.broadcast).not.toHaveBeenCalled()
+    expect(steps.subscribe).not.toHaveBeenCalled()
+    expect(steps.recoverRemaining).not.toHaveBeenCalled()
+    observed.recurringSponsorship = true
+    await drive({ promptless: true })
+    expect(stored().phase).toBe("recovering")
+    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", false, undefined)
+  })
+
+  it("waits for the migration subsidy with its reason, and goes on once it pays", async () => {
+    const { drive, steps, observed, stored, persist } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    const notReady = new MigrationSubsidyNotReadyError(["price feed is stale"])
+    steps.recoverRemaining = vi.fn(async () => {
+      throw notReady
+    })
+    await drive()
+    expect(stored()).toMatchObject({ phase: "waiting", waitReason: notReady.message })
+    expect(stored().error).toBeUndefined()
+    // Each pass keeps the reason: the run does not read as sending between them.
+    persist.mockClear()
+    await drive({ promptless: true })
+    expect(persist.mock.calls.map(([record]) => record.phase)).not.toContain("recovering")
+    expect(stored()).toMatchObject({ phase: "waiting", waitReason: notReady.message })
+    vi.mocked(steps.recoverRemaining).mockResolvedValue(undefined)
+    await drive({ promptless: true })
+    expect(stored().phase).toBe("recovering")
+    expect(stored().waitReason).toBeUndefined()
+  })
+
+  it("sends a late batch again from an observe pass, and waits when the subsidy does not pay", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    observed.sent = true
+    const signal = new AbortController().signal
+    steps.reconcileRemaining = vi.fn(async () => {
+      throw new MigrationSubsidyNotReadyError(["subsidy balance is low"])
+    })
+    await drive({ start: true })
+    await drive({ observeOnly: true, signal })
+    expect(steps.reconcileRemaining).toHaveBeenCalledWith("signed-plan", signal)
+    expect(stored()).toMatchObject({
+      phase: "waiting",
+      waitReason: "The fund that pays for moves is low. Try again later.",
+    })
+    vi.mocked(steps.reconcileRemaining).mockResolvedValue(undefined)
+    await drive({ observeOnly: true, signal })
+    expect(stored().phase).toBe("arriving")
   })
 
   it("stops for the user's approval instead of prompting from a background pass", async () => {

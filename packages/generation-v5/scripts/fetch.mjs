@@ -1,7 +1,8 @@
-// Puts the pinned wallet commit's bundle of this checkout's protocol in dist/: kept when dist/
-// already holds it, else downloaded from the source-generations release through the GitHub REST API. Exits 2 only when
-// the release or its asset for the commit is absent. Any other failure (no token, auth, network)
-// exits 1.
+// Puts the bundle of this checkout in dist/: the pinned wallet commit, this checkout's protocol and
+// the hash of this checkout's bundle inputs (`assetName` in check.mjs). It keeps dist/ when dist/
+// already holds that bundle, else it downloads it from the source-generations release through the
+// GitHub REST API. Exits 2 only when the release or its asset is absent. Any other failure (no
+// token, auth, network) exits 1.
 //
 // Env: GH_TOKEN or GITHUB_TOKEN. GH_REPO or GITHUB_REPOSITORY names the repository, else the
 // origin remote of the checkout does.
@@ -9,7 +10,7 @@ import { execFileSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { assetName, dist, protocol, readBundle } from "./check.mjs"
+import { assetName, dist, inputsHash, protocol, readBundle } from "./check.mjs"
 
 const RELEASE = "source-generations"
 const API = "https://api.github.com"
@@ -17,7 +18,8 @@ const pin = JSON.parse(
   readFileSync(new URL("../source.json", import.meta.url), "utf8"),
 ).walletCommit
 
-const holds = (bundle) => bundle?.walletCommit === pin && bundle.protocol === protocol
+const holds = (bundle) =>
+  bundle?.walletCommit === pin && bundle.protocol === protocol && bundle.inputs === inputsHash
 
 const held = () => {
   try {
@@ -28,7 +30,7 @@ const held = () => {
 }
 
 if (held()) {
-  console.error(`dist/ already holds the pinned bundle ${pin} of protocol ${protocol}`)
+  console.error(`dist/ already holds ${assetName}`)
   process.exit(0)
 }
 
@@ -94,11 +96,11 @@ try {
   execFileSync("tar", ["--zstd", "-xf", path.join(work, asset), "-C", unpacked])
   if (!holds(readBundle(unpacked)))
     throw new Error(
-      `${asset} does not hold the bundle of wallet commit ${pin} and protocol ${protocol}`,
+      `${asset} does not hold the bundle of wallet commit ${pin}, protocol ${protocol} and inputs ${inputsHash}`,
     )
   rmSync(dist, { recursive: true, force: true })
   cpSync(unpacked, dist, { recursive: true })
-  console.error(`Fetched the pinned bundle ${pin} of protocol ${protocol}`)
+  console.error(`Fetched ${asset}`)
 } finally {
   rmSync(work, { recursive: true, force: true })
 }

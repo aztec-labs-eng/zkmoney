@@ -16,7 +16,6 @@ import {
 } from "@oxide/l1-contracts"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { erc20Abi, keccak256, toHex, type Address, type Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   prepareMetadataUpdate,
   assertMetadataUpdateFresh,
@@ -97,27 +96,28 @@ export interface MetadataMigrationSource {
   recoverRemaining(signal?: AbortSignal): Promise<void>
   /**
    * Plan and prove every later batch inside the user's action, so recovery only sends. A source
-   * without it plans each batch during recovery.
+   * without it plans each batch during recovery. Only a funds-only source has it: it chooses its
+   * batches by its own minimum, and they pay its own deposit terms.
    */
-  prepareRemaining?(
-    minimumNetAmount: bigint,
-    opts: {
-      /** What each batch's deposit pays on the destination, recorded with it. */
-      depositFee?: bigint
-      exclude?: string
-      reserved?: { day: number; nonce: number }[]
-      signal?: AbortSignal
-      onApproval?: (approved: number, total: number) => Promise<void>
-    },
-  ): Promise<void>
+  prepareRemaining?(opts: {
+    /** Coordinates that the run's plan already uses. */
+    reserved?: { day: number; nonce: number }[]
+    signal?: AbortSignal
+    onApproval?: (approved: number, total: number) => Promise<void>
+  }): Promise<void>
   /** Whether every planned later batch has been sent. */
   remainingSent?(): Promise<boolean>
-  /** Bring every sent batch up to date from chain evidence, never signing or sending. */
-  reconcileRemaining?(): Promise<void>
+  /**
+   * Bring every sent batch up to date from chain evidence. It asks no approval. It can send again
+   * a broadcast that a relayer did not run in time, byte for byte as first sent. A cancelled
+   * `signal` stops it before a send records a new hash.
+   */
+  reconcileRemaining?(signal?: AbortSignal): Promise<void>
   remainingComplete(): Promise<boolean>
   /**
    * What a run moves from here now, by the rule each batch applies: the first must net at least
-   * `first` after the source's exit, each later one at least `later`.
+   * `first` after the source's exit, each later one at least `later`. A funds-only source chooses
+   * its batches by its own minimum, so these do not bind it.
    */
   quote?(minimums: { first: bigint; later: bigint }): Promise<MigrationSourceQuote>
   /** Everything the source holds for the account. */
@@ -134,14 +134,12 @@ export interface MigrationSourceQuote {
   waiting: bigint
   /** How many refund batches move it. */
   batches?: number
-  /** Each batch's relayer tip, when the source quotes it; otherwise `WITHDRAW_RELAYER_TIP`. */
-  tip?: bigint
   /**
    * Approvals a run asks for: the consent until the first refund settles, and one per batch that
    * asks one. A source's own quote counts only its batches.
    */
   approvals?: number
-  /** What the batches pay: each one's relayer tip and its deposit's fee. */
+  /** What the batches pay: each one's deposit fee. No batch that a source counts pays a relayer tip. */
   fees?: bigint
 }
 
@@ -422,18 +420,15 @@ export class MetadataMigrationService {
     )
   }
 
-  /** Plan and prove every later batch, beside the first batch and the plan's own coordinates. */
+  /** Plan and prove every later batch, beside the plan's own coordinates. */
   private async prepareLater(
-    plan: Pick<Plan, "day" | "nonce" | "sourceBatch">,
+    plan: Pick<Plan, "day" | "nonce">,
     signal?: AbortSignal,
     onApproval?: (approved: number, total: number) => Promise<void>,
   ) {
     const o = this.options
     if (!o.source.prepareRemaining) return
-    const { fee: depositFee, minimum } = await this.depositTerms()
-    await o.source.prepareRemaining(minimum, {
-      depositFee,
-      exclude: plan.sourceBatch,
+    await o.source.prepareRemaining({
       reserved: [{ day: plan.day, nonce: plan.nonce }],
       signal,
       onApproval,
@@ -566,22 +561,29 @@ export class MetadataMigrationService {
   }
 
   /**
-   * What a run moves from the source now, by the rules `prepare` and recovery apply. Once the saved
-   * run's first refund has settled (`firstBatchSettled`), the rest pays only ordinary deposit fees.
+   * What a run moves from the source now, by the rules `prepare` and recovery apply. A funds-only
+   * run (a funds-only source, or {@link MetadataMigrationServiceOptions.recoveryOnly}) makes only
+   * ordinary deposits: no consent, and no first batch that funds the update.
    */
-  async quote(
-    opts: { firstBatchSettled?: boolean; registrationPrepared?: boolean } = {},
-  ): Promise<MigrationSourceQuote> {
+  async quote(): Promise<MigrationSourceQuote> {
     const o = this.options
     if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
+    // A funds-only source chooses its batches by its own minimum, so the minimums it is handed do
+    // not bind it. Its batches ask no consent, and each pays the source's deposit fee.
+    if (o.source.fundsOnly) {
+      const { fee, minimum } = await this.depositTerms()
+      const quote = await o.source.quote({ first: minimum, later: minimum })
+      return {
+        ...quote,
+        approvals: quote.approvals ?? quote.batches,
+        fees: BigInt(quote.batches ?? 0) * fee,
+      }
+    }
     const { fee: ordinary, minimum: later } = await this.depositTerms()
-    if (
-      o.depositDestination &&
-      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase() &&
-      !opts.registrationPrepared &&
-      !o.recoveryOnly &&
-      !(await this.bootstrapSkipped())
-    ) {
+    const otherAsset =
+      !!o.depositDestination &&
+      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
+    if (otherAsset && !this.fundsOnly && !(await this.bootstrapSkipped())) {
       const quote = await o.source.quote({ first: later, later })
       return {
         ...quote,
@@ -592,27 +594,17 @@ export class MetadataMigrationService {
         fees: 0n,
       }
     }
-    const assetRecovery =
-      opts.registrationPrepared ||
-      this.fundsOnly ||
-      (!!o.depositDestination &&
-        o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase())
-    const first =
-      opts.firstBatchSettled || assetRecovery ? later : (await this.firstBatch()).minimum
+    const recovery = this.fundsOnly || otherAsset
+    const first = recovery ? later : (await this.firstBatch()).minimum
     const quote = await o.source.quote({ first, later })
     if (quote.batches === undefined) return quote
     const batches = BigInt(quote.batches)
     return {
       ...quote,
       approvals:
-        (quote.approvals ?? quote.batches) +
-        (opts.firstBatchSettled || assetRecovery ? 0 : await this.consentApprovals()),
+        (quote.approvals ?? quote.batches) + (recovery ? 0 : await this.consentApprovals()),
       // The first deposit pays the fee its minimum covers; every later one the ordinary fee.
-      fees:
-        batches &&
-        batches * (quote.tip ?? WITHDRAW_RELAYER_TIP) +
-          (opts.firstBatchSettled || assetRecovery ? ordinary : first - 1n) +
-          (batches - 1n) * ordinary,
+      fees: batches && (recovery ? ordinary : first - 1n) + (batches - 1n) * ordinary,
     }
   }
 
@@ -857,9 +849,13 @@ export class MetadataMigrationService {
     return this.options.received(sipa)
   }
 
-  async reconcileRemaining(raw: string): Promise<void> {
+  /**
+   * Bring the run's sent batches up to date from chain evidence, and send again each broadcast that
+   * is due. It asks no approval. A cancelled `signal` stops it before a send records a new hash.
+   */
+  async reconcileRemaining(raw: string, signal?: AbortSignal): Promise<void> {
     await this.restore(raw)
-    await this.options.source.reconcileRemaining?.()
+    await this.options.source.reconcileRemaining?.(signal)
   }
 
   async recoverRemaining(raw: string, published: boolean, signal?: AbortSignal): Promise<void> {

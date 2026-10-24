@@ -26,17 +26,9 @@ const batch = (patch: Partial<MigrationFundingBatch> = {}): MigrationFundingBatc
 })
 
 describe("upgrade activity", () => {
-  it("lists a run's first batch from its record and each later batch by its state", async () => {
+  it("lists each batch of a run by its state", async () => {
     const s = storage()
-    s.items.set(
-      RUN,
-      JSON.stringify({
-        phase: "recovering",
-        plan: JSON.stringify({ sourceBatch: "proof" }),
-        bootstrapTx: "0xboot",
-      }),
-    )
-    s.items.set(`${RUN}/source/proof`, JSON.stringify(batch({ recipient: "0xmeta" })))
+    s.items.set(RUN, JSON.stringify({ phase: "recovering", plan: JSON.stringify({}) }))
     s.items.set(
       `${RUN}/source/remaining-0`,
       JSON.stringify(batch({ broadcastTx: "0xa", sentAt: 20 })),
@@ -51,21 +43,16 @@ describe("upgrade activity", () => {
 
     await activity.addRun(RUN)
 
-    expect(activity.items().map((i) => [i.id, i.first, i.state, i.tx, i.startTime])).toEqual([
-      ["proof", true, "received", "0xboot", 10],
-      ["remaining-0", false, "sent", "0xa", 20],
-      ["remaining-2", false, "refunded", "0xb", 10],
-      ["remaining-3", false, "planned", undefined, 10],
+    expect(activity.items().map((i) => [i.id, i.state, i.tx, i.startTime])).toEqual([
+      ["remaining-0", "sent", "0xa", 20],
+      ["remaining-2", "refunded", "0xb", 10],
+      ["remaining-3", "planned", undefined, 10],
     ])
   })
 
-  it("marks the first batch approved with its plan, and each later one by its own approval", async () => {
+  it("marks each batch by its own approval", async () => {
     const s = storage()
-    s.items.set(
-      RUN,
-      JSON.stringify({ phase: "needsApproval", plan: JSON.stringify({ sourceBatch: "p" }) }),
-    )
-    s.items.set(`${RUN}/source/p`, JSON.stringify(batch()))
+    s.items.set(RUN, JSON.stringify({ phase: "needsApproval", plan: JSON.stringify({}) }))
     s.items.set(`${RUN}/source/remaining-0`, JSON.stringify(batch({ approved: true })))
     s.items.set(`${RUN}/source/remaining-1`, JSON.stringify(batch()))
     const activity = UpgradeActivity.get(s)
@@ -73,7 +60,6 @@ describe("upgrade activity", () => {
     await activity.addRun(RUN)
 
     expect(activity.items().map((i) => [i.id, i.approved])).toEqual([
-      ["p", true],
       ["remaining-0", true],
       ["remaining-1", false],
     ])
@@ -91,25 +77,6 @@ describe("upgrade activity", () => {
 
     expect(await activity.runs()).toEqual([RUN])
     expect(listener).toHaveBeenCalledTimes(3)
-  })
-
-  it("keeps a received first batch received when a later step stops the run", async () => {
-    const s = storage()
-    s.items.set(
-      RUN,
-      JSON.stringify({
-        phase: "needsAttention",
-        plan: JSON.stringify({ sourceBatch: "p" }),
-        bootstrapTx: "0xboot",
-        subscriptionTx: "0xsub",
-      }),
-    )
-    s.items.set(`${RUN}/source/p`, JSON.stringify(batch()))
-    const activity = UpgradeActivity.get(s)
-
-    await activity.addRun(RUN)
-
-    expect(activity.items()[0]).toMatchObject({ first: true, state: "received" })
   })
 
   // A live source withdraws rather than refunds: its batches stay off this list.
@@ -216,20 +183,6 @@ describe("upgrade activity", () => {
     await stale
 
     expect(activity.items()).toEqual([])
-  })
-
-  it("reads an unpublished first batch as planned", async () => {
-    const s = storage()
-    s.items.set(
-      RUN,
-      JSON.stringify({ phase: "broadcasting", plan: JSON.stringify({ sourceBatch: "p" }) }),
-    )
-    s.items.set(`${RUN}/source/p`, JSON.stringify(batch()))
-    const activity = UpgradeActivity.get(s)
-
-    await activity.addRun(RUN)
-
-    expect(activity.items()[0]).toMatchObject({ first: true, state: "planned" })
   })
 
   it("saves a batch even when activity cannot read the runs", async () => {

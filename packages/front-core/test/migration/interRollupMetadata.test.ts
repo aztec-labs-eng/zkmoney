@@ -230,7 +230,9 @@ function fixture() {
       registered,
       received,
       swept,
-      directDepositClaimed: async (commitment: Hex) => chain.received.has(commitment),
+      // The rail claimed a received batch's whole amount, or nothing.
+      directDepositClaimed: async (commitment: Hex) =>
+        chain.received.has(commitment) ? 10n ** 30n : 0n,
       batches: {
         get: async (id: string) => structuredClone(batches.get(id)),
         set: async (id: string, batch: MigrationFundingBatch) => {

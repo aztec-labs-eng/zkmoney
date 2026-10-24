@@ -20,7 +20,7 @@ import {
 import { homedir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { boundaryFile, protocol } from "./check.mjs"
+import { boundaryFile, inputsHash, protocol } from "./check.mjs"
 
 const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const repo = path.resolve(pkg, "../..")
@@ -114,6 +114,7 @@ writeFileSync(
   `${JSON.stringify(
     {
       protocol,
+      inputs: inputsHash,
       aztecVersion,
       walletCommit,
       oxideCommit: read("git", ["rev-parse", "HEAD"], path.join(source, "vendor/oxide")),

@@ -17,10 +17,8 @@ const { UpgradeBatchDetailModal } = await import("../src/ui/screens/UpgradeBatch
 const batch: UpgradeBatchItem = {
   run: "run",
   id: "remaining-0",
-  first: false,
   recipient: `0x${"5a".repeat(20)}`,
   amount: (10n * 10n ** 18n).toString(),
-  exitFee: "0",
   state: "refunded",
   approved: true,
   tx: `0x${"b0".repeat(32)}`,

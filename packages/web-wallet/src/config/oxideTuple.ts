@@ -64,21 +64,30 @@ export function primeOxideDeployment(config: WebWalletConfig, pinned: PinnedOxid
   deploymentCached = { key: oxideProfileKey(config), deployment: Promise.resolve(pinned) }
 }
 
+/** A read after an invalidation revalidates with the host, so a host `max-age` cannot delay a feature. */
+let revalidate = false
+
 /**
  * Drops the cached deployment, so the next {@link getOxideDeployment} fetches the manifest again: a
- * feature the manifest gained, such as a migration executor, is then read in place. The pinned
- * tuple stays cached, since the pinned bridge does not change when a feature is added. A repoint to
- * another portal still goes through the Reload prompt.
+ * feature the manifest gained, such as a migration executor, is then read in place. From then on,
+ * each fetch revalidates with the host (`cache: "no-cache"`). The pinned tuple stays cached, since
+ * the pinned bridge does not change when a feature is added. A repoint to another portal still goes
+ * through the Reload prompt.
  */
 export function invalidateOxideDeployment(): void {
   deploymentCached = undefined
+  revalidate = true
 }
 
 /** The pinned deployment with every bridge, fetched once per profile like {@link getOxideTuple}. */
 export function getOxideDeployment(config: WebWalletConfig): Promise<PinnedOxideDeployment> {
   const key = oxideProfileKey(config)
   if (deploymentCached?.key !== key) {
-    const deployment = loadOxideDeployment({ ...config.oxideProfile, network: config.network })
+    const deployment = loadOxideDeployment({
+      ...config.oxideProfile,
+      network: config.network,
+      ...(revalidate ? { cache: "no-cache" as const } : {}),
+    })
     deploymentCached = { key, deployment }
     deployment.catch(() => {
       if (deploymentCached?.deployment === deployment) deploymentCached = undefined

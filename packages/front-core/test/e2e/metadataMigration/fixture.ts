@@ -384,7 +384,7 @@ export function sandboxDepositRail(
     stealthSecret: Fr
   },
 ): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> & {
-  directDepositClaimed(recipientCommitment: Hex): Promise<boolean>
+  directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
 } {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
   const store = SIPADepositStore.get(new InMemoryStorageAdapter())

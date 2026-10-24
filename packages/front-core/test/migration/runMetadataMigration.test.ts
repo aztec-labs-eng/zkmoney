@@ -137,6 +137,23 @@ describe("authorized migration run", () => {
     ])
   })
 
+  it("observes a waiting run again until it goes on", async () => {
+    vi.useFakeTimers()
+    const advance = vi
+      .fn()
+      .mockResolvedValueOnce({ phase: "waiting", waitReason: "Price data is out of date." })
+      .mockResolvedValueOnce({ phase: "waiting" })
+      .mockResolvedValueOnce({ phase: "done" })
+    const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
+      signal: new AbortController().signal,
+      pollMs: 10,
+      observeOnly: true,
+    })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(await run).toMatchObject({ phase: "done" })
+    expect(advance).toHaveBeenCalledTimes(3)
+  })
+
   it("pauses after an in-flight step without starting another transaction", async () => {
     const abort = new AbortController()
     let finish!: (record: unknown) => void

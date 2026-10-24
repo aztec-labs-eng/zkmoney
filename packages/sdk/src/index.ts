@@ -25,7 +25,6 @@ export {
   UnprofitableSweepError,
   type BackupSweepQuote,
 } from "./oxide/l1OperationQuote.js"
-export * from "./oxide/migrationFeature.js"
 export type { PlainWithdrawalContext } from "./oxide/plainWithdrawal.js"
 export { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
 export * from "./email/index.js"

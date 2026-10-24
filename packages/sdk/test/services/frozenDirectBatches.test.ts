@@ -64,6 +64,7 @@ const {
 const { StalePlanError } = await import("../../src/services/metadataMigration.js")
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const OWNER = addr("0a")
 const ROUTE = {
   executor: addr("e1"),
@@ -94,6 +95,8 @@ function fixture(
     claimed?: boolean
     candidates?: Candidate[]
     destinationCap?: bigint
+    /** The coordinates the account's other runs saved. */
+    reserved?: () => Promise<{ day: number; nonce: number }[]>
   } = {},
 ) {
   const candidates = o.candidates ?? [deposit("a"), deposit("b"), deposit("c", 150n)]
@@ -134,7 +137,19 @@ function fixture(
   const call = vi.fn(async () => ({}))
   const readContract = vi.fn(async (_: { functionName: string }) => o.destinationCap ?? 10n ** 30n)
   const client = { getBlockNumber: async () => 40n, call, readContract }
-  const directDepositClaimed = vi.fn(async () => o.claimed ?? true)
+  /**
+   * What the rail claimed under each commitment: each sent batch's whole amount once `full`, and
+   * `extra` besides, as from another sender.
+   */
+  const claim = { full: o.claimed ?? true, extra: new Map<string, bigint>() }
+  const amountOf = (commitment: string) =>
+    BigInt(
+      [...saved.values()].find((b) => b.direct?.recipientCommitment === commitment)?.amount ?? 0,
+    )
+  const directDepositClaimed = vi.fn(
+    async (commitment: string) =>
+      (claim.full ? amountOf(commitment) : 0n) + (claim.extra.get(commitment) ?? 0n),
+  )
   const options = {
     received: vi.fn(async () => false),
     runtime,
@@ -154,12 +169,27 @@ function fixture(
       },
     },
     directDepositClaimed,
+    reservedCoordinates: o.reserved,
   } as never
-  /** A source over the same saved batches whose destination publishes `route`, or none. */
+  /**
+   * A source over the same saved batches whose destination publishes `route`, or none. Its proofs
+   * call that route's subsidy, as a real runtime's do.
+   */
   const make = (route: typeof ROUTE | null = ROUTE) =>
     new FrozenMetadataMigrationSource({
       ...(options as object),
-      runtime: { ...runtime, migration: route ?? undefined },
+      runtime: {
+        ...runtime,
+        migration: route ?? undefined,
+        build: async (...args: Parameters<typeof build>) => {
+          const built = await build(...args)
+          if (!route || !sameAddress(built.operation.target.toString(), ROUTE.subsidy)) return built
+          return {
+            ...built,
+            operation: { ...built.operation, target: EthAddress.fromString(route.subsidy) },
+          }
+        },
+      },
     } as never)
   return {
     make,
@@ -172,6 +202,7 @@ function fixture(
     client,
     readContract,
     options: o,
+    claim,
     directDepositClaimed,
     assertMigrationReady,
   }
@@ -196,7 +227,7 @@ describe("a source on the migration executor route", () => {
 
   it("saves each batch as a direct deposit under its commitment, with no tip and no SIPA", async () => {
     const f = fixture()
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
 
     expect(chain.resolveDeposit).not.toHaveBeenCalled()
     const batches = [...f.saved.values()]
@@ -232,19 +263,15 @@ describe("a source on the migration executor route", () => {
   it("leaves a batch below the subsidy's minimum migrated amount on the source", async () => {
     const f = fixture({ minimumMigrated: 500n })
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     expect([...f.saved.values()].map((b) => b.sourceSelection)).toEqual([["a"], ["b"]])
-    expect(await source.quote({ first: 3n, later: 3n })).toMatchObject({
-      movable: 2_000n,
-      stranded: 150n,
-      tip: 0n,
-    })
+    expect(await source.quote()).toMatchObject({ movable: 2_000n, stranded: 150n })
   })
 
   it("sends only the refund's broadcast, after a fresh readiness check", async () => {
     const f = fixture({ claimed: false })
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
 
     expect(f.sendTx).toHaveBeenCalledTimes(3)
@@ -263,7 +290,7 @@ describe("a source on the migration executor route", () => {
   it("sends nothing while the subsidy would not pay, and surfaces its reasons", async () => {
     const f = fixture()
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     f.assertMigrationReady.mockRejectedValueOnce(
       new MigrationSubsidyNotReadyError([
         "The price feed answer is stale, so the subsidy pays nothing.",
@@ -278,7 +305,7 @@ describe("a source on the migration executor route", () => {
   it("settles a batch on the rail's claim alone, and marks it received, with no log read", async () => {
     const f = fixture({ claimed: false })
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     for (const id of ["a", "b", "c"]) f.spent.add(id)
 
@@ -287,7 +314,7 @@ describe("a source on the migration executor route", () => {
     expect(f.directDepositClaimed).toHaveBeenCalledWith(commitment(1, 1))
     expect([...f.saved.values()].every((b) => b.refunded && !b.received)).toBe(true)
 
-    f.directDepositClaimed.mockResolvedValue(true)
+    f.claim.full = true
     f.runtime.refunded.mockClear()
     await source.reconcileRemaining()
     expect([...f.saved.values()].every((b) => b.refunded && b.received)).toBe(true)
@@ -299,10 +326,10 @@ describe("a source on the migration executor route", () => {
   it("takes the rail's claim as the refund, without reading its nullifier", async () => {
     const f = fixture({ claimed: false })
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     for (const id of ["a", "b", "c"]) f.spent.add(id)
-    f.directDepositClaimed.mockResolvedValue(true)
+    f.claim.full = true
     f.runtime.refunded.mockClear()
 
     await source.reconcileRemaining()
@@ -314,7 +341,7 @@ describe("a source on the migration executor route", () => {
   it("never settles a batch the rail has not claimed", async () => {
     const f = fixture({ claimed: false })
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
 
     await source.reconcileRemaining()
@@ -334,29 +361,24 @@ describe("a source on the migration executor route", () => {
     // The ordinary deposit fee is 2, so a SIPA batch needs at least 3; a direct one needs 1.
     const f = fixture({ candidates: [deposit("x", 2n), deposit("y", 1n)], claimed: false })
     const source = f.make()
-    expect(await source.movable(3n)).toBe(true)
-    expect(await source.quote({ first: 3n, later: 3n })).toMatchObject({
-      movable: 3n,
-      stranded: 0n,
-      batches: 2,
-      tip: 0n,
-    })
+    expect(await source.movable()).toBe(true)
+    expect(await source.quote()).toMatchObject({ movable: 3n, stranded: 0n, batches: 2 })
 
-    await source.prepareRemaining(3n, { depositFee: 0n })
+    await source.prepareRemaining()
     expect([...f.saved.values()].map((b) => [b.sourceSelection, b.depositFee])).toEqual([
       [["x"], "0"],
       [["y"], "0"],
     ])
     await source.recoverRemaining()
     for (const id of ["x", "y"]) f.spent.add(id)
-    f.directDepositClaimed.mockResolvedValue(true)
+    f.claim.full = true
     await source.reconcileRemaining()
     expect(await source.remainingComplete()).toBe(true)
   })
 
   it("keeps sent batches and re-plans unsent ones when the route changes between prepare and restore", async () => {
     const f = fixture()
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     // remaining-0 was sent on the first route.
     f.saved.set("remaining-0", { ...f.saved.get("remaining-0")!, broadcastTx: "0x01", sentAt: 1 })
     const moved = { ...ROUTE, executor: addr("e2"), subsidy: addr("5c") }
@@ -367,7 +389,7 @@ describe("a source on the migration executor route", () => {
       StalePlanError,
     )
 
-    await next.prepareRemaining(3n)
+    await next.prepareRemaining()
     expect(f.saved.get("remaining-0")).toMatchObject({ broadcastTx: "0x01" })
     expect(f.saved.get("remaining-0")!.abandoned).toBeUndefined()
     expect(f.saved.get("remaining-1")!.abandoned).toBe(true)
@@ -390,10 +412,10 @@ describe("a source on the migration executor route", () => {
 
   it("abandons and re-plans a saved batch below a raised subsidy floor", async () => {
     const f = fixture()
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     expect(f.saved.get("remaining-2")!.sourceSelection).toEqual(["c"])
     f.options.minimumMigrated = 500n
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
 
     expect(f.runtime.minimumMigratedAmount).toHaveBeenCalledWith({ fresh: true })
     expect(f.saved.get("remaining-2")!.abandoned).toBe(true)
@@ -406,11 +428,8 @@ describe("a source on the migration executor route", () => {
   it("keeps each batch within the destination portal's per-transaction cap, read once", async () => {
     const f = fixture({ candidates: [note("n1"), note("n2")], destinationCap: 1_500n })
     const source = f.make()
-    expect(await source.quote({ first: 3n, later: 3n })).toMatchObject({
-      batches: 2,
-      movable: 2_000n,
-    })
-    await source.prepareRemaining(3n)
+    expect(await source.quote()).toMatchObject({ batches: 2, movable: 2_000n })
+    await source.prepareRemaining()
     expect([...f.saved.values()].map((b) => b.sourceSelection)).toEqual([["n1"], ["n2"]])
     expect(f.readContract).toHaveBeenCalledTimes(1)
     expect(f.readContract).toHaveBeenCalledWith(
@@ -418,7 +437,7 @@ describe("a source on the migration executor route", () => {
     )
     // Without the destination cap both notes ride in one batch.
     const wide = fixture({ candidates: [note("n1"), note("n2")] })
-    await wide.make().prepareRemaining(3n)
+    await wide.make().prepareRemaining()
     expect([...wide.saved.values()].map((b) => b.sourceSelection)).toEqual([["n1", "n2"]])
   })
 
@@ -426,7 +445,7 @@ describe("a source on the migration executor route", () => {
     const f = fixture({ candidates: [deposit("a")], claimed: false })
     const source = f.make()
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000)
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     expect(f.sendTx).toHaveBeenCalledTimes(1)
 
@@ -452,7 +471,7 @@ describe("a source on the migration executor route", () => {
     const f = fixture({ candidates: [deposit("a")], claimed: false })
     const source = f.make()
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000)
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     const builds = f.build.mock.calls.length
     now.mockReturnValue(1_000 + MIGRATION_RESEND_AFTER_MS)
@@ -475,7 +494,7 @@ describe("a source on the migration executor route", () => {
     const f = fixture({ candidates: [deposit("a")], claimed: false })
     const source = f.make()
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000)
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     const { operation: _, ...older } = f.saved.get("remaining-0")!
     f.saved.set("remaining-0", older)
@@ -491,7 +510,7 @@ describe("a source on the migration executor route", () => {
     const source = f.make()
     let t = 1_000
     vi.spyOn(Date, "now").mockImplementation(() => t)
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     for (let i = 0; i < MAX_MIGRATION_RESENDS + 2; i++) {
       t += MIGRATION_RESEND_AFTER_MS
@@ -504,7 +523,7 @@ describe("a source on the migration executor route", () => {
     const f = fixture({ candidates: [deposit("a")], claimed: false })
     const source = f.make()
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000)
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     f.spent.add("a")
     now.mockReturnValue(1_000 + 10 * MIGRATION_RESEND_AFTER_MS)
@@ -531,7 +550,7 @@ describe("a source on the migration executor route", () => {
         recipientCommitment: commitment(1, 9),
       },
     })
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
 
     expect(f.saved.get("remaining-0")!.abandoned).toBe(true)
     expect([...f.saved.values()].filter((b) => !b.abandoned).map((b) => b.sourceSelection)).toEqual(
@@ -540,5 +559,133 @@ describe("a source on the migration executor route", () => {
     await expect(f.make().restore("remaining-0", commitment(1, 9))).rejects.toBeInstanceOf(
       StalePlanError,
     )
+  })
+
+  it("never settles a batch on a smaller deposit under its public commitment", async () => {
+    const f = fixture({ candidates: [deposit("a")], claimed: false })
+    const source = f.make()
+    await source.prepareRemaining()
+    await source.recoverRemaining()
+    // Another sender deposits 1 under the commitment first, and the rail claims it.
+    f.claim.extra.set(commitment(1, 1), 1n)
+
+    await source.reconcileRemaining()
+    expect(f.saved.get("remaining-0")!.received).toBeUndefined()
+    expect(await source.remainingComplete()).toBe(false)
+
+    // The executor's deposit lands and the rail claims it too.
+    f.spent.add("a")
+    f.claim.full = true
+    await source.reconcileRemaining()
+    expect(f.saved.get("remaining-0")).toMatchObject({ received: true, refunded: true })
+    expect(await source.remainingComplete()).toBe(true)
+  })
+
+  it("sends a due broadcast again from the background reconcile, byte for byte", async () => {
+    const f = fixture({ candidates: [deposit("a")], claimed: false })
+    const source = f.make()
+    let t = 1_000
+    vi.spyOn(Date, "now").mockImplementation(() => t)
+    await source.prepareRemaining()
+    await source.recoverRemaining()
+    const builds = f.build.mock.calls.length
+
+    await f.make().reconcileRemaining()
+    expect(f.sendTx).toHaveBeenCalledTimes(1)
+
+    t += MIGRATION_RESEND_AFTER_MS
+    await f.make().reconcileRemaining()
+    expect(f.sendTx).toHaveBeenCalledTimes(2)
+    expect(f.build).toHaveBeenCalledTimes(builds)
+    const [first, again] = chain.broadcastOperations as BroadcastL1Operation[]
+    expect(computeL1OperationId(again!)).toBe(computeL1OperationId(first!))
+    expect(f.saved.get("remaining-0")).toMatchObject({ resends: 1, resentAt: t, sentAt: 1_000 })
+
+    for (let i = 0; i < MAX_MIGRATION_RESENDS + 2; i++) {
+      t += MIGRATION_RESEND_AFTER_MS
+      await f.make().reconcileRemaining()
+    }
+    expect(f.sendTx).toHaveBeenCalledTimes(1 + MAX_MIGRATION_RESENDS)
+  })
+
+  it("stops before a background re-send records its hash once cancelled", async () => {
+    const f = fixture({ candidates: [deposit("a")], claimed: false })
+    let t = 1_000
+    vi.spyOn(Date, "now").mockImplementation(() => t)
+    await f.make().prepareRemaining()
+    await f.make().recoverRemaining()
+    const sent = f.saved.get("remaining-0")!.broadcastTx
+    t += MIGRATION_RESEND_AFTER_MS
+    const cancel = new AbortController()
+    f.sendTx.mockImplementationOnce(async (_payload, opts) => {
+      cancel.abort()
+      await opts.onTxHash("0xagain")
+    })
+
+    await expect(f.make().reconcileRemaining(cancel.signal)).rejects.toThrow()
+    expect(f.saved.get("remaining-0")).toMatchObject({ broadcastTx: sent })
+    expect(f.saved.get("remaining-0")!.resends).toBeUndefined()
+  })
+
+  it("asks nothing in the background: it never rebuilds a batch, and waits while the subsidy would not pay", async () => {
+    const f = fixture({ candidates: [deposit("a")], claimed: false })
+    let t = 1_000
+    vi.spyOn(Date, "now").mockImplementation(() => t)
+    await f.make().prepareRemaining()
+    await f.make().recoverRemaining()
+    t += MIGRATION_RESEND_AFTER_MS
+
+    f.assertMigrationReady.mockRejectedValueOnce(
+      new MigrationSubsidyNotReadyError(["The price feed answer is stale"]),
+    )
+    await f.make().reconcileRemaining()
+    expect(f.sendTx).toHaveBeenCalledTimes(1)
+
+    // A batch sent before operations were saved needs a new proof: only the user's recovery sends it again.
+    const { operation: _, ...older } = f.saved.get("remaining-0")!
+    f.saved.set("remaining-0", older)
+    const builds = f.build.mock.calls.length
+    await f.make().reconcileRemaining()
+    expect(f.sendTx).toHaveBeenCalledTimes(1)
+    expect(f.build).toHaveBeenCalledTimes(builds)
+  })
+
+  it("never draws coordinates another run of the account saved", async () => {
+    const dai = fixture({ candidates: [deposit("a"), deposit("b")] })
+    await dai.make().prepareRemaining()
+    const daiCoordinates = [...dai.saved.values()].map((b) => b.direct!)
+    // The sUSDS run draws the same coordinates first.
+    chain.next = 0
+    const reserved = vi.fn(async () => daiCoordinates.map(({ day, nonce }) => ({ day, nonce })))
+    const susds = fixture({ candidates: [deposit("x"), deposit("y")], reserved })
+
+    await susds.make().prepareRemaining()
+
+    expect(reserved).toHaveBeenCalled()
+    const daiCommitments = new Set(daiCoordinates.map((d) => d.recipientCommitment))
+    const susdsBatches = [...susds.saved.values()]
+    expect(susdsBatches.map((b) => b.direct!.nonce)).toEqual([3, 4])
+    expect(susdsBatches.some((b) => daiCommitments.has(b.direct!.recipientCommitment))).toBe(false)
+  })
+
+  it("refuses a proof whose operation does not call the route's subsidy in its payout token", async () => {
+    for (const [field, message] of [
+      ["target", "does not call the route's migration subsidy"],
+      ["payoutToken", "does not pay out in the route's payout token"],
+    ] as const) {
+      const f = fixture({ candidates: [deposit("a")] })
+      f.build.mockResolvedValueOnce({
+        amount: 1_000n,
+        operation: {
+          target: EthAddress.fromString(ROUTE.subsidy),
+          payoutToken: EthAddress.fromString(ROUTE.payoutToken),
+          calldata: Buffer.from("1234", "hex"),
+          condition: L1OperationCondition.immediate(),
+          [field]: EthAddress.fromString(addr("77")),
+        } as never,
+      })
+      await expect(f.make().prepareRemaining()).rejects.toThrow(message)
+      expect(f.call).not.toHaveBeenCalled()
+    }
   })
 })

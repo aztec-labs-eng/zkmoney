@@ -115,10 +115,19 @@ const mockStatus = (s: Record<string, unknown>) => {
   })
 }
 
+/** What the `MigrationExecutor` reports about itself. */
+const EXECUTOR_VIEW: Record<string, string> = {
+  SUBSIDY,
+  SOURCE_PORTAL: PORTAL,
+  DESTINATION_PORTAL: DEST,
+}
+
 const migration = () => ({
   route,
   client: {
-    readContract: vi.fn(),
+    readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
+      functionName in EXECUTOR_VIEW ? EXECUTOR_VIEW[functionName] : undefined,
+    ),
     getBlock: vi.fn(async () => ({ number: 1n, timestamp: NOW, baseFeePerGas: 10n ** 9n })),
     getGasPrice: vi.fn(async () => 2n * 10n ** 9n),
     getCode: vi.fn(async () => OPERATION_EXECUTOR_CODE),
@@ -304,5 +313,67 @@ describe("frozenRuntimeFromSourceGeneration on a migration route", () => {
     await expect(
       runtime.build(note, { recipientCommitment: COMMITMENT }, 0n),
     ).rejects.toBeInstanceOf(MigrationSubsidyNotReadyError)
+  })
+
+  it("checks the subsidy for the selection's amount before any approval or proof", async () => {
+    mockStatus(status({ sourceFrozen: false }))
+    const plain = source()
+    const beforeBuild = vi.fn()
+    const runtime = frozenRuntimeFromSourceGeneration(plain, beforeBuild, migration())
+    await expect(
+      runtime.build(note, { recipientCommitment: COMMITMENT }, 0n),
+    ).rejects.toBeInstanceOf(MigrationSubsidyNotReadyError)
+    expect(plain.candidates).toHaveBeenCalled()
+    expect(beforeBuild).not.toHaveBeenCalled()
+    expect(plain.build).not.toHaveBeenCalled()
+  })
+
+  it("checks the amount from the candidates: below the minimum, or gone, nothing is proven", async () => {
+    const small = source("0xabcd", "50")
+    await expect(
+      frozenRuntimeFromSourceGeneration(small, undefined, migration()).build(
+        note,
+        { recipientCommitment: COMMITMENT },
+        0n,
+      ),
+    ).rejects.toThrow("This amount is too small to move.")
+    expect(small.build).not.toHaveBeenCalled()
+
+    const gone = source()
+    await expect(
+      frozenRuntimeFromSourceGeneration(gone, undefined, migration()).build(
+        { kind: "note", ids: ["0x09"] },
+        { recipientCommitment: COMMITMENT },
+        0n,
+      ),
+    ).rejects.toThrow("no longer refundable")
+    expect(gone.build).not.toHaveBeenCalled()
+  })
+
+  it("refuses a proof whose amount is not the amount it checked", async () => {
+    const plain = source()
+    vi.mocked(plain.build).mockResolvedValueOnce({
+      amount: "499",
+      operation: { target: PORTAL, payoutToken: DAI, calldata: "0xabcd" },
+    })
+    await expect(
+      frozenRuntimeFromSourceGeneration(plain, undefined, migration()).build(
+        note,
+        { recipientCommitment: COMMITMENT },
+        0n,
+      ),
+    ).rejects.toThrow("not the selection's amount")
+  })
+
+  it("refuses an executor that does not name the route's subsidy", async () => {
+    const m = migration()
+    vi.mocked(
+      (m.client as { readContract: ReturnType<typeof vi.fn> }).readContract,
+    ).mockImplementation(async ({ functionName }: { functionName: string }) =>
+      functionName === "SUBSIDY" ? addr("01") : EXECUTOR_VIEW[functionName],
+    )
+    await expect(
+      frozenRuntimeFromSourceGeneration(source(), undefined, m).validate(DAI),
+    ).rejects.toThrow(/migration executor does not use this subsidy/)
   })
 })

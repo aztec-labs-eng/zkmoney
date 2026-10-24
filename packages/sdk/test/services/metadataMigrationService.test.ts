@@ -24,7 +24,12 @@ import {
   type MetadataMigrationSource,
 } from "../../src/services/MetadataMigrationService.js"
 
-function service(state: "live" | "frozen", recordCurrent: boolean, otherAsset = false) {
+function service(
+  state: "live" | "frozen",
+  recordCurrent: boolean,
+  otherAsset = false,
+  recoveryOnly = false,
+) {
   chain.recordCurrent = recordCurrent
   const quote = vi.fn(async (_minimums: { first: bigint; later: bigint }) => ({
     movable: 1n,
@@ -42,6 +47,7 @@ function service(state: "live" | "frozen", recordCurrent: boolean, otherAsset = 
       registered: {},
       destination,
       depositDestination,
+      ...(recoveryOnly ? { recoveryOnly } : {}),
     } as never),
     quote,
     depositDestination,
@@ -58,10 +64,18 @@ describe("the first batch a source must fund", () => {
     }
   })
 
-  it("holds every batch to the ordinary fee once the saved run's first refund has settled", async () => {
-    const f = service("frozen", false)
-    await f.service.quote({ firstBatchSettled: true })
-    expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
+  it("quotes a funds-only source by its own minimum, with no consent and its own deposit fee", async () => {
+    const f = service("frozen", false, true)
+    chain.ordinary.mockClear()
+    Object.assign(f.service["options"].source, {
+      fundsOnly: true,
+      depositTerms: async () => ({ fee: 0n, minimum: 7n }),
+    })
+    f.quote.mockResolvedValue({ movable: 9n, stranded: 0n, waiting: 0n, batches: 2 } as never)
+    expect(await f.service.quote()).toMatchObject({ movable: 9n, approvals: 2, fees: 0n })
+    // The ordinary minimums are handed over, and a funds-only source does not bind to them.
+    expect(f.quote).toHaveBeenCalledWith({ first: 7n, later: 7n })
+    expect(chain.ordinary).not.toHaveBeenCalled()
   })
 
   it("is movable exactly when the quote moves something", async () => {
@@ -90,22 +104,22 @@ describe("a Savings source beside the fee-token bridge", () => {
 })
 
 it("quotes the Savings approvals beside a queued registration update", async () => {
-  const f = service("frozen", false, true)
-  const quote = await f.service.quote({ registrationPrepared: true })
+  const f = service("frozen", false, true, true)
+  const quote = await f.service.quote()
   expect(quote.movable).toBe(1n)
   expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
 })
 
 it("quotes a DAI-bound follower at ordinary fees with no metadata consent approval", async () => {
-  const f = service("frozen", false)
+  const f = service("frozen", false, false, true)
   f.quote.mockResolvedValue({
     movable: 30n,
     stranded: 0n,
     waiting: 0n,
     batches: 2,
-    tip: 1n,
   } as never)
-  const quote = await f.service.quote({ registrationPrepared: true })
+  const quote = await f.service.quote()
   expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
-  expect(quote).toMatchObject({ approvals: 2, fees: 6n })
+  // An ordinary deposit fee on each batch, and no relayer tip.
+  expect(quote).toMatchObject({ approvals: 2, fees: 4n })
 })

@@ -1,6 +1,7 @@
 import {
   ApprovalNeededError,
   MigrationHaltedError,
+  MigrationSubsidyNotReadyError,
   StalePlanError,
   type MigrationHalt,
 } from "@obsidion/sdk"
@@ -15,6 +16,11 @@ export type MetadataMigrationPhase =
   | "subscribing"
   | "recovering"
   | "arriving"
+  /**
+   * The run cannot send now and observes again until it can: it waits for the registration of
+   * another run, or for the migration subsidy (`waitReason`). It never stops for the user.
+   */
+  | "waiting"
   | "done"
   | "needsAttention"
   | "needsApproval"
@@ -48,6 +54,8 @@ export interface MetadataMigrationRecord {
   summary?: MetadataMigrationSummary
   /** The plan's address was swept: it takes nothing more. */
   swept?: boolean
+  /** While the run is `waiting`: why, in the user's terms. Absent while it waits for registration. */
+  waitReason?: string
 }
 
 /** A run's network fees, in the token's base units, and the approvals it asks for. */
@@ -74,6 +82,11 @@ export interface MetadataMigrationObservation {
 }
 
 export interface MetadataMigrationSteps {
+  /**
+   * The run moves only funds, and another run registers the account. Until the destination has
+   * recurring sponsorship and current metadata, the run waits; it never stops for the user.
+   */
+  readonly waitsForRegistration?: boolean
   binding(): Promise<string>
   /**
    * Derive metadata and prepare the first sufficient refund batch and every signature. No tx.
@@ -117,8 +130,11 @@ export interface MetadataMigrationSteps {
    * false when the destination record was already current, so no bootstrap carried a first deposit.
    */
   recoverRemaining(plan: string, published: boolean, signal?: AbortSignal): Promise<void>
-  /** Bring every sent batch up to date from chain evidence, never signing or sending. */
-  reconcileRemaining?(plan: string): Promise<void>
+  /**
+   * Bring every sent batch up to date from chain evidence, and send again each batch whose refund
+   * is late. It never signs. `signal` stops it before a send.
+   */
+  reconcileRemaining?(plan: string, signal?: AbortSignal): Promise<void>
   /** Whether the balance holds everything the run imported: the run is done only then. */
   confirmBalance?(): Promise<boolean>
 }
@@ -143,6 +159,14 @@ function haltOf(error: unknown): MigrationHalt | undefined {
 function refusedPrompt(error: unknown): boolean {
   const name = (error as { name?: unknown } | undefined)?.name
   return name === "NotAllowedError" || name === "AbortError"
+}
+
+/** The migration subsidy does not pay for a refund now; it can clear by itself. Matched by name too. */
+function subsidyNotReady(error: unknown): boolean {
+  return (
+    error instanceof MigrationSubsidyNotReadyError ||
+    (error as Error | undefined)?.name === "MigrationSubsidyNotReadyError"
+  )
 }
 
 function needsApproval(error: unknown): boolean {
@@ -257,12 +281,19 @@ export async function advanceMetadataMigration(
     if (complete && (await steps.confirmBalance?.()) !== false) {
       await save({ phase: "done", error: undefined })
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
-      await save({ phase: observed.sent ? "arriving" : "recovering", error: undefined })
+      const phase = observed.sent ? "arriving" : "recovering"
+      // A run that waits for the subsidy keeps its reason until a pass gets past it.
+      const held = record.phase === "waiting" && !!record.waitReason
+      if (!held) await save({ phase, error: undefined })
       signal?.throwIfAborted()
-      if (observeOnly) await steps.reconcileRemaining?.(plan)
+      if (observeOnly) await steps.reconcileRemaining?.(plan, signal)
       else await steps.recoverRemaining(plan, !!record.bootstrapTx, signal)
+      if (held) await save({ phase, error: undefined, waitReason: undefined })
     } else if (observeOnly) {
       return record
+    } else if (steps.waitsForRegistration) {
+      // It sends nothing until the registration run sets up the destination; a later pass observes again.
+      await save({ phase: "waiting", error: undefined, waitReason: undefined })
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
@@ -343,6 +374,10 @@ export async function advanceMetadataMigration(
     if (signal?.aborted) return record
     if (needsApproval(error)) {
       await save({ phase: "needsApproval", error: (error as Error).message })
+      return record
+    }
+    if (subsidyNotReady(error)) {
+      await save({ phase: "waiting", error: undefined, waitReason: (error as Error).message })
       return record
     }
     await save({

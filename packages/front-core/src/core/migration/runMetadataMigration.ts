@@ -17,8 +17,8 @@ export async function runMetadataMigration(
     pollMs?: number
     onProgress?: () => Promise<void>
     /**
-     * A run the user did not start, such as the boot's: it follows an arriving run to the end and
-     * stops once the run needs the user, never signing or sending.
+     * A run the user did not start, such as the boot's: it follows an arriving or waiting run to
+     * the end and stops once the run needs the user, never signing.
      */
     observeOnly?: boolean
     /**
@@ -79,7 +79,7 @@ export async function runMetadataMigration(
     failures = retry ? failures + 1 : 0
     start = start && retry && !prepared
     if (!retry) {
-      if (observeOnly && record?.phase !== "arriving") return record
+      if (observeOnly && record?.phase !== "arriving" && record?.phase !== "waiting") return record
       if (options.untilArriving && record?.phase === "arriving") return record
       if (record && options.until?.(record)) return record
       if (

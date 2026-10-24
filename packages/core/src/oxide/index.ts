@@ -628,6 +628,8 @@ export interface LoadOxideManifestOpts {
   expectedGitSha?: string
   /** Injectable fetch implementation; defaults to global fetch. */
   fetchImpl?: typeof fetch
+  /** `no-cache` makes a deployment read revalidate with the host, so a host `max-age` cannot delay a change. */
+  cache?: "no-cache"
 }
 
 /** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
@@ -651,7 +653,10 @@ export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promi
 export async function loadOxideDeployment(
   opts: LoadOxideManifestOpts,
 ): Promise<PinnedOxideDeployment> {
-  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
+  const load = opts.fetchImpl ?? fetch
+  const response = await (opts.cache
+    ? load(opts.manifestUrl, { cache: opts.cache })
+    : load(opts.manifestUrl))
   if (!response.ok) {
     throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
   }

@@ -39,10 +39,9 @@ import {
   type FrozenRefundSelection,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
+import { sameAddress } from "../oxide/address.js"
 import { migrationFeatureFor } from "../oxide/migrationFeature.js"
 import { MigrationSubsidyReader } from "./migrationSubsidy.js"
-
-export { migrationFlowOf } from "./migrationSubsidy.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { TokenService } from "./TokenService.js"
 
@@ -660,8 +659,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   }
 }
 
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 /**
  * The migration route `destinationDeployment` publishes for the source portal, or undefined when it
  * publishes none. Throws when the feature's destination bridge is not `destinationPortal`.
@@ -705,7 +702,10 @@ export async function createLocalMetadataMigrationSource(
      * is refused.
      */
     destinationDeployment?: Pick<OxideDeployment, "features" | "bridges">
-  } & Pick<ConstructorParameters<typeof FrozenMetadataMigrationSource>[0], "directDepositClaimed">,
+  } & Pick<
+      ConstructorParameters<typeof FrozenMetadataMigrationSource>[0],
+      "directDepositClaimed" | "reservedCoordinates"
+    >,
 ) {
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple

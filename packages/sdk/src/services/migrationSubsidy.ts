@@ -7,15 +7,15 @@ import {
   type MigrationSubsidyStatus,
   type MigrationSubsidyTerms,
 } from "@oxide/l1-contracts/migration.js"
+import { MigrationExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import { migratedAmount } from "@oxide/oxide-lib/migration_executor.js"
 import type { FrozenRefundKind } from "@obsidion/core/types"
 import { keccak256, type Address, type PublicClient } from "viem"
+import { sameAddress } from "../oxide/address.js"
 import {
   MigrationSubsidyNotReadyError,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
-
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The executor flow of a refund of `kind`. */
 export function migrationFlowOf(kind: FrozenRefundKind): MigrationFlow {
@@ -38,6 +38,11 @@ export class MigrationSubsidyReader {
   private terms?: Promise<MigrationSubsidyTerms>
   private status?: Promise<MigrationSubsidyStatus>
   private codeHash?: Promise<string>
+  private executorTerms?: Promise<{
+    subsidy: Address
+    sourcePortal: Address
+    destinationPortal: Address
+  }>
 
   constructor(
     private readonly client: Pick<
@@ -51,17 +56,25 @@ export class MigrationSubsidyReader {
   /**
    * Throws unless the subsidy serves `route`: its executor, its old and new portals, its payout
    * token, and the code of the destination's operation executor, which is the only caller it pays.
-   * The code hash is read once.
+   * The executor must also name this subsidy and the same portals. It reads only immutable values,
+   * each one time: the subsidy's terms, the executor's terms and the code hash.
    */
   async assertServes(route: MigrationExecutorRoute): Promise<void> {
-    const status = await this.read()
+    const terms = await this.readTerms()
     if (
-      !sameAddress(status.executor, route.executor) ||
-      !sameAddress(status.sourcePortal, route.sourcePortal) ||
-      !sameAddress(status.destinationPortal, route.destinationPortal) ||
-      !sameAddress(status.token, route.payoutToken)
+      !sameAddress(terms.executor, route.executor) ||
+      !sameAddress(terms.sourcePortal, route.sourcePortal) ||
+      !sameAddress(terms.destinationPortal, route.destinationPortal) ||
+      !sameAddress(terms.token, route.payoutToken)
     )
       throw new Error("The migration subsidy does not serve this source and destination")
+    const executor = await this.readExecutorTerms(route.executor)
+    if (
+      !sameAddress(executor.subsidy, this.subsidy) ||
+      !sameAddress(executor.sourcePortal, route.sourcePortal) ||
+      !sameAddress(executor.destinationPortal, route.destinationPortal)
+    )
+      throw new Error("The migration executor does not use this subsidy, source and destination")
     if (!this.codeHash) {
       const pending = this.client
         .getCode({ address: route.operationExecutor })
@@ -71,8 +84,34 @@ export class MigrationSubsidyReader {
       })
       this.codeHash = pending
     }
-    if (!sameAddress(await this.codeHash, status.operationExecutorCodeHash))
+    if (!sameAddress(await this.codeHash, terms.operationExecutorCodeHash))
       throw new Error("The migration subsidy does not pay the relayer of this deployment")
+  }
+
+  /** The `MigrationExecutor`'s subsidy and portals, read one time. They never change. */
+  private readExecutorTerms(executor: Address) {
+    if (!this.executorTerms) {
+      const read = (functionName: "SUBSIDY" | "SOURCE_PORTAL" | "DESTINATION_PORTAL") =>
+        this.client.readContract({
+          address: executor,
+          abi: MigrationExecutorAbi,
+          functionName,
+        }) as Promise<Address>
+      const pending = Promise.all([
+        read("SUBSIDY"),
+        read("SOURCE_PORTAL"),
+        read("DESTINATION_PORTAL"),
+      ]).then(([subsidy, sourcePortal, destinationPortal]) => ({
+        subsidy,
+        sourcePortal,
+        destinationPortal,
+      }))
+      pending.catch(() => {
+        if (this.executorTerms === pending) this.executorTerms = undefined
+      })
+      this.executorTerms = pending
+    }
+    return this.executorTerms
   }
 
   /** The subsidy's terms, read once. */

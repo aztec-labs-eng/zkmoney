@@ -139,8 +139,11 @@ export interface SIPADepositRecord {
   /**
    * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
    * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
+   * `expected` is the batch's amount in raw units, when this device sent the batch. The commitment
+   * is public, so another sender can deposit under it too: the rail observes the record until it
+   * has claimed `expected` in total, and observes a record with no `expected` always.
    */
-  direct?: { recipientCommitment: Hex; executor?: Address }
+  direct?: { recipientCommitment: Hex; executor?: Address; expected?: string }
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /**
@@ -259,13 +262,38 @@ export function directDepositKey(recipientCommitment: Hex): Address {
   return getAddress(`0x${keccak256(recipientCommitment.toLowerCase() as Hex).slice(-40)}`)
 }
 
-/** Whether the rail has claimed the direct deposit to `recipientCommitment`. */
+/** The total of the sweeps the rail has claimed off `record`, raw units of their tokens. */
+export function claimedSweepsTotal(record: SIPADepositRecord | null | undefined): bigint {
+  const claimed = new Set(record?.claimedInboxIndexes ?? [])
+  return (record?.sweeps ?? [])
+    .filter((sweep) => claimed.has(sweep.inboxIndex))
+    .reduce((sum, sweep) => sum + BigInt(sweep.netAmount), 0n)
+}
+
+/**
+ * Whether nothing more is expected under a direct deposit's commitment: the rail has claimed
+ * every deposit it saw, and in total at least the batch's `expected` amount. A record with no
+ * `expected` never settles, since a deposit from another sender can come first.
+ */
+export function directDepositSettled(record: SIPADepositRecord | null | undefined): boolean {
+  const expected = record?.direct?.expected
+  return (
+    expected !== undefined &&
+    sipaSweepsReceived(record) &&
+    claimedSweepsTotal(record) >= BigInt(expected)
+  )
+}
+
+/**
+ * The total the rail has claimed from the direct deposits to `recipientCommitment`, raw units. A
+ * deposit it saw and has not claimed yet does not count.
+ */
 export async function directDepositClaimed(
   store: Pick<SIPADepositStore, "load" | "get">,
   recipientCommitment: Hex,
-): Promise<boolean> {
+): Promise<bigint> {
   await store.load()
-  return sipaSweepsReceived(store.get(directDepositKey(recipientCommitment)))
+  return claimedSweepsTotal(store.get(directDepositKey(recipientCommitment)))
 }
 
 /**

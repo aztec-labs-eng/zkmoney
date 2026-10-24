@@ -37,6 +37,7 @@ import {
   type SIPADepositStore,
 } from "../services/deposits/SIPADepositStore"
 import { MetadataMigrationController } from "./MetadataMigrationController"
+import type { MetadataMigrationSteps } from "./metadataMigrationFlow"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import {
   ApprovalGate,
@@ -88,8 +89,10 @@ export interface MetadataMigrationSessionOptions {
       | "swept"
     > & {
       tokenService: TokenService
-      /** Whether the rail claimed the direct deposit to `recipientCommitment`, which has no SIPA. */
-      directDepositClaimed(recipientCommitment: Hex): Promise<boolean>
+      /** The total the rail claimed from the direct deposits to `recipientCommitment`, which have no SIPA. */
+      directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
+      /** The coordinates of the direct batches the account's other runs saved; a new batch avoids them. */
+      reservedCoordinates(): Promise<{ day: number; nonce: number }[]>
     },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
@@ -183,6 +186,14 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       destination: depositDestination,
       directDepositClaimed: (recipientCommitment) =>
         directDepositClaimed(o.deposits, recipientCommitment),
+      // The coordinates of every direct batch the account's runs saved on this device, planned
+      // ones included, so no new batch repeats one. Storage only, no chain read.
+      reservedCoordinates: async () => {
+        await o.activity?.changed()
+        return (o.activity?.items() ?? []).flatMap((item) =>
+          item.direct ? [{ day: item.direct.day, nonce: item.direct.nonce }] : [],
+        )
+      },
     },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
@@ -231,9 +242,23 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       signMetadataConsent({ client: o.client, owner, bootstrap, passkey }, digest),
     consentPrompts: () => metadataConsentPrompts({ client: o.client, owner }),
   })
+  const steps: MetadataMigrationSteps = {
+    // A funds-only run waits for the run that registers the account; it never stops for it.
+    waitsForRegistration: !!o.recoveryOnly || !!source.fundsOnly,
+    binding: () => service.binding(),
+    prepare: (...args) => service.prepare(...args),
+    ready: (...args) => service.ready(...args),
+    observe: (record) => service.observe(record),
+    broadcast: (...args) => service.broadcast(...args),
+    fund: (...args) => service.fund(...args),
+    subscribe: (...args) => service.subscribe(...args),
+    recoverRemaining: (...args) => service.recoverRemaining(...args),
+    reconcileRemaining: (plan, signal) => service.reconcileRemaining(plan, signal),
+    confirmBalance: () => service.confirmBalance(),
+  }
   return {
     service,
-    controller: new MetadataMigrationController(storage, service, o.key, o.lock, gate),
+    controller: new MetadataMigrationController(storage, steps, o.key, o.lock, gate),
     /** Reads and stores what the source holds; false when that failed. Never throws. */
     holdings,
     /** The source moves only funds, through its destination's migration executor, with no tip. */

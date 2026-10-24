@@ -8,7 +8,7 @@ import type { MigrationFundingBatch } from "@obsidion/core/types"
 const chain = vi.hoisted(() => ({
   draws: [] as { day: number; nonce: number }[],
   next: 0,
-  /** The rail's claim of a batch's direct deposit. */
+  /** Whether the rail claimed a batch's whole direct deposit. */
   received: vi.fn(async (_commitment: string) => false),
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
@@ -108,7 +108,9 @@ function fixture(
     refunded: vi.fn(async (ids: string[]) => ids.every((id) => spent.has(id))),
   }
   const options = {
-    directDepositClaimed: chain.received,
+    // The rail claimed every batch's whole amount, or nothing.
+    directDepositClaimed: async (commitment: string) =>
+      (await chain.received(commitment)) ? 10n ** 30n : 0n,
     owner: "0x000000000000000000000000000000000000000a",
     runtime,
     destinationAsset: "0x0000000000000000000000000000000000000001",
@@ -142,7 +144,7 @@ describe("proving every later batch up front", () => {
   it("saves every batch with its coordinates before any approval, then proves each", async () => {
     const f = fixture()
 
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
 
     expect(f.order).toEqual([
       "build a after 3 saved",
@@ -152,10 +154,10 @@ describe("proving every later batch up front", () => {
     expect([...f.saved.values()].every((b) => b.approved && b.direct?.day !== undefined)).toBe(true)
   })
 
-  it("records that no batch pays a deposit fee or a tip, whatever the caller passes", async () => {
+  it("records that no batch pays a deposit fee or a tip", async () => {
     const f = fixture()
 
-    await f.make().prepareRemaining(3n, { depositFee: 2n })
+    await f.make().prepareRemaining()
 
     expect([...f.saved.values()].map((b) => [b.depositFee, b.exitFee])).toEqual([
       ["0", "0"],
@@ -170,11 +172,11 @@ describe("proving every later batch up front", () => {
       f.order.push(`refused ${ids.join(",")}`)
       throw new Error("The operation either timed out or was not allowed")
     })
-    await expect(f.make().prepareRemaining(3n)).rejects.toThrow("not allowed")
+    await expect(f.make().prepareRemaining()).rejects.toThrow("not allowed")
     const recipients = [...f.saved.values()].map((b) => b.recipient)
     f.order.length = 0
 
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
 
     expect([...f.saved.values()].map((b) => b.recipient)).toEqual(recipients)
     expect(f.order.map((o) => o.split(" ")[1])).toEqual(["a", "b", "c"])
@@ -183,12 +185,12 @@ describe("proving every later batch up front", () => {
 
   it("rebuilds approved batches after the ones still to approve", async () => {
     const f = fixture()
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     const b = f.saved.get("remaining-1")!
     f.saved.set("remaining-1", { ...b, approved: undefined })
     f.order.length = 0
 
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
 
     expect(f.order.map((o) => o.split(" ")[1])).toEqual(["b", "a", "c"])
   })
@@ -201,18 +203,18 @@ describe("proving every later batch up front", () => {
       { day: 1, nonce: 8 },
     ]
 
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
 
     expect([...f.saved.values()].map((b) => b.direct?.nonce)).toEqual([7, 8])
   })
 
   it("abandons a planned batch whose funds were refunded elsewhere", async () => {
     const f = fixture()
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     f.saved.set("remaining-1", { ...f.saved.get("remaining-1")!, approved: undefined })
     f.spent.add("b")
 
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
 
     expect(f.saved.get("remaining-1")).toMatchObject({ abandoned: true })
     expect([...f.saved.keys()]).toEqual(["remaining-0", "remaining-1", "remaining-2"])
@@ -224,13 +226,13 @@ describe("keeping saved batches disjoint and complete", () => {
 
   it("plans again what is left of a batch whose selection lost an id", async () => {
     const f = fixture([note("n1"), note("n2")])
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     expect(f.saved.get("remaining-0")!.sourceSelection).toEqual(["n1", "n2"])
     f.saved.set("remaining-0", { ...f.saved.get("remaining-0")!, approved: undefined })
     f.spent.add("n1")
     const progress: [number, number][] = []
 
-    await f.make().prepareRemaining(3n, {
+    await f.make().prepareRemaining({
       onApproval: async (approved, total) => void progress.push([approved, total]),
     })
 
@@ -251,7 +253,7 @@ describe("keeping saved batches disjoint and complete", () => {
       async (ids: string[]) => progress.length > 0 && ids.includes("b"),
     )
 
-    await f.make().prepareRemaining(3n, { onApproval })
+    await f.make().prepareRemaining({ onApproval })
     expect(progress).toEqual([
       [0, 2],
       [1, 2],
@@ -260,7 +262,7 @@ describe("keeping saved batches disjoint and complete", () => {
 
     progress.length = 0
     const empty = fixture([])
-    await empty.make().prepareRemaining(3n, { onApproval })
+    await empty.make().prepareRemaining({ onApproval })
     expect(progress).toEqual([[0, 0]])
   })
 })
@@ -269,7 +271,7 @@ describe("sending the planned batches", () => {
   it("sends every planned batch in one pass, without waiting for any refund", async () => {
     const f = fixture()
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
 
     await source.recoverRemaining()
 
@@ -281,7 +283,7 @@ describe("sending the planned batches", () => {
 
   it("sends nothing more while an earlier saved carrier is not yet included", async () => {
     const f = fixture([deposit("a"), deposit("b")])
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     f.saved.set("remaining-0", {
       ...f.saved.get("remaining-0")!,
       broadcastTx: `0x${"0a".repeat(32)}`,
@@ -299,7 +301,7 @@ describe("sending the planned batches", () => {
 
   it("sends on past an earlier batch refunded on L1 whose carrier receipt is gone", async () => {
     const f = fixture([deposit("a"), deposit("b")])
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     f.saved.set("remaining-0", {
       ...f.saved.get("remaining-0")!,
       broadcastTx: `0x${"0a".repeat(32)}`,
@@ -324,7 +326,7 @@ describe("sending the planned batches", () => {
 
   it("records no hash, so submits nothing, once cancelled while a batch is proven", async () => {
     const f = fixture([deposit("a")])
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     const cancel = new AbortController()
     f.sendTx.mockImplementationOnce(async (_payload, opts) => {
       cancel.abort()
@@ -341,11 +343,11 @@ describe("payment links", () => {
   it("counts no approval for a link's batch, and proves it after the account's", async () => {
     const f = fixture([link("l")])
     f.build.mockRejectedValueOnce(new Error("source node down"))
-    await expect(f.make().prepareRemaining(3n)).rejects.toThrow("source node down")
+    await expect(f.make().prepareRemaining()).rejects.toThrow("source node down")
     f.candidates.push(deposit("a"))
     const progress: [number, number][] = []
 
-    await f.make().prepareRemaining(3n, {
+    await f.make().prepareRemaining({
       onApproval: async (approved, total) => void progress.push([approved, total]),
     })
 
@@ -359,16 +361,16 @@ describe("payment links", () => {
 
   it("counts only the account's approvals beside a proven link batch, and once it is abandoned", async () => {
     const f = fixture([link("l")])
-    await f.make().prepareRemaining(3n)
+    await f.make().prepareRemaining()
     expect(f.saved.get("remaining-0")).toMatchObject({ approved: true })
     f.candidates.push(deposit("a"))
     const progress: [number, number][] = []
     const onApproval = async (approved: number, total: number) =>
       void progress.push([approved, total])
 
-    await f.make().prepareRemaining(3n, { onApproval })
+    await f.make().prepareRemaining({ onApproval })
     f.spent.add("l")
-    await f.make().prepareRemaining(3n, { onApproval })
+    await f.make().prepareRemaining({ onApproval })
 
     expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
     expect(progress).toEqual([
@@ -385,7 +387,7 @@ describe("reconciling sent batches", () => {
   it("takes a spent refund nullifier as the refund, even after its carrier reverted", async () => {
     const f = fixture([deposit("a")])
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.REVERTED })
     f.spent.add("a")
@@ -403,7 +405,7 @@ describe("reconciling sent batches", () => {
   it("asks for the user's approval when funds reach the source after every batch arrived", async () => {
     const f = fixture([deposit("a")])
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     f.spent.add("a")
     chain.received.mockResolvedValue(true)
@@ -418,7 +420,7 @@ describe("reconciling sent batches", () => {
   it("reports a reverted carrier whose refund never executed", async () => {
     const f = fixture([deposit("a")])
     const source = f.make()
-    await source.prepareRemaining(3n)
+    await source.prepareRemaining()
     await source.recoverRemaining()
     f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.REVERTED })
 

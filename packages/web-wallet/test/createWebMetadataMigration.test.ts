@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   escrows: vi.fn(),
   linkRows: vi.fn(async () => ["row"]),
   routeFor: vi.fn((..._args: unknown[]): unknown => undefined),
+  feeBridge: vi.fn(),
+  deployment: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -43,10 +45,10 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", oxideProfile: { portal: "0xcurrent" } }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ getBlockNumber: async () => 9n }),
+  l1MulticallClient: () => ({ getBlockNumber: async () => 9n }),
   getRetiredRollupSources: async () => [historic],
-  getFeeTokenBridgeTuple: async () => current,
-  getOxideDeployment: async () => ({ deployment: destinationDeployment }),
+  getFeeTokenBridgeTuple: () => h.feeBridge(),
+  getOxideDeployment: () => h.deployment(),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 vi.mock("../src/platform/storage/activeStorage", () => ({
@@ -81,9 +83,10 @@ vi.mock("../src/features/migration/oldVersionBalance", () => ({
   oldVersionScope: () => "old-scope",
 }))
 
-const { createWebMetadataMigration } = await import(
+const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
   "../src/features/migration/createWebMetadataMigration"
 )
+const { ManifestUnavailableError } = await import("../src/features/migration/freezeWatch")
 
 const account = { getAddress: () => "0xacct" } as never
 const destinationDeployment = { features: [], bridges: [] }
@@ -110,6 +113,8 @@ async function sourceFor(destination = current) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.feeBridge.mockResolvedValue(current)
+  h.deployment.mockResolvedValue({ deployment: destinationDeployment })
   h.routeFor.mockReset()
   h.routeFor.mockReturnValue(route)
   h.session.mockResolvedValue("session")
@@ -169,7 +174,7 @@ it("hands the frozen source the rail's answer for a direct deposit", async () =>
     kind: "generation",
     session: { refundRuntime: async () => ({ identity: "v5" }) },
   })
-  const directDepositClaimed = vi.fn(async () => true)
+  const directDepositClaimed = vi.fn(async () => 0n)
   await createWebMetadataMigration({
     wallet: {} as never,
     account,
@@ -296,5 +301,54 @@ describe("an unusable migration feature", () => {
     await expect(sourceFor()).rejects.toThrow("lists no migration route")
     expect(refundRuntime).not.toHaveBeenCalled()
     expect(h.frozenSource).not.toHaveBeenCalled()
+  })
+})
+
+describe("a manifest that can't be read", () => {
+  const params = {
+    wallet: {} as never,
+    account,
+    contractService: {} as never,
+    toTokenService: {} as never,
+    historic,
+    current,
+  }
+
+  it("fails as a manifest read, never as a reportable error, for the route and the fee bridge", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime: vi.fn() } })
+    h.deployment.mockRejectedValue(new Error("fetch failed"))
+    await expect(sourceFor()).rejects.toBeInstanceOf(ManifestUnavailableError)
+    h.feeBridge.mockRejectedValue(new Error("fetch failed"))
+    await expect(createWebMetadataMigration(params)).rejects.toBeInstanceOf(
+      ManifestUnavailableError,
+    )
+  })
+
+  it("tries again quietly until it can be read, and stops on abort", async () => {
+    vi.useFakeTimers()
+    try {
+      h.feeBridge.mockRejectedValueOnce(new Error("fetch failed"))
+      const made = createWebMetadataMigrationQuietly(params, new AbortController().signal, 1_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+      await expect(made).resolves.toBe("session")
+      expect(h.feeBridge).toHaveBeenCalledTimes(2)
+
+      h.feeBridge.mockRejectedValue(new Error("fetch failed"))
+      const stop = new AbortController()
+      const stopped = createWebMetadataMigrationQuietly(params, stop.signal, 1_000)
+      const settled = expect(stopped).rejects.toBeDefined()
+      await vi.advanceTimersByTimeAsync(0)
+      stop.abort()
+      await settled
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("lets any other error through at once", async () => {
+    h.session.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(
+      createWebMetadataMigrationQuietly(params, new AbortController().signal, 1_000),
+    ).rejects.toThrow("rpc down")
   })
 })

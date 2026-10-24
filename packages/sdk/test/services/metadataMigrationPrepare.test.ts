@@ -40,7 +40,6 @@ vi.mock("@oxide/l1-contracts", async (original) => ({
   }),
 }))
 
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { StalePlanError } from "../../src/services/metadataMigration.js"
 import {
   MetadataMigrationService,
@@ -156,24 +155,10 @@ describe("preparing an upgrade", () => {
       },
     )
 
-    // The metadata fee on the first deposit, the ordinary fee on the other two, a tip on each.
-    expect(quote).toMatchObject({ approvals: 4, fees: 3n * WITHDRAW_RELAYER_TIP + 5n + 2n * 2n })
+    // The metadata fee on the first deposit, the ordinary fee on the other two, and no tip.
+    expect(quote).toMatchObject({ approvals: 4, fees: 5n + 2n * 2n })
     // Preparing a live source asks only the consent up front.
     expect(totals[0]).toBe(1)
-    expect(await service.quote({ firstBatchSettled: true })).toMatchObject({
-      approvals: 3,
-      fees: 3n * WITHDRAW_RELAYER_TIP + 3n * 2n,
-    })
-  })
-
-  it("charges each batch the tip its source quotes", async () => {
-    const { service, source } = fixture()
-    Object.assign(source, {
-      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3, tip: 7n }),
-    })
-    expect(await service.quote({ firstBatchSettled: true })).toMatchObject({
-      fees: 3n * 7n + 3n * 2n,
-    })
   })
 
   it("counts no consent approval for an account that signs it with its bootstrap key", async () => {
@@ -320,8 +305,7 @@ it("prepares Savings recovery without a fee-token bootstrap after registration s
   expect(plan.sourceBatch).toBeUndefined()
   expect(f.source.prepare).not.toHaveBeenCalled()
   expect(f.source.prepareRemaining).toHaveBeenCalledWith(
-    3n,
-    expect.objectContaining({ depositFee: 2n }),
+    expect.objectContaining({ reserved: [expect.objectContaining({ day: expect.any(Number) })] }),
   )
   expect(chain.bootstrap).not.toHaveBeenCalled()
 })
@@ -339,10 +323,7 @@ it("collects Savings approvals before registration without signing another metad
   expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
   expect(chain.bootstrap).not.toHaveBeenCalled()
   expect(f.source.prepare).not.toHaveBeenCalled()
-  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
-    3n,
-    expect.objectContaining({ depositFee: 2n }),
-  )
+  expect(f.source.prepareRemaining).toHaveBeenCalledOnce()
 })
 
 it("prepares a DAI-bound queue follower without a metadata consent or excluded first batch", async () => {
@@ -359,10 +340,7 @@ it("prepares a DAI-bound queue follower without a metadata consent or excluded f
   expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
   expect(chain.bootstrap).not.toHaveBeenCalled()
   expect(f.source.prepare).not.toHaveBeenCalled()
-  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
-    3n,
-    expect.objectContaining({ depositFee: 2n, exclude: undefined }),
-  )
+  expect(f.source.prepareRemaining).toHaveBeenCalledOnce()
   // Registration can change before the follower starts without invalidating an unused consent.
   chain.state = "0xcurrent"
   chain.uses = 1
@@ -393,11 +371,9 @@ it("runs a funds-only source as a recovery: no consent, no first batch, the sour
   expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
   expect(chain.bootstrap).not.toHaveBeenCalled()
   expect(f.source.prepare).not.toHaveBeenCalled()
-  // No SIPA on the route: no deposit fee, and the subsidy's floor is the only minimum.
-  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
-    1n,
-    expect.objectContaining({ depositFee: 0n, exclude: undefined }),
-  )
+  // The source plans by its own terms: the run passes it only the plan's own coordinates.
+  const [opts] = f.source.prepareRemaining.mock.calls[0]! as unknown as [Record<string, unknown>]
+  expect(Object.keys(opts).sort()).toEqual(["onApproval", "reserved", "signal"])
   expect(await f.service.fundingTerms()).toMatchObject({ fee: 0n, minimumAmount: 1n })
 })
 
@@ -420,4 +396,18 @@ it("quotes a follower funding address at the ordinary deposit fee", async () => 
     minimumAmount: 3n,
     symbol: "DAI",
   })
+})
+
+it("passes the cancel signal to the source's reconcile, which can send a due broadcast again", async () => {
+  const f = fixture()
+  const reconcileRemaining = vi.fn(async (_signal?: AbortSignal) => {})
+  Object.assign(f.source, { reconcileRemaining })
+  const restore = vi.fn(async () => ({}))
+  Object.assign(f.service, { restore })
+  const cancel = new AbortController()
+
+  await f.service.reconcileRemaining("signed-plan", cancel.signal)
+
+  expect(restore).toHaveBeenCalledWith("signed-plan")
+  expect(reconcileRemaining).toHaveBeenCalledWith(cancel.signal)
 })

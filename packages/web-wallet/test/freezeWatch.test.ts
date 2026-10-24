@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: vi.fn(),
-  invalidateOxideDeployment: vi.fn(),
-}))
+vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: vi.fn() }))
 vi.mock("../src/features/token/oxideToken", () => ({ portalContract: vi.fn() }))
 
 const { watchForFeature, watchForFreeze } = await import("../src/features/migration/freezeWatch")
@@ -45,18 +42,37 @@ describe("watchForFreeze", () => {
 describe("watchForFeature", () => {
   afterEach(() => vi.useRealTimers())
 
-  it("drops the cached manifest and probes again on each poll until stopped", async () => {
+  it("reads only the manifest on each poll, and probes again once a route appears", async () => {
     vi.useFakeTimers()
-    const calls: string[] = []
-    const stop = watchForFeature(
-      () => calls.push("probe"),
-      1_000,
-      () => calls.push("invalidate"),
-    )
+    const routed = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error("fetch failed"))
+      .mockResolvedValue(true)
+    const onRoute = vi.fn()
+    const stop = watchForFeature(routed, onRoute, 1_000)
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(calls).toEqual(["invalidate", "probe", "invalidate", "probe"])
+    expect(routed).toHaveBeenCalledTimes(2)
+    expect(onRoute).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(onRoute).toHaveBeenCalledTimes(1)
     stop()
     await vi.advanceTimersByTimeAsync(5_000)
-    expect(calls).toHaveLength(4)
+    expect(routed).toHaveBeenCalledTimes(3)
+    expect(onRoute).toHaveBeenCalledTimes(1)
+  })
+
+  it("skips a poll while the last read is in flight", async () => {
+    vi.useFakeTimers()
+    let finish!: (found: boolean) => void
+    const routed = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)))
+    const onRoute = vi.fn()
+    const stop = watchForFeature(routed, onRoute, 1_000)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(routed).toHaveBeenCalledTimes(1)
+    finish(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onRoute).toHaveBeenCalledTimes(1)
+    stop()
   })
 })

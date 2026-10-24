@@ -1,13 +1,15 @@
 import { createServer, type Server } from "node:http"
+import { existsSync, readFileSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { extname, join, normalize } from "node:path"
 import { chromium, type Browser, type Page } from "@playwright/test"
 import { dist } from "@obsidion/generation-v5/check"
-import type {
-  FrozenDepositDescriptor,
-  OxideEnvTuple,
-  SourceGenerationOpenParams,
-  SourceRefundRuntime,
+import {
+  SOURCE_GENERATION_PROTOCOL,
+  type FrozenDepositDescriptor,
+  type OxideEnvTuple,
+  type SourceGenerationOpenParams,
+  type SourceRefundRuntime,
 } from "@obsidion/core/types"
 import type { SoftwareWebauthnKey } from "../../../../sdk/test/utils/softwareWebauthn.js"
 
@@ -21,6 +23,20 @@ const CONTENT_TYPES: Record<string, string> = {
 const ISOLATION = {
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-embedder-policy": "require-corp",
+}
+
+const REBUILD = "pnpm --filter @obsidion/generation-v5 build:bundle (or fetch:bundle)"
+
+/** Stops on a `dist/` that holds no bundle or a bundle of another protocol than this checkout's. */
+function assertBundleProtocol() {
+  const manifestFile = join(dist, "manifest.json")
+  if (!existsSync(manifestFile))
+    throw new Error(`No v5 bundle at ${dist}: build it with ${REBUILD}`)
+  const { protocol } = JSON.parse(readFileSync(manifestFile, "utf8")) as { protocol?: number }
+  if (protocol !== SOURCE_GENERATION_PROTOCOL)
+    throw new Error(
+      `Stale bundle at ${dist}: it speaks protocol ${protocol}, not ${SOURCE_GENERATION_PROTOCOL}. Rebuild it with ${REBUILD}`,
+    )
 }
 
 /**
@@ -96,6 +112,7 @@ export async function startV5Bundle(o: {
   deposits: () => Promise<FrozenDepositDescriptor[]>
   paylinkRows?: () => Promise<unknown[]>
 }) {
+  assertBundleProtocol()
   const enclave = new URL(o.enclaveUrl)
   const server = await serveBundle({
     "/node": o.nodeUrl,

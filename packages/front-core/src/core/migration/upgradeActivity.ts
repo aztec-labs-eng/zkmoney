@@ -14,13 +14,10 @@ export interface UpgradeBatchItem {
   /** The run's record key. */
   run: string
   id: string
-  /** The batch the bootstrap carries; the others ride their own sends. */
-  first: boolean
   /**
    * Identifies where the batch's arrival is logged:
    * - For frozen batches, this is the direct-deposit record key.
    * - For live batches, this refers to the SIPA record.
-   * - For batches saved before the migration executor, this points to the payout record.
    */
   recipient: string
   /**
@@ -30,14 +27,11 @@ export interface UpgradeBatchItem {
   direct?: MigrationDirectDeposit
   /** The source block its plan was read at: no deposit of it is older. */
   fromBlock?: string
-  /** What the source refunds, before its exit fee. */
+  /** What the source refunds. */
   amount: string
-  exitFee: string
-  /** What its deposit pays on the destination; absent on a batch planned without it. */
-  depositFee?: string
   /** Planned, sent to L2, refunded on L1, or received on the destination. */
   state: "planned" | "sent" | "refunded" | "received"
-  /** The user approved its refund; the first batch's approval comes with the run's plan. */
+  /** The user approved its refund. */
   approved: boolean
   tx?: string
   startTime: number
@@ -48,20 +42,23 @@ export function upgradeBatchArrived(arrival?: Pick<SIPADepositRecord, "phase">):
   return arrival?.phase === "claimed"
 }
 
-/** A batch's figure: what it lands, from its deposit once swept, from its fees until then. */
+/**
+ * A batch's figure: what it lands, from its deposit once swept, else its amount. The migration
+ * executor takes no fee from it.
+ */
 export function upgradeBatchFigure(
-  batch: Pick<UpgradeBatchItem, "amount" | "exitFee" | "depositFee">,
+  batch: Pick<UpgradeBatchItem, "amount">,
   arrival?: SIPADepositRecord,
 ): bigint {
   if (upgradeBatchArrived(arrival) || arrival?.netAmount != null)
     return depositAmounts(arrival!).netAtomic
-  return BigInt(batch.amount) - BigInt(batch.exitFee) - BigInt(batch.depositFee ?? 0)
+  return BigInt(batch.amount)
 }
 
 /** What a run's batches bring to the balance: one whose deposit settled uncredited brings nothing. */
 export function upgradeRunTotal(
   legs: readonly {
-    batch: Pick<UpgradeBatchItem, "amount" | "exitFee" | "depositFee">
+    batch: Pick<UpgradeBatchItem, "amount">
     arrival?: SIPADepositRecord
   }[],
 ): bigint {
@@ -75,13 +72,6 @@ export function upgradeRunTotal(
 }
 
 const RUNS_KEY = "metadata-migration/runs"
-/** Past `subscribing`, or once sponsorship was sent, the bootstrap's deposit has been received. */
-const FIRST_RECEIVED: ReadonlySet<MetadataMigrationRecord["phase"]> = new Set([
-  "subscribing",
-  "recovering",
-  "arriving",
-  "done",
-])
 
 /**
  * The upgrade runs this account started and their refund batches, for activity. The batches are the
@@ -211,28 +201,20 @@ export class UpgradeActivity {
     const out: UpgradeBatchItem[] = []
     const recipients = new Set<string>()
     for (const run of await this.runs()) {
+      // A live source's batches are its plan's `sourceBatch`, then `remaining`, `remaining-1`, …:
+      // only their addresses count. A frozen source's plan has no `sourceBatch`.
       const raw = await this.storage.getItem(run)
-      const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
+      const record = raw ? (JSON.parse(raw) as Pick<MetadataMigrationRecord, "plan">) : undefined
       const plan = record?.plan ? (JSON.parse(record.plan) as { sourceBatch?: string }) : undefined
-      const first = plan?.sourceBatch && (await this.batch(run, plan.sourceBatch, recipients))
-      // A live source's later batches are `remaining`, `remaining-1`, …: only their addresses count.
+      if (plan?.sourceBatch) await this.batch(run, plan.sourceBatch, recipients, true)
       for (let index = 0; await this.batch(run, liveId(index), recipients, true); index++);
-      if (first && record) {
-        const received = FIRST_RECEIVED.has(record.phase) || !!record.subscriptionTx
-        out.push({
-          ...item(run, plan.sourceBatch!, first, true),
-          state: received ? "received" : record.bootstrapTx ? "sent" : "planned",
-          approved: true,
-          tx: record.bootstrapTx,
-        })
-      }
       for (let index = 0; ; index++) {
         const id = `remaining-${index}`
         const batch = await this.batch(run, id, recipients)
         if (!batch) break
         if (batch.abandoned) continue
         out.push({
-          ...item(run, id, batch, false),
+          ...item(run, id, batch),
           state: batch.received
             ? "received"
             : batch.refunded
@@ -254,17 +236,14 @@ function batchRecipient(batch: MigrationFundingBatch): string {
   return batch.direct ? directDepositKey(batch.direct.recipientCommitment) : batch.recipient
 }
 
-function item(run: string, id: string, batch: MigrationFundingBatch, first: boolean) {
+function item(run: string, id: string, batch: MigrationFundingBatch) {
   return {
     run,
     id,
-    first,
     recipient: batchRecipient(batch),
     ...(batch.direct ? { direct: batch.direct } : {}),
     fromBlock: batch.fromBlock,
     amount: batch.amount,
-    exitFee: batch.exitFee,
-    depositFee: batch.depositFee,
     startTime: batch.sentAt ?? batch.createdAt ?? 0,
   }
 }

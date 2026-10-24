@@ -94,9 +94,9 @@ import {
 } from "../core/services/deposits/sipa/stealth"
 import {
   directDepositKey,
+  directDepositSettled,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
-  sipaSweepsReceived,
   type SIPADepositRecord,
   type SIPAPendingSweep,
   type SIPASweep,
@@ -498,8 +498,9 @@ export async function syncSipaDeposits(
     (r) =>
       !!r.messageSecret &&
       r.recipientL2Address?.toLowerCase() === recipientKey &&
-      // No SIPA can pay a claimed direct deposit's commitment again.
-      !(r.direct && sipaSweepsReceived(r)) &&
+      // A direct deposit's commitment is public: another sender can deposit under it first, so
+      // its record is read until the rail has claimed the batch's whole amount.
+      !(r.direct && directDepositSettled(r)) &&
       !recordSeen({ ...r, messageSecret: r.messageSecret }, new Set(eventPins.keys())),
   )
   const total = [...eventPins.values()].reduce((sum, n) => sum + n, 0) + eventless.length

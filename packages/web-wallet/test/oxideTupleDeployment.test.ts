@@ -32,5 +32,8 @@ describe("getOxideDeployment", () => {
       deployment: { features: [{ id: "fea-migration" }] },
     })
     expect(h.loadOxideDeployment).toHaveBeenCalledTimes(2)
+    // The first read may use the host cache; a read after the drop revalidates.
+    expect(h.loadOxideDeployment.mock.calls[0]![0]).not.toHaveProperty("cache")
+    expect(h.loadOxideDeployment.mock.calls[1]![0]).toMatchObject({ cache: "no-cache" })
   })
 })

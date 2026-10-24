@@ -4,7 +4,9 @@
  * rail cannot learn of it from L2. Each sent direct batch therefore gets a deposit record before
  * its deposit lands, as an address this wallet handed out does. The rail reads L1 for every tracked
  * SIPA on a fixed budget of requests, and the record's commitment joins that read: the rail sees
- * the deposit, then claims it like any other sweep.
+ * the deposit, then claims it like any other sweep. The record keeps the batch's amount: the
+ * commitment is public, so the rail reads it until it has claimed that amount in total, and a
+ * smaller deposit from another sender does not end the read.
  */
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -15,10 +17,10 @@ import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import { logger } from "src/utils/logger"
 import { sipaRowByPortal, type SipaRow } from "./sipaRows"
 
-type DirectBatch = Pick<UpgradeBatchItem, "run" | "direct" | "fromBlock">
+type DirectBatch = Pick<UpgradeBatchItem, "run" | "direct" | "fromBlock" | "amount">
 
 export interface DirectMigrationDepositDeps {
-  store: Pick<SIPADepositStore, "load" | "get" | "create">
+  store: Pick<SIPADepositStore, "load" | "get" | "create" | "update">
   /** The sent direct batches (`UpgradeActivity.directBatches`). */
   batches(): Promise<readonly DirectBatch[]>
   /** The rail's rows: a direct deposit is claimed on the row of the portal it lands in. */
@@ -35,8 +37,10 @@ export interface DirectMigrationDepositDeps {
 }
 
 /**
- * Writes a deposit record for each sent direct batch that has none. It reads no chain. Returns how
- * many it wrote. A batch that fails is logged and tried again on the next pass.
+ * Writes a deposit record for each sent direct batch that has none, and gives the batch's amount
+ * to a record that has no amount yet (one written from the deposit's announcement). It reads no
+ * chain. Returns how many records it created. A batch that fails is logged and tried again on the
+ * next pass.
  */
 export async function ensureDirectMigrationDepositRecords(
   deps: DirectMigrationDepositDeps,
@@ -45,9 +49,23 @@ export async function ensureDirectMigrationDepositRecords(
   let written = 0
   for (const batch of await deps.batches()) {
     const direct = batch.direct
-    if (!direct || deps.store.get(directDepositKey(direct.recipientCommitment))) continue
+    if (!direct) continue
+    const key = directDepositKey(direct.recipientCommitment)
+    const existing = deps.store.get(key)
     try {
-      if (await ensure(deps, batch, direct)) written += 1
+      if (!existing) {
+        if (await ensure(deps, batch, direct)) written += 1
+      } else if (existing.direct && existing.direct.expected === undefined) {
+        await deps.store.update(key, (current) =>
+          current.direct && current.direct.expected === undefined
+            ? {
+                phase: current.phase,
+                reorgEpoch: current.reorgEpoch,
+                direct: { ...current.direct, expected: batch.amount },
+              }
+            : null,
+        )
+      }
     } catch (err) {
       logger.warn(
         `[directMigrationDeposits] ${direct.recipientCommitment} not recorded (will retry next sync):`,
@@ -84,7 +102,7 @@ async function ensure(
     tokenAddress: row.token.address,
     tokenDecimals: row.token.decimals,
     startTime: Date.now(),
-    direct: { recipientCommitment: commitment, executor: direct.executor },
+    direct: { recipientCommitment: commitment, executor: direct.executor, expected: batch.amount },
     fee: "0",
     // The rail reads the commitment's deposits from the batch's block on.
     observedFrom: from,

@@ -65,7 +65,8 @@ const HELP = `Usage:
 Deploys a MigrationExecutor from the source portal into the destination portal, and its
 MigrationSubsidy. Sets the subsidy config, funds the subsidy, and writes the feature
 "fea-migration-<source portal 0x+8>-<label>" into the destination deployment of the sandbox
-manifest, which config-service serves. Deploy it before you freeze the source portal.
+manifest, which config-service serves. You can deploy it before or after you freeze the source
+portal. The subsidy pays only after the source portal is frozen.
 
 The subsidy pays the relayer in the destination deployment's fee token (DAI), also when the
 source portal is sUSDS. The source and destination portals must have the same underlying.

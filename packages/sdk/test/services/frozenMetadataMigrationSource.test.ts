@@ -238,23 +238,23 @@ describe("a frozen source on the migration route", () => {
     )
   })
 
-  it("moves only funds, at the subsidy's floor whatever the caller asks", async () => {
+  it("moves only funds, at the subsidy's floor", async () => {
     const f = fixture([note("medium")], 9n * TIP)
     const source = f.make()
     expect(source.fundsOnly).toBe(true)
     await expect(source.prepare()).rejects.toThrow("moves only funds")
     expect(await source.depositTerms()).toEqual({ fee: 0n, minimum: 9n * TIP })
-    expect(await source.movable(1n)).toBe(false)
+    expect(await source.movable()).toBe(false)
     expect(
       await fixture([note("medium")], 8n * TIP)
         .make()
-        .movable(100n * TIP),
+        .movable(),
     ).toBe(true)
   })
 
   it("selects within the source limit, proves under the batch's commitment, and rebuilds that selection", async () => {
     const f = fixture(undefined, 15n * TIP)
-    await f.make().prepareRemaining(1n)
+    await f.make().prepareRemaining()
     expect(f.saved.get("remaining-0")).toMatchObject({
       sourceSelection: ["large", "small"],
       sourceKind: "note",
@@ -283,7 +283,7 @@ describe("a frozen source on the migration route", () => {
   it("rejects a proof that the deployed source verifier cannot execute, keeping only its selection", async () => {
     const f = fixture([note("large")])
     f.client.call.mockRejectedValue(new Error("source verifier rejected refund"))
-    await expect(f.make().prepareRemaining(1n)).rejects.toThrow("source verifier rejected")
+    await expect(f.make().prepareRemaining()).rejects.toThrow("source verifier rejected")
     expect(f.client.call).toHaveBeenCalledWith(expect.objectContaining({ to: ROUTE.sourcePortal }))
     expect([...f.saved.values()]).toEqual([
       expect.not.objectContaining({ broadcastTx: expect.anything() }),
@@ -292,7 +292,7 @@ describe("a frozen source on the migration route", () => {
 
   it("rejects a changed commitment and a batch already refunded on L1", async () => {
     const f = fixture([note("large")])
-    await f.make().prepareRemaining(1n)
+    await f.make().prepareRemaining()
     await expect(f.make().restore("remaining-0", commitment(1, 7))).rejects.toThrow(
       "does not match",
     )
@@ -305,7 +305,7 @@ describe("a frozen source on the migration route", () => {
   it("rejects a partially refunded selection even when its proof is cached", async () => {
     const f = fixture([note("large"), note("medium")])
     const source = f.make()
-    await source.prepareRemaining(1n)
+    await source.prepareRemaining()
     expect(f.runtime.build).toHaveBeenCalledTimes(1)
     vi.mocked(f.runtime.candidates).mockResolvedValue({
       maxNotesPerBatch: 2,
@@ -321,7 +321,7 @@ describe("a frozen source on the migration route", () => {
   it("reuses the proof for a selection stored under another batch id", async () => {
     const f = fixture([note("large")])
     const source = f.make()
-    await source.prepareRemaining(1n)
+    await source.prepareRemaining()
     f.saved.set("copy", f.saved.get("remaining-0")!)
     await source.restore("copy", commitment(1, 1))
     expect(f.runtime.build).toHaveBeenCalledTimes(1)
@@ -329,7 +329,7 @@ describe("a frozen source on the migration route", () => {
 
   it("restores a record without its kind as notes, and refuses a kind mismatch", async () => {
     const f = fixture([note("large")])
-    await f.make().prepareRemaining(1n)
+    await f.make().prepareRemaining()
     const { sourceKind: _, ...old } = f.saved.get("remaining-0")!
     f.saved.set("old", old)
     await f.make().restore("old", commitment(1, 1))
@@ -341,7 +341,7 @@ describe("a frozen source on the migration route", () => {
 
   it("refuses a stored batch without its migration executor deposit", async () => {
     const f = fixture([note("large")])
-    await f.make().prepareRemaining(1n)
+    await f.make().prepareRemaining()
     const { direct: _, ...sipa } = f.saved.get("remaining-0")!
     f.saved.set("sipa", sipa)
     await expect(f.make().restore("sipa", commitment(1, 1))).rejects.toThrow("does not match")
@@ -350,7 +350,7 @@ describe("a frozen source on the migration route", () => {
   it("migrates a source holding only a deposit", async () => {
     const f = fixture([{ id: "deposit", amount: String(AMOUNTS.deposit), kind: "frozen-deposit" }])
     expect(await f.make().state()).toBe("frozen")
-    await f.make().prepareRemaining(1n)
+    await f.make().prepareRemaining()
     expect(f.runtime.build).toHaveBeenCalledWith(
       { kind: "frozen-deposit", ids: ["deposit"] },
       { recipientCommitment: commitment(1, 1) },
@@ -360,7 +360,7 @@ describe("a frozen source on the migration route", () => {
 
   it("does not declare completion while a sent batch lacks a destination receipt", async () => {
     const f = fixture([note("large")])
-    await f.make().prepareRemaining(1n)
+    await f.make().prepareRemaining()
     vi.mocked(f.runtime.candidates).mockResolvedValue({
       maxNotesPerBatch: 2,
       maxBatchAmount: 1000n * TIP,
@@ -396,7 +396,7 @@ describe("frozen migration quote", () => {
     expect(await f.make().quote()).toMatchObject({ batches: 2, approvals: 1 })
   })
 
-  it("quotes every batch a run takes, with no tip, and leaves what none can afford stranded", async () => {
+  it("quotes every batch a run takes and leaves what none can afford stranded", async () => {
     // Two notes per batch: dust rides along with the large note; the rest is below the floor.
     const f = fixture([note("large"), note("d1", 1n), note("d2", 1n), note("d3", 1n)], 15n * TIP)
     expect(await f.make().quote()).toEqual({
@@ -404,14 +404,13 @@ describe("frozen migration quote", () => {
       stranded: 2n,
       waiting: 0n,
       batches: 1,
-      tip: 0n,
       approvals: 1,
     })
   })
 
   it("splits notes above the portal's amount cap across batches", async () => {
     const f = fixture([note("a", 600n * TIP), note("b", 600n * TIP)])
-    expect(await f.make().quote()).toMatchObject({ movable: 1200n * TIP, batches: 2, tip: 0n })
+    expect(await f.make().quote()).toMatchObject({ movable: 1200n * TIP, batches: 2 })
   })
 
   it("counts a deposit by itself, and the runtime's waiting deposits apart", async () => {
@@ -431,7 +430,6 @@ describe("frozen migration quote", () => {
       stranded: AMOUNTS.small,
       waiting: 7n * TIP,
       batches: 1,
-      tip: 0n,
       approvals: 1,
     })
   })

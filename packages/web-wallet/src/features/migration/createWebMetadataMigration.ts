@@ -27,7 +27,7 @@ import {
   getFeeTokenBridgeTuple,
   getOxideDeployment,
   getRetiredRollupSources,
-  l1PublicClient,
+  l1MulticallClient,
 } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -42,6 +42,7 @@ import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
+import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -61,7 +62,8 @@ export async function createWebMetadataMigration(params: {
   recoveryOnly?: boolean
 }) {
   const config = getConfig()
-  const client = l1PublicClient(config)
+  // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
+  const client = l1MulticallClient(config)
   const keys = await collectOnboardingKeys(params.account)
   const storageId = getActiveStorageId()
   const credentialId = getActiveCredentialId()
@@ -108,7 +110,9 @@ export async function createWebMetadataMigration(params: {
    * reads as none: that source cannot move yet, and no other source is blocked.
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
-    const { deployment } = await getOxideDeployment(config)
+    const { deployment } = await getOxideDeployment(config).catch((error) => {
+      throw new ManifestUnavailableError(error)
+    })
     try {
       const route = migrationRouteFor(
         deployment,
@@ -133,7 +137,9 @@ export async function createWebMetadataMigration(params: {
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
-    metadataCurrent: await getFeeTokenBridgeTuple(config),
+    metadataCurrent: await getFeeTokenBridgeTuple(config).catch((error) => {
+      throw new ManifestUnavailableError(error)
+    }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
     network: config.network,
     client,
@@ -292,4 +298,24 @@ export async function createWebMetadataMigration(params: {
       })
     },
   })
+}
+
+/**
+ * {@link createWebMetadataMigration}, tried again while the manifest cannot be read: a network error
+ * never shows, and the caller stays in its checking or waiting state. `signal` stops it.
+ */
+export async function createWebMetadataMigrationQuietly(
+  params: Parameters<typeof createWebMetadataMigration>[0],
+  signal: AbortSignal,
+  retryMs = FREEZE_POLL_MS,
+): ReturnType<typeof createWebMetadataMigration> {
+  for (;;) {
+    try {
+      return await createWebMetadataMigration(params)
+    } catch (error) {
+      if (!(error instanceof ManifestUnavailableError) || signal.aborted) throw error
+      console.warn("[migration] the manifest could not be read; trying again:", error)
+      await pause(retryMs, signal)
+    }
+  }
 }

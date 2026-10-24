@@ -11,9 +11,15 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   subscribing: "Setting up your account on the new version",
   recovering: "Sending your remaining funds",
   arriving: "Your funds are on their way",
+  waiting: "Setting up your account on the new version",
   done: "Upgrade complete",
   needsAttention: "Your upgrade needs attention",
   needsApproval: "Your upgrade needs your approval",
+}
+
+/** Where a run stands: a waiting run says why, when it knows. */
+export function upgradePhaseText(record: MetadataMigrationRecord): string {
+  return (record.phase === "waiting" && record.waitReason) || upgradePhaseLabel[record.phase]
 }
 
 /** What stopped a run and what the user can do, in their terms; the cause itself goes to the console. */

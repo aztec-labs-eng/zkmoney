@@ -355,6 +355,25 @@ test("loadOxideDeployment keeps the features through the mainnet overlay", async
   assert.equal(featureBridge(deployment, deployment.features[0], "usdc")?.portal, USDC_PORTAL)
 })
 
+test("loadOxideDeployment revalidates with the host only when asked", async () => {
+  const inits = []
+  const fetchImpl = async (_url, init) => {
+    inits.push(init)
+    return { ok: true, status: 200, json: async () => withFeature() }
+  }
+  const opts = {
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: USDC_PORTAL,
+    network: Network.MAINNET,
+    expectedGitSha: GIT_SHA,
+    fetchImpl,
+  }
+  await loadOxideDeployment(opts)
+  await loadOxideDeployment({ ...opts, cache: "no-cache" })
+
+  assert.deepEqual(inits, [undefined, { cache: "no-cache" }])
+})
+
 test("the manifest's deployments skip one with a malformed entry", () => {
   const manifest = withFeature()
   manifest.deployments.push({

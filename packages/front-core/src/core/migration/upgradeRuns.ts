@@ -30,9 +30,8 @@ export interface UpgradeRun {
   time: number
 }
 
-/** The first batch first, then the others in the order they were planned (`remaining-N`). */
-const legOrder = (leg: UpgradeLeg) =>
-  leg.batch.first ? -1 : Number(/(\d+)$/.exec(leg.batch.id)?.[1] ?? 0)
+/** The batches in the order they were planned (`remaining-N`). */
+const legOrder = (leg: UpgradeLeg) => Number(/(\d+)$/.exec(leg.batch.id)?.[1] ?? 0)
 
 export const legArrived = (leg: UpgradeLeg) => upgradeBatchArrived(leg.arrival)
 
