@@ -280,7 +280,7 @@ export async function metadataConsent(
 
 /**
  * The deposit rail over `recipient`'s SIPAs on the sandbox, as the wallet routes run it: `received` runs one full
- * pass, which observes and claims, then reads the SIPA's record; `swept` reads the record the last pass wrote.
+ * pass, which observes and claims, then reads the SIPA's record.
  */
 export function sandboxDepositRail(
   sandbox: OxideTokenSandbox,
@@ -293,7 +293,7 @@ export function sandboxDepositRail(
     /** Only a legacy-eoa SIPA's recovery address uses it; account-protocol SIPAs recover to `recoveryAccount`. */
     stealthSecret: Fr
   },
-): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> {
+): Record<"received", (sipa: Address) => Promise<boolean>> {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
   const store = SIPADepositStore.get(new InMemoryStorageAdapter())
   const tuple = {
@@ -335,5 +335,5 @@ export function sandboxDepositRail(
     })
     return sipaSweepsReceived(store.get(sipa))
   }
-  return { received, swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash }
+  return { received }
 }

@@ -333,7 +333,7 @@ describe("shared metadata migration", () => {
     expect(stored().summary).toEqual({ approvals: 5 })
   })
 
-  it("carries a published external run to the end without the user, sending each step exclusively", async () => {
+  it("carries a published registration-only run to the end without the user, sending each step exclusively", async () => {
     const { drive, steps, observed, stored } = fixture()
     await drive({ start: true })
     vi.mocked(steps.prepare).mockClear()
@@ -344,7 +344,7 @@ describe("shared metadata migration", () => {
     observed.bootstrapSpent = true
     await follow()
     expect(stored().phase).toBe("awaitingMessages")
-    await follow() // A reload while the user's transfer is on its way.
+    await follow() // A reload while the registration update is on its way.
     expect(stored().phase).toBe("awaitingMessages")
     observed.metadataSettled = true
     observed.messagesReady = true
@@ -360,7 +360,7 @@ describe("shared metadata migration", () => {
     expect(steps.prepare).not.toHaveBeenCalled()
     expect(steps.ready).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
-    // The subscription: funding checks and an external run's recovery send nothing.
+    // The subscription: funding checks and a registration-only run's recovery send nothing.
     expect(exclusive).toHaveBeenCalledTimes(1)
   })
 
@@ -387,7 +387,7 @@ describe("shared metadata migration", () => {
     }
   })
 
-  it("waits for an external transfer without reserving the prover", async () => {
+  it("waits for the registration update without reserving the prover", async () => {
     const { drive, observed } = fixture()
     await drive({ start: true })
     observed.bootstrapStatus = "included"
@@ -396,16 +396,6 @@ describe("shared metadata migration", () => {
     await drive({ promptless: true, exclusive })
     await drive({ promptless: true, exclusive })
     expect(exclusive).not.toHaveBeenCalled()
-  })
-
-  it("keeps that the plan's address was swept", async () => {
-    const { drive, observed, stored } = fixture()
-    await drive({ start: true })
-    observed.bootstrapStatus = "included"
-    observed.bootstrapSpent = true
-    observed.swept = true
-    await drive({ promptless: true })
-    expect(stored().swept).toBe(true)
   })
 
   it("starts no step that was cancelled while it waited its turn", async () => {

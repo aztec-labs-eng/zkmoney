@@ -2,8 +2,7 @@ import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/
 import type { WalletAction } from "../actionGate"
 import type { UpgradeStatus } from "./migrationDialog"
 
-/** Where a run stands, as the upgrade dialog says it. */
-export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
+const phaseLabels: Record<MetadataMigrationPhase, string> = {
   preparing: "Preparing your upgrade",
   broadcasting: "Sending your upgrade",
   funding: "Waiting for funds to upgrade",
@@ -14,6 +13,20 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   done: "Upgrade complete",
   needsAttention: "Your upgrade needs attention",
   needsApproval: "Your upgrade needs your approval",
+}
+
+/** A registration-only run moves no funds, so its waits are for the tag. */
+const registrationPhaseLabels: Record<MetadataMigrationPhase, string> = {
+  ...phaseLabels,
+  funding: "Updating your tag",
+  awaitingMessages: "Updating your tag",
+  recovering: "Finishing your upgrade",
+  arriving: "Finishing your upgrade",
+}
+
+/** Where a run stands, as the upgrade dialog says it. */
+export function upgradePhaseLabel(phase: MetadataMigrationPhase, registrationOnly = false): string {
+  return (registrationOnly ? registrationPhaseLabels : phaseLabels)[phase]
 }
 
 /** What stopped a run and what the user can do, in their terms; the cause itself goes to the console. */
@@ -56,25 +69,16 @@ export const offerCopy = {
   liveLead: "Upgrade to send and receive faster. Your balance stays safe.",
 }
 
-/**
- * The sheet when nothing on an old version can pay for the upgrade, so a deposit funds it (Figma
- * 12725:50430). `minimum` is the least to send, once read.
- */
-export const depositToUpgradeCopy = {
+/** The upgrade when nothing on an old version moves: it only moves the account's tag. */
+export const registrationOnlyCopy = {
   banner: {
     title: "Upgrade to keep your tag",
     body: "A better wallet with quicker transactions. Tap to upgrade.",
   },
-  title: "Deposit to keep your tag",
-  lead: (minimum?: string) =>
-    `Your balance is too low to cover the network fee. ${
-      minimum ? `Deposit at least ${minimum}` : "Deposit funds"
-    } and the upgrade runs on its own.`,
-  fees: "Network fees",
-  tip: "The upgrade works as a deposit, and every deposit pays a small network fee that comes out of what you send.",
-  button: "Deposit funds & upgrade",
-  depositTitle: "Deposit to upgrade",
-  creating: "Just a moment, we're making your address private.",
+  title: "Upgrade to keep your tag",
+  lead: "Upgrade to send and receive faster. Your tag moves to the new version with you.",
+  keepTabOpen: "Keep this tab open until your upgrade is sent, usually a few minutes.",
+  following: "Your tag is moving to the new version. Nothing more is needed from you.",
 }
 
 /** Under a running upgrade, until it no longer needs the tab. */
@@ -107,8 +111,8 @@ export const followingLead = "Your funds are on their way. Nothing more is neede
 export function upgradeBannerCopy(status: UpgradeStatus): { title: string; body?: string } | null {
   switch (status.state) {
     case "offered":
-      return status.external
-        ? depositToUpgradeCopy.banner
+      return status.registrationOnly
+        ? registrationOnlyCopy.banner
         : {
             title: "Faster zk.money available",
             body: "A better wallet with quicker transactions. Tap to upgrade.",
@@ -117,7 +121,11 @@ export function upgradeBannerCopy(status: UpgradeStatus): { title: string; body?
       return { title: finishingCopy.title }
     case "running":
     case "stopped":
-      return { title: status.phase ? upgradePhaseLabel[status.phase] : "Upgrading…" }
+      return {
+        title: status.phase
+          ? upgradePhaseLabel(status.phase, status.registrationOnly)
+          : "Upgrading…",
+      }
     case "failed":
       return { title: "Couldn't check your old funds", body: "Tap to try again." }
     default:

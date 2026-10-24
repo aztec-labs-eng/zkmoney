@@ -4,8 +4,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
 import { SipaIntent, setResolverOperator } from "@oxide/l1-contracts"
 import { createWalletClient, erc20Abi, getContractAddress, http, keccak256, toBytes, toHex, type Hex } from "viem"
@@ -35,7 +37,6 @@ import {
   resolveMigrationDeposit,
 } from "../../../sdk/src/services/migrationDeposit.js"
 import { waitForSandboxL1ToL2Message } from "../../../sdk/src/utils/helper.js"
-import { mintTestTokens } from "../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { SoftwareWebauthnKey } from "../../../sdk/test/utils/softwareWebauthn.js"
 import { setupAdditionalPXE } from "../../../sdk/test/utils/helper.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
@@ -68,17 +69,18 @@ import type { SourceChain } from "./metadataMigration/liveSource"
 import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/v5Source"
 
 /**
- * Funded metadata migration through the wallet's durable controller and Oxide's relayer: the bootstrap broadcast,
- * the funded SIPA sweep with its NamePortal attestation, the registered subscription, the destination receipt, and
+ * Metadata migration through the wallet's durable controller and Oxide's relayer: the bootstrap broadcast, the
+ * registration update with its NamePortal attestation, the registered subscription, the destination receipt, and
  * a further sponsored transaction. The relayer and the controller restart during settlement.
  *
  * `compatible` keeps the destination record; `absent` and `absent-passkey` start from an empty destination
- * registry, the latter with an installed passkey and a new address, stealth key and resolver operator. Each funds
- * the SIPA externally. `live-source` funds it by withdrawing from a second live portal on the same rollup, then
- * recovers the remainder through an ordinary DepositSIPA. `frozen-source` freezes that portal once its two notes and
- * an unspent deposit are proven, and before a checkpoint absorbs one more deposit; it spends the first deposit on L2
- * after the freeze, and funds the SIPA with real refunds: the notes in the bootstrap, each deposit as a remainder, the
- * unprocessed one through the L1 Inbox. `frozen-deposits` freezes a portal holding only deposits.
+ * registry, the latter with an installed passkey and a new address, stealth key and resolver operator. Each has no
+ * source, so it moves and deposits nothing. `live-source` funds the update-metadata SIPA by withdrawing from a second
+ * live portal on the same rollup, then recovers the remainder through an ordinary DepositSIPA. `frozen-source` freezes
+ * that portal once its two notes and an unspent deposit are proven, and before a checkpoint absorbs one more deposit;
+ * it spends the first deposit on L2 after the freeze, and funds the SIPA with real refunds: the notes in the bootstrap,
+ * each deposit as a remainder, the unprocessed one through the L1 Inbox. `frozen-deposits` freezes a portal holding
+ * only deposits.
  *
  * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
  * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`, with
@@ -127,7 +129,7 @@ async function until<T>(read: () => Promise<T | undefined>, timeout = 180_000): 
   throw new Error("Timed out waiting for metadata settlement")
 }
 
-describe("funded metadata migration through the real relayer", () => {
+describe("metadata migration through the real relayer", () => {
   let sandbox: OxideTokenSandbox
   let sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
   let relayer: MigrationRelayer | undefined
@@ -443,38 +445,45 @@ describe("funded metadata migration through the real relayer", () => {
     await controller.advance(true)
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(controller.getSnapshot()?.bootstrapTx).toBeDefined()
-    // Both the relayer and the wallet restart between publication and funding.
+    // Both the relayer and the wallet restart between publication and settlement.
     await relayer.restart()
     controller = await restartWallet()
-    const funding = await service.funding(controller.getSnapshot()!.plan!)
-    // A source pays the migration itself; only a migration without one asks for external funding.
-    expect(funding.external).toBe(!migrationSource)
-    const gross = 2n * 10n ** 18n
-    if (!migrationSource)
-      await mintTestTokens(relayerWallet, publicClient, d.testToken, funding.address, gross)
     if (migrationSource) {
       await controller.advance()
       expect(controller.getSnapshot()?.error).toBeUndefined()
+      // The source's first batch funds the update-metadata SIPA.
+      const { sourceBatch } = JSON.parse(controller.getSnapshot()!.plan!) as { sourceBatch: string }
+      const updateSipa = (await batches.get(sourceBatch))!.recipient as Hex
+      const sipaSweep = await until(
+        async () => (await readSweepEvents(publicClient, updateSipa)).at(-1),
+        600_000,
+      )
+      expect(sipaSweep.amount).toBeGreaterThan(0n)
+      if (frozenSource || v5Source) {
+        // The refund has executed; restart both sides before the destination receipt is processed.
+        await relayer.restart()
+        controller = await restartWallet()
+      }
+      const messageKey = await readDepositMessageKey(
+        publicClient,
+        d.tokenPortal,
+        sipaSweep.txHash,
+        sipaSweep.index,
+      )
+      await waitForSandboxL1ToL2Message(wallet.node, messageKey!)
+      await controller.advance()
+    } else {
+      // Nothing moves, so nothing is deposited: the registration update alone leads to the subscription.
+      const debug = createAztecNodeDebugClient(AZTEC_NODE_URL)
+      await until(async () => {
+        const record = await controller.advance()
+        if (record?.phase === "needsAttention") throw new Error(record.error)
+        if (record?.subscriptionTx) return true
+        // Blocks that take in the update's L1-to-L2 message.
+        await debug.warpL2TimeAtLeastBy(1).catch(() => {})
+        return undefined
+      }, 600_000)
     }
-    const sipaSweep = await until(
-      async () => (await readSweepEvents(publicClient, funding.address)).at(-1),
-      600_000,
-    )
-    if (!migrationSource) expect(sipaSweep.amount).toBe(gross - funding.fee)
-    else expect(sipaSweep.amount).toBeGreaterThan(0n)
-    if (frozenSource || v5Source) {
-      // The refund has executed; restart both sides before the destination receipt is processed.
-      await relayer.restart()
-      controller = await restartWallet()
-    }
-    const messageKey = await readDepositMessageKey(
-      publicClient,
-      d.tokenPortal,
-      sipaSweep.txHash,
-      sipaSweep.index,
-    )
-    await waitForSandboxL1ToL2Message(wallet.node, messageKey!)
-    await controller.advance()
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(controller.getSnapshot()?.subscriptionTx).toBeDefined()
     await relayer.restart()
@@ -527,13 +536,13 @@ describe("funded metadata migration through the real relayer", () => {
       const exits = [
         ...new Map([...stored].map(([id, b]) => [b.sourceSelection?.join() ?? id, BigInt(b.exitFee)])).values(),
       ].reduce((sum, fee) => sum + fee, 0n)
-      const ordinaryFee = await readDepositFee(publicClient, {
-        forwardingTable: d.forwardingTable,
-        token: d.testToken,
-        intent: SipaIntent.Deposit,
-      })
+      const [ordinaryFee, metadataFee] = await Promise.all(
+        [SipaIntent.Deposit, SipaIntent.UpdateMetadata].map((intent) =>
+          readDepositFee(publicClient, { forwardingTable: d.forwardingTable, token: d.testToken, intent }),
+        ),
+      )
       expect(await sandbox.tokenService.getBalance(user)).toBe(
-        sourceFunds!.total - exits - funding.fee - ordinaryFee * BigInt(remainders),
+        sourceFunds!.total - exits - metadataFee! - ordinaryFee! * BigInt(remainders),
       )
       expect(sourceBefore! - (await sourceBalance())).toBe(sourceFunds!.total)
       expect(await sourceFunds!.portal.isFrozen()).toBe(!!frozenSource || !!v5Source)
@@ -570,7 +579,7 @@ describe("funded metadata migration through the real relayer", () => {
       }
     }
     expect(controller.getSnapshot()).toMatchObject({ phase: "done", allowance: "registered" })
-    if (!migrationSource) expect(await sandbox.tokenService.getBalance(user)).toBe(sipaSweep.amount)
+    if (!migrationSource) expect(await sandbox.tokenService.getBalance(user)).toBe(0n)
     // A further transaction through the registered rail proves the recurring allowance.
     const deposits = {
       ...context,

@@ -15,7 +15,7 @@ import {
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { erc20Abi, keccak256, toHex, type Address, type Hex } from "viem"
+import { keccak256, toHex, type Address, type Hex } from "viem"
 import {
   prepareMetadataUpdate,
   assertMetadataUpdateFresh,
@@ -154,8 +154,6 @@ export interface MetadataMigrationServiceOptions
   fromBlock?: bigint
   /** Whether a balance read begun now is stored. Absent: an import is enough. */
   confirmBalance?(): Promise<boolean>
-  /** A funding address is shown for the first time: seed it on the rail, as a registration address is. */
-  seedFunding?(sipa: Address, resolution: { messageSecret: Fr; recipientHash: Fr }): Promise<void>
 }
 
 /** What a preparation saves before it signs, so resuming it asks for the same approvals. */
@@ -202,33 +200,6 @@ export class MetadataMigrationService {
       (await readMetadataStateHash(o.client, o.destination.controller, o.owner)) !==
       userRecordStateHash(o.record)
     )
-  }
-
-  /** What funding the update takes, before any plan: its sweep's fee and the least it sweeps. */
-  async fundingTerms(recoveryOnly = !!this.options.recoveryOnly) {
-    const o = this.options
-    const assetRecovery =
-      !!o.depositDestination &&
-      o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
-    const token = assetRecovery ? o.depositDestination!.token : o.destination.token
-    const [fee, decimals, symbol] = await Promise.all([
-      recoveryOnly || assetRecovery
-        ? readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
-        : readMetadataUpdateFee(o.client, o.destination),
-      o.client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-      o.client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
-    ])
-    return { fee, minimumAmount: fee + 1n, token, decimals, symbol }
-  }
-
-  async funding(raw: string) {
-    const { sipa, plan, resolution } = await this.restore(raw)
-    if (!plan.recoveryOnly) await this.options.seedFunding?.(sipa, resolution)
-    return {
-      address: sipa,
-      ...(await this.fundingTerms(!!plan.recoveryOnly)),
-      external: plan.sourceState === "empty",
-    }
   }
 
   async binding(): Promise<string> {
@@ -358,7 +329,7 @@ export class MetadataMigrationService {
   }
 
   /** The consent counts as an approval when it asks a passkey. */
-  private async consentApprovals(): Promise<number> {
+  async consentApprovals(): Promise<number> {
     return (await this.options.consentPrompts?.()) === false ? 0 : 1
   }
 
@@ -762,7 +733,6 @@ export class MetadataMigrationService {
       messagesReady:
         metadataSettled && depositReceived && (message?.status === "ready" || recurringSponsorship),
       recurringSponsorship,
-      swept: await o.swept(sipa),
       sent: (await o.source.remainingSent?.()) ?? false,
       // The rail's claim of every sweep establishes the receipt. A destination record that was
       // already current published no bootstrap, so no first deposit.

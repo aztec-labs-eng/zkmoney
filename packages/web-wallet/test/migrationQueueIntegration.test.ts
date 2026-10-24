@@ -268,7 +268,6 @@ function mixedFixture(route: "other-token" | "same-token") {
       destination,
       ...(asset === SUSDS ? { depositDestination: { ...destination, token: SUSDS } } : {}),
       received: async () => true,
-      swept: async () => true,
     }).service
     vi.spyOn(service as any, "attestation").mockResolvedValue({ message: undefined })
     const controller = new MetadataMigrationController(

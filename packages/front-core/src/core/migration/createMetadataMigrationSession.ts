@@ -65,8 +65,6 @@ export interface MetadataMigrationSessionOptions {
   confirmBalance?(): Promise<boolean>
   /** Stores what the source holds; `anchor` is the L1 block its read began at, so no older read lands last. */
   holdings?(amount: bigint, anchor: number): Promise<void>
-  /** A funding address is shown for the first time: seed it on the rail, as a registration address is. */
-  seedFunding?(sipa: Address, resolution: { messageSecret: Fr; recipientHash: Fr }): Promise<void>
   /** The wallet's record of the deposit at a SIPA address, if it has one. */
   deposit?(sipa: Address): Promise<SIPADepositRecord | null | undefined>
   source(
@@ -80,7 +78,6 @@ export interface MetadataMigrationSessionOptions {
       | "owner"
       | "destination"
       | "received"
-      | "swept"
     > & { tokenService: TokenService; depositSettled(recipient: Address): Promise<boolean> },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
@@ -145,10 +142,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       await o.deposits.load()
       return sipaSweepsReceived(o.deposits.get(sipa))
     },
-    swept: async (sipa: Address) => {
-      await o.deposits.load()
-      return !!o.deposits.get(sipa)?.sweepTxHash
-    },
   }
   const bindingWitness = (nameHash: Hex) =>
     metadataMigrationBinding(o.secretKey, o.account.getAddress().toString() as Hex, nameHash)
@@ -196,7 +189,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     client: o.client,
     wallet: o.wallet,
     confirmBalance: o.confirmBalance,
-    seedFunding: o.seedFunding,
     record: {
       l2Address: o.account.getAddress().toString() as Hex,
       rollupVersion: destination.rollupVersion,

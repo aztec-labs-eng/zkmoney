@@ -20,7 +20,6 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import {
   getFeeTokenBridgeTuple,
@@ -140,30 +139,6 @@ export async function createWebMetadataMigration(params: {
       await deposits.load()
       return deposits.get(sipa)
     },
-    // Seeded exactly like a registration address (registrationDepositSeed.ts): the rail's known-
-    // address scan picks it up and claims its sweep from then on, same as any other tracked SIPA.
-    seedFunding: async (sipa, resolution) => {
-      checkSession()
-      const deposits = SIPADepositStore.get(webStorage)
-      await deposits.load()
-      if (deposits.get(sipa)) return
-      await deposits.upsert(
-        sipa,
-        { phase: "broadcast" },
-        {
-          recipientL2Address: params.account.getAddress().toString(),
-          messageSecret: resolution.messageSecret.toString(),
-          recipientHash: resolution.recipientHash.toString(),
-          recoveryAddress: "",
-          l1ChainId: Number(params.current.chainId),
-          amount: "0",
-          tokenSymbol: WALLET_TOKEN_SYMBOL,
-          startTime: Date.now(),
-          tokenAddress: params.current.token as Address,
-          intent: "metadata",
-        },
-      )
-    },
     storage: {
       getItem: async (key) => {
         checkSession()
@@ -208,7 +183,7 @@ export async function createWebMetadataMigration(params: {
           identity: "no-source-deployment",
           state: async () => "empty" as const,
           prepare: async () => {
-            throw new Error("This upgrade requires external funding")
+            throw new Error("This upgrade moves no funds")
           },
           restore: async () => {
             throw new Error("This upgrade has no source refund")

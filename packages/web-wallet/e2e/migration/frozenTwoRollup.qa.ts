@@ -21,7 +21,6 @@ import {
   formatUnits,
   http,
   parseAbiItem,
-  parseUnits,
   type Address,
   type PublicClient,
 } from "viem"
@@ -99,7 +98,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     contexts.push(emptyContext)
     const emptyPage = await emptyContext.newPage()
     forwardBrowserProblems(emptyPage, "empty")
-    await addVirtualAuthenticator(emptyContext, emptyPage)
+    const emptyAuthenticator = await addVirtualAuthenticator(emptyContext, emptyPage)
     // The least the chain takes, so the registration leaves nothing a refund could move.
     await onboard(emptyPage, emptyHandle, 2_400_000, {
       fund: async (address) =>
@@ -519,8 +518,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .toEqual({ description: tinyLine, dismissed: false })
     stamp("the tiny deposit's row opens the list and survives a reload")
 
-    // OX-2061, OX-2162: the empty account signs in on rollup 2, is asked to deposit to keep its tag,
-    // funds the upgrade through the deposit screen, and the upgrade finishes with no further click.
+    // OX-2061: the empty account signs in on rollup 2, is asked to upgrade to keep its tag, and the
+    // upgrade finishes on its one approval, with no deposit and no further click.
     stops.push(declineAnalytics(emptyPage))
     await emptyPage.goto("/")
     const emptyModal = emptyPage.getByTestId("migration-detected-modal")
@@ -534,23 +533,22 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await approveAgainIfAsked(emptyPage, emptyBanner, stamp)
     await expect(emptyBanner).toContainText("Upgrade to keep your tag", { timeout: 600_000 })
     await openUpgrade(emptyPage)
-    await expect(emptyModal).toContainText("Deposit to keep your tag", { timeout: 600_000 })
-    await expect(emptyModal).toContainText("Deposit at least $1 and the upgrade runs on its own")
+    await expect(emptyModal).toContainText("Upgrade to keep your tag", { timeout: 600_000 })
+    await expect(emptyModal).toContainText("Your tag moves to the new version with you.")
+    // The consent is the upgrade's one approval.
+    await expect(emptyModal).toContainText(/Approvals\s*1/)
+    await expect(emptyModal).not.toContainText("Deposit")
     await emptyPage.screenshot({ path: logPath("empty-registration.png") })
     await emptyModal.getByRole("button", { name: "Maybe later" }).click()
     // Every action asks for the upgrade first (Figma 12709:37036).
     await navigateTo(emptyPage, "Send")
-    await expect(emptyModal).toContainText("Deposit to keep your tag", { timeout: 300_000 })
+    await expect(emptyModal).toContainText("Upgrade to send", { timeout: 300_000 })
+    await expect(emptyModal).toContainText("Your tag moves to the new version with you.")
     await expect(emptyPage).not.toHaveURL(/\/send$/)
-    stamp("the empty account's Send asks it to deposit to keep its tag")
-    await emptyModal.getByRole("button", { name: "Deposit funds & upgrade" }).click()
-    const depositSheet = emptyPage.getByRole("dialog", { name: "Deposit to upgrade" })
-    await depositSheet.getByRole("button", { name: "Continue" }).click()
-    // The consent is signed and the bootstrap proven before the address shows.
-    const upgradeAddress = emptyPage.getByTestId("deposit-address")
-    await expect(upgradeAddress).toBeVisible({ timeout: 900_000 })
-    await fundSipaAddress((await upgradeAddress.getAttribute("title"))!, parseUnits("2", 18))
-    stamp("funded the upgrade's address")
+    stamp("the empty account's Send asks it to upgrade to keep its tag")
+    const emptyPromptsBefore = await assertionCount(emptyAuthenticator)
+    await emptyModal.getByRole("button", { name: "Upgrade now" }).click()
+    stamp("clicked Upgrade now with nothing to deposit")
     const emptyPhase = async () => {
       const [record] = Object.entries(await walletEntries(emptyPage)).filter(
         ([key]) =>
@@ -571,7 +569,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
         { timeout: 1_800_000, intervals: CHAIN_READ_POLL.intervals },
       )
       .toBe("done")
-    stamp("the empty account's upgrade finished with no further click")
+    expect((await assertionCount(emptyAuthenticator)) - emptyPromptsBefore).toBe(1)
+    stamp("the empty account's upgrade finished on one approval, with no further click")
 
     if (process.env.QA_PAUSE) await page.pause()
   } finally {

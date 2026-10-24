@@ -8,7 +8,6 @@ import {
 export interface MigrationQueueJob {
   controller: MetadataMigrationController
   summary?: MetadataMigrationSummary
-  onProgress?(): Promise<void>
 }
 
 /** Approve every source before publishing any source. Execution follows the registration source. */
@@ -29,7 +28,6 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
         signal: options.signal,
         prepareOnly: true,
         summary: job.summary,
-        onProgress: job.onProgress,
       })
       options.onRecord?.(job, record)
       if (
@@ -53,7 +51,6 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
         retry: true,
         prompts: false,
         untilArriving: true,
-        onProgress: job.onProgress,
       })
       options.onRecord?.(job, record)
       if (

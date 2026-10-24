@@ -48,11 +48,15 @@ describe("Home's upgrade banner", () => {
     expect(shown.opened).toBe(true)
   })
 
-  it("asks to keep the tag when a deposit must fund the upgrade", async () => {
-    const shown = await banner({ state: "offered", registration: true, external: true })
+  it("asks to keep the tag when the upgrade moves no funds, and says where its run stands", async () => {
+    const shown = await banner({ state: "offered", registration: true, registrationOnly: true })
     expect(shown.text).toContain("Upgrade to keep your tag")
     expect(shown.text).toContain("A better wallet with quicker transactions. Tap to upgrade.")
     expect(shown.opened).toBe(true)
+    const running = (phase: "awaitingMessages" | "arriving") =>
+      banner({ state: "running", phase, registration: true, registrationOnly: true })
+    expect((await running("awaitingMessages")).text).toBe("Updating your tag")
+    expect((await running("arriving")).text).toBe("Finishing your upgrade")
   })
 
   it("says what is left to do or where a run stands", async () => {

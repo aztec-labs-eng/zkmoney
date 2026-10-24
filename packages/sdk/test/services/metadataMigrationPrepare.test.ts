@@ -251,6 +251,12 @@ describe("preparing an upgrade", () => {
     ])
   })
 
+  // A run with nothing to move quotes no source, so its sheet counts the consent alone.
+  it("counts the consent alone as one approval only when it asks a passkey", async () => {
+    expect(await fixture().service.consentApprovals()).toBe(1)
+    expect(await fixture({ consentPrompts: async () => false }).service.consentApprovals()).toBe(0)
+  })
+
   it("quotes every deposit at the ordinary fee when the destination record is current", async () => {
     chain.uses = 1
     chain.state = "0xcurrent"
@@ -442,19 +448,4 @@ it("rejects an unfrozen ordinary-recovery follower", async () => {
   const f = fixture({ recoveryOnly: true })
   f.source.state.mockResolvedValue("live" as never)
   await expect(f.service.prepare()).rejects.toThrow("requires a frozen source")
-})
-
-it("quotes a follower funding address at the ordinary deposit fee", async () => {
-  const f = fixture({
-    recoveryOnly: true,
-    client: {
-      readContract: async ({ functionName }: { functionName: string }) =>
-        functionName === "decimals" ? 18 : "DAI",
-    },
-  })
-  expect(await f.service.fundingTerms()).toMatchObject({
-    fee: 2n,
-    minimumAmount: 3n,
-    symbol: "DAI",
-  })
 })

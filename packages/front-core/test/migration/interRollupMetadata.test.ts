@@ -198,8 +198,6 @@ function fixture() {
   const batches = new Map<string, MigrationFundingBatch>()
   const tokenService = { ensureSweptDeposit: vi.fn(async () => {}) }
   const received = async (sipa: string) => chain.received.has(sipa)
-  // This chain claims a sweep as it lands.
-  const swept = received
   const registered = { user, fpcAddress, railId: 2, policy: {}, fpcArtifact: {} }
   const makeSource = () =>
     new FrozenMetadataMigrationSource({
@@ -215,7 +213,6 @@ function fixture() {
       broadcaster: calls,
       registered,
       received,
-      swept,
       batches: {
         get: async (id: string) => structuredClone(batches.get(id)),
         set: async (id: string, batch: MigrationFundingBatch) => {
@@ -237,7 +234,6 @@ function fixture() {
     bootstrap: { ...registered, railId: 1 },
     registered,
     received,
-    swept,
     nameClaim: async () => ({ kind: "nameClaim" }),
     registrationKeyProof: () => ({} as never),
     signConsent,

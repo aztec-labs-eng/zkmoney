@@ -31,8 +31,6 @@ export interface MigrationDestinationContext {
    * observes and claims the migration's SIPAs like any other; the migration only reads.
    */
   received(sipa: Address): Promise<boolean>
-  /** Whether the rail has seen a sweep leave `sipa`'s deposit address, whether or not it is claimed yet. */
-  swept(sipa: Address): Promise<boolean>
 }
 
 /**

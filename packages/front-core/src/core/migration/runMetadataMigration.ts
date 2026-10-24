@@ -15,7 +15,6 @@ export async function runMetadataMigration(
   options: {
     signal: AbortSignal
     pollMs?: number
-    onProgress?: () => Promise<void>
     /**
      * A run the user did not start, such as the boot's: it follows an arriving run to the end and
      * stops once the run needs the user, never signing or sending.
@@ -73,7 +72,6 @@ export async function runMetadataMigration(
           }
         : {}),
     })
-    await options.onProgress?.()
     if (options.prepareOnly) return record
     const retry = retryableStop(record) && failures < retries
     failures = retry ? failures + 1 : 0
