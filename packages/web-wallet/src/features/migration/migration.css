@@ -168,3 +168,54 @@
 .ww-banner--upgrade .ww-banner__body {
   max-width: 206px;
 }
+.ww-upgrade__keep-open {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--radius-12);
+  background: rgba(238, 208, 78, 0.1);
+  box-shadow: inset 0 0 0 1px var(--accent-gold);
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--text-primary);
+}
+.ww-upgrade__keep-open svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-gold);
+}
+.ww-upgrade__keep-open strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--accent-gold);
+  font-weight: 700;
+}
+.ww-upgrade__keep-open-bar {
+  padding-top: 12px;
+}
+.ww-banner--upgrade .ww-banner__cta {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  background: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: rgb(38, 20, 96);
+}
+.ww-shell .ww-banner.ww-banner--offer {
+  animation: ww-upgrade-offer-glow 2.4s ease-in-out infinite;
+}
+@keyframes ww-upgrade-offer-glow {
+  50% {
+    box-shadow: 0 4px 32px 10px rgba(153, 7, 255, 0.45);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-shell .ww-banner.ww-banner--offer {
+    animation: none;
+  }
+}

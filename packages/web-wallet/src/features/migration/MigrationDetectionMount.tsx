@@ -86,7 +86,7 @@ import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { upgradeVerdict } from "../actionGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
-import { UpgradeIntro } from "./UpgradeIntro"
+import { UpgradeIntro, UpgradeKeepOpen } from "./UpgradeIntro"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -94,7 +94,6 @@ import {
   depositToUpgradeCopy,
   finishingCopy,
   followingLead,
-  keepTabOpen,
   offerCopy,
   upgradeFeeLabel,
   upgradeFeeTip,
@@ -291,6 +290,8 @@ export function MigrationDetectionMount() {
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
     setChainTimeUnknown(!!found.chainTimeUnknown)
+    // A source that froze since the last probe is historic now.
+    setHistoric(found.historic ?? [])
   }, [obsidionWallet, obsidionAccount])
 
   useEffect(() => {
@@ -972,10 +973,21 @@ export function MigrationDetectionMount() {
       : undefined
   // The metadata flow is what registers the account on this version.
   const registration = metadataFlow && (!!source || finishing)
+  // A frozen run's operation keeps the tab, as the bell says; a run without one, until sent.
+  const keepOpen =
+    metadataFlow &&
+    runActive &&
+    (handsOff ? losesTransaction : !SENT.has(metadataRecord?.phase ?? ""))
   useEffect(
     () =>
-      setUpgradeStatus({ state, phase: runPhase, registration, external: external || undefined }),
-    [state, runPhase, registration, external],
+      setUpgradeStatus({
+        state,
+        phase: runPhase,
+        registration,
+        external: external || undefined,
+        keepOpen: keepOpen || undefined,
+      }),
+    [state, runPhase, registration, external, keepOpen],
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
   // Fully upgraded here: Home shows the live balance again.
@@ -1221,7 +1233,8 @@ export function MigrationDetectionMount() {
           // The run is over: the dialog shows how it stopped while the scan after it runs.
           if (migrationRun.current === run) migrationRun.current = undefined
           setRunActive(false)
-          // The run moved funds the last scan counted: scan again rather than quote over it.
+          // The run moved funds the old quote counted.
+          setChecked(undefined)
           rescans.current++
           try {
             await refresh()
@@ -1253,7 +1266,10 @@ export function MigrationDetectionMount() {
     } finally {
       if (migrationRun.current === run) migrationRun.current = undefined
       // Unless a press during the scan after this run started another.
-      if (!migrationRun.current) setRunActive(false)
+      if (!migrationRun.current) {
+        setRunActive(false)
+        setChecked(undefined)
+      }
       if (!migrationRun.current && !rescans.current) setMigrating(false)
     }
   }
@@ -1430,13 +1446,13 @@ export function MigrationDetectionMount() {
             onLeave={onLeave}
             renderWorking={(beat, _label, hint) => (
               <>
-                <PayWorking beat={beat} hint={hint} onCancel={close} />
+                <PayWorking beat={beat} hint={hint} onCancel={close} warn={false} />
                 {approvals && approvals.approved < approvals.total && (
                   <p className="ww-migration__note">
                     Approve {approvals.approved + 1} of {approvals.total}
                   </p>
                 )}
-                <p className="ww-migration__note">{keepTabOpen}</p>
+                <UpgradeKeepOpen />
               </>
             )}
           />
@@ -1516,12 +1532,9 @@ export function MigrationDetectionMount() {
                 <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
               </div>
             )}
-            {/* A frozen run's operation keeps the tab, as the bell says; a run without one, until sent. */}
-            {metadataFlow &&
-              runActive &&
-              (handsOff ? losesTransaction : !SENT.has(metadataRecord?.phase ?? "")) && (
-                <p className="ww-migration__note">{keepTabOpen}</p>
-              )}
+            {(keepOpen || (metadataFlow && !runActive && offer && !external)) && (
+              <UpgradeKeepOpen />
+            )}
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">

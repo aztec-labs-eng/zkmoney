@@ -61,10 +61,7 @@ export const offerCopy = {
  * 12725:50430). `minimum` is the least to send, once read.
  */
 export const depositToUpgradeCopy = {
-  banner: {
-    title: "Upgrade to keep your tag",
-    body: "A better wallet with quicker transactions. Tap to upgrade.",
-  },
+  bannerTitle: "Upgrade to keep your tag",
   title: "Deposit to keep your tag",
   lead: (minimum?: string) =>
     `Your balance is too low to cover the network fee. ${
@@ -77,8 +74,12 @@ export const depositToUpgradeCopy = {
   creating: "Just a moment, we're making your address private.",
 }
 
-/** Under a running upgrade, until it no longer needs the tab. */
-export const keepTabOpen = "Keep this tab open until your funds are sent, usually a few minutes."
+export const keepOpenCopy = {
+  title: "Keep zk.money open",
+  phone:
+    "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a few minutes.",
+  desktop: "Don't close this tab or browser until your funds are sent, usually a few minutes.",
+}
 
 /** The sheet's fee, and why it is charged behind its "?" (Figma 12725:37307). */
 export const upgradeFeeLabel = (fees: string) => `Costs ${fees} in network fees`
@@ -109,20 +110,30 @@ export const finishingCopy = {
 export const followingLead = "Your funds are on their way. Nothing more is needed from you."
 
 /** Home's banner for where the upgrade stands (Figma 12709:35478); none while there is nothing to say. */
-export function upgradeBannerCopy(status: UpgradeStatus): { title: string; body?: string } | null {
+export function upgradeBannerCopy(
+  status: UpgradeStatus,
+): { title: string; body?: string; cta?: string } | null {
   switch (status.state) {
     case "offered":
-      return status.external
-        ? depositToUpgradeCopy.banner
-        : {
-            title: "Faster zk.money available",
-            body: "A better wallet with quicker transactions. Tap to upgrade.",
-          }
+      // actionGate.ts blocks every action while an upgrade is offered.
+      return {
+        title: status.external
+          ? depositToUpgradeCopy.bannerTitle
+          : "Upgrade to keep using zk.money",
+        body: "A better wallet with quicker transactions.",
+        cta: "Upgrade now",
+      }
     case "finishing":
       return { title: finishingCopy.title }
     case "running":
     case "stopped":
-      return { title: status.phase ? upgradePhaseLabel[status.phase] : "Upgrading…" }
+      // One title while it runs; only a stop the user must act on says why.
+      return {
+        title:
+          status.phase === "needsApproval" || status.phase === "needsAttention"
+            ? upgradePhaseLabel[status.phase]
+            : "Processing your upgrade",
+      }
     case "failed":
       return { title: "Couldn't check your old funds", body: "Tap to try again." }
     default:

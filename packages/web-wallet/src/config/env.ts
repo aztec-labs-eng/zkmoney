@@ -530,7 +530,7 @@ export async function resolveBootConfig(
   }
   for (const issue of boot.sourceRollupIssues) {
     console.warn(
-      `[bootConfig] migration source unavailable at ${issue.reference.profileUrl} ` +
+      `[bootConfig] migration source unavailable at ${issue.profileUrl} ` +
         `(${issue.code}: ${issue.message})`,
     )
   }

@@ -170,14 +170,11 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     expect(Object.keys(profile.versions)).toEqual([profile.current])
     const currentVersion = profile.versions[profile.current]
     expect(currentVersion.nodeUrl).toBe(DESTINATION_NODE)
-    const sourceReference = currentVersion.predecessorProfile
-    expect(sourceReference).toEqual(profile.shared.previousGenerationProfile)
-    expect(sourceReference.profileUrl).toMatch(/\/profiles\/sandbox-history-/)
-    const sourceResponse = await page.request.get(sourceReference.profileUrl)
+    const sourceProfileUrl = profile.shared.previousGenerationProfile
+    expect(sourceProfileUrl).toMatch(/\/profiles\/sandbox-history-/)
+    const sourceResponse = await page.request.get(sourceProfileUrl)
     expect(sourceResponse.ok()).toBe(true)
     const sourceProfile = await sourceResponse.json()
-    expect(sourceProfile.profileId).toBe(sourceReference.expectedProfileId)
-    expect(sourceProfile.current).toBe(sourceReference.expectedVersion)
     expect(sourceProfile.versions[sourceProfile.current].nodeUrl).toBe(SOURCE_NODE)
     stamp(`rolled to ${portalB} on rollup 2`)
     run(
@@ -217,7 +214,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await signInAsListed(page, handle)
     await approveAgainIfAsked(page, banner, stamp)
     // OX-2160: Home offers the upgrade on its banner; nothing opens by itself.
-    await expect(banner).toContainText("Faster zk.money available", { timeout: 600_000 })
+    await expect(banner).toContainText("Upgrade to keep using zk.money", { timeout: 600_000 })
     await expect(modal).toHaveCount(0)
     // OX-2170: every action asks to upgrade first, titled for it (Figma 12709:37036).
     await navigateTo(page, "Send")

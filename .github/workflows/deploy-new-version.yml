@@ -56,6 +56,10 @@ on:
         required: false
         type: boolean
         default: false
+      no_previous_generation:
+        required: false
+        type: boolean
+        default: false
       bootstrap_infra:
         required: false
         type: boolean
@@ -89,6 +93,11 @@ on:
         default: true
       bootstrap_generation:
         description: "Generation has no history yet (new tier or MANIFEST_AZTEC_VERSION bump) — start its artifact closure from this deployment"
+        required: false
+        type: boolean
+        default: false
+      no_previous_generation:
+        description: "Fresh tier with no previous generation; bootstrap only"
         required: false
         type: boolean
         default: false
@@ -167,6 +176,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
+      previous_generation_profile: ${{ steps.current-pointer.outputs.previous_generation_profile }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -209,15 +219,8 @@ jobs:
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
+          NO_PREVIOUS_GENERATION: ${{ inputs.no_previous_generation }}
         run: .github/scripts/publish-manifest.sh snapshot-current "${{ inputs.target }}"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: inputs.infra || inputs.contracts
-        with:
-          name: profile-lineage
-          path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.lineage.json
-          retention-days: 1
-          if-no-files-found: error
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         if: inputs.infra
@@ -244,6 +247,7 @@ jobs:
       - name: Compose infra profile slice
         if: inputs.infra
         env:
+          PREVIOUS_GENERATION_PROFILE: ${{ steps.current-pointer.outputs.previous_generation_profile }}
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
         run: .github/scripts/publish-manifest.sh infra "${{ inputs.target }}" "${{ github.sha }}"
@@ -427,13 +431,9 @@ jobs:
           name: profile-infra
           path: .deploy-state/profiles
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: profile-lineage
-          path: .deploy-state/profiles
-
       - name: Deploy contract graph + compose slice
         env:
+          PREVIOUS_GENERATION_PROFILE: ${{ needs.prepare.outputs.previous_generation_profile }}
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
