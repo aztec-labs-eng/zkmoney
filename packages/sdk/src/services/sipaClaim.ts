@@ -209,6 +209,22 @@ export async function readSipaBalancesMany(
   return out
 }
 
+/** `holder`'s balance of `token` at `blockTag`. */
+export function readTokenBalanceAt(
+  publicClient: PublicClient,
+  token: Address,
+  holder: Address,
+  blockTag: "finalized" | "latest",
+): Promise<bigint> {
+  return publicClient.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [holder],
+    blockTag,
+  })
+}
+
 /**
  * Which of `sipas` are deployed clones, lowercased, through one Multicall3 call (`eth_getCode` cannot
  * be batched into one). A call to an address without code succeeds with no data; a clone answers

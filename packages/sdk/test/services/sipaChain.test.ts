@@ -29,6 +29,7 @@ describe("readPortalDeposits", () => {
                 index: 3n,
               },
               blockNumber: 10n,
+              blockHash: hex(0xb1, 32),
               transactionHash: hex(1, 32),
               logIndex: 4,
             },
@@ -38,6 +39,7 @@ describe("readPortalDeposits", () => {
               address: OTHER_PORTAL,
               args: { recipientCommitment: commitments[0], amount: 5n, key: hex(8, 32), index: 2n },
               blockNumber: 10n,
+              blockHash: hex(0xb1, 32),
               transactionHash: hex(2, 32),
               logIndex: 1,
             },
@@ -60,9 +62,9 @@ describe("readPortalDeposits", () => {
       SIPA_TOPICS_PER_FILTER,
       1,
     ])
-    expect(deposits.map((d) => [d.portal, d.index, d.amount, d.key])).toEqual([
-      [OTHER_PORTAL, 2n, 5n, hex(8, 32)],
-      [PORTAL, 3n, 9n, hex(7, 32)],
+    expect(deposits.map((d) => [d.portal, d.index, d.amount, d.key, d.blockHash])).toEqual([
+      [OTHER_PORTAL, 2n, 5n, hex(8, 32), hex(0xb1, 32)],
+      [PORTAL, 3n, 9n, hex(7, 32), hex(0xb1, 32)],
     ])
   })
 })

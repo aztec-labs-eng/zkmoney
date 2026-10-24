@@ -198,6 +198,7 @@ const WITHDRAWAL_TYPE: Record<WithdrawalKind, ActivityCsvType> = {
   "paylink": "Payment link paid to Ethereum",
   "registration": "Name registration",
   "migration": "Upgrade out",
+  "backup": "Backup passkey added",
   "savings-in": "Savings deposit",
   "savings-out": "Savings withdrawal",
 }

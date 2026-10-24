@@ -40,6 +40,7 @@ const deposit = (
   key: `0x${index.toString(16).padStart(64, "0")}` as Hex,
   index,
   blockNumber,
+  blockHash: `0xb${blockNumber}` as Hex,
   txHash,
   logIndex: 0,
 })
@@ -95,6 +96,7 @@ describe("observeSipas", () => {
         amount: 70n,
         messageKey: deposit(COMMIT_A, 7n, "0x01").key,
         blockNumber: 900n,
+        blockHash: "0xb900",
         txHash: "0x01",
       },
     ])

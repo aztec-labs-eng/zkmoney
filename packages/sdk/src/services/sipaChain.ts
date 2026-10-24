@@ -24,6 +24,8 @@ export interface PortalDeposit {
   /** The inbox leaf index: the claim's `inbox_index`. */
   index: bigint
   blockNumber: bigint
+  /** The block the log was read in; a reorg that moves the sweep changes it. */
+  blockHash: Hex
   txHash: Hex
   logIndex: number
 }
@@ -57,6 +59,7 @@ type RawLog = {
   address: Address
   args: Record<string, unknown>
   blockNumber: bigint
+  blockHash: Hex
   transactionHash: Hex
   logIndex: number
 }
@@ -93,6 +96,7 @@ export async function readPortalDeposits(
       key: log.args.key as Hex,
       index: log.args.index as bigint,
       blockNumber: log.blockNumber,
+      blockHash: log.blockHash,
       txHash: log.transactionHash,
       logIndex: log.logIndex,
     }))

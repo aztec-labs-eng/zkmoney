@@ -22,6 +22,11 @@ export function moveDeposits(
   return sum === shape.depositTotal ? { kind: "exact", amounts: [...amounts] } : { kind: "unknown" }
 }
 
+/** The deposit set before it is read: exact and empty while the shape holds nothing in deposits. */
+export function unreadDeposits(shape: Pick<SpendShape, "depositTotal">): MoveDeposits {
+  return shape.depositTotal === 0n ? { kind: "exact", amounts: [] } : { kind: "unknown" }
+}
+
 export interface MoveChunk {
   amount: bigint
   /** The planner can prove the transfer's envelope covers it; an unproven chunk is one attempt. */
@@ -35,13 +40,11 @@ export interface MovePlan {
   bound: "exact" | "upper"
 }
 
-/** Whether a one-transfer funding of `amount` fits a proven chunk of the shape. */
+/** Whether a one-transfer funding of `amount` fits one chunk of the shape. */
 export type ChunkFit =
   | { kind: "fits" }
   /** The largest proven chunk, for the self-send that consolidates the balance. */
   | { kind: "short"; chunk: bigint }
-  /** The deposit set is unknown; the rail is still syncing. */
-  | { kind: "unknown" }
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const sum = (amounts: readonly bigint[]) => amounts.reduce((total, amount) => total + amount, 0n)
@@ -62,15 +65,22 @@ export function provableChunk(
   return min(cap, fromNotes + fromDeposits)
 }
 
+/**
+ * A proven chunk covers the funding, or, with an unread deposit set, the deposits' total covers what
+ * the notes leave: the token spends them for the rest, one attempt. Short names the chunk the notes
+ * alone prove, so the self-send that consolidates them needs no deposit.
+ */
 export function fundingFits(
   amount: bigint,
   cap: bigint,
-  shape: Pick<SpendShape, "notes">,
+  shape: Pick<SpendShape, "notes" | "depositTotal">,
   deposits: MoveDeposits,
 ): ChunkFit {
   const chunk = provableChunk(cap, shape.notes, deposits)
   if (amount <= chunk) return { kind: "fits" }
-  return deposits.kind === "unknown" ? { kind: "unknown" } : { kind: "short", chunk }
+  if (deposits.kind === "unknown" && amount <= cap && amount <= chunk + shape.depositTotal)
+    return { kind: "fits" }
+  return { kind: "short", chunk }
 }
 
 /**

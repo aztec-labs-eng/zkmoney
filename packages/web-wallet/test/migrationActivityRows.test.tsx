@@ -190,6 +190,13 @@ describe("arriving funds", () => {
     expect((await rows()).some((row) => row.includes("+$84.60"))).toBe(false)
     expect(await arriving()).toBe(net.toString())
   })
+
+  it("shows the burn that funds a backup passkey as the key's, not a withdrawal to a stranger", async () => {
+    await withdrawals.create({ ...burn("l2_mined"), intent: "backup", recipientAlias: undefined })
+    expect((await rows()).some((row) => row.startsWith("Backup passkey | Funding | -$85"))).toBe(
+      true,
+    )
+  })
 })
 
 describe("migration activity rows", () => {

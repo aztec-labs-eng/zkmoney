@@ -121,6 +121,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
 import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
+import { setActiveTabSince } from "./platform/activeTabSince"
 import { connectFleetSigner, oxideTokenImmutablesOf } from "./features/token/oxideToken"
 
 /** What the active tab hands the app once it may run the wallet. */
@@ -405,6 +406,7 @@ function AppRouter({ children }: { children: ReactNode }) {
 }
 
 export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: ActiveTabBoot }) {
+  setActiveTabSince(activeTab.activeSince)
   const [services] = useState(() => createAppServices(activeTab.node))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)

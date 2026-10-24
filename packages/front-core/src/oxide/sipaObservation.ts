@@ -36,6 +36,7 @@ export interface ObservedSweep {
   /** The L1→L2 message hash. */
   messageKey: Hex
   blockNumber: bigint
+  blockHash: Hex
   txHash: Hex
 }
 
@@ -184,6 +185,7 @@ export async function observeSipas(
       amount: deposit.amount,
       messageKey: deposit.key,
       blockNumber: deposit.blockNumber,
+      blockHash: deposit.blockHash,
       txHash: deposit.txHash,
     })
   }

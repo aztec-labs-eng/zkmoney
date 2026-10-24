@@ -100,7 +100,7 @@ export async function cacheFreshClaim(
  * onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
  * but only once the wallet is open). A PXE that already holds it is not asked again.
  */
-async function registeredBroadcaster(
+export async function registeredBroadcaster(
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
 ): Promise<BroadcasterContract> {

@@ -16,6 +16,7 @@ export type BroadcastKind = "registration" | "deposit" | "pool"
 export type BroadcastSource =
   | { type: "registration"; account: string }
   | { type: "slot"; cacheKey: string; day: number; nonce: number }
+  | { type: "rotation"; owner: string }
 
 /**
  * `queued`: owed, and waiting for its turn or its retry time. `proving`: a page is building it.
@@ -62,7 +63,7 @@ const keyOf = (address: string) => address.toLowerCase()
 
 /** `txHash`: a broadcast an earlier page already sent, which the chain decides. */
 export type NewBroadcastJob = Pick<BroadcastJob, "address" | "kind" | "scope" | "source"> &
-  Partial<Pick<BroadcastJob, "shownAt" | "fundedAt" | "operationId" | "txHash">>
+  Partial<Pick<BroadcastJob, "shownAt" | "fundedAt" | "operationId" | "txHash" | "republishSince">>
 
 export class BroadcastLedger {
   private store: RecordStorage<BroadcastJob>

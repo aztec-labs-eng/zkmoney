@@ -1,9 +1,13 @@
 import {
-  fundingStarted,
+  cancellable,
+  fundingLanding,
   moveProgress,
   type BackupRotationAttention,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
+
+/** Whether a funding of the record's may still reach the deposit address. */
+const landing = (record: BackupRotationRecord) => record.fundings.some(fundingLanding)
 
 /** The five steps the panel lists, in order. */
 export const rotationSteps = [
@@ -20,10 +24,12 @@ export function stepIndex(record: BackupRotationRecord): number {
     case "created":
       return 1
     case "signed":
-      return fundingStarted(record) ? 3 : 2
+      return 2
     case "published":
+      return landing(record) ? 3 : 2
     case "funded":
     case "swept":
+    case "installed":
       return 3
     case "rerooted":
     case "moved":
@@ -33,17 +39,23 @@ export function stepIndex(record: BackupRotationRecord): number {
   }
 }
 
+/** The install waits on Ethereum finality, so the step says how long and that the tab can go. */
+const finalityWait =
+  "Ethereum has to finalize your funding before the key is installed, which can take up to 40 minutes. " +
+  "You can close this tab and come back later to finish."
+
 /** The line under the current step. */
 export function stepDetail(record: BackupRotationRecord): string | undefined {
   switch (record.phase) {
     case "signed":
-      return fundingStarted(record) ? "Your funding is on its way." : undefined
+      return "Publishing your deposit address. You can close this tab."
     case "published":
-      return "Your funding is on its way."
+      return landing(record) ? "Your funding is on its way." : undefined
     case "funded":
-      return "Your funding arrived. Waiting for the network to install the key."
+      return `Your funding is on its way. ${finalityWait}`
     case "swept":
-      return "Waiting for the network to install the key."
+    case "installed":
+      return finalityWait
     case "rerooted":
       return "Installing the key."
     case "moved": {
@@ -89,6 +101,7 @@ export const panelCopy = {
   done: "Done",
   doneLine:
     "Your backup passkey is ready. It opens this account on any device once that device signs in by tag.",
+  recoveredLine: "This attempt ended and its funding was recovered.",
   cancelled: "Cancelled.",
   /** The passkey already saved on the device stays there; the account never lists it. */
   leftoverPasskey:
@@ -97,12 +110,20 @@ export const panelCopy = {
   approvalStays: "The approval you gave stays usable until your account next changes.",
   conflict: "Your passkeys changed on another device. Start again from the current list.",
   unverifiable: "Could not check, try again",
+  fundingOnItsWay: "Your funding is on its way.",
+  notCancellable:
+    "This attempt cannot be dropped: money may have reached its deposit address. Keep this browser.",
+  routeNotLive: "Not available on this network yet",
+  /** The record reached a step this version does not run. */
+  notYet:
+    "This version cannot finish the backup yet. Keep this browser; the next one continues from here.",
   declined: "The passkey request was closed or timed out.",
 }
 
 /**
  * What each attention state says and what the user can do about it from here. Once funded, only
- * the settlement can move the attempt on, so a funded state offers no action.
+ * the settlement can move the attempt on, so a funded state offers no action; dropping the attempt
+ * is offered only where the flow allows it.
  */
 export function attentionCopy(
   reason: BackupRotationAttention,
@@ -117,15 +138,19 @@ export function attentionCopy(
     case "route":
       return {
         line: "The network is not paying for this right now.",
-        actions: fundingStarted(record) ? [] : ["checkAgain", "cancel"],
+        actions: landing(record)
+          ? []
+          : cancellable(record)
+          ? ["checkAgain", "cancel"]
+          : ["checkAgain"],
       }
     case "corrupt":
-      return fundingStarted(record)
-        ? {
+      return cancellable(record)
+        ? { line: "This attempt's record is damaged.", actions: ["startOver"] }
+        : {
             line: "Your funding is held at the deposit address. Keep this browser; support can recover it.",
             actions: [],
           }
-        : { line: "This attempt's record is damaged.", actions: ["startOver"] }
     case "move":
       return {
         line: "Part of your balance could not be moved yet. It stays yours on your previous account.",
