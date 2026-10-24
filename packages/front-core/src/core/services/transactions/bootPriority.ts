@@ -57,14 +57,14 @@ export const BOOT_ORDER = {
   /** The resolver payment watcher: L1 polls and address derivation, no PXE work. */
   resolverPayments: "notes",
   withdrawalRescan: "restore",
-  /** The account's rows in retired rollups' databases: each opened whole, beside the first sync. */
-  historicActivity: "restore",
   paylinkRescan: "settled",
   migrationProbe: "settled",
   /** A fresh device's search for registration addresses it has no record of. */
   registrationDiscovery: "settled",
   /** A pool fill is a proof. */
   depositPool: "history",
+  /** The account's rows in retired rollups' databases, each opened whole: after the probe has read the rows as they were. */
+  historicActivity: "history",
 } as const satisfies Record<string, BootStage>
 
 export type BootReader = keyof typeof BOOT_ORDER
