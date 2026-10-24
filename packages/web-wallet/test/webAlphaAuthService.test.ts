@@ -2805,6 +2805,75 @@ describe("WebAlphaAuthService backup passkeys", () => {
     ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
   })
 
+  it("a backup made on the phone opens a laptop's sign-in by tag: both ids named, this computer admitted or the phone steered", async () => {
+    const { service, ceremony } = laptop({
+      routeFromRequest: true,
+      transports: ["hybrid", "internal"],
+    })
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    // Sealed where the backup was added: on the phone, over the cross-device route.
+    const envelope = await sealFor(ceremony, backup, root.secretKey, "first", "cross-device")
+    const keys = accountOf(rootKey(root), backupKey(backup, envelope))
+    for (const phone of [false, true]) {
+      service.clear()
+      ceremony.opts.assertOverride = () => backup.credentialId
+      const adopted = await service.adoptAccountPasskey({ ...keys, phone })
+      const request = ceremony.assertRequests.at(-1)!
+      expect(request.credentialIds).toEqual([root.credentialId, backup.credentialId])
+      expect(request.transports).toEqual(
+        phone ? ["hybrid", "usb", "nfc", "ble", "smart-card"] : undefined,
+      )
+      expect(request.hints).toEqual(phone ? ["hybrid", "security-key"] : ["client-device"])
+      expect(adopted.credentialId).toBe(backup.credentialId)
+      expect(adopted.candidates.first?.toString()).toBe(root.secretKey.toString())
+      expect(adopted.backup).toEqual({ account: ACCOUNT, envelope: hex(envelope) })
+    }
+  })
+
+  it("a backup made on the phone opens a laptop's unlock: pinned to its record, this computer admitted or the phone steered", async () => {
+    const restore = stubLocalStorage()
+    try {
+      for (const transports of [["hybrid", "internal"], ["hybrid"]]) {
+        const { service, ceremony } = laptop({ routeFromRequest: true, transports })
+        const root = await service.createPasskey("@alice")
+        const backup = await service.createPasskey("@alice")
+        const passkeys = [root.pubkey, backup.pubkey]
+        const envelope = await sealFor(ceremony, backup, root.secretKey, "first", "cross-device")
+        await service.recordRecoveryMetadata({
+          credentialId: backup.credentialId,
+          l2Address: ADDR,
+          pubkey: backup.pubkey,
+          prfSlot: "first",
+          isMskRoot: false,
+          backup: { account: ACCOUNT, envelope: hex(envelope) },
+          passkeySet: passkeys,
+          transports,
+        })
+        await service.commitSecret({
+          secretKey: root.secretKey,
+          authProvider: service.providerFor({
+            credentialId: backup.credentialId,
+            pubkeyHex: backup.pubkey,
+            passkeys,
+          }),
+        })
+        const derive = deriveFor(root, ADDR, passkeys)
+        for (const phone of [false, true]) {
+          service.clear()
+          await service.unlock(derive, { phone })
+          expect(service.isUnlocked()).toBe(true)
+          const request = ceremony.assertRequests.at(-1)!
+          expect(request.credentialIds).toEqual([backup.credentialId])
+          expect(request.transports).toEqual(phone ? ["hybrid"] : undefined)
+          expect(request.hints).toEqual(phone ? ["hybrid", "security-key"] : ["client-device"])
+        }
+      }
+    } finally {
+      restore()
+    }
+  })
+
   it("a record strictly ahead of the chain's list wins the set; otherwise the list does", async () => {
     const { service, ceremony } = phone()
     const root = await service.createPasskey("@alice")
@@ -5037,10 +5106,8 @@ describe("WebAlphaAuthService attempt scope", () => {
 })
 
 describe("WebAlphaAuthService.createBackupPasskey", () => {
-  it("runs the driver for this relying party and device and keeps the passkey's handle", async () => {
-    const { service, ceremony, storage } = laptop({
-      userAgent: async () => parseUserAgent({ userAgent: MAC_CHROME_UA }),
-    })
+  /** A driver that creates on the fake and keeps what it was told. */
+  const recording = () => {
     const seen: Parameters<BackupCreationDriver>[1][] = []
     const driver: BackupCreationDriver = async (c, options) => {
       seen.push(options)
@@ -5058,9 +5125,18 @@ describe("WebAlphaAuthService.createBackupPasskey", () => {
         facts: { provider: "unknown" },
       }
     }
+    return { seen, driver }
+  }
+
+  it("runs the driver for this relying party, device and pick, and keeps the passkey's handle", async () => {
+    const { service, ceremony, storage } = laptop({
+      userAgent: async () => parseUserAgent({ userAgent: MAC_CHROME_UA }),
+    })
+    const { seen, driver } = recording()
     const observe = () => {}
     const creation = await service.createBackupPasskey(driver, ceremony, {
       userName: "brave-otter-42",
+      choice: "phone",
       observe,
     })
     expect(seen).toHaveLength(1)
@@ -5068,6 +5144,7 @@ describe("WebAlphaAuthService.createBackupPasskey", () => {
       posture: "laptop",
       rpId: "localhost",
       userName: "brave-otter-42",
+      choice: "phone",
       observe,
     })
     expect(seen[0].userAgent?.osFamily).toBe("macos")
@@ -5084,6 +5161,13 @@ describe("WebAlphaAuthService.createBackupPasskey", () => {
     const handle = bytesToBase64Url(ceremony.creds.get(creation.created.credentialId)!.handle)
     const map = new WebPasskeyIdentityMap(storage, "localhost")
     expect((await map.get(creation.created.credentialId))?.userHandle).toBe(handle)
+  })
+
+  it("hands the driver no pick when the caller made none", async () => {
+    const { service, ceremony } = laptop()
+    const { seen, driver } = recording()
+    await service.createBackupPasskey(driver, ceremony, { userName: "brave-otter-42" })
+    expect(seen[0]).not.toHaveProperty("choice")
   })
 
   it("sends nothing once the caller has left", async () => {

@@ -13,7 +13,11 @@ import {
   type RotationFlowDeps,
   type SignInput,
 } from "@obsidion/front-core"
-import { base64UrlToBytes, runBackupPasskeyCreation } from "@obsidion/passkey-web"
+import {
+  base64UrlToBytes,
+  runBackupPasskeyCreation,
+  type BackupAddChoice,
+} from "@obsidion/passkey-web"
 import {
   assertBackupSweepProfitable,
   buildBackupSweep,
@@ -127,6 +131,7 @@ async function sessionRootKey(wallet: ObsidionWallet) {
 export async function buildBackupAddDeps(input: {
   wallet: ObsidionWallet
   owner: Address
+  choice?: BackupAddChoice
 }): Promise<BackupAddDeps> {
   const auth = getAuthService()
   const { keys } = await sessionRootKey(input.wallet)
@@ -138,6 +143,7 @@ export async function buildBackupAddDeps(input: {
       auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
         userName,
         observe,
+        ...(input.choice ? { choice: input.choice } : {}),
         ...(signal ? { signal } : {}),
       }),
     track: trackBackupPasskeyAdd,

@@ -818,21 +818,32 @@ back when the same manager reads it again, and that changes which rules apply
   its hardware authenticator made the passkey user-verified and device-bound, returned 32 bytes at
   creation with no second prompt, and a read naming the passkey and a discoverable read each
   returned the same value. Other browsers on Windows are unmeasured.
-- **Steering.** The add request asks for no attachment, since asking for this device would hide
-  security keys in browsers that ignore hints, and names `client-device` and `security-key`, never
-  `hybrid`. It also lets the extension wrapper the page-start lock kept aside answer it
-  (`extensionAllowed`), which the first passkey's request never does. With a security key named, 1Password's extension stands aside, so on Windows a 1Password
-  backup comes from its Windows app, which returns no PRF ([Known PRF issues](#known-prf-issues)
-  #3), and is refused as `no-prf`. A manager's answer that arrives over QR despite the hints is
-  admitted if it passes the rest; a candidate's never is.
+- **Steering.** The Passkeys sheet asks where the backup passkey will live, and the add's request
+  follows the pick (`BackupAddChoice`). Every pick asks for no attachment, since asking for this
+  device would hide security keys in browsers that ignore hints. "This computer" names
+  `client-device` and `security-key`; 1Password names `client-device` alone, so its extension
+  answers; Proton Pass names the same and lets the wrapper the page-start lock kept aside answer it
+  (`extensionAllowed`), which no other request does; the phone names `hybrid` and `security-key`,
+  merged with the key where the browser ignores hints; a security key names `security-key`. On a
+  laptop the follow-up read, when creation returned no PRF, names the hints the creation sent; a
+  key that answered is asked again as a key, with its transports; a phone's browser names none. The
+  sheet lists 1Password when its extension answers the page's `create`, Proton Pass when the lock
+  kept its wrapper, the phone when the browser can reach one, and opens on the manager it detected,
+  else on this computer. With a security key named, 1Password's extension stands aside, so on
+  Windows a 1Password backup made on this computer from any pick but its own comes from its Windows
+  app, which returns no PRF ([Known PRF issues](#known-prf-issues) #3), and is refused as `no-prf`.
+  A phone's answer over QR is admitted when it passes the rest; a candidate's never is, so the phone
+  pick says which managers hold a backup there.
 - **Proton Pass and the page-start lock.** On Chromium the page-start lock restores the browser's own
   `create` and `get` over Proton Pass's extension wrappers and keeps both aside (`keptPasskeyApiFor`),
   told by the message names their source carries (`PASSKEY_CREATE`, `PASSKEY_GET`). The backup add's
-  creation (`extensionAllowed`) and its follow-up read, and every sign-in, unlock and signature that
-  names this computer, call the kept wrapper instead of the browser's own method, so Proton's
-  extension answers them; a sign-up and a request steered to the phone never do. The wrapper hands
-  the request to the browser's own prompt when it holds no matching passkey, has no session or is
-  dismissed, so no option is shown for it. Its prompt mounts in the topmost open sheet, which drops
+  creation on the Proton Pass pick (`extensionAllowed`), the follow-up read of any pick naming this
+  computer, and every sign-in, unlock and signature that names this computer, call the kept wrapper
+  instead of the browser's own method, so Proton's extension answers them; a sign-up, the other
+  picks' creations and a request steered to the phone never do. The wrapper hands the request to
+  the browser's own prompt when it holds no matching passkey, has no session or is dismissed; the
+  Passkeys sheet offers Proton Pass only while the wrapper is kept. Its prompt mounts in the
+  topmost open sheet, which drops
   to non-modal while the request is out, as for 1Password. A kept call carries the ceremony's
   default deadline, since the extension's bridge can hold a request without end, and its request and
   answer, PRF output included, cross the extension's page messages, which any page script or other

@@ -289,9 +289,14 @@ export class BackupPasskeyRefusedError extends PasskeyPolicyError {
 
   constructor(
     readonly kind: BackupRefusalKind,
-    options: { providerName?: string; userAgent?: UserAgentInfo } = {},
+    options: {
+      providerName?: string
+      userAgent?: UserAgentInfo
+      /** A manager this device admits answered from another one; it is told the route, not that it never can. */
+      overQr?: boolean
+    } = {},
   ) {
-    super(backupRefusalMessage(kind, options.providerName, options.userAgent))
+    super(backupRefusalMessage(kind, options.providerName, options.userAgent, options.overQr))
     this.providerName = options.providerName
     this.name = "BackupPasskeyRefusedError"
   }
@@ -316,6 +321,7 @@ function backupRefusalMessage(
   kind: BackupRefusalKind,
   providerName: string | undefined,
   userAgent: UserAgentInfo | undefined,
+  overQr: boolean | undefined,
 ): string {
   switch (kind) {
     case "provider":
@@ -324,6 +330,13 @@ function backupRefusalMessage(
           "Proton Pass's iPhone app can't make a backup passkey: it doesn't return the key a " +
           "backup needs. Try again with iCloud Keychain or 1Password. If Proton Pass kept a " +
           "zk.money passkey from this attempt, delete it in the app."
+        )
+      }
+      if (overQr) {
+        return (
+          `${providerName ?? "This passkey manager"} can't hold a backup passkey from a phone ` +
+          "over QR. Try again with iCloud Keychain, Google Password Manager, or 1Password on " +
+          "your phone."
         )
       }
       return (

@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { BackupRotationStore } from "@obsidion/front-core"
-import { encodeUserHandle } from "@obsidion/passkey-web"
+import {
+  encodeUserHandle,
+  runBackupPasskeyCreation,
+  type PasskeyCeremony,
+} from "@obsidion/passkey-web"
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
@@ -9,15 +13,14 @@ import { MemoryStorage } from "./support/fakePasskeyCeremony"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({
-  store: undefined as unknown,
+  store: {} as unknown,
   keys: undefined as unknown,
   sponsor: { fpcAddress: { fpc: true }, fpcArtifact: { artifact: true } },
   tokenService: { setTeeSigner: vi.fn(), sendTokenSponsored: vi.fn(async () => undefined) },
 }))
 
-vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ providerFor: () => ({}) }),
-}))
+const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
 vi.mock("../src/features/backupPasskey/backupRotationStore", () => ({
   getBackupRotationStore: () => fakes.store,
@@ -39,10 +42,16 @@ vi.mock("../src/platform/storage/activeStorage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/storage/activeStorage")>()),
   getActiveCredentialId: () => "root-credential",
 }))
-vi.mock("../src/features/onboarding/registrationResume", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/onboarding/registrationResume")>()),
-  unlockedSessionKeys: async () => fakes.keys,
-}))
+vi.mock("../src/features/onboarding/registrationResume", async (importOriginal) => {
+  const real = await importOriginal<
+    typeof import("../src/features/onboarding/registrationResume")
+  >()
+  return {
+    ...real,
+    unlockedSessionKeys: (async (...args) =>
+      fakes.keys ?? real.unlockedSessionKeys(...args)) as typeof real.unlockedSessionKeys,
+  }
+})
 vi.mock("../src/features/token/oxideToken", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/token/oxideToken")>()),
   currentTxAmountCap: async () => 2n * 10n ** 18n,
@@ -61,12 +70,59 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readBridgeDestination: async () => ({}),
 }))
 
-const { backupUserName, buildBackupFlowDeps, signedChangeFor, sweepFunding } = await import(
-  "../src/features/backupPasskey/backupPasskeyRuntime"
-)
+const { backupUserName, buildBackupAddDeps, buildBackupFlowDeps, signedChangeFor, sweepFunding } =
+  await import("../src/features/backupPasskey/backupPasskeyRuntime")
 const { maybeRefuelFpc } = await import("../src/features/fees/fpcRefuel")
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
+
+describe("buildBackupAddDeps", () => {
+  it("creates through the auth service under the session's name, with the pick and the signal", async () => {
+    const secret = Buffer.alloc(32, 7)
+    const seen: Record<string, unknown>[] = []
+    const creation = { kind: "creation" }
+    Object.assign(h.auth, {
+      sessionKeys: async () => ({
+        secretKey: { toBuffer: () => secret },
+        authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] },
+      }),
+      createBackupPasskey: async (
+        driver: unknown,
+        ceremony: unknown,
+        opts: Record<string, unknown>,
+      ) => {
+        seen.push({ driver, ceremony, ...opts })
+        return creation
+      },
+    })
+    const wallet = { createObsidionAccount: async () => ({}) } as unknown as ObsidionWallet
+    const ceremony = { kind: "ceremony" } as unknown as PasskeyCeremony
+    const observe = () => {}
+    const signal = new AbortController().signal
+
+    const picked = await buildBackupAddDeps({ wallet, owner: OWNER, choice: "phone" })
+    expect(picked.owner).toBe(OWNER)
+    expect(picked.masterKey()).toEqual(new Uint8Array(secret))
+    await expect(picked.create(ceremony, observe, signal)).resolves.toBe(creation)
+    expect(seen[0]).toEqual({
+      driver: runBackupPasskeyCreation,
+      ceremony,
+      userName: "0xabab…abab",
+      choice: "phone",
+      observe,
+      signal,
+    })
+
+    const unpicked = await buildBackupAddDeps({ wallet, owner: OWNER })
+    await unpicked.create(ceremony, observe)
+    expect(seen[1]).toEqual({
+      driver: runBackupPasskeyCreation,
+      ceremony,
+      userName: "0xabab…abab",
+      observe,
+    })
+  })
+})
 
 describe("backupUserName", () => {
   it("uses the tag when the identity has one", () => {

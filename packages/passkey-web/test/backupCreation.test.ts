@@ -8,7 +8,9 @@ import {
 } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
+import type { PasskeyHint } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandleProvenance } from "../src/ceremony/userHandle.js"
+import type { BackupAddChoice } from "../src/policy/backupAddOptions.js"
 import {
   BACKUP_CANDIDATES,
   BACKUP_CREATION_HINTS,
@@ -25,6 +27,7 @@ import {
   markPasskeyWritten,
   passkeyWritten,
 } from "../src/policy/passkeyErrors.js"
+import { LAPTOP_CREATION_HINTS, LAPTOP_LOCAL_HINTS } from "../src/policy/slotRule.js"
 import { parseUserAgent } from "../src/policy/userAgentInfo.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
@@ -201,13 +204,13 @@ describe("runBackupPasskeyCreation", () => {
     expect(phone.ceremony.assertRequests[0]!.hints).toBeUndefined()
   })
 
-  it("asks for no attachment, steers to this device and a key, lets a kept extension answer, and sends both salts", async () => {
+  it("asks for no attachment, steers to this device and a key, keeps a kept extension aside, and sends both salts", async () => {
     const { ceremony, run } = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
     await run
     const request = ceremony.creates[0]!
     expect(request.authenticatorAttachment).toBeUndefined()
     expect(request.hints).toEqual(["client-device", "security-key"])
-    expect(request.extensionAllowed).toBe(true)
+    expect(request.extensionAllowed).toBeUndefined()
     expect(request.prfFirstSalt).toHaveLength(32)
     expect(request.prfSecondSalt).toHaveLength(32)
     expect(request.timeoutMs).toBeUndefined()
@@ -224,6 +227,133 @@ describe("runBackupPasskeyCreation", () => {
     )
     await phone.run
     expect(phone.ceremony.creates[0]!.residentKey).toBe("required")
+  })
+
+  describe("the settings picker's choice", () => {
+    const FIVE_MINUTES = 300_000
+    type Shape = {
+      hints: readonly PasskeyHint[]
+      extensionAllowed: true | undefined
+      timeoutMs: number | undefined
+      context: string
+    }
+    const SHAPES: Record<BackupAddChoice, Shape> = {
+      "computer": {
+        hints: BACKUP_CREATION_HINTS,
+        extensionAllowed: undefined,
+        timeoutMs: undefined,
+        context: "mac_local",
+      },
+      "1password": {
+        hints: LAPTOP_LOCAL_HINTS,
+        extensionAllowed: undefined,
+        timeoutMs: undefined,
+        context: "mac_local",
+      },
+      "proton": {
+        hints: LAPTOP_LOCAL_HINTS,
+        extensionAllowed: true,
+        timeoutMs: undefined,
+        context: "mac_local",
+      },
+      "phone": {
+        hints: LAPTOP_CREATION_HINTS,
+        extensionAllowed: undefined,
+        timeoutMs: FIVE_MINUTES,
+        context: "mac_qr",
+      },
+      "phone-or-key": {
+        hints: LAPTOP_CREATION_HINTS,
+        extensionAllowed: undefined,
+        timeoutMs: FIVE_MINUTES,
+        context: "mac_qr",
+      },
+      "key": {
+        hints: ["security-key"],
+        extensionAllowed: undefined,
+        timeoutMs: FIVE_MINUTES,
+        context: "mac_key",
+      },
+    }
+    /** An answer each pick admits: a key for the key, a phone over QR for the phone, else local. */
+    const answering = (choice: BackupAddChoice, over: FakeCeremonyOptions = {}) =>
+      choice === "key"
+        ? key(over)
+        : choice === "phone" || choice === "phone-or-key"
+        ? { route: "cross-device" as const, manager: "gpm" as const, aaguid: GPM_AAGUID, ...over }
+        : { route: "local" as const, aaguid: APPLE_ICLOUD_AAGUID, ...over }
+
+    it.each(Object.keys(SHAPES) as BackupAddChoice[])(
+      "%s sends its hints, deadline and extension flag, and writes its route into the handle",
+      async (choice) => {
+        const { ceremony, run } = backup(answering(choice), { choice })
+        const made = await run
+        const request = ceremony.creates[0]!
+        expect(request.authenticatorAttachment).toBeUndefined()
+        expect(request.hints).toEqual(SHAPES[choice].hints)
+        expect(request.extensionAllowed).toBe(SHAPES[choice].extensionAllowed)
+        expect(request.timeoutMs).toBe(SHAPES[choice].timeoutMs)
+        expect(decodeUserHandleProvenance(made.created.userHandle)?.context).toBe(
+          SHAPES[choice].context,
+        )
+      },
+    )
+
+    it.each(["computer", "1password", "proton", "phone", "phone-or-key"] as const)(
+      "%s asks the manager that made a passkey without PRF again with the same steer",
+      async (choice) => {
+        const { ceremony, run } = backup(answering(choice, { prfAtCreate: false }), { choice })
+        const made = await run
+        expect(ceremony.assertRequests).toHaveLength(1)
+        expect(ceremony.assertRequests[0]).toMatchObject({
+          credentialIds: [made.created.credentialId],
+          hints: SHAPES[choice].hints,
+        })
+        expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+      },
+    )
+
+    it("a key answering the phone pick is asked again as a key", async () => {
+      const { ceremony, run } = backup(key({ prfAtCreate: false }), { choice: "phone" })
+      const made = await run
+      expect(made.securityKey).toBe(true)
+      expect(ceremony.assertRequests[0]).toMatchObject({
+        credentialIds: [made.created.credentialId],
+        hints: ["security-key"],
+        transports: ["usb"],
+      })
+    })
+
+    it("admits a phone's Google Password Manager over QR, and refuses Proton Pass there naming the route", async () => {
+      const gpm = await backup(answering("phone"), { choice: "phone" }).run
+      expect(gpm.slot).toBe("first")
+      expect(gpm.facts.provider).toBe("google_password_manager")
+
+      const { run } = backup(
+        { route: "cross-device", manager: "gpm", aaguid: PROTON_PASS },
+        { choice: "phone" },
+      )
+      const error = await run.catch((e: unknown) => e)
+      expect(error).toEqual(refused("provider"))
+      expect((error as Error).message).toMatch(
+        /^Proton Pass can't hold a backup passkey from a phone over QR/,
+      )
+      expect(signalled).toHaveLength(1)
+    })
+
+    it("a candidate refused on this device keeps the message that names no route", async () => {
+      const { run } = backup({ route: "local", aaguid: WINDOWS_HELLO }, { choice: "computer" })
+      const error = await run.catch((e: unknown) => e)
+      expect(error).toEqual(refused("provider"))
+      expect((error as Error).message).toMatch(/^Windows Hello can't hold a backup passkey yet/)
+    })
+
+    it("a key reported without transports is refused without naming a route", async () => {
+      const { run } = backup(key({ transports: [] }), { choice: "phone" })
+      const error = await run.catch((e: unknown) => e)
+      expect(error).toEqual(refused("provider"))
+      expect((error as Error).message).toMatch(/^YubiKey 5 USB-A can't hold a backup passkey yet/)
+    })
   })
 
   it("writes this device's route into the handle", async () => {

@@ -207,7 +207,7 @@ const namingSecurityKey = (hints: readonly PasskeyHint[]): readonly PasskeyHint[
 const PHONE_CREATION_HINTS: readonly PasskeyHint[] = ["client-device", "security-key"]
 
 /** A laptop creation whose consumer names no route: the phone over QR first, then a key. */
-const LAPTOP_CREATION_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
+export const LAPTOP_CREATION_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
 
 /**
  * Steering to this computer that names no security key, so a password manager's extension may

@@ -15,6 +15,7 @@ import {
   type RecoveredCandidates,
 } from "@obsidion/front-core"
 import {
+  type BackupAddChoice,
   BrowserPasskeyCeremony,
   type CeremonyObserver,
   type DevicePosture,
@@ -1069,13 +1070,19 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /**
    * Create a backup passkey for the signed-in account on `ceremony` and return it with the PRF
-   * output the master key is sealed under. Its handle is kept for its record, as a sign-up
-   * passkey's is; nothing else about the credential is recorded until the rotation installs it.
+   * output the master key is sealed under. `choice` is where the Passkeys sheet's picker said the
+   * passkey lives; the driver shapes its request from it. Its handle is kept for its record, as a
+   * sign-up passkey's is; nothing else about the credential is recorded until the rotation installs it.
    */
   async createBackupPasskey(
     driver: BackupCreationDriver,
     ceremony: PasskeyCeremony,
-    opts: { userName: string; observe?: CeremonyObserver; signal?: AbortSignal },
+    opts: {
+      userName: string
+      choice?: BackupAddChoice
+      observe?: CeremonyObserver
+      signal?: AbortSignal
+    },
   ): Promise<BackupCreation> {
     const userAgent = await this.userAgent()
     opts.signal?.throwIfAborted()
@@ -1087,6 +1094,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       userAgent,
       extraProviders: this.extraProviders,
       challengeForChained: () => new Uint8Array(randomChallenge()),
+      ...(opts.choice ? { choice: opts.choice } : {}),
       ...(opts.observe ? { observe: opts.observe } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
     })
