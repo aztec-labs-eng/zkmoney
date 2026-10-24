@@ -34,6 +34,7 @@ import {
   runContactPay,
   type PayStage,
 } from "./contactPay"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { useUserFlowActive } from "../provingGate"
 import { findContactEntry } from "./contactsView"
 import { lookUpUnsavedContact } from "./unsavedContact"
@@ -350,9 +351,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
 
           {notFound && <div className="ww-pay__handle">Contact not found.</div>}
           {!notFound && notUpgraded && (
-            <p className="ww-pay__hint">
-              @{handle} hasn't upgraded yet. You can send or request funds once they upgrade.
-            </p>
+            <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>
           )}
 
           {!blocked && phase === "amount" && (

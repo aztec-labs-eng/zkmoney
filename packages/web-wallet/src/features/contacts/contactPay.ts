@@ -39,6 +39,7 @@ import {
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import { markRequestPaidById } from "./requestActions"
 
@@ -62,7 +63,7 @@ function networkId(): string {
 /** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
 export class RecipientNotUpgradedError extends Error {
   constructor(readonly tag: string) {
-    super(`@${tag} hasn't upgraded yet`)
+    super(recipientNotUpgradedCopy.title(tag))
     this.name = "RecipientNotUpgradedError"
   }
 }

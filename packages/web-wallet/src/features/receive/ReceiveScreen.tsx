@@ -13,6 +13,7 @@ import { requestShareText } from "../requests/shareView"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
 import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
@@ -125,7 +126,7 @@ export function ReceiveScreen() {
       navigate(REQUESTS_PATH)
     } catch (e) {
       if (e instanceof RecipientNotUpgradedError) {
-        setSendHint(`@${contact} hasn't upgraded yet. You can request funds once they upgrade.`)
+        setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
         setSendError(e instanceof Error ? e.message : "Couldn't send the request")
       }
