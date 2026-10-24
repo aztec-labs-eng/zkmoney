@@ -58,6 +58,8 @@ SERVICES=(
   "zkmoney-api:zkmoney_api"
 )
 
+[ "$TIER" != playground ] || SERVICES=("account-service:account_service")
+
 log() { echo "[bootstrap] $*" >&2; }
 
 # Fetch master credentials.

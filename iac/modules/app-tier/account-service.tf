@@ -29,7 +29,7 @@ module "account_service" {
   name_prefix = local.name_prefix
 
   cpu    = var.account_service_cpu
-  memory = 2048
+  memory = var.account_service_memory
 
   image = "${local.ecr_url}:account-service-${var.account_service_image_tag}"
 
@@ -140,7 +140,7 @@ module "account_service_cloudfront" {
 
   aliases             = [local.account_service_host]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+  web_acl_arn         = one(module.waf_cloudfront[*].web_acl_arn)
 
   forward_headers = [
     "Host",

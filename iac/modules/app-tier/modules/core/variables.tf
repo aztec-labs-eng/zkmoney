@@ -73,6 +73,11 @@ variable "alb_ingress_prefix_list_ids" {
 
 # ─── RDS ─────────────────────────────────────────────────────────────────────
 
+variable "db_monitoring_enabled" {
+  type    = bool
+  default = true
+}
+
 variable "db_engine_version" {
   type = string
   # Bare major: AWS retires minors, the provider suppresses prefix-match diffs, and

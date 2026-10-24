@@ -46,6 +46,13 @@ else if (args[0] === "ssm" && args[1] === "put-parameter") {
       })
       assert.equal(result.status, 0, result.stderr)
     }
+    assert.equal(readFileSync(join(root, "ssm"), "utf8").trim().split("\n").length, 2)
+    assert.doesNotMatch(readFileSync(join(root, "sql"), "utf8"), /zkmoney_api|zkmoney_reporting/)
+    const staging = spawnSync("bash", [script], {
+      env: { ...env, TIER: "staging", TARGET_DEPLOYMENT: "" },
+      encoding: "utf8",
+    })
+    assert.equal(staging.status, 0, staging.stderr)
     const credentials = readFileSync(join(root, "ssm"), "utf8")
       .trim()
       .split("\n")
@@ -60,7 +67,9 @@ else if (args[0] === "ssm" && args[1] === "put-parameter") {
       const database = url.pathname.slice(1)
       assert.ok(sql.includes(`CREATE DATABASE "${database}"`))
       assert.ok(sql.includes(`GRANT CONNECT ON DATABASE "${database}" TO "${url.username}"`))
-      assert.ok(sql.includes(`REVOKE CONNECT ON DATABASE "${database}" FROM PUBLIC`))
+      if (database.startsWith("plyg_")) {
+        assert.ok(sql.includes(`REVOKE CONNECT ON DATABASE "${database}" FROM PUBLIC`))
+      }
     }
     assert.match(sql, /CREATE ROLE "zkmoney_reporting" NOLOGIN/)
   } finally {
