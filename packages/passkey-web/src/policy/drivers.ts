@@ -8,6 +8,14 @@ import {
   extensionAnswersPasskeys,
 } from "../ceremony/passkeyCeremony.js"
 import { bytesToBase64Url } from "../ceremony/bytes.js"
+import {
+  BACKUP_CREATION_HINTS,
+  type BackupCandidates,
+  type BackupPasskeyFacts,
+  backupCreationFacts,
+  backupPrfFrom,
+  backupProviderAllowed,
+} from "./backupAdmission.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./devicePosture.js"
 import type { UserAgentInfo } from "./userAgentInfo.js"
@@ -15,6 +23,7 @@ import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.
 import type { LocalManager } from "./laptopCreation.js"
 import { mislabelledAssertion, mislabelledCreation } from "./passkeyCapabilities.js"
 import {
+  BackupPasskeyRefusedError,
   IncompleteCreationError,
   LaptopPasskeyRefusedError,
   NoPrfError,
@@ -46,8 +55,8 @@ import {
 } from "./slotRule.js"
 
 /**
- * The two ceremony sequences both web fronts run, written once. Every raw result reaches the
- * consumer's `observe` before any check, so a refused ceremony is still recorded; the checks then
+ * The ceremony sequences the web fronts run, written once. Every raw result reaches the consumer's
+ * `observe` before any check, so a refused ceremony is still recorded. The first passkey's checks
  * run in one order: authenticator class, Safari's label correction, route, provider, the local
  * route's own provider rule, slot, the chained assertion when the evidence is incomplete (held to
  * the credential just made and to the same route), and the gates. The class is read first because
@@ -340,11 +349,135 @@ function readPrfOrRefuseKey(
   }
 }
 
+export type BackupPasskeyCreationOptions = {
+  posture: DevicePosture
+  rpId: string
+  rpName: string
+  userName: string
+  /** The browser's claims: its OS decides the candidates, and the handle records them. */
+  userAgent?: UserAgentInfo
+  /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
+  extraProviders?: readonly string[]
+  /** A test seam; production reads `BACKUP_CANDIDATES`. */
+  candidates?: BackupCandidates
+  /** The challenge the chained assertion signs; asked for only when creation returned no PRF. */
+  challengeForChained: () => Promise<Uint8Array> | Uint8Array
+  observe?: CeremonyObserver
+  /** Ends the creation wherever it is, its follow-up prompt included. */
+  signal?: AbortSignal
+}
+
+export type BackupPasskeyCreation = {
+  created: PasskeyCreateResult
+  /** The assertion that read the PRF when the creation returned none. */
+  chained?: PasskeyAssertResult
+  /** The slot the envelope must record; a later read evaluates the same salt. */
+  slot: PrfSlot
+  prfOutput: Uint8Array
+  securityKey: boolean
+  facts: BackupPasskeyFacts
+}
+
+/**
+ * Create a backup passkey and return its PRF output, or refuse it with the credential forgotten.
+ * The PRF and the user-verified flag are read from the same response: `hmac-secret` gives an
+ * unverified read a different secret.
+ */
+export async function runBackupPasskeyCreation(
+  ceremony: PasskeyCeremony,
+  options: BackupPasskeyCreationOptions,
+): Promise<BackupPasskeyCreation> {
+  const { posture, rpId } = options
+  const ending = options.signal ? { signal: options.signal } : {}
+  const salts = await prfSalts()
+  let written: string | undefined
+  // No attachment: asking for this device would hide security keys where hints are ignored.
+  const created = await ceremony
+    .create({
+      rpId,
+      rpName: options.rpName,
+      userName: options.userName,
+      hints: BACKUP_CREATION_HINTS,
+      provenance: creationProvenanceFor({
+        posture,
+        userAgent: options.userAgent,
+        requested: posture === "laptop" ? "platform" : undefined,
+      }),
+      onWritten: (id) => {
+        written = id
+      },
+      ...ending,
+      ...salts,
+    })
+    .catch((error: unknown) => {
+      // Saved, then unreadable: no account can use it.
+      if (written) forgetCredential(rpId, written)
+      throw error
+    })
+  try {
+    await options.observe?.({ phase: "created", result: created })
+    const securityKey = isSecurityKey(created)
+    const admitted = backupProviderAllowed(
+      {
+        aaguid: created.aaguid,
+        securityKey,
+        attachment: created.authenticatorAttachment,
+        osFamily: options.userAgent?.osFamily ?? "unknown",
+      },
+      { extraProviders: options.extraProviders, candidates: options.candidates },
+    )
+    const refusal = { providerName: providerNameFor(created.aaguid), userAgent: options.userAgent }
+    if (!admitted) throw new BackupPasskeyRefusedError("provider", refusal)
+
+    let read = backupPrfFrom(created)
+    let userVerified = created.userVerified
+    let chained: PasskeyAssertResult | undefined
+    if (!read) {
+      const challenge = await options.challengeForChained()
+      const again = securityKey
+        ? {
+            hints: ["security-key"] as const,
+            ...(created.transports?.length ? { transports: created.transports } : {}),
+          }
+        : { hints: posture === "laptop" ? BACKUP_CREATION_HINTS : undefined }
+      chained = await ceremony.assert({
+        rpId,
+        challenge,
+        credentialIds: [created.credentialId],
+        ...again,
+        ...ending,
+        ...salts,
+      })
+      await options.observe?.({ phase: "chained", result: chained })
+      if (chained.credentialId !== created.credentialId) {
+        throw new BackupPasskeyRefusedError("other-credential")
+      }
+      read = backupPrfFrom(chained)
+      if (!read) throw new BackupPasskeyRefusedError(securityKey ? "key-no-prf" : "no-prf", refusal)
+      userVerified = chained.userVerified
+    }
+    if (userVerified !== true) throw new BackupPasskeyRefusedError("unverified")
+
+    options.signal?.throwIfAborted()
+    return {
+      created,
+      chained,
+      slot: read.slot,
+      prfOutput: read.prfOutput,
+      securityKey,
+      facts: backupCreationFacts(created),
+    }
+  } catch (err) {
+    forgetCredential(rpId, created.credentialId)
+    throw markPasskeyWritten(err)
+  }
+}
+
 /**
  * Tell the authenticator this credential is not one of ours, which it is expected to answer by
  * deleting it. A failed creation returns nothing, so no account can name the credential it wrote.
- * Deletion cannot be undone and the browser asks the user nothing, so the one caller passes the id
- * of the creation in hand and nothing else may. Best effort in both directions: browsers without
+ * Deletion cannot be undone and the browser asks the user nothing, so the creation drivers pass the
+ * id of the creation in hand and nothing else may. Best effort in both directions: browsers without
  * the call do nothing, and whether a key acts on it is unverified.
  */
 function forgetCredential(rpId: string, credentialId: string): void {

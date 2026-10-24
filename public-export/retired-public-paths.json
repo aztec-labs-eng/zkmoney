@@ -116,6 +116,7 @@
   "packages/web-wallet/test/secondDeviceRescan.test.ts",
   "packages/web-wallet/test/sipaBroadcastState.test.ts",
   "packages/web-wallet/test/teeSignerNotice.test.tsx",
+  "packages/web-wallet/test/trafficSource.test.ts",
   "packages/web-wallet/test/webStorageAdapterSubscribe.test.ts",
   "packages/web-wallet/test/withdrawScreenFee.test.tsx",
   "packages/web-wallet/vite.bridge.config.ts",

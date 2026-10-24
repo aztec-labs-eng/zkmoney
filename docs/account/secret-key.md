@@ -35,6 +35,7 @@ engineers who don't need the full harness context.
 - [Known PRF issues](#known-prf-issues)
 - [Supported passkey providers](#supported-passkey-providers)
 - [Security keys (YubiKey)](#security-keys-yubikey)
+- [Backup passkeys](#backup-passkeys)
 - [Missing PRF and the orphan-passkey gotcha](#missing-prf-and-the-orphan-passkey-gotcha)
 - [Recovery: verify-before-commit](#recovery-verify-before-commit)
 - [Where the MSK lives at rest](#where-the-msk-lives-at-rest)
@@ -400,8 +401,10 @@ wallet does not promise one. A phone's creation names its own passkey and a secu
 A security key is told from a phone at creation by those transports: another device's answer listing
 only physical transports (USB, NFC, Bluetooth, smart card) is a key, skips the backup gate because
 it holds the only copy by design, must still return PRF, and binds `first` like any cross-device
-answer. Anything less certain — a transport the wallet does not know, an empty list, no list at all
-— counts as a phone and meets the gate. An assertion carries no transports, so at sign-in a passkey
+answer. An empty list beside an id attested as all zeros is also a key: that is the shape Chrome
+reported for a Trezor under `none` attestation (2026-10-21), and the rule is a compatibility
+heuristic bounded by the browsers measured. Anything less certain — a transport the wallet does not
+know, no list at all, an empty list beside a reported id — counts as a phone and meets the gate. An assertion carries no transports, so at sign-in a passkey
 from another device that cannot be backed up is accepted when PRF works and the anchors below decide
 what, if anything, it opens; the device's own answer is still refused. That same answer shape
 (another device, no backup) is what a browser that never created the key has to go on, so every
@@ -680,12 +683,19 @@ detect-and-fail-closed**.
 | **Google Password Manager**                                         | ✅ Supported             | With an iPhone, the account's value is `G(K²(C))` on both routes: `second` in the phone's browser, `first` over QR. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), which on the web only touches a sign-in on this computer: a copy that has not arrived answers nothing, and the user picks the phone instead. An Android-made passkey read back the same on a Windows PC's own copy and over QR in one run (2026-10-09); over QR an Android phone returns its own pair, so a phone-made account is found in `second`. |
 | **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. On a computer its browser extension returns **PRF**: a laptop sign-in through it opened a phone-made account on staging (2026-09-18, 2026-10-12), and a Mac extension, an Android app and an iPhone app returned the same pair for one passkey (2026-10-12). Its Windows app, answering in the Windows passkey window, returns **no PRF** (2026-10-10). On a Mac the macOS passkey sheet with 1Password as its provider returned PRF on a wallet sign-in (2026-10-07) and, in Safari 26.4, a creation with both slots that the same Mac read back (2026-10-13); the Safari extension's creation read the same on an Android phone and an iPhone the same day. In Firefox 153 (2026-10-15, production's related origin) the sheet made a passkey with both slots that the same Mac read back and an iPhone's 1Password read over QR. The Safari sheet's phone read is a release gate; Chromium reaching the sheet is unmeasured. The Mac-browser reads without PRF recorded in 2026-06 and on 2026-10-08 were a harness misread. A laptop sign-in lets either surface answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
 | **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
-| **Proton Pass / LastPass**                                          | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
-| **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
+| **FIDO2 security keys (Trezor)**                                    | 🧪 Measured              | Measured on the key probe from Mac Chrome 155 on 2026-10-21, not signed up in the wallet yet. The Trezor answers as another device with **no transports**, an all-zero attested AAGUID, BE false and PRF on the chained assertion; that shape is admitted as a key. Safe 3, Safe 5, Safe 7 and Model T on universal firmware should behave the same; the Model One and Bitcoin-only firmware make no passkey — see [below](#security-keys-yubikey). |
+| **FIDO2 security keys (Ledger)**                                    | ❌ Cannot sign up        | Ledger's Security Key app makes no resident (discoverable) passkey, and every wallet creation asks for one, so no Ledger model can hold a zk.money passkey, first or backup — see [below](#security-keys-yubikey). |
+| **Proton Pass**                                                     | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on every OS but iOS, after its browser extension in Chrome on a Mac and its Android app each gave the same PRF on a read naming the passkey as at creation (2026-10-22); its iOS app returns no PRF — see [Backup passkeys](#backup-passkeys). |
+| **LastPass**                                                        | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
+| **Bitwarden, Dashlane, NordPass**                                   | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
+| **Samsung Pass**                                                    | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on Android, after it gave the same PRF on a read naming the passkey as on the read after creation (Chrome, 2026-10-22) — see [Backup passkeys](#backup-passkeys).                                                                      |
 | **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed) | Unmeasured → fail closed. Windows Hello is also device-bound and would fail the backup gate.                                                                                                                                                                                                                                  |
 
 The refusal names the provider when its id is known (the display-name table in `@obsidion/passkey-web`
 is best-effort; an unrecognized id yields generic copy) and steers the user to a supported one.
+
+This table is the first passkey's. A backup passkey admits a wider set; see
+[Backup passkeys](#backup-passkeys).
 
 ---
 
@@ -705,6 +715,25 @@ What's true about the security-key path on the web:
   sheet opens, so a key already plugged in is never detected. Earlier, off the web, `prf-compat`
   tester `loud-ember` round-tripped a YubiKey 5 NFC on **iOS 26.4+**, matching on the once-hashed
   value.
+- **Which hardware wallets:** the model tables, from Trezor's and Ledger's own documentation and
+  firmware, are in `prf-compat`'s device catalog
+  ([`docs/fido2-security-key-devices.md`](https://github.com/obsidionlabs/prf-compat-v2/blob/main/docs/fido2-security-key-devices.md),
+  §8). Not every model is tested; a row says what the vendor documents and what the wallet's
+  request needs.
+- **Measured, not yet signed up (2026-10-21):** a **Trezor** on Mac Chrome 155 (macOS 26.4.1)
+  answers as another device with no transports, an all-zero attested AAGUID, BE false and 32 bytes
+  of PRF on the chained assertion (the `prf-compat` key probe). The wallet reads that shape as a key
+  (below); a wallet sign-up with it is still owed. Safe 3, Safe 5, Safe 7 and Model T on universal
+  firmware should behave the same. The Model One is U2F only and Bitcoin-only firmware leaves the
+  passkey app out, so neither makes a passkey.
+- **Cannot sign up: Ledger.** Ledger's Security Key app makes no resident (discoverable) passkey:
+  Ledger's support page says so, and the app refuses the request. Every wallet creation asks for one
+  (`residentKey: "required"`), so no Ledger model can hold a zk.money passkey, first or backup. A
+  Nano X on Mac Chrome 155 (macOS 26.5.1, 2026-10-21) made a passkey on the key probe only through
+  its non-discoverable opt-out, after two refused creates, and then gave 32 bytes of PRF on the
+  chained assertion and the same PRF on a pinned read; the wallet has no such opt-out. Resident
+  passkeys, if Ledger ships them, sit in app storage that an app or OS update wipes, after which the
+  passkey stops answering, so turning them on would not make a Ledger safe to admit.
 - **Two gestures at create.** CTAP2 `hmac-secret` (FIDO 2.1) only evaluates PRF on _assertion_ — at
   create it just provisions the secret. So a security-key signup is **create → immediate chained
   assertion** (touch + PIN twice), not one tap. (Only YubiKey fw 5.8's `hmac-secret-mc` returns PRF
@@ -713,10 +742,13 @@ What's true about the security-key path on the web:
 - **UV must stay `required`.** `hmac-secret` keeps two secrets keyed on whether the assertion did
   user verification — same key + different UV ⇒ different PRF. Every ceremony pins
   `userVerification: "required"`; never relax it.
-- **The class comes from the transports, not the AAGUID.** A cross-device answer listing only
-  physical transports is a key; the YubiKey 5 AAGUID set is then a best-effort **device-acceptance**
-  gate (a manager id on a key, or a key id on a phone passkey, is refused), not the fund-safety
-  oracle. Chromium zeros every roaming key's id, so an absent id passes.
+- **The class comes from the transports, then the AAGUID.** A cross-device answer listing only
+  physical transports is a key. An empty list beside an id attested as all zeros is also a key —
+  the shape Chrome reported for a Trezor, a heuristic bounded by the browsers measured — while an
+  empty list beside a reported id stays a phone.
+  The YubiKey 5 AAGUID set is then a best-effort **device-acceptance** gate (a manager id on a key,
+  or a key id on a phone passkey, is refused), not the fund-safety oracle. Chromium zeros every
+  roaming key's id, so an absent id passes.
 - **A key that answers with no PRF** gets its own refusal (`SecurityKeyNoPrfError`) rather than the
   "pick another provider" copy. Known causes: an iPhone below iOS 26.4 as the browser, a YubiKey
   Bio, an Android below the Play Services floor. None is detectable before the credential is
@@ -733,6 +765,79 @@ What's true about the security-key path on the web:
   1Password and the phone, and a phone's own sign-up button, carry no loss warning: a laptop that
   picks a key inside the browser's prompt under one of those options, and a phone that picks one in
   its browser's sheet, are not warned before the ceremony.
+
+---
+
+## Backup passkeys
+
+An account can hold a backup passkey beside its first one. The backup's PRF opens an envelope that
+holds the master key; it never derives the master key itself. So it only has to give the same PRF
+back when the same manager reads it again, and that changes which rules apply
+(`backupAdmission.ts`, `runBackupPasskeyCreation` in `drivers.ts`).
+
+- **What does not apply.** The backup gate, the route rules and the slot rule above. A device-bound
+  passkey and a laptop's own passkey are fine: the envelope records the slot the backup used, and
+  the same manager evaluates the same salt again. The slot is the route's preferred one when it
+  holds a value, else the other; a one-salt provider is fine.
+- **What does.** A PRF on this device, from a response whose user-verified flag is set.
+  `hmac-secret` keeps a separate secret for reads without user verification, so a value read without
+  it would not come back on a verified read. A creation that returns a PRF must carry the flag
+  itself, with no second prompt. Only a creation with no PRF chains one assertion, held to the
+  credential just made; that assertion's PRF and flag decide.
+- **Who is admitted.** The first passkey's managers (iCloud Keychain, Google Password Manager,
+  1Password) and any security key whose id names no manager, a wider set than the first passkey's
+  YubiKey 5 ids. An absent or all-zero id passes, as for the first passkey. Windows Hello, Proton
+  Pass and Samsung Pass are candidates in `BACKUP_CANDIDATES`, each with the OS families its
+  measurement covers (Windows Hello: Windows; Proton Pass: every OS but iOS; Samsung Pass:
+  Android) and a `measured` flag. A candidate passes only when its flag is set, the answer came from
+  this device's own manager (`platform`), and the requesting browser reports one of those OS
+  families. The measurement is the wallet's backup request made and read back on `prf-compat`'s
+  `/backup` page (related origins are not part of it); when it passes, setting the flag is a
+  one-line change. **Proton Pass is measured on macOS and Android and admitted on every OS but
+  iOS** (2026-10-22): its browser extension in Chrome 155 on macOS 26.4.1, and its Android app in
+  Chrome 155 on Android 16 (Pixel 7 Pro), each returned 32 bytes in both slots at creation,
+  user-verified and backup-eligible, and a read naming the passkey returned the same pair. Its iOS
+  app (iOS 27.0.1, Chrome) made the passkey but returned no PRF at creation or on the read after
+  it, so iOS is left out: Proton's answer there is refused right after creation, with no second
+  prompt. The extension on Windows and Linux is unmeasured. **Samsung Pass is measured on
+  Android** (2026-10-22): in Chrome 155 on Android 17 (a Galaxy SM-F971B) it made the passkey
+  user-verified and backup-eligible with no PRF at creation, the chained assertion returned 32 bytes
+  in both slots, and a read naming the passkey returned the same pair. Samsung Internet is
+  unmeasured. **Windows Hello is measured on Windows** (2026-10-23): in Chrome 155 on Windows 11
+  its hardware authenticator made the passkey user-verified and device-bound, returned 32 bytes at
+  creation with no second prompt, and a read naming the passkey and a discoverable read each
+  returned the same value. Other browsers on Windows are unmeasured.
+- **Steering.** The add request asks for no attachment, since asking for this device would hide
+  security keys in browsers that ignore hints, and names `client-device` and `security-key`, never
+  `hybrid`. With a security key named, 1Password's extension stands aside, so on Windows a 1Password
+  backup comes from its Windows app, which returns no PRF ([Known PRF issues](#known-prf-issues)
+  #3), and is refused as `no-prf`. A manager's answer that arrives over QR despite the hints is
+  admitted if it passes the rest; a candidate's never is.
+- **Proton Pass and the page-start lock.** On Chromium the page-start lock restores the browser's own
+  `create` and `get` over Proton Pass's extension wrapper, and `/backup` runs no such lock. So the
+  admission takes effect only where Proton's answer still reaches the wallet page: in Chromium,
+  where the lock displaces the extension, the browser's own prompt answers instead, and Proton has
+  no system provider on a Mac or on Linux. On Android the app answers as the system's passkey
+  provider, which the lock does not touch.
+- **Same manager.** A backup in the first passkey's manager is allowed: every user handle ends in 16
+  random bytes, so it can never replace the first passkey. `sameBackupManager` tells a screen when
+  the two share a manager, for its copy. It is never true for a security key, since two keys of one
+  model share an id.
+- **Refusals.** Each is a `BackupPasskeyRefusedError` with a `kind`: `provider`, `no-prf`,
+  `key-no-prf`, `unverified` or `other-credential`. The credential is forgotten and the error marked
+  written, as for the first passkey. Unlike the first passkey, a backup the browser saved but the
+  ceremony could not read is forgotten too: the ceremony hands the driver its id through `onWritten`.
+  `provider` and `no-prf` name the manager that answered, and two cases have copy of their own.
+  Proton Pass refused on iOS says its iPhone app can't make a backup passkey and points at iCloud
+  Keychain and 1Password. Windows Hello with no PRF: by reports, not Microsoft's documentation, it
+  returns key material only on Windows 11 24H2 or 25H2 with the February 2026 update (KB5077181,
+  builds 26100.7840 and 26200.7840) or later, and often only on the read after creation. Where
+  Client Hints say Windows 10 (`windowsReleaseFromHints`: Windows' `platformVersion` is 13 or more on
+  Windows 11) the copy says Windows Hello can't make one there; otherwise, Firefox included, whose
+  user-agent string says "Windows NT 10.0" on both, it says to update Windows. Both name the other
+  managers, and say where to remove a passkey the manager kept, since a refused creation leaves one.
+- **Telemetry.** One `backup_passkey_add` per add attempt and one `backup_passkey_sign_in` per sign-in
+  with a backup passkey; [dashboards.md](../analytics/dashboards.md) lists their props.
 
 ---
 
@@ -898,8 +1003,9 @@ What bounds it:
 - **The AAGUID is a self-reported hint** under `attestation: "none"`, absent on assertions and
   withheld by some browsers — adequate as steering, not a cryptographic control;
   `attestation: "direct"` (x5c chain) is the lever if it ever needs to be one.
-- **Security-key evidence is n=1** (one `prf-compat` tester, one YubiKey 5 firmware, not on the
-  web) — see the security-keys section.
+- **Security-key evidence is thin** — one YubiKey 5 NFC signed up on the web and a Trezor measured
+  by the key probe but not yet signed up; no Ledger can make the wallet's passkey — see the
+  security-keys section.
 
 ---
 
@@ -911,9 +1017,10 @@ What bounds it:
 | `K(x)` contextualize, both salts, Aztec-free MSK reduction                                     | [`passkey-web/src/policy/derivation.ts`](../../packages/passkey-web/src/policy/derivation.ts); pinned to sdk's `Fr` derivation in [`sdk mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                        |
 | Route → slot, route rules, security-key class, transports and hints                            | [`passkey-web/src/policy/slotRule.ts`](../../packages/passkey-web/src/policy/slotRule.ts)                                                                                                                                                                                                                             |
 | Laptop creation: which laptops may create on their own manager, with which, and the withdrawals | [`passkey-web/src/policy/laptopCreation.ts`](../../packages/passkey-web/src/policy/laptopCreation.ts)                                                                                                                                                                                                                 |
+| Backup passkeys: admitted providers, candidates, slot, same-manager, telemetry facts            | [`passkey-web/src/policy/backupAdmission.ts`](../../packages/passkey-web/src/policy/backupAdmission.ts); events in [`backupPasskeyTelemetry.ts`](../../packages/web-wallet/src/lib/backupPasskeyTelemetry.ts)                                                                                                       |
 | Backup / PRF gates, both-slot candidates, preferred slot                                        | [`passkey-web/src/policy/evidence.ts`](../../packages/passkey-web/src/policy/evidence.ts)                                                                                                                                                                                                                             |
 | Provider allowlist, display names, refusal kind                                                | [`passkey-web/src/policy/passkeyProviders.ts`](../../packages/passkey-web/src/policy/passkeyProviders.ts)                                                                                                                                                                                                             |
-| Creation and sign-in ceremony sequences (chained assertion, key cleanup)                        | [`passkey-web/src/policy/drivers.ts`](../../packages/passkey-web/src/policy/drivers.ts)                                                                                                                                                                                                                               |
+| Creation, backup creation and sign-in sequences (chained assertion, key cleanup)                | [`passkey-web/src/policy/drivers.ts`](../../packages/passkey-web/src/policy/drivers.ts)                                                                                                                                                                                                                               |
 | Device posture, desktop floors, phone-reach probe, typed refusals and copy                      | [`devicePosture.ts`](../../packages/passkey-web/src/policy/devicePosture.ts), [`passkeyCapabilities.ts`](../../packages/passkey-web/src/policy/passkeyCapabilities.ts), [`passkeyErrors.ts`](../../packages/passkey-web/src/policy/passkeyErrors.ts), [`refusalCopy.ts`](../../packages/passkey-web/src/policy/refusalCopy.ts) |
 | WebAuthn wrapper (both salts, attachment, hints, transports)                                   | [`passkey-web/src/ceremony/passkeyCeremony.ts`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts)                                                                                                                                                                                                           |
 | Wallet: anchors, identity map, plain-text MSK cache, proved restore                             | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`WebPasskeyIdentityMap.ts`](../../packages/web-wallet/src/platform/auth/WebPasskeyIdentityMap.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
@@ -934,7 +1041,8 @@ What bounds it:
   - `docs/passkey-provider-restriction.md` — why a provider can't be forced; the AAGUID taxonomy.
   - `docs/handling-missing-prf.md` — absence vs inconsistency; the orphan-passkey gotcha; solo-root
     rules.
-  - `docs/fido2-security-key-devices.md` — YubiKey proof, the iOS 26.4 floor, the device catalog.
+  - `docs/fido2-security-key-devices.md` — YubiKey proof, the iOS 26.4 floor, the device catalog;
+    the Trezor and Ledger model tables are in `prf-compat-v2`'s copy (§8).
   - `docs/obsidion-wallet-prf-remediation.md` — the dual-salt + slot-pick remediation brief this
     implements.
 - **`prf-compat-v2` study**

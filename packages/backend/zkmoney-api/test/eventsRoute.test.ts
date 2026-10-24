@@ -3,7 +3,14 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { ONBOARDING_EVENT_PROPS, createEventsRouter } from "../src/routes/events.js"
+import {
+  FORWARDED_PROPS,
+  ONBOARDING_EVENT_PROPS,
+  PASSKEY_CEREMONY_ENUM_PROPS,
+  STORED_ONLY_PROPS,
+  WALLET_USAGE_EVENTS,
+  createEventsRouter,
+} from "../src/routes/events.js"
 import type { Pool } from "../src/db/pool.js"
 import { PosthogForwarder } from "../src/posthog/forwarder.js"
 
@@ -831,6 +838,92 @@ describe("POST /events", () => {
     } finally {
       await new Promise<void>((resolve) => server2.close(() => resolve()))
     }
+  })
+
+  describe("backup passkey events", () => {
+    const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    const aaguid = "11111111-2222-3333-4444-555555555555"
+    const capture = vi.fn()
+    const backupApp = express()
+    backupApp.use(express.json())
+    backupApp.use("/events", createEventsRouter(pool, { capture } as unknown as PosthogForwarder))
+    let backupServer: Server
+    let backupUrl: string
+
+    beforeAll(async () => {
+      await new Promise<void>((resolve) => {
+        backupServer = backupApp.listen(0, () => resolve())
+      })
+      backupUrl = `http://127.0.0.1:${(backupServer.address() as AddressInfo).port}/events`
+    })
+    afterAll(() => new Promise<void>((resolve) => backupServer.close(() => resolve())))
+    beforeEach(() => capture.mockClear())
+
+    const postBackup = (body: Record<string, unknown>) =>
+      fetch(backupUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      })
+
+    it("stores every prop, the id included, and forwards every prop but the id", async () => {
+      const props = {
+        outcome: "refused",
+        provider: "other",
+        device_bound: true,
+        prf_at_create: false,
+        reason: "provider",
+        aaguid,
+      }
+      for (const event of ["backup_passkey_add", "backup_passkey_sign_in"]) {
+        query.mockClear()
+        capture.mockClear()
+        const res = await postBackup({
+          event,
+          session_id: sid,
+          platform: "web",
+          app_version: "dev",
+          props,
+        })
+        expect(res.status).toBe(204)
+        const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+        expect(params[0]).toBe(event)
+        expect(JSON.parse(String(params[5]))).toEqual(props)
+        const { aaguid: _stored, ...forwarded } = props
+        expect(capture).toHaveBeenCalledWith({
+          event,
+          distinctId: sid,
+          properties: { ...forwarded, platform: "web", app_version: "dev" },
+        })
+      }
+    })
+
+    it("forwards every outcome, provider and refusal reason a backup event sends", async () => {
+      const outcomes = ["succeeded", "cancelled", "refused", "failed"]
+      const providers = [...PASSKEY_CEREMONY_ENUM_PROPS.get("provider")!]
+      const reasons = ["provider", "no-prf", "key-no-prf", "unverified", "other-credential"]
+      const sent = [
+        ...outcomes.map((outcome) => ({ outcome })),
+        ...providers.map((provider) => ({ provider })),
+        ...reasons.map((reason) => ({ reason })),
+      ]
+      for (const props of sent) {
+        capture.mockClear()
+        await postBackup({ event: "backup_passkey_add", session_id: sid, props })
+        expect(capture.mock.calls[0]![0].properties).toEqual(props)
+      }
+    })
+
+    it("names stored-only props that no export rule could forward", () => {
+      expect([...STORED_ONLY_PROPS.keys()].sort()).toEqual([
+        "backup_passkey_add",
+        "backup_passkey_sign_in",
+      ])
+      for (const [event, keys] of STORED_ONLY_PROPS) {
+        expect(WALLET_USAGE_EVENTS.has(event), event).toBe(true)
+        for (const key of keys) expect(FORWARDED_PROPS, `${event}.${key}`).not.toHaveProperty(key)
+      }
+    })
   })
 
   describe("passkey_ceremony", () => {

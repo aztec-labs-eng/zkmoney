@@ -13,6 +13,7 @@ import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
   ONBOARDING_EVENT_PROPS,
+  STORED_ONLY_PROPS,
   WALLET_USAGE_EVENTS,
   sanitizeForwardedProps,
 } from "../../backend/zkmoney-api/src/routes/events"
@@ -197,6 +198,8 @@ describe("wallet analytics against the export allowlists", () => {
     for (const sent of props) {
       // Passkey results carry their own vocabulary, projected by the passkey export.
       if (sent.event === "passkey_ceremony") continue
+      // Kept in Postgres only, by design.
+      if (!sent.onboarding && STORED_ONLY_PROPS.get(sent.event)?.has(sent.key)) continue
       const spec = (sent.onboarding ? ONBOARDING_EVENT_PROPS.get(sent.event) : FORWARDED_PROPS)?.[
         sent.key
       ]
