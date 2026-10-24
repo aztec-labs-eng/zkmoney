@@ -2382,6 +2382,9 @@
   .ww-home__phone-actions .zkm-quick-action {
     min-width: 0;
   }
+  .ww-home__phone-actions .zkm-quick-action--disabled .zkm-quick-action__tile {
+    opacity: 0.35;
+  }
   /* "Add to Savings" and "Move to Main Account" run to two lines in a four-up row. */
   .ww-home__phone-actions .zkm-quick-action__caption {
     text-align: center;
@@ -6108,6 +6111,10 @@
 }
 .ww-frozen-exit > * {
   width: 100%;
+  box-sizing: border-box;
+}
+.ww-frozen-exit .ww-withdraw__warning {
+  text-align: left;
 }
 .ww-frozen-exit > svg,
 .ww-frozen-exit > .ww-frozen-exit__eyebrow,
