@@ -303,27 +303,27 @@ export async function frozenSourceSummary(o: {
     AztecAddress.fromStringUnsafe(o.tuple.l2Token),
   )
   const token = await tokenService.getTokenContract()
+  // Inputs resolve before any read starts, so a failing input leaves no read unhandled.
+  const resolveSpendMetadata = await o.account.makeSpendMetadataResolver()
+  const escrows = (await o.escrows?.()) ?? []
+  const depositMetadata = await (
+    await o.account.makeDepositSpendMetadataResolver()
+  )(o.account.getAddress())
+  const descriptors = await o.depositDescriptors()
   const [notes, links, deposits] = await Promise.all([
     readRefundableFrozenNotes({
       portal,
       token,
       node: o.wallet.node,
       owner: o.account.getAddress(),
-      resolveSpendMetadata: await o.account.makeSpendMetadataResolver(),
+      resolveSpendMetadata,
     }),
-    readRefundableEscrowNotes({
-      portal,
-      token,
-      node: o.wallet.node,
-      escrows: (await o.escrows?.()) ?? [],
-    }),
+    readRefundableEscrowNotes({ portal, token, node: o.wallet.node, escrows }),
     readRefundableFrozenDeposits({
       portal,
       node: o.wallet.node,
-      depositMetadata: await (
-        await o.account.makeDepositSpendMetadataResolver()
-      )(o.account.getAddress()),
-      descriptors: await o.depositDescriptors(),
+      depositMetadata,
+      descriptors,
     }),
   ])
   return {
