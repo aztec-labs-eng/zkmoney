@@ -86,6 +86,7 @@ done
 [ "${no_previous_generation}" = false ] || [ "${bootstrap_generation}" = true ] ||
   die "--no-previous-generation requires --bootstrap-generation"
 export PLYG_NODE_OVERRIDE="${NODE_URL:-}"
+export PLYG_ARCHIVE_NODE_OVERRIDE="${V5_ARCHIVE_NODE_URL:-}"
 source "${REPO_ROOT}/.github/scripts/target-env.sh" "${target}"
 target="${TARGET}"
 target_file="${TARGET_FILE}"

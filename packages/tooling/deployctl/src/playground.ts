@@ -118,6 +118,9 @@ function seed(target: ResolvedTarget): void {
     let fallback = typeof entry.default === "object" ? entry.default.dev : entry.default
     if (path === "common/AZTEC_NODE_URL" && target.generation !== "v5") fallback = undefined
     const shared = defaults[`${target.generation}/${path}`] ?? defaults[path]
+    if (source.startsWith("generate:")) {
+      generated[path] = current[`generated/${path}`] ?? current[path] ?? generate(source)
+    }
     let value: string | undefined = overrides[path]
     let origin = "override"
     if (source.startsWith("mirror:")) {
@@ -125,29 +128,31 @@ function seed(target: ResolvedTarget): void {
       if (value !== undefined && value !== mirrored) throw new Error(`Override differs from mirror source: ${path}`)
       value = mirrored
       origin = source
-    } else if (value === undefined && source.startsWith("generate:")) {
-      value = current[`generated/${path}`] ?? current[path] ?? generate(source)
-      generated[path] = value
-      origin = current[`generated/${path}`] === undefined && current[path] === undefined ? "generated" : "saved"
     } else if (value === undefined) {
       value = shared
       origin = "shared default"
-      if (value === undefined && path === "common/AZTEC_NODE_URL") value = target.nodeUrl
-      if (value === undefined && path === "web-wallet/V5_ARCHIVE_NODE_URL") value = target.v5ArchiveNodeUrl
-      if (value === undefined && source.startsWith("secretsmanager:")) {
-        const secret = source.slice("secretsmanager:".length).replace("{generation}", target.generation)
-        value = aws(target, "secretsmanager", "get-secret-value", { SecretId: secret }).SecretString
-        origin = `Secrets Manager: ${secret}`
+      if (value === undefined && generated[path] !== undefined) {
+        value = generated[path]
+        origin = current[`generated/${path}`] === undefined && current[path] === undefined ? "generated" : "saved"
       }
-      value ??= fallback
+      if (value === undefined) {
+        if (path === "common/AZTEC_NODE_URL") value = target.nodeUrl
+        if (path === "web-wallet/V5_ARCHIVE_NODE_URL") value = target.v5ArchiveNodeUrl
+        origin = "target default"
+      }
+      if (value === undefined) {
+        value = fallback
+        origin = "manifest default"
+      }
     }
     const nodeOverride = process.env.PLYG_NODE_OVERRIDE ?? process.env.NODE_URL
     if (path === "common/AZTEC_NODE_URL" && nodeOverride) {
       value = nodeOverride
       origin = "node override"
     }
-    if (path === "web-wallet/V5_ARCHIVE_NODE_URL" && process.env.V5_ARCHIVE_NODE_URL) {
-      value = process.env.V5_ARCHIVE_NODE_URL
+    const archiveOverride = process.env.PLYG_ARCHIVE_NODE_OVERRIDE ?? process.env.V5_ARCHIVE_NODE_URL
+    if (path === "web-wallet/V5_ARCHIVE_NODE_URL" && archiveOverride) {
+      value = archiveOverride
       origin = "archive override"
     }
     if (value === "" || value === "REPLACE") throw new Error(`Empty or unseeded playground setting: ${path}`)

@@ -27,6 +27,7 @@ layers=()
 [ "${#layers[@]}" -eq 0 ] || "${HERE}/publish-manifest.sh" preflight "${TARGET}" "${layers[@]}"
 
 export PLYG_NODE_OVERRIDE="${NODE_URL:-}"
+export PLYG_ARCHIVE_NODE_OVERRIDE="${V5_ARCHIVE_NODE_URL:-}"
 source "${HERE}/target-env.sh" "${TARGET}"
 if [ -n "${TARGET_DEPLOYMENT}" ]; then
   iac/scripts/seed-secrets.sh "${TARGET}"
