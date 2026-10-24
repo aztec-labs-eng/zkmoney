@@ -6,6 +6,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
 import { SipaIntent, setResolverOperator } from "@oxide/l1-contracts"
 import {
@@ -40,6 +41,7 @@ import { buildClaimSponsorPayload } from "../../../sdk/src/feePaymentMethod/inde
 import { claimFpcSponsoredFee } from "../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js"
 import { readDepositFee } from "../../../sdk/src/services/sipaClaim.js"
 import { readDepositMessageKey, readSweepEvents } from "../../../sdk/test/utils/sipaSweeps.js"
+import { readPortalDeposits } from "../../../sdk/src/services/sipaChain.js"
 import {
   migrationDepositCalls,
   resolveMigrationDeposit,
@@ -605,6 +607,14 @@ describe("funded metadata migration through the real relayer", () => {
           await restarted.load()
           return { fundsService, restarted }
         }
+        const fundsRemaining = async () => {
+          const out: MigrationFundingBatch[] = []
+          for (let i = 0; ; i++) {
+            const batch = await fundsBatches.get(`remaining-${i}`)
+            if (!batch) return out
+            out.push(batch)
+          }
+        }
         let { restarted: funds } = await fundsRun()
         await funds.advance(true)
         expect(funds.getSnapshot()?.error).toBeUndefined()
@@ -620,12 +630,23 @@ describe("funded metadata migration through the real relayer", () => {
             await relayer!.restart()
             ;({ restarted: funds } = await fundsRun())
           }
+          // The sandbox builds no empty block, so a deposit that lands after the last claim waits for a warp.
+          for (const batch of await fundsRemaining()) {
+            if (!batch.direct || !batch.broadcastTx || batch.received) continue
+            const landed = await readPortalDeposits(
+              publicClient,
+              [d.tokenPortal],
+              [batch.direct.recipientCommitment],
+              BigInt(batch.fromBlock),
+              await publicClient.getBlockNumber({ cacheTime: 0 }),
+            )
+            for (const { key } of landed)
+              await waitForSandboxL1ToL2Message(wallet.node, Fr.fromHexString(key))
+          }
           return undefined
         }, 900_000)
         const ids: string[] = []
-        for (let i = 0; ; i++) {
-          const batch = await fundsBatches.get(`remaining-${i}`)
-          if (!batch) break
+        for (const batch of await fundsRemaining()) {
           if (batch.abandoned) continue
           // Every frozen batch is a direct deposit: no SIPA, no tip.
           expect(batch.direct).toBeDefined()
