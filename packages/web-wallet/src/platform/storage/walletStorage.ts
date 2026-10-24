@@ -479,6 +479,42 @@ async function readOtherDatabases(key: string, strict: boolean): Promise<string[
   return values
 }
 
+/** One other rollup's database, loaded whole. */
+export interface OtherDatabase {
+  version: string
+  state: ReadonlyMap<string, string>
+}
+
+/**
+ * Reads every other rollup's database whole, handing each to `read` while it is open. A database
+ * another document holds or one that fails to read is skipped, or with `strict` fails the read, as
+ * `readFromOtherDatabases`. Reads run one at a time with the other work on those databases.
+ */
+export function loadFromOtherDatabases<T>(
+  read: (db: OtherDatabase) => T,
+  opts: { strict?: boolean } = {},
+): Promise<T[]> {
+  return onOtherDatabases(async () => {
+    if (!walletStoreIsPersistent()) return []
+    const others = (await store.backend.list()).filter((version) => version !== store.version)
+    const results: T[] = []
+    for (const version of others) {
+      let db: WalletDb | undefined
+      try {
+        db = await store.backend.open(version, true)
+        results.push(read({ version, state: (await db.load()).state }))
+      } catch (error) {
+        if (opts.strict) throw error
+        if (!isWalletOpenElsewhere(error))
+          console.warn(`[wallet-store] could not read wallet_${version}:`, error)
+      } finally {
+        await db?.close().catch(() => {})
+      }
+    }
+    return results
+  })
+}
+
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
 export async function leavePage(url: string, replace = false): Promise<void> {
   await flushForExit()
