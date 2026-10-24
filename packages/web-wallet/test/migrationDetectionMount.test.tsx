@@ -1030,6 +1030,61 @@ describe("MigrationDetectionMount — frozen sources", () => {
       expect(calls.map(([which]) => which)).toEqual(expect.arrayContaining(["a", "b"]))
     })
 
+    it("leaves a followed source out of the queue when the other run is continued", async () => {
+      withTokenService()
+      // `a` arrives and is followed at boot; `b` stopped and is offered.
+      h.keyFor = (portal) => (portal === a.portal ? "migration-a" : "migration-b")
+      const records: Record<string, object> = {
+        "migration-a": { plan: "signed-plan", phase: "arriving" },
+        "migration-b": { plan: "signed-plan", phase: "recovering" },
+      }
+      const read = webStorage.getItem.bind(webStorage)
+      const saved = vi
+        .spyOn(webStorage, "getItem")
+        .mockImplementation(async (key) =>
+          key in records ? JSON.stringify(records[key]) : read(key),
+        )
+      restore = () => {
+        saved.mockRestore()
+        h.keyFor = undefined
+      }
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: {
+          portal: historic.portal,
+          load: async () => {},
+          getSnapshot: () => null,
+          subscribe: () => () => {},
+        },
+        service: {
+          quote: async () => ({ movable: 30n * DAI, stranded: 0n, waiting: 0n }),
+          needsMigration: async () => false,
+        },
+      }))
+      // The follow of `a` observes until the mount ends; a user's pass runs through.
+      h.runMetadata.mockImplementation(async (_controller, options) =>
+        options.observeOnly
+          ? new Promise((resolve) => options.signal.addEventListener("abort", () => resolve(null)))
+          : { plan: "signed-plan", phase: options.prepareOnly ? "broadcasting" : "arriving" },
+      )
+      h.probe.mockResolvedValue({
+        current,
+        historic: [a, b],
+        residuals: [
+          frozen({ tuple: a as never, sweptDeposits: 1 }),
+          frozen({ tuple: b as never, sweptDeposits: 1 }),
+        ],
+        pendingWithdrawals: 0,
+      })
+      await render()
+      expect(button("Continue upgrade")).toBeDefined()
+      await act(async () => button("Continue upgrade")!.click())
+      const ran = h.runMetadata.mock.calls
+        .filter(([, options]) => !options.observeOnly)
+        .map(([controller]) => (controller as { portal: string }).portal)
+      expect(ran).toContain(b.portal)
+      expect(ran).not.toContain(a.portal)
+    })
+
     it("quotes again once a run stops, not from before it", async () => {
       const stranded: { b?: bigint } = {}
       const { record } = await resume("recovering", { a: 30n, b: 50n }, stranded)

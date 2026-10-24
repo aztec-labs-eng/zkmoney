@@ -863,6 +863,7 @@ export function MigrationDetectionMount() {
                 !r.incomplete &&
                 holdsFunds(r) &&
                 r.tuple.portal.toLowerCase() !== source.portal.toLowerCase() &&
+                !followed(r) &&
                 quoteOf(r)?.movable,
             )
             .map((r) => r.tuple),
