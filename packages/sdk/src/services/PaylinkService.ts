@@ -17,6 +17,7 @@ import {
   type SponsoredTeeOperationArgs,
 } from "./sponsoredTeeOperation.js"
 import { MAX_SPONSORED_CALLS } from "../feePaymentMethod/sponsoredCall.js"
+import { sponsoredAccounts } from "./sponsoredAccounts.js"
 import { claimFpcPolicySponsorsAnyCall } from "../feePaymentMethod/claimSponsoredCall.js"
 import {
   type ClaimSponsorContext,
@@ -1347,6 +1348,7 @@ export class PaylinkService extends ServiceBase {
       [intentHash],
       { chainId, version },
     )
+    const paying = sponsoredAccounts(sponsor, user)
     const op = await buildSponsoredTeeOperation(
       {
         wallet: this.wallet,
@@ -1359,7 +1361,7 @@ export class PaylinkService extends ServiceBase {
         fpcArtifact,
         railId: sponsor.railId,
         policy: sponsor.policy,
-        user,
+        ...paying.args,
         tokenContract: token,
         signer: this.getTeeSigner(),
         operations: [
@@ -1379,10 +1381,11 @@ export class PaylinkService extends ServiceBase {
         ...(args.voucher
           ? {
               teeUnsignedInteractions: [
+                // The gift spends a use of the payer's subscription.
                 giftVoucherInteraction(
                   this.wallet,
                   sponsor,
-                  user,
+                  paying.args.user,
                   instance.address,
                   args.voucher.railId,
                 ),
@@ -1400,7 +1403,7 @@ export class PaylinkService extends ServiceBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
@@ -1716,8 +1719,9 @@ export class PaylinkService extends ServiceBase {
           intentHashes,
           { chainId, version },
         )
+    const paying = sponsoredAccounts(sponsor, user)
     // The voucher is the escrow's note, so the escrow pays; the account still authorizes its calls.
-    const payer = options?.voucher ? instance.address : user
+    const payer = options?.voucher ? instance.address : paying.args.user
     const op = await buildSponsoredTeeOperation(
       {
         wallet: this.wallet,
@@ -1765,7 +1769,10 @@ export class PaylinkService extends ServiceBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [
+        ...(options?.voucher ? [user] : paying.scopes),
+        ...op.sendOpts.additionalScopes,
+      ],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
@@ -1819,6 +1826,7 @@ export class PaylinkService extends ServiceBase {
       [refundIntentHash],
       { chainId, version },
     )
+    const paying = sponsoredAccounts(sponsor, user)
     const op = await buildSponsoredTeeOperation(
       {
         wallet: this.wallet,
@@ -1831,7 +1839,7 @@ export class PaylinkService extends ServiceBase {
         fpcArtifact,
         railId: sponsor.railId,
         policy: sponsor.policy,
-        user,
+        ...paying.args,
         tokenContract: token,
         signer: this.getTeeSigner(),
         operations: [
@@ -1852,7 +1860,7 @@ export class PaylinkService extends ServiceBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,

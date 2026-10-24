@@ -134,3 +134,36 @@ it("the sponsored intent covers the tipped withdraw call", async () => {
   expect(signed).toEqual([1003n])
   expect(resigned).toEqual([1004n])
 })
+
+describe("the accounts a sponsored exit names", () => {
+  const payer = AztecAddress.fromBigIntUnsafe(30n)
+  const exitWith = async (context: ClaimSponsorContext) => {
+    const service = makeService()
+    const sendTx = vi.fn(async () => ({
+      receipt: { txHash: { toString: () => "0xabc" }, blockNumber: 7 },
+    }))
+    ;(service as unknown as { wallet: { sendTx: unknown } }).wallet.sendTx = sendTx
+    const onTxHash = vi.fn()
+    await service.exitToL1PrivateSponsored(recipient, AMOUNT.toString(), context, {
+      useRawAmount: true,
+      withdrawal,
+      onTxHash,
+    })
+    return { tee: f.buildSponsored.mock.lastCall![1], send: sendTx.mock.lastCall![1], onTxHash }
+  }
+
+  it("names the acting account alone when it pays itself", async () => {
+    const { tee, send, onTxHash } = await exitWith(sponsor)
+    expect(tee.user).toBe(user)
+    expect(tee).not.toHaveProperty("intentsAccount")
+    expect(send.additionalScopes).toEqual([user])
+    expect(send.onTxHash).toBe(onTxHash)
+  })
+
+  it("names the payer as the FPC's user and the acting account as the intents' owner", async () => {
+    const { tee, send } = await exitWith({ ...sponsor, payer })
+    expect(tee.user).toBe(payer)
+    expect(tee.intentsAccount).toBe(user)
+    expect(send.additionalScopes).toEqual([payer, user])
+  })
+})

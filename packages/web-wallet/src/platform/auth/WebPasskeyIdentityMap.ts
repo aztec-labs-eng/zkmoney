@@ -1,5 +1,5 @@
-import type { IStorageAdapter } from "@obsidion/front-core"
-import type { RecoveryMetadata } from "@obsidion/sdk"
+import { withFeePayer, type IStorageAdapter } from "@obsidion/front-core"
+import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
 import { PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY, WEB_STORAGE_PREFIX } from "../storage/storageKeys"
 import { readFromOtherDatabases, walletStorage } from "../storage/walletStorage"
 import { withWebLock } from "../storage/webLock"
@@ -290,9 +290,37 @@ export class WebPasskeyIdentityMap {
     })
   }
 
+  /**
+   * Write the fee payer for one ClaimFPC instance on an entry that exists for this RP. Nothing else
+   * on the entry changes, so the record keeps its place among the opening records.
+   */
+  async setFeePayer(credentialId: string, fpc: string, payer: FeePayerEntry): Promise<void> {
+    await withMapLock(async () => {
+      const map = await this.load()
+      const entry = map.entries[credentialId]
+      if (entry?.rpId !== this.rpId) return
+      map.entries[credentialId] = {
+        ...entry,
+        feePayer: withFeePayer(entry, fpc, payer),
+      }
+      await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    })
+  }
+
   async get(credentialId: string): Promise<StoredRecoveryMetadata | undefined> {
     const entry = (await this.load()).entries[credentialId]
     return entry?.rpId === this.rpId ? entry : undefined
+  }
+
+  /** The root record of `l2Address` for this RP: the credential whose PRF derives its master key. */
+  async getRootRecord(l2Address: string): Promise<StoredRecoveryMetadata | undefined> {
+    const wanted = l2Address.toLowerCase()
+    return Object.values((await this.load()).entries)
+      .filter(
+        (entry) =>
+          entry?.rpId === this.rpId && entry.isMskRoot && entry.l2Address.toLowerCase() === wanted,
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0]
   }
 
   /**

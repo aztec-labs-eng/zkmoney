@@ -80,6 +80,7 @@ vi.mock("@aztec-labs/aztec.js/contracts", async (importActual) => {
           deposit: depositSpy,
           claim: claimSpy,
           claim_to_l1: claimToL1Spy,
+          refund: vi.fn(() => ({ __fake: "refundInteraction" })),
           sync_note: syncNoteSpy,
         },
       })),
@@ -120,6 +121,7 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   linkChainInfo: vi.fn(async () => ({ chainId: 31337, rollupVersion: 1 })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
+  giftVoucherInteraction: vi.fn(() => ({ __fake: "giftInteraction" })),
   authorizeSponsoredBatch: vi.fn(async () => ({
     accountCall: { __fake: "accountCall" },
     intentHashes: [],
@@ -157,7 +159,7 @@ import {
 } from "../../src/services/paylink/paylinkKeys.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
-import { authorizeSponsoredBatch } from "../../src/services/claimSponsor.js"
+import { authorizeSponsoredBatch, giftVoucherInteraction } from "../../src/services/claimSponsor.js"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { plainUserPayload, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
@@ -514,5 +516,72 @@ describe("sponsored paylink dispatch — tag sender", () => {
     await service.claimSponsoredPaylink({ ...linkParams, escrowTagSecret: undefined }, sponsor)
 
     expect(registerEscrowTagSecret).not.toHaveBeenCalled()
+  })
+})
+
+describe("sponsored paylink legs paid by another account's note", () => {
+  const PAYER_ADDR = AztecAddress.fromBigIntUnsafe(22n)
+  const paid: ClaimSponsorContext = { ...sponsor, payer: PAYER_ADDR }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const sent = (sendTx: ReturnType<typeof makeService>["sendTx"]) => sendTx.mock.calls[0]![1] as any
+  const built = () => vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
+
+  it("a create spends the payer's note, gifts from it, and acts as the creator", async () => {
+    const { service, sendTx } = makeService()
+    await service.createSponsoredPaylink(
+      {
+        amount: 3_000_000_000_000_000_000n,
+        token: TOKEN_ADDR,
+        window: { fromClaimable: 0n, untilClaimable: 86_400n, refundableUntil: 0n },
+        masterSecret: Fr.fromString("0x99"),
+        voucher: { railId: 1 },
+      },
+      paid,
+    )
+
+    expect(built().user).toBe(PAYER_ADDR)
+    expect(built().intentsAccount).toBe(USER_ADDR)
+    expect(giftVoucherInteraction).toHaveBeenCalledWith(
+      expect.anything(),
+      paid,
+      PAYER_ADDR,
+      INSTANCE_ADDR,
+      1,
+    )
+    expect(sent(sendTx).sendMessagesAs).toBe(USER_ADDR)
+    expect(sent(sendTx).additionalScopes).toEqual([PAYER_ADDR, USER_ADDR, INSTANCE_ADDR])
+  })
+
+  it("a claim spends the payer's note and acts as the claimer", async () => {
+    const { service, sendTx } = makeService()
+    await service.claimSponsoredPaylink(linkParams, paid)
+
+    expect(built().user).toBe(PAYER_ADDR)
+    expect(built().intentsAccount).toBe(USER_ADDR)
+    expect(sent(sendTx).sendMessagesAs).toBe(USER_ADDR)
+    expect(sent(sendTx).additionalScopes).toEqual([PAYER_ADDR, USER_ADDR, INSTANCE_ADDR])
+  })
+
+  it("a refund spends the payer's note and acts as the sender", async () => {
+    const { service, sendTx } = makeService()
+    await service.refundSponsoredPaylink(linkParams, paid)
+
+    expect(built().user).toBe(PAYER_ADDR)
+    expect(built().intentsAccount).toBe(USER_ADDR)
+    expect(sent(sendTx).sendMessagesAs).toBe(USER_ADDR)
+    expect(sent(sendTx).additionalScopes).toEqual([PAYER_ADDR, USER_ADDR, INSTANCE_ADDR])
+  })
+
+  it("a voucher claim still spends the escrow's note", async () => {
+    const { service, sendTx } = makeService()
+    await service.claimSponsoredPaylink(linkParams, paid, { voucher: { railId: paid.railId } })
+
+    expect(built().user).toBe(INSTANCE_ADDR)
+    expect(built().intentsAccount).toBe(USER_ADDR)
+    expect(sent(sendTx).additionalScopes).toEqual([USER_ADDR, INSTANCE_ADDR])
   })
 })

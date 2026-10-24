@@ -178,6 +178,7 @@ describe("WalletAboutLimitsSheet", () => {
       read: {
         fpcAddress: "0xfpc",
         railId: 1,
+        payer: "0xacc",
         allowance: { subscribed: false, uses: 0, maxTx: 100, refillPeriod: 86_400 },
       },
       state: { kind: "not-subscribed", maxTx: 100, renews: true },
