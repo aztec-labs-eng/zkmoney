@@ -1,7 +1,8 @@
 /**
  * Freezes a retired sandbox portal for frozen-source migration QA. `freeze()` snapshots the rollup's proven
  * checkpoint, so the script first waits until the user's funds are in a proven block: the L2 tip at start, or the
- * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node.
+ * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node. A portal freezes only once its rollup is not
+ * its registry's canonical one, so the script first makes a stand-in rollup canonical.
  *
  * `--unprocessed-after <L1 tx>` leaves the portal deposit of that L1 transaction (a SIPA sweep, say) unprocessed:
  * it freezes before a checkpoint absorbs the deposit, then mines L1 past the deposit's finality, which the refund
@@ -19,6 +20,7 @@ import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
+import { makeRollupNonCanonical } from "@obsidion/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { isAbsorbedAtFrozenTip } from "@oxide/oxide-client/deposit_refund_eligibility.js"
@@ -97,15 +99,10 @@ export async function freezeSandboxPortal(options: {
   console.log(`Waiting until L2 block ${target} is proven...`)
   await waitForProvenBlock(node, nodeDebug(nodeUrl), target)
 
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await portal.freeze({ waitForReceipt: true })
-      break
-    } catch (error) {
-      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
-      await new Promise((done) => setTimeout(done, 1_000))
-    }
-  }
+  await racingRelayer(() =>
+    makeRollupNonCanonical(l1Client, portal, env("L1_RPC_URL", DEFAULT_L1_RPC_URL)),
+  )
+  await racingRelayer(() => portal.freeze({ waitForReceipt: true }))
   console.log(`Froze portal ${portalAddress} at archive ${await portal.getFreezeArchive()}`)
   if (unprocessed) {
     await l1Client.request({
@@ -120,6 +117,18 @@ export async function freezeSandboxPortal(options: {
           : "unprocessed"
       } at the freeze archive`,
     )
+  }
+}
+
+/** Retries a send from the relayer's key that lost the nonce race. */
+async function racingRelayer<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send()
+    } catch (error) {
+      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
+      await new Promise((done) => setTimeout(done, 1_000))
+    }
   }
 }
 
