@@ -94,7 +94,7 @@ afterEach(() => {
 })
 
 describe("withdrawing an old version's funds", () => {
-  it("pays from zk.money by default, to the address the user checked", async () => {
+  it("pays from zk.money by default, to the address the user checked last", async () => {
     let finish!: (result: { sent: bigint; left: bigint }) => void
     m.zk = {
       fee: vi.fn(async () => 35n * 10n ** 16n),
@@ -110,16 +110,24 @@ describe("withdrawing an old version's funds", () => {
     expect(radio("Pay from zk.money").getAttribute("aria-checked")).toBe("true")
     expect(host.textContent).toContain("You receive: $9.65")
 
-    const input = host.querySelector<HTMLInputElement>("input[aria-label='Ethereum address']")!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        input,
-        ADDRESS,
-      )
-      input.dispatchEvent(new Event("input", { bubbles: true }))
-    })
+    const type = (value: string) =>
+      act(async () => {
+        const input = host.querySelector<HTMLInputElement>("input[aria-label='Ethereum address']")!
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        )
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+    const tick = () =>
+      act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click())
+    await type(`0x${"34".repeat(20)}`)
     expect(button("Confirm withdrawal").disabled).toBe(true)
-    await act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click())
+    await tick()
+    // A changed address needs a fresh check.
+    await type(ADDRESS)
+    expect(button("Confirm withdrawal").disabled).toBe(true)
+    await tick()
     await act(async () => button("Confirm withdrawal").click())
 
     expect(m.zk.run).toHaveBeenCalledWith([m.source], ADDRESS, expect.any(Function))
