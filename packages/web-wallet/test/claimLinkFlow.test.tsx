@@ -716,14 +716,16 @@ describe("useClaimLinkFlow", () => {
     expect(clearClaimStash).toHaveBeenCalledOnce()
   })
 
-  it("asks to upgrade before a claim, to this wallet or to Ethereum", async () => {
+  it("asks an account that must upgrade to upgrade to claim", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     l1Modal.props = undefined
     gate.upgrade = true
     await render()
-    await act(async () => button("Accept")!.click())
-    await act(async () => button("Claim to an Ethereum wallet instead")!.click())
-    expect(gate.asked).toEqual(["claim", "claim"])
+    expect(container.textContent).toContain("Upgrade your account to the new version")
+    expect(button("Accept")).toBeUndefined()
+    expect(button("Claim to an Ethereum wallet instead")).toBeUndefined()
+    await act(async () => button("Upgrade to claim")!.click())
+    expect(gate.asked).toEqual(["claim"])
     expect(claimSponsoredLink).not.toHaveBeenCalled()
     expect(l1Modal.props).toBeUndefined()
   })
