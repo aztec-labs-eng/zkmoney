@@ -290,6 +290,8 @@ export function MigrationDetectionMount() {
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
     setChainTimeUnknown(!!found.chainTimeUnknown)
+    // A source that froze since the last probe is historic now.
+    setHistoric(found.historic ?? [])
   }, [obsidionWallet, obsidionAccount])
 
   useEffect(() => {
