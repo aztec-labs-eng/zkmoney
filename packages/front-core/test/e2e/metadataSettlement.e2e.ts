@@ -8,7 +8,7 @@ import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
-import { BroadcasterContract, TokenService, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
+import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
 import { MigrationExecutorAbi, setResolverOperator } from "@oxide/l1-contracts"
 import { createWalletClient, erc20Abi, getContractAddress, http, keccak256, toBytes, toHex, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -22,6 +22,8 @@ import {
   frozenSourceSummary,
 } from "../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
 import { FrozenMetadataMigrationSource } from "../../../sdk/src/services/FrozenMetadataMigrationSource.js"
+// The harness's copy, which holds the immutables of the token it published.
+import { TokenService } from "../../../sdk/src/services/TokenService.js"
 import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/sourceGenerationRuntime.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
