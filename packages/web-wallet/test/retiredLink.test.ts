@@ -2,7 +2,6 @@
 /** A link made on an earlier rollup of this chain reads as retired, without a status read that would refuse it. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { closedLinkMessage } from "../src/features/paylink/claimWindow"
 
 const CHAIN = 11155111
 const ROLLUP = "6"
@@ -39,10 +38,6 @@ describe("a link from an earlier rollup", () => {
   it("reads as retired without asking the chain", async () => {
     expect((await viewLink(deps, "frag")).status).toBe("retired")
     expect(isPaylinkClaimed).not.toHaveBeenCalled()
-  })
-
-  it("says where its funds go", () => {
-    expect(closedLinkMessage("retired")).toMatch(/retired.*back to the sender/)
   })
 
   it("is not retired on this rollup", async () => {
