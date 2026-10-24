@@ -215,35 +215,30 @@ describe("nextSelfSipaNonce", () => {
     testWalletDbs().onApply = () => {
       throw new Error("disk")
     }
-    await expect(nextSelfSipaNonce("scope", DAY)).rejects.toThrow("disk")
+    await expect(nextSelfSipaNonce("scope")).rejects.toThrow("disk")
     testWalletDbs().onApply = undefined
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_999)
+    expect(await nextSelfSipaNonce("scope")).toBe(0)
   })
 
   beforeEach(() => localStorage.clear())
 
-  it("counts down from the top of the nonce space, one slot per call", async () => {
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_999)
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_998)
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_997)
-  })
-
-  it("restarts at slot 0 when the day rolls and keeps scopes apart", async () => {
-    await nextSelfSipaNonce("scope", DAY)
-    expect(await nextSelfSipaNonce("scope", DAY + 1)).toBe(999_999)
-    expect(await nextSelfSipaNonce("other", DAY + 1)).toBe(999_999)
+  it("counts up from slot 0, one slot per call, and keeps scopes apart", async () => {
+    expect(await nextSelfSipaNonce("scope")).toBe(0)
+    expect(await nextSelfSipaNonce("scope")).toBe(1)
+    expect(await nextSelfSipaNonce("scope")).toBe(2)
+    expect(await nextSelfSipaNonce("other")).toBe(0)
   })
 
   it("restarts at slot 0 on a corrupt entry", async () => {
     walletStorage.setItem("scope.slot", "{nope")
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_999)
+    expect(await nextSelfSipaNonce("scope")).toBe(0)
   })
 
   it("takes the chain floor when it is ahead of the local counter, and vice versa", async () => {
-    expect(await nextSelfSipaNonce("scope", DAY, 3)).toBe(999_996)
-    expect(await nextSelfSipaNonce("scope", DAY, 1)).toBe(999_995)
+    expect(await nextSelfSipaNonce("scope", 3)).toBe(3)
+    expect(await nextSelfSipaNonce("scope", 1)).toBe(4)
     walletStorage.setItem("scope.slot", "{nope")
-    expect(await nextSelfSipaNonce("scope", DAY, 2)).toBe(999_997)
+    expect(await nextSelfSipaNonce("scope", 2)).toBe(2)
   })
 })
 

@@ -20,7 +20,6 @@ import {
   type SipaIntent,
 } from "./sipaIntents.js"
 import {
-  MAX_NONCE,
   computeStealthRecipientHash,
   deriveSelfSipaSecret,
   deriveRecoveryAddress,
@@ -45,17 +44,12 @@ export interface SipaSelfResolution {
 }
 
 /**
- * The nonce for a wallet's `slot`-th self-resolution of a day, counting DOWN from `MAX_NONCE - 1`.
- * The resolver hands out nonces counting up from 0 per user-day, so a `(day, nonce)` names one
- * address per side. Sequential slots make a wallet's self-resolved SIPAs recoverable on any device:
- * per day, derive from slot 0 down until the first slot with no on-chain SIPA.
+ * The `day` coordinate of every self deposit address. Self slots are numbered for the account's life, `nonce = slot`
+ * counting up from 0, so a fresh device finds the next free one by deriving from slot 0 up against its own SIPA
+ * events, with no day to search. No chain day reaches this value, and the registration and migration coordinates sit
+ * on lower days, so no other salt shares it.
  */
-export function selfSipaNonce(slot: number): number {
-  if (!Number.isInteger(slot) || slot < 0 || slot >= MAX_NONCE) {
-    throw new Error(`self SIPA slot out of range: ${slot}`)
-  }
-  return MAX_NONCE - 1 - slot
-}
+export const SELF_SIPA_DAY = 0xffff_ffff
 
 /** The two wallet keys a self-resolution needs. */
 export interface SipaSelfResolverKeys {
@@ -108,8 +102,8 @@ export class SipaSelfResolver {
     user: AztecAddress
     recoveryAccount: Address
     protocol?: "legacy-eoa" | "account"
+    /** {@link SELF_SIPA_DAY} for a deposit slot. */
     day: number
-    /** See {@link selfSipaNonce}. */
     nonce: number
     publicClient: PublicClient
     /** The permanent CREATE2 deployer every SIPA address commits to. */

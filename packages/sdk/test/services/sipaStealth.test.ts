@@ -20,7 +20,7 @@ import {
   deriveSharedSecret,
   type SipaK1Point,
 } from "../../src/services/sipaStealth.js"
-import { selfSipaNonce } from "../../src/services/sipaSelfResolve.js"
+import { SELF_SIPA_DAY } from "../../src/services/sipaSelfResolve.js"
 
 const CURVE_ORDER = secp256k1.CURVE.n
 
@@ -140,14 +140,13 @@ describe("deriveSelfSipaSecret", () => {
 
   it("is not what the resolver derives for the wallet's slots from the registry stealth key", () => {
     for (const slot of [0, 1, 2]) {
-      const nonce = selfSipaNonce(slot)
       const asResolver = deriveSharedSecret(
         fixture.userPublicKey,
         fixture.resolverPrivateKey,
-        fixture.day,
-        nonce,
+        SELF_SIPA_DAY,
+        slot,
       )
-      expect(asResolver.equals(deriveSelfSipaSecret(selfKey, fixture.day, nonce))).toBe(false)
+      expect(asResolver.equals(deriveSelfSipaSecret(selfKey, SELF_SIPA_DAY, slot))).toBe(false)
     }
   })
 

@@ -38,8 +38,8 @@ export interface MigrationDestinationContext {
 }
 
 /**
- * A coordinate the plan persists. Its nonce sits between the resolver's, which count up from 0, and
- * self-resolution's, which count down from `MAX_NONCE - 1`, so it never shares a deposit address's secret.
+ * A coordinate the plan persists. Its day is the clock's, never `SELF_SIPA_DAY`, so it never shares a deposit
+ * address's secret; its nonce sits above the resolver's, which count up from 0.
  */
 export function migrationSipaCoordinates(now = Date.now()): { day: number; nonce: number } {
   const [word] = crypto.getRandomValues(new Uint32Array(1))

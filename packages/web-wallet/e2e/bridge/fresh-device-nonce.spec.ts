@@ -21,10 +21,9 @@ import {
 } from "../support/wallet"
 
 /**
- * Self-resolved deposit addresses take per-day nonce slots counting down from the top of the nonce
- * space, and a device with no local counter reads its floor off the chain: the wallet's own
- * `SIPA` events. So a second device must never re-derive an address the first one already
- * broadcast today.
+ * Self-resolved deposit addresses take slots counting up from 0 for the account's life, and a device with no local
+ * counter reads its floor off the chain: the wallet's own `SIPA` events. So a second device must never re-derive an
+ * address the first one already broadcast.
  *
  * "Second device" here is the same passkey with every byte of origin storage wiped (localStorage,
  * IndexedDB, and the OPFS wallet database and PXE): a credential imported into a second Chromium context keeps its key but
@@ -33,10 +32,6 @@ import {
 
 /** Slots device A broadcasts before device B derives, so B has several to skip past. */
 const SLOTS_A = 3
-
-/** Mirrors `MAX_NONCE` in sdk's sipaStealth.ts; the e2e cannot import the browser module graph. */
-const MAX_NONCE = 1_000_000
-const slotOf = (nonce: number) => MAX_NONCE - 1 - nonce
 
 interface Derivation {
   address: string
@@ -53,15 +48,15 @@ async function derivations(page: import("@playwright/test").Page): Promise<Deriv
   })
 }
 
-/** The per-account slot counter, `{ day, next }`, or null on a device that never derived. */
+/** The per-account slot counter, `{ next }`, or null on a device that never derived. */
 async function slotCounter(page: import("@playwright/test").Page) {
   const [raw] = Object.entries(await walletEntries(page, "webwallet.sipa."))
     .filter(([k]) => k.endsWith(".slot"))
     .map(([, v]) => v)
-  return raw ? (JSON.parse(raw) as { day: number; next: number }) : null
+  return raw ? (JSON.parse(raw) as { next: number }) : null
 }
 
-test("a fresh device skips every deposit slot this account already broadcast today", async ({
+test("a fresh device skips every deposit slot this account already broadcast", async ({
   context,
   page,
 }) => {
@@ -94,21 +89,12 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   const derivedA = [...seenA.values()]
   const counterA = await slotCounter(page)
   expect(counterA).not.toBeNull()
-  // The sandbox chain clock runs fast enough to cross UTC midnight mid-run, and slots restart at
-  // midnight by design, so every comparison below holds only within one chain day.
-  test.skip(
-    derivedA.some((d) => d.day !== counterA!.day),
-    "the chain day changed while device A derived",
-  )
   expect(derivedA.length).toBeGreaterThanOrEqual(SLOTS_A)
-  // The descending scheme is live: every slot A took sits below its counter.
-  for (const d of derivedA) {
-    expect(d.day).toBe(counterA!.day)
-    expect(slotOf(d.nonce)).toBeLessThan(counterA!.next)
-  }
+  // Every slot A took sits below its counter.
+  for (const d of derivedA) expect(d.nonce).toBeLessThan(counterA!.next)
   console.log(
-    `[device A] day ${counterA!.day}, next slot ${counterA!.next}, slots ${derivedA
-      .map((d) => slotOf(d.nonce))
+    `[device A] next slot ${counterA!.next}, slots ${derivedA
+      .map((d) => d.nonce)
       .sort((a, b) => a - b)
       .join(",")}`,
   )
@@ -151,16 +137,15 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   const counterB = await slotCounter(page)
   expect(counterB).not.toBeNull()
   console.log(
-    `[device B] day ${counterB!.day}, next slot ${counterB!.next}, slots ${derivedB
-      .map((d) => slotOf(d.nonce))
+    `[device B] next slot ${counterB!.next}, slots ${derivedB
+      .map((d) => d.nonce)
       .sort((a, b) => a - b)
       .join(",")}`,
   )
-  test.skip(counterB!.day !== counterA!.day, "the chain day changed between devices A and B")
 
-  // The floor is what A BROADCAST, not what it derived: a slot whose publish never landed has no
-  // note on chain and is free for any device to take.
-  const publishedA = new Set(derivedA.filter((d) => d.published).map((d) => slotOf(d.nonce)))
+  // The floor is what A BROADCAST, not what it derived: a slot past the last one whose publish landed
+  // has no note on chain and is free for any device to take.
+  const publishedA = new Set(derivedA.filter((d) => d.published).map((d) => d.nonce))
   const addressesA = new Set(derivedA.map((d) => d.address.toLowerCase()))
   expect(publishedA.size).toBeGreaterThanOrEqual(SLOTS_A)
   // No burnt slot: every slot A's counter handed out was broadcast.
@@ -168,6 +153,6 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   expect(derivedB.length).toBeGreaterThan(0)
   for (const d of derivedB) {
     expect(addressesA.has(d.address.toLowerCase())).toBe(false)
-    expect(publishedA.has(slotOf(d.nonce))).toBe(false)
+    expect(publishedA.has(d.nonce)).toBe(false)
   }
 })

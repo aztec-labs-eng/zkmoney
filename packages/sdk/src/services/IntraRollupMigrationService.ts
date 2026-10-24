@@ -25,12 +25,11 @@ import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
-import { epochDay } from "../utils/helper.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
 import { readSipaPortalTerms } from "../oxide/sipaPortalTerms.js"
 import { OxideSipaIntent } from "./sipaIntents.js"
-import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
+import { SELF_SIPA_DAY, SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
 import type { WithdrawalDeployment } from "./plainWithdrawal.js"
 
@@ -131,8 +130,8 @@ export interface IntraRollupMigrationArgs {
   account: Account
   /** Raw amount to migrate. Default: the account's full balance on the retiring token. */
   amount?: bigint
-  /** The self-resolution nonce for the L2 day the migration lands on (see `selfSipaNonce`). */
-  nonceForDay: (day: number) => number | Promise<number>
+  /** The account's next self deposit slot, the SIPA's nonce on `SELF_SIPA_DAY`. */
+  nextSlot: () => number | Promise<number>
   /**
    * Publish the derived SIPA so the relayer learns it exists — in production the receive
    * flow's ClaimFPC-sponsored SIPA notification and L1-operation broadcast.
@@ -361,10 +360,10 @@ export class IntraRollupMigrationService {
    * address itself before the relayer can sweep it. Nothing moves.
    */
   async prepareExit(
-    args: Pick<IntraRollupMigrationArgs, "account" | "amount" | "nonceForDay"> &
+    args: Pick<IntraRollupMigrationArgs, "account" | "amount" | "nextSlot"> &
       Partial<Pick<IntraRollupMigrationArgs, "broadcastSipa">>,
   ): Promise<PreparedMigrationExit> {
-    const { node, fromTokenService, to, publicClient, selfResolver } = this.deps
+    const { fromTokenService, to, publicClient, selfResolver } = this.deps
 
     const amount = args.amount ?? (await fromTokenService.getBalance(args.account))
     const portalRollupVersion = await (publicClient as unknown as PublicClient).readContract({
@@ -386,15 +385,13 @@ export class IntraRollupMigrationService {
     // addresses, so the address is standard-shaped: derived message secret, derived recovery
     // key, and the resweepable flag self-broadcast commits to. It commits to B's table, whose
     // deposit row names portal B, so funds arriving there can only enter portal B.
-    const block = await node.getBlock("latest" as never)
-    if (!block) throw new Error("IntraRollupMigrationService: no L2 block — is the node running?")
-    const day = epochDay(block.header.globalVariables.timestamp)
+    const day = SELF_SIPA_DAY
     const resolved = await selfResolver.resolveAddress({
       protocol: to.recoveryProtocol,
       user: args.account.getAddress(),
       recoveryAccount: this.deps.recoveryAccount,
       day,
-      nonce: await args.nonceForDay(day),
+      nonce: await args.nextSlot(),
       publicClient,
       sipaFactory: to.sipaFactory as Address,
       forwardingTable: to.forwardingTable as Address,

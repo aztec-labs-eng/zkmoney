@@ -102,7 +102,7 @@ describe("migration withdrawal source", () => {
         migration.migrate({
           account: { getAddress: () => AztecAddress.fromBigIntUnsafe(12n) } as never,
           amount: 20n,
-          nonceForDay: () => 0,
+          nextSlot: () => 0,
           broadcastSipa,
           resolveSpendMetadata: vi.fn(),
           ...(sponsored ? { sponsor: async () => ({} as never) } : {}),
@@ -150,7 +150,7 @@ describe("migration withdrawal source", () => {
       new IntraRollupMigrationService(deps).migrate({
         account: { getAddress: () => AztecAddress.fromBigIntUnsafe(12n) } as never,
         amount: 20n,
-        nonceForDay: () => 0,
+        nextSlot: () => 0,
         broadcastSipa,
         resolveSpendMetadata: vi.fn(),
       }),

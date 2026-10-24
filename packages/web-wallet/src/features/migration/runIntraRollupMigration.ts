@@ -114,7 +114,7 @@ async function migrateFlow(
     account: params.account,
     amount: await fromTokenService.getBalance(params.account),
     // Shares the receive flow's slot counter: a migration SIPA is one more self-resolution.
-    nonceForDay: (day) => getSipaDepositGateway().nextSelfNonce(params.wallet, day),
+    nextSlot: () => getSipaDepositGateway().nextSelfNonce(params.wallet),
     broadcastSipa: (sipa) => publishMigrationArrival(params, sipa, params.summary, op.operationId),
   })
   const { amount, resolved } = prepared
