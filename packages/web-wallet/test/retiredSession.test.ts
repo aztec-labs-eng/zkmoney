@@ -28,7 +28,7 @@ const service = () =>
 type Created = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
 
 /** `created`'s session and record in `version`'s database, as that rollup's wallet left them. */
-async function seedRetired(version: string, created: Created) {
+async function seedRetired(version: string, created: Created, passkeySet?: unknown) {
   const storageId = await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer()))
   const { credentialId, pubkey, prfSlot } = created
   const state = dbs.db(version).state
@@ -50,6 +50,7 @@ async function seedRetired(version: string, created: Created) {
           isMskRoot: true,
           rpId: RP,
           usertag: "alice",
+          ...(passkeySet !== undefined ? { passkeySet } : {}),
         },
       },
     }),
@@ -94,6 +95,17 @@ describe("retired session", () => {
     dbs.db("111").state.set("webwallet.storageId", "other")
     await boot()
     expect(retiredSession()).toBeUndefined()
+  })
+
+  it.each([
+    ["not a list", "ab"],
+    ["a list holding null", [null]],
+  ])("skips only the database whose record's key set is %s", async (_, passkeySet) => {
+    const created = await service().createPasskey("@alice")
+    await seedRetired("111", created, passkeySet)
+    await seedRetired("222", created)
+    await boot()
+    expect(retiredSession()?.credentialId).toBe(created.credentialId)
   })
 
   it("is gone after a sign-out, which also removes it from the retired database", async () => {

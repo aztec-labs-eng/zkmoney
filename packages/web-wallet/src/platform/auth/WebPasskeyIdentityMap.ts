@@ -162,8 +162,9 @@ export function openingRecordIn(
 ): RetiredRecord | undefined {
   const entry = parseMap(raw ?? null)?.entries[credentialId]
   if (entry?.rpId !== rpId || !opensWallet(entry) || typeof entry.pubkey !== "string") return
-  const set = (entry.passkeySet ?? [entry.pubkey]).map(normalKey)
-  return set.includes(normalKey(entry.pubkey)) ? entry : undefined
+  const set: unknown = entry.passkeySet ?? [entry.pubkey]
+  if (!Array.isArray(set) || !set.every((key) => typeof key === "string")) return
+  return set.map(normalKey).includes(normalKey(entry.pubkey)) ? entry : undefined
 }
 
 const createdAt = (e: StoredEntry) => (typeof e.createdAt === "number" ? e.createdAt : 0)
