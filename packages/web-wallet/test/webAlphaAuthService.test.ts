@@ -2805,7 +2805,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
     ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
   })
 
-  it("a backup made on the phone opens a laptop's sign-in by tag: discoverable, this computer admitted or the phone steered", async () => {
+  it("a backup made on the phone opens a laptop's sign-in by tag: both ids named, this computer admitted or the phone steered", async () => {
     const { service, ceremony } = laptop({
       routeFromRequest: true,
       transports: ["hybrid", "internal"],
@@ -2820,8 +2820,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       ceremony.opts.assertOverride = () => backup.credentialId
       const adopted = await service.adoptAccountPasskey({ ...keys, phone })
       const request = ceremony.assertRequests.at(-1)!
-      expect(request.credentialIds).toBeUndefined()
-      // No credential is named, so the steered list restricts nothing.
+      expect(request.credentialIds).toEqual([root.credentialId, backup.credentialId])
       expect(request.transports).toEqual(
         phone ? ["hybrid", "usb", "nfc", "ble", "smart-card"] : undefined,
       )
