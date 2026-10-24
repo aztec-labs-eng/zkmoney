@@ -604,14 +604,18 @@ export class ObsidionWallet extends BaseWallet {
   // next execution to re-run full note discovery (tens of seconds on a populated account). It
   // also re-opens the sim-vs-attestation drift window the single send sync closes. So while a
   // send is in flight, reads skip their sync and execute at the send's anchor — at most one
-  // send-duration stale, fine for balances, events and profiling.
+  // send-duration stale, fine for balances, events and profiling. Snapshots run one at a time and
+  // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
   // ────────────────────────────────────────────────────────────────────────
 
   /** In-flight `sendTx` count. A depth only as re-entrancy hygiene; sends are single-flight. */
   private anchorPinDepth = 0
+  /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
+  private snapshotHeld = false
+  private snapshots: Promise<unknown> = Promise.resolve()
 
   private async syncPXEUnlessPinned(): Promise<void> {
-    if (this.anchorPinDepth > 0) {
+    if (this.anchorPinDepth > 0 || this.snapshotHeld) {
       return
     }
     await this.pxe.sync()
@@ -634,8 +638,8 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Events plus a projection on one sync. Throws if the anchor moved in between (concurrent wallet
-   * ops can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
+   * Events plus a projection on one sync. Throws if the anchor moved in between (a send's entry
+   * sync can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
    * entry sync, for a caller reading several ranges at the anchor its first read adopted.
    */
   async getPrivateEventsSnapshot<T, P>(
@@ -656,19 +660,35 @@ export class ObsidionWallet extends BaseWallet {
     return this.readAtOneAnchor(read, {})
   }
 
-  private async readAtOneAnchor<P>(
+  /** Queued behind any snapshot in flight, so each one's entry sync follows the call. */
+  private readAtOneAnchor<P>(
     read: () => Promise<P>,
     opts: { assumeSynced?: boolean },
   ): Promise<{ value: P; anchorBlock: number }> {
-    if (!opts.assumeSynced) await this.syncPXEUnlessPinned()
-    const before = await this.pxe.getSyncedBlockHeader()
-    const beforeHash = (await before.hash()).toString()
-    const value = await read()
-    const after = await this.pxe.getSyncedBlockHeader()
-    if ((await after.hash()).toString() !== beforeHash) {
-      throw new Error("PXE anchor changed during wallet snapshot; retry the read")
+    const turn = this.snapshots.then(() => this.readHeld(read, opts))
+    this.snapshots = turn.catch(() => {})
+    return turn
+  }
+
+  private async readHeld<P>(
+    read: () => Promise<P>,
+    opts: { assumeSynced?: boolean },
+  ): Promise<{ value: P; anchorBlock: number }> {
+    // Held before the entry sync: a sync queued earlier lands before it, none can start after it.
+    this.snapshotHeld = true
+    try {
+      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
+      const before = await this.pxe.getSyncedBlockHeader()
+      const beforeHash = (await before.hash()).toString()
+      const value = await read()
+      const after = await this.pxe.getSyncedBlockHeader()
+      if ((await after.hash()).toString() !== beforeHash) {
+        throw new Error("PXE anchor changed during wallet snapshot; retry the read")
+      }
+      return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
+    } finally {
+      this.snapshotHeld = false
     }
-    return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
   }
 
   override async getPrivateEvents<T>(
