@@ -260,19 +260,24 @@ describe("a saved registration plan", () => {
     expect(chain.check).not.toHaveBeenCalled()
   })
 
-  it("is rebuilt from its signed record update before publication, once", async () => {
-    const { service } = fixture()
-    const raw = await plan(service)
-    await service.ready(raw)
-    expect(chain.check).not.toHaveBeenCalled()
+  it("is rebuilt from its signed record update before publication, once, and checked each time", async () => {
     const fresh = fixture()
+    const raw = await plan(fixture().service)
     chain.bootstrap.mockClear()
 
     await fresh.service.ready(raw)
     await fresh.service.ready(raw)
 
-    expect(chain.check).toHaveBeenCalledOnce()
+    expect(chain.check).toHaveBeenCalledTimes(2)
     expect(chain.bootstrap).toHaveBeenCalledOnce()
+  })
+
+  it("is stale before publication once the record moved after it was prepared here", async () => {
+    const { service } = fixture()
+    const raw = await plan(service)
+    chain.state = "0xmoved"
+
+    await expect(service.ready(raw)).rejects.toBeInstanceOf(StalePlanError)
   })
 
   it("broadcasts its prepared transaction, checking the record update again at the hash", async () => {

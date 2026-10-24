@@ -558,11 +558,11 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       incomplete: false,
       sweptDeposits: 1,
     }
-    const both = (registrationRun: Record<string, unknown>) => {
+    const both = (registrationRun: Record<string, unknown>, oldVersionRun = oldRun) => {
       h.keyFor = (portal) => `migration-test/${portal.toLowerCase()}`
       const records: Record<string, unknown> = {
         [`migration-test/${current.portal.toLowerCase()}`]: registrationRun,
-        [`migration-test/${old.portal.toLowerCase()}`]: oldRun,
+        [`migration-test/${old.portal.toLowerCase()}`]: oldVersionRun,
       }
       const read = webStorage.getItem.bind(webStorage)
       const spy = vi
@@ -631,6 +631,30 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       const queued = portals((opts) => !opts.observeOnly && !opts.promptless)
       expect(queued).toContain(old.portal)
       expect(queued).not.toContain(current.portal)
+    })
+
+    it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
+      both(registration(), { ...oldRun, phase: "waiting" })
+      let release!: () => void
+      const released = new Promise<void>((resolve) => (release = resolve))
+      h.runMetadata.mockImplementation(
+        async (c: Controller, opts: RunOptions & { prepareOnly?: boolean }) => {
+          if (opts.observeOnly) return untilAborted(opts.signal)
+          if (!opts.promptless)
+            return { plan: "signed", phase: opts.prepareOnly ? "broadcasting" : "arriving" }
+          if (c.historic.portal === current.portal)
+            return registration({ phase: "needsAttention", error: "The relayer is down" })
+          await released
+          return { ...oldRun, phase: "needsApproval", error: "needs you" }
+        },
+      )
+      await render()
+      await act(async () => release())
+      await act(async () => button("Approve and continue")!.click())
+      expect(portals((opts) => !opts.observeOnly && !opts.promptless).slice(0, 2)).toEqual([
+        current.portal,
+        old.portal,
+      ])
     })
   })
 
@@ -1656,6 +1680,26 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     h.runMetadata.mockReset()
   })
 
+  it("updates the tag when an old version's source can't be opened for the queue", async () => {
+    movable.mockResolvedValue(true)
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    const open = h.metadataSession.getMockImplementation()!
+    h.metadataSession.mockImplementation(async (params) => {
+      if (params.historic.portal !== current.portal) throw new Error("manifest unreadable")
+      return open(params)
+    })
+    h.runMetadata.mockImplementation(async (_c, opts: { prepareOnly?: boolean }) =>
+      opts.prepareOnly
+        ? { phase: "broadcasting", plan: "plan" }
+        : { phase: "arriving", plan: "plan" },
+    )
+    await act(async () => button("Upgrade now")!.click())
+    expect(sessionFor).toHaveBeenCalledWith(incomplete.tuple.portal)
+    expect(h.runMetadata.mock.calls[0]?.[1]).toMatchObject({ prepareOnly: true })
+    h.runMetadata.mockReset()
+  })
+
   it("moves a frozen source alone, funds only, once the tag is current", async () => {
     movable.mockResolvedValue(true)
     needsMigration.mockResolvedValue(false)
@@ -2219,6 +2263,34 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Upgrade now")!.click())
     expect(detectedModal()?.textContent).toContain("The passkey request was closed")
     expect(button("Continue approving (2 of 6)")?.disabled).toBe(false)
+  })
+
+  it("stops offering a resumed run once a scan finds its source waiting for its migration feature", async () => {
+    boot({ phase: "needsApproval", plan: "p" })
+    await render()
+    runTo({ phase: "needsAttention", plan: "p", error: "lists no migration route" }, false)
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [source],
+      residuals: [
+        {
+          ...incomplete,
+          tuple: source,
+          frozen: true,
+          incomplete: false,
+          balance: 5n * 10n ** 18n,
+          awaitingFeature: true,
+        },
+      ],
+      pendingWithdrawals: 0,
+    })
+    await act(async () => button("Approve and continue")!.click())
+    expect(document.body.textContent).toContain(
+      "$5.00 is on the old version and can upgrade once the new version is ready",
+    )
+    expect(document.body.textContent).not.toContain("lists no migration route")
+    expect(button("Approve and continue")).toBeUndefined()
+    expect(upgradeStatus().state).not.toBe("stopped")
   })
 
   it("hands a resumed frozen run to the bell once its old version holds nothing more", async () => {

@@ -324,10 +324,11 @@ export class MetadataMigrationService {
     onApproval?: (approved: number, total: number) => Promise<void>,
   ): Promise<void> {
     const plan = await this.restore(raw)
-    if (!published && plan.recordUpdate && this.prepared?.plan !== raw) {
+    if (!published && plan.recordUpdate) {
       const signed = await this.fresh(plan)
       signal?.throwIfAborted()
-      this.prepared = { plan: raw, batch: await this.bootstrap(signed) }
+      if (this.prepared?.plan !== raw)
+        this.prepared = { plan: raw, batch: await this.bootstrap(signed) }
     }
     signal?.throwIfAborted()
     // The plan's state is a snapshot: a source empty at preparation can hold refundable funds now.

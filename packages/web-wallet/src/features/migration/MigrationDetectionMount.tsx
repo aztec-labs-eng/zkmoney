@@ -698,6 +698,14 @@ export function MigrationDetectionMount() {
     // `featurePending` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featurePending, current, destinationOf, refresh])
+  // A run waits with its source for the migration feature, as at boot; the saved runs are read
+  // again once the feature is back.
+  useEffect(() => {
+    if (migrating || !resumeSource) return
+    if (!featurePending.split(",").includes(resumeSource.portal.toLowerCase())) return
+    setResumeSource(null)
+    setMetadataRecord(null)
+  }, [migrating, resumeSource, featurePending])
   // Without the metadata flow, a live balance moves whole and also carries the account over.
   const migratable = metadataFlow
     ? undefined
@@ -1192,6 +1200,35 @@ export function MigrationDetectionMount() {
           : undefined,
     }
   }
+  /**
+   * This version's unfinished run, which old versions' runs wait on, unless a background follower
+   * sends it. A queue saves it before any old version's run, so none saved means the tag needed none.
+   */
+  const registrationLead = async (signal: AbortSignal) => {
+    if ((following.get(current!.portal.toLowerCase()) ?? 0) > 0) return undefined
+    const raw = await webStorage.getItem(
+      webMetadataMigrationKey(current!, current!, obsidionAccount!),
+    )
+    if (!raw || (JSON.parse(raw) as MetadataMigrationRecord).phase === "done") return undefined
+    return queueJob(current!, signal)
+  }
+  /** The queue's jobs. An old version's source that can't be opened waits for the next check. */
+  const queueJobs = async (lead: QueueJob | undefined, signal: AbortSignal) => {
+    const jobs = lead ? [lead] : []
+    let unavailable: unknown
+    for (const tuple of upgradeSources) {
+      try {
+        jobs.push(await queueJob(tuple, signal))
+      } catch (error) {
+        if (signal.aborted || tuple.portal.toLowerCase() === current!.portal.toLowerCase())
+          throw error
+        console.warn(`[migration] upgrade source unavailable: ${tuple.portal}`, error)
+        unavailable ??= error
+      }
+    }
+    if (!jobs.length) throw unavailable
+    return jobs
+  }
 
   const onMigrate = async () => {
     if (migrationRun.current || sourceFollowed || figurePending) return
@@ -1216,9 +1253,9 @@ export function MigrationDetectionMount() {
       if (metadataFlow) {
         const address = obsidionAccount.getAddress().toString()
         await acquireUpgradeLock(address, heldMain, heldSavings)
-        if (upgradeSources.length > 1 || registers) {
-          const jobs: QueueJob[] = []
-          for (const tuple of upgradeSources) jobs.push(await queueJob(tuple, run.signal))
+        const lead = registers ? undefined : await registrationLead(run.signal)
+        if (upgradeSources.length > 1 || registers || lead) {
+          const jobs = await queueJobs(lead, run.signal)
           try {
             // Only the prepare pass is a user flow; each send is its own background operation.
             let approved = false
