@@ -11,11 +11,15 @@ export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "bui
 
 /** What the frozen portal refunds now, and what it cannot refund yet. */
 export async function frozenExitSummary(runtime: FrozenExitRuntime) {
-  const { candidates, waiting } = await runtime.candidates({ fresh: true })
-  return {
-    refundable: candidates.reduce((sum, c) => sum + BigInt(c.amount), 0n),
-    waiting: waiting ?? 0n,
+  const { candidates, waiting, maxBatchAmount } = await runtime.candidates({ fresh: true })
+  let refundable = 0n
+  // A note above the portal's cap fits no refund.
+  let overCap = 0n
+  for (const c of candidates) {
+    if (BigInt(c.amount) <= maxBatchAmount) refundable += BigInt(c.amount)
+    else overCap += BigInt(c.amount)
   }
+  return { refundable, waiting: (waiting ?? 0n) + overCap }
 }
 
 export interface FrozenExitProgress {
