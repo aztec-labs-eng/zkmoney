@@ -285,17 +285,17 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         return
       }
       outcome.finish()
-      fireEvent("action_failed", {
-        action: isSend ? "contact:send" : "contact:request",
-        code: failureCode(e),
-      })
-      if (left.current) return
-      // Nothing was sent and there is no bug to report: the page says why.
+      // Nothing was sent and nothing failed: the page shows the hint.
       if (e instanceof RecipientNotUpgradedError) {
         setNotUpgraded(true)
         setPhase("confirm")
         return
       }
+      fireEvent("action_failed", {
+        action: isSend ? "contact:send" : "contact:request",
+        code: failureCode(e),
+      })
+      if (left.current) return
       showReportableError(e, isSend ? "contact:send" : "contact:request")
       setFailedOnce(true)
       setPhase("confirm")

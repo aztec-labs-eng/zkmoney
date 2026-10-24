@@ -248,12 +248,13 @@ describe("a recipient who hasn't upgraded", () => {
     expect(container.querySelector("button")).toBeNull()
   })
 
-  it("says so when the send-time check finds it, without an error report", async () => {
+  it("says so when the send-time check finds it, as a hint rather than a failure", async () => {
     const { RecipientNotUpgradedError } = await import("../src/features/contacts/contactPay")
     m.pay.mockRejectedValue(new RecipientNotUpgradedError("alice"))
     await click("Send")
     expect(container.textContent).toContain("@alice hasn't upgraded yet")
     expect(container.querySelector("button")).toBeNull()
     expect(m.reportError).not.toHaveBeenCalled()
+    expect(m.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 })
