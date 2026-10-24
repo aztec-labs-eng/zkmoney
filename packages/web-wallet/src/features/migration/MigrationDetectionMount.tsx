@@ -1,5 +1,6 @@
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
-import { reloadPage } from "../../platform/storage/walletStorage"
+import { reloadPage, walletStoreIsPersistent } from "../../platform/storage/walletStorage"
+import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { Modal } from "../../ui/Modal"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
@@ -157,6 +158,9 @@ function useProfileRepoint(): boolean {
   })
   return data.toLowerCase() !== booted
 }
+
+/** The new version signs this session in from its cached key, which only a persistent store keeps. */
+const reloadKeepsSession = () => walletStoreIsPersistent() && !!peekAuthService()?.keyCached()
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
   const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
@@ -1342,7 +1346,11 @@ export function MigrationDetectionMount() {
           <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
             A new version of zk.money is live
           </GradientText>
-          <p className="ww-logout__body">Reload to upgrade to it.</p>
+          <p className="ww-logout__body">
+            {reloadKeepsSession()
+              ? "Reload to upgrade to it."
+              : "Reload to upgrade to it. You'll sign in again with your passkey."}
+          </p>
           <div className="ww-logout__actions">
             <PrimaryGradientButton
               title="Later"

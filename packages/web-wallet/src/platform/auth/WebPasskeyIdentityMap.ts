@@ -148,6 +148,24 @@ export async function listRetiredUsertagCandidates(rpId: string): Promise<Rememb
   return maps.flatMap((raw) => candidatesIn(parseMap(raw), rpId, (e) => Boolean(e.isMskRoot)))
 }
 
+/** A record from another rollup's identity map, with the tag it names as a hint. */
+export type RetiredRecord = StoredRecoveryMetadata & { usertag?: string }
+
+/**
+ * `credentialId`'s record in a raw identity map from another rollup's database, when it opens a
+ * wallet under `rpId` and its key is in its own set.
+ */
+export function openingRecordIn(
+  raw: string | undefined,
+  rpId: string,
+  credentialId: string,
+): RetiredRecord | undefined {
+  const entry = parseMap(raw ?? null)?.entries[credentialId]
+  if (entry?.rpId !== rpId || !opensWallet(entry) || typeof entry.pubkey !== "string") return
+  const set = (entry.passkeySet ?? [entry.pubkey]).map(normalKey)
+  return set.includes(normalKey(entry.pubkey)) ? entry : undefined
+}
+
 const createdAt = (e: StoredEntry) => (typeof e.createdAt === "number" ? e.createdAt : 0)
 
 function candidatesIn(

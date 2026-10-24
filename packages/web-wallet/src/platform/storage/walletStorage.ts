@@ -459,15 +459,37 @@ export function readFromOtherDatabases(
 }
 
 async function readOtherDatabases(key: string, strict: boolean): Promise<string[]> {
+  return (await readKeysFromOthers([key], strict)).map((entries) => entries.get(key)!)
+}
+
+/**
+ * Reads `keys` from every other rollup's database, one map per database that holds any of them,
+ * so values that belong together come from one database. Skips databases as
+ * `readFromOtherDatabases` does.
+ */
+export function readEntriesFromOtherDatabases(
+  keys: readonly string[],
+): Promise<Array<Map<string, string>>> {
+  return onOtherDatabases(() => readKeysFromOthers(keys, false))
+}
+
+async function readKeysFromOthers(
+  keys: readonly string[],
+  strict: boolean,
+): Promise<Array<Map<string, string>>> {
   if (!walletStoreIsPersistent()) return []
   const others = (await store.backend.list()).filter((version) => version !== store.version)
-  const values: string[] = []
+  const found: Array<Map<string, string>> = []
   for (const version of others) {
     let db: WalletDb | undefined
     try {
       db = await store.backend.open(version, true)
-      const value = await db.get(key)
-      if (value !== undefined) values.push(value)
+      const entries = new Map<string, string>()
+      for (const key of keys) {
+        const value = await db.get(key)
+        if (value !== undefined) entries.set(key, value)
+      }
+      if (entries.size > 0) found.push(entries)
     } catch (error) {
       if (strict) throw error
       if (!isWalletOpenElsewhere(error))
@@ -476,7 +498,7 @@ async function readOtherDatabases(key: string, strict: boolean): Promise<string[
       await db?.close().catch(() => {})
     }
   }
-  return values
+  return found
 }
 
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */

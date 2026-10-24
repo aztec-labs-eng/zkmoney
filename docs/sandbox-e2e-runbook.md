@@ -203,7 +203,7 @@ Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test
 
 ## 6c. Cut over to a second rollup with the source frozen
 
-Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user signs in on rollup 2 with an account still bound to rollup 1, and the wallet refunds A's notes through rollup 1's node.
+Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user stays signed in on rollup 2 with an account still bound to rollup 1, and the wallet refunds A's notes through rollup 1's node.
 
 1. §6b steps 1–4.
 2. [A] Leave a second deposit for the freeze to catch unprocessed. Make it before the cutover, which moves the tag to rollup 2. `--skipBlockAdvance` adds no rollup 1 blocks, which would process it:
@@ -234,7 +234,7 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, with the **Upgrade to keep using zk.money** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its network fee and its approvals, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
+8. Browser: reload. The wallet has no session on rollup 2, signs in from the session rollup 1's database kept, and opens at Home with no passkey prompt. Home shows the balance still on A, notes, deposits and the open link, with the **Upgrade to keep using zk.money** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its network fee and its approvals, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
 9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. The link's refund asks none. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
 10. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches. Once that row is complete and the banner is gone, **Send** opens the Send screen.
 
