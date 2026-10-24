@@ -136,6 +136,20 @@ describe("withdrawing an old version's funds", () => {
     expect(host.textContent).toContain("Funds sent to")
   })
 
+  it("offers to read the fee again when its quote fails", async () => {
+    m.zk = {
+      fee: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("rpc down"))
+        .mockResolvedValue(35n * 10n ** 16n),
+      run: vi.fn(),
+    }
+    await render()
+    await act(async () => button("Try again").click())
+    expect(m.zk.fee).toHaveBeenCalledTimes(2)
+    expect(button("Confirm withdrawal")).toBeDefined()
+  })
+
   it("keeps paying from zk.money closed until the upgrade opens it", async () => {
     m.zk = undefined
     await render()
