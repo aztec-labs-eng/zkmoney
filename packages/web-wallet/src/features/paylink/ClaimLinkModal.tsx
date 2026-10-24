@@ -96,7 +96,7 @@ export function ClaimLinkModal({
               {closed
                 ? closed
                 : mustUpgrade
-                ? "Upgrade your account to the new version to receive these funds"
+                ? "Upgrade your account to claim these funds"
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
                 : "Accept to receive funds in your account"}
