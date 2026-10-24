@@ -236,6 +236,16 @@ describe("RequestLandingScreen accountless landing", () => {
     expect(container.textContent).not.toContain("Try again")
   })
 
+  it("tells the payer a requester who hasn't upgraded can be paid once they do", async () => {
+    const { RequesterNotUpgradedError } = await import(
+      "../src/features/requests/accountlessRequest"
+    )
+    resolve.mockRejectedValue(new RequesterNotUpgradedError("alice"))
+    await render(fragmentFor())
+    expect(container.textContent).toContain("You can pay them once they upgrade")
+    expect(container.textContent).not.toContain("Try again")
+  })
+
   it("validates the packet against the portal's rollup, with no identity pinned", async () => {
     // Mounted outside AccountGate: nothing has published a network id yet.
     expect(getActiveNetworkId()).toBeUndefined()
@@ -529,6 +539,14 @@ describe("RequestLandingScreen accountless landing", () => {
       expect(container.textContent).toContain("Pay @alice")
       expect(container.textContent).toContain("$1")
       expect(resolve.mock.calls[0][0].requestId).toBe(`0x${"0a".repeat(32)}`)
+    })
+
+    it("says the payee hasn't upgraded rather than that there is no account", async () => {
+      tagLookup.mockResolvedValue({ status: "staleRollup" })
+      resolve.mockReturnValue(new Promise(() => {}))
+      await render("", false, undefined, "/pay/alice")
+      expect(container.textContent).toContain("You can pay them once they upgrade")
+      expect(container.textContent).not.toContain("no zk.money account")
     })
 
     it("refuses a request whose payee is not the page's", async () => {
