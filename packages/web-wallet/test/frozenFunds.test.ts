@@ -12,9 +12,11 @@ vi.mock("../src/features/withdraw/frozenExit", () => ({
     if (portals.savings instanceof Error) throw portals.savings
     return portals.savings && { held: portals.savings }
   },
-  frozenExitSummary: async (runtime: { held: object }) => runtime.held,
   recordSentFrozenRefunds: async () => {},
   openLinksHeld: async () => 10n,
+}))
+vi.mock("../src/features/withdraw/frozenExitRun", () => ({
+  frozenExitSummary: async (runtime: { held: object }) => runtime.held,
 }))
 
 const { lastFrozenScan, scanFrozenFunds } = await import("../src/features/withdraw/frozenFunds")

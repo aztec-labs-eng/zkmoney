@@ -9,31 +9,13 @@ import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { createExternalState } from "../../lib/externalState"
 import {
   frozenExitRuntime,
-  frozenExitSummary,
   frozenSavingsRuntime,
   openLinksHeld,
   recordSentFrozenRefunds,
 } from "./frozenExit"
+import { frozenExitSummary } from "./frozenExitRun"
+import type { FrozenFunds, FrozenSourceFunds } from "./frozenExitParts"
 import { usePortalFrozen } from "./portalFrozen"
-
-export interface FrozenSourceFunds {
-  /** Refundable now, in the portal's token units. */
-  refundable: bigint
-  /** The part of `refundable` held in payment links. */
-  links: bigint
-  /** Not refundable yet. */
-  waiting: bigint
-}
-
-export interface FrozenFunds {
-  main: FrozenSourceFunds
-  /** Absent where Savings is not frozen. */
-  savings?: FrozenSourceFunds
-  /** The Savings scan failed; Main's still stands. */
-  savingsFailed?: boolean
-  /** What this browser's open payment links hold, which Main's `links` should match. */
-  openLinks: bigint
-}
 
 type Chain = { wallet: ObsidionWallet; account: ObsidionAccount }
 

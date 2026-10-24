@@ -6145,6 +6145,8 @@
   text-align: left;
 }
 .ww-frozen-exit__route {
+  width: 100%;
+  text-align: left;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -6168,6 +6170,10 @@
 .ww-frozen-exit__route[data-selected] {
   border-color: rgba(167, 92, 255, 0.7);
   background: rgba(167, 92, 255, 0.12);
+}
+.ww-frozen-exit__fee {
+  margin-left: auto;
+  font-weight: 500;
 }
 .ww-frozen-exit__tag {
   padding: 1px 6px;

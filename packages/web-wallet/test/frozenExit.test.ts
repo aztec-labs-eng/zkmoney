@@ -17,8 +17,10 @@ vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlock: async () => ({ timestamp: 1_700_000_000n }) }),
 }))
 
-const { frozenExitSummary, recordFrozenRefund, recordSentFrozenRefunds, runFrozenExit } =
-  await import("../src/features/withdraw/frozenExit")
+const { recordFrozenRefund, recordSentFrozenRefunds } = await import(
+  "../src/features/withdraw/frozenExit"
+)
+const { frozenExitSummary, runFrozenExit } = await import("../src/features/withdraw/frozenExitRun")
 
 const USER = `0x${"44".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}`
