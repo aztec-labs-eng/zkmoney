@@ -112,10 +112,32 @@ export interface SourceSavingsMove {
   recipientCommitment: string
 }
 
+/**
+ * One transfer of the account on the source token, as the source wallet's scan decodes it: the plain
+ * fields of its `ScannedTransferEvent`, without the payment link lanes, plus its block's time.
+ */
+export interface SourceTransfer {
+  txHash: string
+  from: string
+  to: string
+  /** Decimal base units. */
+  amount: string
+  blockNumber: number
+  timestampMs: number
+  requestId?: string
+  senderTag?: string
+  recipientTag?: string
+  memo?: string
+}
+
 /** The account on one source rollup, read through a PXE of the source release. */
 export interface SourceGenerationSession {
   /** The account's L2 address on the source rollup. */
   readonly address: string
+  /** The source rollup's L1 address: the network id its records carry. */
+  readonly rollupAddress: string
+  /** Every transfer of the account on the source token, oldest first. */
+  transfers(o: { tuple: OxideEnvTuple }): Promise<SourceTransfer[]>
   /** The account's private balance on a live source deployment's token, decimal. */
   balance(o: { tuple: OxideEnvTuple }): Promise<string>
   /**

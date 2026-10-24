@@ -574,6 +574,7 @@ export type {
 } from "./metadataMigration.js"
 export type {
   SourceSavingsMove,
+  SourceTransfer,
   SourceAccountKeys,
   SourceExecutorCall,
   SourceGenerationModule,

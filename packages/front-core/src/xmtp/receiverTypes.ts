@@ -73,4 +73,6 @@ export type NewIncomingTokenTx = {
   networkId?: string
   /** Raw amount in base units, from the decoded on-chain `Transfer` event. */
   amountAtomic?: string
+  /** The row announces nothing: no `incomingTransfer`, so no bell, balance refresh or request fulfillment. */
+  silent?: boolean
 }

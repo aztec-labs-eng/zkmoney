@@ -144,6 +144,7 @@ export const open: SourceGenerationModule["open"] = async (params) => {
     client,
     network: params.network,
     masterSecret: Fr.fromString(params.account.secretKey),
+    rollupAddress: rollupAddress.toString(),
   })
 }
 
@@ -153,6 +154,7 @@ function session(o: {
   client: PublicClient
   network: string
   masterSecret: Fr
+  rollupAddress: string
 }): SourceGenerationSession {
   const { wallet, account, client } = o
   const portalOf = (tuple: OxideEnvTuple) =>
@@ -186,6 +188,30 @@ function session(o: {
   }
   return {
     address: account.getAddress().toString(),
+    rollupAddress: o.rollupAddress,
+
+    async transfers({ tuple }) {
+      await registerClaimFpc(tuple)
+      // Registers the token, whose events these are, in this PXE.
+      await TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
+      const source = createTransferEventSource({
+        wallet,
+        tokenAddress: tuple.l2Token,
+        accountAddress: account.getAddress().toString(),
+      })
+      const events = await source.listIncoming(1, (await source.headBlock()) + 1)
+      const times = new Map<number, number>()
+      for (const { blockNumber } of events) {
+        if (times.has(blockNumber)) continue
+        const ms = await source.blockTimestampMs(blockNumber)
+        if (ms === undefined) throw new Error(`block ${blockNumber} time unavailable`)
+        times.set(blockNumber, ms)
+      }
+      return events.map(({ paylinkCreated: _created, paylinkPayout: _payout, ...plain }) => ({
+        ...plain,
+        timestampMs: times.get(plain.blockNumber)!,
+      }))
+    },
 
     async balance({ tuple }) {
       await registerClaimFpc(tuple)

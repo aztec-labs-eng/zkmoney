@@ -37,6 +37,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
+import { replayHistoricTransfersOnce } from "./historicTransferReplay"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSipaSources } from "./sourceSipaSources"
@@ -267,6 +268,18 @@ export async function probeAccountResiduals(
       },
     },
   })
+  // The account's history on a frozen source of another generation, replayed beside this probe.
+  for (const tuple of historic) {
+    if (symbolOf(tuple)) continue
+    void chainFor(tuple)
+      .then(async (chain) => {
+        if (chain.kind !== "generation" || !(await isReadableSource(current, tuple))) return
+        await replayHistoricTransfersOnce(chain.session, tuple)
+      })
+      .catch((error) =>
+        console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
+      )
+  }
   const awaitingFreeze = await Promise.all(
     awaiting.map(async (tuple) => {
       try {

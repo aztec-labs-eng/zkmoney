@@ -1,0 +1,75 @@
+/**
+ * The account's transfers on a retired rollup, read once through its source generation and filed by
+ * the scanner that files every incoming transfer, so a retired network's history gets the same rows
+ * and the same attribution as the live one, silently. The source head never moves, so one pass is
+ * the whole history: the pass that reaches it leaves a marker, and the replay never runs again for
+ * that account and network. A pass that falls short leaves none, and the next boot tries again.
+ */
+import type { SourceTransfer } from "@obsidion/core/types"
+import type { IStorageAdapter } from "../storages/adapter"
+import {
+  TransferEventScanner,
+  type TransferEventScannerOptions,
+  type TransferEventSource,
+  type TransferScanContext,
+} from "../services/transactions/TransferEventScanner"
+
+export const HISTORIC_REPLAY_DONE_KEY = "@obsidion/historic-replay/done/v1"
+
+/** A scanner source over transfers already read: head is the last block any of them is in. */
+export function historicTransferSource(transfers: readonly SourceTransfer[]): TransferEventSource {
+  const head = transfers.reduce((max, t) => Math.max(max, t.blockNumber), 0)
+  const times = new Map(transfers.map((t) => [t.blockNumber, t.timestampMs]))
+  return {
+    headBlock: async () => head,
+    listIncoming: async (from, toExclusive) =>
+      transfers.filter((t) => t.blockNumber >= from && t.blockNumber < toExclusive),
+    blockTimestampMs: async (block) => times.get(block),
+  }
+}
+
+export interface HistoricTransferReplayDeps
+  extends Pick<
+    TransferEventScannerOptions,
+    "storage" | "transactionStore" | "tags" | "contacts" | "token"
+  > {
+  /** The retired network's id: the rows' stamp and the marker's scope. */
+  networkId: string
+  context: Omit<TransferScanContext, "networkId" | "endpointScope">
+  transfers: readonly SourceTransfer[]
+}
+
+/** True once the pass reached the source head and left its marker; null when already done. */
+export async function replayHistoricTransfers(
+  deps: HistoricTransferReplayDeps,
+): Promise<boolean | null> {
+  const storage: IStorageAdapter = deps.storage
+  const key = `${HISTORIC_REPLAY_DONE_KEY}/${
+    deps.networkId
+  }/${deps.context.accountAddress.toLowerCase()}`
+  if ((await storage.getItem(key)) !== null) return null
+  let caughtUp = deps.transfers.length === 0
+  if (!caughtUp) {
+    const scanner = new TransferEventScanner({
+      source: historicTransferSource(deps.transfers),
+      storage,
+      transactionStore: deps.transactionStore,
+      tags: deps.tags,
+      contacts: deps.contacts,
+      token: deps.token,
+      silent: true,
+      onCaughtUp: () => {
+        caughtUp = true
+      },
+    })
+    try {
+      await scanner.start({ ...deps.context, networkId: deps.networkId })
+    } finally {
+      scanner.stop()
+    }
+  }
+  if (caughtUp) {
+    await storage.setItem(key, JSON.stringify({ at: Date.now(), transfers: deps.transfers.length }))
+  }
+  return caughtUp
+}
