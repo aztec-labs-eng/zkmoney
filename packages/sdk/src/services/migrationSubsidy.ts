@@ -49,9 +49,20 @@ export class MigrationSubsidyReader {
       PublicClient,
       "readContract" | "getBlock" | "getGasPrice" | "getCode"
     > &
-      Partial<Pick<PublicClient, "multicall">>,
+      Partial<Pick<PublicClient, "multicall" | "chain">>,
     private readonly subsidy: Address,
   ) {}
+
+  /**
+   * The client the state is read with. viem's `multicall` needs the chain's Multicall3 address,
+   * which a local chain such as viem's `foundry` does not carry; a client without one reads the
+   * state as one call per value instead of throwing.
+   */
+  private stateClient(): Parameters<typeof readMigrationSubsidyState>[0] {
+    const client = this.client
+    if (client.multicall && client.chain?.contracts?.multicall3) return client
+    return { readContract: client.readContract.bind(client) }
+  }
 
   /**
    * Throws unless the subsidy serves `route`: its executor, its old and new portals, its payout
@@ -137,7 +148,7 @@ export class MigrationSubsidyReader {
     const terms = await this.readTerms()
     const status = migrationSubsidyStatus(
       terms,
-      await readMigrationSubsidyState(this.client, terms),
+      await readMigrationSubsidyState(this.stateClient(), terms),
     )
     this.keep(Promise.resolve(status))
     return status
