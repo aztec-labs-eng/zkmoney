@@ -67,6 +67,9 @@ export const depositToUpgradeCopy = {
     `Your balance is too low to cover the network fee. ${
       minimum ? `Deposit at least ${minimum}` : "Deposit funds"
     } and the upgrade runs on its own.`,
+  /** When only the tag needs a deposit: the old-version funds move without one. */
+  fundsLead: (minimum?: string) =>
+    `${minimum ? `Deposit at least ${minimum} in DAI` : "Deposit DAI"} to keep your tag.`,
   fees: "Network fees",
   tip: "The upgrade works as a deposit, and every deposit pays a small network fee that comes out of what you send.",
   button: "Deposit funds & upgrade",

@@ -23,8 +23,11 @@ export interface FrozenDepositDescriptor {
  * The deposit rail claims it from the portal's `Deposit` events by `recipientCommitment`.
  */
 export interface MigrationDirectDeposit {
-  /** The `MigrationExecutor` the refund names. */
-  executor: `0x${string}`
+  /**
+   * The `MigrationExecutor` the refund names. Informational: the rail claims by commitment. Absent
+   * on a record rebuilt from the deposit's L2 announcement on another device.
+   */
+  executor?: `0x${string}`
   /** The `MigrationSubsidy` the L1 operation targets. */
   subsidy: `0x${string}`
   /** The coordinates the commitment derives from, as a DepositSIPA's do. */
@@ -32,6 +35,16 @@ export interface MigrationDirectDeposit {
   nonce: number
   /** The deposit commitment on the destination portal, 32-byte hex. */
   recipientCommitment: `0x${string}`
+}
+
+/** A broadcast L1 operation as saved, so a re-send gives the relayer the identical operation. */
+export interface MigrationSavedOperation {
+  target: `0x${string}`
+  payoutToken: `0x${string}`
+  /** The refund calldata, proof included. */
+  calldata: `0x${string}`
+  /** `L1OperationCondition`: its kind and, for a balance condition, its token and recipient. */
+  condition: { kind: number; token: `0x${string}`; recipient: `0x${string}` }
 }
 
 /** Public recovery coordinates. Never contains source keys or a destination message secret. */
@@ -63,6 +76,14 @@ export interface MigrationFundingBatch {
   sourceSelection?: string[]
   /** Absent on records written before deposit refunds: notes. */
   sourceKind?: FrozenRefundKind
+  /** How many times a direct batch's broadcast was sent again, and when last; see `MIGRATION_RESEND_AFTER_MS`. */
+  resends?: number
+  resentAt?: number
+  /**
+   * A direct batch's operation as first sent. A re-send broadcasts these bytes, so the relayer
+   * sees the same operation id, never a second operation for the same refund.
+   */
+  operation?: MigrationSavedOperation
   /** Set when the batch goes through the migration executor; it then has no SIPA and no top-level `day`/`nonce`. */
   direct?: MigrationDirectDeposit
 }

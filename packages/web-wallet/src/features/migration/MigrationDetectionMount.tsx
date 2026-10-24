@@ -578,7 +578,14 @@ export function MigrationDetectionMount() {
               registrationPrepared,
             })
             next.set(portal, quote)
-            if (r.frozen && !r.incomplete && destination === current && quote.movable > 0n)
+            // A funds-only source updates no registration, so it prepares none for later sources.
+            if (
+              r.frozen &&
+              !r.incomplete &&
+              destination === current &&
+              !session.fundsOnly &&
+              quote.movable > 0n
+            )
               registrationPrepared = true
           }
         } catch (error) {
@@ -651,8 +658,11 @@ export function MigrationDetectionMount() {
   const viaExecutor = (r: HistoricResidualSummary) =>
     !!quoted?.fundsOnly.has(r.tuple.portal.toLowerCase())
   const migratable =
-    residuals.find((r) => movableState(r) === true && destinationOf(r.tuple) === current) ??
-    residuals.find((r) => movableState(r) === true && !viaExecutor(r))
+    residuals.find(
+      (r) => movableState(r) === true && destinationOf(r.tuple) === current && !viaExecutor(r),
+    ) ?? residuals.find((r) => movableState(r) === true && !viaExecutor(r))
+  const executorTuple = (tuple: OxideEnvTuple) =>
+    !!quoted?.fundsOnly.has(tuple.portal.toLowerCase())
   // Movable sources that only move funds, after whatever updates the registration.
   const fundsOnly = residuals.filter((r) => movableState(r) === true && viaExecutor(r))
   // A source still being checked is neither offered nor written off yet.
@@ -806,7 +816,10 @@ export function MigrationDetectionMount() {
             )
             .map((r) => r.tuple),
         ].sort(
-          (a, b) => Number(destinationOf(b) === current) - Number(destinationOf(a) === current),
+          // The registration leader first: never a funds-only source, then the fee token's.
+          (a, b) =>
+            Number(!executorTuple(b)) - Number(!executorTuple(a)) ||
+            Number(destinationOf(b) === current) - Number(destinationOf(a) === current),
         )
       : source
       ? [source]
@@ -969,24 +982,27 @@ export function MigrationDetectionMount() {
       (registrationOnly === false &&
         !railUnread &&
         (!askRegisteredHere || registeredHere === true)))
-  const state: UpgradeState =
-    runActive || followingRun
-      ? "running"
-      : waiting
-      ? "stopped"
-      : // An unread run, registration or holdings is never offered over; an unread residual can wait.
-      checkFailed || holdingsMissing
-      ? "failed"
-      : // A movable source waits until the saved runs are read, so no run is started over one.
-      source && (recordChecked || resumeSource)
-      ? "offered"
-      : scanFailed
-      ? "failed"
-      : finishing
-      ? "finishing"
-      : settled
-      ? "none"
-      : "checking"
+  const state: UpgradeState = runActive
+    ? "running"
+    : // A run that waits for the user shows over another source's followed run, as a follower
+    // that stopped after an externally funded update does.
+    waiting
+    ? "stopped"
+    : followingRun
+    ? "running"
+    : // An unread run, registration or holdings is never offered over; an unread residual can wait.
+    checkFailed || holdingsMissing
+    ? "failed"
+    : // A movable source waits until the saved runs are read, so no run is started over one.
+    source && (recordChecked || resumeSource)
+    ? "offered"
+    : scanFailed
+    ? "failed"
+    : finishing
+    ? "finishing"
+    : settled
+    ? "none"
+    : "checking"
   // A stop while the run is going is one it is trying again: the user sees only the one it ends on.
   const retrying = (runActive || sourceFollowed) && metadataRecord?.phase === "needsAttention"
   const runPhase =
@@ -1132,7 +1148,8 @@ export function MigrationDetectionMount() {
 
   /**
    * Moves the funds of the sources that follow an externally funded registration update. The
-   * dialog keeps showing the update's deposit, so these runs report only to the bell.
+   * dialog keeps showing the update's deposit while they run. A follower that stops for the user
+   * becomes the run the dialog and the bell show, so "Continue" or a reload resumes it.
    */
   const moveFollowers = async (tuples: OxideEnvTuple[], signal: AbortSignal) => {
     const jobs: QueueJob[] = []
@@ -1140,13 +1157,23 @@ export function MigrationDetectionMount() {
     await runOperation(
       { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
       async () => {
+        let last: { job: QueueJob; record: MetadataMigrationRecord | null } | undefined
         const sent = await runMigrationQueue(jobs, {
           signal,
           onPrepared: () => {},
           onActive: () => () => {},
+          onRecord: (job, record) => {
+            last = { job, record }
+          },
           onArriving: (job) => followRun.current(job.tuple, false),
         })
-        if (!sent) throw new UpgradeStopped("Upgrade stopped before every source was sent")
+        if (!sent) {
+          if (last?.record && !signal.aborted) {
+            setResumeSource(last.job.tuple)
+            setMetadataRecord(last.record)
+          }
+          throw new UpgradeStopped("Upgrade stopped before every source was sent")
+        }
       },
     )
   }
@@ -1234,6 +1261,8 @@ export function MigrationDetectionMount() {
           ),
           historic: source,
           current: destination,
+          // A funds-only source prepares only ordinary deposits, whatever registration it finds.
+          ...(executorTuple(source) ? { recoveryOnly: true } : {}),
         })
         const unsubscribe = session.controller.subscribe(() => {
           if (!run.signal.aborted) setMetadataRecord(session.controller.getSnapshot())
@@ -1530,7 +1559,11 @@ export function MigrationDetectionMount() {
               <>
                 <UpgradeIntro
                   title={depositToUpgradeCopy.title}
-                  lead={depositToUpgradeCopy.lead(depositMinimum)}
+                  lead={
+                    externalFollowers.length
+                      ? depositToUpgradeCopy.fundsLead(depositMinimum)
+                      : depositToUpgradeCopy.lead(depositMinimum)
+                  }
                 />
                 <UpgradeFee label={depositToUpgradeCopy.fees}>
                   {depositToUpgradeCopy.tip}

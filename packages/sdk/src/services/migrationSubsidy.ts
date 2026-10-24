@@ -1,31 +1,21 @@
 import {
   canMigrate,
   MigrationFlow,
-  readMigrationSubsidyStatus,
+  migrationSubsidyStatus,
+  readMigrationSubsidyState,
+  readMigrationSubsidyTerms,
   type MigrationSubsidyStatus,
+  type MigrationSubsidyTerms,
 } from "@oxide/l1-contracts/migration.js"
 import { migratedAmount } from "@oxide/oxide-lib/migration_executor.js"
 import type { FrozenRefundKind } from "@obsidion/core/types"
-import type { Address, PublicClient } from "viem"
-import { MigrationSubsidyNotReadyError } from "./FrozenMetadataMigrationSource.js"
+import { keccak256, type Address, type PublicClient } from "viem"
+import {
+  MigrationSubsidyNotReadyError,
+  type MigrationExecutorRoute,
+} from "./FrozenMetadataMigrationSource.js"
 
-/**
- * The one read of a migration subsidy. Today oxide reads the terms and the state in one call; the
- * next oxide release splits them (`readMigrationSubsidyTerms`, `readMigrationSubsidyState`), and
- * only this function changes then.
- */
-export function readMigrationSubsidy(
-  client: Pick<PublicClient, "readContract">,
-  subsidy: Address,
-): Promise<MigrationSubsidyStatus> {
-  return readMigrationSubsidyStatus(client, subsidy)
-}
-
-/** What changes on a subsidy after its deployment. Every other field is a fixed term. */
-type MigrationSubsidyState = Pick<
-  MigrationSubsidyStatus,
-  "balance" | "config" | "sourceFrozen" | "priceFeed"
->
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The executor flow of a refund of `kind`. */
 export function migrationFlowOf(kind: FrozenRefundKind): MigrationFlow {
@@ -40,40 +30,76 @@ export function migrationFlowOf(kind: FrozenRefundKind): MigrationFlow {
 }
 
 /**
- * One runtime's view of a migration subsidy. It keeps the first status it reads. A fresh read
- * replaces only the state (balance, config, frozen flag, price feed answer) and keeps the terms.
+ * One runtime's view of a migration subsidy. The terms (immutables, ceilings, feed) are read once
+ * and kept. The state (balance, config, frozen flag, feed answer) is read with them on first use,
+ * and again on a fresh read, as one multicall when the client has one.
  */
 export class MigrationSubsidyReader {
+  private terms?: Promise<MigrationSubsidyTerms>
   private status?: Promise<MigrationSubsidyStatus>
+  private codeHash?: Promise<string>
 
   constructor(
-    private readonly client: Pick<PublicClient, "readContract" | "getBlock" | "getGasPrice">,
+    private readonly client: Pick<
+      PublicClient,
+      "readContract" | "getBlock" | "getGasPrice" | "getCode"
+    > &
+      Partial<Pick<PublicClient, "multicall">>,
     private readonly subsidy: Address,
   ) {}
 
+  /**
+   * Throws unless the subsidy serves `route`: its executor, its old and new portals, its payout
+   * token, and the code of the destination's operation executor, which is the only caller it pays.
+   * The code hash is read once.
+   */
+  async assertServes(route: MigrationExecutorRoute): Promise<void> {
+    const status = await this.read()
+    if (
+      !sameAddress(status.executor, route.executor) ||
+      !sameAddress(status.sourcePortal, route.sourcePortal) ||
+      !sameAddress(status.destinationPortal, route.destinationPortal) ||
+      !sameAddress(status.token, route.payoutToken)
+    )
+      throw new Error("The migration subsidy does not serve this source and destination")
+    if (!this.codeHash) {
+      const pending = this.client
+        .getCode({ address: route.operationExecutor })
+        .then((code) => (code && code !== "0x" ? keccak256(code) : "0x"))
+      pending.catch(() => {
+        if (this.codeHash === pending) this.codeHash = undefined
+      })
+      this.codeHash = pending
+    }
+    if (!sameAddress(await this.codeHash, status.operationExecutorCodeHash))
+      throw new Error("The migration subsidy does not pay the relayer of this deployment")
+  }
+
+  /** The subsidy's terms, read once. */
+  private readTerms(): Promise<MigrationSubsidyTerms> {
+    if (!this.terms) {
+      const pending = readMigrationSubsidyTerms(this.client, this.subsidy)
+      pending.catch(() => {
+        if (this.terms === pending) this.terms = undefined
+      })
+      this.terms = pending
+    }
+    return this.terms
+  }
+
   /** The status the runtime keeps, read on first use. */
   read(): Promise<MigrationSubsidyStatus> {
-    if (!this.status) this.keep(readMigrationSubsidy(this.client, this.subsidy))
+    if (!this.status) this.keep(this.fresh())
     return this.status!
   }
 
   /** The kept terms with the state read now, as before a broadcast. */
   async fresh(): Promise<MigrationSubsidyStatus> {
-    const [terms, now] = await Promise.all([
-      this.read(),
-      readMigrationSubsidy(this.client, this.subsidy),
-    ])
-    const state: MigrationSubsidyState = {
-      balance: now.balance,
-      config: now.config,
-      sourceFrozen: now.sourceFrozen,
-      priceFeed: {
-        ...terms.priceFeed,
-        answer: now.priceFeed.answer,
-        updatedAt: now.priceFeed.updatedAt,
-      },
-    }
-    const status = { ...terms, ...state }
+    const terms = await this.readTerms()
+    const status = migrationSubsidyStatus(
+      terms,
+      await readMigrationSubsidyState(this.client, terms),
+    )
     this.keep(Promise.resolve(status))
     return status
   }
@@ -81,7 +107,8 @@ export class MigrationSubsidyReader {
   /**
    * Throws {@link MigrationSubsidyNotReadyError} with oxide's `canMigrate` reasons unless the
    * subsidy pays the relayer of a refund of `kind` and `amount`, at the latest block's gas price
-   * and time. `fresh` reads the state again first.
+   * and time. `fresh` reads the state again first. A check on the kept state that fails reads the
+   * state once again before it throws, so a pot funded or a feed updated since clears it.
    */
   async check(kind: FrozenRefundKind, amount: bigint, fresh: boolean): Promise<void> {
     const [status, block, gasPriceWei] = await Promise.all([
@@ -89,14 +116,17 @@ export class MigrationSubsidyReader {
       this.client.getBlock({ blockTag: "latest" }),
       this.client.getGasPrice(),
     ])
-    const { ok, reasons } = canMigrate(status, {
-      flow: migrationFlowOf(kind),
-      migratedAmount: migratedAmount(amount, 0n),
-      gasPriceWei,
-      ...(block.baseFeePerGas == null ? {} : { baseFeeWei: block.baseFeePerGas }),
-      nowSeconds: block.timestamp,
-    })
-    if (!ok) throw new MigrationSubsidyNotReadyError(reasons)
+    const evaluate = (s: MigrationSubsidyStatus) =>
+      canMigrate(s, {
+        flow: migrationFlowOf(kind),
+        migratedAmount: migratedAmount(amount, 0n),
+        gasPriceWei,
+        ...(block.baseFeePerGas == null ? {} : { baseFeeWei: block.baseFeePerGas }),
+        nowSeconds: block.timestamp,
+      })
+    let result = evaluate(status)
+    if (!result.ok && !fresh) result = evaluate(await this.fresh())
+    if (!result.ok) throw new MigrationSubsidyNotReadyError(result.reasons)
   }
 
   private keep(pending: Promise<MigrationSubsidyStatus>) {

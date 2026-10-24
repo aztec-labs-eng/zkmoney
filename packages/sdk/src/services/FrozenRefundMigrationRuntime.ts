@@ -23,7 +23,7 @@ import { buildMigrationOperation } from "@oxide/oxide-client/migration_operation
 import type { RefundOwner } from "@oxide/oxide-lib/refund_authorization.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
 import type { OxideDeployment } from "@obsidion/core/oxide"
-import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
+import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
@@ -42,7 +42,7 @@ import {
 import { migrationFeatureFor } from "../oxide/migrationFeature.js"
 import { MigrationSubsidyReader } from "./migrationSubsidy.js"
 
-export { migrationFlowOf, readMigrationSubsidy } from "./migrationSubsidy.js"
+export { migrationFlowOf } from "./migrationSubsidy.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { TokenService } from "./TokenService.js"
 
@@ -74,8 +74,9 @@ interface Options {
   escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
   teeSigner: RegisteredTeeSigner
   /**
-   * The source deployment's plain withdrawal executor; it pays the tip and forwards the rest. On the
-   * migration route, the route's `MigrationExecutor`.
+   * The source deployment's plain withdrawal executor; it pays the tip and forwards the rest. It is
+   * part of the identity on both routes, so adding, changing or removing the migration route does
+   * not change the identity; the migration route names its own executor.
    */
   executor: EthAddress
   /** Paid the relayer tip: the destination's operation executor, which forwards it to the relayer. */
@@ -178,7 +179,9 @@ export async function readRefundableFrozenNotes(o: {
         await computeNoteNullifier(
           note.provenNoteHash,
           o.token.address,
-          (await o.resolveSpendMetadata(note)).masterNullifierHidingKey,
+          (
+            await o.resolveSpendMetadata(note)
+          ).masterNullifierHidingKey,
         )
       ).toString(),
     })),
@@ -361,8 +364,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   private readonly subsidy?: MigrationSubsidyReader
 
   constructor(private readonly o: Options) {
-    if (o.migration && !o.executor.equals(EthAddress.fromString(o.migration.executor)))
-      throw new Error("The refund executor is not the migration route's executor")
     this.migration = o.migration
     if (o.migration)
       this.subsidy = new MigrationSubsidyReader(
@@ -379,8 +380,8 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
           token: o.token.address.toString(),
           owner: o.owner.address.toString(),
           executor: o.executor.toString(),
-          // Absent on the plain route, so its identity is unchanged.
-          ...(o.migration ? { subsidy: o.migration.subsidy.toLowerCase() } : {}),
+          // The route is bound per batch (`direct.executor`, `direct.subsidy`), never here: a
+          // route change then re-plans unsent batches instead of halting the run.
         }),
       ),
     )
@@ -391,25 +392,25 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     return this.subsidy
   }
 
-  /** The subsidy serves this route: its executor, its old and new portals, and its payout token. */
+  /** The subsidy serves this route and this source portal, and pays this deployment's relayer. */
   private async validateMigration(route: MigrationExecutorRoute) {
-    const status = await this.subsidyReader.read()
-    if (
-      !sameAddress(status.executor, route.executor) ||
-      !sameAddress(status.sourcePortal, this.o.portal.address.toString()) ||
-      !sameAddress(status.sourcePortal, route.sourcePortal) ||
-      !sameAddress(status.destinationPortal, route.destinationPortal) ||
-      !sameAddress(status.token, route.payoutToken)
-    )
+    if (!sameAddress(route.sourcePortal, this.o.portal.address.toString()))
       throw new Error("The migration subsidy does not serve this source and destination")
+    await this.subsidyReader.assertServes(route)
+  }
+
+  /** On the migration route, the subsidy pays this refund: checked before any prompt or proof. */
+  private async checkBeforeProof(kind: FrozenRefundKind, amount: bigint) {
+    if (this.o.migration) await this.subsidyReader.check(kind, amount, false)
   }
 
   async assertMigrationReady(selection: FrozenRefundSelection, amount: bigint): Promise<void> {
     await this.subsidyReader.check(selection.kind, amount, true)
   }
 
-  async minimumMigratedAmount(): Promise<bigint> {
-    return (await this.subsidyReader.read()).config.minMigratedAmount
+  async minimumMigratedAmount(opts: { fresh?: boolean } = {}): Promise<bigint> {
+    const reader = this.subsidyReader
+    return (await (opts.fresh ? reader.fresh() : reader.read())).config.minMigratedAmount
   }
 
   async validate(destinationAsset: Address): Promise<void> {
@@ -528,7 +529,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         throw new Error("A migration refund deposits under a commitment, not to an address")
       if (relayerTip !== 0n) throw new Error("A migration refund pays no relayer tip")
       return buildMigrationExecutorCall({
-        executor: o.executor,
+        executor: EthAddress.fromString(o.migration.executor),
         recipientCommitment: recipient.recipientCommitment,
       })
     }
@@ -578,6 +579,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       amount = notes.reduce((sum, note) => sum + note.amount.toBigInt(), 0n)
       if (relayerTip < 0n || amount <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
+      await this.checkBeforeProof(kind, amount)
       const { buildRefundFrozenNotesCalldata } = await refundCalldata()
       calldata = await buildRefundFrozenNotesCalldata(ctx, {
         executorCall: this.executorCall(recipient, relayerTip),
@@ -594,6 +596,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       amount = BigInt(descriptor.amount)
       if (relayerTip < 0n || amount <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
+      await this.checkBeforeProof(kind, amount)
       const refund = {
         executorCall: this.executorCall(recipient, relayerTip),
         amount,
@@ -614,7 +617,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     }
     const route = o.migration
     if (route) {
-      await this.subsidyReader.check(kind, amount, false)
       return {
         amount,
         operation: buildMigrationOperation({
@@ -655,6 +657,8 @@ export function migrationRouteFor(
   destinationDeployment: Pick<OxideDeployment, "features" | "bridges"> | undefined,
   sourcePortal: Address,
   destinationPortal: Address,
+  /** The destination's operation executor, whose code the subsidy must pay. */
+  operationExecutor: Address,
 ): MigrationExecutorRoute | undefined {
   const feature = destinationDeployment && migrationFeatureFor(destinationDeployment, sourcePortal)
   if (!feature) return undefined
@@ -667,6 +671,7 @@ export function migrationRouteFor(
     payoutToken: feature.payoutToken,
     sourcePortal,
     destinationPortal,
+    operationExecutor,
   }
 }
 
@@ -702,6 +707,7 @@ export async function createLocalMetadataMigrationSource(
     options.destinationDeployment,
     tuple.portal as Address,
     options.destination.portal,
+    options.destination.operationExecutor,
   )
   if (!migration && !tuple.plainWithdrawalExecutor)
     throw new Error("The frozen source has no withdrawal executor")
@@ -726,7 +732,9 @@ export async function createLocalMetadataMigrationSource(
       depositDescriptors: options.depositDescriptors,
       escrows: options.escrows,
       teeSigner: options.teeSigner,
-      executor: EthAddress.fromString(migration?.executor ?? tuple.plainWithdrawalExecutor!),
+      executor: tuple.plainWithdrawalExecutor
+        ? EthAddress.fromString(tuple.plainWithdrawalExecutor)
+        : EthAddress.ZERO,
       tipRecipient: EthAddress.fromString(options.destination.operationExecutor),
       ...(migration ? { migration } : {}),
     }),

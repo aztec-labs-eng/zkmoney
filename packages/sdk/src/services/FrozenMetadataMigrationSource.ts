@@ -1,9 +1,17 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { TxHash, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
-import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import type { FrozenRefundKind, MigrationFundingBatch } from "@obsidion/core/types"
-import { keccak256, toHex, type Address, type Hex } from "viem"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import {
+  L1OperationCondition,
+  type BroadcastL1Operation,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
+import type {
+  FrozenRefundKind,
+  MigrationFundingBatch,
+  MigrationSavedOperation,
+} from "@obsidion/core/types"
+import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import type { MetadataMigrationSource, MigrationSourceQuote } from "./MetadataMigrationService.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
@@ -17,6 +25,7 @@ import {
 import { quoteFrozenRefundTip } from "../oxide/frozenRefundTip.js"
 import {
   migrationDepositCalls,
+  migrationDirectAnnouncementCalls,
   migrationDirectCommitment,
   migrationSipaCoordinates,
   resolveMigrationDeposit,
@@ -59,18 +68,38 @@ export interface MigrationExecutorRoute {
   sourcePortal: Address
   /** The new portal the executor deposits into. */
   destinationPortal: Address
+  /**
+   * The destination's operation executor, which runs the relayer's L1 operations. The subsidy pays
+   * only a caller with the code hash it was deployed with.
+   */
+  operationExecutor: Address
 }
 
 /** Where a refund pays: a deposit address, or, on a {@link MigrationExecutorRoute}, a deposit commitment. */
 export type FrozenRefundRecipient = Address | { recipientCommitment: Hex }
 
+/** A short user-facing message for one of oxide's `canMigrate` reasons. It names no amounts. */
+export function migrationSubsidyMessage(reason: string): string {
+  if (reason.includes("not frozen")) return "The old version is not closed yet."
+  if (reason.includes("below the subsidy minimum")) return "This amount is too small to move."
+  if (reason.includes("price feed")) return "Price data is out of date. Try again later."
+  if (reason.includes("balance")) return "The fund that pays for moves is low. Try again later."
+  if (reason.includes("pays nothing")) return "Moves are paused. Try again later."
+  return "Moves are not available now. Try again later."
+}
+
 /**
- * The migration subsidy would not pay the relayer of this refund now, so no relayer is expected to run it. Each of
- * `reasons` is one of oxide's `canMigrate` reasons. It can clear by itself, for example when the price feed updates.
+ * The migration subsidy would not pay the relayer of this refund now, so no relayer is expected to
+ * run it. `reasons` are oxide's raw `canMigrate` reasons; `messages` and the error message are
+ * their short user-facing forms. It can clear by itself, for example when the price feed updates.
  */
 export class MigrationSubsidyNotReadyError extends Error {
+  readonly messages: string[]
+
   constructor(readonly reasons: string[]) {
-    super(`The migration subsidy cannot pay this refund: ${reasons.join(" ")}`)
+    const messages = [...new Set(reasons.map(migrationSubsidyMessage))]
+    super(messages.join(" "))
+    this.messages = messages
     this.name = "MigrationSubsidyNotReadyError"
   }
 }
@@ -108,7 +137,7 @@ export interface FrozenMigrationRuntime {
    */
   assertMigrationReady?(selection: FrozenRefundSelection, amount: bigint): Promise<void>
   /** Migration route only: the least one refund must move for the subsidy to pay. */
-  minimumMigratedAmount?(): Promise<bigint>
+  minimumMigratedAmount?(opts?: { fresh?: boolean }): Promise<bigint>
 }
 
 /** The covering note subset is searched exactly over this many of the largest notes. */
@@ -269,6 +298,49 @@ type Options = Pick<
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+const TX_AMOUNT_CAP_ABI = parseAbi(["function TX_AMOUNT_CAP() view returns (uint256)"])
+
+/**
+ * How long a sent direct batch may wait with its refund nullifier unspent before the wallet sends
+ * its broadcast again. A direct batch pays the relayer only through the migration subsidy, and the
+ * relayer drops an operation that it cannot run at a profit once the operation is older than its
+ * pending age, for example while the subsidy pot is empty or its price feed is stale. A new send
+ * of the same broadcast gives the relayer the operation again.
+ */
+export const MIGRATION_RESEND_AFTER_MS = 2 * 60 * 60 * 1000
+
+/** The most times a direct batch's broadcast is sent again. */
+export const MAX_MIGRATION_RESENDS = 3
+
+/** `operation` in the form a batch record saves. */
+export function saveOperation(operation: BroadcastL1Operation): MigrationSavedOperation {
+  const { kind, token, recipient } = operation.condition
+  return {
+    target: operation.target.toString() as `0x${string}`,
+    payoutToken: operation.payoutToken.toString() as `0x${string}`,
+    calldata: `0x${operation.calldata.toString("hex")}`,
+    condition: {
+      kind,
+      token: token.toString() as `0x${string}`,
+      recipient: recipient.toString() as `0x${string}`,
+    },
+  }
+}
+
+/** The operation a batch record saved, byte for byte. */
+export function savedOperation(saved: MigrationSavedOperation): BroadcastL1Operation {
+  return {
+    target: EthAddress.fromString(saved.target),
+    payoutToken: EthAddress.fromString(saved.payoutToken),
+    calldata: Buffer.from(saved.calldata.slice(2), "hex"),
+    condition: L1OperationCondition.decode(
+      saved.condition.kind,
+      EthAddress.fromString(saved.condition.token),
+      EthAddress.fromString(saved.condition.recipient),
+    ),
+  }
+}
+
 /**
  * Frozen funds are released only by broadcasts on the destination; no old-L2 transaction.
  *
@@ -310,16 +382,51 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return !!this.route
   }
 
-  /** The least a batch nets: the caller's minimum, and on the migration route the subsidy's minimum too. */
+  /**
+   * The least a batch nets. On the migration route no SIPA charges a fee, so it is the subsidy's
+   * minimum migrated amount (at least 1) whatever the caller asks; otherwise the caller's minimum.
+   */
   private async batchMinimum(minimumNetAmount: bigint): Promise<bigint> {
-    const least = this.route ? await this.o.runtime.minimumMigratedAmount?.() : undefined
-    return least !== undefined && least > minimumNetAmount ? least : minimumNetAmount
+    if (!this.route) return minimumNetAmount
+    const least = (await this.o.runtime.minimumMigratedAmount?.()) ?? 0n
+    return least > 0n ? least : 1n
+  }
+
+  /** On the migration route: a batch pays no deposit fee, and moves at least the subsidy's minimum. */
+  async depositTerms(): Promise<{ fee: bigint; minimum: bigint } | undefined> {
+    return this.route ? { fee: 0n, minimum: await this.batchMinimum(0n) } : undefined
+  }
+
+  private destinationCap?: Promise<bigint>
+
+  /**
+   * The runtime's candidates and limits. On the migration route the refund deposits into the
+   * destination portal in the same call, so a batch also stays within that portal's per-transaction
+   * cap, read once. Its rate limit changes over time and stays a retry.
+   */
+  private async candidates(opts?: { fresh?: boolean }): Promise<FrozenRefundCandidates> {
+    const read = await this.o.runtime.candidates(opts)
+    const route = this.route
+    if (!route) return read
+    if (!this.destinationCap) {
+      const pending = this.o.client.readContract({
+        address: route.destinationPortal,
+        abi: TX_AMOUNT_CAP_ABI,
+        functionName: "TX_AMOUNT_CAP",
+      })
+      pending.catch(() => {
+        if (this.destinationCap === pending) this.destinationCap = undefined
+      })
+      this.destinationCap = pending
+    }
+    const cap = await this.destinationCap
+    return { ...read, maxBatchAmount: cap < read.maxBatchAmount ? cap : read.maxBatchAmount }
   }
 
   /** What the source can refund, read against a validated deployment. */
   private async inventory(fresh = false) {
     await this.o.runtime.validate(this.o.destinationAsset)
-    return this.o.runtime.candidates({ fresh })
+    return this.candidates({ fresh })
   }
 
   async state(): Promise<"frozen" | "empty"> {
@@ -437,7 +544,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     // A frozen portal takes no funding cut; the refund pays only the relayer tip.
     const { relayerTip: tip } = await this.quoteTip()
     const selected = selectFrozenBatch({
-      ...(await o.runtime.candidates()),
+      ...(await this.candidates()),
       minimumNetAmount,
       tip,
     })
@@ -485,7 +592,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     if (
       !route ||
       !direct ||
-      !sameAddress(direct.executor, route.executor) ||
+      !sameAddress(direct.executor ?? "", route.executor) ||
       !sameAddress(direct.subsidy, route.subsidy) ||
       !sameAddress(batch.recipient, direct.recipientCommitment)
     )
@@ -515,7 +622,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       throw new StalePlanError("The selected frozen batch has already been refunded")
     // A cached proof must not bypass fresh spentness checks when only part of a selection was
     // refunded elsewhere. The aggregate refunded() check above proves only that ALL were spent.
-    const { candidates, maxNotesPerBatch, maxBatchAmount } = await this.o.runtime.candidates()
+    const { candidates, maxNotesPerBatch, maxBatchAmount } = await this.candidates()
     const available = new Map(
       candidates.filter((c) => c.kind === kind).map((c) => [c.id, BigInt(c.amount)]),
     )
@@ -586,8 +693,10 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if (!(await this.o.batches.get(`remaining-${index}`))) return index
   }
 
-  private async ordinaryFee() {
-    return readOrdinaryDepositFee(this.o.client, this.o.destination)
+  /** The least a later batch nets: the route's floor, or one more than the ordinary deposit fee. */
+  private async laterMinimum() {
+    if (this.route) return this.batchMinimum(0n)
+    return (await readOrdinaryDepositFee(this.o.client, this.o.destination)) + 1n
   }
 
   /**
@@ -611,13 +720,16 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const o = this.o
     await o.runtime.validate(o.destinationAsset)
     const first = new Set(opts.exclude ? (await this.read(opts.exclude)).sourceSelection! : [])
-    const { candidates, waiting: _, ...limits } = await o.runtime.candidates()
+    const { candidates, waiting: _, ...limits } = await this.candidates()
     const available = new Map(candidates.map((c) => [c.id, BigInt(c.amount)]))
     const { relayerTip: tip, minPayout } = await this.quoteTip()
     const route = this.route
+    // The subsidy's floor read now: its owner can raise it.
+    if (route) await o.runtime.minimumMigratedAmount?.({ fresh: true })
     minimumNetAmount = await this.batchMinimum(minimumNetAmount)
     // An unsent batch whose selection lost an id, or overlaps the first batch, or whose tip L1 gas
-    // outgrew past the wait, or that is not on the current route, is planned again.
+    // outgrew past the wait, or that is not on the current route, or that is below the subsidy's
+    // floor now, is planned again. A sent batch stays: its refund is valid on chain.
     const saved: { id: string; batch: MigrationFundingBatch }[] = []
     for (const entry of await this.remaining()) {
       const ids = entry.batch.sourceSelection!
@@ -628,8 +740,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         (BigInt(entry.batch.exitFee) >= minPayout || !outwaited(entry.batch)) &&
         (route
           ? !!direct &&
-            sameAddress(direct.executor, route.executor) &&
-            sameAddress(direct.subsidy, route.subsidy)
+            sameAddress(direct.executor ?? "", route.executor) &&
+            sameAddress(direct.subsidy, route.subsidy) &&
+            BigInt(entry.batch.amount) >= minimumNetAmount
           : !direct)
       if (entry.batch.broadcastTx || holds) saved.push(entry)
       else await o.batches.set(entry.id, { ...entry.batch, abandoned: true })
@@ -736,25 +849,72 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         if (batch.refunded || batch.received) continue
         const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx))
         if (receipt.executionResult === undefined) return
+        // The reconcile above found its refund nullifier unspent.
+        if (this.resendDue(batch)) {
+          signal?.throwIfAborted()
+          let carrier
+          try {
+            carrier = await this.directCalls(id, batch)
+          } catch (error) {
+            // Refunded or no longer refundable since the reconcile: nothing to send again.
+            if (error instanceof StalePlanError) continue
+            throw error
+          }
+          await this.send(id, batch, carrier.calls, signal, {
+            resends: (batch.resends ?? 0) + 1,
+            resentAt: Date.now(),
+            operation: carrier.operation,
+          })
+        }
         continue
       }
       signal?.throwIfAborted()
-      const innerCalls = batch.direct
-        ? await this.directCalls(id, batch)
-        : await this.sipaCalls(id, batch)
-      const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
-      await o.wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: o.registered.user,
-        additionalScopes: [o.registered.user],
-        fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-        onTxHash: async (hash) => {
-          signal?.throwIfAborted()
-          await o.batches.set(id, { ...batch, broadcastTx: hash, sentAt: Date.now() })
-        },
-      })
+      if (batch.direct) {
+        const carrier = await this.directCalls(id, batch)
+        await this.send(id, batch, carrier.calls, signal, {
+          sentAt: Date.now(),
+          operation: carrier.operation,
+        })
+      } else
+        await this.send(id, batch, await this.sipaCalls(id, batch), signal, { sentAt: Date.now() })
     }
     await this.reconcileRemaining()
+  }
+
+  /**
+   * Whether a sent direct batch's broadcast is sent again: its refund has not executed
+   * {@link MIGRATION_RESEND_AFTER_MS} after its last send, and it was sent again fewer than
+   * {@link MAX_MIGRATION_RESENDS} times. A batch whose route changed is never sent again here.
+   */
+  private resendDue(batch: MigrationFundingBatch): boolean {
+    const route = this.route
+    if (!batch.direct || !route || batch.refunded || batch.received) return false
+    if (!sameAddress(batch.direct.subsidy, route.subsidy)) return false
+    if ((batch.resends ?? 0) >= MAX_MIGRATION_RESENDS) return false
+    const last = batch.resentAt ?? batch.sentAt
+    return last !== undefined && Date.now() - last >= MIGRATION_RESEND_AFTER_MS
+  }
+
+  /** Sends a batch's carrier under recurring sponsorship and saves its hash with `update`. */
+  private async send(
+    id: string,
+    batch: MigrationFundingBatch,
+    innerCalls: Awaited<ReturnType<FrozenMetadataMigrationSource["sipaCalls"]>>,
+    signal: AbortSignal | undefined,
+    update: Partial<MigrationFundingBatch>,
+  ) {
+    const o = this.o
+    const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
+    await o.wallet.sendTx(payload, {
+      from: NO_FROM,
+      sendMessagesAs: o.registered.user,
+      additionalScopes: [o.registered.user],
+      fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
+      onTxHash: async (hash) => {
+        signal?.throwIfAborted()
+        await o.batches.set(id, { ...batch, ...update, broadcastTx: hash })
+      },
+    })
   }
 
   /** A SIPA batch's carrier: its refund's broadcast, then its DepositSIPA's announcement and sweep. */
@@ -770,16 +930,30 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   }
 
   /**
-   * A direct batch's carrier: only its refund's broadcast, once a fresh read shows the subsidy pays its relayer. No
-   * SIPA announces the deposit; the rail finds it in the portal's `Deposit` events.
+   * A direct batch's carrier, sent once a fresh read shows the subsidy pays its relayer: the
+   * deposit's announcement to the account on L2, then the refund's broadcast, in one transaction.
+   * No SIPA exists; the announcement lets any device of the account find the deposit by its
+   * commitment and claim it. A re-send carries the same announcement, with the same salt, and the
+   * operation saved at the first send byte for byte, so the relayer sees the same operation id; a
+   * batch sent before operations were saved is rebuilt instead. Returns the calls and the operation
+   * to save.
    */
   private async directCalls(id: string, batch: MigrationFundingBatch) {
-    const { operation } = await this.restore(id, batch.recipient as Address)
+    const operation = batch.operation
+      ? savedOperation(batch.operation)
+      : (await this.restore(id, batch.recipient as Address)).operation
     await this.o.runtime.assertMigrationReady?.(
       { kind: batch.sourceKind ?? "note", ids: batch.sourceSelection! },
       BigInt(batch.amount),
     )
-    return (await broadcastL1Operation(this.o.broadcaster, operation).request()).calls
+    const { day, nonce, recipientCommitment } = batch.direct!
+    return {
+      calls: [
+        ...(await migrationDirectAnnouncementCalls(this.deposits, day, nonce, recipientCommitment)),
+        ...(await broadcastL1Operation(this.o.broadcaster, operation).request()).calls,
+      ],
+      operation: saveOperation(operation),
+    }
   }
 
   /**
@@ -815,7 +989,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if (await this.deposits.received(resolved.sipaAddress))
         await o.batches.set(id, { ...batch, refunded: true, received: true })
     }
-    if ((await this.allSettled()) && (await this.movable((await this.ordinaryFee()) + 1n, true)))
+    if ((await this.allSettled()) && (await this.movable(await this.laterMinimum(), true)))
       throw new ApprovalNeededError("More funds reached the old version; approve moving them")
   }
 
@@ -833,6 +1007,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /** Complete once every planned batch settled and a fresh scan finds no affordable remainder. */
   async remainingComplete(): Promise<boolean> {
     if (!(await this.allSettled())) return false
-    return !(await this.movable((await this.ordinaryFee()) + 1n, true))
+    return !(await this.movable(await this.laterMinimum(), true))
   }
 }

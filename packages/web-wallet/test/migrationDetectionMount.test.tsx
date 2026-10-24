@@ -323,6 +323,8 @@ describe("MigrationDetectionMount — metadata external funding", () => {
     await render()
     expect(detectedModal()?.textContent).toContain("Deposit to keep your tag")
     expect(detectedModal()?.textContent).toContain("Deposit at least $1 and the upgrade runs")
+    expect(detectedModal()?.textContent).toContain("Your balance is too low")
+    expect(detectedModal()?.textContent).not.toContain("in DAI to keep your tag")
     expect(detectedModal()?.textContent).not.toContain("Send at least")
     expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
     const target = await depositToUpgrade()
@@ -1227,10 +1229,14 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     decimals: 18,
   }
   /** Sessions by source: the sUSDS source moves only funds, through its migration executor. */
-  const sessions = ({ daiMovable = 0n, registration = true } = {}) =>
+  const sessions = ({
+    daiMovable = 0n,
+    registration = true,
+    executor = [SUSDS_PORTAL],
+  }: { daiMovable?: bigint; registration?: boolean; executor?: string[] } = {}) =>
     h.metadataSession.mockImplementation(
       async ({ historic }: { historic: { portal: string } }) => ({
-        fundsOnly: historic.portal === SUSDS_PORTAL,
+        fundsOnly: executor.includes(historic.portal),
         controller: {
           historic,
           load: async () => {},
@@ -1239,7 +1245,7 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
         },
         service: {
           quote: async () =>
-            historic.portal === SUSDS_PORTAL
+            executor.includes(historic.portal)
               ? { movable: 10n * DAI, stranded: 0n, waiting: 0n, fees: 0n, approvals: 1 }
               : { movable: daiMovable, stranded: 0n, waiting: 0n, fees: DAI, approvals: 2 },
           needsMigration: async () => registration,
@@ -1299,6 +1305,9 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     await render()
     const text = detectedModal()?.textContent
     expect(text).toContain("Deposit to keep your tag")
+    // Only the tag needs the DAI deposit.
+    expect(text).toContain("Deposit at least $1 in DAI to keep your tag.")
+    expect(text).not.toContain("Your balance is too low")
     expect(button("Upgrade now")).toBeUndefined()
     // The registration update is funded from outside; the sUSDS source never drives it.
     expect(sessionFor(SUSDS_PORTAL).every((o) => o.current === savings)).toBe(true)
@@ -1343,6 +1352,44 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     ])
   })
 
+  it("shows a follower that stops for an approval as the run to continue", async () => {
+    sessions()
+    probe([susds])
+    await render()
+    const bootstrapped = {
+      plan: JSON.stringify({ sourceState: "empty" }),
+      phase: "awaitingMessages",
+      bootstrapTx: "0x" + "b0".repeat(32),
+    }
+    const refused = {
+      plan: "signed",
+      phase: "needsApproval",
+      refused: true,
+      error: "The passkey request was closed",
+    }
+    const untilAborted = (signal: AbortSignal) =>
+      new Promise((resolve) => signal.addEventListener("abort", () => resolve(null)))
+    h.runMetadata.mockImplementation(
+      async (
+        controller: Controller,
+        options: Options & { promptless?: boolean; observeOnly?: boolean },
+      ) => {
+        if (controller.historic.portal === current.portal)
+          return options.promptless ? untilAborted(options.signal) : bootstrapped
+        if (options.observeOnly) return untilAborted(options.signal)
+        return refused
+      },
+    )
+    const target = await depositToUpgrade()
+    await act(async () => target().create!())
+
+    expect(upgradeStatus()).toMatchObject({ state: "stopped", phase: "needsApproval" })
+    expect(button("Approve and continue")).toBeDefined()
+    expect(notes.store.get("migration:run")).toMatchObject({
+      description: "Your upgrade needs another approval. Open it to continue.",
+    })
+  })
+
   it("offers sUSDS alone once the tag is current, without a fee line", async () => {
     sessions({ registration: false })
     probe([susds])
@@ -1353,6 +1400,121 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     expect(text).not.toContain("network fees")
     expect(text).not.toContain("Deposit to keep your tag")
     expect(text).toContain("Approvals 1")
+  })
+
+  describe("a DAI source through its own migration executor", () => {
+    const daiPortal = (dai.tuple as { portal: string }).portal
+    const daiFunds = { ...dai, sweptDeposits: 0, balance: 10n * DAI }
+    const untilAborted = (signal: AbortSignal) =>
+      new Promise((resolve) => signal.addEventListener("abort", () => resolve(null)))
+    const bootstrapped = {
+      plan: JSON.stringify({ sourceState: "empty" }),
+      phase: "awaitingMessages",
+      bootstrapTx: "0x" + "b0".repeat(32),
+    }
+    const runAll = () =>
+      h.runMetadata.mockImplementation(
+        async (
+          controller: Controller,
+          options: Options & { promptless?: boolean; observeOnly?: boolean },
+        ) => {
+          if (controller.historic.portal === current.portal)
+            return options.promptless ? untilAborted(options.signal) : bootstrapped
+          if (options.observeOnly) return untilAborted(options.signal)
+          return { plan: "signed", phase: options.prepareOnly ? "broadcasting" : "arriving" }
+        },
+      )
+    /** Every step run on the DAI source: none broadcasts a metadata update, only queue or follow steps. */
+    const daiSteps = () =>
+      runsOf(daiPortal)
+        .filter((o) => !("observeOnly" in o && o.observeOnly))
+        .map((o) => ({ prepare: !!o.prepareOnly, prompts: o.prompts }))
+
+    it("never updates the tag: an outdated tag goes through the DAI deposit, and the DAI follows", async () => {
+      sessions({ executor: [daiPortal] })
+      probe([daiFunds])
+      await render()
+      expect(detectedModal()?.textContent).toContain("Deposit to keep your tag")
+      expect(button("Upgrade now")).toBeUndefined()
+
+      runAll()
+      const target = await depositToUpgrade()
+      await act(async () => target().create!())
+
+      expect(sessionFor(current.portal).at(-1)).toMatchObject({ historic: current, current })
+      const follower = sessionFor(daiPortal).filter((o) => o.recoveryOnly)
+      expect(follower).toHaveLength(1)
+      expect(follower[0]).toMatchObject({ historic: dai.tuple, current })
+      // Any session of the DAI source that was not a quote ran as a funds-only follower.
+      expect(daiSteps()).toEqual([
+        { prepare: true, prompts: undefined },
+        { prepare: false, prompts: false },
+      ])
+    })
+
+    it("is offered alone, funds only, once the tag is current", async () => {
+      sessions({ executor: [daiPortal], registration: false })
+      probe([daiFunds])
+      await render()
+      const text = detectedModal()?.textContent
+      expect(text).not.toContain("network fees")
+      expect(text).not.toContain("Deposit to keep your tag")
+
+      runAll()
+      h.metadataSession.mockClear()
+      await act(async () => button("Upgrade now")!.click())
+
+      expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({
+        historic: dai.tuple,
+        current,
+        recoveryOnly: true,
+      })
+    })
+
+    it("does not lead the registration over another DAI-bound source, nor prepare it for that one", async () => {
+      const lead = frozen({
+        tuple: { ...incomplete.tuple, portal: "0x" + "0c".repeat(20) } as never,
+        sweptDeposits: 1,
+      })
+      const quotes: { portal: string; registrationPrepared: boolean }[] = []
+      h.metadataSession.mockImplementation(
+        async ({ historic }: { historic: { portal: string } }) => ({
+          fundsOnly: historic.portal === daiPortal,
+          controller: {
+            historic,
+            load: async () => {},
+            getSnapshot: () => null,
+            subscribe: () => () => {},
+          },
+          service: {
+            quote: async ({ registrationPrepared }: { registrationPrepared: boolean }) => {
+              quotes.push({ portal: historic.portal, registrationPrepared })
+              return { movable: 10n * DAI, stranded: 0n, waiting: 0n, fees: DAI, approvals: 1 }
+            },
+            needsMigration: async () => true,
+          },
+        }),
+      )
+      probe([daiFunds, lead])
+      await render()
+      expect(quotes).toEqual([
+        { portal: daiPortal, registrationPrepared: false },
+        { portal: lead.tuple.portal, registrationPrepared: false },
+      ])
+      h.runMetadata.mockImplementation(async (_controller, options) => ({
+        plan: "signed",
+        phase: options.prepareOnly ? "broadcasting" : "done",
+      }))
+      probe([])
+      h.metadataSession.mockClear()
+      await act(async () => button("Upgrade now")!.click())
+      expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({ historic: lead.tuple })
+      expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBeUndefined()
+      expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
+        historic: dai.tuple,
+        recoveryOnly: true,
+      })
+    })
   })
 })
 

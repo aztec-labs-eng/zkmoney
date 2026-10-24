@@ -102,6 +102,29 @@ export async function createWebMetadataMigration(params: {
     ])
     return [...new Map([...sipas.descriptors, ...savings].map((d) => [d.messageKey, d])).values()]
   }
+  /**
+   * The destination deployment and the source's migration route on it. A feature for the source
+   * that cannot be used (two features, missing fields, another destination portal) is logged and
+   * left out, so the source takes the plain route and no other source is blocked.
+   */
+  const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
+    const { deployment } = await getOxideDeployment(config)
+    try {
+      const route = migrationRouteFor(
+        deployment,
+        params.historic.portal as Address,
+        destinationPortal,
+        operationExecutor,
+      )
+      return { deployment, route }
+    } catch (error) {
+      console.warn(
+        `[migration] the migration feature for ${params.historic.portal} is unusable; using the plain route:`,
+        error,
+      )
+      return { deployment: undefined, route: undefined }
+    }
+  }
   const paylinkRows = () =>
     sourceLinkRows({ tuple: params.historic, current: params.current, storageId })
   return createMetadataMigrationSession({
@@ -204,10 +227,9 @@ export async function createWebMetadataMigration(params: {
         })
         const asset = await portalContract(client, context.destination.portal).getUnderlying()
         // A migration feature for the source portal routes its refunds through the executor.
-        const route = migrationRouteFor(
-          (await getOxideDeployment(config)).deployment,
-          params.historic.portal as Address,
+        const { route } = await usableRoute(
           context.destination.portal,
+          context.destination.operationExecutor,
         )
         return new FrozenMetadataMigrationSource({
           ...context,
@@ -244,7 +266,9 @@ export async function createWebMetadataMigration(params: {
         account: params.account,
         batches,
         // A migration feature for the source portal routes its refunds through the executor.
-        destinationDeployment: (await getOxideDeployment(config)).deployment,
+        destinationDeployment: (
+          await usableRoute(context.destination.portal, context.destination.operationExecutor)
+        ).deployment,
         wrapRefundSigner: savedRefundSigner,
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,

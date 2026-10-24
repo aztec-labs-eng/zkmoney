@@ -3,11 +3,13 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeMigrationPayload } from "@oxide/oxide-lib/migration_executor.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { keccak256 } from "viem"
 
 const h = vi.hoisted(() => ({
   frozenNotes: vi.fn(),
   buildNotesRefund: vi.fn(async (_ctx: unknown, _args: unknown) => "0xabcd" as `0x${string}`),
-  readStatus: vi.fn(),
+  readTerms: vi.fn(),
+  readState: vi.fn(),
 }))
 vi.mock("@oxide/refund-proof/frozen_notes_refund/artifact.js", () => ({
   RefundCircuit: { bytecode: "0x" },
@@ -29,7 +31,8 @@ vi.mock("@oxide/oxide-client/atlatl/refund.js", () => ({
 }))
 vi.mock("@oxide/l1-contracts/migration.js", async (original) => ({
   ...(await original<typeof import("@oxide/l1-contracts/migration.js")>()),
-  readMigrationSubsidyStatus: h.readStatus,
+  readMigrationSubsidyTerms: h.readTerms,
+  readMigrationSubsidyState: h.readState,
 }))
 
 const { FrozenRefundMigrationRuntime, migrationRouteFor } = await import(
@@ -48,6 +51,8 @@ const DAI = addr("da")
 const PLAIN = addr("9a")
 const COMMITMENT = new Fr(1234n).toString() as `0x${string}`
 const NOW = 10_000n
+const OPERATION_EXECUTOR = addr("0e")
+const OPERATION_EXECUTOR_CODE = "0x6080604052" as const
 
 const route = {
   executor: EXECUTOR,
@@ -55,6 +60,7 @@ const route = {
   payoutToken: DAI,
   sourcePortal: SOURCE,
   destinationPortal: DEST,
+  operationExecutor: OPERATION_EXECUTOR,
 }
 
 const status = (over: Record<string, unknown> = {}) => ({
@@ -71,12 +77,43 @@ const status = (over: Record<string, unknown> = {}) => ({
   sourceFrozen: true,
   destinationPortal: DEST,
   executor: EXECUTOR,
-  operationExecutorCodeHash: `0x${"00".repeat(32)}`,
+  operationExecutorCodeHash: keccak256(OPERATION_EXECUTOR_CODE),
   gasCeilings: { withdrawal: 1n, frozenNotes: 500_000n, frozenDeposit: 1n, unprocessedDeposit: 1n },
   freshBalanceGas: 30_000n,
   priceFeed: { address: addr("fe"), answer: 3000n * 10n ** 8n, decimals: 8, updatedAt: NOW - 60n },
   ...over,
 })
+
+const TERM_FIELDS = [
+  "subsidy",
+  "token",
+  "tokenDecimals",
+  "sourcePortal",
+  "destinationPortal",
+  "executor",
+  "operationExecutorCodeHash",
+  "gasCeilings",
+  "freshBalanceGas",
+] as const
+/** Split a merged status fixture into the two reads of the split oxide API. */
+const mockStatus = (s: Record<string, unknown>) => {
+  const feed = s.priceFeed as {
+    address: string
+    decimals: number
+    answer: bigint
+    updatedAt: bigint
+  }
+  h.readTerms.mockResolvedValue({
+    ...Object.fromEntries(TERM_FIELDS.map((k) => [k, s[k]])),
+    priceFeed: { address: feed.address, decimals: feed.decimals },
+  })
+  h.readState.mockResolvedValue({
+    balance: s.balance,
+    config: s.config,
+    sourceFrozen: s.sourceFrozen,
+    priceFeed: { answer: feed.answer, updatedAt: feed.updatedAt },
+  })
+}
 
 function makeRuntime(migration?: typeof route) {
   const portalAddress = EthAddress.fromString(SOURCE)
@@ -86,6 +123,7 @@ function makeRuntime(migration?: typeof route) {
   const client = {
     getBlock: vi.fn(async () => ({ number: 1n, timestamp: NOW, baseFeePerGas: 10n ** 9n })),
     getGasPrice: vi.fn(async () => 2n * 10n ** 9n),
+    getCode: vi.fn(async (_: { address: string }) => OPERATION_EXECUTOR_CODE as `0x${string}`),
   }
   const options = {
     node: {
@@ -114,7 +152,7 @@ function makeRuntime(migration?: typeof route) {
     resolveSpendMetadata: async () => ({ masterNullifierHidingKey: new Fr(9n) }),
     depositMetadata: { ownerAddressPreimage: { address: owner.address } },
     depositDescriptors: async () => [],
-    executor: EthAddress.fromString(migration ? EXECUTOR : PLAIN),
+    executor: EthAddress.fromString(PLAIN),
     tipRecipient: EthAddress.fromString(addr("0e")),
     ...(migration ? { migration } : {}),
   }
@@ -127,8 +165,9 @@ beforeEach(() => {
   h.frozenNotes.mockReset()
   h.frozenNotes.mockResolvedValue([{ provenNoteHash: new Fr(11n), amount: new Fr(1_000n) }])
   h.buildNotesRefund.mockClear()
-  h.readStatus.mockReset()
-  h.readStatus.mockResolvedValue(status())
+  h.readTerms.mockReset()
+  h.readState.mockReset()
+  mockStatus(status())
 })
 
 describe("migrationRouteFor", () => {
@@ -153,6 +192,7 @@ describe("migrationRouteFor", () => {
       }) as never,
       SOURCE,
       DEST,
+      OPERATION_EXECUTOR,
     )
     expect(found).toEqual(route)
   })
@@ -163,10 +203,13 @@ describe("migrationRouteFor", () => {
         deployment({ sourcePortal: addr("99"), payoutToken: DAI }) as never,
         SOURCE,
         DEST,
+        OPERATION_EXECUTOR,
       ),
     ).toBeUndefined()
-    expect(migrationRouteFor({ bridges: [] } as never, SOURCE, DEST)).toBeUndefined()
-    expect(migrationRouteFor(undefined, SOURCE, DEST)).toBeUndefined()
+    expect(
+      migrationRouteFor({ bridges: [] } as never, SOURCE, DEST, OPERATION_EXECUTOR),
+    ).toBeUndefined()
+    expect(migrationRouteFor(undefined, SOURCE, DEST, OPERATION_EXECUTOR)).toBeUndefined()
   })
 
   it("refuses a feature that deposits into another portal", () => {
@@ -175,6 +218,7 @@ describe("migrationRouteFor", () => {
         deployment({ sourcePortal: SOURCE, payoutToken: DAI }) as never,
         SOURCE,
         addr("01"),
+        OPERATION_EXECUTOR,
       ),
     ).toThrow("does not deposit into the destination portal")
   })
@@ -227,13 +271,16 @@ describe("FrozenRefundMigrationRuntime on the migration route", () => {
       executorCall: { executor: EthAddress }
     }
     expect(executorCall.executor.toString().toLowerCase()).toBe(PLAIN)
-    expect(h.readStatus).not.toHaveBeenCalled()
+    expect(h.readTerms).not.toHaveBeenCalled()
+    expect(h.readState).not.toHaveBeenCalled()
   })
 
-  it("keeps the plain route's identity, and binds the migration route's to its subsidy", () => {
+  it("keeps one identity whether the destination adds, changes or removes the route", () => {
     const plain = makeRuntime().runtime.identity
-    expect(makeRuntime().runtime.identity).toBe(plain)
-    expect(makeRuntime(route).runtime.identity).not.toBe(plain)
+    expect(makeRuntime(route).runtime.identity).toBe(plain)
+    expect(
+      makeRuntime({ ...route, executor: addr("01"), subsidy: addr("02") }).runtime.identity,
+    ).toBe(plain)
   })
 
   it("reads the subsidy once for validation and proofs, and again right before a broadcast", async () => {
@@ -241,29 +288,46 @@ describe("FrozenRefundMigrationRuntime on the migration route", () => {
     await runtime.validate(addr("55"))
     await runtime.build({ kind: "note", ids: [NOTE_ID] }, { recipientCommitment: COMMITMENT }, 0n)
     expect(await runtime.minimumMigratedAmount()).toBe(100n)
-    expect(h.readStatus).toHaveBeenCalledTimes(1)
+    expect(h.readState).toHaveBeenCalledTimes(1)
 
     await runtime.assertMigrationReady({ kind: "note", ids: [NOTE_ID] }, 1_000n)
-    expect(h.readStatus).toHaveBeenCalledTimes(2)
+    expect(h.readState).toHaveBeenCalledTimes(2)
   })
 
   it("keeps the terms it read first, and takes only the state from a fresh read", async () => {
     const { runtime } = makeRuntime(route)
     await runtime.validate(addr("55"))
     // A fresh read that also reports other terms changes nothing but the state.
-    h.readStatus.mockResolvedValue(
-      status({ executor: addr("01"), gasCeilings: { frozenNotes: 0n }, balance: 0n }),
-    )
+    mockStatus(status({ executor: addr("01"), gasCeilings: { frozenNotes: 0n }, balance: 0n }))
     await expect(
       runtime.assertMigrationReady({ kind: "note", ids: [NOTE_ID] }, 1_000n),
-    ).rejects.toThrow("The subsidy balance 0 is below the estimated payout")
+    ).rejects.toThrow("The fund that pays for moves is low. Try again later.")
     await runtime.validate(addr("55"))
-    expect(h.readStatus).toHaveBeenCalledTimes(2)
+    expect(h.readState).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads the state once more when the kept state fails, so a funded pot clears without a new runtime", async () => {
+    const { runtime } = makeRuntime(route)
+    mockStatus(status({ balance: 0n }))
+    await runtime.validate(addr("55"))
+    expect(h.readState).toHaveBeenCalledTimes(1)
+
+    const build = () =>
+      runtime.build({ kind: "note", ids: [NOTE_ID] }, { recipientCommitment: COMMITMENT }, 0n)
+    await expect(build()).rejects.toThrow("The fund that pays for moves is low. Try again later.")
+    expect(h.readState).toHaveBeenCalledTimes(2)
+
+    mockStatus(status())
+    await expect(build()).resolves.toMatchObject({ amount: 1_000n })
+    expect(h.readState).toHaveBeenCalledTimes(3)
+    // The refreshed state is kept: the next check reads nothing.
+    await build()
+    expect(h.readState).toHaveBeenCalledTimes(3)
   })
 
   it("surfaces the subsidy's reasons when it would not pay the relayer", async () => {
     const { runtime } = makeRuntime(route)
-    h.readStatus.mockResolvedValue(
+    mockStatus(
       status({
         balance: 0n,
         priceFeed: { address: addr("fe"), answer: 3000n * 10n ** 8n, decimals: 8, updatedAt: 1n },
@@ -280,15 +344,21 @@ describe("FrozenRefundMigrationRuntime on the migration route", () => {
       "The price feed answer is stale, so the subsidy pays nothing.",
       expect.stringContaining("The subsidy balance 0 is below the estimated payout"),
     ])
-    expect(message).toContain("is below the subsidy minimum 100")
+    // The user sees short messages with no amounts; the raw reasons stay on the error.
+    expect(message).toBe(
+      "This amount is too small to move. Price data is out of date. Try again later. The fund that pays for moves is low. Try again later.",
+    )
+    expect(message).not.toMatch(/\d{2,}/)
   })
 
   it("proves nothing while the subsidy would not pay", async () => {
     const { runtime } = makeRuntime(route)
-    h.readStatus.mockResolvedValue(status({ sourceFrozen: false }))
+    mockStatus(status({ sourceFrozen: false }))
     await expect(
       runtime.build({ kind: "note", ids: [NOTE_ID] }, { recipientCommitment: COMMITMENT }, 0n),
-    ).rejects.toThrow("The old portal is not frozen")
+    ).rejects.toThrow("The old version is not closed yet.")
+    // Checked before the refund is proven, so no prompt or proof is wasted.
+    expect(h.buildNotesRefund).not.toHaveBeenCalled()
   })
 
   it("refuses a subsidy that serves another executor, portal or payout token", async () => {
@@ -298,14 +368,26 @@ describe("FrozenRefundMigrationRuntime on the migration route", () => {
       { destinationPortal: addr("01") },
       { token: addr("01") },
     ]) {
-      h.readStatus.mockResolvedValue(status(over))
+      mockStatus(status(over))
       await expect(makeRuntime(route).runtime.validate(addr("55"))).rejects.toThrow(
         "does not serve this source and destination",
       )
     }
   })
 
-  it("refuses an executor that is not the route's", () => {
-    expect(() => makeRuntime({ ...route, executor: addr("01") })).toThrow("not the migration route")
+  it("refuses a route whose operation executor has another code than the subsidy pays", async () => {
+    const { runtime, client } = makeRuntime(route)
+    client.getCode.mockResolvedValue("0x60806040ff")
+    await expect(runtime.validate(addr("55"))).rejects.toThrow(
+      "The migration subsidy does not pay the relayer of this deployment",
+    )
+    expect(client.getCode).toHaveBeenCalledWith({ address: OPERATION_EXECUTOR })
+  })
+
+  it("reads the operation executor's code once", async () => {
+    const { runtime, client } = makeRuntime(route)
+    await runtime.validate(addr("55"))
+    await runtime.validate(addr("55"))
+    expect(client.getCode).toHaveBeenCalledTimes(1)
   })
 })

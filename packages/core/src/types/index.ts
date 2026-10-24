@@ -582,6 +582,7 @@ export type {
   FrozenRefundKind,
   MigrationDirectDeposit,
   MigrationFundingBatch,
+  MigrationSavedOperation,
 } from "./metadataMigration.js"
 export type {
   SourceSavingsMove,

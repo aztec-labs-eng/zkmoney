@@ -3,11 +3,13 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { SourceExecutorCall, SourceRefundRuntime } from "@obsidion/core/types"
 import { L1OperationConditionKind } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { decodeMigrationPayload } from "@oxide/oxide-lib/migration_executor.js"
+import { keccak256 } from "viem"
 
-const h = vi.hoisted(() => ({ readStatus: vi.fn() }))
+const h = vi.hoisted(() => ({ readTerms: vi.fn(), readState: vi.fn() }))
 vi.mock("@oxide/l1-contracts/migration.js", async (original) => ({
   ...(await original<typeof import("@oxide/l1-contracts/migration.js")>()),
-  readMigrationSubsidyStatus: h.readStatus,
+  readMigrationSubsidyTerms: h.readTerms,
+  readMigrationSubsidyState: h.readState,
 }))
 
 const { frozenRuntimeFromSourceGeneration } = await import(
@@ -57,7 +59,9 @@ const route = {
   payoutToken: DAI,
   sourcePortal: PORTAL,
   destinationPortal: DEST,
+  operationExecutor: addr("0e"),
 }
+const OPERATION_EXECUTOR_CODE = "0x6080604052"
 
 const status = (over: Record<string, unknown> = {}) => ({
   subsidy: SUBSIDY,
@@ -73,12 +77,43 @@ const status = (over: Record<string, unknown> = {}) => ({
   sourceFrozen: true,
   destinationPortal: DEST,
   executor: EXECUTOR,
-  operationExecutorCodeHash: `0x${"00".repeat(32)}`,
+  operationExecutorCodeHash: keccak256(OPERATION_EXECUTOR_CODE),
   gasCeilings: { withdrawal: 1n, frozenNotes: 500_000n, frozenDeposit: 1n, unprocessedDeposit: 1n },
   freshBalanceGas: 30_000n,
   priceFeed: { address: addr("fe"), answer: 3000n * 10n ** 8n, decimals: 8, updatedAt: NOW - 60n },
   ...over,
 })
+
+const TERM_FIELDS = [
+  "subsidy",
+  "token",
+  "tokenDecimals",
+  "sourcePortal",
+  "destinationPortal",
+  "executor",
+  "operationExecutorCodeHash",
+  "gasCeilings",
+  "freshBalanceGas",
+] as const
+/** Split a merged status fixture into the two reads of the split oxide API. */
+const mockStatus = (s: Record<string, unknown>) => {
+  const feed = s.priceFeed as {
+    address: string
+    decimals: number
+    answer: bigint
+    updatedAt: bigint
+  }
+  h.readTerms.mockResolvedValue({
+    ...Object.fromEntries(TERM_FIELDS.map((k) => [k, s[k]])),
+    priceFeed: { address: feed.address, decimals: feed.decimals },
+  })
+  h.readState.mockResolvedValue({
+    balance: s.balance,
+    config: s.config,
+    sourceFrozen: s.sourceFrozen,
+    priceFeed: { answer: feed.answer, updatedAt: feed.updatedAt },
+  })
+}
 
 const migration = () => ({
   route,
@@ -86,14 +121,16 @@ const migration = () => ({
     readContract: vi.fn(),
     getBlock: vi.fn(async () => ({ number: 1n, timestamp: NOW, baseFeePerGas: 10n ** 9n })),
     getGasPrice: vi.fn(async () => 2n * 10n ** 9n),
+    getCode: vi.fn(async () => OPERATION_EXECUTOR_CODE),
   } as never,
 })
 
 const note = { kind: "note" as const, ids: ["0x01"] }
 
 beforeEach(() => {
-  h.readStatus.mockReset()
-  h.readStatus.mockResolvedValue(status())
+  h.readTerms.mockReset()
+  h.readState.mockReset()
+  mockStatus(status())
 })
 
 describe("frozenRuntimeFromSourceGeneration", () => {
@@ -195,7 +232,8 @@ describe("frozenRuntimeFromSourceGeneration on a migration route", () => {
     const plain = source()
     const runtime = frozenRuntimeFromSourceGeneration(plain, undefined, migration())
     expect(runtime.migration).toEqual(route)
-    expect(runtime.identity).not.toBe("v5-identity")
+    // The route is bound per batch, so the generation's identity stays.
+    expect(runtime.identity).toBe("v5-identity")
     const built = await runtime.build(note, { recipientCommitment: COMMITMENT }, 0n)
     expect(plain.plainExecutorCall).not.toHaveBeenCalled()
     const [, call] = vi.mocked(plain.build).mock.calls[0]!
@@ -235,14 +273,14 @@ describe("frozenRuntimeFromSourceGeneration on a migration route", () => {
 
   it("validates the subsidy against the route", async () => {
     await frozenRuntimeFromSourceGeneration(source(), undefined, migration()).validate(DAI)
-    h.readStatus.mockResolvedValue(status({ executor: addr("e2") }))
+    mockStatus(status({ executor: addr("e2") }))
     await expect(
       frozenRuntimeFromSourceGeneration(source(), undefined, migration()).validate(DAI),
     ).rejects.toThrow(/does not serve this source/)
   })
 
   it("reports a subsidy that does not pay, and its minimum", async () => {
-    h.readStatus.mockResolvedValue(status({ sourceFrozen: false }))
+    mockStatus(status({ sourceFrozen: false }))
     const runtime = frozenRuntimeFromSourceGeneration(source(), undefined, migration())
     await expect(runtime.minimumMigratedAmount!()).resolves.toBe(100n)
     await expect(runtime.assertMigrationReady!(note, 500n)).rejects.toBeInstanceOf(

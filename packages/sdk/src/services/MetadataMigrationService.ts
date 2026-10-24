@@ -55,6 +55,12 @@ export interface MetadataMigrationSource {
    * {@link MetadataMigrationServiceOptions.recoveryOnly}. Another source, or a deposit, funds the update.
    */
   readonly fundsOnly?: boolean
+  /**
+   * What each of this source's batches pays on the destination and the least it must move, when the
+   * source sets them. Undefined: an ordinary DepositSIPA's fee, and one more than it. A source on the
+   * migration executor route deposits with no SIPA: its fee is 0 and its minimum is the subsidy's.
+   */
+  depositTerms?(): Promise<{ fee: bigint; minimum: bigint } | undefined>
   /** Read actual source state. This must not freeze a live deployment. */
   state(): Promise<"live" | "frozen" | "empty">
   /**
@@ -222,6 +228,18 @@ export class MetadataMigrationService {
     return !!this.options.recoveryOnly || !!this.options.source.fundsOnly
   }
 
+  /**
+   * What each ordinary batch pays on the destination and the least it moves: the source's own terms
+   * when it sets them, else the ordinary DepositSIPA fee and one more than it.
+   */
+  private async depositTerms(): Promise<{ fee: bigint; minimum: bigint }> {
+    const o = this.options
+    const own = await o.source.depositTerms?.()
+    if (own) return own
+    const fee = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
+    return { fee, minimum: fee + 1n }
+  }
+
   /** What funding the update takes, before any plan: its sweep's fee and the least it sweeps. */
   async fundingTerms(recoveryOnly = this.fundsOnly) {
     const o = this.options
@@ -229,14 +247,17 @@ export class MetadataMigrationService {
       !!o.depositDestination &&
       o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
     const token = assetRecovery ? o.depositDestination!.token : o.destination.token
-    const [fee, decimals, symbol] = await Promise.all([
+    const [terms, decimals, symbol] = await Promise.all([
       recoveryOnly || assetRecovery
-        ? readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
-        : readMetadataUpdateFee(o.client, o.destination),
+        ? this.depositTerms()
+        : readMetadataUpdateFee(o.client, o.destination).then((fee) => ({
+            fee,
+            minimum: fee + 1n,
+          })),
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
       o.client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
     ])
-    return { fee, minimumAmount: fee + 1n, token, decimals, symbol }
+    return { fee: terms.fee, minimumAmount: terms.minimum, token, decimals, symbol }
   }
 
   async funding(raw: string) {
@@ -384,8 +405,7 @@ export class MetadataMigrationService {
   private async batchApprovals(first: { minimum: bigint; skipped: boolean }): Promise<number> {
     const o = this.options
     if (!o.source.quote) return 0
-    const later =
-      (await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)) + 1n
+    const later = (await this.depositTerms()).minimum
     const quote = await o.source.quote({ first: first.skipped ? later : first.minimum, later })
     return quote.approvals ?? quote.batches ?? 0
   }
@@ -426,8 +446,8 @@ export class MetadataMigrationService {
   ) {
     const o = this.options
     if (!o.source.prepareRemaining) return
-    const depositFee = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
-    await o.source.prepareRemaining(depositFee + 1n, {
+    const { fee: depositFee, minimum } = await this.depositTerms()
+    await o.source.prepareRemaining(minimum, {
       depositFee,
       exclude: plan.sourceBatch,
       reserved: [{ day: plan.day, nonce: plan.nonce }],
@@ -577,8 +597,7 @@ export class MetadataMigrationService {
   ): Promise<MigrationSourceQuote> {
     const o = this.options
     if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
-    const ordinary = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
-    const later = ordinary + 1n
+    const { fee: ordinary, minimum: later } = await this.depositTerms()
     if (
       o.depositDestination &&
       o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase() &&
@@ -616,7 +635,9 @@ export class MetadataMigrationService {
       // The first deposit pays the fee its minimum covers; every later one the ordinary fee.
       fees:
         batches &&
-        batches * (quote.tip ?? WITHDRAW_RELAYER_TIP) + first - 1n + (batches - 1n) * ordinary,
+        batches * (quote.tip ?? WITHDRAW_RELAYER_TIP) +
+          (opts.firstBatchSettled || assetRecovery ? ordinary : first - 1n) +
+          (batches - 1n) * ordinary,
     }
   }
 

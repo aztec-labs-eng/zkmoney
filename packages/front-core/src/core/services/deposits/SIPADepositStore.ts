@@ -140,7 +140,7 @@ export interface SIPADepositRecord {
    * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
    * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
    */
-  direct?: { recipientCommitment: Hex; executor: Address }
+  direct?: { recipientCommitment: Hex; executor?: Address }
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /**

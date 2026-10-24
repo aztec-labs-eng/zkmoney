@@ -46,6 +46,7 @@ import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { registrationFloor } from "@obsidion/core/constants"
 import {
+  directAnnouncementIntentHash,
   fetchSipaEvents,
   isAlreadyClaimedDepositError,
   readBlessedImplementations,
@@ -92,6 +93,7 @@ import {
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
 import {
+  directDepositKey,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   sipaSweepsReceived,
@@ -331,12 +333,14 @@ export async function syncSipaDeposits(
   // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
   // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
   // would ever walk back over them.
-  const [implementation, events, head] = await Promise.all([
+  const [implementation, read, head] = await Promise.all([
     readDepositSIPAImplementation(deps.publicClient, tuple.sipaFactory as Address),
     deps.observeOnly ? Promise.resolve([]) : readRowEvents(deps),
     deps.publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   const depositImplementation = EthAddress.fromString(implementation)
+  // A direct deposit's announcement names no SIPA: it only gives its record, before any derivation.
+  const events = await recordDirectAnnouncements(deps, read)
 
   const seen = new Set<string>()
   const kinds = await Promise.all(events.map((event) => eventKind(event, deps.recipient)))
@@ -663,6 +667,67 @@ export async function syncSipaDeposits(
   // yesterday, a few nonces past the last one used). Anything older has no record and no exit.
 
   return result
+}
+
+/**
+ * Writes the deposit record of each event that announces a direct deposit (a migration executor's
+ * deposit straight into the portal, with no SIPA), unless it exists, and returns the other events.
+ * The record has no read window yet, so the pass reads its commitment from the deployment's start.
+ */
+async function recordDirectAnnouncements(
+  deps: SipaDepositSyncDeps,
+  events: readonly SipaEvent[],
+): Promise<SipaEvent[]> {
+  const rest: SipaEvent[] = []
+  for (const event of events) {
+    const commitment = await directAnnouncementOf(event, deps.recipient)
+    if (!commitment) {
+      rest.push(event)
+      continue
+    }
+    const key = directDepositKey(commitment)
+    if (deps.store.get(key)) continue
+    const row = defaultRow(deps, undefined)
+    // A failed write is tried again on the next pass, which reads the event again.
+    await deps.store
+      .upsert(
+        key,
+        { phase: "broadcast", replayed: true },
+        {
+          recipientL2Address: deps.recipient.toString(),
+          messageSecret: event.sharedSecretSalt.toString(),
+          recipientHash: commitment,
+          recoveryAddress: "",
+          l1ChainId: deps.l1ChainId,
+          amount: "0",
+          tokenSymbol: row.token.symbol,
+          tokenAddress: row.token.address,
+          tokenDecimals: row.token.decimals,
+          startTime: Date.now(),
+          direct: { recipientCommitment: commitment },
+          fee: "0",
+        },
+      )
+      .catch((err) =>
+        logger.warn(`[sipaClaims] direct deposit ${commitment} not recorded (will retry):`, err),
+      )
+  }
+  return rest
+}
+
+/** The commitment a direct deposit's announcement names, or undefined for any other event. */
+async function directAnnouncementOf(
+  event: SipaEvent,
+  recipient: AztecAddress,
+): Promise<Hex | undefined> {
+  const commitment = (
+    await computeStealthRecipientHash(event.sharedSecretSalt, recipient)
+  ).toString() as Hex
+  if (!/^0x[0-9a-fA-F]{64}$/.test(commitment) || !/^0x[0-9a-fA-F]+$/.test(event.intentHash))
+    return undefined
+  return BigInt(event.intentHash) === BigInt(directAnnouncementIntentHash(commitment))
+    ? (commitment.toLowerCase() as Hex)
+    : undefined
 }
 
 /**

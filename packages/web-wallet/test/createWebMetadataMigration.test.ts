@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   savingsValue: vi.fn(),
   escrows: vi.fn(),
   linkRows: vi.fn(async () => ["row"]),
+  routeFor: vi.fn((..._args: unknown[]): unknown => undefined),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -36,7 +37,7 @@ vi.mock("@obsidion/sdk", () => ({
     }
   },
   frozenRuntimeFromSourceGeneration: h.fromGeneration,
-  migrationRouteFor: () => undefined,
+  migrationRouteFor: (...args: unknown[]) => h.routeFor(...args),
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", oxideProfile: { portal: "0xcurrent" } }),
@@ -108,6 +109,7 @@ async function sourceFor(destination = current) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.routeFor.mockReset()
   h.session.mockResolvedValue("session")
 })
 
@@ -260,4 +262,38 @@ it("passes an ordinary-recovery queue role through to the shared session", async
     recoveryOnly: true,
   })
   expect(h.session.mock.calls[0]![0]).toMatchObject({ recoveryOnly: true })
+})
+
+describe("an unusable migration feature", () => {
+  beforeEach(() => {
+    h.routeFor.mockImplementation(() => {
+      throw new Error("More than one migration feature serves the portal")
+    })
+  })
+
+  it("leaves a source this release reads on the plain route", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
+    h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
+    h.localSource.mockResolvedValue("local")
+    await expect(sourceFor()).resolves.toBe("local")
+    expect(h.localSource.mock.calls[0]![0].destinationDeployment).toBeUndefined()
+    // The subsidy pays only the destination's own operation executor.
+    expect(h.routeFor).toHaveBeenCalledWith(
+      destinationDeployment,
+      "0xv5portal",
+      "0xdestportal",
+      "0xexecutor",
+    )
+  })
+
+  it("leaves a source of another generation on the plain route", async () => {
+    h.sourceChain.mockResolvedValue({
+      kind: "generation",
+      session: { refundRuntime: async () => ({ identity: "v5" }) },
+    })
+    h.sweptDeposits.mockResolvedValue({ descriptors: [] })
+    await sourceFor()
+    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toBeUndefined()
+    expect(h.frozenSource).toHaveBeenCalled()
+  })
 })

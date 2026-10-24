@@ -452,7 +452,7 @@ it("prepares a DAI-bound queue follower without a metadata consent or excluded f
   expect(f.source.restore).not.toHaveBeenCalled()
 })
 
-it("runs a funds-only source as a recovery: no consent, no first batch, ordinary deposit fees", async () => {
+it("runs a funds-only source as a recovery: no consent, no first batch, the source's deposit terms", async () => {
   const f = fixture({
     client: {
       getBlockNumber: async () => 100n,
@@ -460,7 +460,10 @@ it("runs a funds-only source as a recovery: no consent, no first batch, ordinary
         functionName === "decimals" ? 18 : "sUSDS",
     },
   })
-  Object.assign(f.source, { fundsOnly: true })
+  Object.assign(f.source, {
+    fundsOnly: true,
+    depositTerms: async () => ({ fee: 0n, minimum: 1n }),
+  })
   const raw = await f.service.prepare()
   expect(JSON.parse(raw)).toMatchObject({
     recoveryOnly: true,
@@ -471,11 +474,12 @@ it("runs a funds-only source as a recovery: no consent, no first batch, ordinary
   expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
   expect(chain.bootstrap).not.toHaveBeenCalled()
   expect(f.source.prepare).not.toHaveBeenCalled()
+  // No SIPA on the route: no deposit fee, and the subsidy's floor is the only minimum.
   expect(f.source.prepareRemaining).toHaveBeenCalledWith(
-    3n,
-    expect.objectContaining({ depositFee: 2n, exclude: undefined }),
+    1n,
+    expect.objectContaining({ depositFee: 0n, exclude: undefined }),
   )
-  expect(await f.service.fundingTerms()).toMatchObject({ fee: 2n, minimumAmount: 3n })
+  expect(await f.service.fundingTerms()).toMatchObject({ fee: 0n, minimumAmount: 1n })
 })
 
 it("rejects an unfrozen ordinary-recovery follower", async () => {

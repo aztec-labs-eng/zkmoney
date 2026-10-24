@@ -7,7 +7,7 @@ import type {
   SourceExecutorCall,
   SourceRefundRuntime,
 } from "@obsidion/core/types"
-import { keccak256, toHex, type PublicClient } from "viem"
+import type { PublicClient } from "viem"
 import {
   type FrozenMigrationRuntime,
   type FrozenRefundRecipient,
@@ -24,7 +24,7 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 /** The destination's migration route for a source generation's portal, and the L1 client that reads its subsidy. */
 export interface SourceGenerationMigration {
   route: MigrationExecutorRoute
-  client: Pick<PublicClient, "readContract" | "getBlock" | "getGasPrice">
+  client: Pick<PublicClient, "readContract" | "getBlock" | "getGasPrice" | "getCode">
 }
 
 /**
@@ -71,30 +71,14 @@ export function frozenRuntimeFromSourceGeneration(
     return call
   }
   return {
-    // The plain route keeps the generation's identity.
-    identity: route
-      ? keccak256(
-          toHex(
-            JSON.stringify({
-              source: source.identity,
-              executor: route.executor.toLowerCase(),
-              subsidy: route.subsidy.toLowerCase(),
-            }),
-          ),
-        )
-      : source.identity,
+    // The route is bound per batch (`direct.executor`, `direct.subsidy`), never here: a route
+    // change then re-plans unsent batches instead of halting the run.
+    identity: source.identity,
     ...(route ? { migration: route } : {}),
     validate: async (destinationAsset) => {
       await source.validate(destinationAsset)
       if (!route) return
-      const status = await subsidy().read()
-      if (
-        !sameAddress(status.executor, route.executor) ||
-        !sameAddress(status.sourcePortal, route.sourcePortal) ||
-        !sameAddress(status.destinationPortal, route.destinationPortal) ||
-        !sameAddress(status.token, route.payoutToken)
-      )
-        throw new Error("The migration subsidy does not serve this source and destination")
+      await subsidy().assertServes(route)
     },
     candidates: async (opts) => {
       const { waiting, ...read } = await source.candidates(opts)
@@ -141,7 +125,8 @@ export function frozenRuntimeFromSourceGeneration(
       ? {
           assertMigrationReady: (selection: { kind: FrozenRefundKind }, amount: bigint) =>
             subsidy().check(selection.kind, amount, true),
-          minimumMigratedAmount: async () => (await subsidy().read()).config.minMigratedAmount,
+          minimumMigratedAmount: async (opts: { fresh?: boolean } = {}) =>
+            (await (opts.fresh ? subsidy().fresh() : subsidy().read())).config.minMigratedAmount,
         }
       : {}),
   }
