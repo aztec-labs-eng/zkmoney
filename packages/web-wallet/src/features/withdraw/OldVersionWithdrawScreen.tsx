@@ -4,22 +4,29 @@
  * One old version per run: the next Withdraw offers any other.
  */
 import { useEffect, useRef, useState } from "react"
-import { formatUnits } from "viem"
+import { formatUnits, isAddress, type Address } from "viem"
 import { useBalance } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
   GradientText,
+  Icon,
   PrimaryGradientButton,
   Spinner,
+  TextField,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortL1Addr } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
-import { injectedWalletChannel, type L1ExitStage } from "../deposit/sipaRecovery"
+import {
+  desktopBridgeChannel,
+  injectedWalletChannel,
+  type L1ExitStage,
+} from "../deposit/sipaRecovery"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
@@ -46,11 +53,12 @@ export function OldVersionWithdrawScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
   // The source the screen opened with: a scan after the withdrawal must not reset it.
   const opened = useRef(source!)
+  const [destination, setDestination] = useState("")
   const [read, setRead] = useState<Read>()
   const [scan, setScan] = useState(0)
   const [stage, setStage] = useState<L1ExitStage | "proving">()
   const [sent, setSent] = useState(0n)
-  const [done, setDone] = useState<{ left: bigint }>()
+  const [done, setDone] = useState<{ left: bigint; to: Address }>()
   const format = (value: bigint) => read && `${formatUnits(value, read.decimals)} ${read.symbol}`
 
   useEffect(() => {
@@ -69,12 +77,15 @@ export function OldVersionWithdrawScreen() {
     if (done) return noteOldVersionWithdrawn
   }, [done])
 
-  const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "withdraw")
-  const ready = !!l1.account && !l1.wrongChain && cleared && !!read?.refundable && !bridgeMode
+  const typedValid = isAddress(destination)
+  // The desktop helper page picks its account after the refund is proven, so the user names it.
+  const to = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
+  const { verdict, cleared, rescreen } = useScreenedAddress(to, "withdraw")
+  const ready = !!to && cleared && (bridgeMode || !l1.wrongChain) && !!read?.refundable
   const working = !!stage
 
   const submit = async () => {
-    if (!l1.account) return
+    if (!to) return
     setStage("proving")
     setSent(0n)
     let moved = false
@@ -82,11 +93,16 @@ export function OldVersionWithdrawScreen() {
       const result = await runOperation(
         { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
         async () => {
-          const exit = await openOldVersionExit(opened.current, l1.account!)
-          const channel = await injectedWalletChannel(config, {
-            from: l1.account!,
-            onStage: setStage,
-          })
+          const exit = await openOldVersionExit(opened.current, to)
+          const channel = bridgeMode
+            ? desktopBridgeChannel({
+                destination: to,
+                chainId: config.l1ChainId,
+                publicClient: l1PublicClient(config),
+                display: { title: "Withdraw from zk.money", lines: [["To", to]] },
+                onStage: setStage,
+              })
+            : await injectedWalletChannel(config, { from: to, onStage: setStage })
           return exit.lock(() =>
             runFrozenExit(exit.runtime, channel, (progress) => {
               moved = true
@@ -96,7 +112,7 @@ export function OldVersionWithdrawScreen() {
           )
         },
       )
-      setDone({ left: result.stranded + result.waiting })
+      setDone({ left: result.stranded + result.waiting, to })
     } catch (e) {
       if (moved) noteOldVersionWithdrawn()
       if (!isFlowCancelled(e) && !isWalletRejection(e))
@@ -124,15 +140,15 @@ export function OldVersionWithdrawScreen() {
           <div className="ww-deposit__fields" style={{ textAlign: "center" }}>
             <DoubleCheckIcon size={40} />
             <p className="ww-sheet__note">
-              It's in your wallet ({shortL1Addr(l1.account ?? "")}).
+              It's in your wallet ({shortL1Addr(done.to)}).
               {done.left > 0n && ` ${format(done.left)} can't be withdrawn yet. Come back later.`}
             </p>
           </div>
         ) : (
           <div className="ww-deposit__fields">
             <p className="ww-sheet__note" style={{ margin: 0 }}>
-              Everything moves at once. The gas is paid in ETH from your wallet. Large balances take
-              more than one transaction.
+              Everything moves at once. The gas is paid in ETH from your wallet. Large balances need
+              more than one transfer.
             </p>
             <div>
               <ConfirmationSheetDetailRow
@@ -155,20 +171,35 @@ export function OldVersionWithdrawScreen() {
                 Your ${walletBalance} on this version stays in your wallet.
               </p>
             )}
-            <p className="ww-sheet__note">
-              This cannot be undone. Funds leave zk.money for good once sent.
-            </p>
-            {bridgeMode ? (
-              <p className="ww-sheet__note">Open zk.money in your browser to withdraw.</p>
-            ) : (
-              !working && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
-            )}
-            {l1.account && !cleared && (
+            <div className="ww-withdraw__warning" data-tone="error" role="note">
+              <span className="ww-withdraw__warning-head">
+                <Icon name="shield-exclamation" size={16} />
+                This cannot be undone
+              </span>
+              <div className="ww-withdraw__warning-body">
+                <p>Funds leave zk.money for good once sent.</p>
+              </div>
+            </div>
+            {!working &&
+              (bridgeMode ? (
+                <TextField
+                  label="Your Ethereum address"
+                  placeholder="0x…"
+                  value={destination}
+                  onChange={setDestination}
+                  error={
+                    destination && !typedValid ? "That isn't a valid Ethereum address" : undefined
+                  }
+                />
+              ) : (
+                <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
+              ))}
+            {to && !cleared && (
               <ScreeningNotice
                 verdict={verdict}
                 checkingCopy="Checking address…"
-                blockedFallback="This address can't be used here. Use a different wallet."
-                errorCopy="Couldn't verify this address. Check your internet connection or try another wallet."
+                blockedFallback="This address can't be used here. Use a different one."
+                errorCopy="Couldn't verify this address. Check your internet connection and retry."
                 onRetry={rescreen}
               />
             )}
