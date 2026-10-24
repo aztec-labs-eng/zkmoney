@@ -58,6 +58,7 @@ export const manifestEnvelopeSchema = z.strictObject({
   oxide: z.strictObject({
     manifestUrl: z.string().min(1),
     portal: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a 20-byte 0x-hex L1 address"),
+    rollupVersion: z.string().min(1).optional(),
     timestamp: z
       .string()
       .refine((value) => !Number.isNaN(Date.parse(value)), "must be a parseable instant"),

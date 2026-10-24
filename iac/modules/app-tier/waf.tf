@@ -52,7 +52,7 @@ resource "aws_wafv2_ip_set" "tier_egress" {
   description        = "NAT egress of ${local.name_prefix}. Our own callers, never viewers."
   scope              = "CLOUDFRONT"
   ip_address_version = "IPV4"
-  addresses          = [for ip in module.core.nat_public_ips : "${ip}/32"]
+  addresses          = [for ip in local.core.nat_public_ips : "${ip}/32"]
 }
 
 module "geo_policy" {

@@ -33,6 +33,8 @@ Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, pro
 
 The app root takes one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
 
+Playground supports multiple isolated test deployments on an independent foundation. See [Playground deployments](../docs/named-deployments.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
+
 ## Set up your workstation
 
 Tools: Terraform `>= 1.10` (CI pins `1.10.5`), AWS CLI v2, the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), `jq`, `psql`.
@@ -92,11 +94,11 @@ iac/scripts/tf.sh staging zkmoney-app output -raw bastion_instance_id
 
 Account roots are plain `terraform` with a hard-coded backend. See each account README.
 
-`scripts/deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
+`pnpm deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
 
 ```sh
-scripts/deployctl infra plan --target staging              # plan iac/zkmoney-app
-scripts/deployctl infra deploy --target staging --dry-run  # same as plan
+pnpm deployctl infra plan --target staging              # plan iac/zkmoney-app
+pnpm deployctl infra deploy --target staging --dry-run  # same as plan
 ```
 
 > [!IMPORTANT]
