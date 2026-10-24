@@ -7,12 +7,7 @@ import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits, isAddress, type Address, type Hex } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import {
-  savingsValue,
-  useAccountContext,
-  useAztecContext,
-  useSavingsPosition,
-} from "@obsidion/front-core"
+import { useAccountContext, useAztecContext, useSavingsPosition } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -35,6 +30,7 @@ import {
   injectedWalletChannel,
   type L1ExitStage,
 } from "../deposit/sipaRecovery"
+import { SAVINGS_ASSET } from "../savings/savingsGateway"
 import { ExitWalletRow } from "./ExitWalletRow"
 import {
   frozenExitRuntime,
@@ -43,7 +39,7 @@ import {
   runFrozenExit,
   type FrozenExitRuntime,
 } from "./frozenExit"
-import { scanFrozenFunds, useFrozenFunds, type FrozenFunds } from "./frozenFunds"
+import { scanFrozenFunds, sharesUsd, useFrozenFunds, type FrozenFunds } from "./frozenFunds"
 import { usePortalFrozen } from "./portalFrozen"
 
 /** Dollar figures: a Savings share at its price. */
@@ -71,9 +67,7 @@ export function FrozenExitScreen() {
 
   const chain =
     obsidionWallet && obsidionAccount ? { wallet: obsidionWallet, account: obsidionAccount } : null
-  // Without a read price, a share counts at a dollar.
-  const shareUsd = (shares: bigint) =>
-    sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
+  const shareUsd = (shares: bigint) => sharesUsd(shares, sharePrice)
 
   // The desktop helper page picks its account after the refund is proven, so the user names it and
   // the helper refuses any other payer.
@@ -124,11 +118,14 @@ export function FrozenExitScreen() {
         const usd = (amount: bigint) => (source.main ? amount : shareUsd(amount))
         const result = await runFrozenExit(runtime, channel, (batch) => {
           const hash = batch.hashes[batch.hashes.length - 1]!
-          if (source.main)
-            void recordFrozenRefund({ hash, amount: batch.refunded - before, to }).catch((e) =>
-              console.warn("[frozen-exit] refund record failed:", e),
-            )
-          progress.refunded += usd(batch.refunded - before)
+          const amount = batch.refunded - before
+          void recordFrozenRefund({
+            hash,
+            amount,
+            to,
+            ...(source.main ? {} : { usd: usd(amount), symbol: SAVINGS_ASSET }),
+          }).catch((e) => console.warn("[frozen-exit] refund record failed:", e))
+          progress.refunded += usd(amount)
           progress.hashes.push(hash)
           before = batch.refunded
           setSent({ ...progress, hashes: [...progress.hashes] })
@@ -300,7 +297,7 @@ export function FrozenWalletRoute(props: {
         {!!savings?.refundable && (
           <ConfirmationSheetDetailRow
             label="From Savings"
-            value={`${shares(savings.refundable)} sUSDS`}
+            value={`${shares(savings.refundable)} ${SAVINGS_ASSET}`}
           />
         )}
         {funds?.savingsFailed && (
@@ -321,7 +318,7 @@ export function FrozenWalletRoute(props: {
                 ...(funds.main.refundable
                   ? [`${usdAtomicFloor(funds.main.refundable)} in DAI`]
                   : []),
-                ...(savings?.refundable ? [`${shares(savings.refundable)} sUSDS`] : []),
+                ...(savings?.refundable ? [`${shares(savings.refundable)} ${SAVINGS_ASSET}`] : []),
               ].join(" + ") || usdAtomicFloor(0n)
             }
           />

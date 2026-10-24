@@ -1,10 +1,10 @@
 /**
  * What the account still holds on its frozen portals, from one shared scan. A refund leaves the L2
  * notes unspent, so while the portal is frozen this scan, not the token balance, says what is left.
- * Home and the exit read it, and the exit rescans after each batch.
  */
 import { useEffect, useSyncExternalStore } from "react"
 import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import { savingsValue } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { createExternalState } from "../../lib/externalState"
 import { frozenExitRuntime, frozenExitSummary, frozenSavingsRuntime } from "./frozenExit"
@@ -117,3 +117,7 @@ export function useFrozenFunds(): {
 
 /** What `funds` leaves in zk.money: refundable now and later. */
 export const fundsLeft = (funds: FrozenSourceFunds) => funds.refundable + funds.waiting
+
+/** Savings shares in dollars. Without a read price, a share counts as a dollar. */
+export const sharesUsd = (shares: bigint, sharePrice?: bigint) =>
+  sharePrice === undefined ? shares : savingsValue(shares, sharePrice)

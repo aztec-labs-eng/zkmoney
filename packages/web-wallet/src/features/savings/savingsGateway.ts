@@ -75,7 +75,7 @@ import {
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 
-const SAVINGS_ASSET = "sUSDS"
+export const SAVINGS_ASSET = "sUSDS"
 
 const savingsAvailable = createExternalState(false)
 

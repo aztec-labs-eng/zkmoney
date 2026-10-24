@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 
-const { frozenExitSummary, runFrozenExit } = await import("../src/features/withdraw/frozenExit")
+const store = vi.hoisted(() => ({ create: vi.fn() }))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({
+  getWithdrawalStore: () => store,
+  currentDeployment: async () => undefined,
+}))
+
+const { frozenExitSummary, recordFrozenRefund, runFrozenExit } = await import(
+  "../src/features/withdraw/frozenExit"
+)
 
 const USER = `0x${"44".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}`
@@ -113,5 +121,27 @@ describe("the frozen-portal exit", () => {
     channel.waitForReceipt.mockResolvedValue(true)
     await expect(runFrozenExit(runtime as never, channel)).rejects.toThrow(/already sent/)
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it("records a Savings batch at its dollar value, with the shares that arrived", async () => {
+    const hash = `0x${"ab".repeat(32)}` as Hex
+    await recordFrozenRefund({
+      hash,
+      amount: 9n * 10n ** 18n,
+      usd: 10n * 10n ** 18n,
+      to: USER,
+      symbol: "sUSDS",
+    })
+    expect(store.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: "10",
+        rawAmount: String(9n * 10n ** 18n),
+        tokenSymbol: "sUSDS",
+        relayerTip: "0",
+        fpcFundingCut: "0",
+        phase: "done",
+        l1TxHash: hash,
+      }),
+    )
   })
 })

@@ -35,10 +35,7 @@ export const DEPOSIT_PHASE_COPY: Readonly<Record<SIPADepositPhase, DepositPhaseC
   failed: { pill: "Deposit failed", status: "Deposit failed" },
 }
 
-/**
- * A deposit address nobody has sent to yet is awaiting funds, whatever phase it was created in.
- * `portalFrozen`: the deposit's portal is frozen, so a swept deposit waits for its refund.
- */
+/** A deposit address nobody has sent to yet is awaiting funds, whatever phase it was created in. */
 export function depositPhaseCopy(
   record: SIPADepositRecord,
   opts: { portalFrozen?: boolean } = {},

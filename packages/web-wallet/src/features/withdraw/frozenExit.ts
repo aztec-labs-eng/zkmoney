@@ -101,16 +101,28 @@ export async function frozenExitSummary(runtime: FrozenExitRuntime) {
   return { refundable, links, waiting: (waiting ?? 0n) + overCap }
 }
 
-/** A Main refund batch as a settled withdrawal, so Activity and the bell show what left. */
-export async function recordFrozenRefund(o: { hash: Hex; amount: bigint; to: Address }) {
+/**
+ * A refund batch as a settled withdrawal, so Activity and the bell show what left. `usd` is its
+ * dollar value where the token is not a dollar.
+ */
+export async function recordFrozenRefund(o: {
+  hash: Hex
+  amount: bigint
+  to: Address
+  usd?: bigint
+  symbol?: string
+}) {
   const now = Date.now()
   await getWithdrawalStore().create({
     localId: `wdraw_refund_${o.hash.toLowerCase()}`,
     recipient: getAddress(o.to),
     recipientProvenance: "saved-recipient",
-    amount: formatUnits(o.amount, DEFAULT_DECIMALS),
+    amount: formatUnits(o.usd ?? o.amount, DEFAULT_DECIMALS),
     rawAmount: o.amount.toString(),
-    tokenSymbol: WALLET_TOKEN_SYMBOL,
+    // Self-submitted: no relayer tip and no cut.
+    relayerTip: "0",
+    fpcFundingCut: "0",
+    tokenSymbol: o.symbol ?? WALLET_TOKEN_SYMBOL,
     phase: "done",
     startTime: now,
     endTime: now,
