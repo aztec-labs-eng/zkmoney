@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useActionGuard } from "../../features/actionGate"
+import { useActionGuard, useWalletFrozen } from "../../features/actionGate"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
@@ -69,7 +69,6 @@ import {
   type SavingsLedger,
   savingsMoveEta,
   savingsMoveOfWithdrawal,
-  savingsValue,
   useSavingsPosition,
   useSavingsSource,
   useEnsName,
@@ -150,7 +149,7 @@ import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 import { usePortalFrozen } from "../../features/withdraw/portalFrozen"
-import { fundsLeft, useLastFrozenFunds } from "../../features/withdraw/frozenFunds"
+import { fundsLeft, sharesUsd, useLastFrozenFunds } from "../../features/withdraw/frozenFunds"
 import { isFrozenRefundRecord } from "../../features/withdraw/frozenExit"
 
 /** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
@@ -694,6 +693,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // Desktop has no useful native share sheet, so a sent link's row copies instead; the id keeps the
   // "Copied!" flash on the one row that was clicked.
   const phone = usePhoneLayout()
+  const walletFrozen = useWalletFrozen()
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(copiedTimer.current), [])
@@ -1009,9 +1009,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const exitRefunds = withdrawalRecords.filter(isFrozenRefundRecord)
   const exitLeft = exitFunds
     ? fundsLeft(exitFunds.main) +
-      (exitFunds.savings && savingsSharePrice !== undefined
-        ? savingsValue(fundsLeft(exitFunds.savings), savingsSharePrice)
-        : 0n)
+      (exitFunds.savings ? sharesUsd(fundsLeft(exitFunds.savings), savingsSharePrice) : 0n)
     : 0n
   const frozenExitEntry: ActivityEntry[] =
     exitRefunds.length && exitLeft > 0n
@@ -1095,12 +1093,15 @@ export function useActivityEntries(): ActivityEntriesState {
           }}
           ariaLabel="Open transaction details"
           actions={[
+            // Frozen, a cancel's new note is past the refund snapshot: the link leaves through Withdraw.
             ...(row.creatorAction
               ? [
-                  {
-                    title: LINK_RECOVERY_TITLE[row.creatorAction],
-                    onClick: () => openLinkRecovery(row),
-                  },
+                  walletFrozen
+                    ? { title: "Withdraw", onClick: () => navigate("/withdraw") }
+                    : {
+                        title: LINK_RECOVERY_TITLE[row.creatorAction],
+                        onClick: () => openLinkRecovery(row),
+                      },
                 ]
               : []),
             ...(row.paylink && row.canShare

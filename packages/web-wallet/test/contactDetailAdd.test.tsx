@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   asked: [] as string[],
 }))
 vi.mock("../src/features/actionGate", () => ({
+  useWalletFrozen: () => false,
   useActionGuard: () => (action: string, run: () => void) => {
     m.asked.push(action)
     if (!m.upgrade.has(action)) run()
