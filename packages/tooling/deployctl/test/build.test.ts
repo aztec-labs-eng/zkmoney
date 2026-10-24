@@ -47,6 +47,7 @@ test("the build wrapper uses the playground node default or override instead of 
       NODE_URL: "",
       PLYG_V5_NODE_URL: "https://v5.example.com",
       VITE_NODE_URL: "https://wrong-dev.example.com",
+      VITE_ZKMONEY_API_URL: "/svc/usage",
       VITE_PASSKEY_RP_ID: "dev.zk.money",
     }
     const build = (nodeUrl: string) => {
@@ -63,6 +64,7 @@ test("the build wrapper uses the playground node default or override instead of 
     assert.equal(baked.VITE_NODE_URL, baked.NODE_URL)
     assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
     assert.equal(baked.VITE_CONFIG_EDITOR, "true")
+    assert.equal(baked.VITE_ZKMONEY_API_URL, "")
     const overridden = build("https://other-rollup.example.com")
     assert.equal(overridden.NODE_URL, "https://other-rollup.example.com")
     assert.equal(overridden.VITE_NODE_URL, overridden.NODE_URL)

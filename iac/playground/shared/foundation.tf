@@ -18,11 +18,14 @@ resource "aws_acm_certificate_validation" "alb" {
   validation_record_fqdns = [for record in aws_route53_record.validation : record.fqdn]
 }
 module "core" {
-  source                      = "../../modules/app-tier/modules/core"
-  name_prefix                 = "obsidion-plyg"
-  azs                         = ["${var.aws_region}a", "${var.aws_region}b"]
-  alb_certificate_arn         = aws_acm_certificate_validation.alb.certificate_arn
-  alb_ingress_prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
+  source                        = "../../modules/app-tier/modules/core"
+  name_prefix                   = "obsidion-plyg"
+  ecs_enable_container_insights = false
+  db_monitoring_enabled         = false
+  db_max_allocated_storage_gb   = 20
+  azs                           = ["${var.aws_region}a", "${var.aws_region}b"]
+  alb_certificate_arn           = aws_acm_certificate_validation.alb.certificate_arn
+  alb_ingress_prefix_list_ids   = [data.aws_ec2_managed_prefix_list.cloudfront.id]
 }
 module "ecr" {
   source = "../../modules/lib/ecr-repo"

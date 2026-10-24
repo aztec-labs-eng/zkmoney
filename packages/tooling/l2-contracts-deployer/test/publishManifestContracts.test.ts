@@ -315,7 +315,7 @@ describe("contracts publish: composition", () => {
 })
 
 describe("finalize: the store accepts only what the validator accepts", () => {
-  const runFinalize = (overrides: Record<string, string | undefined> = {}) => {
+  const runFinalize = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
     const merged: Record<string, string | undefined> = {
       ...process.env,
       MANIFEST_AZTEC_VERSION: "v5",
@@ -328,7 +328,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     for (const [key, value] of Object.entries(merged)) {
       if (value !== undefined) env[key] = value
     }
-    return spawnSync("bash", [SCRIPT, "finalize", TARGET, SHA], {
+    return spawnSync("bash", [SCRIPT, "finalize", target, SHA], {
       cwd: REPO_ROOT,
       env,
       encoding: "utf8",
@@ -503,17 +503,29 @@ esac`,
       expect(stdout).toContain("promoted: current → 0.1.0")
     })
 
-    it("a first publish that also promotes creates the version, then copies it", () => {
-      stubStore({ state: "absent" })
-      const { status, stderr } = runFinalize({
-        PROMOTE: "true",
-        EXPECTED_CURRENT_ETAG: "ABSENT",
-      })
-      expect(status, stderr).toBe(0)
-      expect(recorded("put-args")).toContain("--if-none-match\n*")
-      expect(recorded("copy-args")).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
-      expect(recorded("copy-args")).toContain("--if-none-match\n*")
-    })
+    it.each([TARGET, "playground/migr-a"])(
+      "publishes and promotes a first profile for %s",
+      (target) => {
+        stubStore({ state: "absent" })
+        if (target.startsWith("playground/")) {
+          const profile = fullProfile()
+          profile.profileId = "plyg-migr-a-v5"
+          Reflect.deleteProperty(profile.versions["0.1.0"], "zkmoneyApiUrl")
+          writeFileSync(join(outDir, "plyg-migr-a-v5.json"), JSON.stringify(profile))
+        }
+        const { status, stderr } = runFinalize(
+          {
+            PROMOTE: "true",
+            EXPECTED_CURRENT_ETAG: "ABSENT",
+          },
+          target,
+        )
+        expect(status, stderr).toBe(0)
+        expect(recorded("put-args")).toContain("--if-none-match\n*")
+        expect(recorded("copy-args")).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
+        expect(recorded("copy-args")).toContain("--if-none-match\n*")
+      },
+    )
   })
 })
 

@@ -32,6 +32,13 @@ SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
+if [ "${ENV_NAME}" = playground ]; then
+  source_manifest="$MANIFEST"
+  MANIFEST="$(mktemp)"
+  trap 'rm -f "$MANIFEST"' EXIT
+  jq '.entries |= map(select(.path | test("^(oidc-jwk-cron|zkmoney-api)/|^web-wallet/ZKMONEY_METRICS_KEY$") | not))' "$source_manifest" > "$MANIFEST"
+fi
+
 for cmd in aws jq openssl; do
   command -v "$cmd" >/dev/null || { echo "required tool not found: $cmd" >&2; exit 1; }
 done
@@ -73,7 +80,7 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
   [ -z "${ROTATE_PATH}" ] || [ "${path}" = "${ROTATE_PATH}" ] || continue
   name="${SSM_PREFIX}/${path}"
   if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${path}" = "web-wallet/PROXY_ROUTES" ]; then
-    default="$(jq -c --arg url "https://api.${TARGET_DEPLOYMENT}.plyg.zk.money/v1/usage" 'if .usage then .usage.upstream = $url else . end' <<< "$default")"
+    default="$(jq -c 'del(.usage)' <<< "$default")"
   fi
 
   current="$(aws ssm get-parameter --name "${name}" --with-decryption \

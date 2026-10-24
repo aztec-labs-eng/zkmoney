@@ -21,6 +21,13 @@ fi
 
 PATH_PREFIX="${TARGET_SSM_PREFIX:-/obsidion/${TIER}}/"
 MANIFEST="$SCRIPT_DIR/../secrets/manifest.json"
+if [ "${TIER}" = playground ]; then
+  source_manifest="$MANIFEST"
+  MANIFEST="$(mktemp)"
+  trap 'rm -f "$MANIFEST"' EXIT
+  jq '.entries |= map(select(.path | test("^(oidc-jwk-cron|zkmoney-api)/|^web-wallet/ZKMONEY_METRICS_KEY$") | not))' "$source_manifest" > "$MANIFEST"
+fi
+
 # DATABASE_URL → rds-bootstrap.sh patches it in post-bootstrap.
 DEFERRED_REGEX='/(DATABASE_URL)$'
 
@@ -33,6 +40,10 @@ params_json=$(aws "${PROFILE_ARGS[@]}" ssm get-parameters-by-path \
   --with-decryption \
   --query 'Parameters[].{Name:Name,Value:Value}' \
   --output json)
+
+if [ "$TIER" = playground ]; then
+  params_json="$(jq 'map(select(.Name | test("/(oidc-jwk-cron|zkmoney-api)/|/web-wallet/ZKMONEY_METRICS_KEY$") | not))' <<< "$params_json")"
+fi
 
 present=$(echo "$params_json" | jq -r '.[].Name')
 unseeded_present=$(echo "$params_json" | jq -r '.[] | select(.Value=="REPLACE" or .Value=="") | .Name')
@@ -98,7 +109,7 @@ if [ -n "$deferred" ]; then
 fi
 
 if [ -z "$missing" ] && [ -z "$unseeded" ] && [ -z "$mirror_errors" ]; then
-  printf '%s' "$params_json" | node "$SCRIPT_DIR/../../packages/metrics-policy/check.mjs" --ssm-stdin "$TIER"
+  [ "$TIER" = playground ] || printf '%s' "$params_json" | node "$SCRIPT_DIR/../../packages/metrics-policy/check.mjs" --ssm-stdin "$TIER"
   echo "✓ All required ${PATH_PREFIX}* secrets present and seeded (modulo deferred above)."
   exit 0
 fi

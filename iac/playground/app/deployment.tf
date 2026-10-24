@@ -38,8 +38,11 @@ module "app_tier" {
   web_wallet_geo_enforce               = false
   account_service_image_tag            = "latest"
   account_service_enabled_services     = "domain"
+  observability_enabled                = false
+  waf_enabled                          = false
+  account_service_memory               = 1024
   account_service_cpu                  = 512
-  account_service_autoscale            = { min = 1, max = 1, target_cpu = 60 }
+  account_service_autoscale            = { min = 1, max = 1, target_cpu = 60, cpu_policy_enabled = false }
   zkmoney_api_cpu                      = 256
   zkmoney_api_memory                   = 512
   zkmoney_api_autoscale                = { min = 1, max = 1, target_cpu = 60 }
@@ -56,8 +59,8 @@ module "app_tier" {
   l2_network                           = "testnet"
   account_service_chain_id             = "11155111"
   address_registry_bucket_name         = "obsidion-plyg-${var.deployment}-address-registry"
-  enable_oidc_jwk_cron                 = true
-  enable_zkmoney_api                   = true
+  enable_oidc_jwk_cron                 = false
+  enable_zkmoney_api                   = false
   enable_config_service                = true
   web_wallet_proxy_lambda_zip_path     = "../../scripts/lambda-stub.zip"
   enable_web_wallet                    = true

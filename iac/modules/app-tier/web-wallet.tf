@@ -17,7 +17,7 @@ module "web_wallet" {
   runtime_secret_arns    = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
   basic_auth_required    = var.web_wallet_basic_auth_required
-  web_acl_arn            = module.waf_web_wallet[0].web_acl_arn
+  web_acl_arn            = one(module.waf_web_wallet[*].web_acl_arn)
   rp_hostname            = length(var.web_wallet_android_apps) > 0 ? var.service_domain_zone : null
   android_apps           = var.web_wallet_android_apps
 
@@ -147,7 +147,7 @@ module "web_wallet_prod_previews" {
   acm_certificate_arn     = aws_acm_certificate_validation.web_wallet_prod_previews[0].certificate_arn
   svc_proxy_origin_domain = module.web_wallet[0].svc_proxy_origin_domain
   svc_proxy_origin_verify = module.web_wallet[0].svc_proxy_origin_verify
-  web_acl_arn             = module.waf_web_wallet_prod_previews[0].web_acl_arn
+  web_acl_arn             = one(module.waf_web_wallet_prod_previews[*].web_acl_arn)
 }
 
 resource "aws_route53_record" "web_wallet_prod_previews" {

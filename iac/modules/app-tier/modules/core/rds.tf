@@ -82,10 +82,10 @@ resource "aws_db_instance" "this" {
   skip_final_snapshot        = var.db_skip_final_snapshot
   final_snapshot_identifier  = var.db_skip_final_snapshot ? null : "${var.name_prefix}-db-final-${formatdate("YYYYMMDD-hhmmss", timestamp())}"
 
-  performance_insights_enabled          = true
-  performance_insights_retention_period = 7
+  performance_insights_enabled          = var.db_monitoring_enabled
+  performance_insights_retention_period = var.db_monitoring_enabled ? 7 : null
 
-  enabled_cloudwatch_logs_exports = ["postgresql"]
+  enabled_cloudwatch_logs_exports = var.db_monitoring_enabled ? ["postgresql"] : []
 
   tags = merge(var.tags, { Name = "${var.name_prefix}-db" })
 
