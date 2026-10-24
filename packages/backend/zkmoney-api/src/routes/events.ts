@@ -305,6 +305,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "passkey_wrong_credential",
     "registry_unanchored",
     "passkey_key_mismatch",
+    "backup_envelope_failed",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -685,6 +686,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "signer_mismatch",
       "session_lost",
       "registry_unconfirmed",
+      "backup_envelope",
       "request_failed",
       "after_prompt",
     ],

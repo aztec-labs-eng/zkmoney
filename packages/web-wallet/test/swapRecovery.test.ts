@@ -83,7 +83,9 @@ vi.mock("../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => h.bridgeActive.current,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getAuthProvider: async () => h.provider }),
+  getAuthService: () => ({
+    sessionKeys: async () => ({ secretKey: SECRET, authProvider: h.provider }),
+  }),
 }))
 vi.mock("../src/platform/auth/oxideAccountPasskey", () => ({
   oxideAccountPasskey: h.oxideAccountPasskey,
@@ -237,7 +239,7 @@ describe("executeSwapWithdrawal", () => {
 describe("recoverSwapWithdrawal", () => {
   it("pays the withdrawal's own recipient by default, as this wallet's Oxide account", async () => {
     await expect(recoverSwapWithdrawal(record(), { from: WALLET })).resolves.toBe(HASH)
-    expect(h.ownSwapRecoverer).toHaveBeenCalledWith({ token: TOKEN })
+    expect(h.ownSwapRecoverer).toHaveBeenCalledWith({ token: TOKEN }, SECRET)
     expect(h.runSwapEscrowRecovery).toHaveBeenCalledWith(
       expect.objectContaining({
         target: RECIPIENT,

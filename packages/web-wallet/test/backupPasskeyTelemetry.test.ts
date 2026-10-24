@@ -220,6 +220,19 @@ describe("reportBackupPasskeySignIn", () => {
   })
 })
 
+describe("noteBackupSignIn", () => {
+  it("reports the sign-in's outcome with the passkey's facts and nothing else", async () => {
+    await load()
+    const { noteBackupSignIn } = await import("../src/features/onboarding/backupSignIn")
+    noteBackupSignIn("succeeded", { backupEligible: false, aaguid: APPLE_ICLOUD_AAGUID })
+    noteBackupSignIn("failed", {})
+    expect(rows("backup_passkey_sign_in")).toEqual([
+      { outcome: "succeeded", provider: "icloud_keychain", device_bound: true },
+      { outcome: "failed", provider: "unknown" },
+    ])
+  })
+})
+
 describe("backupPasskeyOutcomeFor", () => {
   it("reads a closed prompt as cancelled, a policy refusal as refused, and anything else as failed", async () => {
     const { telemetry, policy } = await load()

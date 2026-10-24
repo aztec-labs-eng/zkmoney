@@ -127,4 +127,26 @@ describe("useAuthenticator and the cached key", () => {
     expect(await getAuthService().getSecretKey()).toBeUndefined()
     expect(readCachedMsk()).toBeNull()
   })
+
+  it("a record with a key set proves the cached key under that set", async () => {
+    const passkeys = ["cd".repeat(64), PUBKEY]
+    await new WebPasskeyIdentityMap(webStorage, "localhost").upsert({
+      credentialId: CRED,
+      l2Address: ADDR,
+      pubkey: PUBKEY,
+      prfSlot: "first",
+      isMskRoot: true,
+      passkeySet: passkeys,
+    })
+    const deriveAccountAddress = vi.fn(async (candidate: Fr, keys: readonly string[]) => ({
+      toString: () =>
+        candidate.toString() === msk.toString() && keys.join() === passkeys.join()
+          ? ADDR
+          : "0xother",
+    }))
+    h.wallet = { deriveAccountAddress }
+    await render()
+    expect((await getAuthService().getSecretKey())?.toString()).toBe(msk.toString())
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, passkeys)
+  })
 })

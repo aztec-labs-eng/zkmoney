@@ -46,7 +46,10 @@ vi.mock("../src/config/oxideTuple", () => ({
   getFeeTokenBridgeTuple: async () => current,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
-vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "store" }))
+vi.mock("../src/platform/storage/activeStorage", () => ({
+  getActiveStorageId: () => "store",
+  getActiveCredentialId: () => "cred",
+}))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/platform/auth/sessionErrors", () => ({ SessionChangedError: class {} }))
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({

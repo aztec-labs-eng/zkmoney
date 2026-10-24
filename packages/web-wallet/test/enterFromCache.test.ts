@@ -10,10 +10,10 @@ import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
-  adoptKnownPasskey: vi.fn(),
+  adoptAccountPasskey: vi.fn(),
   beginRecovery: vi.fn(),
   recoverFromCache: vi.fn(),
-  commitSecret: vi.fn(async () => true),
+  commitSecret: vi.fn(async (): Promise<number | false> => 1),
   recordRecoveryMetadata: vi.fn(),
   rootCredentialId: vi.fn(),
   addWebauthnAccount: vi.fn(),
@@ -25,10 +25,13 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
     rpId: "localhost",
-    adoptKnownPasskey: h.adoptKnownPasskey,
+    adoptAccountPasskey: h.adoptAccountPasskey,
     beginRecovery: h.beginRecovery,
     recoverFromCache: h.recoverFromCache,
     commitSecret: h.commitSecret,
+    sessionHeld: () => true,
+    sessionAddress: async () => undefined,
+    markRecordsStale: () => {},
     recordRecoveryMetadata: h.recordRecoveryMetadata,
     rootCredentialId: h.rootCredentialId,
     answeredLocally: () => false,
@@ -102,10 +105,10 @@ const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
-/** The address exists only under the held key's master key AND signing key. */
-const deriveAccountAddress = vi.fn(async (candidate: Fr, [pubkeyHex]: readonly string[]) => ({
+/** The address exists only under the held key's master key AND a set holding its signing key. */
+const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly string[]) => ({
   toString: () =>
-    candidate.toString() === msk.toString() && pubkeyHex === PUBKEY ? ADDR : "0xother",
+    candidate.toString() === msk.toString() && passkeys.includes(PUBKEY) ? ADDR : "0xother",
 }))
 const wallet = { deriveAccountAddress, createObsidionAccount: async () => account } as never
 const config = { rpId: "localhost" } as never
@@ -146,7 +149,7 @@ describe("enterWithPasskey from the session's key", () => {
     })
     expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
     expect(gate).not.toHaveBeenCalled()
-    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+    expect(h.adoptAccountPasskey).not.toHaveBeenCalled()
     expect(h.beginRecovery).not.toHaveBeenCalled()
     expect(h.commitSecret).toHaveBeenCalledWith(
       expect.objectContaining({ secretKey: msk, authProvider: held.authProvider }),
@@ -155,6 +158,33 @@ describe("enterWithPasskey from the session's key", () => {
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
     // The record's address is checked under the record's own signing key.
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [PUBKEY])
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({
+        l2Address: ADDR,
+        pubkey: PUBKEY,
+        passkeySet: [PUBKEY],
+        isMskRoot: true,
+      }),
+      expect.any(Function),
+    )
+  })
+
+  it("a held backup key enters under its set and is recorded as a backup with its envelope", async () => {
+    const passkeys = ["cd".repeat(64), PUBKEY]
+    const backup = { account: `0x${"11".repeat(20)}`, envelope: `01${"00".repeat(61)}` }
+    h.recoverFromCache.mockResolvedValue({ ...held, passkeys, backup })
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    const result = await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, passkeys)
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ l2Address: ADDR, passkeySet: passkeys, isMskRoot: false, backup }),
+      expect.any(Function),
+    )
   })
 
   it("a ceremony's reuse runs under the caller's cancel past the prompt: closed, nothing is written", async () => {
@@ -318,7 +348,7 @@ describe("enterWithPasskey as the arrival probe", () => {
       expect(result).toEqual({ entered: false, reason: "ceremony-required" })
       expect(gate).not.toHaveBeenCalled()
       expect(h.beginRecovery).not.toHaveBeenCalled()
-      expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+      expect(h.adoptAccountPasskey).not.toHaveBeenCalled()
       expect(h.commitSecret).not.toHaveBeenCalled()
     },
   )

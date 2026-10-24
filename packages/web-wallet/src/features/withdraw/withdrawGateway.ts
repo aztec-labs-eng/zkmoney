@@ -666,9 +666,9 @@ export function noteSponsoredMine(
   }
 }
 
-/** This wallet's Oxide account and its secret; needs the unlocked passkey secret. */
-export async function ownSwapRecoverer(tuple: OxideEnvTuple): Promise<SwapRecoverer> {
-  const msk = await getAuthService().getSecretKey()
+/** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
+export async function ownSwapRecoverer(tuple: OxideEnvTuple, secret?: Fr): Promise<SwapRecoverer> {
+  const msk = secret ?? (await getAuthService().getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
     l1PublicClient(getConfig()),

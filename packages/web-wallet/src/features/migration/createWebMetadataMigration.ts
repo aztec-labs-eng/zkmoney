@@ -28,7 +28,7 @@ import {
   l1PublicClient,
 } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
@@ -62,9 +62,13 @@ export async function createWebMetadataMigration(params: {
   const client = l1PublicClient(config)
   const keys = await collectOnboardingKeys(params.account)
   const storageId = getActiveStorageId()
+  const credentialId = getActiveCredentialId()
   if (!storageId) throw new SessionChangedError()
+  // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
-    if (getActiveStorageId() !== storageId) throw new SessionChangedError()
+    if (getActiveStorageId() !== storageId || getActiveCredentialId() !== credentialId) {
+      throw new SessionChangedError()
+    }
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()

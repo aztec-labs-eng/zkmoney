@@ -303,23 +303,43 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 
 ### Sign-in settles the key first
 
-Because the address depends on the passkey set, a sign-in in a fresh browser settles the key
-**before** it resolves the MSK. The key comes from the first source that has it: this browser's
-stored record for the credential, a campaign hand-off's `pk`, the key the by-tag sign-in pins, the
-key registration installed on the L1 OxideAccount a PRF-slot candidate predicts (taken only when
-exactly one of the signature's two candidates is among those accounts' first installed keys, read
-within five seconds), or the second-assertion recovery above. The installed key only picks between
-the two candidates the signature already produced; the anchors still decide the account.
-Only then does the wallet derive one address per PRF-slot candidate with `deriveAccountAddress`
-bound to that key's one-member set, probe the anchors, and adopt exactly one candidate
-(`settleRecovery` and `enterWithPasskey` in
+Because the address depends on the passkey set, a sign-in in a fresh browser settles the set
+**before** it resolves the MSK. The set comes from the first source that has it: this browser's
+stored record for the credential (its `passkeySet`), a campaign hand-off's `pk`, the keys the
+by-tag sign-in reads off the L1 OxideAccount, the key registration installed on the L1 OxideAccount
+a PRF-slot candidate predicts (taken only when exactly one of the signature's two candidates is
+among those accounts' installed keys, read within five seconds), or the second-assertion
+recovery above. The installed key only picks between the two candidates the signature already
+produced; the anchors still decide the account.
+
+The by-tag read lists every key installed on the account, up to eight, with how its metadata names
+a credential: the sign-up passkey's raw credential id, or oxide's prefixed layout
+(`0x01 ‖ keccak256(tag ‖ id)`) whose payload is a backup passkey's envelope. The prompt pins the raw
+ids when every listed key has one and is left open when a backup key is listed, since its id is
+known only by hash; the credential that answers is matched by raw id first, then by hash, and a
+sign-in pinned to a tag commits only the account that tag names. On its own browser a record whose
+set strictly contains the listed keys wins; otherwise the listed keys are the set. A record the
+listed keys strictly contain is stale (a backup added on another browser): it still picks the key,
+by its own set and address, the entry derives under the listed keys, and the record is rewritten
+to them; a stale record its own set no longer reproduces shows the stored-address card.
+
+How the answering key yields the MSK depends on its kind. The **sign-up passkey** derives it from
+its PRF, two slot candidates as above. A **backup passkey** opens the envelope its metadata carries
+with its PRF ([`secret-key.md` › Backup passkey envelope](./secret-key.md#backup-passkey-envelope));
+an envelope that does not open is refused ("This passkey can't open the wallet on this device. Use
+another one.") and the browser keeps nothing. Either way the wallet derives one address per
+candidate with `deriveAccountAddress` bound to the settled set, probes the anchors, resolves the
+identity on L1, and adopts exactly one candidate (`settleRecovery` and `enterWithPasskey` in
 [`oxideOnboarding.ts`](../../packages/web-wallet/src/features/onboarding/oxideOnboarding.ts);
-`beginRecovery` / `settle` in
+`adoptAccountPasskey`, `beginRecovery` and `settle` in
 [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts);
 the selection in
 [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)).
-Nothing on L2 is probed: the account is private and keeps no key state, so there is nothing to ask
-it.
+The record then says which key opened the session (`isMskRoot`, `backup`, `passkeySet`), and the
+session's signer is built from it, so a browser holding a sign-up and a backup record for one
+account signs with the key it entered with. Settings › Passkeys lists the account's keys as L1
+holds them. Nothing on L2 is probed: the account is private and keeps no key state, so there is
+nothing to ask it.
 
 **Accepted linkability.** The two PRF-slot siblings of one credential are two accounts with
 different MSKs but the same committed passkey set, so they share a partial address (the class id, salt and
@@ -626,8 +646,9 @@ Three facts shape the security model:
 3. **The credentials are the account.** Losing every member of the set — an unsynced credential, a
    lost security key — means no spend access and no recovery path: the MSK cannot enrol a
    replacement, and a new passkey is a new account. Losing one member of a larger set keeps
-   spending open through the others, on a device that still holds the MSK. A synced passkey or a
-   security key that is still available keeps working. The MSK, cached and proved on each device,
+   spending open through the others, on any device: the sign-up passkey derives the MSK from its
+   PRF, and a backup passkey opens the envelope that holds it. A synced passkey or a security key
+   that is still available keeps working. The MSK, cached and proved on each device,
    is what makes everyday use ceremony-free; the credentials are what make the account reachable
    at all.
 
@@ -667,10 +688,11 @@ regression window, QR-to-phone recovery, and providers with missing or unreliabl
 
 With the MSK derived from the creating credential, the secret key and that passkey are a
 **tightly-coupled pair**: holding the credential gives you both the PRF output (→ the MSK) and the
-ability to sign; losing it loses the PRF source, and another member of the set signs only on a
-device that still holds the MSK. That is why the account commits its passkey set into the address
-and keeps no key state — there is no scenario in which the same identity keeps its MSK but swaps
-its set.
+ability to sign. A backup passkey in the set gets in a second way: its PRF opens an envelope that
+holds the MSK, sealed on chain beside its key, so losing the creating credential loses nothing
+while a backup stands, and losing every member loses the account. That is why the account commits
+its passkey set into the address and keeps no key state — there is no scenario in which the same
+identity keeps its MSK but swaps its set.
 
 **UX is *not* a blocker.** A naïve PRF design would force a passkey ceremony at every page load just
 to obtain the MSK. This is avoidable, and is what ships: the derived MSK is cached in the browser and
@@ -682,17 +704,22 @@ computer's own copy included.
 
 An account commits to a set of up to eight passkeys, and any member signs. The set needs no key
 state on the account: it is part of the address preimage, fixed at creation, so adding or dropping
-a member is a new address and a fund move. The wallet creates one-member sets. Which credentials
-may join a set, and how a fresh browser learns a set with more than one member, are not covered
-here.
+a member is a new address and a fund move. The set is the keys installed on the account's L1
+OxideAccount: the sign-up passkey, whose metadata is its raw credential id, and each backup
+passkey, whose metadata carries its envelope — the MSK sealed under that passkey's PRF — behind
+oxide's prefix. A backup passkey opens the wallet on any device by decrypting its envelope, where
+the sign-up passkey derives the MSK from its PRF; both derive the same address. A fresh browser
+learns the set from the by-tag read ([Sign-in settles the key first](#sign-in-settles-the-key-first)),
+and Settings › Passkeys lists it. The wallet creates one-member sets. Which credentials may join a
+set, and when, is not covered here.
 
 ### Credential loss
 
 The credentials are the account. There is no on-chain enrolment or recovery path a master key alone
 can drive: losing every member of the set — an unsynced credential with no synced copy, a lost
 security key — means the account is unreachable, while a synced passkey or a security key that is
-still available keeps working, and so does another member of the set on a device that still holds
-the MSK. See
+still available keeps working, and so does any other member of the set, on any device: the sign-up
+passkey derives the MSK and a backup passkey opens its envelope. See
 [`secret-key.md` › Open risks and caveats](./secret-key.md#open-risks-and-caveats).
 
 ---

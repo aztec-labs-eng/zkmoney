@@ -71,6 +71,13 @@ vi.mock("../src/ui/ContractAddressesModal", () => ({
     </div>
   ),
 }))
+vi.mock("../src/ui/PasskeysModal", () => ({
+  PasskeysModal: ({ onClose }: { onClose: () => void }) => (
+    <div data-testid="passkeys">
+      <button onClick={onClose}>close</button>
+    </div>
+  ),
+}))
 vi.mock("../src/ui/EndpointsModal", async (original) => ({
   ...(await original<typeof import("../src/ui/EndpointsModal")>()),
   EndpointsModal: ({ onClose }: { onClose: () => void }) => (
@@ -136,6 +143,15 @@ describe("SettingsScreen Advanced section", () => {
     expect(
       container.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')?.dataset.topic,
     ).toBe("sponsorship")
+  })
+
+  it("opens and closes the passkeys sheet from General", async () => {
+    await mount()
+    expect(container.querySelector('[data-testid="passkeys"]')).toBeNull()
+    await act(async () => row("Passkeys")!.click())
+    expect(container.querySelector('[data-testid="passkeys"]')).not.toBeNull()
+    await act(async () => button("close")!.click())
+    expect(container.querySelector('[data-testid="passkeys"]')).toBeNull()
   })
 
   it("sends Clear local data to the reset page", async () => {
