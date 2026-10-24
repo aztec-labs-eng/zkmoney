@@ -42,7 +42,8 @@ export async function sourceFrozenEscrows(o: {
   const token = AztecAddress.fromStringUnsafe(o.tuple.l2Token)
   const tokenService = await TokenService.create(wallet, account, token)
   const contractService = ContractService.getInstance()
-  return discoverFrozenEscrows({
+  const hints = await sourceLinks(o.tuple, o.current, o.storageId)
+  const escrows = await discoverFrozenEscrows({
     paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
     escrows: { wallet, contractService },
     events: createTransferEventSource({
@@ -52,8 +53,13 @@ export async function sourceFrozenEscrows(o: {
     }),
     account: account.getAddress(),
     masterSecret: o.masterSecret,
-    hints: await sourceLinks(o.tuple, o.current, o.storageId),
+    hints,
   })
+  // A recorded link with no escrow is not refunded; the SDK logs why it did not rebuild.
+  console.info(
+    `[frozen-escrows] ${hints.length} links recorded here, ${escrows.length} escrows found`,
+  )
+  return escrows
 }
 
 /**

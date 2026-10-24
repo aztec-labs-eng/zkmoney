@@ -249,6 +249,9 @@ export function FrozenWalletRoute(props: {
   const savings = funds?.savings
   const total = funds && funds.main.refundable + (savings ? shareUsd(savings.refundable) : 0n)
   const waiting = funds && funds.main.waiting + (savings ? shareUsd(savings.waiting) : 0n)
+  // Open links this browser recorded that the refund found no escrow notes for.
+  const missing =
+    funds && funds.openLinks > funds.main.links ? funds.openLinks - funds.main.links : 0n
   return (
     <>
       <div className="ww-frozen-exit__to">
@@ -300,6 +303,9 @@ export function FrozenWalletRoute(props: {
             value={`${shares(savings.refundable)} ${SAVINGS_ASSET}`}
           />
         )}
+        {!!missing && (
+          <ConfirmationSheetDetailRow label="Not in this refund" value={usdAtomicFloor(missing)} />
+        )}
         {funds?.savingsFailed && (
           <ConfirmationSheetDetailRow label="Savings" value="Couldn't check. Try again later." />
         )}
@@ -324,6 +330,12 @@ export function FrozenWalletRoute(props: {
           />
         )}
       </div>
+      {!!missing && (
+        <span className="ww-frozen-exit__hint">
+          The refund couldn't find some of your payment links. Contact support before you clear this
+          browser's data.
+        </span>
+      )}
       <Banner
         tone="error"
         title="This cannot be undone"
