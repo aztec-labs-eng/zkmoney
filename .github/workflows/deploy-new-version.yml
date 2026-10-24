@@ -71,6 +71,10 @@ on:
         required: false
         type: boolean
         default: false
+      no_previous_generation:
+        required: false
+        type: boolean
+        default: false
       bootstrap_infra:
         required: false
         type: boolean
@@ -105,6 +109,11 @@ on:
         description:
           "Generation has no history yet (new tier or MANIFEST_AZTEC_VERSION bump) — start its
           artifact closure from this deployment"
+        required: false
+        type: boolean
+        default: false
+      no_previous_generation:
+        description: "Fresh tier with no previous generation; bootstrap only"
         required: false
         type: boolean
         default: false
@@ -212,6 +221,7 @@ jobs:
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
       node_url: ${{ steps.node.outputs.node_url }}
+      previous_generation_profile: ${{ steps.current-pointer.outputs.previous_generation_profile }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -260,11 +270,13 @@ jobs:
         run: .github/scripts/publish-artifacts.sh preflight "${REQUESTED_TARGET}"
 
       - name: Snapshot current profile pointer
-        if: inputs.infra && inputs.contracts
+        if: inputs.infra || inputs.contracts
         id: current-pointer
         env:
           MANIFEST_AZTEC_VERSION:
             ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
+          NO_PREVIOUS_GENERATION: ${{ inputs.no_previous_generation }}
         run: .github/scripts/publish-manifest.sh snapshot-current "${REQUESTED_TARGET}"
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
@@ -295,6 +307,7 @@ jobs:
           MANIFEST_AZTEC_VERSION:
             ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
+          PREVIOUS_GENERATION_PROFILE: ${{ steps.current-pointer.outputs.previous_generation_profile }}
         run: .github/scripts/publish-manifest.sh infra "${REQUESTED_TARGET}" "${{ github.sha }}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -519,6 +532,7 @@ jobs:
             ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
+          PREVIOUS_GENERATION_PROFILE: ${{ needs.prepare.outputs.previous_generation_profile }}
         run: .github/scripts/contracts-stage.sh "${REQUESTED_TARGET}"
 
       - name: Prepare artifact release

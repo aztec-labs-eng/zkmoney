@@ -235,7 +235,7 @@ Wait until Home shows the notes, then run this.`)
       "generate:sandbox",
       "--envelope",
       SANDBOX_ENVELOPE_PATH,
-      ...(crossRollup ? ["--retire-previous"] : []),
+      "--retire-previous",
     ],
     { stdio: "inherit", cwd: CONFIG_SERVICE_DIR },
   )

@@ -437,6 +437,7 @@ async function recoveryDeployment(
       ...config.oxideProfile,
       network: config.network,
       publicClient,
+      sourcePortals: new Set(config.sourceRollupNodes?.keys()),
     })
     for (const candidate of [tuple, ...historic]) {
       if (
