@@ -9,7 +9,7 @@ import type {
 import { preferredSlot } from "./evidence.js"
 import { providerAllowed, providerNameFor, providerSlugFor } from "./passkeyProviders.js"
 import type { PasskeyProvider } from "./passkeyTelemetryVocabulary.js"
-import type { OsFamily } from "./userAgentInfo.js"
+import { type OsFamily, type UserAgentInfo, windowsReleaseFromHints } from "./userAgentInfo.js"
 
 /**
  * Which passkeys may become a backup passkey. A backup's PRF opens an envelope holding the master
@@ -46,6 +46,24 @@ export const BACKUP_CANDIDATES: BackupCandidates = {
 
 /** This device's own manager, then a security key; never another phone over QR. */
 export const BACKUP_CREATION_HINTS: readonly PasskeyHint[] = ["client-device", "security-key"]
+
+const WINDOWS_10_BACKUP_WARNING =
+  "On Windows 10, Windows Hello can't hold a backup passkey. Use a security key, Google Password " +
+  "Manager in Chrome, or 1Password."
+
+/**
+ * The line an add screen shows before the passkey window opens where Client Hints say Windows 10,
+ * whose Windows Hello returns no key material and cannot be hidden from the window. Nothing while
+ * Windows Hello is not an admitted candidate, since the provider gate refuses it anyway.
+ */
+export function windowsHelloBackupWarning(
+  info: Pick<UserAgentInfo, "osFamily" | "osVersionReported" | "osVersionFromHints">,
+  options: Pick<BackupAdmissionOptions, "candidates"> = {},
+): string | undefined {
+  if (windowsReleaseFromHints(info) !== "10") return undefined
+  const candidates = options.candidates ?? BACKUP_CANDIDATES
+  return candidates.windows_hello.measured ? WINDOWS_10_BACKUP_WARNING : undefined
+}
 
 export type BackupAnswer = {
   /** The id the creation reported; an absent or all-zero id passes, as for the first passkey. */

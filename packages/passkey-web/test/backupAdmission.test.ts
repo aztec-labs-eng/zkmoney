@@ -18,6 +18,7 @@ import {
   backupProviderAllowed,
   backupSignInFacts,
   sameBackupManager,
+  windowsHelloBackupWarning,
 } from "../src/policy/backupAdmission.js"
 import {
   BACKUP_REFUSAL_KINDS,
@@ -368,5 +369,69 @@ describe("BackupPasskeyRefusedError", () => {
     for (const userAgent of [windows("10.0.0"), windows("19.0.0")]) {
       expect(hello(userAgent)).toMatch(/remove it in Settings > Accounts > Passkeys\.$/)
     }
+  })
+})
+
+describe("windowsHelloBackupWarning", () => {
+  const WINDOWS_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+    "Chrome/155.0.0.0 Safari/537.36"
+  const LINE =
+    "On Windows 10, Windows Hello can't hold a backup passkey. Use a security key, Google Password " +
+    "Manager in Chrome, or 1Password."
+  const brands = {
+    chrome: [{ brand: "Google Chrome", version: "155" }],
+    edge: [{ brand: "Microsoft Edge", version: "155" }],
+    brave: [{ brand: "Brave", version: "155" }],
+  }
+  const hinted = (
+    platformVersion: string,
+    platform = "Windows",
+    brandSet: readonly { brand: string; version: string }[] = brands.chrome,
+  ) =>
+    parseUserAgent({
+      userAgent: WINDOWS_UA,
+      userAgentData: { platform, platformVersion, brands: brandSet },
+    })
+
+  it("gives the line on Windows 10 hints, whichever Chromium asks", () => {
+    for (const brandSet of Object.values(brands)) {
+      expect(windowsHelloBackupWarning(hinted("10.0.0", "Windows", brandSet))).toBe(LINE)
+    }
+    expect(windowsHelloBackupWarning(hinted("1.0.0"))).toBe(LINE)
+  })
+
+  it("gives nothing on Windows 11, an unreadable version, or no hints", () => {
+    for (const version of ["13.0.0", "19.0.0", "0.3.0", ""]) {
+      expect(windowsHelloBackupWarning(hinted(version))).toBeUndefined()
+    }
+    expect(windowsHelloBackupWarning(parseUserAgent({ userAgent: WINDOWS_UA }))).toBeUndefined()
+  })
+
+  it("gives nothing on another platform, even under a Windows user-agent string", () => {
+    expect(windowsHelloBackupWarning(hinted("6.1.0", "Linux"))).toBeUndefined()
+    const mac = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: { platform: "macOS", platformVersion: "15.0.0" },
+    })
+    expect(windowsHelloBackupWarning(mac)).toBeUndefined()
+    const android = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/155.0.0.0 Mobile Safari/537.36",
+      userAgentData: { platform: "Android", platformVersion: "16.0.0" },
+    })
+    expect(windowsHelloBackupWarning(android)).toBeUndefined()
+  })
+
+  it("gives nothing while Windows Hello is not a measured candidate", () => {
+    const candidates: BackupCandidates = {
+      ...BACKUP_CANDIDATES,
+      windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: false },
+    }
+    expect(windowsHelloBackupWarning(hinted("10.0.0"), { candidates })).toBeUndefined()
+    expect(windowsHelloBackupWarning(hinted("10.0.0"), { candidates: allMeasured })).toBe(LINE)
   })
 })
