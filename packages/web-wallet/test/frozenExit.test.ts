@@ -71,6 +71,14 @@ describe("the frozen-portal exit", () => {
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
   })
 
+  it("waits for a refund whose receipt timed out before sending again", async () => {
+    const { runtime, channel } = frozenPortal({ a: 1n })
+    channel.waitForReceipt.mockRejectedValueOnce(new Error("timed out"))
+    await expect(runFrozenExit(runtime as never, channel)).rejects.toThrow(/timed out/)
+    await runFrozenExit(runtime as never, channel)
+    expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
+  })
+
   it("refuses a second run while one is in flight", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     const first = runFrozenExit(runtime as never, channel)
