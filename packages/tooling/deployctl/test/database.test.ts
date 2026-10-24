@@ -18,7 +18,12 @@ test("database bootstrap provisions separate sibling credentials and the reporti
       `
 const fs = require("node:fs"), args = process.argv.slice(2)
 if (args[0] === "secretsmanager") console.log(JSON.stringify({username: "testadmin", password: "test-password"}))
-else if (args[0] === "ssm" && args[1] === "put-parameter") {
+else if (args[0] === "ssm" && args[1] === "get-parameter") {
+  const name = args[args.indexOf('--name') + 1]
+  const saved = fs.existsSync(process.env.CAPTURE) ? fs.readFileSync(process.env.CAPTURE, 'utf8').trim().split('\\n').map(JSON.parse).find(item => item.name === name) : undefined
+  if (saved) console.log(saved.value)
+  else { console.error('An error occurred (ParameterNotFound)'); process.exit(254) }
+} else if (args[0] === "ssm" && args[1] === "put-parameter") {
   const option = name => args[args.indexOf(name) + 1]
   fs.appendFileSync(process.env.CAPTURE, JSON.stringify({name: option("--name"), value: option("--value")}) + "\\n")
 } else process.exit(99)

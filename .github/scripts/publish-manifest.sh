@@ -152,6 +152,13 @@ if [ "${ACTION}" = snapshot-current ]; then
 
   current_tmp="$(mktemp)"
   trap 'rm -f "${current_tmp}"' EXIT
+  if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${current_etag}" = ABSENT ]; then
+    bootstrap=true
+    if [ "${generation_number}" -le "${ORIGIN_GENERATION}" ] || [ "${CS_BUCKET}" = NONE ] || \
+      ! fetch_key "profiles/v$((generation_number - 1))/current.json" "${current_tmp}"; then
+      no_previous=true
+    fi
+  fi
   if [ "${bootstrap}" = true ]; then
     [ "${current_etag}" = ABSENT ] || {
       echo "snapshot-current: --bootstrap-generation requires ${CURRENT_KEY} to be absent" >&2
