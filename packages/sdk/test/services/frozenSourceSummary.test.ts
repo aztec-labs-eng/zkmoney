@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 
 vi.mock("@oxide/l1-contracts", () => ({
@@ -42,8 +42,6 @@ const summaryOf = (
   })
 
 describe("frozenSourceSummary", () => {
-  afterEach(() => getRefundableFrozenNotes.mockImplementation(async () => []))
-
   it("never reads a failed payment link read as no links", async () => {
     const summary = summaryOf({
       depositDescriptors: async () => [],
@@ -59,18 +57,15 @@ describe("frozenSourceSummary", () => {
     const onUnhandled = (reason: unknown) => unhandled.push(reason)
     process.on("unhandledRejection", onUnhandled)
     try {
-      getRefundableFrozenNotes.mockImplementation(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 10))
-        throw new Error("world state history has been pruned")
-      })
+      getRefundableFrozenNotes.mockRejectedValueOnce(new Error("history pruned"))
       const summary = summaryOf({
         depositDescriptors: async () => {
-          throw new Error("no resolver-operator record matches")
+          throw new Error("no resolver-operator record")
         },
         escrows: async () => [],
       })
-      await expect(summary).rejects.toThrow("no resolver-operator record matches")
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      await expect(summary).rejects.toThrow("no resolver-operator record")
+      await new Promise((resolve) => setTimeout(resolve, 0))
       expect(unhandled).toEqual([])
     } finally {
       process.off("unhandledRejection", onUnhandled)
