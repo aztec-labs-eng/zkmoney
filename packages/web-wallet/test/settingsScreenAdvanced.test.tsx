@@ -6,10 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const DEFAULT = { source: "default", isDefault: true }
 const CUSTOM = { source: "settings", isDefault: false }
 const state = vi.hoisted(() => ({
-  endpoints: {} as Record<
-    "node" | "sourceNode" | "l1Rpc" | "enclave",
-    { source: string; isDefault: boolean }
-  >,
+  endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
 }))
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -94,7 +91,7 @@ let root: Root
 let container: HTMLDivElement
 
 beforeEach(() => {
-  state.endpoints = { node: DEFAULT, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
+  state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -160,7 +157,7 @@ describe("SettingsScreen Advanced section", () => {
   })
 
   it("names the custom endpoints on the Endpoints row", async () => {
-    state.endpoints = { node: CUSTOM, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: CUSTOM }
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: CUSTOM }
     await mount()
     expect(row("Endpoints")?.textContent).toBe("EndpointsCustom node, enclave")
   })
@@ -176,7 +173,7 @@ describe("SettingsScreen Advanced section", () => {
 
   it("offers the Endpoints row under the desktop launcher too", async () => {
     vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
-    state.endpoints = { node: CUSTOM, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }
     await mount()
     expect(row("Endpoints")?.textContent).toBe("EndpointsCustom node")
     await act(async () => row("Endpoints")!.click())

@@ -11,8 +11,8 @@ import { deviceStorage } from "../platform/storage/rollupStorage"
 export type EndpointKind = "node" | "sourceNode" | "l1Rpc" | "enclave"
 /** A key is only ever stored and read beside the node URL it was saved with. */
 export type EndpointOverrides = Partial<Record<EndpointKind, string>> & { nodeApiKey?: string }
-/** What the editor submits; an empty value means no override. */
-export type EndpointValues = Record<EndpointKind, string> & { nodeApiKey?: string }
+/** What the editor submits; an empty or absent value means no override. */
+export type EndpointValues = Partial<Record<EndpointKind, string>> & { nodeApiKey?: string }
 
 const KINDS: EndpointKind[] = ["node", "sourceNode", "l1Rpc", "enclave"]
 const STORAGE_KEY = "webwallet.endpoints"
@@ -113,8 +113,9 @@ export function writeEndpointOverrides(
 ): EndpointWriteResult {
   const record: EndpointOverrides = {}
   for (const kind of KINDS) {
-    if (next[kind].trim() === "") continue
-    const url = storableOverride(kind, next[kind])
+    const typed = next[kind] ?? ""
+    if (typed.trim() === "") continue
+    const url = storableOverride(kind, typed)
     if (url === undefined) return { ok: false, reason: "invalid", kind }
     record[kind] = url
   }

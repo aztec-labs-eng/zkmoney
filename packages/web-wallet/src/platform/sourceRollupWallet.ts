@@ -13,37 +13,33 @@ const opened = new Map<string, Promise<SourceRollupWallet>>()
 
 /**
  * The account on a rollup a cutover left: that rollup's node, and a PXE over the store this browser kept for it, so
- * the notes the account held there stay readable. One per node for the page's lifetime, beside the active PXE.
- * `storeDigest` names a custom node's own store, as `nodeEndpointDigest` does for the active node.
+ * the notes the account held there stay readable. One per node for the page's lifetime, beside the active PXE. A
+ * custom old-network node gets its own store, as the active node's `nodeEndpointDigest` gives it one.
  */
 export function openSourceRollupWallet(
   nodeUrl: string,
   account: ObsidionAccount,
-  storeDigest?: string,
 ): Promise<SourceRollupWallet> {
   let source = opened.get(nodeUrl)
   if (!source) {
-    source = open(nodeUrl, account, storeDigest)
+    source = open(nodeUrl, account)
     opened.set(nodeUrl, source)
     source.catch(() => opened.delete(nodeUrl))
   }
   return source
 }
 
-async function open(
-  nodeUrl: string,
-  account: ObsidionAccount,
-  storeDigest: string | undefined,
-): Promise<SourceRollupWallet> {
+async function open(nodeUrl: string, account: ObsidionAccount): Promise<SourceRollupWallet> {
   const secretKey = await getAuthService().getSecretKey()
   if (!secretKey) throw new Error("Unlock the wallet to read the old network")
+  const { proverEnabled, sourceNodeEndpointDigest } = getConfig()
   const node = createNode(nodeUrl)
   const { rollupAddress } = await node.getL1ContractAddresses()
-  const store = await createPxeStore(rollupAddress.toString(), storeDigest)
+  const store = await createPxeStore(rollupAddress.toString(), sourceNodeEndpointDigest)
   try {
     const wallet = await ObsidionWallet.create(
       node,
-      { proverEnabled: getConfig().proverEnabled },
+      { proverEnabled },
       { loggers: { pxe: createLogger("pxe:source") }, store },
     )
     return {

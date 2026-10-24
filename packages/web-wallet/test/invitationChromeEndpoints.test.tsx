@@ -9,12 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { endpointsHeld, useHoldEndpoints } from "../src/ui/endpointsHold"
 
 const h = vi.hoisted(() => ({
-  sources: {
-    node: "default",
-    sourceNode: "default",
-    l1Rpc: "default",
-    enclave: "default",
-  } as Record<string, string>,
+  sources: { node: "default", l1Rpc: "default", enclave: "default" } as Record<string, string>,
   defaults: {} as Record<string, boolean>,
   bootStatus: "ready" as "booting" | "ready" | "error",
   bridge: null as unknown,
@@ -52,7 +47,7 @@ let root: Root
 let container: HTMLDivElement
 
 beforeEach(() => {
-  h.sources = { node: "default", sourceNode: "default", l1Rpc: "default", enclave: "default" }
+  h.sources = { node: "default", l1Rpc: "default", enclave: "default" }
   h.defaults = {}
   h.bootStatus = "ready"
   h.bridge = null

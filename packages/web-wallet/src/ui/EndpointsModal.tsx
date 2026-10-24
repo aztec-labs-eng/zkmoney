@@ -1,24 +1,13 @@
 import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig, type WebWalletConfig } from "../config/env"
+import { getConfig } from "../config/env"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
-import type { EndpointKind } from "../config/endpointOverrides"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"
+import { EndpointFields, defaultEndpointHosts, useEndpointEditor } from "./endpointsEditor"
 import { Modal } from "./Modal"
 
 export { customEndpointsLabel } from "./endpointsEditor"
 
-/** The URL each default dials; the old network's only when the profile names one node for it. */
-function defaultUrls(config: WebWalletConfig): Record<EndpointKind, string | undefined> {
-  const sourceNodes = new Set(config.sourceRollupNodes?.values())
-  return {
-    node: config.nodeUrl,
-    sourceNode: sourceNodes.size === 1 ? [...sourceNodes][0] : undefined,
-    l1Rpc: config.l1RpcUrl,
-    enclave: config.enclaveUrl,
-  }
-}
 const BUSY =
   "A transaction is still being sent, and saving reloads the wallet. Wait for it to finish."
 
@@ -51,12 +40,7 @@ function EndpointsDialog({
   const editor = useEndpointEditor({ onEdit: () => setSaveError(undefined) })
   const canSave = editor.dirty && editor.valid && !losesTransaction
 
-  // A custom URL hides the default it replaced.
-  const defaults: Partial<Record<EndpointKind, string>> = {}
-  for (const [kind, url] of Object.entries(defaultUrls(config)) as [EndpointKind, string?][]) {
-    const host = url && config.endpoints[kind].isDefault ? defaultHost(url) : undefined
-    if (host) defaults[kind] = host
-  }
+  const defaults = defaultEndpointHosts(config)
 
   const save = () => {
     if (!canSave) return

@@ -37,11 +37,10 @@ export async function historicChain(
   historic: OxideEnvTuple,
 ): Promise<SourceRollupWallet | undefined> {
   if (historic.rollupVersion === current.rollupVersion) return undefined
-  const config = getConfig()
-  const nodeUrl = config.sourceRollupNodes?.get(historic.portal.toLowerCase())
+  const nodeUrl = getConfig().sourceRollupNodes?.get(historic.portal.toLowerCase())
   if (!nodeUrl)
     throw new Error(`No node is configured for the network of portal ${historic.portal}`)
-  return openSourceRollupWallet(nodeUrl, account, config.sourceNodeEndpointDigest)
+  return openSourceRollupWallet(nodeUrl, account)
 }
 
 /** Token service + TEE signer for a retired tuple, `config.enclaveUrl` override included. A dead

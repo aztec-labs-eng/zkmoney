@@ -4,7 +4,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const h = vi.hoisted(() => ({
   open: vi.fn(),
   nodes: new Map<string, string>(),
-  digest: undefined as string | undefined,
 }))
 
 vi.mock("@obsidion/sdk", () => ({
@@ -12,9 +11,7 @@ vi.mock("@obsidion/sdk", () => ({
   loadTeeSigner: vi.fn(),
   TokenService: {},
 }))
-vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ sourceRollupNodes: h.nodes, sourceNodeEndpointDigest: h.digest }),
-}))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ sourceRollupNodes: h.nodes }) }))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: vi.fn() }))
 vi.mock("../src/platform/sourceRollupWallet", () => ({ openSourceRollupWallet: h.open }))
 
@@ -28,7 +25,6 @@ const current = tuple("0x" + "01".repeat(20), "7")
 beforeEach(() => {
   h.open.mockReset()
   h.nodes.clear()
-  h.digest = undefined
 })
 
 describe("historicChain", () => {
@@ -45,15 +41,7 @@ describe("historicChain", () => {
     await expect(historicChain(account, current, tuple("0x" + "AB".repeat(20), "6"))).resolves.toBe(
       "source",
     )
-    expect(h.open).toHaveBeenCalledWith("https://old.rpc.example", account, undefined)
-  })
-
-  it("opens a custom old-network node over its own store", async () => {
-    h.nodes.set("0x" + "ab".repeat(20), "https://my-old.example")
-    h.digest = "0".repeat(32)
-    h.open.mockResolvedValue("source")
-    await historicChain(account, current, tuple("0x" + "ab".repeat(20), "6"))
-    expect(h.open).toHaveBeenCalledWith("https://my-old.example", account, "0".repeat(32))
+    expect(h.open).toHaveBeenCalledWith("https://old.rpc.example", account)
   })
 
   it("refuses a portal on another rollup that no profile version reaches", async () => {

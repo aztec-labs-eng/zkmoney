@@ -71,7 +71,6 @@ vi.mock("../src/config/env", async () => {
       profileRollupVersion: "1",
       endpoints: {
         node: { isDefault: nodeIsDefault.value },
-        sourceNode: { isDefault: true },
         l1Rpc: { isDefault: true },
         enclave: { isDefault: true },
       },

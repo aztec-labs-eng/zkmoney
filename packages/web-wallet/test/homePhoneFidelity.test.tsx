@@ -13,10 +13,7 @@ const state = vi.hoisted(() => ({
   claimFragment: null as string | null,
   inviteCode: "k7q2m9x" as string | undefined,
   clearClaimStash: vi.fn(),
-  endpoints: {} as Record<
-    "node" | "sourceNode" | "l1Rpc" | "enclave",
-    { source: string; isDefault: boolean }
-  >,
+  endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
   activityReads: 0,
   savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
@@ -272,7 +269,7 @@ beforeEach(() => {
   state.claimFragment = null
   state.inviteCode = "k7q2m9x"
   state.fresh = false
-  state.endpoints = { node: DEFAULT, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
+  state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
   state.savingsLedger = undefined
   state.savingsEntries = []
@@ -825,15 +822,11 @@ describe("custom endpoints pill", () => {
   )
 
   it.each([
-    [{ node: CUSTOM, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }, "Custom node"],
-    [{ node: DEFAULT, sourceNode: DEFAULT, l1Rpc: CUSTOM, enclave: DEFAULT }, "Custom RPC"],
-    [{ node: DEFAULT, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: CUSTOM }, "Custom enclave"],
-    [{ node: CUSTOM, sourceNode: DEFAULT, l1Rpc: CUSTOM, enclave: DEFAULT }, "Custom node, RPC"],
-    [
-      { node: CUSTOM, sourceNode: DEFAULT, l1Rpc: CUSTOM, enclave: CUSTOM },
-      "Custom node, RPC, enclave",
-    ],
-    [{ node: DEFAULT, sourceNode: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }, "Custom old node"],
+    [{ node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }, "Custom node"],
+    [{ node: DEFAULT, l1Rpc: CUSTOM, enclave: DEFAULT }, "Custom RPC"],
+    [{ node: DEFAULT, l1Rpc: DEFAULT, enclave: CUSTOM }, "Custom enclave"],
+    [{ node: CUSTOM, l1Rpc: CUSTOM, enclave: DEFAULT }, "Custom node, RPC"],
+    [{ node: CUSTOM, l1Rpc: CUSTOM, enclave: CUSTOM }, "Custom node, RPC, enclave"],
   ])("names the custom endpoints %j as %s", async (endpoints, label) => {
     state.endpoints = endpoints
     await renderHome(true)
@@ -841,7 +834,7 @@ describe("custom endpoints pill", () => {
   })
 
   it("opens Settings on tap", async () => {
-    state.endpoints = { node: CUSTOM, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }
     await renderHome(false)
     click("Custom node")
     expect(state.navigate).toHaveBeenLastCalledWith("/settings")
@@ -849,7 +842,7 @@ describe("custom endpoints pill", () => {
 
   it("opens Settings under the desktop bridge too", async () => {
     vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
-    state.endpoints = { node: CUSTOM, sourceNode: DEFAULT, l1Rpc: DEFAULT, enclave: CUSTOM }
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: CUSTOM }
     await renderHome(true)
     expect(host.querySelector('a[href="/desktop-settings"]')).toBeNull()
     click("Custom node, enclave")
