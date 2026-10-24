@@ -40,7 +40,6 @@ import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
-import { canonicalGenerationStack } from "src/core"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -101,13 +100,11 @@ import {
 } from "../core/services/deposits/SIPADepositStore"
 import { globalEventEmitter } from "../core/services/GlobalEventEmitter"
 
-/** Node surface for the settlement check — the union of the v4 (`getBlock`) and
- * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */
+/** Node surface for the settlement check (`isL1ToL2MessageReady`) and the consumed check. */
 export interface SipaClaimsNode {
   getL1ToL2MessageCheckpoint(messageHash: Fr): Promise<number | undefined>
   /** The batched nullifier lookup the consumed check uses. */
   findLeavesIndexes?: AztecNode["findLeavesIndexes"]
-  getBlock?(tag: string): Promise<{ checkpointNumber: number } | undefined>
   getBlockData?(tag: string): Promise<unknown>
 }
 
@@ -143,19 +140,6 @@ function isInFlight(record: SIPADepositRecord | null, now: number): boolean {
   return now - record.startTime < FRESH_WINDOW_MS
 }
 
-/** Generation-aware L1→L2 message readiness: the v4 node client predates
- * `getBlockData`, so the v5 `isL1ToL2MessageReady` throws on it — replicate the
- * frozen 4.3.0 check (first block of a settled checkpoint) instead. */
-async function isSweepMessageReady(node: SipaClaimsNode, messageHash: Fr): Promise<boolean> {
-  if (canonicalGenerationStack() === "v4") {
-    const checkpoint = await node.getL1ToL2MessageCheckpoint(messageHash)
-    if (checkpoint === undefined) return false
-    const latest = await node.getBlock!("latest")
-    return latest !== undefined && latest.checkpointNumber >= checkpoint
-  }
-  return isL1ToL2MessageReady(node as never, messageHash as never)
-}
-
 /** The funder proven by the on-chain funding transfer — the legacy gateway hook's shape. */
 export interface SipaFundingWalletDetected {
   address: Address
@@ -178,7 +162,7 @@ export type RegistrationScheduleAnswer = RegistrationSchedule | "unsweepable" | 
 
 export interface SipaDepositSyncDeps {
   publicClient: PublicClient
-  /** Node handle for the settlement check (`isSweepMessageReady`). */
+  /** Node handle for the settlement check (`isL1ToL2MessageReady`). */
   node: SipaClaimsNode
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
@@ -464,7 +448,10 @@ export async function syncSipaDeposits(
       const key = messageKey.toLowerCase()
       const cached = ready.get(key)
       if (cached) return cached
-      const pending = isSweepMessageReady(deps.node, Fr.fromHexString(messageKey))
+      const pending = isL1ToL2MessageReady(
+        deps.node as never,
+        Fr.fromHexString(messageKey) as never,
+      )
       ready.set(key, pending)
       pending.catch(() => {
         if (ready.get(key) === pending) ready.delete(key)
@@ -1025,8 +1012,6 @@ async function readConsumed(
 ): Promise<void> {
   const node = deps.node
   if (!deps.masterNullifierHidingKey || !node.findLeavesIndexes) return
-  // The frozen v4 token derives its deposit nullifier differently.
-  if (canonicalGenerationStack() === "v4") return
   // A deposit's nullifier is its row's L2 token's, so each row's sweeps are looked up on that token.
   const byToken = new Map<string, { scan: DueScan; sweep: PassSweep }[]>()
   for (const scan of due) {

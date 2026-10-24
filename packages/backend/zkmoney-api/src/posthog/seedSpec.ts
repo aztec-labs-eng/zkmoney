@@ -1424,8 +1424,23 @@ group by week order by week desc`,
   {
     name: "Activation",
     description:
-      "Whether a device reaches a deposit and a send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup is on the Signup funnel dashboard. First means first observed: events before consent or from another browser are not seen.",
+      "Whether a device reaches a deposit and a send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics; Wallet page loads also adds the signup screens, which report without consent. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup is on the Signup funnel dashboard. First means first observed: events before consent or from another browser are not seen.",
     insights: [
+      {
+        name: "Wallet page loads (lower bound)",
+        description:
+          "Lower bound on wallet page loads per day: Create wallet screen loads, sent without consent (ticket offers left out), plus wallet boots from browsers that agreed to analytics. A visit without consent that skips the Create wallet screen sends nothing. Event counts, not people. Signup loads arrive hourly, and before 15 Oct they also needed consent.",
+        query: trends(
+          [
+            ev("onboarding_started", {
+              filters: [whereNot("entry", "ticket")],
+              label: "Create wallet screen loads",
+            }),
+            ev("pxe_boot_completed", { label: "Consented wallet boots" }),
+          ],
+          { formula: "A + B" },
+        ),
+      },
       {
         name: "Wallet boot → deposit → send (30 days)",
         formerNames: ["Session funnel"],

@@ -243,6 +243,7 @@ export function ClaimToL1Modal({
   const speedChoice = useSpeedChoice({
     active: phase !== "recipient",
     node,
+    amount: amountAtomic,
     held: swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined,
   })
   const { speed } = speedChoice

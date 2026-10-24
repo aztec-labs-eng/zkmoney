@@ -30,6 +30,7 @@ import {
   tokenOption,
   twoRowTokens,
 } from "./support/depositTokens"
+import * as copy from "../src/features/limits/limitsCopy"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balance: { current: L1TokenBalance | undefined } = { current: undefined }
@@ -353,10 +354,12 @@ describe("DepositFromWalletModal", () => {
     info.focus()
     await act(async () => info.click())
     await settleReads()
-    const sheet = container.querySelector<HTMLDialogElement>('dialog[aria-label="About limits"]')!
+    const sheet = container.querySelector<HTMLDialogElement>(
+      `dialog[aria-label="${copy.SHEET_TITLE}"]`,
+    )!
     expect(sheet.open).toBe(true)
     expect(byTestId("about-limits-operation-toggle")!.getAttribute("aria-expanded")).toBe("true")
-    expect(byTestId("about-limits-operation")!.textContent).toContain("$2,500 sent, incl. fees")
+    expect(byTestId("about-limits-operation")!.textContent).toContain(copy.LIMIT_NOTE)
     const section = byTestId("about-limits-capacity")!
     expect(section.dataset.state).toBe("fresh")
     await act(async () => byTestId("about-limits-capacity-toggle")!.click())
@@ -367,7 +370,7 @@ describe("DepositFromWalletModal", () => {
     await act(async () => {
       sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
-    expect(container.querySelector('dialog[aria-label="About limits"]')).toBeNull()
+    expect(container.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)).toBeNull()
     expect(document.activeElement).toBe(info)
     vi.restoreAllMocks()
   })
@@ -383,9 +386,9 @@ describe("DepositFromWalletModal", () => {
     expect(info.getAttribute("aria-label")).toBe("About network capacity")
     await act(async () => info.click())
     await settleReads()
-    const order = [...container.querySelectorAll('dialog[aria-label="About limits"] section')].map(
-      (section) => (section as HTMLElement).dataset.testid,
-    )
+    const order = [
+      ...container.querySelectorAll(`dialog[aria-label="${copy.SHEET_TITLE}"] section`),
+    ].map((section) => (section as HTMLElement).dataset.testid)
     expect(order[0]).toBe("about-limits-capacity")
     expect(byTestId("about-limits-capacity-toggle")!.getAttribute("aria-expanded")).toBe("true")
     expect(byTestId("about-limits-capacity")!.textContent).toContain("500 DAI")
