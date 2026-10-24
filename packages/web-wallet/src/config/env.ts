@@ -73,7 +73,7 @@ export type WebWalletConfig = {
    */
   oxideProfile: OxideEnvProfile
   /**
-   * Node of each lowercase portal that a cutover moved off this rollup; absent means none. A saved
+   * Source node for each lowercase portal selected by supported profile history. A saved
    * old-network node replaces every one of them.
    */
   sourceRollupNodes?: ReadonlyMap<string, string>
@@ -470,7 +470,7 @@ function customDigest({ url, provenance }: { url: string; provenance: EndpointPr
 }
 
 /**
- * The old network's node: the stored override for every portal the profile moved off this rollup,
+ * The old network's node: the stored override for every portal another supported version names,
  * else each portal's own. It is the default when it matches the one node those portals share; a
  * profile naming no old network, or several, makes any override custom.
  */

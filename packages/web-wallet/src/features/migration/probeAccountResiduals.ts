@@ -1,8 +1,7 @@
 /**
- * Session wiring for historic residual detection: read the manifest's retired entries the profile
- * reaches, bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
- * Returns null when there is no history or the wallet is locked. Every still-escrowed historic
- * paylink it finds is recorded for `reconcilePendingPaylinks`.
+ * Session wiring for historic residual detection: resolve the profile's selected migration sources,
+ * bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
+ * Every still-escrowed historic paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -81,10 +80,10 @@ export async function probeAccountResiduals(
     ...config.oxideProfile,
     network: config.network,
     publicClient,
-    reachable: new Set(config.sourceRollupNodes?.keys()),
+    sourcePortals: new Set(config.sourceRollupNodes?.keys()),
   })
   if (historic.length === 0) {
-    console.info("[migration] no historic deployments in manifest")
+    console.info("[migration] no supported migration sources in profile")
     return { current, historic, residuals: [], pendingWithdrawals: 0, chainTimeUnknown: false }
   }
 

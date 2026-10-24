@@ -972,11 +972,19 @@ describe("endpoint overrides", () => {
       expect(config.endpoints.sourceNode).toEqual(CUSTOM)
     })
 
-    it("a retired version on the active node is not an old network", async () => {
+    it("a retired version on the active node is still read through it, and the override replaces it", async () => {
       const { config } = await bootOn(cutOverProfile("http://profile-node.test"), {})
-
-      expect(config.sourceRollupNodes!.size).toBe(0)
+      expect([...config.sourceRollupNodes!]).toEqual([[OLD_PORTAL, "http://profile-node.test"]])
       expect(config.endpoints.sourceNode).toEqual(DEFAULT)
+
+      const custom = await bootOn(cutOverProfile("http://profile-node.test"), {
+        sourceNode: "https://my-old.example",
+      })
+      expect([...custom.config.sourceRollupNodes!]).toEqual([
+        [OLD_PORTAL, "https://my-old.example"],
+      ])
+      expect(custom.config.endpoints.sourceNode).toEqual(CUSTOM)
+      expect(custom.config.nodeUrl).toBe("http://profile-node.test")
     })
   })
 

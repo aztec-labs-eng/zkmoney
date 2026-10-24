@@ -70,11 +70,16 @@ flowchart LR
 | `target` | | `dev` or `staging` on dispatch; `prod` only from the tag |
 | `infra`, `contracts`, `backend`, `web_wallet` | all `true` | Pick the layers. A new profile version is published only when both `infra` and `contracts` run |
 | `bootstrap_generation` | `false` | First deploy of a new profile generation (new tier, or a `MANIFEST_AZTEC_VERSION` bump) |
+| `no_previous_generation` | `false` | Fresh tier with no previous generation; only supplied with `bootstrap_generation` |
 | `bootstrap_infra` | `false` | Dev only: create ECS task families before any image exists |
 
 Gates in `prepare` stop the run before anything changes: environment preflight, `iac/scripts/validate-secrets.sh` (every required SSM value is set), and the Oxide manifest check.
 
 `current.json` moves last, and only after the roll succeeds. A failed run leaves the live profile where it was.
+
+Each newly composed profile writes `shared.previousGenerationProfile`, a version-profile URL or `null`, identifying the final profile of the generation it replaced. On a routine deployment, this reference stays fixed. The snapshot step passes it to profile composition as a job output and the `PREVIOUS_GENERATION_PROFILE` environment variable; the CLI exports the same variable. An empty value writes `null`. The reference names a version document, never `current.json`.
+
+V5 starts the supported profile history, so its bootstrap writes `null`. Later-generation bootstraps read the same tier's preceding-generation `current.json` and capture its version-profile URL. A fresh tier must select `no_previous_generation`, or `--no-previous-generation` with `deployctl all deploy --bootstrap-generation`, to write `null`. An unsuccessful lookup stops `snapshot-current` in `prepare`, before Terraform apply or deployment. Routine deployments copy the value from the environment's existing `current.json`; they cannot override it. Older profiles may omit the field and remain valid, with a missing reference treated as `null`. The v5 wallet records the reference without following it for migration discovery.
 
 ## Backend roll
 

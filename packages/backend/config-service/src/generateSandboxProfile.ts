@@ -221,6 +221,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       // "local" would point messaging at an address no launcher binds.
       xmtpEnv: "dev",
       rollupVersion: tuple.rollupVersion,
+      previousGenerationProfile: null,
     },
     current: versionId,
     versions: {

@@ -150,7 +150,7 @@ data "aws_region" "current" {}
 # ─── ALB target group + listener rule ────────────────────────────────────────
 
 resource "aws_lb_target_group" "this" {
-  name        = local.full_name
+  name        = length(local.full_name) <= 32 ? local.full_name : "${substr(local.full_name, 0, 23)}-${substr(sha256(local.full_name), 0, 8)}"
   port        = var.container_port
   protocol    = "HTTP"
   target_type = "ip"
@@ -300,7 +300,14 @@ resource "aws_appautoscaling_target" "this" {
   max_capacity       = var.autoscale.max
 }
 
+moved {
+  from = aws_appautoscaling_policy.cpu
+  to   = aws_appautoscaling_policy.cpu[0]
+}
+
 resource "aws_appautoscaling_policy" "cpu" {
+  count = var.autoscale.cpu_policy_enabled ? 1 : 0
+
   name               = "${local.full_name}-cpu"
   service_namespace  = aws_appautoscaling_target.this.service_namespace
   resource_id        = aws_appautoscaling_target.this.resource_id

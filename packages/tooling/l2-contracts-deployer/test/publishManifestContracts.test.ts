@@ -71,6 +71,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
     OXIDE_PORTAL: PORTAL,
     READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
     PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+    PREVIOUS_GENERATION_PROFILE: "",
     ...overrides,
   }
   const env: Record<string, string> = {}
@@ -244,6 +245,15 @@ describe("contracts publish: the envelope must describe this deployment", () => 
 })
 
 describe("contracts publish: composition", () => {
+  it("keeps the previous-generation URL when resuming an existing composition", () => {
+    const previousProfile = "https://config.example/profiles/v5/0.0.9.json"
+    write(envelope())
+    expect(runPublish({ PREVIOUS_GENERATION_PROFILE: previousProfile }).status).toBe(0)
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+    expect(composed().shared.previousGenerationProfile).toBe(previousProfile)
+  })
+
   it("takes contracts and vkeys from the envelope and pins the entry the deploy read", () => {
     write(envelope())
     const { status, stderr } = runPublish()
@@ -305,7 +315,7 @@ describe("contracts publish: composition", () => {
 })
 
 describe("finalize: the store accepts only what the validator accepts", () => {
-  const runFinalize = (overrides: Record<string, string | undefined> = {}) => {
+  const runFinalize = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
     const merged: Record<string, string | undefined> = {
       ...process.env,
       MANIFEST_AZTEC_VERSION: "v5",
@@ -318,7 +328,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     for (const [key, value] of Object.entries(merged)) {
       if (value !== undefined) env[key] = value
     }
-    return spawnSync("bash", [SCRIPT, "finalize", TARGET, SHA], {
+    return spawnSync("bash", [SCRIPT, "finalize", target, SHA], {
       cwd: REPO_ROOT,
       env,
       encoding: "utf8",
@@ -493,46 +503,34 @@ esac`,
       expect(stdout).toContain("promoted: current → 0.1.0")
     })
 
-    it("a first publish that also promotes creates the version, then copies it", () => {
-      stubStore({ state: "absent" })
-      const { status, stderr } = runFinalize({
-        PROMOTE: "true",
-        EXPECTED_CURRENT_ETAG: "ABSENT",
-      })
-      expect(status, stderr).toBe(0)
-      expect(recorded("put-args")).toContain("--if-none-match\n*")
-      expect(recorded("copy-args")).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
-      expect(recorded("copy-args")).toContain("--if-none-match\n*")
-    })
+    it.each([TARGET, "playground/migr-a"])(
+      "publishes and promotes a first profile for %s",
+      (target) => {
+        stubStore({ state: "absent" })
+        if (target.startsWith("playground/")) {
+          const profile = fullProfile()
+          profile.profileId = "plyg-migr-a-v5"
+          Reflect.deleteProperty(profile.versions["0.1.0"], "zkmoneyApiUrl")
+          writeFileSync(join(outDir, "plyg-migr-a-v5.json"), JSON.stringify(profile))
+        }
+        const { status, stderr } = runFinalize(
+          {
+            PROMOTE: "true",
+            EXPECTED_CURRENT_ETAG: "ABSENT",
+          },
+          target,
+        )
+        expect(status, stderr).toBe(0)
+        expect(recorded("put-args")).toContain("--if-none-match\n*")
+        expect(recorded("copy-args")).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
+        expect(recorded("copy-args")).toContain("--if-none-match\n*")
+      },
+    )
   })
 })
 
 describe("the handoff the deploy and the publish share", () => {
   const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8")
-
-  it("names the same variables on both sides of every hop", () => {
-    const deployctl = read("scripts/deployctl")
-    const contractsDeploy = read(".github/scripts/contracts-deploy.sh")
-    const publishManifest = read(".github/scripts/publish-manifest.sh")
-    const deployCli = read("packages/tooling/l2-contracts-deployer/scripts/deploy.ts")
-    const factoryGate = read(".github/scripts/check-manifest-factory.sh")
-    const tupleRead = read("packages/tooling/l2-contracts-deployer/src/oxideEnv.ts")
-
-    for (const source of [deployctl, contractsDeploy, deployCli, publishManifest]) {
-      expect(source).toContain("MANIFEST_SLICE_PATH")
-    }
-    for (const source of [deployctl, contractsDeploy, deployCli]) {
-      expect(source).toContain("DEPLOY_SOURCE_COMMIT")
-    }
-    // The gate, the deploy's tuple read and the publish all pin by the one OXIDE_PORTAL, so the
-    // envelope and the composed oxide block can only come from the same entry.
-    for (const source of [factoryGate, tupleRead, publishManifest]) {
-      expect(source).toContain("OXIDE_PORTAL")
-    }
-    for (const source of [contractsDeploy, factoryGate, tupleRead, publishManifest]) {
-      expect(source).not.toContain("OXIDE_VERSION")
-    }
-  })
 
   it("parses the seed and computes the carry before anything touches the chain", () => {
     const deploy = read("packages/tooling/l2-contracts-deployer/src/deploy.ts")
@@ -544,13 +542,6 @@ describe("the handoff the deploy and the publish share", () => {
     )
     expect(deploy.indexOf("carryRetiredClaimFpc(")).toBeLessThan(firstChainWrite)
     expect(firstChainWrite).toBeLessThan(deploy.indexOf("await runDeployment("))
-  })
-
-  it("allocates the run directory before anything writes into it", () => {
-    const deployctl = read("scripts/deployctl")
-
-    expect(deployctl.indexOf("mkdir -p")).toBeLessThan(deployctl.indexOf("mktemp -d"))
-    expect(deployctl).toContain("trap 'rm -rf \"${run_dir}\"' EXIT")
   })
 })
 

@@ -49,8 +49,9 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    # Noir compilation is CPU-bound and the test jobs wait on it.
-    runs-on: gantry-aztec-8cpu
+    # Noir compilation is CPU-bound and the test jobs wait on it. On-Demand, not Spot: a reclaim
+    # here fails every sandbox job behind it.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -206,7 +207,8 @@ jobs:
   metadata-migration:
     name: Metadata Migration (${{ matrix.mode }})
     needs: [build-contracts]
-    runs-on: gantry-aztec-8cpu
+    # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     timeout-minutes: 30
     if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
     strategy:
@@ -686,6 +688,8 @@ jobs:
       # contracts and codegens their bindings into artifacts/, src/, dest/ and codegenCache.json; its
       # stamp is dest/.vendor-sha. The four are cached together because dest/ imports artifacts/, so
       # a hit that restored the stamp without them would skip the rebuild and fail the oxide deploy.
+      # The two test contracts' targets ride along: a hit skips their compile, and the relayer and
+      # resolver runtime builds read them whenever their own caches miss.
       # Its node_modules/ comes from the workspace install, not from the materialization.
       - name: Cache the generated @oxide/noir-contracts.js
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -695,10 +699,12 @@ jobs:
             vendor/oxide/yarn-project/noir-contracts.js/src
             vendor/oxide/yarn-project/noir-contracts.js/dest
             vendor/oxide/yarn-project/noir-contracts.js/codegenCache.json
+            vendor/oxide/noir-projects/passkey_test_account_contract/target
+            vendor/oxide/noir-projects/name_notification_test_contract/target
           # The vendored sources and scripts ride OXIDE_SHA; the contract list and the steps live in
           # sandbox-up.sh, and the lockfile pins the @aztec/builder and tsc the codegen links.
           key:
-            oxide-noir-contracts-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            oxide-noir-contracts-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
             hashFiles('scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
 
       - name: Drop cached relayer state databases
