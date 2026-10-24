@@ -67,6 +67,8 @@ export const STATUS_STYLE = {
   "Awaiting funds": "pending",
   "Receiving": "pending",
   "Crediting": "pending",
+  // A swept deposit a frozen portal refunds through Withdraw.
+  "Refundable": "pending",
   // A paylink refund on its way back to the creator.
   "Cancelling": "pending",
   "Reclaiming": "pending",

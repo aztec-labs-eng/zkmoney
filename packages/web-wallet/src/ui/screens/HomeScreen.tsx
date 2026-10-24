@@ -25,7 +25,8 @@ import { inviteLink, useInvite } from "../../features/invite/useInvite"
 import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
 import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
-import { useActionGuard } from "../../features/actionGate"
+import { useActionGuard, useWalletFrozen } from "../../features/actionGate"
+import { fundsLeft, sharesUsd, useFrozenFunds } from "../../features/withdraw/frozenFunds"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
@@ -294,12 +295,23 @@ export function HomeScreen() {
   } = useActivityEntries()
   const mainKnown =
     lock.checked && (frozen || (balanceKnown && !oldHoldings.pending && upgradesLoaded))
+  // A frozen portal's scan says what is left: a refund leaves its notes in the balance.
+  const exitFunds = useFrozenFunds().funds
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const mainShown = frozen ? lock.main : mainAtomic + arriving.main
+  const mainShown = frozen
+    ? lock.main
+    : exitFunds
+    ? fundsLeft(exitFunds.main)
+    : mainAtomic + arriving.main
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
-  const savingsShown = estimate.value === undefined ? undefined : estimate.value + arriving.savings
+  const sharePrice = savings.position?.sharePrice
+  const savingsShown = exitFunds?.savings
+    ? sharesUsd(fundsLeft(exitFunds.savings), sharePrice)
+    : estimate.value === undefined
+    ? undefined
+    : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
   const totalValue =
     savingsShown !== undefined && mainKnown && mainShown !== undefined
@@ -387,17 +399,21 @@ export function HomeScreen() {
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
+  // Frozen, only Withdraw stays open.
+  const closed = useWalletFrozen()
   const receive: HomeAction = {
     title: "Receive",
     icon: "arrow-down",
     phoneIcon: "arrow-down",
     run: () => guard("receive", () => navigate("/receive")),
+    disabled: closed,
   }
   const send: HomeAction = {
     title: "Send",
     icon: "send",
     phoneIcon: "send",
     run: () => guard("send", () => navigate("/send")),
+    disabled: closed,
   }
   const withdraw: HomeAction = {
     title: "Withdraw",
@@ -407,22 +423,29 @@ export function HomeScreen() {
   }
   const actions: HomeAction[] = onSavings
     ? [
-        { title: "Add to Savings", icon: "earn", phoneIcon: "earn", run: () => openMove("in") },
+        {
+          title: "Add to Savings",
+          icon: "earn",
+          phoneIcon: "earn",
+          run: () => openMove("in"),
+          disabled: closed,
+        },
         {
           title: "Move to Main Account",
           icon: "payments-arrows-horizontal",
           run: () => openMove("out"),
+          disabled: closed,
         },
       ]
     : phone
     ? [
-        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit },
+        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit, disabled: closed },
         receive,
         send,
         withdraw,
       ]
     : [
-        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit },
+        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit, disabled: closed },
         send,
         receive,
         withdraw,

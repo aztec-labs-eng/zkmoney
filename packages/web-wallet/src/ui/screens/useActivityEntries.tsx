@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useActionGuard } from "../../features/actionGate"
+import { useActionGuard, useWalletFrozen } from "../../features/actionGate"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
@@ -148,6 +148,9 @@ import { DepositDetailModal, TagPurchaseModal } from "./DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
+import { usePortalFrozen } from "../../features/withdraw/portalFrozen"
+import { fundsLeft, sharesUsd, useLastFrozenFunds } from "../../features/withdraw/frozenFunds"
+import { isFrozenRefundRecord } from "../../features/withdraw/frozenExit"
 
 /** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
 export const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
@@ -322,6 +325,7 @@ function DepositRow({
   onExit: () => void
 }) {
   const { record } = row
+  const portalFrozen = usePortalFrozen()
   const offer = depositExitOffer(record, processing)
   const subline = depositRowSubline(processing, record, !!offer?.waiting)
   const registration = row.intent === "registration" ? row : undefined
@@ -344,7 +348,7 @@ function DepositRow({
             : ""
           : depositRowAmount(record, !!offer)
       }
-      statusLabel={arriving ? "Pending" : depositRowStatusLabel(record)}
+      statusLabel={arriving ? "Pending" : depositRowStatusLabel(record, portalFrozen)}
       avatarIcon="arrow-down-circle"
       onClick={onOpen}
       ariaLabel="Open deposit details"
@@ -606,6 +610,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const savingsSource = useSavingsSource()
   const savingsPosition = useSavingsPosition().position
   const savingsSharePrice = savingsPosition?.sharePrice
+  const exitFunds = useLastFrozenFunds()
   const savingsTiming = useSavingsMoveTiming()
   const nowMs = useNowMs()
   const savingsEtaFor = useCallback(
@@ -688,6 +693,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // Desktop has no useful native share sheet, so a sent link's row copies instead; the id keeps the
   // "Copied!" flash on the one row that was clicked.
   const phone = usePhoneLayout()
+  const walletFrozen = useWalletFrozen()
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(copiedTimer.current), [])
@@ -999,6 +1005,37 @@ export function useActivityEntries(): ActivityEntriesState {
     />
   )
 
+  // A frozen exit stopped partway: what is left stays Pending until Withdraw sends it.
+  const exitRefunds = withdrawalRecords.filter(isFrozenRefundRecord)
+  const exitLeft = exitFunds
+    ? fundsLeft(exitFunds.main) +
+      (exitFunds.savings ? sharesUsd(fundsLeft(exitFunds.savings), savingsSharePrice) : 0n)
+    : 0n
+  const frozenExitEntry: ActivityEntry[] =
+    exitRefunds.length && exitLeft > 0n
+      ? [
+          {
+            id: "frozen-exit-left",
+            ts: Math.max(...exitRefunds.map((record) => record.endTime ?? record.startTime)) + 1,
+            direction: "out",
+            pending: true,
+            node: (
+              <ActivityListRow
+                key="frozen-exit-left"
+                counterparty="Withdrawal"
+                counterpartyBadge="Not finished"
+                timestamp="Open Withdraw to send the rest"
+                amount={`-${usdFigure(formatUnits(exitLeft, DEFAULT_DECIMALS))}`}
+                statusLabel="Pending"
+                avatarIcon="wallet"
+                onClick={() => navigate("/withdraw")}
+                ariaLabel="Open Withdraw"
+              />
+            ),
+          },
+        ]
+      : []
+
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
       id: row.id,
@@ -1056,12 +1093,15 @@ export function useActivityEntries(): ActivityEntriesState {
           }}
           ariaLabel="Open transaction details"
           actions={[
+            // Frozen, a cancel's new note is past the refund snapshot: the link leaves through Withdraw.
             ...(row.creatorAction
               ? [
-                  {
-                    title: LINK_RECOVERY_TITLE[row.creatorAction],
-                    onClick: () => openLinkRecovery(row),
-                  },
+                  walletFrozen
+                    ? { title: "Withdraw", onClick: () => navigate("/withdraw") }
+                    : {
+                        title: LINK_RECOVERY_TITLE[row.creatorAction],
+                        onClick: () => openLinkRecovery(row),
+                      },
                 ]
               : []),
             ...(row.paylink && row.canShare
@@ -1295,6 +1335,7 @@ export function useActivityEntries(): ActivityEntriesState {
           },
         ]
       : []),
+    ...frozenExitEntry,
   ].sort((a, b) => b.ts - a.ts)
 
   const burns = new Map(withdrawalRecords.map((record) => [record.localId, record] as const))

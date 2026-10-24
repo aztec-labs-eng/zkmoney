@@ -1556,12 +1556,13 @@ async function scanOne(due: DueScan): Promise<void> {
       swept = await readSwept()
 
       if (deps.observeOnly || !deps.tokenService || !(await run.messageReady(messageKey))) {
-        logger.log(
-          `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(
-            0,
-            10,
-          )}… not yet settled on L2 — will retry`,
-        )
+        if (!deps.observeOnly)
+          logger.log(
+            `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(
+              0,
+              10,
+            )}… not yet settled on L2 — will retry`,
+          )
         const pending: Partial<SIPADepositRecord> = {
           inboxIndex: indexKey,
           netAmount: sweep.amount.toString(),

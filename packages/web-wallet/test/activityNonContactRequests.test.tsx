@@ -12,6 +12,7 @@ const directory = vi.hoisted(() => ({ hydrated: true, failed: false }))
 /** Whether a send must wait for the upgrade, and every action a press asked for. */
 const gate = vi.hoisted(() => ({ upgrade: false, asked: [] as string[] }))
 vi.mock("../src/features/actionGate", () => ({
+  useWalletFrozen: () => false,
   useActionGuard: () => (action: string, run: () => void) => {
     gate.asked.push(action)
     if (!gate.upgrade) run()

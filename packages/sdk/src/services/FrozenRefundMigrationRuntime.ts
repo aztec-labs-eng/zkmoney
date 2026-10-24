@@ -5,7 +5,7 @@ import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { InboxContract } from "@aztec/ethereum/contracts"
 import type { ViemClient } from "@aztec/ethereum/types"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+import { OxidePortalAbi, OxidePortalContract } from "@oxide/l1-contracts"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import {
   classifyDepositRefund,
@@ -26,7 +26,16 @@ import {
   type RefundOwner,
 } from "@oxide/oxide-lib/refund_authorization.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
-import { keccak256, toHex, type Address } from "viem"
+import {
+  erc20Abi,
+  keccak256,
+  parseEventLogs,
+  toHex,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
+import { chunkedContractEvents } from "./l1Logs.js"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
@@ -40,6 +49,7 @@ import {
   type FrozenMigrationRuntime,
   type FrozenRefundCandidates,
   type FrozenRefundSelection,
+  selectFrozenBatch,
 } from "./FrozenMetadataMigrationSource.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { TokenService } from "./TokenService.js"
@@ -169,7 +179,9 @@ export async function readRefundableFrozenNotes(o: {
         await computeNoteNullifier(
           note.provenNoteHash,
           o.token.address,
-          (await o.resolveSpendMetadata(note)).masterNullifierHidingKey,
+          (
+            await o.resolveSpendMetadata(note)
+          ).masterNullifierHidingKey,
         )
       ).toString(),
     })),
@@ -284,6 +296,11 @@ export async function syncSourcePxe(o: {
     header.globalVariables.version.toBigInt() !== o.rollupVersion
   )
     throw new Error("The source wallet did not sync to the source rollup's tip")
+}
+
+/** Whether `portal` is frozen: its rollup is retired, and funds leave it only by refund. */
+export function isPortalFrozen(client: unknown, portal: Address): Promise<boolean> {
+  return new OxidePortalContract(client as ViemClient, portal).isFrozen()
 }
 
 async function depositInbox(client: ViemClient, portal: OxidePortalContract) {
@@ -581,6 +598,60 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     }
   }
 
+  /** Refund nullifiers of the account's frozen notes, its escrows' included, that L1 refunded. */
+  async refundedNoteIds(): Promise<string[]> {
+    // The reader drops a note L1 refunded: through a portal that reports none, it lists them all.
+    const portal = Object.assign(Object.create(this.o.portal), {
+      isRefundNullifierSpent: async () => false,
+    }) as OxidePortalContract
+    const [notes, escrowNotes] = await Promise.all([
+      readRefundableFrozenNotes({ ...this.o, portal, owner: this.o.owner.address }),
+      readRefundableEscrowNotes({ ...this.o, portal, escrows: await this.readEscrows(false) }),
+    ])
+    const ids = [...notes, ...escrowNotes].map(({ id }) => id)
+    const spent = await Promise.all(
+      ids.map((id) => this.o.portal.isRefundNullifierSpent(Fr.fromString(id))),
+    )
+    return ids.filter((_, i) => spent[i])
+  }
+
+  /**
+   * The note refunds L1 already paid this account since `fromBlock`, from the portal's logs. A batch
+   * logs its first note's refund nullifier; its recipient is what the executor paid.
+   */
+  async refundsSent(client: PublicClient, fromBlock: bigint) {
+    const ids = await this.refundedNoteIds()
+    if (!ids.length) return []
+    const executor = this.o.executor.toString().toLowerCase()
+    const logs = (await chunkedContractEvents(
+      client,
+      {
+        address: this.o.portal.address.toString() as Address,
+        abi: OxidePortalAbi,
+        eventName: "WithdrawalOrRefund",
+        args: { nullifier: ids.map((id) => toHex(BigInt(id), { size: 32 })) },
+      },
+      fromBlock,
+      await client.getBlockNumber(),
+    )) as Array<{ transactionHash: Hex; blockNumber: bigint; args: { executionAmount: bigint } }>
+    return Promise.all(
+      logs.map(async (log) => {
+        const receipt = await client.getTransactionReceipt({ hash: log.transactionHash })
+        const paid = parseEventLogs({
+          abi: erc20Abi,
+          eventName: "Transfer",
+          logs: receipt.logs,
+        }).find((transfer) => transfer.args.from.toLowerCase() === executor)
+        return {
+          hash: log.transactionHash,
+          amount: log.args.executionAmount,
+          recipient: paid?.args.to,
+          blockNumber: log.blockNumber,
+        }
+      }),
+    )
+  }
+
   async refunded(ids: string[]): Promise<boolean> {
     return (
       ids.length > 0 &&
@@ -606,40 +677,94 @@ export async function createLocalMetadataMigrationSource(
 ) {
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple
-  const portal = new OxidePortalContract(client, tuple.portal as Address)
-  if (!(await portal.isFrozen())) {
+  if (!(await new OxidePortalContract(client, tuple.portal as Address).isFrozen())) {
     const { LiveMetadataMigrationSource } = await import("./LiveMetadataMigrationSource.js")
     return new LiveMetadataMigrationSource(options)
   }
-  if (!tuple.plainWithdrawalExecutor)
-    throw new Error("The frozen source has no withdrawal executor")
-  const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
-  const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
   return new FrozenMetadataMigrationSource({
     ...options,
     destinationAsset: (await destination.getUnderlying()).toString() as Address,
-    runtime: new FrozenRefundMigrationRuntime({
-      node: chain.wallet.node,
-      pxe: chain.wallet.pxe,
+    runtime: await createFrozenRefundRuntime({
+      client,
+      tuple,
+      chain: options.sourceChain ?? { wallet: options.wallet, account: options.account },
       token: await options.source.tokenService.getTokenContract(),
-      portal,
-      inbox: await depositInbox(client, portal),
-      rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
-      rollupVersion: BigInt(info.rollupVersion),
-      owner: await passkeyRefundOwner(chain.wallet, chain.account, options.wrapRefundSigner),
-      resolveSpendMetadata: await chain.account.makeSpendMetadataResolver(),
-      depositMetadata: await (
-        await chain.account.makeDepositSpendMetadataResolver()
-      )(chain.account.getAddress()),
+      teeSigner: options.teeSigner,
       depositDescriptors: options.depositDescriptors,
       escrows: options.escrows,
-      teeSigner: options.teeSigner,
-      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
-      withdrawalSubsidy: tuple.withdrawalSubsidy
-        ? EthAddress.fromString(tuple.withdrawalSubsidy)
-        : undefined,
+      wrapRefundSigner: options.wrapRefundSigner,
       tipRecipient: EthAddress.fromString(options.destination.operationExecutor),
     }),
   })
+}
+
+/** The refund runtime for `tuple`'s frozen portal and `chain`'s account on its rollup. */
+export async function createFrozenRefundRuntime(o: {
+  client: unknown
+  tuple: OxideEnvTuple
+  chain: { wallet: ObsidionWallet; account: ObsidionAccount }
+  token: Contract
+  teeSigner: TeeSigner
+  depositDescriptors: Options["depositDescriptors"]
+  escrows?: Options["escrows"]
+  wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
+  tipRecipient: EthAddress
+}) {
+  const { tuple, chain } = o
+  if (!tuple.plainWithdrawalExecutor)
+    throw new Error("The frozen source has no withdrawal executor")
+  const client = o.client as ViemClient
+  const portal = new OxidePortalContract(client, tuple.portal as Address)
+  const info = await chain.wallet.node.getNodeInfo()
+  return new FrozenRefundMigrationRuntime({
+    node: chain.wallet.node,
+    pxe: chain.wallet.pxe,
+    token: o.token,
+    portal,
+    inbox: await depositInbox(client, portal),
+    rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
+    rollupVersion: BigInt(info.rollupVersion),
+    owner: await passkeyRefundOwner(chain.wallet, chain.account, o.wrapRefundSigner),
+    resolveSpendMetadata: await chain.account.makeSpendMetadataResolver(),
+    depositMetadata: await (
+      await chain.account.makeDepositSpendMetadataResolver()
+    )(chain.account.getAddress()),
+    depositDescriptors: o.depositDescriptors,
+    escrows: o.escrows,
+    teeSigner: o.teeSigner,
+    executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
+    withdrawalSubsidy: tuple.withdrawalSubsidy
+      ? EthAddress.fromString(tuple.withdrawalSubsidy)
+      : undefined,
+    tipRecipient: o.tipRecipient,
+  })
+}
+
+/**
+ * The next refund of a frozen portal that `recipient` submits itself, paid to it in full: no relayer
+ * tip, so the runtime must name `recipient` as its tip recipient to take the deployment's subsidy.
+ * None once nothing refundable is left; `waiting` is what the portal cannot refund yet.
+ */
+export async function nextFrozenSelfRefund(
+  runtime: Pick<FrozenMigrationRuntime, "candidates" | "build">,
+  recipient: Address,
+  opts: { fresh?: boolean } = {},
+) {
+  const candidates = await runtime.candidates(opts)
+  const waiting = candidates.waiting ?? 0n
+  const remaining = candidates.candidates.reduce((sum, c) => sum + BigInt(c.amount), 0n)
+  const batch = selectFrozenBatch({ ...candidates, minimumNetAmount: 1n, tip: 0n })
+  if (!batch) return { remaining, waiting }
+  const { amount, operation } = await runtime.build(batch, recipient, 0n)
+  return {
+    remaining,
+    waiting,
+    refund: {
+      ids: batch.ids,
+      amount,
+      to: operation.target.toString() as Address,
+      data: toHex(operation.calldata),
+    },
+  }
 }

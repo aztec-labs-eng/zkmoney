@@ -25,6 +25,7 @@ vi.mock("../src/features/actionGate", () => ({
     state.asked.push(action)
     if (!state.upgrade.has(action)) run()
   },
+  useWalletFrozen: () => false,
 }))
 // Savings reads the booted profile, which this suite never boots.
 vi.mock("../src/features/savings/savingsGateway", () => ({

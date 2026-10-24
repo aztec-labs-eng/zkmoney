@@ -26,8 +26,7 @@ import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { historicChain, historicTokenContext } from "./historicTokenContext"
-import { sourceFrozenEscrows } from "./sourceFrozenEscrows"
-import { sourceSweptDeposits } from "./sourceSipaSources"
+import { frozenSourceReads } from "./frozenSourceReads"
 import { oldVersionScope } from "./oldVersionBalance"
 
 export const webMetadataMigrationKey = (
@@ -167,25 +166,14 @@ export async function createWebMetadataMigration(params: {
         wrapRefundSigner: savedRefundSigner,
         source: { tuple: params.historic, tokenService: sourceToken },
         sourceChain,
-        depositDescriptors: async () =>
-          (
-            await sourceSweptDeposits({
-              chain: sourceChain ?? { wallet: params.wallet, account: params.account },
-              tuple: params.historic,
-              current: params.current,
-              publicClient: client,
-              masterSecret: keys.secretKey,
-              scanHead: await client.getBlockNumber({ cacheTime: 0 }),
-            })
-          ).descriptors,
-        escrows: () =>
-          sourceFrozenEscrows({
-            chain: sourceChain ?? { wallet: params.wallet, account: params.account },
-            tuple: params.historic,
-            current: params.current,
-            masterSecret: keys.secretKey,
-            storageId,
-          }),
+        ...frozenSourceReads({
+          chain: sourceChain ?? { wallet: params.wallet, account: params.account },
+          tuple: params.historic,
+          current: params.current,
+          client,
+          masterSecret: keys.secretKey,
+          storageId,
+        }),
         sourceSponsor: () =>
           claimSponsorContext(
             {
