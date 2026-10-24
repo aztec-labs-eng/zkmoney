@@ -299,7 +299,6 @@ describe("contracts publish: composition", () => {
       "deployedAt",
       "gitSha",
       "oxide",
-      "predecessorProfile",
       "schemaVersion",
       "vkeys",
     ])

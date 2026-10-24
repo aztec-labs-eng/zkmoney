@@ -125,11 +125,7 @@ describe("profile mode", () => {
   it("warns and boots when a historical migration profile is unavailable", async () => {
     const profile = sandboxProfile() as Record<string, any>
     const historicalUrl = "https://config.example/profiles/v5/0.0.1.json"
-    profile.shared.previousGenerationProfile = {
-      profileUrl: historicalUrl,
-      expectedProfileId: "sandbox-v5",
-      expectedVersion: "0.0.1",
-    }
+    profile.shared.previousGenerationProfile = historicalUrl
     const fetchImpl = vi.fn(async (request: string | URL | Request) => {
       const url =
         typeof request === "string"
