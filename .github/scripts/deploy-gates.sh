@@ -26,7 +26,11 @@ layers=()
 [ "${DEPLOY_CONTRACTS}" != true ] || layers+=(contracts)
 [ "${#layers[@]}" -eq 0 ] || "${HERE}/publish-manifest.sh" preflight "${TARGET}" "${layers[@]}"
 
+export PLYG_NODE_OVERRIDE="${NODE_URL:-}"
 source "${HERE}/target-env.sh" "${TARGET}"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  iac/scripts/seed-secrets.sh "${TARGET}"
+fi
 TIER="${TARGET_ENVIRONMENT}" TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")" iac/scripts/validate-secrets.sh
 
 # The deploy binds oxide's manifest accountFactory immutably into ClaimFPC; refuse before the

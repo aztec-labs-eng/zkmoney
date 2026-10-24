@@ -41,6 +41,7 @@ Usage: pnpm deployctl <layer> <action> --target <target>
 
 Named targets use playground/<deployment>; protocol selection comes from environment inputs.
   target resolve --target <target> prints the selected deployment and source generation.
+  target prepare --target playground/<deployment> prepares secrets, infra, and the database.
 Legacy targets are defined in targets/<target>.json.
 EOF
 }
@@ -84,6 +85,7 @@ done
   die "--bootstrap-generation applies to 'all deploy', not '${layer} ${action}'"
 [ "${no_previous_generation}" = false ] || [ "${bootstrap_generation}" = true ] ||
   die "--no-previous-generation requires --bootstrap-generation"
+export PLYG_NODE_OVERRIDE="${NODE_URL:-}"
 source "${REPO_ROOT}/.github/scripts/target-env.sh" "${target}"
 target="${TARGET}"
 target_file="${TARGET_FILE}"
@@ -117,6 +119,16 @@ case "${layer} ${action}" in
   "target resolve")
     cat "${target_file}"
     exit 0
+    ;;
+  "target prepare")
+    [ -n "${TARGET_DEPLOYMENT}" ] || die "target prepare requires playground/<deployment>"
+    [ -z "${pr}${services}${slot}" ] && [ "${build_only}${roll_only}${dry_run}" = falsefalsefalse ] &&
+      [ "${skips}" = falsefalsefalsefalsefalse ] ||
+      die "target prepare takes only --target"
+    check_aws_account
+    iac/scripts/seed-secrets.sh "${target}"
+    "${REPO_ROOT}/packages/tooling/deployctl/bin/deployctl" infra deploy --target "${target}"
+    node packages/tooling/deployctl/src/playground.ts database "${target}"
     ;;
   "infra deploy"|"infra plan")
     if [ "${action}" = deploy ]; then
@@ -205,7 +217,7 @@ case "${layer} ${action}" in
     fi
     [ "${skip_contracts}" = true ] || [ -d node_modules ] ||
       die "workspace not installed — run 'pnpm install' first (the contract deployer runs from it)"
-    [ "${web}" != true ] || [ -f packages/web-wallet/dist/index.html ] ||
+    [ "${web}" != true ] || [ -n "${TARGET_DEPLOYMENT}" ] || [ -f packages/web-wallet/dist/index.html ] ||
       die "no web-wallet bundle — --web publishes packages/web-wallet/dist, build it first"
     check_aws_account
 
@@ -234,6 +246,11 @@ case "${layer} ${action}" in
 
     self="${REPO_ROOT}/packages/tooling/deployctl/bin/deployctl"
 
+    if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${dry_run}" != true ]; then
+      iac/scripts/seed-secrets.sh "${target}"
+      source .github/scripts/playground-env.sh "${target}"
+    fi
+
     # Every remaining gate before the first mutation: env the publishes will demand, the contract
     # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —
     # a failure here costs nothing.
@@ -256,7 +273,7 @@ case "${layer} ${action}" in
       [ "${skip_contracts}" = true ] ||
         .github/scripts/publish-manifest.sh seed-envelope "${target}"
     fi
-    if [ "${skip_contracts}" != true ]; then
+    if [ "${skip_contracts}" != true ] && { [ -z "${TARGET_DEPLOYMENT}" ] || [ "${skip_infra}" = true ]; }; then
       p_args=("${target}" --preflight)
       [ -z "${slot}" ] || p_args+=(--slot "${slot}")
       [ "${dry_run}" != true ] || p_args+=(--dry-run)
@@ -272,10 +289,17 @@ case "${layer} ${action}" in
       i_args=(infra deploy --target "${target}")
       [ "${dry_run}" != true ] || i_args+=(--dry-run)
       "${self}" "${i_args[@]}"
+      if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${dry_run}" != true ]; then
+        node packages/tooling/deployctl/src/playground.ts database "${target}"
+      fi
       [ "${dry_run}" = true ] ||
         .github/scripts/publish-manifest.sh infra "${target}" "${commit}"
     else
       phase "1/3 infra — skipped"
+    fi
+
+    if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${skip_backend}" != true ] && [ "${dry_run}" != true ]; then
+      node packages/tooling/deployctl/src/playground.ts check-database "${target}"
     fi
 
 
@@ -304,21 +328,21 @@ case "${layer} ${action}" in
       # Direct calls, not 'backend deploy': the whole run holds one validated invocation and one
       # source commit; re-entering the subcommand would re-run its argument checks mid-pipeline.
       .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
+    fi
 
-      # A complete profile must exist before the roll so new tasks can pin the exact bytes this
-      # run composed. Leave current alone until every downstream mutation has succeeded.
-      if [ "${skip_infra}${skip_contracts}" = falsefalse ]; then
-        phase "publish — config-service version (${target})"
-        profile_output="${run_dir}/publish-output"
-        : > "${profile_output}"
-        .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
-        GITHUB_OUTPUT="${profile_output}" \
-          .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
-        profile_version="$(sed -n 's/^version=//p' "${profile_output}")"
-        [ -n "${profile_version}" ] || die "profile publisher returned no version"
-        profile_published=true
-      fi
+    if [ "${dry_run}" != true ] && [ "${skip_infra}${skip_contracts}" = falsefalse ]; then
+      phase "publish — config-service version (${target})"
+      profile_output="${run_dir}/publish-output"
+      : > "${profile_output}"
+      .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
+      GITHUB_OUTPUT="${profile_output}" \
+        .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+      profile_version="$(sed -n 's/^version=//p' "${profile_output}")"
+      [ -n "${profile_version}" ] || die "profile publisher returned no version"
+      profile_published=true
+    fi
 
+    if [ "${skip_backend}" != true ] && [ "${dry_run}" != true ]; then
       phase "3/3 backend — roll (${target})"
       if [ "${profile_published}" = true ]; then
         CONFIG_VERSION="${profile_version}" \
@@ -334,6 +358,11 @@ case "${layer} ${action}" in
       if [ "${dry_run}" = true ]; then
         phase "web wallet — skipped (dry run)"
       else
+        if [ -n "${TARGET_DEPLOYMENT}" ]; then
+          pnpm build:web-deps
+          CONFIG_VERSION="${profile_version}" REQUIRE_SOURCE_GENERATIONS=true \
+            .github/scripts/build-target-wallet.sh "${target}"
+        fi
         phase "web wallet — publish (${target})"
         .github/scripts/web-wallet-publish.sh "${target}"
       fi

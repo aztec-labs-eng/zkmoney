@@ -58,6 +58,16 @@ iac/scripts/seed-secrets.sh <env>
 
 It skips anything already set, so it is safe to re-run. It never overwrites a live value. Generated values are also written to a `0600` backup file: put them in the team vault, then delete the file.
 
+## Playground deployments
+
+`seed-secrets.sh playground/p003` resolves the existing manifest without prompts. Shared SecureStrings live under `/obsidion/plyg/defaults/<path>`; `/obsidion/plyg/defaults/v5/<path>` and `/v6/<path>` take precedence for that generation. Set the RPC, node credentials, funded L1 key, Google client ID, and matching domain-owner key once there. GitHub's existing node and archive variables remain defaults when SSM does not supply them.
+
+Deployment overrides live under `/obsidion/plyg/deployments/p003/overrides/<path>`. Generated values are saved under `generated/<path>`. The service paths contain the resolved copies consumed by existing loaders. Each deploy refreshes inherited values and mirrors, retains generated values, and applies explicit overrides first. Invocation node and archive overrides take precedence for that run. Remove a saved override to resume using its default. Edit the override or shared default rather than editing a resolved service copy.
+
+The manifest's optional `playgroundSource` overrides `source` for playground. The funding key uses a shared default rather than a generator. ClaimFPC defaults to Secrets Manager's `oxide/{generation}-dev/shared/bridge-claim-fpc-password`; a shared or deployment override can select another value. The contract deploy checks the resulting ClaimFPC address and domain-owner key against the selected Oxide deployment. Missing required defaults or AWS read failures stop preparation without printing values.
+
+Normal full deployments prepare secrets, application infrastructure, and the database automatically. `pnpm deployctl target prepare --target playground/p003` provisions those resources without deploying application code. Playground database bootstrap saves its password before creating the role so a retry uses the same credential.
+
 ## Add a secret
 
 1. Add an entry to `manifest.json`.

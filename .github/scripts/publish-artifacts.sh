@@ -78,7 +78,7 @@ fetch_base() {
   local profile_path="$1" manifest_path="$2" profile_id version pin key actual
   HAS_BASE=true
   fetch_key "${CURRENT_KEY}" "${profile_path}" || {
-    [ "${BOOTSTRAP_GENERATION:-false}" = true ] || {
+    [ "${BOOTSTRAP_GENERATION:-false}" = true ] || [ -n "${TARGET_DEPLOYMENT}" ] || {
       echo "artifact base: ${CURRENT_KEY} is absent; a generation with no history deploys with BOOTSTRAP_GENERATION=true, a tier with legacy classes bootstraps its first manifest by hand" >&2
       return 1
     }

@@ -78,6 +78,16 @@ describe("bakeConfigProfile", () => {
     warn.mockRestore()
   })
 
+  it("bakes the pending version while runtime follows current, and refuses a missing pending version", async () => {
+    const versionUrl = "http://localhost:8083/profiles/v6/0.1.0.json"
+    const env = { ...ENV, VITE_BAKED_CONFIG_PROFILE_URL: versionUrl }
+    const fetchImpl = vi.fn(serve(sandboxProfile()))
+    expect(await bakeConfigProfile(env, fetchImpl)).toBeDefined()
+    expect(fetchImpl.mock.calls[0][0]).toBe(versionUrl)
+    expect(env.VITE_CONFIG_PROFILE_URL).toBe(URL)
+    await expect(bakeConfigProfile(env, serve({}, 404))).rejects.toThrow(/profile not found/)
+  })
+
   it.each([
     [
       "a fetch that throws",
