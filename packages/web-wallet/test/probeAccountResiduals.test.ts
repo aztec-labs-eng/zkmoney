@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
   onSecretKey: () => {},
+  deployment: vi.fn(),
+  route: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -53,6 +55,7 @@ vi.mock("@obsidion/sdk", () => ({
   resolverSelectionPolicy: () => ({ failOnAmbiguousMatch: true }),
   frozenSourceSummary: h.frozenSourceSummary,
   readSipaDepositsConsumed: h.readSipaDepositsConsumed,
+  migrationRouteFor: h.route,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }),
@@ -60,6 +63,7 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
   getOtherManifestSources: h.otherSources,
+  getOxideDeployment: h.deployment,
 }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: h.savingsTuple,
@@ -135,6 +139,8 @@ beforeEach(() => {
   h.isReadableSource.mockResolvedValue(true)
   h.otherSources.mockResolvedValue([])
   h.savingsTuple.mockResolvedValue(undefined)
+  h.deployment.mockResolvedValue({ deployment: { features: [], bridges: [] } })
+  h.route.mockReturnValue(undefined)
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
@@ -358,6 +364,47 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     expect(found?.residuals).toEqual([
       expect.objectContaining({ balance: 0n, awaitingFreeze: true, incomplete: true }),
     ])
+  })
+
+  describe("a frozen source of another generation", () => {
+    const frozen = { ...lockedSummary, frozen: true, balance: 5n, incomplete: false }
+    beforeEach(() => {
+      h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+      h.sourceChain.mockResolvedValue({ kind: "generation", session })
+      h.probe.mockResolvedValue([frozen])
+    })
+
+    it("waits for its destination's migration feature while the manifest lists none", async () => {
+      const found = await probeAccountResiduals(wallet, account)
+      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
+      expect(h.route).toHaveBeenCalledWith(
+        { features: [], bridges: [] },
+        tuple.portal,
+        current.portal,
+        undefined,
+      )
+    })
+
+    it("waits too when the feature it finds is unusable", async () => {
+      h.route.mockImplementation(() => {
+        throw new Error("More than one migration feature serves the portal")
+      })
+      const found = await probeAccountResiduals(wallet, account)
+      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
+    })
+
+    it("is ready once the manifest lists a usable feature", async () => {
+      h.route.mockReturnValue({ executor: "0xexec" })
+      const found = await probeAccountResiduals(wallet, account)
+      expect(found?.residuals[0]?.awaitingFeature).toBeUndefined()
+    })
+
+    it("never waits on this generation's own frozen source", async () => {
+      h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
+      const found = await probeAccountResiduals(wallet, account)
+      expect(found?.residuals[0]?.awaitingFeature).toBeUndefined()
+      expect(h.route).not.toHaveBeenCalled()
+    })
   })
 
   it("reads a frozen source's refundable funds through the generation's session", async () => {

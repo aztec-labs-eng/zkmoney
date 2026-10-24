@@ -115,7 +115,7 @@ const mockStatus = (s: Record<string, unknown>) => {
   })
 }
 
-function makeRuntime(migration?: typeof route) {
+function makeRuntime(migration?: typeof route, over: Record<string, unknown> = {}) {
   const portalAddress = EthAddress.fromString(SOURCE)
   const rollup = EthAddress.fromString(addr("77"))
   const tokenAddress = AztecAddress.fromBigIntUnsafe(5n)
@@ -155,6 +155,7 @@ function makeRuntime(migration?: typeof route) {
     executor: EthAddress.fromString(PLAIN),
     tipRecipient: EthAddress.fromString(addr("0e")),
     ...(migration ? { migration } : {}),
+    ...over,
   }
   return { runtime: new FrozenRefundMigrationRuntime(options as never), client, options }
 }
@@ -250,14 +251,59 @@ describe("FrozenRefundMigrationRuntime on the migration route", () => {
     expect(payload.relayerTip).toBe(0n)
   })
 
-  it("refuses a tip or a deposit address on the migration route", async () => {
+  it("refuses a tip on a commitment refund", async () => {
     const { runtime } = makeRuntime(route)
     await expect(
       runtime.build({ kind: "note", ids: [NOTE_ID] }, { recipientCommitment: COMMITMENT }, 1n),
     ).rejects.toThrow("pays no relayer tip")
-    await expect(runtime.build({ kind: "note", ids: [NOTE_ID] }, addr("33"), 0n)).rejects.toThrow(
-      "deposits under a commitment",
+  })
+
+  it("refunds an address through the plain executor on a source with a route, with no subsidy read", async () => {
+    const USER = addr("a1")
+    const { runtime } = makeRuntime(route, { tipRecipient: EthAddress.fromString(USER) })
+    // Nothing address-related depends on the subsidy: even a failing read does not matter.
+    h.readTerms.mockRejectedValue(new Error("subsidy down"))
+    h.readState.mockRejectedValue(new Error("subsidy down"))
+    const built = await runtime.build({ kind: "note", ids: [NOTE_ID] }, addr("33"), 5n)
+
+    expect(built.amount).toBe(1_000n)
+    expect(built.operation.target.toString().toLowerCase()).toBe(SOURCE)
+    expect(built.operation.payoutToken.toString().toLowerCase()).toBe(addr("55"))
+    expect(built.operation.condition).toEqual(L1OperationCondition.immediate())
+    const { executorCall } = h.buildNotesRefund.mock.calls[0]![1] as {
+      executorCall: { executor: EthAddress; relayerPayload: Buffer }
+    }
+    expect(executorCall.executor.toString().toLowerCase()).toBe(PLAIN)
+    expect(`0x${executorCall.relayerPayload.toString("hex")}`).toBe(USER)
+    expect(h.readTerms).not.toHaveBeenCalled()
+    expect(h.readState).not.toHaveBeenCalled()
+
+    // A commitment on the same runtime still takes the migration route.
+    mockStatus(status())
+    const direct = await runtime.build(
+      { kind: "note", ids: [NOTE_ID] },
+      { recipientCommitment: COMMITMENT },
+      0n,
     )
+    expect(direct.operation.target.toString().toLowerCase()).toBe(SUBSIDY)
+  })
+
+  it("refuses an address on a source with no plain withdrawal executor", async () => {
+    const { runtime } = makeRuntime(route, { executor: EthAddress.ZERO })
+    await expect(runtime.build({ kind: "note", ids: [NOTE_ID] }, addr("33"), 0n)).rejects.toThrow(
+      "This source has no plain withdrawal executor, so it cannot refund to an address",
+    )
+    expect(h.buildNotesRefund).not.toHaveBeenCalled()
+  })
+
+  it("refuses a commitment on a source with no route", async () => {
+    const { runtime } = makeRuntime()
+    await expect(
+      runtime.build({ kind: "note", ids: [NOTE_ID] }, { recipientCommitment: COMMITMENT }, 0n),
+    ).rejects.toThrow(
+      "No migration route serves this source, so it cannot refund under a commitment",
+    )
+    expect(h.buildNotesRefund).not.toHaveBeenCalled()
   })
 
   it("keeps the plain route's operation for a source without a feature", async () => {

@@ -190,7 +190,7 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     const plain = source()
     await expect(
       frozenRuntimeFromSourceGeneration(plain).build(note, { recipientCommitment: COMMITMENT }, 0n),
-    ).rejects.toThrow(/plain refund pays a deposit address/)
+    ).rejects.toThrow(/No migration route serves this source/)
     expect(plain.build).not.toHaveBeenCalled()
   })
 
@@ -251,9 +251,24 @@ describe("frozenRuntimeFromSourceGeneration on a migration route", () => {
     expect(built.operation.calldata).toEqual(Buffer.from("abcd", "hex"))
   })
 
-  it("refuses an address, a tip, and a refund of another portal", async () => {
+  it("refunds an address through the plain executor with a route present, with no subsidy read", async () => {
+    const plain = source()
+    h.readTerms.mockRejectedValue(new Error("subsidy down"))
+    h.readState.mockRejectedValue(new Error("subsidy down"))
+    const runtime = frozenRuntimeFromSourceGeneration(plain, undefined, migration())
+    const built = await runtime.build(note, RECIPIENT, 3n)
+
+    expect(plain.plainExecutorCall).toHaveBeenCalledWith(RECIPIENT, "3")
+    expect(vi.mocked(plain.build).mock.calls[0]![1]).toEqual(PLAIN_CALL)
+    expect(built.operation.target.toString()).toBe(PORTAL)
+    expect(built.operation.payoutToken.toString()).toBe(DAI)
+    expect(built.operation.condition.kind).toBe(L1OperationConditionKind.Immediate)
+    expect(h.readTerms).not.toHaveBeenCalled()
+    expect(h.readState).not.toHaveBeenCalled()
+  })
+
+  it("refuses a tip on a commitment, and a refund of another portal", async () => {
     const runtime = frozenRuntimeFromSourceGeneration(source(), undefined, migration())
-    await expect(runtime.build(note, RECIPIENT, 0n)).rejects.toThrow(/deposits under a commitment/)
     await expect(runtime.build(note, { recipientCommitment: COMMITMENT }, 1n)).rejects.toThrow(
       /pays no relayer tip/,
     )

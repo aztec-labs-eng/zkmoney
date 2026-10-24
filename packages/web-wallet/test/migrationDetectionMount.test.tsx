@@ -138,7 +138,8 @@ vi.mock("../src/features/migration/runIntraRollupMigration", () => ({
   runIntraRollupMigration: h.migrate,
 }))
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
-vi.mock("../src/features/migration/freezeWatch", () => ({
+vi.mock("../src/features/migration/freezeWatch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/migration/freezeWatch")>()),
   watchForFreeze: (_tuples: unknown, onFrozen: () => void) => {
     freeze.onFrozen = onFrozen
     return () => {}
@@ -791,6 +792,39 @@ describe("MigrationDetectionMount — frozen sources", () => {
     probe(frozen(v5))
     await act(async () => freeze.onFrozen())
     expect(upgradeStatus().state).toBe("offered")
+  })
+
+  it("waits for a frozen source's migration feature, and offers it once the manifest lists one", async () => {
+    withTokenService()
+    session({ movable: 5n * 10n ** 18n, fees: 0n, approvals: 1 })
+    const waiting = frozen({ balance: 5n * 10n ** 18n, awaitingFeature: true })
+    probe(waiting)
+    await render()
+    const quoted = h.metadataSession.mock.calls.map(([args]) => args.historic?.portal)
+    expect(quoted).not.toContain(waiting.tuple.portal)
+    expect(button("Upgrade now")).toBeUndefined()
+    expect(document.body.textContent).toContain(
+      "$5.00 is on the old version and can upgrade once the new version is ready",
+    )
+    expect(residualsRow()).toMatchObject({
+      description: "$5.00 on the old version. You can upgrade it once the new version is ready.",
+    })
+
+    // The manifest gains the feature: the next poll reads it again and the probe runs once more.
+    const probes = h.probe.mock.calls.length
+    probe({ ...waiting, awaitingFeature: false })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(h.probe.mock.calls.length).toBeGreaterThan(probes)
+    expect(button("Upgrade now")).toBeDefined()
+
+    // No source waits now, so the watch stops.
+    const after = h.probe.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(h.probe.mock.calls.length).toBe(after)
   })
 
   it("names dust under a cent as such, never as nothing", async () => {

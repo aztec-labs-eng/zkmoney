@@ -399,9 +399,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     await this.subsidyReader.assertServes(route)
   }
 
-  /** On the migration route, the subsidy pays this refund: checked before any prompt or proof. */
-  private async checkBeforeProof(kind: FrozenRefundKind, amount: bigint) {
-    if (this.o.migration) await this.subsidyReader.check(kind, amount, false)
+  /** A commitment refund's subsidy pays it: checked before any prompt or proof. */
+  private async checkBeforeProof(kind: FrozenRefundKind, amount: bigint, direct: boolean) {
+    if (direct) await this.subsidyReader.check(kind, amount, false)
   }
 
   async assertMigrationReady(selection: FrozenRefundSelection, amount: bigint): Promise<void> {
@@ -522,19 +522,29 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     }
   }
 
+  /**
+   * The executor call, chosen by the recipient's kind on every call. A commitment refunds through
+   * the migration route's executor with no tip. An address refunds through the source's plain
+   * withdrawal executor with `relayerTip` paid to `tipRecipient`, whether or not a route exists,
+   * so a self-refund to the user's own L1 address works on a source the upgrade migrates.
+   */
   private executorCall(recipient: FrozenRefundRecipient, relayerTip: bigint) {
     const o = this.o
-    if (o.migration) {
-      if (typeof recipient === "string")
-        throw new Error("A migration refund deposits under a commitment, not to an address")
+    if (typeof recipient !== "string") {
+      if (!o.migration)
+        throw new Error(
+          "No migration route serves this source, so it cannot refund under a commitment",
+        )
       if (relayerTip !== 0n) throw new Error("A migration refund pays no relayer tip")
       return buildMigrationExecutorCall({
         executor: EthAddress.fromString(o.migration.executor),
         recipientCommitment: recipient.recipientCommitment,
       })
     }
-    if (typeof recipient !== "string")
-      throw new Error("A plain refund pays a deposit address, not a commitment")
+    if (o.executor.isZero())
+      throw new Error(
+        "This source has no plain withdrawal executor, so it cannot refund to an address",
+      )
     return buildPlainExecutorCall({
       executor: o.executor,
       recipient: EthAddress.fromString(recipient),
@@ -550,6 +560,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   ) {
     const o = this.o
     const ctx = { portal: o.portal, chain: o.node, signer: o.teeSigner, l2Token: o.token.address }
+    const direct = typeof recipient !== "string"
+    // Refuses a recipient this source cannot pay before anything is read or proven.
+    const executorCall = this.executorCall(recipient, relayerTip)
     let amount: bigint
     let calldata: `0x${string}`
     if (kind === "note" || kind === "escrow-note") {
@@ -579,10 +592,10 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       amount = notes.reduce((sum, note) => sum + note.amount.toBigInt(), 0n)
       if (relayerTip < 0n || amount <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
-      await this.checkBeforeProof(kind, amount)
+      await this.checkBeforeProof(kind, amount, direct)
       const { buildRefundFrozenNotesCalldata } = await refundCalldata()
       calldata = await buildRefundFrozenNotesCalldata(ctx, {
-        executorCall: this.executorCall(recipient, relayerTip),
+        executorCall,
         notesToRefund: notes,
         owner: escrow?.owner ?? o.owner,
         resolveSpendMetadata: escrow?.resolveSpendMetadata ?? o.resolveSpendMetadata,
@@ -596,9 +609,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       amount = BigInt(descriptor.amount)
       if (relayerTip < 0n || amount <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
-      await this.checkBeforeProof(kind, amount)
+      await this.checkBeforeProof(kind, amount, direct)
       const refund = {
-        executorCall: this.executorCall(recipient, relayerTip),
+        executorCall,
         amount,
         sharedSecretSalt: Fr.fromString(descriptor.sharedSecretSalt),
         l2Recipient: o.owner,
@@ -616,7 +629,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
           : await buildRefundUnprocessedDepositCalldata(ctx, refund)
     }
     const route = o.migration
-    if (route) {
+    if (direct && route) {
       return {
         amount,
         operation: buildMigrationOperation({

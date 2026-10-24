@@ -6,6 +6,7 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { Address } from "viem"
 import {
   AppNotificationStore,
   type CheckSpent,
@@ -18,12 +19,17 @@ import {
 import {
   frozenSourceSummary,
   IntraRollupMigrationService,
+  migrationRouteFor,
   readSipaDepositsConsumed,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { getOtherManifestSources, l1PublicClient } from "../../config/oxideTuple"
+import {
+  getOtherManifestSources,
+  getOxideDeployment,
+  l1PublicClient,
+} from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -63,6 +69,26 @@ export async function reconcilePendingPaylinks(
   const storageId = getActiveStorageId()
   const sec = await chainSeconds(wallet)
   if (sec != null) await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(sec)
+}
+
+/** Whether `destination`'s deployment publishes a usable migration route for `source`. */
+function hasMigrationRoute(
+  deployment: Parameters<typeof migrationRouteFor>[0],
+  source: OxideEnvTuple,
+  destination: OxideEnvTuple,
+): boolean {
+  if (!deployment) return false
+  try {
+    return !!migrationRouteFor(
+      deployment,
+      source.portal as Address,
+      destination.portal as Address,
+      destination.operationExecutor as Address,
+    )
+  } catch (error) {
+    console.warn(`[migration] the migration feature for ${source.portal} is unusable:`, error)
+    return false
+  }
 }
 
 /** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
@@ -232,6 +258,29 @@ export async function probeAccountResiduals(
       }
     }),
   )
+  // A frozen source of another generation moves only through its destination's migration feature.
+  // Until the manifest lists a usable one, the upgrade waits for it.
+  // Read only when such a source is found, so no other probe pays for it.
+  let pinned: Promise<Parameters<typeof hasMigrationRoute>[0]> | undefined
+  const pinnedDeployment = () =>
+    (pinned ??= Promise.resolve()
+      .then(() => getOxideDeployment(config))
+      .then(({ deployment }) => deployment)
+      .catch((error) => {
+        console.warn("[migration] the deployment failed to load:", error)
+        return undefined
+      }))
+  const withFeatures = await Promise.all(
+    found.map(async (r) => {
+      if (!r.frozen) return r
+      const chain = await chainFor(r.tuple).catch(() => undefined)
+      if (chain?.kind !== "generation") return r
+      const destination = destinations.get(r.tuple.portal.toLowerCase())?.tuple ?? current
+      return hasMigrationRoute(await pinnedDeployment(), r.tuple, destination)
+        ? r
+        : { ...r, awaitingFeature: true }
+    }),
+  )
   // A scan that outlived its account writes nothing; the next account's probe reads its own.
   if (getActiveStorageId() !== storageId) {
     console.info("[migration] account changed — probe results dropped")
@@ -253,7 +302,7 @@ export async function probeAccountResiduals(
     historic,
     destinations,
     // An incomplete scan stays visible, so an empty result never reads as drained.
-    residuals: [...found, ...awaitingFreeze].filter((r) => r.hasResiduals || r.incomplete),
+    residuals: [...withFeatures, ...awaitingFreeze].filter((r) => r.hasResiduals || r.incomplete),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
     chainTimeUnknown: chainSec === null,
   }

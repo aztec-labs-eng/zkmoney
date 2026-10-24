@@ -29,10 +29,11 @@ export interface SourceGenerationMigration {
 
 /**
  * A source generation's refund runtime, read back into this release's types. This side selects
- * the executor call of each refund. Without `migration`, an address refunds through the source's
- * plain withdrawal executor, in the encoding that the generation gives. On `migration`, a
- * commitment refunds through the route's `MigrationExecutor` with no tip, and the operation calls
- * the route's subsidy.
+ * the executor call of each refund by its recipient's kind, on every call. An address refunds
+ * through the source's plain withdrawal executor, in the encoding that the generation gives,
+ * whether or not a route exists, and the operation calls the old portal. A commitment refunds
+ * through the `migration` route's `MigrationExecutor` with no tip, and the operation calls the
+ * route's subsidy; without a route it is refused.
  */
 export function frozenRuntimeFromSourceGeneration(
   source: SourceRefundRuntime,
@@ -49,9 +50,11 @@ export function frozenRuntimeFromSourceGeneration(
     recipient: FrozenRefundRecipient,
     relayerTip: bigint,
   ): Promise<SourceExecutorCall> => {
-    if (route) {
-      if (typeof recipient === "string")
-        throw new Error("A migration refund deposits under a commitment, not to an address")
+    if (typeof recipient !== "string") {
+      if (!route)
+        throw new Error(
+          "No migration route serves this source, so it cannot refund under a commitment",
+        )
       if (relayerTip !== 0n) throw new Error("A migration refund pays no relayer tip")
       const call = buildMigrationExecutorCall({
         executor: EthAddress.fromString(route.executor),
@@ -63,8 +66,6 @@ export function frozenRuntimeFromSourceGeneration(
         relayerPayload: hex(call.relayerPayload),
       }
     }
-    if (typeof recipient !== "string")
-      throw new Error("A plain refund pays a deposit address, not a commitment")
     const call = await source.plainExecutorCall(recipient, relayerTip.toString())
     if (![call.userPayload, call.relayerPayload].every((payload) => HEX.test(payload)))
       throw new Error("The source generation returned a malformed executor call")
@@ -97,7 +98,7 @@ export function frozenRuntimeFromSourceGeneration(
       // The generation does not read the payloads, so the tip is checked here.
       const amount = BigInt(built.amount)
       if (amount <= relayerTip) throw new Error("Frozen refund cannot cover its relayer tip")
-      if (route) {
+      if (typeof recipient !== "string" && route) {
         if (!sameAddress(target, route.sourcePortal))
           throw new Error("The source generation's refund does not call the route's source portal")
         await subsidy().check(selection.kind, amount, false)

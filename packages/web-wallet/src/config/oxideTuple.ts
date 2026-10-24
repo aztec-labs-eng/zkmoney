@@ -64,6 +64,16 @@ export function primeOxideDeployment(config: WebWalletConfig, pinned: PinnedOxid
   deploymentCached = { key: oxideProfileKey(config), deployment: Promise.resolve(pinned) }
 }
 
+/**
+ * Drops the cached deployment, so the next {@link getOxideDeployment} fetches the manifest again: a
+ * feature the manifest gained, such as a migration executor, is then read in place. The pinned
+ * tuple stays cached, since the pinned bridge does not change when a feature is added. A repoint to
+ * another portal still goes through the Reload prompt.
+ */
+export function invalidateOxideDeployment(): void {
+  deploymentCached = undefined
+}
+
 /** The pinned deployment with every bridge, fetched once per profile like {@link getOxideTuple}. */
 export function getOxideDeployment(config: WebWalletConfig): Promise<PinnedOxideDeployment> {
   const key = oxideProfileKey(config)

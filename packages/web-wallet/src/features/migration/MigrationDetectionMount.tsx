@@ -71,7 +71,7 @@ import {
   reconcilePendingPaylinks,
   type ResidualDestination,
 } from "./probeAccountResiduals"
-import { watchForFreeze } from "./freezeWatch"
+import { watchForFeature, watchForFreeze } from "./freezeWatch"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
 import { loadMigrationFee, migrationAmounts } from "./migrationFee"
@@ -533,7 +533,8 @@ export function MigrationDetectionMount() {
         const portal = tuple.portal.toLowerCase()
         const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
         const quoting = !!r && holdsFunds(r)
-        if (r && liveSource(r)) continue
+        // A source waiting for its migration feature is not quoted until the feature appears.
+        if (r && (liveSource(r) || r.awaitingFeature)) continue
         if (!quoting && !(r && holdsBalance(r))) {
           // Only a complete scan says a source holds nothing.
           if (r?.incomplete) {
@@ -633,7 +634,7 @@ export function MigrationDetectionMount() {
     (following.get(r.tuple.portal.toLowerCase()) ?? 0) > 0
   // Nothing moves a source awaiting its freeze. A live source moves only into the pinned deployment.
   const movableState = (r: HistoricResidualSummary) =>
-    r.awaitingFreeze
+    r.awaitingFreeze || r.awaitingFeature
       ? false
       : !metadataFlow
       ? !r.frozen && r.balance > 0n && destinationOf(r.tuple) === current
@@ -653,6 +654,13 @@ export function MigrationDetectionMount() {
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitingPortals, refresh])
+  // A frozen source waits for its destination's migration feature: the manifest is read again on
+  // each poll, so the feature's arrival offers the source with no reload.
+  const awaitingFeature = residuals.some((r) => r.awaitingFeature)
+  useEffect(() => {
+    if (!awaitingFeature) return
+    return watchForFeature(() => void refresh())
+  }, [awaitingFeature, refresh])
   // A source that moves through its destination's migration executor deposits straight into that
   // portal and funds no registration update, so it never drives the registration.
   const viaExecutor = (r: HistoricResidualSummary) =>
@@ -1783,7 +1791,7 @@ function holdsBalance(r: HistoricResidualSummary): boolean {
 /** One kind of fund left on a retired version; `amount` in dollars when known. */
 type ResidualItem =
   | { kind: "balance"; amount: number; stranded: "small" | "frozen" }
-  | { kind: "other" | "awaiting"; amount: number }
+  | { kind: "other" | "awaiting" | "awaitingFeature"; amount: number }
   | { kind: "unclaimed" | "transit" | "waiting" | "link"; count: number; amount?: number }
   | { kind: "locked"; count: number; amount?: number; until: string }
 
@@ -1816,6 +1824,8 @@ function residualItems(
   const items: ResidualItem[] = []
   if (r.awaitingFreeze) {
     if (r.balance > 0n) items.push({ kind: "awaiting", amount: dollars(v.value(r.balance)) })
+  } else if (r.awaitingFeature) {
+    if (r.balance > 0n) items.push({ kind: "awaitingFeature", amount: dollars(v.value(r.balance)) })
   } else if (v.quote) {
     if (!v.executing && v.quote.movable > 0n)
       items.push({ kind: "other", amount: dollars(v.value(v.quote.movable)) })
@@ -1863,6 +1873,8 @@ function itemNote(item: ResidualItem): string {
       return `${sum} on another old version`
     case "awaiting":
       return `${sum} on the old version. You can upgrade it once that version freezes.`
+    case "awaitingFeature":
+      return `${sum} on the old version. You can upgrade it once the new version is ready.`
     case "unclaimed":
       return sum ? `${sum} in unclaimed deposits` : `${item.count} unclaimed deposit(s)`
     case "transit":
@@ -1892,6 +1904,8 @@ function itemLine(item: ResidualItem): string {
       return `${sum} is on another old version`
     case "awaiting":
       return `${sum} is on the old version and can upgrade once that version freezes`
+    case "awaitingFeature":
+      return `${sum} is on the old version and can upgrade once the new version is ready`
     case "unclaimed":
       return sum
         ? `${sum} in unclaimed deposits can't be moved now`
