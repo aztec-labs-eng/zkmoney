@@ -3247,6 +3247,12 @@
 .ww-account-row__domain {
   color: var(--text-secondary);
 }
+.ww-account-row__note {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
 .ww-account-row__go {
   color: var(--text-secondary);
   font-size: 20px;

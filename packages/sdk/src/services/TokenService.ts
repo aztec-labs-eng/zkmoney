@@ -12,6 +12,7 @@ import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { isAlreadyClaimedDepositError } from "./depositReceipt.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
+import { sponsoredAccounts } from "./sponsoredAccounts.js"
 import {
   type ClaimSponsorContext,
   authorizeSponsoredBatch,
@@ -28,7 +29,7 @@ import {
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
 import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { ObsidionWallet, type TxHashCallback } from "../obsidion/ObsidionWallet.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
   DepositSpendMetadataResolver,
@@ -791,6 +792,7 @@ export class TokenService extends ServiceContractBase {
       recipientTag?: string
       /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
+      onTxHash?: TxHashCallback
     }>,
   ): Promise<{
     txHash: string
@@ -807,6 +809,7 @@ export class TokenService extends ServiceContractBase {
       throw new Error("sendTokenSponsored requires an ObsidionAccount user")
     }
     const user = userAccount.getAddress()
+    const paying = sponsoredAccounts(sponsor, user)
     const rawAmount = options?.useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
     this.emitInit()
@@ -856,7 +859,7 @@ export class TokenService extends ServiceContractBase {
         fpcArtifact,
         railId: sponsor.railId,
         policy: sponsor.policy,
-        user,
+        ...paying.args,
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [transferOp],
@@ -873,12 +876,13 @@ export class TokenService extends ServiceContractBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: options?.kind ?? "send",
       confirmGate: options?.confirmGate,
+      onTxHash: options?.onTxHash,
     })
     const receipt = (
       sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
@@ -918,8 +922,7 @@ export class TokenService extends ServiceContractBase {
       withdrawal: WithdrawalOptions
       /** See {@link exitToL1Private}. */
       proverTip?: bigint
-      /** Awaited with the proven tx's hash before the node takes it; a rejection sends nothing. */
-      onTxHash?: (txHash: string) => Promise<void>
+      onTxHash?: TxHashCallback
     }>,
   ): Promise<{
     txHash: string
@@ -938,6 +941,7 @@ export class TokenService extends ServiceContractBase {
       planned,
       intentHash,
     } = await this.planSponsoredExit(l1Recipient, amount, sponsor, options, Fr.random())
+    const paying = sponsoredAccounts(sponsor, user)
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
@@ -972,7 +976,7 @@ export class TokenService extends ServiceContractBase {
         fpcArtifact,
         railId: sponsor.railId,
         policy: sponsor.policy,
-        user,
+        ...paying.args,
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [withdrawOp],
@@ -991,7 +995,7 @@ export class TokenService extends ServiceContractBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,

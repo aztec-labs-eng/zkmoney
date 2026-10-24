@@ -302,7 +302,7 @@ export function loadConfig(
     network,
     nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
-    sourceRollupApiKey: env.VITE_NODE_API_KEY || undefined,
+    sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     rpId: selectWebPasskeyRpId(env),
@@ -428,7 +428,7 @@ function mergeProfileConfig(
     nodeApiKey:
       (node.provenance.source === "settings" ? stored.nodeApiKey : undefined) ??
       (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
-    sourceRollupApiKey: env.VITE_NODE_API_KEY || undefined,
+    sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined,
     l1RpcUrl: l1Rpc.url,
     enclaveUrl: enclave.url,
     endpoints: { node: node.provenance, l1Rpc: l1Rpc.provenance, enclave: enclave.provenance },
@@ -530,7 +530,7 @@ export async function resolveBootConfig(
   }
   for (const issue of boot.sourceRollupIssues) {
     console.warn(
-      `[bootConfig] migration source unavailable at ${issue.reference.profileUrl} ` +
+      `[bootConfig] migration source unavailable at ${issue.profileUrl} ` +
         `(${issue.code}: ${issue.message})`,
     )
   }

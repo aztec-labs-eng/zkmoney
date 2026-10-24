@@ -85,8 +85,10 @@ function address(value: string | undefined, field: string): Address {
   return value as Address
 }
 
-/** The destination of a metadata update: the fee token's bridge, whose row the update sweeps on. */
-export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
+/** The fee token's bridge as every sweep on its row sees it; a metadata update adds its SIPA implementation. */
+export type BridgeDestination = Omit<MetadataDestination, "implementation">
+
+export function bridgeDestination(tuple: OxideEnvTuple): BridgeDestination {
   if (!tuple.chainId || !tuple.rollupVersion)
     throw new Error("Destination chain identity is missing")
   const token = bridgeUnderlying(tuple)
@@ -104,10 +106,6 @@ export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
     factory: address(tuple.sipaFactory, "sipaFactory"),
     forwardingTable: address(tuple.forwardingTable, "forwardingTable"),
     portal: address(tuple.portal, "portal"),
-    implementation: address(
-      tuple.updateMetadataSIPAImplementation,
-      "updateMetadataSIPAImplementation",
-    ),
     namePortal: address(tuple.namePortal, "namePortal"),
     token: address(token, "underlying"),
     depositSubsidy: address(tuple.depositSubsidy, "depositSubsidy"),
@@ -115,14 +113,38 @@ export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
   }
 }
 
+/** The destination of a metadata update: the fee token's bridge, whose row the update sweeps on. */
+export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
+  return {
+    ...bridgeDestination(tuple),
+    implementation: address(
+      tuple.updateMetadataSIPAImplementation,
+      "updateMetadataSIPAImplementation",
+    ),
+  }
+}
+
+/** The tuple with the settlement token read off the portal. */
+async function withPortalToken(client: PublicClient, tuple: OxideEnvTuple): Promise<OxideEnvTuple> {
+  const portal = address(tuple.portal, "portal")
+  const token = await new OxidePortalContract(client as never, portal).getUnderlying()
+  return { ...tuple, token: token.toString() }
+}
+
 /** Read the settlement token from the portal before preparing its migration sweeps. */
 export async function readMetadataDestination(
   client: PublicClient,
   tuple: OxideEnvTuple,
 ): Promise<MetadataDestination> {
-  const portal = address(tuple.portal, "portal")
-  const token = await new OxidePortalContract(client as never, portal).getUnderlying()
-  return metadataDestination({ ...tuple, token: token.toString() })
+  return metadataDestination(await withPortalToken(client, tuple))
+}
+
+/** The bridge a backup rotation sweeps on; it needs no metadata-update SIPA. */
+export async function readBridgeDestination(
+  client: PublicClient,
+  tuple: OxideEnvTuple,
+): Promise<BridgeDestination> {
+  return bridgeDestination(await withPortalToken(client, tuple))
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()

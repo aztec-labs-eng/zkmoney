@@ -250,15 +250,19 @@ function WithdrawalRow({
   const offer = withdrawalExitOffer(record)
   const delayed = isWithdrawalDelayed(record) || offer?.reason === "stuck"
   const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
-  // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger.
+  // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger; one
+  // to a backup passkey's deposit address pays for the key.
   const registrationTag = registrationTagForSipa(record.recipient)
   const migration = record.intent === "migration"
+  const backup = record.intent === "backup"
   const ensName = useEnsName(record.recipient, ensClient)
   return (
     <ActivityListRow
       counterparty={
         migration
           ? "Upgrade"
+          : backup
+          ? "Backup passkey"
           : registrationTag
           ? `@${registrationTag}`
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
@@ -269,6 +273,8 @@ function WithdrawalRow({
           ? record.phase === "done"
             ? "Left old version"
             : undefined
+          : backup
+          ? "Funding"
           : registrationTag
           ? "Registration"
           : record.source === "paylink"

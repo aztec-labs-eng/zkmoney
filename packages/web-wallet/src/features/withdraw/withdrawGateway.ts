@@ -300,6 +300,8 @@ export interface BurnInput<R extends BurnResult> {
   wallet: ObsidionWallet
   /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
   record: Omit<WithdrawalRecord, "localId" | "operationId">
+  /** The row key a caller chose ahead of the seed, one no row holds yet; a fresh one otherwise. */
+  localId?: string
   /** Runs once the record is seeded, before the burn: records of the caller's own ride the seed. */
   onSeeded?: (record: WithdrawalRecord) => Promise<void>
   /** Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. */
@@ -324,7 +326,7 @@ export async function runBurn<R extends BurnResult>(
   const { op, wallet } = input
   const store = getWithdrawalStore()
   await store.load()
-  const localId = newWithdrawalLocalId()
+  const localId = input.localId ?? newWithdrawalLocalId()
   const record = await store.create({ ...input.record, localId, operationId: op.operationId })
   const submission = trackWithdrawalSubmission(store, localId, op.operationId)
   let result: R
@@ -666,9 +668,9 @@ export function noteSponsoredMine(
   }
 }
 
-/** This wallet's Oxide account and its secret; needs the unlocked passkey secret. */
-export async function ownSwapRecoverer(tuple: OxideEnvTuple): Promise<SwapRecoverer> {
-  const msk = await getAuthService().getSecretKey()
+/** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
+export async function ownSwapRecoverer(tuple: OxideEnvTuple, secret?: Fr): Promise<SwapRecoverer> {
+  const msk = secret ?? (await getAuthService().getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
     l1PublicClient(getConfig()),

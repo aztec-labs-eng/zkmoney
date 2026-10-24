@@ -79,6 +79,7 @@ default.
 | `VITE_NODE_URL`                                              | `http://localhost:8080`              | Aztec node                                                                                                                                                                                                                         |
 | `VITE_NODE_API_KEY`                                          | unset                                | `x-api-key` for a gateway-fronted node; unset targets an open node                                                                                                                                                                 |
 | `VITE_V5_ARCHIVE_NODE_URL`                                   | unset                                | Archive node for the retired v5 rollup the migration reads anchor blocks from; replaces the node its profile document names. Unset keeps that node                                                                              |
+| `VITE_V5_ARCHIVE_NODE_API_KEY` | active node key | Gateway key for historical v5 reads when the archive uses a different credential |
 | `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                                                                                                                            |
 | `VITE_ACCOUNT_SERVICE_URL`                                   | ignored by profile boot              | The selected profile owns this URL; local SIP ports 5060/5061 use the `/svc/account` proxy                                                                                                                                          |
 | `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet                                                                                                      |
@@ -179,8 +180,8 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 `.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's
 S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). A merge to `next` publishes staging; production ships only from a
-release tag through `Deploy zkMoney` with `web_wallet: true`, or `scripts/deployctl all deploy --web`
-/ `scripts/deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
+release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl all deploy --web`
+/ `pnpm deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
 the Aztec/Foundry toolchains the statically-imported contract artifacts need).
 
@@ -229,6 +230,7 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_NETWORK`                     | var    | `VITE_NETWORK`                     | `testnet`                                                                                                                       |
 | `WEB_WALLET_NODE_URL`                    | secret | `VITE_NODE_URL`                    | the v5 testnet node                                                                                                             |
 | `WEB_WALLET_V5_ARCHIVE_NODE_URL`         | secret | `VITE_V5_ARCHIVE_NODE_URL`         | the v5 archive node the migration reads anchor blocks from                                                                      |
+| `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` | secret | `VITE_V5_ARCHIVE_NODE_API_KEY` | optional separate archive gateway key; otherwise uses the active node key |
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key  |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                                    |
@@ -263,6 +265,7 @@ retargeting a tier is a settings change plus a redeploy.
 | `WEB_WALLET_NETWORK`                     | var    | `VITE_NETWORK`                     | `testnet`                                                                                                              |
 | `WEB_WALLET_NODE_URL`                    | secret | `VITE_NODE_URL`                    | the v5 testnet node                                                                                                    |
 | `WEB_WALLET_V5_ARCHIVE_NODE_URL`         | secret | `VITE_V5_ARCHIVE_NODE_URL`         | the v5 archive node the migration reads anchor blocks from                                                                      |
+| `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` | secret | `VITE_V5_ARCHIVE_NODE_API_KEY` | optional separate archive gateway key; otherwise uses the active node key |
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                          |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                      |

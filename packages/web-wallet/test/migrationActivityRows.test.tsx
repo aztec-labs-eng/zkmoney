@@ -190,6 +190,13 @@ describe("arriving funds", () => {
     expect((await rows()).some((row) => row.includes("+$84.60"))).toBe(false)
     expect(await arriving()).toBe(net.toString())
   })
+
+  it("shows the burn that funds a backup passkey as the key's, not a withdrawal to a stranger", async () => {
+    await withdrawals.create({ ...burn("l2_mined"), intent: "backup", recipientAlias: undefined })
+    expect((await rows()).some((row) => row.startsWith("Backup passkey | Funding | -$85"))).toBe(
+      true,
+    )
+  })
 })
 
 describe("migration activity rows", () => {
@@ -249,7 +256,7 @@ describe("migration activity rows", () => {
   })
 })
 
-// A later refund batch of an upgrade rides its own send, not a burn, to its own deposit address.
+// A refund batch of an upgrade rides its own send, not a burn, to its own deposit address.
 // An upgrade is one row over its batches; each batch's deposit is one of its legs.
 describe("an upgrade's row", () => {
   const RUN = "metadata-migration/0xnew/0xold/0xaccount"

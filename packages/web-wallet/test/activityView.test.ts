@@ -19,6 +19,7 @@ import {
   depositRowAmount,
   isPendingActivityRow,
   linkFragmentOf,
+  sipaDepositIntentRow,
   txNoteFor,
   DETECTING_AMOUNT,
 } from "../src/ui/screens/activityView"
@@ -78,6 +79,27 @@ const receive = (from: string, over: Record<string, unknown> = {}): Transaction 
     txHash: "0x" + "2".repeat(64),
     ...over,
   } as Transaction)
+
+describe("sipaDepositIntentRow", () => {
+  const record = (intent?: SIPADepositRecord["intent"]): SIPADepositRecord =>
+    ({
+      sipaAddress: `0x${"5a".repeat(20)}`,
+      phase: "claimed",
+      amount: "1",
+      intent,
+    } as SIPADepositRecord)
+
+  it("files a SIPA the account pays itself as a migration arrival, and a plain one as a deposit", () => {
+    expect(sipaDepositIntentRow(record(), undefined).intent).toBe("deposit")
+    expect(sipaDepositIntentRow(record(), undefined, true).intent).toBe("migration")
+    expect(sipaDepositIntentRow(record("metadata"), undefined).intent).toBe("migration")
+    expect(sipaDepositIntentRow(record("user-op"), undefined).intent).toBe("migration")
+    expect(sipaDepositIntentRow(record("user-op"), "alice")).toMatchObject({
+      intent: "registration",
+      name: "alice",
+    })
+  })
+})
 
 describe("buildActivityRows — counterparty enrichment", () => {
   it("shows the saved contact name and attaches the contact for a send to a saved address", () => {

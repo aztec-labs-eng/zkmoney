@@ -461,6 +461,8 @@ jobs:
           BENCHMARK: ${{ matrix.group.benchmark }}
           DEPLOYER_TASK: ${{ matrix.group.deployer }}
         run: |
+          # Fail inside the job budget, so the sandbox log step runs and the step log is kept.
+          deadline=$((SECONDS + 540))
           benchmark=0
           if [ -n "$BENCHMARK" ]; then
             (cd packages/sdk && pnpm test:sandbox:parallel "$BENCHMARK") || benchmark=$?
@@ -470,7 +472,8 @@ jobs:
             deployer=$!
           fi
           sdk=0
-          (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
+          left=$((deadline > SECONDS ? deadline - SECONDS : 1))
+          (cd packages/sdk && timeout -k 30s "$left" pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
           if [ -n "$DEPLOYER_TASK" ]; then
             status=0
             wait "$deployer" || status=$?

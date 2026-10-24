@@ -74,6 +74,7 @@ function envelopeDoc(): any {
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
       portal: PORTAL,
       timestamp: "2026-08-12T00:00:00.000Z",
+      rollupVersion: "1821665230",
     },
     contracts: {
       adminAccount: { address: ADMIN_ACCOUNT, classId: classIdOf("adminAccount") },
@@ -296,27 +297,22 @@ describe("a cutover onto another rollup", () => {
 
   it("references the retired snapshot and names the next version current", async () => {
     const source = await retired()
-    const retiredProfileReference = {
-      profileUrl: "http://localhost:8083/profiles/sandbox-history-0-0-1.json",
-      expectedProfileId: source.profileId,
-      expectedVersion: source.current,
-    }
+    source.shared.previousGenerationProfile =
+      "http://localhost:8083/profiles/sandbox-history-earlier.json"
+    const retiredProfileUrl = "http://localhost:8083/profiles/sandbox-history-0-0-1.json"
     const profile = await build({
       retired: source,
-      retiredProfileReference,
+      retiredProfileUrl,
       endpoints: { ...ENDPOINTS, nodeUrl: "http://localhost:8081" },
     })
     expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
     expect(profile.current).toBe("0.0.2")
     expect(Object.keys(profile.versions)).toEqual(["0.0.2"])
-    expect(profile.shared.previousGenerationProfile).toEqual(retiredProfileReference)
-    expect(profile.versions[profile.current]).toMatchObject({
-      predecessorProfile: retiredProfileReference,
-    })
+    expect(profile.shared.previousGenerationProfile).toBe(retiredProfileUrl)
   })
 
   it("requires the immutable snapshot when retiring a profile", async () => {
-    await expect(build({ retired: await retired() })).rejects.toThrow(/immutable profile reference/)
+    await expect(build({ retired: await retired() })).rejects.toThrow(/immutable profile URL/)
   })
 })
 

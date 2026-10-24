@@ -125,11 +125,7 @@ describe("profile mode", () => {
   it("warns and boots when a historical migration profile is unavailable", async () => {
     const profile = sandboxProfile() as Record<string, any>
     const historicalUrl = "https://config.example/profiles/v5/0.0.1.json"
-    profile.shared.previousGenerationProfile = {
-      profileUrl: historicalUrl,
-      expectedProfileId: "sandbox-v5",
-      expectedVersion: "0.0.1",
-    }
+    profile.shared.previousGenerationProfile = historicalUrl
     const fetchImpl = vi.fn(async (request: string | URL | Request) => {
       const url =
         typeof request === "string"
@@ -957,10 +953,17 @@ describe("the v5 archive node", () => {
 
   it("reads the retired rollup through the archive node the build names", async () => {
     const { config } = await boot(
-      { ...PROFILE_ENV, VITE_V5_ARCHIVE_NODE_URL: "https://archive.example" },
+      {
+        ...PROFILE_ENV,
+        VITE_NODE_API_KEY: "active-key",
+        VITE_V5_ARCHIVE_NODE_URL: "https://archive.example",
+        VITE_V5_ARCHIVE_NODE_API_KEY: "archive-key",
+      },
       serve(withRetiredRollup()),
     )
     expect(config.nodeUrl).toBe("http://profile-node.test")
+    expect(config.nodeApiKey).toBe("active-key")
+    expect(config.sourceRollupApiKey).toBe("archive-key")
     expect(config.sourceRollups?.map((rollup) => rollup.nodeUrl)).toEqual([
       "https://archive.example",
     ])

@@ -80,7 +80,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
           }))
       },
     ),
-    readSweptSipa: vi.fn(async (_c: unknown, txHash: string) => chain.sweptBy.get(txHash)),
+    readSweepEmitters: vi.fn(async (_c: unknown, txHash: string) => {
+      const sipa = chain.sweptBy.get(txHash)
+      return sipa ? [sipa] : []
+    }),
+    // A stray's clone here is a registration SIPA with no code read.
+    readSipaIntent: vi.fn(async () => actual.OxideSipaIntent.Registration),
+    readSipaCloneImplementation: vi.fn(async () => "0x0000000000000000000000000000000000000000"),
     readSipaBalancesMany: vi.fn(
       async (_c: unknown, sipas: string[]) =>
         new Map(
@@ -151,7 +157,10 @@ async function oldRecord(salt: bigint, address: Address, fields: Record<string, 
   return { secret, commitment }
 }
 
-function sync(tokenService = { claimSweptDeposit: vi.fn(async () => undefined) }) {
+function sync(
+  tokenService = { claimSweptDeposit: vi.fn(async () => undefined) },
+  over: Partial<Parameters<typeof syncSipaDeposits>[0]> = {},
+) {
   return {
     tokenService,
     run: (historyStartBlock: () => Promise<bigint> = async () => START) =>
@@ -171,6 +180,7 @@ function sync(tokenService = { claimSweptDeposit: vi.fn(async () => undefined) }
         txAmountCap: async () => 5166n * 10n ** 18n,
         l1ChainId: 11155111,
         historyStartBlock,
+        ...over,
       }),
   }
 }
@@ -220,7 +230,7 @@ describe("a wallet with the previous sync's storage", () => {
       claimedInboxIndexes: ["7"],
       observedFrom: HEAD.toString(),
     })
-    expect(await store().observedThrough(TUPLE.portal as Address)).toBe(HEAD)
+    expect(await store().observedThrough(TUPLE.portal as Address, RECIPIENT.toString())).toBe(HEAD)
 
     await run()
     const { readPortalDeposits } = await import("@obsidion/sdk")
@@ -373,6 +383,62 @@ describe("a wallet with the previous sync's storage", () => {
     expect(store().get(SIPA_C)).toMatchObject({ phase: "claimed", claimedInboxIndexes: ["21"] })
   })
 
+  it("takes the cursor kept for the portal alone, once, for the account the pass names", async () => {
+    const legacyKey = `@obsidion/sipa-deposits/observed-through/${TUPLE.portal.toLowerCase()}`
+    await oldRecord(0x88n, SIPA_A, { phase: "resolved", observedFrom: (HEAD - 5_000n).toString() })
+    await storage.setItem(legacyKey, (HEAD - 10n).toString())
+    await restart()
+    const { readPortalDeposits } = await import("@obsidion/sdk")
+    const windows = () => vi.mocked(readPortalDeposits).mock.calls.map((c) => c[3])
+    vi.mocked(readPortalDeposits).mockClear()
+
+    expect(await sync(undefined, { adoptLegacyCursor: true }).run()).toMatchObject({ failed: 0 })
+
+    expect(windows()).toEqual([HEAD - 10n - 128n])
+    expect(await store().observedThrough(TUPLE.portal as Address, RECIPIENT.toString())).toBe(HEAD)
+    expect(await storage.getItem(legacyKey)).toBeNull()
+
+    // Another account's pass starts from its history: the adopted cursor was never its own.
+    const other = AztecAddress.fromBigIntUnsafe(0xcafen)
+    const secret = new Fr(0x99n)
+    await store().upsert(
+      SIPA_B,
+      { phase: "broadcast" },
+      {
+        recipientL2Address: other.toString(),
+        messageSecret: secret.toString(),
+        recipientHash: (await computeStealthRecipientHash(secret, other)).toString(),
+        recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+        l1ChainId: 11155111,
+        amount: "0",
+        tokenSymbol: "DAI",
+        tokenAddress: DAI as Address,
+        startTime: 1,
+      },
+    )
+    vi.mocked(readPortalDeposits).mockClear()
+
+    expect(await sync(undefined, { recipient: other }).run()).toMatchObject({ failed: 0 })
+
+    expect(windows()).toEqual([START])
+    expect(await store().observedThrough(TUPLE.portal as Address, other.toString())).toBe(HEAD)
+  })
+
+  it("leaves the portal-only cursor to the account that owns it when a pass does not adopt it", async () => {
+    const legacyKey = `@obsidion/sipa-deposits/observed-through/${TUPLE.portal.toLowerCase()}`
+    await oldRecord(0x88n, SIPA_A, { phase: "resolved", observedFrom: (HEAD - 5_000n).toString() })
+    await storage.setItem(legacyKey, (HEAD - 10n).toString())
+    await restart()
+    const { readPortalDeposits } = await import("@obsidion/sdk")
+    vi.mocked(readPortalDeposits).mockClear()
+
+    expect(await sync().run()).toMatchObject({ failed: 0 })
+
+    expect(vi.mocked(readPortalDeposits).mock.calls.map((c) => c[3])).toEqual([START])
+    expect(await storage.getItem(legacyKey)).toBe((HEAD - 10n).toString())
+    expect(await store().observedThrough(TUPLE.portal as Address, RECIPIENT.toString())).toBe(HEAD)
+  })
+
   it("re-reads a stray's block on the next pass when tracking its SIPA failed", async () => {
     const registration = await oldRecord(0x77n, SIPA_A, { intent: "registration" })
     chain.deposits.push({
@@ -385,8 +451,8 @@ describe("a wallet with the previous sync's storage", () => {
     })
     chain.sweptBy.set("0x1f", SIPA_C)
     await restart()
-    const { readSweptSipa } = await import("@obsidion/sdk")
-    vi.mocked(readSweptSipa).mockRejectedValueOnce(new Error("receipt unavailable"))
+    const { readSweepEmitters } = await import("@obsidion/sdk")
+    vi.mocked(readSweepEmitters).mockRejectedValueOnce(new Error("receipt unavailable"))
     const { run } = sync()
 
     await run()

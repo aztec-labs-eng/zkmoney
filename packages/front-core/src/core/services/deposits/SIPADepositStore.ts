@@ -13,7 +13,7 @@
 
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../../storages/adapter"
-import type { Address, Hash, Hex } from "viem"
+import { getAddress, keccak256, type Address, type Hash, type Hex } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
@@ -58,6 +58,8 @@ export interface SIPASweep {
   fee?: string
   /** Credited on L2, raw units of the credited token. */
   netAmount: string
+  /** The L1→L2 message the sweep sent, when the entry carries it. */
+  messageKey?: Hex
   /**
    * What the sweep took out of the SIPA, raw units of `fundingTokenDecimals`: every funding
    * transfer it settled. Unset when the sweep tx moved more than one token out.
@@ -82,6 +84,10 @@ export interface SIPAPendingSweep {
   fundingToken?: Address
 }
 
+/**
+ * One portal deposit the rail tracks: a SIPA's sweep, or a direct (migration) deposit that no SIPA made.
+ * TODO: Rename to PortalDepositRecord, as this type is used for more than just SIPA deposits.
+ */
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
   sipaAddress: Address
@@ -126,9 +132,18 @@ export interface SIPADepositRecord {
   resolvedName?: string
   /**
    * Set when the SIPA is not a plain deposit — the intent its address commits to. `metadata` is an
-   * upgrade's first refund, paid to the SIPA that updates the account's registration.
+   * upgrade's first refund, paid to the SIPA that updates the account's registration. `user-op` is a
+   * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
    */
-  intent?: "registration" | "metadata"
+  intent?: "registration" | "metadata" | "user-op"
+  /**
+   * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
+   * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
+   * `expected` is the batch's amount in raw units, when this device sent the batch. The commitment
+   * is public, so another sender can deposit under it too: the rail observes the record until it
+   * has claimed `expected` in total, and observes a record with no `expected` always.
+   */
+  direct?: { recipientCommitment: Hex; executor?: Address; expected?: string }
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /**
@@ -200,8 +215,11 @@ export interface SIPADepositRecord {
   walletImageUrl?: string
 }
 
-const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
+export const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
 const KEY_OBSERVED_THROUGH = "@obsidion/sipa-deposits/observed-through/"
+
+const cursorKey = (portal: Address, recipient: string) =>
+  `${KEY_OBSERVED_THROUGH}${portal.toLowerCase()}/${recipient.toLowerCase()}`
 
 /** The record schema {@link SIPADepositStore} writes: version 2 stamps each sweep with the row it settled on. */
 export const SIPA_DEPOSIT_RECORD_VERSION = 2
@@ -237,6 +255,48 @@ export function sipaSweepsReceived(record: SIPADepositRecord | null | undefined)
 }
 
 /**
+ * The key of a direct deposit's record: an address-shaped value from its commitment. It holds
+ * nothing on L1, and no SIPA has it.
+ */
+export function directDepositKey(recipientCommitment: Hex): Address {
+  return getAddress(`0x${keccak256(recipientCommitment.toLowerCase() as Hex).slice(-40)}`)
+}
+
+/** The total of the sweeps the rail has claimed off `record`, raw units of their tokens. */
+export function claimedSweepsTotal(record: SIPADepositRecord | null | undefined): bigint {
+  const claimed = new Set(record?.claimedInboxIndexes ?? [])
+  return (record?.sweeps ?? [])
+    .filter((sweep) => claimed.has(sweep.inboxIndex))
+    .reduce((sum, sweep) => sum + BigInt(sweep.netAmount), 0n)
+}
+
+/**
+ * Whether nothing more is expected under a direct deposit's commitment: the rail has claimed
+ * every deposit it saw, and in total at least the batch's `expected` amount. A record with no
+ * `expected` never settles, since a deposit from another sender can come first.
+ */
+export function directDepositSettled(record: SIPADepositRecord | null | undefined): boolean {
+  const expected = record?.direct?.expected
+  return (
+    expected !== undefined &&
+    sipaSweepsReceived(record) &&
+    claimedSweepsTotal(record) >= BigInt(expected)
+  )
+}
+
+/**
+ * The total the rail has claimed from the direct deposits to `recipientCommitment`, raw units. A
+ * deposit it saw and has not claimed yet does not count.
+ */
+export async function directDepositClaimed(
+  store: Pick<SIPADepositStore, "load" | "get">,
+  recipientCommitment: Hex,
+): Promise<bigint> {
+  await store.load()
+  return claimedSweepsTotal(store.get(directDepositKey(recipientCommitment)))
+}
+
+/**
  * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
  * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
  * publishing an address is not an incoming payment, so it must neither sit in the feed as "Pending"
@@ -250,6 +310,14 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
     !record.sweepTxHash &&
     !record.inboxIndex
   )
+}
+
+/**
+ * A SIPA the account pays itself, not a deposit from someone else: an upgrade's first refund or a
+ * backup passkey rotation's funding. The wallet reports it as the account's own move.
+ */
+export function isAccountMoveSipa(record: Pick<SIPADepositRecord, "intent">): boolean {
+  return record.intent === "metadata" || record.intent === "user-op"
 }
 
 type SIPADepositPatch = Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">
@@ -367,14 +435,21 @@ export class SIPADepositStore {
     return stored as SIPADepositRecord
   }
 
-  /** Writes `record` unless one is already stored at `sipaAddress`; resolves to it, or null if not. */
+  /**
+   * Writes `record` unless one is already stored at `sipaAddress`; resolves to it, or null if not.
+   * `strict` rejects when the write does not reach storage.
+   */
   async create(
     sipaAddress: Address,
     record: Omit<SIPADepositRecord, "sipaAddress">,
+    opts?: { strict?: boolean },
   ): Promise<SIPADepositRecord | null> {
     let created: SIPADepositRecord | null = null
-    await this.store.updateRecord(sipaAddress.toLowerCase(), (existing) =>
-      existing ? null : (created = merge(sipaAddress, null, { phase: record.phase }, record)),
+    await this.store.updateRecord(
+      sipaAddress.toLowerCase(),
+      (existing) =>
+        existing ? null : (created = merge(sipaAddress, null, { phase: record.phase }, record)),
+      opts,
     )
     return created
   }
@@ -448,14 +523,31 @@ export class SIPADepositStore {
     await this.store.clearAll()
   }
 
-  /** The block through which every observed SIPA of the deployment at `portal` has been read. */
-  async observedThrough(portal: Address): Promise<bigint | undefined> {
-    const stored = await this.storage.getItem(KEY_OBSERVED_THROUGH + portal.toLowerCase())
+  /**
+   * The block through which every observed SIPA of `recipient` at the deployment at `portal` has
+   * been read. One cursor per account: a pass reads only its own recipient's SIPAs.
+   */
+  async observedThrough(portal: Address, recipient: string): Promise<bigint | undefined> {
+    const stored = await this.storage.getItem(cursorKey(portal, recipient))
     return stored ? BigInt(stored) : undefined
   }
 
-  async setObservedThrough(portal: Address, block: bigint): Promise<void> {
-    await this.storage.setItem(KEY_OBSERVED_THROUGH + portal.toLowerCase(), block.toString())
+  async setObservedThrough(portal: Address, recipient: string, block: bigint): Promise<void> {
+    await this.storage.setItem(cursorKey(portal, recipient), block.toString())
+  }
+
+  /**
+   * Moves a portal-wide cursor (one keyed by no account) to `recipient` and deletes it. Call it for
+   * the one account whose passes wrote it; `recipient` keeps its own cursor when it has one, and
+   * any other account starts from its history.
+   */
+  async adoptObservedThrough(portal: Address, recipient: string): Promise<void> {
+    const legacyKey = KEY_OBSERVED_THROUGH + portal.toLowerCase()
+    const legacy = await this.storage.getItem(legacyKey)
+    if (legacy === null) return
+    if ((await this.storage.getItem(cursorKey(portal, recipient))) === null)
+      await this.storage.setItem(cursorKey(portal, recipient), legacy)
+    await this.storage.removeItem(legacyKey)
   }
 
   onUpdated(listener: UpdatedListener): () => void {

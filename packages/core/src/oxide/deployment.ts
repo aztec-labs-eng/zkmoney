@@ -9,9 +9,14 @@ import type { OxideEnvTuple, OxideFeature } from "../types/index.js"
 export type { OxideFeature }
 
 /** The intents a forwarding-table row prices, by the name a SIPA record carries. */
-export type SipaIntentName = "deposit" | "registration" | "metadata"
+export type SipaIntentName = "deposit" | "registration" | "metadata" | "user-op"
 
-export const SIPA_INTENT_NAMES: readonly SipaIntentName[] = ["deposit", "registration", "metadata"]
+export const SIPA_INTENT_NAMES: readonly SipaIntentName[] = [
+  "deposit",
+  "registration",
+  "metadata",
+  "user-op",
+]
 
 /** One portal for one token. In an app deployment each bridge is one row of the forwarding table. */
 export interface OxideBridge {
@@ -36,7 +41,7 @@ export interface OxideDeployment {
   rollupVersion: string
   /** The table every SIPA of the deployment commits to; absent on a bridge-only deployment. */
   forwardingTable?: string
-  /** The token registrations and metadata updates settle in. */
+  /** The token registrations, metadata updates and user operations settle in. */
   feeToken?: string
   /** In manifest order. */
   bridges: readonly OxideBridge[]
@@ -134,7 +139,7 @@ export function feeTokenBridge(deployment: OxideDeployment): OxideBridge | undef
 
 /**
  * The token whose row a sweep for `intent` prices and settles on. A deposit settles on the row of the token it
- * funds. A registration or metadata update settles on the fee token's row, whatever token funds it.
+ * funds. Every other intent settles on the fee token's row, whatever token funds it.
  */
 export function sipaIntentToken(
   deployment: Pick<OxideDeployment, "feeToken">,

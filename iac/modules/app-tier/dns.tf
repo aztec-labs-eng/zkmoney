@@ -3,7 +3,7 @@
 # us-east-1 — and the shared validation CNAME is idempotent via allow_overwrite.
 
 data "aws_route53_zone" "service" {
-  name = var.service_domain_zone
+  name = coalesce(var.dns_zone_name, var.service_domain_zone)
 }
 
 resource "aws_acm_certificate" "alb" {

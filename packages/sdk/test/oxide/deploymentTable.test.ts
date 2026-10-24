@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionRevertedError, type PublicClient } from "viem"
 import { SipaIntent } from "@oxide/l1-contracts"
-import { pinnedOxideDeployment, sipaIntentRow } from "@obsidion/core/oxide"
+import { pinnedOxideDeployment, SIPA_INTENT_NAMES, sipaIntentRow } from "@obsidion/core/oxide"
 
 import { readDeploymentTable } from "../../src/oxide/deploymentTable.js"
 
@@ -146,7 +146,10 @@ describe("readDeploymentTable", () => {
     })
 
     expect(table.rows.map((row) => row.bridge.key)).toEqual(["dai", "usdc-old"])
-    expect(reads.mock.calls.filter(([name]) => name === "rowFor")).toHaveLength(6)
+    // One read per token and intent, however many bridges share the token.
+    expect(reads.mock.calls.filter(([name]) => name === "rowFor")).toHaveLength(
+      2 * SIPA_INTENT_NAMES.length,
+    )
   })
 
   it("refuses a deployment without a table", async () => {

@@ -54,8 +54,10 @@ import {
   type ClaimSponsorContext,
   ContractService,
   fetchSipaEvents,
+  migrationDirectCommitment,
   readSipaBroadcastTxHashes,
   readSipaHoldingsAtHead,
+  type AlphaAuthProvider,
   type ObsidionAccount,
   type ObsidionWallet,
   selfSipaNonce,
@@ -78,11 +80,14 @@ import {
   BroadcastDeferred,
   setupSipaDiscovery,
   syncSipaDeposits,
+  ensureDirectMigrationDepositRecords,
   SIPADepositStore,
+  UpgradeActivity,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
   bootPriority,
   type BroadcastExecutor,
+  type BroadcastJob,
   type BroadcastKind,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
@@ -107,7 +112,10 @@ import {
 import { txAmountCap } from "../token/oxideToken"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { walletStorage } from "../../platform/storage/walletStorage"
+import {
+  removeMatchingFromOtherDatabases,
+  walletStorage,
+} from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
@@ -189,6 +197,8 @@ interface CachedSipa {
   published: boolean
   /** The broadcast reached the node under this hash; the chain decides whether it landed. */
   broadcastTxHash?: string
+  /** A pooled entry's deployment (`sipaPoolDeployment`). */
+  deployment?: string
 }
 
 // Every field is checked `nonce` is what regenerates the
@@ -260,24 +270,38 @@ const DAY_MS = 24 * 60 * 60_000
  */
 export const SIPA_POOL_MAX_AGE_MS = 14 * DAY_MS
 
-const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
+const POOL_SUFFIX = ".pool"
+const poolStorageKey = (cacheKey: string) => `${cacheKey}${POOL_SUFFIX}`
 
 /**
- * The pool of never-handed-out addresses, scoped by the same cache key as the single slot — a
- * deployment roll or account change orphans the whole batch at once. POOL MEMBERSHIP MEANS
- * BROADCAST: an entry is appended only after its broadcast tx mined, and the read drops anything
- * else, so every pooled address is sweepable the moment it is shown. Malformed and expired entries
- * are dropped rather than failing the read, and leave storage on the next write: losing a pooled
- * entry costs a proof, not funds.
+ * The rollup and portal a pooled address was broadcast on. Only that deployment's relayer learns of
+ * the address, so a pooled entry or fill is served only while its deployment is pinned.
  */
-export function readSipaPool(cacheKey: string, now: number = Date.now()): CachedSipa[] {
+export function sipaPoolDeployment(tuple: OxideEnvTuple): string {
+  return `${tuple.rollupVersion}:${requireTupleField(tuple, "portal").toLowerCase()}`
+}
+
+/**
+ * The pool of never-handed-out addresses on `deployment`, scoped by the same cache key as the single
+ * slot. POOL MEMBERSHIP MEANS BROADCAST: an entry is appended only after its broadcast tx mined, and
+ * the read drops anything else, so every pooled address is sweepable the moment it is shown.
+ * Malformed, expired and other deployments' entries are dropped rather than failing the read, and
+ * leave storage on the next write: losing a pooled entry costs a proof, not funds.
+ */
+export function readSipaPool(
+  cacheKey: string,
+  deployment: string,
+  now: number = Date.now(),
+): CachedSipa[] {
   try {
     const raw = walletStorage.getItem(poolStorageKey(cacheKey))
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
     const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
-    return parsed.filter((e) => isCachedSipa(e) && e.published && e.day > oldestDay)
+    return parsed.filter(
+      (e) => isCachedSipa(e) && e.published && e.day > oldestDay && e.deployment === deployment,
+    )
   } catch {
     return []
   }
@@ -287,6 +311,46 @@ function writeSipaPool(cacheKey: string, entries: CachedSipa[]): void {
   walletStorage.setItem(poolStorageKey(cacheKey), JSON.stringify(entries))
 }
 
+/** Whether `key` is one of `account`'s pools on `network`: `<base><scope>.<account>.<tag>.pool`. */
+function isAccountPoolKey(key: string, network: string, account: string): boolean {
+  const base = `webwallet.sipa.address.${network}.`
+  if (!key.startsWith(base)) return false
+  // A slot of a tag named "pool" has no tag segment.
+  const parts = key.slice(base.length).split(".")
+  return parts.length === 4 && parts[1] === account && `.${parts[3]}` === POOL_SUFFIX
+}
+
+/**
+ * Drops every pooled entry of `account` on `network` that is not on `deployment`, whichever table
+ * keyed it, and every pool of the account in other rollups' databases, which the wallet never serves
+ * from. Nobody was shown them, so dropping them strands nothing.
+ */
+export async function drainRetiredSipaPools(
+  network: string,
+  account: string,
+  deployment: string,
+): Promise<void> {
+  const ops: Array<[string, string | null]> = []
+  for (const key of walletStorage.keys()) {
+    if (!isAccountPoolKey(key, network, account)) continue
+    const kept = readSipaPool(key.slice(0, -POOL_SUFFIX.length), deployment)
+    if (walletStorage.getItem(key) === JSON.stringify(kept)) continue
+    ops.push([key, kept.length ? JSON.stringify(kept) : null])
+  }
+  if (ops.length) await walletStorage.commitTransaction(ops)
+  await removeMatchingFromOtherDatabases((key) => isAccountPoolKey(key, network, account))
+}
+
+/** An unshown pool fill of `cacheKey` on `deployment`. A view taking a fill makes it a deposit job. */
+function isPoolFill(job: BroadcastJob, cacheKey: string, deployment: string): boolean {
+  return (
+    job.kind === "pool" &&
+    job.source.type === "slot" &&
+    job.source.cacheKey === cacheKey &&
+    job.source.deployment === deployment
+  )
+}
+
 /**
  * Pop the oldest entry into the slot, as one transaction: the pool loses it as the slot gains it,
  * so it is never handed out twice and never lost between the two. Resolves once saved: an address
@@ -294,10 +358,11 @@ function writeSipaPool(cacheKey: string, entries: CachedSipa[]): void {
  */
 export async function takeFromSipaPool(
   cacheKey: string,
+  deployment: string,
   maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   now: number = Date.now(),
 ): Promise<CachedSipa | null> {
-  const pool = readSipaPool(cacheKey, now)
+  const pool = readSipaPool(cacheKey, deployment, now)
   const pick = pool.find((e) => e.day > (now - maxAgeMs) / DAY_MS)
   if (!pick) return null
   const rest = pool.filter((e) => e !== pick)
@@ -309,11 +374,14 @@ export async function takeFromSipaPool(
 }
 
 /**
- * Callers append only entries whose broadcast has landed (`published: true`). An address already
- * pooled stays once: a landing the ledger failed to record is reported again.
+ * Callers append only entries whose broadcast has landed (`published: true`) on `entry.deployment`.
+ * An address already pooled stays once: a landing the ledger failed to record is reported again.
  */
-export function appendToSipaPool(cacheKey: string, entry: CachedSipa): void {
-  const pool = readSipaPool(cacheKey)
+export function appendToSipaPool(
+  cacheKey: string,
+  entry: CachedSipa & { deployment: string },
+): void {
+  const pool = readSipaPool(cacheKey, entry.deployment)
   if (pool.some((e) => e.address.toLowerCase() === entry.address.toLowerCase())) return
   writeSipaPool(cacheKey, [...pool, entry])
 }
@@ -564,6 +632,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private wallet?: ObsidionWallet
   private discoveryDone = false
   private account?: ObsidionAccount
+  /** The signer `account` was built with: a session with another signer rebuilds it. */
+  private accountSigner?: AlphaAuthProvider
   private broadcasters = new Map<string, BroadcasterContract>()
   // Wallet-independent caches (pure L1 reads).
   private meta?: { address: Address; symbol: string; decimals: number }
@@ -581,17 +651,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /**
    * The unlocked account + MSK (re-derived from the session keys), or null
    * while locked. The account is cached: `createObsidionAccount` re-derives it
-   * each call, which the 12s sync loop would otherwise repeat every tick.
+   * each call, which the 12s sync loop would otherwise repeat every tick. A session with another
+   * signer rebuilds it, so the account handed back is the session's.
    */
   private async unlockedKeys(
     wallet: ObsidionWallet,
   ): Promise<{ account: ObsidionAccount; msk: Fr } | null> {
-    const auth = getAuthService()
-    const msk = await auth.getSecretKey()
-    const authProvider = await auth.getAuthProvider()
-    if (!msk || !authProvider) return null
-    this.account ??= await wallet.createObsidionAccount(msk, authProvider)
-    return { account: this.account, msk }
+    const keys = await getAuthService().sessionKeys()
+    if (!keys) return null
+    if (!this.account || this.accountSigner !== keys.authProvider) {
+      this.account = await wallet.createObsidionAccount(keys.secretKey, keys.authProvider)
+      this.accountSigner = keys.authProvider
+    }
+    return { account: this.account, msk: keys.secretKey }
   }
 
   async tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }> {
@@ -725,6 +797,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Each view gets an address nobody was shown, so senders paying this wallet cannot be linked to
     // each other by a shared deposit address. The ledger finishes publishing the ones already shown.
     const cacheKey = this.addressCacheKey(tuple, tag)
+    const deployment = sipaPoolDeployment(tuple)
     const publish = (entry: CachedSipa) => () => this.publish(cacheKey, entry, opts?.onStage)
     const owe = (entry: CachedSipa) => () => this.owe(cacheKey, entry)
     const handedOut = <T>(address: T): T => {
@@ -735,7 +808,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Pool entries were broadcast in the background and never shown to anyone, so popping one is
     // as unlinkable as a fresh derivation and instantly sweepable — no proof. It becomes the
     // slot entry so the handed-out-once bookkeeping is shared with the derive path.
-    const pooled = await takeFromSipaPool(cacheKey)
+    const pooled = await takeFromSipaPool(cacheKey, deployment)
     if (pooled) {
       await this.wakeDeposit(pooled.address)
       await getBroadcastLedger().markShown(pooled.address)
@@ -744,7 +817,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     // A pool fill still being proven is as unshown as a landed one: it becomes this view's address,
     // and the proof already running is the one the view waits on.
-    const filling = this.fillingPoolEntry(cacheKey)
+    const filling = this.fillingPoolEntry(cacheKey, deployment)
     if (filling) {
       try {
         await saveCachedSipa(cacheKey, filling)
@@ -805,7 +878,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     this.bind(wallet)
     const tuple = await getOxideTuple(this.config)
     const cacheKey = this.addressCacheKey(tuple, tag)
-    const pooled = await takeFromSipaPool(cacheKey, maxAgeMs)
+    const pooled = await takeFromSipaPool(cacheKey, sipaPoolDeployment(tuple), maxAgeMs)
     void this.refillPool(wallet, contractService, tuple, cacheKey, maxAgeMs)
     if (!pooled) return null
     await this.wakeDeposit(pooled.address)
@@ -859,18 +932,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private readonly claimedFills = new Set<string>()
 
   /**
-   * Takes the cache key's pool fill still being proven, as the slot entry a view would hold. The
-   * claim is synchronous, so two views never take the same fill.
+   * Takes the cache key's pool fill on `deployment` still being proven, as the slot entry a view
+   * would hold. The claim is synchronous, so two views never take the same fill.
    */
-  private fillingPoolEntry(cacheKey: string): CachedSipa | null {
+  private fillingPoolEntry(cacheKey: string, deployment: string): CachedSipa | null {
     const job = getBroadcastLedger()
       .list()
       .find(
         (j) =>
-          j.kind === "pool" &&
+          isPoolFill(j, cacheKey, deployment) &&
           j.state !== "landed" &&
-          j.source.type === "slot" &&
-          j.source.cacheKey === cacheKey &&
           !this.claimedFills.has(j.address),
       )
     if (!job || job.source.type !== "slot") return null
@@ -905,17 +976,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       await this.seedLedger(tuple)
       const ledger = getBroadcastLedger()
       await ledger.load()
+      const deployment = sipaPoolDeployment(tuple)
       const filling = ledger
         .list()
-        .filter(
-          (j) =>
-            j.kind === "pool" &&
-            j.state !== "landed" &&
-            j.source.type === "slot" &&
-            j.source.cacheKey === cacheKey,
-        ).length
+        .filter((j) => isPoolFill(j, cacheKey, deployment) && j.state !== "landed").length
       const now = Date.now()
-      const ready = readSipaPool(cacheKey, now).filter((e) => e.day > (now - maxAgeMs) / DAY_MS)
+      const ready = readSipaPool(cacheKey, deployment, now).filter(
+        (e) => e.day > (now - maxAgeMs) / DAY_MS,
+      )
       if (ready.length + filling >= SIPA_POOL_TARGET) return
       const day = await chainEpochDay(wallet)
       const { address, nonce } = await this.deriveSipa(
@@ -925,7 +993,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         day,
         await this.nextNonce(wallet, tuple, keys, day),
       )
-      await this.oweSlot(cacheKey, { address, day, nonce, published: false }, "pool")
+      await this.oweSlot(cacheKey, { address, day, nonce, published: false, deployment }, "pool")
     } catch (err) {
       // ponytail: flat 5-min cooldown; the sync loop retries after it. No backoff ladder.
       console.warn("[sipaGateway] SIPA pool refill failed", err)
@@ -933,6 +1001,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     } finally {
       this.refilling = false
     }
+  }
+
+  private drainedFor?: string
+
+  /** Once per pinned deployment: drops this account's pooled entries of every other deployment. */
+  private async drainRetiredPools(deployment: string): Promise<void> {
+    if (this.drainedFor === deployment) return
+    await drainRetiredSipaPools(
+      this.config.network,
+      loadWalletIdentity()?.address ?? "unknown",
+      deployment,
+    )
+    this.drainedFor = deployment
   }
 
   /** A sender who paid an address whose broadcast is still owed moves it to the front. */
@@ -958,7 +1039,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       address: entry.address,
       kind,
       scope: getActiveStorageId(),
-      source: { type: "slot", cacheKey, day: entry.day, nonce: entry.nonce },
+      source: {
+        type: "slot",
+        cacheKey,
+        day: entry.day,
+        nonce: entry.nonce,
+        ...(entry.deployment ? { deployment: entry.deployment } : {}),
+      },
       ...(shownAt !== undefined ? { shownAt } : {}),
       ...(entry.broadcastTxHash ? { txHash: entry.broadcastTxHash } : {}),
     })
@@ -1147,6 +1234,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_REGISTRATION)
         }
         this.registrationPending.delete(job.address)
+        // Registered on the pinned deployment's rollup: the previous deployment's pool is spent.
+        const deployment = sipaPoolDeployment(tuple)
+        await this.drainRetiredPools(deployment)
+        if (job.kind === "pool" && job.source.deployment !== deployment)
+          throw new BroadcastAbandoned("A pool fill of a retired deployment")
         const entry: CachedSipa = {
           address: getAddress(job.address),
           day: job.source.day,
@@ -1162,18 +1254,20 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       onLanded: async (job) => {
         if (job.source.type !== "slot") return
         this.registrationPending.delete(job.address)
-        const { cacheKey, day, nonce } = job.source
+        const { cacheKey, day, nonce, deployment } = job.source
         const entry: CachedSipa = { address: getAddress(job.address), day, nonce, published: true }
         await markPublished(cacheKey, entry)
-        // Nobody saw it: it waits in the pool for the next view. Read again after the await, which a
-        // view can take it during.
+        // Nobody saw it: it waits in the pool for the next view, unless its deployment is retired.
+        // Read again after the await, which a view can take it during.
+        const pinned = sipaPoolDeployment(await getOxideTuple(this.config))
         const current = getBroadcastLedger().get(job.address) ?? job
         if (
           current.kind === "pool" &&
           current.shownAt === undefined &&
+          deployment === pinned &&
           !this.claimedFills.has(job.address)
         )
-          appendToSipaPool(cacheKey, entry)
+          appendToSipaPool(cacheKey, { ...entry, deployment })
       },
     }
   }
@@ -1255,6 +1349,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         RAIL_REGISTERED,
       ))
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+    // The payer's note pays; the event is still sent to, and read as, this account.
+    const payer = sponsor.payer ?? user
+    const scopes = sponsor.payer ? [payer, user] : [user]
 
     onStage?.("broadcasting")
     // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
@@ -1291,7 +1388,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       fpcArtifact,
       railId,
       policy,
-      user,
+      user: payer,
       innerCalls: broadcastCalls,
       // The broadcast matches by address or the `ByAny` entry — no class witness.
       classWitnesses: [],
@@ -1306,7 +1403,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { receipt } = await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user],
+      additionalScopes: scopes,
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
       operationId,
       ...(onTxHash ? { onTxHash } : {}),
@@ -1535,6 +1632,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return this.serial(async () =>
       syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, msk, AztecAddress.fromStringUnsafe(recipient)),
+        adoptLegacyCursor: isSessionAccount(recipient),
         observeOnly: true,
       }),
     )
@@ -1560,6 +1658,49 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       })
     }
     return rows
+  }
+
+  /**
+   * Gives each upgrade batch the migration executor deposits straight into a portal, with no SIPA, a
+   * deposit record, so the pass that follows reads its deposit with every other SIPA's and claims it.
+   * Reads no chain. A failure is logged and the next pass tries again.
+   */
+  private async discoverDirectDeposits(
+    tuple: OxideEnvTuple,
+    rows: SipaRow[],
+    keys: { account: ObsidionAccount; msk: Fr },
+  ): Promise<void> {
+    try {
+      const recipient = keys.account.getAddress()
+      const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
+      const recoveryAccount = predictAccountAddressLocally(
+        requireTupleField(tuple, "accountFactory") as Address,
+        deriveBootstrapKey(keys.msk).address,
+      )
+      await ensureDirectMigrationDepositRecords({
+        store: this.store,
+        // Only this account's runs: a run's key ends in its account (`webMetadataMigrationKey`).
+        batches: async () =>
+          (
+            await UpgradeActivity.get(webStorage).directBatches()
+          ).filter((batch) =>
+            batch.run.toLowerCase().endsWith(`/${recipient.toString().toLowerCase()}`),
+          ),
+        rows,
+        // `webMetadataMigrationKey` saves the run's destination portal as its second segment.
+        destinationPortal: (batch) => batch.run.split("/")[1] as Address | undefined,
+        recipient: recipient.toString(),
+        l1ChainId: this.config.l1ChainId,
+        secret: (direct) =>
+          migrationDirectCommitment(
+            { selfResolver, recipient, recoveryAccount },
+            direct.day,
+            direct.nonce,
+          ),
+      })
+    } catch (err) {
+      console.warn("[sipaGateway] direct migration deposit records failed:", err)
+    }
   }
 
   /** What every pass shares, full or observe-only. */
@@ -1621,17 +1762,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const rows = await this.syncRows(tuple)
     const pinnedL2Token = requireTupleField(tuple, "l2Token").toLowerCase()
 
-    const result = await this.serial(async () =>
-      syncSipaDeposits({
+    const result = await this.serial(async () => {
+      await this.discoverDirectDeposits(tuple, rows, keys)
+      return syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, keys.msk, keys.account.getAddress()),
+        adoptLegacyCursor: true,
         tokenServiceFor: (l2Token) =>
           l2Token.toLowerCase() === pinnedL2Token
             ? Promise.resolve(tokenService)
             : l2TokenService(wallet, keys.account, l2Token),
         refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         onProgress: opts.onProgress,
-      }),
-    )
+      })
+    })
     // This pass is what creates the records the funding hashes were waiting on.
     await drainFundingTxStash(this.store, this.pendingFundingTx)
     await this.markOwedFunded()
@@ -1728,6 +1871,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
     return this.store.onListChanged(listener)
   }
+}
+
+/** A portal-wide observation cursor in storage belongs to the session account. */
+function isSessionAccount(recipient: string): boolean {
+  const address = loadWalletIdentity()?.address
+  return !!address && address.toLowerCase() === recipient.toLowerCase()
 }
 
 /**

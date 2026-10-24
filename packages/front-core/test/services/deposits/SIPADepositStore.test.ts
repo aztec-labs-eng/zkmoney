@@ -461,3 +461,54 @@ describe("isUnfundedSipaDeposit", () => {
     expect(isUnfundedSipaDeposit(record({ inboxIndex: "7" }))).toBe(false)
   })
 })
+
+describe("SIPADepositStore observation cursors", () => {
+  const PORTAL = "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9" as Address
+  const OTHER = "0x9999999999999999999999999999999999999999999999999999999999999999"
+  const LEGACY_KEY = `@obsidion/sipa-deposits/observed-through/${PORTAL.toLowerCase()}`
+  let adapter: InMemoryStorageAdapter
+  let store: SIPADepositStore
+
+  beforeEach(() => {
+    resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
+    adapter = new InMemoryStorageAdapter()
+    store = SIPADepositStore.get(adapter)
+  })
+
+  it("keeps one cursor per portal and recipient, whatever their case", async () => {
+    await store.setObservedThrough(PORTAL, RECIPIENT, 500n)
+
+    expect(
+      await store.observedThrough(PORTAL.toLowerCase() as Address, RECIPIENT.toUpperCase()),
+    ).toBe(500n)
+    expect(await store.observedThrough(PORTAL, OTHER)).toBeUndefined()
+  })
+
+  it("hands the portal-only cursor to the recipient it is adopted for, once", async () => {
+    await adapter.setItem(LEGACY_KEY, "500")
+
+    await store.adoptObservedThrough(PORTAL, RECIPIENT)
+
+    expect(await store.observedThrough(PORTAL, RECIPIENT)).toBe(500n)
+    expect(await adapter.getItem(LEGACY_KEY)).toBeNull()
+    await store.adoptObservedThrough(PORTAL, OTHER)
+    expect(await store.observedThrough(PORTAL, OTHER)).toBeUndefined()
+  })
+
+  it("drops the portal-only cursor without touching one the recipient already has", async () => {
+    await adapter.setItem(LEGACY_KEY, "500")
+    await store.setObservedThrough(PORTAL, RECIPIENT, 900n)
+
+    await store.adoptObservedThrough(PORTAL, RECIPIENT)
+
+    expect(await store.observedThrough(PORTAL, RECIPIENT)).toBe(900n)
+    expect(await adapter.getItem(LEGACY_KEY)).toBeNull()
+  })
+
+  it("writes nothing when there is no portal-only cursor to adopt", async () => {
+    await store.adoptObservedThrough(PORTAL, RECIPIENT)
+
+    expect(await store.observedThrough(PORTAL, RECIPIENT)).toBeUndefined()
+    expect(await adapter.getItem(LEGACY_KEY)).toBeNull()
+  })
+})

@@ -35,8 +35,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-TARGET_FILE="targets/${TARGET}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
@@ -111,6 +110,10 @@ rm -f "${env_file}"
 STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
 STATE_PREFIX="${NETWORK}"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  STATE_PREFIX="${TARGET_PROFILE_PREFIX}/${MANIFEST_AZTEC_VERSION}/${OXIDE_PORTAL}/${NETWORK}"
+  STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${STATE_PREFIX}"
+fi
 if [ "${dry_run}" != true ]; then
   mkdir -p "${STATE_DIR}"
   # `s3 cp` HeadObjects first, and a missing BUCKET is the same 404 as a missing key — assert the
@@ -133,6 +136,7 @@ if [ "${dry_run}" != true ]; then
 fi
 
 args=(--network "${NETWORK}" --version "${SLOT}")
+[ -z "${NODE_URL:-}" ] || args+=(--nodeUrl "${NODE_URL}")
 [ "${dry_run}" != true ] || args+=(--dryRun)
 
 status=0

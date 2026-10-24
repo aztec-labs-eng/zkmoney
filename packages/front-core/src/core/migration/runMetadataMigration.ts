@@ -17,8 +17,8 @@ export async function runMetadataMigration(
     pollMs?: number
     onProgress?: () => Promise<void>
     /**
-     * A run the user did not start, such as the boot's: it follows an arriving run to the end and
-     * stops once the run needs the user, never signing or sending.
+     * A run the user did not start, such as the boot's: it follows an arriving or waiting run to
+     * the end and stops once the run needs the user, never signing.
      */
     observeOnly?: boolean
     /**
@@ -32,7 +32,7 @@ export async function runMetadataMigration(
     until?: (record: MetadataMigrationRecord) => boolean
     /** Fires once the user's start has approved and proven everything: the rest needs no prompt. */
     onPrepared?: () => void
-    /** Collect and save approvals without sending any transaction. */
+    /** Collect and save approvals without sending any transaction. With `retry`, a failed pass is tried again. */
     prepareOnly?: boolean
     /** A prepared queue must stop if a new approval becomes necessary. */
     prompts?: boolean
@@ -74,12 +74,13 @@ export async function runMetadataMigration(
         : {}),
     })
     await options.onProgress?.()
-    if (options.prepareOnly) return record
     const retry = retryableStop(record) && failures < retries
+    // A prepare-only pass ends with what it prepared, once no retry is left to clear a stop.
+    if (options.prepareOnly && !retry) return record
     failures = retry ? failures + 1 : 0
     start = start && retry && !prepared
     if (!retry) {
-      if (observeOnly && record?.phase !== "arriving") return record
+      if (observeOnly && record?.phase !== "arriving" && record?.phase !== "waiting") return record
       if (options.untilArriving && record?.phase === "arriving") return record
       if (record && options.until?.(record)) return record
       if (

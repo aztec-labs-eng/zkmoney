@@ -169,6 +169,23 @@ export function nextOperationId(kind: TxKind): string {
  */
 export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsasecp256r1"
 
+/**
+ * Awaited with the proven tx's hash and its expiry before the node takes it; a rejection sends
+ * nothing. `expiresAtMs` is the kernel expiry as {@link txExpiresAtMs} caps it.
+ */
+export type TxHashCallback = (txHash: string, tx: { expiresAtMs: number }) => Promise<void>
+
+/**
+ * When a tx is dead for sure: the kernel's `expirationTimestamp` (UInt64 seconds) capped at 24h
+ * from `now`. A missing or absurd kernel value is the cap alone.
+ */
+export function txExpiresAtMs(kernelExpirationTimestamp?: bigint, now = Date.now()): number {
+  const ceilingMs = now + MAX_TX_LIFETIME_MS
+  if (kernelExpirationTimestamp === undefined || kernelExpirationTimestamp <= 0n) return ceilingMs
+  const kernelMs = Number(kernelExpirationTimestamp) * 1000
+  return Number.isFinite(kernelMs) && kernelMs > 0 ? Math.min(kernelMs, ceilingMs) : ceilingMs
+}
+
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
@@ -587,14 +604,18 @@ export class ObsidionWallet extends BaseWallet {
   // next execution to re-run full note discovery (tens of seconds on a populated account). It
   // also re-opens the sim-vs-attestation drift window the single send sync closes. So while a
   // send is in flight, reads skip their sync and execute at the send's anchor — at most one
-  // send-duration stale, fine for balances, events and profiling.
+  // send-duration stale, fine for balances, events and profiling. Snapshots run one at a time and
+  // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
   // ────────────────────────────────────────────────────────────────────────
 
   /** In-flight `sendTx` count. A depth only as re-entrancy hygiene; sends are single-flight. */
   private anchorPinDepth = 0
+  /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
+  private snapshotHeld = false
+  private snapshots: Promise<unknown> = Promise.resolve()
 
   private async syncPXEUnlessPinned(): Promise<void> {
-    if (this.anchorPinDepth > 0) {
+    if (this.anchorPinDepth > 0 || this.snapshotHeld) {
       return
     }
     await this.pxe.sync()
@@ -617,8 +638,8 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Events plus a projection on one sync. Throws if the anchor moved in between (concurrent wallet
-   * ops can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
+   * Events plus a projection on one sync. Throws if the anchor moved in between (a send's entry
+   * sync can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
    * entry sync, for a caller reading several ranges at the anchor its first read adopted.
    */
   async getPrivateEventsSnapshot<T, P>(
@@ -639,19 +660,35 @@ export class ObsidionWallet extends BaseWallet {
     return this.readAtOneAnchor(read, {})
   }
 
-  private async readAtOneAnchor<P>(
+  /** Queued behind any snapshot in flight, so each one's entry sync follows the call. */
+  private readAtOneAnchor<P>(
     read: () => Promise<P>,
     opts: { assumeSynced?: boolean },
   ): Promise<{ value: P; anchorBlock: number }> {
-    if (!opts.assumeSynced) await this.syncPXEUnlessPinned()
-    const before = await this.pxe.getSyncedBlockHeader()
-    const beforeHash = (await before.hash()).toString()
-    const value = await read()
-    const after = await this.pxe.getSyncedBlockHeader()
-    if ((await after.hash()).toString() !== beforeHash) {
-      throw new Error("PXE anchor changed during wallet snapshot; retry the read")
+    const turn = this.snapshots.then(() => this.readHeld(read, opts))
+    this.snapshots = turn.catch(() => {})
+    return turn
+  }
+
+  private async readHeld<P>(
+    read: () => Promise<P>,
+    opts: { assumeSynced?: boolean },
+  ): Promise<{ value: P; anchorBlock: number }> {
+    // Held before the entry sync: a sync queued earlier lands before it, none can start after it.
+    this.snapshotHeld = true
+    try {
+      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
+      const before = await this.pxe.getSyncedBlockHeader()
+      const beforeHash = (await before.hash()).toString()
+      const value = await read()
+      const after = await this.pxe.getSyncedBlockHeader()
+      if ((await after.hash()).toString() !== beforeHash) {
+        throw new Error("PXE anchor changed during wallet snapshot; retry the read")
+      }
+      return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
+    } finally {
+      this.snapshotHeld = false
     }
-    return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
   }
 
   override async getPrivateEvents<T>(
@@ -699,8 +736,7 @@ export class ObsidionWallet extends BaseWallet {
        * blocks on it. Reject with an AbortError to abort before signing.
        */
       confirmGate?: Promise<unknown>
-      /** Awaited with the proven tx's hash before the node takes it; a rejection sends nothing. */
-      onTxHash?: (txHash: string) => Promise<void>
+      onTxHash?: TxHashCallback
     },
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
@@ -1005,7 +1041,9 @@ export class ObsidionWallet extends BaseWallet {
           if (await this.aztecNode.getTxEffect(txHash)) {
             throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
           }
-          await opts.onTxHash?.(txHash.toString())
+          await opts.onTxHash?.(txHash.toString(), {
+            expiresAtMs: txExpiresAtMs(provenTx.publicInputs.expirationTimestamp),
+          })
 
           // The op id and the client-side txHash let `TxLifecycleService` flip the row to MINING
           // and stamp the real hash before submit, without waiting for the caller's post-mining
@@ -1172,27 +1210,17 @@ export class ObsidionWallet extends BaseWallet {
     )
   }
 
-  /**
-   * `expiresAtMs` = kernel `expirationTimestamp` capped at 24h; once the kernel expiry lapses the
-   * tx is dead on chain and the record must go too. Missing or absurd kernel values fall back to
-   * the cap. `kernelExpirationTimestamp` is UInt64 seconds since epoch.
-   */
+  /** Once the expiry lapses the tx is dead on chain and the record must go too. */
   private async persistPendingRecord(
     txHash: string,
     kernelExpirationTimestamp?: bigint,
   ): Promise<void> {
     const submittedAt = Date.now()
-    const ceilingMs = submittedAt + MAX_TX_LIFETIME_MS
-
-    let expiresAtMs = ceilingMs
-    if (kernelExpirationTimestamp !== undefined && kernelExpirationTimestamp > 0n) {
-      const kernelMs = Number(kernelExpirationTimestamp) * 1000
-      if (Number.isFinite(kernelMs) && kernelMs > 0) {
-        expiresAtMs = Math.min(kernelMs, ceilingMs)
-      }
+    const record: PendingTxRecord = {
+      txHash,
+      expiresAtMs: txExpiresAtMs(kernelExpirationTimestamp, submittedAt),
+      submittedAt,
     }
-
-    const record: PendingTxRecord = { txHash, expiresAtMs, submittedAt }
     await this.pendingTxStore.create(record)
   }
 

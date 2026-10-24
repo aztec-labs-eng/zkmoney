@@ -439,10 +439,8 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         batch: {
           run: RUN,
           id,
-          first: false,
           recipient,
           amount: (10n * 10n ** 18n).toString(),
-          exitFee: (10n ** 17n).toString(),
           state,
           approved: true,
           startTime: 1_000,
@@ -460,8 +458,9 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         producer.start()
         feed.emit(items)
         await producer.flush()
-        expect(run).toMatchObject({ arrived: 1, total: 199n * 10n ** 17n })
-        expect(shown()[0]?.description).toBe("$19.90 · 1 of 2 arrived")
+        // A batch through the migration executor pays no fee: its figure is its amount.
+        expect(run).toMatchObject({ arrived: 1, total: 20n * 10n ** 18n })
+        expect(shown()[0]?.description).toBe("$20 · 1 of 2 arrived")
       })
 
       it("waits for the vault price and reports the credited Savings value", async () => {
@@ -566,7 +565,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         ])
         await producer.flush()
         expect(shown().find((e) => e.id === `migration-run:${RUN}`)?.description).toBe(
-          "$9.90 · 0 of 2 arrived",
+          "$10 · 0 of 2 arrived",
         )
       })
 
@@ -624,6 +623,23 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       const titles = notifications.list().map((e) => e.title)
       expect(titles).toContain("Upgrade complete")
       expect(titles).not.toContain("Deposit complete")
+    })
+
+    it("reports nothing for a backup passkey rotation's funding, which its settings panel follows", async () => {
+      producer.start()
+      feed.emit([
+        sipaDeposit({ phase: "resolved", intent: "user-op", amount: "0", endTime: undefined }),
+        sipaDeposit({
+          sipaAddress: "0x00000000000000000000000000000000000000Bb",
+          phase: "claimed",
+          intent: "user-op",
+          endTime: 1_200,
+        }),
+        withdrawal({ localId: "backup", intent: "backup", phase: "l2_mined", endTime: undefined }),
+        withdrawal({ localId: "backup-done", intent: "backup", phase: "done" }),
+      ])
+      await producer.flush()
+      expect(notifications.list()).toEqual([])
     })
 
     it("walks the real feed from the exit's release to the arrival to complete, one live row at a time", async () => {

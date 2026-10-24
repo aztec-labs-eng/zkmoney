@@ -31,7 +31,7 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/, "expected lowercase SHA-256 va
 const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char lowercase git sha")
 const isoInstant = z.iso.datetime({ offset: true })
 const httpUrl = z.url({ protocol: /^https?$/ })
-const immutableProfileUrl = httpUrl.refine(
+const versionProfileUrl = httpUrl.refine(
   (value) => !new URL(value).pathname.endsWith("/current.json"),
   "profile reference must not name mutable current.json",
 )
@@ -46,15 +46,6 @@ const profileId = z
 const versionId = z
   .string()
   .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "version id: x.y.z (no leading zeros)")
-
-const profileReferenceSchema = z.strictObject({
-  /** Immutable sibling document, never a generation's mutable current.json. */
-  profileUrl: immutableProfileUrl,
-  expectedProfileId: profileId,
-  expectedVersion: versionId,
-})
-
-export type ConfigProfileReference = z.infer<typeof profileReferenceSchema>
 
 export function isConfigVersionId(value: unknown): value is string {
   return versionId.safeParse(value).success
@@ -107,7 +98,7 @@ const sharedSchema = z.strictObject({
   /** The rollup every version here runs on. A different rollup is a different document. */
   rollupVersion: z.string().regex(/^\d+$/, "on-chain rollupVersion as a decimal string"),
   /** The final profile of the generation this one replaced. */
-  previousGenerationProfile: profileReferenceSchema.nullable().optional(),
+  previousGenerationProfile: versionProfileUrl.nullable().optional(),
 })
 
 /**
@@ -121,13 +112,11 @@ const versionSchema = z.strictObject({
   gitSha: fullGitSha.optional(),
   /** A reference point (ordering, incident timelines), not an audit record. */
   deployedAt: isoInstant,
-  /** The profile this deployment replaced, within this generation or across its boundary. */
-  predecessorProfile: profileReferenceSchema.nullable().optional(),
   nodeUrl: httpUrl,
   l1RpcUrl: httpUrl,
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
   accountServiceUrl: httpUrl,
-  zkmoneyApiUrl: httpUrl,
+  zkmoneyApiUrl: httpUrl.optional(),
   /** Origin the wallet composes claim/request links against, e.g. `https://paylink.test.zk.money`. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by
@@ -356,23 +345,14 @@ export const configProfileSchema = baseSchema.check((ctx) => {
   if (p.network !== "sandbox") {
     const urls: [string, string][] = []
     if (p.shared.previousGenerationProfile) {
-      urls.push([
-        "shared.previousGenerationProfile.profileUrl",
-        p.shared.previousGenerationProfile.profileUrl,
-      ])
+      urls.push(["shared.previousGenerationProfile", p.shared.previousGenerationProfile])
     }
     for (const [id, version] of Object.entries(p.versions)) {
       if (!isSupportedVersion(version)) continue
-      if (version.predecessorProfile) {
-        urls.push([
-          `versions.${id}.predecessorProfile.profileUrl`,
-          version.predecessorProfile.profileUrl,
-        ])
-      }
       urls.push([`versions.${id}.nodeUrl`, version.nodeUrl])
       urls.push([`versions.${id}.l1RpcUrl`, version.l1RpcUrl])
       urls.push([`versions.${id}.accountServiceUrl`, version.accountServiceUrl])
-      urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
+      if (version.zkmoneyApiUrl) urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
       urls.push([`versions.${id}.paylinkDomain`, version.paylinkDomain])
       urls.push([`versions.${id}.oxide.manifestUrl`, version.oxide.manifestUrl])
     }

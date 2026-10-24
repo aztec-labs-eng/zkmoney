@@ -161,7 +161,6 @@ describe("versions", () => {
       "nodeUrl",
       "l1RpcUrl",
       "accountServiceUrl",
-      "zkmoneyApiUrl",
       "paylinkDomain",
     ]) {
       expect(version[field]).toMatch(/^https?:\/\//)
@@ -169,42 +168,13 @@ describe("versions", () => {
       expect(() => parseConfigProfile(doc)).toThrow(new RegExp(field))
       version[field] = "https://example.test"
     }
+    delete version.zkmoneyApiUrl
+    expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
   it("keeps only chain-fixed values in shared", () => {
     const doc = stagingDoc()
     expect(Object.keys(doc.shared).sort()).toEqual(["l1ChainId", "rollupVersion", "xmtpEnv"])
-  })
-
-  it("accepts immutable profile references and null generation roots", () => {
-    const doc = stagingDoc()
-    const reference = {
-      profileUrl: "https://cdn.example/profiles/v4/0.4.0.json",
-      expectedProfileId: "staging-v4",
-      expectedVersion: "0.4.0",
-    }
-    doc.shared.previousGenerationProfile = reference
-    doc.versions[doc.current].predecessorProfile = reference
-    expect(() => parseConfigProfile(doc)).not.toThrow()
-
-    doc.shared.previousGenerationProfile = null
-    doc.versions[doc.current].predecessorProfile = null
-    expect(() => parseConfigProfile(doc)).not.toThrow()
-  })
-
-  it("rejects mutable or malformed profile references", () => {
-    const doc = stagingDoc()
-    doc.versions[doc.current].predecessorProfile = {
-      profileUrl: "https://cdn.example/profiles/v4/current.json",
-      expectedProfileId: "staging-v4",
-      expectedVersion: "0.4.0",
-    }
-    expect(() => parseConfigProfile(doc)).toThrow(/mutable current\.json/)
-
-    doc.versions[doc.current].predecessorProfile.expectedVersion = "current"
-    doc.versions[doc.current].predecessorProfile.profileUrl =
-      "https://cdn.example/profiles/v4/0.4.0.json"
-    expect(() => parseConfigProfile(doc)).toThrow(/expectedVersion|version id/)
   })
 
   it("scopes the document to one rollup: rollupVersion is shared, never per-version", () => {

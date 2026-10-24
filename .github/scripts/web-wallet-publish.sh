@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes packages/web-wallet/dist to the tier's web-wallet CDN and rolls the /svc proxy
 # Lambda's code (Terraform ships the stub zip; this script owns the real code — the same contract
-# as the paylink Lambdas). Dispatch via `scripts/deployctl web deploy --target <t>`.
+# as the paylink Lambdas). Dispatch via `pnpm deployctl web deploy --target <t>`.
 #
 # Upload order: hashed assets first (immutable), the unhashed sqlite pair next, the HTML pages last
 # and index.html last of all, so a live page never references a missing asset. The
@@ -65,11 +65,12 @@ done
 }
 
 # Every preview is a staging-metrics bundle, whichever backend it was built against.
-METRICS_SLOT="${TARGET}"
+source "${REPO_ROOT}/.github/scripts/target-env.sh" "${TARGET}"
+METRICS_SLOT="${TARGET_ENVIRONMENT}"
 [ -z "${PREVIEW}" ] || METRICS_SLOT=preview
 node packages/metrics-policy/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
 
-REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
+REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 
 PROXY_FN=""
 if [ "${PROD_BACKED}" = true ]; then

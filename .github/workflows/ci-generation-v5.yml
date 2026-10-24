@@ -3,9 +3,11 @@ name: CI — v5 source generation
 # Builds the Aztec v5 source generation bundle from its pinned v5 wallet commit. It takes the Aztec 5.2.0 toolchain and a full v5 build on a cache miss, so it
 # runs only when an input of the bundle changes, not as a package task.
 #
-# A push to next or v6 publishes the bundle to the source-generations release, named by its wallet
-# commit, for the web deploys to download. A published bundle is never replaced. The build job has
-# a read-only token. Only the publish job, which runs no repository code, can write.
+# A push to next or v6 publishes the bundle to the source-generations release, for the web deploys
+# to download. Its name holds the wallet commit, the protocol and a hash of the bundle inputs
+# (`assetName` in packages/generation-v5/scripts/check.mjs), so each change to the adapter gets a
+# new name. A published bundle is never replaced. The build job has a read-only token. Only the
+# publish job, which runs no repository code, can write.
 
 on:
   workflow_dispatch:
@@ -63,7 +65,7 @@ jobs:
         id: pack
         run: |
           set -euo pipefail
-          file="generation-v5-$(node -p 'require("./packages/generation-v5/source.json").walletCommit').tar.zst"
+          file="$(node --input-type=module -e 'import("./packages/generation-v5/scripts/check.mjs").then(m => console.log(m.assetName))')"
           mkdir -p "$RUNNER_TEMP/bundle"
           tar --zstd -cf "$RUNNER_TEMP/bundle/$file" -C packages/generation-v5/dist .
           echo "file=$file" >> "$GITHUB_OUTPUT"
@@ -96,7 +98,7 @@ jobs:
           name: generation-v5
           path: ${{ runner.temp }}/bundle
 
-      # An asset of the same name was built from the same wallet commit.
+      # An asset of the same name was built from the same wallet commit, protocol and bundle inputs.
       - name: Publish without replacing an existing bundle
         working-directory: ${{ runner.temp }}/bundle
         env:
@@ -107,7 +109,7 @@ jobs:
           set -euo pipefail
           if ! gh release view source-generations >/dev/null 2>&1; then
             gh release create source-generations --title "Source generation bundles" \
-              --notes "Bundles of older Aztec releases, named by their manifest sha256. Never replace an asset."
+              --notes "Bundles of older Aztec releases, named by wallet commit, protocol and inputs hash. Never replace an asset."
           fi
           if gh release view source-generations --json assets --jq '.assets[].name' | grep -qxF "$FILE"; then
             echo "$FILE is already published."

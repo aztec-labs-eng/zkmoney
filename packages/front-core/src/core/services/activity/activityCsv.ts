@@ -47,6 +47,7 @@ export type ActivityCsvType =
   | "Deposit"
   | "Withdrawal"
   | "Name registration"
+  | "Backup passkey added"
   | "Upgrade out"
   | "Upgrade in"
   | "Savings deposit"
@@ -197,6 +198,7 @@ const WITHDRAWAL_TYPE: Record<WithdrawalKind, ActivityCsvType> = {
   "paylink": "Payment link paid to Ethereum",
   "registration": "Name registration",
   "migration": "Upgrade out",
+  "backup": "Backup passkey added",
   "savings-in": "Savings deposit",
   "savings-out": "Savings withdrawal",
 }
@@ -210,11 +212,12 @@ function withdrawalKind(record: WithdrawalRecord): WithdrawalKind {
 type DepositKind = NonNullable<SIPADepositRecord["intent"]> | "migration" | "request" | "deposit"
 
 const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
-  deposit: "Deposit",
-  request: "Payment request paid",
-  registration: "Name registration",
-  migration: "Upgrade in",
-  metadata: "Upgrade in",
+  "deposit": "Deposit",
+  "request": "Payment request paid",
+  "registration": "Name registration",
+  "migration": "Upgrade in",
+  "metadata": "Upgrade in",
+  "user-op": "Backup passkey added",
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
@@ -427,15 +430,12 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   }
 }
 
-/** What a batch's refund took off the old version: the tip is its fee. */
+/** What a batch's refund took off the old version. The migration executor takes no fee. */
 function upgradeRow(batch: UpgradeBatchItem, token: ActivityCsvToken): ActivityCsvRow {
-  const gross = BigInt(batch.amount)
-  const fee = BigInt(batch.exitFee)
   return {
     timestampMs: batch.startTime,
     type: "Upgrade out",
-    sent: money(gross - fee, token.decimals, token.symbol),
-    fee: money(fee, token.decimals, token.symbol),
+    sent: money(BigInt(batch.amount), token.decimals, token.symbol),
     counterparty: { address: batch.recipient, network: "Ethereum" },
     aztecTxHash: batch.tx,
   }

@@ -89,6 +89,15 @@ function joinedKey(ctx: ScanScope): string {
   return `${JOINED_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
 }
 
+/** Every cursor an account's scans kept starts with this; `transferScanNetworkOf` reads the network off one. */
+export const TRANSFER_SCAN_CURSOR_PREFIX = `${CURSOR_STORAGE_KEY}/`
+
+/** The network a stored scan cursor's key names, or undefined for any other key. */
+export function transferScanNetworkOf(key: string): string | undefined {
+  if (!key.startsWith(TRANSFER_SCAN_CURSOR_PREFIX)) return undefined
+  return key.slice(TRANSFER_SCAN_CURSOR_PREFIX.length).split("/")[0] || undefined
+}
+
 async function loadBlock(storage: IStorageAdapter, key: string): Promise<number | undefined> {
   const raw = await storage.getItem(key)
   const n = raw === null ? NaN : Number(raw)

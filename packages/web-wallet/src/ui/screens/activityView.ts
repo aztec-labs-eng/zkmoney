@@ -10,6 +10,7 @@ import {
   depositPhaseCopy,
   formatDateLabel,
   formatTimeLabel,
+  isAccountMoveSipa,
   isNativeEth,
   isZeroAddress,
   normalizeTag,
@@ -116,7 +117,8 @@ export function depositAttribution(record: SIPADepositRecord): {
 } {
   return {
     funder: record.fundingFromAddress ?? record.walletAddress,
-    fundingTxHash: record.fundingTxHash,
+    // A direct migration deposit has no funding transfer: its portal deposit is the one L1 tx.
+    fundingTxHash: record.fundingTxHash ?? (record.direct ? record.sweepTxHash : undefined),
   }
 }
 
@@ -200,8 +202,8 @@ export type SipaDepositIntentRow =
   | { intent: "migration"; record: SIPADepositRecord }
 
 /**
- * `migration`: a migration's burn funds this SIPA, so the row is that migration's arrival. An
- * upgrade's first refund pays its update-metadata SIPA, which is an arrival on its own.
+ * `migration`: a migration's burn funds this SIPA, so the row is that migration's arrival. A SIPA
+ * the account pays itself is an arrival on its own.
  */
 export function sipaDepositIntentRow(
   record: SIPADepositRecord,
@@ -209,7 +211,7 @@ export function sipaDepositIntentRow(
   migration = false,
 ): SipaDepositIntentRow {
   if (registrationName) return { intent: "registration", name: registrationName, record }
-  return migration || record.intent === "metadata"
+  return migration || isAccountMoveSipa(record)
     ? { intent: "migration", record }
     : { intent: "deposit", record }
 }

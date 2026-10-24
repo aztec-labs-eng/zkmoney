@@ -151,6 +151,8 @@ export interface OxideFeature {
   bridges: Readonly<Record<string, string>>
   /** Name → L1 address. */
   contracts: Readonly<Record<string, string>>
+  /** Name → deploy variable, e.g. a migration feature's `sourcePortal`. Empty when the manifest lists none. */
+  variables: Readonly<Record<string, string | number | boolean>>
 }
 
 /** The L2 token's address-bound values, serialized by the bridge publisher. */
@@ -577,12 +579,16 @@ export type SIPADepositPhase =
   | "recovered" // recoverERC20/recoverETH completed. Terminal.
 export type {
   FrozenDepositDescriptor,
+  FrozenMigrationFundingBatch,
   FrozenRefundKind,
+  MigrationDirectDeposit,
   MigrationFundingBatch,
+  MigrationSavedOperation,
 } from "./metadataMigration.js"
 export type {
   SourceSavingsMove,
   SourceAccountKeys,
+  SourceExecutorCall,
   SourceGenerationModule,
   SourceGenerationOpenParams,
   SourceGenerationSession,

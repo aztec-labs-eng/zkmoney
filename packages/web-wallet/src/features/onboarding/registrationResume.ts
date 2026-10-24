@@ -22,9 +22,9 @@ import { buildRetrySignDeps, type OnboardingKeys } from "./oxideOnboarding"
 export async function unlockedSessionKeys(
   wallet: ObsidionWallet,
 ): Promise<OnboardingKeys | undefined> {
-  const auth = getAuthService()
-  const [secretKey, authProvider] = await Promise.all([auth.getSecretKey(), auth.getAuthProvider()])
-  if (!secretKey || !authProvider) return undefined
+  const keys = await getAuthService().sessionKeys()
+  if (!keys) return undefined
+  const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()
   return {
     account: await wallet.createObsidionAccount(secretKey, authProvider),

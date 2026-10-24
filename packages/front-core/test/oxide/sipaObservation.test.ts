@@ -6,11 +6,13 @@ const h = vi.hoisted(() => ({
   readPortalDeposits: vi.fn(),
   readTokenTransfers: vi.fn(),
   readSipaBalancesMany: vi.fn(),
+  readSweepEmitters: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", () => ({
   readPortalDeposits: h.readPortalDeposits,
   readTokenTransfers: h.readTokenTransfers,
   readSipaBalancesMany: h.readSipaBalancesMany,
+  readSweepEmitters: h.readSweepEmitters,
 }))
 
 import { observeSipas } from "../../src/oxide/sipaObservation"
@@ -20,6 +22,7 @@ const DAI = "0x00000000000000000000000000000000000000d1" as Address
 const RELAYER = "0x00000000000000000000000000000000000000e1" as Address
 const SIPA_A = "0x00000000000000000000000000000000000000aa" as Address
 const SIPA_B = "0x00000000000000000000000000000000000000bb" as Address
+const SIPA_C = "0x00000000000000000000000000000000000000cc" as Address
 const COMMIT_A = `0x${"0a".repeat(32)}` as Hex
 const COMMIT_B = `0x${"0b".repeat(32)}` as Hex
 const HEAD = 1_000n
@@ -37,6 +40,7 @@ const deposit = (
   key: `0x${index.toString(16).padStart(64, "0")}` as Hex,
   index,
   blockNumber,
+  blockHash: `0xb${blockNumber}` as Hex,
   txHash,
   logIndex: 0,
 })
@@ -54,6 +58,7 @@ beforeEach(() => {
   h.readPortalDeposits.mockReset().mockResolvedValue([])
   h.readTokenTransfers.mockReset().mockResolvedValue([])
   h.readSipaBalancesMany.mockReset().mockResolvedValue(new Map())
+  h.readSweepEmitters.mockReset().mockResolvedValue([])
 })
 
 describe("observeSipas", () => {
@@ -91,6 +96,7 @@ describe("observeSipas", () => {
         amount: 70n,
         messageKey: deposit(COMMIT_A, 7n, "0x01").key,
         blockNumber: 900n,
+        blockHash: "0xb900",
         txHash: "0x01",
       },
     ])
@@ -140,6 +146,59 @@ describe("observeSipas", () => {
 
     expect(observed.get(SIPA_A)!.sweeps).toEqual([])
     expect(observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([7n])
+  })
+
+  it("tells SIPAs swept together in one transaction apart by the Sweep log each emits", async () => {
+    h.readPortalDeposits.mockResolvedValue([
+      deposit(COMMIT_A, 7n, "0x01"),
+      { ...deposit(COMMIT_A, 8n, "0x01"), logIndex: 2 },
+    ])
+    h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
+      side === "from" ? [transfer(SIPA_A, RELAYER, "0x01"), transfer(SIPA_B, RELAYER, "0x01")] : [],
+    )
+    h.readSweepEmitters.mockImplementation(async (_c: unknown, _tx: unknown, index: bigint) =>
+      index === 7n ? [SIPA_B] : [SIPA_A],
+    )
+    const params = {
+      portals: [PORTAL],
+      tokens: [DAI],
+      head: HEAD,
+      subjects: [
+        { address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false },
+        { address: SIPA_B, commitment: COMMIT_A, fromBlock: 800n, inflows: false },
+      ],
+    }
+
+    const { observed } = await observeSipas({} as never, params)
+
+    expect(h.readSweepEmitters).toHaveBeenCalledTimes(2)
+    expect(h.readSweepEmitters).toHaveBeenCalledWith({}, "0x01", 7n)
+    expect(observed.get(SIPA_A)!.sweeps.map((s) => s.index)).toEqual([8n])
+    expect(observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([7n])
+
+    // A forged log ahead of the real one does not move a deposit off the sender that emitted one.
+    h.readSweepEmitters.mockImplementation(async (_c: unknown, _tx: unknown, index: bigint) =>
+      index === 7n ? [SIPA_C, SIPA_B] : [SIPA_C, SIPA_A],
+    )
+    const forged = await observeSipas({} as never, params)
+    expect(forged.observed.get(SIPA_A)!.sweeps.map((s) => s.index)).toEqual([8n])
+    expect(forged.observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([7n])
+    expect(forged.strays).toEqual([])
+
+    // Without the logs, neither sender is observed this pass: their window is read again.
+    h.readSweepEmitters.mockRejectedValue(new Error("receipt unavailable"))
+    const again = await observeSipas({} as never, params)
+    expect(again.observed.has(SIPA_A)).toBe(false)
+    expect(again.observed.has(SIPA_B)).toBe(false)
+
+    // A log from no sender, or no log at that index, leaves the deposit a stray.
+    h.readSweepEmitters.mockImplementation(async (_c: unknown, _tx: unknown, index: bigint) =>
+      index === 7n ? [SIPA_C] : [],
+    )
+    const third = await observeSipas({} as never, params)
+    expect(third.strays.map((d) => d.index)).toEqual([7n, 8n])
+    expect(third.observed.get(SIPA_A)!.sweeps).toEqual([])
+    expect(third.observed.get(SIPA_B)!.sweeps).toEqual([])
   })
 
   it("reads a transfer out with no sweep in its transaction as a recovery", async () => {
@@ -281,5 +340,32 @@ describe("observeSipas", () => {
 
     expect(observed.get(SIPA_A)!.balances).toBeUndefined()
     expect(observed.get(SIPA_A)!.sweeps).toHaveLength(1)
+  })
+
+  it("gives a direct deposit's record the deposits to its commitment, and reads nothing at its key", async () => {
+    h.readPortalDeposits.mockResolvedValue([
+      deposit(COMMIT_A, 7n, "0x01"),
+      deposit(COMMIT_B, 8n, "0x02"),
+    ])
+    h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
+      side === "from" ? [transfer(SIPA_B, RELAYER, "0x02")] : [],
+    )
+
+    const { observed, strays } = await observeSipas({} as never, {
+      portals: [PORTAL],
+      tokens: [DAI],
+      head: HEAD,
+      subjects: [
+        { address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false, direct: true },
+        { address: SIPA_B, commitment: COMMIT_B, fromBlock: 800n, inflows: true },
+      ],
+    })
+
+    expect(observed.get(SIPA_A)!.sweeps.map((s) => s.index)).toEqual([7n])
+    expect(observed.get(SIPA_A)!.balances).toEqual(new Map())
+    expect(observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([8n])
+    expect(strays).toEqual([])
+    for (const call of h.readTokenTransfers.mock.calls) expect(call[3]).not.toContain(SIPA_A)
+    expect(h.readSipaBalancesMany.mock.calls[0]![1]).toEqual([SIPA_B])
   })
 })

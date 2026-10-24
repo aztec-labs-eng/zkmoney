@@ -80,3 +80,9 @@ export function savedChallengeSigner<C extends Hex | Uint8Array, T>(
     return signed
   }
 }
+
+/** Where a run keeps its approvals: the signing passkey's own, so a run resumed under another passkey asks that key. */
+export const approvalsPrefix = (key: string, signer?: { qx: string; qy: string }): string =>
+  signer
+    ? `${key}/approvals/${signer.qx.toLowerCase()}:${signer.qy.toLowerCase()}`
+    : `${key}/approvals`

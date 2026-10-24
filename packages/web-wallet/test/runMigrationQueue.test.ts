@@ -38,6 +38,42 @@ describe("one upgrade for every asset", () => {
     ])
     expect(unsubscribe).toHaveBeenCalledTimes(4)
   })
+  it("runs only the prepare pass inside `prepare`, and gives the send pass `exclusive`", async () => {
+    let inPrepare = false
+    const seen: { prepare: boolean; inPrepare: boolean; exclusive: unknown }[] = []
+    h.run.mockImplementation(async (_controller, options) => {
+      seen.push({ prepare: !!options.prepareOnly, inPrepare, exclusive: options.exclusive })
+      return { phase: options.prepareOnly ? "broadcasting" : "arriving", plan: "p" }
+    })
+    const exclusive = vi.fn()
+    let prepares = 0
+    const prepare = async <R>(pass: () => Promise<R>): Promise<R> => {
+      prepares++
+      inPrepare = true
+      try {
+        return await pass()
+      } finally {
+        inPrepare = false
+      }
+    }
+    expect(
+      await runMigrationQueue(jobs, {
+        signal: new AbortController().signal,
+        onActive: () => () => {},
+        onPrepared: () => expect(inPrepare).toBe(false),
+        onArriving: vi.fn(),
+        prepare,
+        exclusive,
+      }),
+    ).toBe(true)
+    expect(prepares).toBe(1)
+    expect(seen).toEqual([
+      { prepare: true, inPrepare: true, exclusive: undefined },
+      { prepare: true, inPrepare: true, exclusive: undefined },
+      { prepare: false, inPrepare: false, exclusive },
+      { prepare: false, inPrepare: false, exclusive },
+    ])
+  })
   it("sends nothing when the Savings approval is refused", async () => {
     h.run
       .mockResolvedValueOnce({ phase: "broadcasting", plan: "DAI" })

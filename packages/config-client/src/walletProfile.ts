@@ -15,7 +15,7 @@ import {
   resolveVersion,
   type RetiredRollupVersion,
 } from "./client.js"
-import type { ConfigProfile, ConfigProfileReference, ConfigVersion } from "./schema.js"
+import type { ConfigProfile, ConfigVersion } from "./schema.js"
 import { toContractServiceConfig } from "./toContractServiceConfig.js"
 
 export type WalletProfileErrorCode =
@@ -70,7 +70,7 @@ export interface WalletProfileBoot {
   version: ConfigVersion
   snapshot: ContractServiceConfig
   nodeUrl: string
-  /** Rollups reachable through legacy embedded versions and immutable lineage references. */
+  /** Rollups named by embedded versions and previous-generation profiles. */
   sourceRollups: readonly WalletSourceRollup[]
   /** Historical references that could not supply a migration source. */
   sourceRollupIssues: readonly WalletSourceRollupIssue[]
@@ -88,7 +88,7 @@ export interface WalletSourceRollup extends RetiredRollupVersion {
 }
 
 export interface WalletSourceRollupIssue {
-  reference: ConfigProfileReference
+  profileUrl: string
   code: ConfigProfileErrorCode | WalletProfileErrorCode | "UNKNOWN"
   message: string
 }
@@ -160,14 +160,11 @@ export function resolveWalletProfileDocument(
   }
 }
 
-interface ResolveLineageOptions
+interface PreviousGenerationOptions
   extends Pick<FetchProfileOptions, "fetchImpl" | "now" | "timeoutMs"> {
   network: string
   activeNodeUrl: string
 }
-
-const referenceKey = (reference: ConfigProfileReference) =>
-  `${reference.profileUrl}\n${reference.expectedProfileId}\n${reference.expectedVersion}`
 
 const sourceRollupKey = (source: WalletSourceRollup) =>
   [
@@ -185,43 +182,32 @@ function distinctSourceRollups(sources: readonly WalletSourceRollup[]): WalletSo
   return [...found.values()]
 }
 
-/** Resolve immutable previous-generation profiles without treating a mutable current.json as history. */
-async function resolveLineage(
+/** Read previous generations without blocking active-profile boot. */
+async function resolvePreviousGenerations(
   profile: ConfigProfile,
-  options: ResolveLineageOptions,
+  options: PreviousGenerationOptions,
 ): Promise<{
   sourceRollups: WalletSourceRollup[]
   issues: WalletSourceRollupIssue[]
 }> {
-  const queue: ConfigProfileReference[] = []
-  if (profile.shared.previousGenerationProfile) queue.push(profile.shared.previousGenerationProfile)
-
+  let profileUrl = profile.shared.previousGenerationProfile
   const seen = new Set<string>()
   const sourceRollups: WalletSourceRollup[] = []
   const issues: WalletSourceRollupIssue[] = []
-  while (queue.length > 0) {
-    const reference = queue.shift()!
-    const key = referenceKey(reference)
-    if (seen.has(key)) continue
-    seen.add(key)
+  while (profileUrl && !seen.has(profileUrl)) {
+    const currentUrl = profileUrl
+    seen.add(currentUrl)
     if (seen.size > 64) {
       issues.push({
-        reference,
+        profileUrl: currentUrl,
         code: "INVALID_PROFILE",
-        message: "profile lineage exceeds 64 references",
+        message: "previous-generation history exceeds 64 profiles",
       })
       break
     }
 
     try {
-      const sourceProfile = await fetchConfigProfile(reference.profileUrl, options)
-      if (sourceProfile.profileId !== reference.expectedProfileId) {
-        throw new WalletProfileError(
-          "IDENTITY_MISMATCH",
-          `profile lineage at ${reference.profileUrl} identifies as "${sourceProfile.profileId}" but ` +
-            `the reference expects "${reference.expectedProfileId}"`,
-        )
-      }
+      const sourceProfile = await fetchConfigProfile(currentUrl, options)
       if (sourceProfile.network !== options.network) {
         throw new ProfileNetworkMismatchError(
           sourceProfile.network,
@@ -229,14 +215,7 @@ async function resolveLineage(
           sourceProfile.profileId,
         )
       }
-      if (sourceProfile.current !== reference.expectedVersion) {
-        throw new ConfigProfileError(
-          "INVALID_PROFILE",
-          `profile lineage at ${reference.profileUrl} names current "${sourceProfile.current}" but ` +
-            `the reference expects "${reference.expectedVersion}"`,
-        )
-      }
-      const source = resolveVersion(sourceProfile, reference.expectedVersion)
+      const source = resolveVersion(sourceProfile)
       const retired = retiredRollupVersion(source.versionId, source.version, options.activeNodeUrl)
       if (retired) {
         sourceRollups.push({
@@ -245,33 +224,29 @@ async function resolveLineage(
         })
       }
 
-      if (sourceProfile.shared.previousGenerationProfile) {
-        queue.push(sourceProfile.shared.previousGenerationProfile)
-      }
+      profileUrl = sourceProfile.shared.previousGenerationProfile
     } catch (error) {
-      issues.push(sourceRollupIssue(reference, error))
+      issues.push(sourceRollupIssue(currentUrl, error))
+      break
     }
   }
   return { sourceRollups: distinctSourceRollups(sourceRollups), issues }
 }
 
-function sourceRollupIssue(
-  reference: ConfigProfileReference,
-  error: unknown,
-): WalletSourceRollupIssue {
+function sourceRollupIssue(profileUrl: string, error: unknown): WalletSourceRollupIssue {
   const code =
     error instanceof ConfigProfileError || error instanceof WalletProfileError
       ? error.code
       : "UNKNOWN"
   const message = error instanceof Error ? error.message : String(error)
-  return { reference, code, message }
+  return { profileUrl, code, message }
 }
 
-async function withLineage(
+async function withPreviousGenerations(
   resolved: ResolvedWalletProfile,
   input: ResolveWalletProfileInput,
 ): Promise<ResolvedWalletProfile> {
-  const referenced = await resolveLineage(resolved.profile, {
+  const referenced = await resolvePreviousGenerations(resolved.profile, {
     network: input.network,
     activeNodeUrl: resolved.nodeUrl,
     fetchImpl: input.fetchImpl,
@@ -319,7 +294,7 @@ export async function resolveWalletProfile(
       )
     }
     const baked = parseServedProfile(input.bakedProfile, { now, ignoreExpiry: true })
-    const resolved = await withLineage(
+    const resolved = await withPreviousGenerations(
       resolveWalletProfileDocument(baked, { ...expectations, source: "the baked profile" }),
       input,
     )
@@ -343,7 +318,7 @@ export async function resolveWalletProfile(
     const liveFailure = { code: e.code, message: e.message }
     try {
       const baked = parseServedProfile(input.bakedProfile, { now: input.now })
-      const resolved = await withLineage(
+      const resolved = await withPreviousGenerations(
         resolveWalletProfileDocument(baked, {
           ...expectations,
           source: "the baked profile",
@@ -356,7 +331,10 @@ export async function resolveWalletProfile(
     }
   }
 
-  const resolved = await withLineage(resolveWalletProfileDocument(profile, expectations), input)
+  const resolved = await withPreviousGenerations(
+    resolveWalletProfileDocument(profile, expectations),
+    input,
+  )
   return { ...resolved, bootedFromBakedProfile: false }
 }
 

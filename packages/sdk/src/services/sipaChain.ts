@@ -24,6 +24,8 @@ export interface PortalDeposit {
   /** The inbox leaf index: the claim's `inbox_index`. */
   index: bigint
   blockNumber: bigint
+  /** The block the log was read in; a reorg that moves the sweep changes it. */
+  blockHash: Hex
   txHash: Hex
   logIndex: number
 }
@@ -57,6 +59,7 @@ type RawLog = {
   address: Address
   args: Record<string, unknown>
   blockNumber: bigint
+  blockHash: Hex
   transactionHash: Hex
   logIndex: number
 }
@@ -93,6 +96,7 @@ export async function readPortalDeposits(
       key: log.args.key as Hex,
       index: log.args.index as bigint,
       blockNumber: log.blockNumber,
+      blockHash: log.blockHash,
       txHash: log.transactionHash,
       logIndex: log.logIndex,
     }))
@@ -137,18 +141,19 @@ export async function readTokenTransfers(
 }
 
 /**
- * The SIPA whose sweep made the portal deposit at `index` in `txHash`: the emitter of its `Sweep`
- * log. Undefined when the transaction holds no such sweep.
+ * Every contract that emitted a `Sweep` log for the portal deposit at `index` in `txHash`, in log
+ * order. The SIPA whose sweep made the deposit is among them, and so is any contract that chose to
+ * emit the same log: the caller keeps the one it can vouch for.
  */
-export async function readSweptSipa(
+export async function readSweepEmitters(
   publicClient: PublicClient,
   txHash: Hex,
   index: bigint,
-): Promise<Address | undefined> {
+): Promise<Address[]> {
   const { logs } = await publicClient.getTransactionReceipt({ hash: txHash })
   const sweeps = parseEventLogs({ abi: SIPAAbi, eventName: "Sweep", logs } as never) as unknown as {
     address: Address
     args: { index: bigint }
   }[]
-  return sweeps.find((log) => log.args.index === index)?.address
+  return sweeps.filter((log) => log.args.index === index).map((log) => log.address)
 }
