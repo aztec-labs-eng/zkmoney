@@ -1,18 +1,70 @@
 // @vitest-environment node
+import { BackupRotationStore } from "@obsidion/front-core"
 import { encodeUserHandle } from "@obsidion/passkey-web"
-import type { FundingAmount } from "@obsidion/sdk"
+import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
+import { OWNER as RECORD_OWNER, PLAN, signedRecord, storedRotation } from "./support/backupAdd"
+import { MemoryStorage } from "./support/fakePasskeyCeremony"
 
-vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
-vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
-vi.mock("../src/features/backupPasskey/backupRotationStore", () => ({
-  getBackupRotationStore: () => ({}),
+// What the flow's dependencies read off the session and the other services, set per test.
+const fakes = vi.hoisted(() => ({
+  store: undefined as unknown,
+  keys: undefined as unknown,
+  sponsor: { fpcAddress: { fpc: true }, fpcArtifact: { artifact: true } },
+  tokenService: { setTeeSigner: vi.fn(), sendTokenSponsored: vi.fn(async () => undefined) },
 }))
 
-const { backupUserName, sweepFunding } = await import(
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ providerFor: () => ({}) }),
+}))
+vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
+vi.mock("../src/features/backupPasskey/backupRotationStore", () => ({
+  getBackupRotationStore: () => fakes.store,
+}))
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({ l1ChainId: 11155111 }),
+}))
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  getFeeTokenBridgeTuple: async () => ({
+    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    l2Token: `0x${"2a".repeat(32)}`,
+  }),
+  l1PublicClient: () => ({}),
+  oxideEnvFor: async () => ({ resolver: { owner: `0x${"0d".repeat(20)}` } }),
+}))
+vi.mock("../src/platform/storage/activeStorage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/platform/storage/activeStorage")>()),
+  getActiveCredentialId: () => "root-credential",
+}))
+vi.mock("../src/features/onboarding/registrationResume", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/registrationResume")>()),
+  unlockedSessionKeys: async () => fakes.keys,
+}))
+vi.mock("../src/features/token/oxideToken", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/token/oxideToken")>()),
+  currentTxAmountCap: async () => 2n * 10n ** 18n,
+  teeSignerOfToken: async () => ({}),
+}))
+vi.mock("../src/features/token/l2TokenService", () => ({
+  l2TokenService: () => fakes.tokenService,
+}))
+vi.mock("../src/features/onboarding/claimSponsorship", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/claimSponsorship")>()),
+  claimSponsorContext: async () => fakes.sponsor,
+}))
+vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  readBridgeDestination: async () => ({}),
+}))
+
+const { backupUserName, buildBackupFlowDeps, signedChangeFor, sweepFunding } = await import(
   "../src/features/backupPasskey/backupPasskeyRuntime"
 )
+const { maybeRefuelFpc } = await import("../src/features/fees/fpcRefuel")
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
 
@@ -62,5 +114,77 @@ describe("sweepFunding", () => {
     expect(sweepFunding(live({ withdrawalFee: 70n }), "175")).toBeUndefined()
     expect(sweepFunding(live({ minCredited: 200n }), "175")).toBeUndefined()
     expect(sweepFunding(live({ sweepTip: 60n }), "175")).toBeUndefined()
+  })
+})
+
+describe("signedChangeFor", () => {
+  const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
+  const rotation = {
+    expectedKeys: [{ key: { qx: word(14), qy: word(15) } }],
+    builtOver: { l2Address: word(10) },
+    add: { pubkey: { qx: word(21), qy: word(22) } },
+  }
+  const root = `${word(14).slice(2)}${word(15).slice(2)}`
+
+  it("names the account the change was built over and the key it adds, for the root that signed it", () => {
+    expect(signedChangeFor(rotation, root.toUpperCase())).toEqual({
+      source: word(10),
+      add: `${word(21).slice(2)}${word(22).slice(2)}`,
+    })
+  })
+
+  it("refuses a session signed in with another passkey", () => {
+    const other = `${word(21).slice(2)}${word(22).slice(2)}`
+    expect(() => signedChangeFor(rotation, other)).toThrow("first passkey")
+    expect(() => signedChangeFor({ ...rotation, expectedKeys: [] }, root)).toThrow("first passkey")
+  })
+
+  it("refuses a record with nothing signed", () => {
+    expect(() => signedChangeFor(undefined, root)).toThrow("nothing signed")
+  })
+})
+
+describe("the move's send", () => {
+  it("checks the sponsor's fuel once a chunk went out, and not after a send that failed", async () => {
+    const rotation = storedRotation()
+    const root = rotation.expectedKeys[0]!.key
+    const source = rotation.builtOver.l2Address
+    fakes.keys = {
+      secretKey: {},
+      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
+      account: {},
+      authProvider: {},
+    }
+    const store = new BackupRotationStore(new MemoryStorage())
+    await store.put(signedRecord({ phase: "rerooted" }))
+    fakes.store = store
+    const contractService = { contractService: true }
+    vi.spyOn(ContractService, "getInstance").mockReturnValue(contractService as never)
+    // The one-key account is the signed change's source; the two-key address is the plan's.
+    const wallet = {
+      deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
+        toString: () => (set.length === 1 ? source : PLAN.address),
+      }),
+      createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
+      node: {},
+    } as unknown as ObsidionWallet
+
+    const deps = await buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+    await deps.move.send("tok", 1n, vi.fn())
+    const send = fakes.tokenService.sendTokenSponsored
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(maybeRefuelFpc).toHaveBeenCalledTimes(1)
+    expect(maybeRefuelFpc).toHaveBeenCalledWith({
+      wallet,
+      contractService,
+      fpc: { address: fakes.sponsor.fpcAddress, artifact: fakes.sponsor.fpcArtifact },
+    })
+    expect(vi.mocked(maybeRefuelFpc).mock.invocationCallOrder[0]).toBeGreaterThan(
+      send.mock.invocationCallOrder[0]!,
+    )
+
+    send.mockRejectedValueOnce(new Error("Balance too low"))
+    await expect(deps.move.send("tok", 1n, vi.fn())).rejects.toThrow("Balance too low")
+    expect(maybeRefuelFpc).toHaveBeenCalledTimes(1)
   })
 })

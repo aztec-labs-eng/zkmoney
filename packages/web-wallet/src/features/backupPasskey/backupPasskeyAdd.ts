@@ -32,14 +32,6 @@ export interface BackupAddDeps {
 
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 
-/** A step of the rotation this version does not run yet: the record waits for one that does. */
-export class RotationStepUnavailableError extends Error {
-  constructor(readonly step: "reroot" | "move") {
-    super(`backup rotation: this version does not run the ${step} step`)
-    this.name = "RotationStepUnavailableError"
-  }
-}
-
 /** The store already holds an attempt for the account. The console shows the code, never the message. */
 export class BackupStepError extends Error {
   constructor(readonly code: "pending", message: string) {

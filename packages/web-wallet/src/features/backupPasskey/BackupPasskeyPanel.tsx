@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ConfirmationSheetDetailRow, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   cancelRotation,
@@ -7,6 +7,7 @@ import {
   fundingLanding,
   fundRotation,
   resumeRotation,
+  retryMove,
   RotationFlowError,
   signRotation,
   type BackupRotationRecord,
@@ -17,13 +18,10 @@ import {
 import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
-import { tokenFigure } from "../../ui/format"
+import { shortAddr, tokenFigure } from "../../ui/format"
+import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
-import {
-  BackupStepError,
-  LeftoverPasskeyError,
-  RotationStepUnavailableError,
-} from "./backupPasskeyAdd"
+import { BackupStepError, LeftoverPasskeyError } from "./backupPasskeyAdd"
 import {
   attentionCopy,
   entryCopy,
@@ -81,7 +79,6 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
 }
 
 function failureLine(error: unknown): string {
-  if (error instanceof RotationStepUnavailableError) return panelCopy.notYet
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
   try {
@@ -95,9 +92,6 @@ function failureLine(error: unknown): string {
 /** A refusal the record already shows: the step ran elsewhere, or the attempt is gone. */
 const alreadyShown = (error: unknown) =>
   error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
-
-/** A failure another resume cannot change: the chain is not asked again until the user acts. */
-const settled = (error: unknown) => error instanceof RotationStepUnavailableError
 
 /** What a resume reads off the record: a record whose key changed is resumed again. */
 const resumeKey = (record: BackupRotationRecord) =>
@@ -121,11 +115,20 @@ function Steps({ record }: { record: BackupRotationRecord }) {
         return (
           <li
             key={label}
-            className={`ww-backup__step ww-backup__step--${state}`}
+            className={`zkm-step-row ww-backup__step ww-backup__step--${state}`}
             aria-current={state === "current" ? "step" : undefined}
           >
-            <span className="ww-backup__step-label">{label}</span>
-            {state === "current" && detail && <span className="ww-backup__detail">{detail}</span>}
+            <span className="zkm-step-row__bullet">
+              {state === "done" ? (
+                <Icon name="check" size={14} color="var(--accent-green)" />
+              ) : (
+                i + 1
+              )}
+            </span>
+            <span className="zkm-step-row__text">
+              <span className="ww-backup__step-label">{label}</span>
+              {state === "current" && detail && <span className="ww-backup__detail">{detail}</span>}
+            </span>
           </li>
         )
       })}
@@ -149,19 +152,24 @@ function FundScreen({
   const credited = BigInt(plan.credited)
   return (
     <div className="ww-backup__fund" data-testid="backup-fund">
-      <p className="ww-supportid__note">{fundCopy.destination}</p>
-      <code className="ww-addresses__value">{plan.address}</code>
-      <div className="ww-backup__rows">
-        <ConfirmationSheetDetailRow label={fundCopy.fees} value={formatDai(amount - credited)} />
-        <ConfirmationSheetDetailRow label={fundCopy.receive} value={formatDai(credited)} />
-        <ConfirmationSheetDetailRow
-          label={fundCopy.approvals}
-          value={fundCopy.approvalsValue(plan.approvals, plan.moves)}
-        />
-        <ConfirmationSheetDetailRow label={fundCopy.takes} value={fundCopy.takesValue} />
+      <div className="ww-sheet__facts">
+        <DepositFact label={fundCopy.destination}>
+          <b>{shortAddr(plan.address)}</b>
+        </DepositFact>
+        <DepositFact label={fundCopy.fees}>
+          <b>{formatDai(amount - credited)}</b>
+        </DepositFact>
+        <DepositFact label={fundCopy.approvals}>
+          <b>{fundCopy.approvalsValue(plan.approvals, plan.moves)}</b>
+        </DepositFact>
+        <DepositFact label={fundCopy.takes}>
+          <b>{fundCopy.takesValue}</b>
+        </DepositFact>
+        <hr className="ww-divider" />
+        <DepositFact label={fundCopy.receive}>
+          <b>{formatDai(credited)}</b>
+        </DepositFact>
       </div>
-      <p className="ww-supportid__note">{fundCopy.tabCanClose}</p>
-      <p className="ww-supportid__note">{fundCopy.noCancel}</p>
       <div className="ww-backup__actions">
         <PrimaryGradientButton
           title={fundCopy.fund}
@@ -169,20 +177,15 @@ function FundScreen({
           onClick={onFund}
           testId="backup-fund-continue"
         />
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          onClick={onCancel}
-          disabled={busy}
-        >
-          {panelCopy.cancel}
-        </button>
+        <SecondaryButton label={panelCopy.cancel} onClick={onCancel} disabled={busy} />
       </div>
+      <p className="ww-sheet__note ww-backup__fine">{fundCopy.afterSend}</p>
     </div>
   )
 }
 
-function LinkButton({
+/** A step's way out, under its primary action. */
+function SecondaryButton({
   label,
   onClick,
   disabled,
@@ -192,14 +195,12 @@ function LinkButton({
   disabled?: boolean
 }) {
   return (
-    <button
-      type="button"
-      className="zkm-btn-reset ww-deposit__link"
+    <PrimaryGradientButton
+      title={label}
+      buttonStyle="dark"
+      isDisabled={disabled}
       onClick={onClick}
-      disabled={disabled}
-    >
-      {label}
-    </button>
+    />
   )
 }
 
@@ -277,7 +278,7 @@ export function BackupPasskeyPanel({
       (err) => {
         if (stale || alreadyShown(err)) return
         warnFailure("resume failed", err)
-        setResume({ error: errorLine(err), again: !settled(err) })
+        setResume({ error: errorLine(err), again: true })
       },
     )
     return () => {
@@ -308,6 +309,7 @@ export function BackupPasskeyPanel({
       await cancelRotation(deps, record)
       onCancelled()
     })
+  const retry = () => run(() => retryMove(deps, record))
   const finish = () =>
     run(async () => {
       await deps.store.remove(record.owner)
@@ -327,7 +329,7 @@ export function BackupPasskeyPanel({
           onClick={() => run(async () => signRotation(deps, record, await deps.prepare(record)))}
           testId="backup-approve"
         />
-        <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
+        <SecondaryButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
       </div>
     )
   } else if (record.phase === "signed" && record.rotation) {
@@ -343,7 +345,7 @@ export function BackupPasskeyPanel({
               testId="backup-watch-retry"
             />
           )}
-          <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
+          <SecondaryButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
         </div>
       </>
     )
@@ -361,23 +363,30 @@ export function BackupPasskeyPanel({
       errorInline = true
       body = (
         <>
-          <p className="ww-supportid__note" aria-live="polite">
+          <p className="ww-sheet__note" aria-live="polite">
             {error ? (
               <>
-                {error} <LinkButton label={panelCopy.tryAgain} onClick={checkAgain} />
+                {error}{" "}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit__link"
+                  onClick={checkAgain}
+                >
+                  {panelCopy.tryAgain}
+                </button>
               </>
             ) : (
               entryCopy.checking
             )}
           </p>
-          <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
+          <SecondaryButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
         </>
       )
     }
   } else if (record.phase === "done" || record.phase === "recovered") {
     body = (
       <>
-        <p className="ww-supportid__note">
+        <p className="ww-sheet__note">
           {record.phase === "done" ? panelCopy.doneLine : panelCopy.recoveredLine}
         </p>
         <PrimaryGradientButton title={panelCopy.done} onClick={finish} testId="backup-done" />
@@ -386,9 +395,9 @@ export function BackupPasskeyPanel({
   } else if (record.phase === "conflict") {
     body = (
       <>
-        <p className="ww-supportid__note">{panelCopy.conflict}</p>
+        <p className="ww-sheet__note">{panelCopy.conflict}</p>
         {cancellable(record) && (
-          <LinkButton label={panelCopy.startOver} onClick={cancel} disabled={busy} />
+          <SecondaryButton label={panelCopy.startOver} onClick={cancel} disabled={busy} />
         )}
       </>
     )
@@ -399,7 +408,7 @@ export function BackupPasskeyPanel({
     const line = errorInline && error ? panelCopy.unverifiable : copy.line
     body = (
       <>
-        <p className="ww-supportid__note">{line}</p>
+        <p className="ww-sheet__note">{line}</p>
         <div className="ww-backup__actions">
           {copy.actions.map((action) =>
             action === "checkAgain" ? (
@@ -409,8 +418,16 @@ export function BackupPasskeyPanel({
                 isLoading={busy || checking}
                 onClick={checkAgain}
               />
+            ) : action === "retry" ? (
+              <PrimaryGradientButton
+                key={action}
+                title={panelCopy.tryAgain}
+                isLoading={busy || checking}
+                onClick={retry}
+                testId="backup-move-retry"
+              />
             ) : (
-              <LinkButton
+              <SecondaryButton
                 key={action}
                 label={action === "cancel" ? panelCopy.cancel : panelCopy.startOver}
                 onClick={cancel}
@@ -431,25 +448,29 @@ export function BackupPasskeyPanel({
           testId="backup-watch-retry"
         />
         {cancellable(record) && (
-          <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
+          <SecondaryButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
         )}
       </div>
     )
   } else if (cancellable(record)) {
-    body = <LinkButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
+    body = <SecondaryButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
   }
 
   return (
     <section className="ww-contacts__section ww-backup" data-testid="backup-panel">
       <span className="ww-contacts__label">Backup passkey</span>
       <Steps record={record} />
-      {body}
-      {record.phase !== "created" && cancellable(record) && (
-        <p className="ww-supportid__note">{panelCopy.approvalStays}</p>
-      )}
-      <p className="ww-search__error" aria-live="assertive" data-testid="backup-error">
+      <p
+        className="ww-search__error ww-backup__error"
+        aria-live="assertive"
+        data-testid="backup-error"
+      >
         {errorInline ? undefined : error}
       </p>
+      {body}
+      {record.phase !== "created" && cancellable(record) && (
+        <p className="ww-sheet__note ww-backup__fine">{panelCopy.approvalStays}</p>
+      )}
     </section>
   )
 }

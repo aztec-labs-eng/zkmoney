@@ -2,6 +2,7 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  AccountStorage,
   deriveStealthKey,
   observeSipas,
   planMove,
@@ -51,7 +52,11 @@ import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { activeTabSince } from "../../platform/activeTabSince"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { SessionChangedError } from "../../platform/auth/sessionErrors"
+import { getActiveCredentialId } from "../../platform/storage/activeStorage"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
+import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
+import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
@@ -65,8 +70,9 @@ import {
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
-import { RotationStepUnavailableError, type BackupAddDeps } from "./backupPasskeyAdd"
+import type { BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
+import { rerootToPasskeySet } from "./rerootToPasskeySet"
 import { publishRotationAddress, republishRotationAddress } from "./rotationPublish"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
@@ -151,27 +157,57 @@ type SessionRootKey = Awaited<ReturnType<typeof sessionRootKey>>
 const twoKeyAddress = (wallet: ObsidionWallet, session: SessionRootKey, pubkeyHex: string) =>
   wallet.deriveAccountAddress(session.keys.secretKey, [session.rootPubkeyHex, pubkeyHex])
 
-const addPubkeyHex = (add: BackupPasskeyAdd) => `${add.pubkey.qx.slice(2)}${add.pubkey.qy.slice(2)}`
+const keyHex = (key: { qx: string; qy: string }) => `${key.qx.slice(2)}${key.qy.slice(2)}`
+const addPubkeyHex = (add: BackupPasskeyAdd) => keyHex(add.pubkey)
+const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/**
+ * The signed change as this session may act on it: its root key must be the session's, so the move
+ * spends from the account the change was built over and nothing else.
+ */
+export function signedChangeFor(
+  rotation:
+    | {
+        expectedKeys: readonly { key: { qx: string; qy: string } }[]
+        builtOver: { l2Address: string }
+        add: { pubkey: { qx: string; qy: string } }
+      }
+    | undefined,
+  rootPubkeyHex: string,
+): { source: string; add: string } {
+  if (!rotation) throw new Error("nothing signed to move")
+  const root = rotation.expectedKeys[0]?.key
+  if (!root || !sameHex(keyHex(root), rootPubkeyHex)) {
+    throw new Error("the first passkey must be signed in to move the balance")
+  }
+  return { source: rotation.builtOver.l2Address, add: keyHex(rotation.add.pubkey) }
+}
 
 /**
  * Everything the rotation flow runs against for `owner`, on this session's keys: the L1 reads over
  * the fee token bridge's deployment, the root passkey's signature, the deposit address's rail record
- * and broadcast, and the funding withdrawal through the wallet's burn path. The re-root and the move
- * refuse with `RotationStepUnavailableError`.
+ * and broadcast, the funding withdrawal through the wallet's burn path, the re-root of this browser
+ * and the move of the one-key account's balance.
  */
 export async function buildBackupFlowDeps(input: {
   wallet: ObsidionWallet
   owner: Address
+  /** Hands the page the two-key account once the re-root switched to it. */
+  switchAccount?: (account: ObsidionAccount) => void
 }): Promise<BackupFlowDeps> {
   const { wallet, owner } = input
   const config = getConfig()
   const client = l1PublicClient(config)
+  const auth = getAuthService()
+  const credentialId = getActiveCredentialId()
+  if (!credentialId) throw new Error("wallet locked")
   const session = await sessionRootKey(wallet)
   const { keys, rootPubkeyHex } = session
   const envTuple = await getFeeTokenBridgeTuple(config)
-  const [tuple, env] = await Promise.all([
+  const [tuple, env, cap] = await Promise.all([
     readBridgeDestination(client, envTuple),
     oxideEnvFor(config),
+    currentTxAmountCap(),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
@@ -194,6 +230,34 @@ export async function buildBackupFlowDeps(input: {
   }
   const liveFunding = () => fundingAmount(client, { tuple, plainWithdrawalExecutor, proverTip: 0n })
   const finalizedBlock = () => client.getBlock({ blockTag: "finalized" })
+  /** The one-key account under the root passkey alone: the move spends from it after the re-root. */
+  let oneKey: Promise<ObsidionAccount> | undefined
+  const oneKeyAccount = async (source: string) => {
+    oneKey ??= wallet
+      .createObsidionAccount(
+        keys.secretKey,
+        auth.providerFor({ credentialId, pubkeyHex: rootPubkeyHex, passkeys: [rootPubkeyHex] }),
+      )
+      .catch((err: unknown) => {
+        oneKey = undefined
+        throw err
+      })
+    const account = await oneKey
+    if (!sameHex(account.getAddress().toString(), source)) {
+      throw new Error("the one-key account is not the signed change's")
+    }
+    return account
+  }
+  /** The signed change's source and destination, checked against the session and the saved plan. */
+  const signedChange = async () => {
+    const record = await store.get(owner)
+    const change = signedChangeFor(record?.rotation, rootPubkeyHex)
+    const destination = await twoKeyAddress(wallet, session, change.add)
+    if (!record?.plan || !sameHex(destination.toString(), record.plan.address)) {
+      throw new Error("the signed change names another address")
+    }
+    return { ...change, destination }
+  }
   /** Reads pinned to the finalized block, for the portal's release check. */
   const finalizedClient = {
     ...client,
@@ -479,25 +543,76 @@ export async function buildBackupFlowDeps(input: {
       if (!result) return
       noteSponsoredMine({ wallet, account: keys.account, contractService }, sponsor, "funding")
     },
-    reroot: () => {
-      throw new RotationStepUnavailableError("reroot")
-    },
+    reroot: (record, checkpoint) =>
+      rerootToPasskeySet(
+        {
+          derive: async (set) =>
+            (await wallet.deriveAccountAddress(keys.secretKey, set)).toString(),
+          root: { credentialId, pubkeyHex: rootPubkeyHex },
+          rootRecord: () => auth.accountRecord(keys.account.getAddress().toString()),
+          writeRecord: (meta) => auth.recordRecoveryMetadata(meta),
+          providerFor: (set) =>
+            auth.providerFor({ credentialId, pubkeyHex: rootPubkeyHex, passkeys: set }),
+          commit: async (authProvider) => {
+            const generation = await auth.commitSecret(
+              { secretKey: keys.secretKey, authProvider },
+              () => getActiveCredentialId() === credentialId,
+            )
+            if (generation === false) throw new SessionChangedError()
+            return () => auth.sessionHeld(generation)
+          },
+          account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
+          persist: async (account) => {
+            const accounts = AccountStorage.get()
+            const stored = await accounts.getAccount()
+            await accounts.addWebauthnAccount(
+              stored?.name ?? "Account 1",
+              account.getCompleteAddress().toString(),
+              stored?.signKeyConfig.webauthnData ?? { credentialId, pubkey: rootPubkeyHex },
+            )
+            const identity = loadWalletIdentity()
+            if (identity)
+              await saveWalletIdentity({ ...identity, address: account.getAddress().toString() })
+            // New on this version: nothing older to upgrade.
+            markCreatedHere(account.getAddress().toString())
+          },
+          switchAccount: input.switchAccount ?? (() => {}),
+        },
+        record,
+        checkpoint,
+      ),
     move: {
-      tokens: () => {
-        throw new RotationStepUnavailableError("move")
+      tokens: async () => [l2Token],
+      shape: async (token) => {
+        const { source } = await signedChange()
+        return readSpendShape(
+          wallet,
+          await getWebOxideToken(wallet, contractService, token),
+          (await oneKeyAccount(source)).getAddress(),
+        )
       },
-      shape: () => {
-        throw new RotationStepUnavailableError("move")
-      },
-      deposits: () => {
-        throw new RotationStepUnavailableError("move")
-      },
-      cap: 1n,
-      usesLeft: () => {
-        throw new RotationStepUnavailableError("move")
-      },
-      send: () => {
-        throw new RotationStepUnavailableError("move")
+      // Stored deposits are not enumerated: a balance held in them moves as note-only chunks, then one attempt.
+      deposits: async (_token, shape) => unreadDeposits(shape),
+      cap,
+      // The sponsor refuses a send past the allowance; nothing is read ahead.
+      usesLeft: async () => true,
+      send: async (token, amount, onTxHash) => {
+        const { source, destination } = await signedChange()
+        const acting = await oneKeyAccount(source)
+        const [tokenService, sponsor] = await Promise.all([
+          sponsoredTokenService(wallet, acting, token),
+          claimSponsorContext({ wallet, account: acting, contractService }, RAIL_REGISTERED),
+        ])
+        await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
+          userAccount: acting,
+          useRawAmount: true,
+          onTxHash,
+        })
+        maybeRefuelFpc({
+          wallet,
+          contractService,
+          fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
+        })
       },
     },
   }

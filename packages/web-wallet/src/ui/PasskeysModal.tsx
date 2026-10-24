@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react"
-import { GradientText } from "@obsidion/web-ds"
+import {
+  GlassCircleButton,
+  GradientText,
+  Icon,
+  IconCircle,
+  RowChevron,
+  SettingsRow,
+  StatusPill,
+} from "@obsidion/web-ds"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import {
   MAX_PASSKEY_CANDIDATES,
@@ -10,10 +18,12 @@ import {
   envelopeSlot,
   parseKeyMetadata,
   resolveOxideIdentity,
+  useAccountContext,
   useAztecContext,
   useContractServiceContext,
   type ParsedKeyMetadata,
 } from "@obsidion/front-core"
+import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { getConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
@@ -46,11 +56,19 @@ import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { generationAddresses } from "../features/onboarding/generationAddresses"
 import { loadOxideGenerations } from "../features/onboarding/oxideGenerations"
 import { getAuthService } from "../platform/auth/useAuthenticator"
+import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
+import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
 
-type KeyLabel = "Sign-up passkey" | "Backup passkey" | "Unknown key"
+type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 
-type Row = { pubkeyHex: string; label: KeyLabel; signsHere: boolean }
+type Row = {
+  pubkeyHex: string
+  label: KeyLabel
+  signsHere: boolean
+  /** The passkey manager, where this browser recorded it at creation. */
+  provider?: string
+}
 
 type AccountKeys = {
   rows: Row[]
@@ -63,11 +81,11 @@ type AccountKeys = {
 
 /** The sign-up passkey keeps its raw credential id; a backup passkey carries an envelope the opener accepts. */
 export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
-  if (parsed.kind === "credential-id") return "Sign-up passkey"
+  if (parsed.kind === "credential-id") return "Sign-up"
   if (parsed.kind !== "envelope-prefixed") return "Unknown key"
   try {
     envelopeSlot(parsed.payload)
-    return "Backup passkey"
+    return "Backup"
   } catch {
     return "Unknown key"
   }
@@ -105,9 +123,23 @@ async function readAccountKeys(
       pubkeyHex,
       label: keyLabel(parseKeyMetadata(entry.metadata)),
       signsHere: pubkeyHex === session,
+      provider: providerFor(authenticatorFor(pubkeyHex)),
     }
   })
   return { rows, authKeyCount, owner: identity.identity.account, session }
+}
+
+/** The manager this browser recorded for a key; a hardware key no table names is called what it is. */
+function providerFor(record: AuthenticatorRecord | undefined): string | undefined {
+  if (!record) return undefined
+  const named = providerNameFor(record.prfAaguid)
+  if (named) return named
+  const securityKey =
+    record.securityKey ||
+    record.authenticatorType === "security-key" ||
+    Boolean(record.inferredTransports) ||
+    isPhysicalOnly(record.transports)
+  return securityKey ? "Security key" : undefined
 }
 
 const actionLabel: Record<EntryAction, string> = {
@@ -199,57 +231,158 @@ function BackupEntry({
       ? undefined
       : entry.line
   const action = typeof entry === "object" ? entry.action : undefined
+  const ready = entry === "ready" && !busy
   return (
     <section className="ww-contacts__section" data-testid="backup-entry">
-      <span className="ww-contacts__label">Backup</span>
-      <div className="ww-contacts__group ww-addresses__group">
+      <span className="ww-contacts__label">Backup passkey</span>
+      <div className="ww-contacts__group">
         <button
           type="button"
-          className="ww-addresses__row"
-          disabled={entry !== "ready" || busy}
+          className={`zkm-btn-reset zkm-settings-row ww-passkeys__add${
+            line ? " zkm-settings-row--described" : ""
+          }`}
+          disabled={!ready}
           onClick={() => void start()}
           data-testid="backup-add"
         >
-          <span className="ww-addresses__head">
-            <span className="ww-addresses__label">{entryCopy.row}</span>
+          <span className="zkm-settings-row__leading">
+            <IconCircle name="plus" />
           </span>
-          {line && (
-            <span className="ww-addresses__value" data-testid="backup-entry-line">
+          <span className="zkm-settings-row__label">{entryCopy.row}</span>
+          {line ? (
+            <span className="zkm-settings-row__description" data-testid="backup-entry-line">
               {line}
+            </span>
+          ) : (
+            <span className="zkm-row-spacer" />
+          )}
+          {ready && (
+            <span className="zkm-settings-row__trailing">
+              <RowChevron />
             </span>
           )}
         </button>
       </div>
-      {action && onAction && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          onClick={() => onAction(action)}
-          data-testid="backup-entry-action"
-        >
-          {actionLabel[action]}
-        </button>
+      {((action && onAction) || entry === "unreadable") && (
+        <div className="ww-passkeys__links">
+          {action && onAction && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__link"
+              onClick={() => onAction(action)}
+              data-testid="backup-entry-action"
+            >
+              {actionLabel[action]}
+            </button>
+          )}
+          {entry === "unreadable" && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__link"
+              onClick={() => {
+                allowance.refresh()
+                chain.refresh()
+              }}
+              data-testid="backup-entry-retry"
+            >
+              {panelCopy.tryAgain}
+            </button>
+          )}
+        </div>
       )}
-      {entry === "unreadable" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          onClick={() => {
-            allowance.refresh()
-            chain.refresh()
-          }}
-          data-testid="backup-entry-retry"
-        >
-          {panelCopy.tryAgain}
-        </button>
-      )}
-      <p className="ww-backup__entry-line">{entryCopy.phoneRoute}</p>
+      <p className="ww-sheet__note">{entryCopy.phoneRoute}</p>
       {error && (
         <p className="ww-search__error" aria-live="assertive">
           {error}
         </p>
       )}
     </section>
+  )
+}
+
+/**
+ * One installed passkey: named by the user, else by its manager, else by its role, which then
+ * sits under the name. The pencil edits the name in place; Enter or the check saves it.
+ */
+function KeyRow({
+  row,
+  name,
+  onRename,
+}: {
+  row: Row
+  name?: string
+  onRename: (name: string) => void
+}) {
+  const [draft, setDraft] = useState<string>()
+  const icon = row.label === "Backup" ? "shield-check" : "key"
+  const named = name || row.provider
+  const description = named ? row.label : undefined
+  if (draft !== undefined) {
+    const save = () => {
+      onRename(draft)
+      setDraft(undefined)
+    }
+    return (
+      <div
+        className={`zkm-settings-row ww-passkeys__row${
+          description ? " zkm-settings-row--described" : ""
+        }`}
+      >
+        <span className="zkm-settings-row__leading">
+          <IconCircle name={icon} />
+        </span>
+        <input
+          className="zkm-settings-row__label ww-passkeys__name"
+          aria-label="Passkey name"
+          value={draft}
+          maxLength={MAX_PASSKEY_NAME}
+          placeholder={row.provider ?? row.label}
+          autoFocus
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") save()
+            if (e.key === "Escape") setDraft(undefined)
+          }}
+          data-testid="passkey-name"
+        />
+        {description ? (
+          <span className="zkm-settings-row__description">{description}</span>
+        ) : (
+          <span className="zkm-row-spacer" />
+        )}
+        <span className="zkm-settings-row__trailing">
+          <GlassCircleButton
+            size={32}
+            ariaLabel="Save name"
+            onClick={save}
+            testId="passkey-name-save"
+          >
+            <Icon name="check" size={14} color="#fff" />
+          </GlassCircleButton>
+        </span>
+      </div>
+    )
+  }
+  return (
+    <SettingsRow
+      className="ww-passkeys__row"
+      leading={<IconCircle name={icon} />}
+      label={named ?? row.label}
+      description={description}
+      trailing={
+        <span className="ww-passkeys__trailing">
+          {row.signsHere && <StatusPill label="Signed in with" icon="check" />}
+          <GlassCircleButton
+            size={32}
+            ariaLabel="Rename"
+            onClick={() => setDraft(name ?? "")}
+            testId="passkey-rename"
+          >
+            <Icon name="pencil" size={14} color="#fff" />
+          </GlassCircleButton>
+        </span>
+      }
+    />
   )
 }
 
@@ -276,7 +409,9 @@ export function PasskeysModal({
 }) {
   const { contractService } = useContractServiceContext()
   const { obsidionWallet } = useAztecContext()
+  const { setObsidionAccount } = useAccountContext()
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
+  const [names, setNames] = useState(readPasskeyNames)
   const [reads, setReads] = useState(0)
   const pending = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   // Any account's record stands in only once the key read has failed; while it is out, no record
@@ -320,7 +455,11 @@ export function PasskeysModal({
     if (deps.current && sameOwner(deps.current.owner, record.owner)) return
     let stale = false
     setDepsFailed(false)
-    buildBackupFlowDeps({ wallet: obsidionWallet, owner: record.owner as Address }).then(
+    buildBackupFlowDeps({
+      wallet: obsidionWallet,
+      owner: record.owner as Address,
+      switchAccount: setObsidionAccount,
+    }).then(
       (built) => {
         if (stale) return
         deps.current = { owner: record.owner, flow: built }
@@ -351,13 +490,18 @@ export function PasskeysModal({
 
   return (
     <Modal variant="create" label="Passkeys" onClose={onClose} className="ww-feedback">
-      <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        Passkeys
-      </GradientText>
-      <div className="ww-addresses">
-        {keys === undefined && <p className="ww-supportid__note">Loading…</p>}
+      <div className="ww-passkeys__head">
+        <span className="ww-deposit__connect-icon">
+          <Icon name="key" size={24} color="#fff" />
+        </span>
+        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+          Passkeys
+        </GradientText>
+      </div>
+      <div className="ww-addresses ww-passkeys">
+        {keys === undefined && <p className="ww-sheet__note">Loading…</p>}
         {keys === "unreadable" && (
-          <p className="ww-supportid__note">
+          <p className="ww-sheet__note">
             Couldn't read the account's keys.{" "}
             <button
               type="button"
@@ -373,26 +517,23 @@ export function PasskeysModal({
           </p>
         )}
         {keys === "unverified" && (
-          <p className="ww-supportid__note">Keys appear once the account is registered.</p>
+          <p className="ww-sheet__note">Keys appear once the account is registered.</p>
         )}
         {typeof keys === "object" && (
           <section className="ww-contacts__section">
             <span className="ww-contacts__label">Keys on the account</span>
-            <div className="ww-contacts__group ww-addresses__group">
-              {keys.rows.map((row, i) => (
-                <div key={i} className="ww-addresses__row">
-                  <span className="ww-addresses__head">
-                    <span className="ww-addresses__label">{row.label}</span>
-                    {row.signsHere && (
-                      <span className="ww-addresses__chain">Signs on this device</span>
-                    )}
-                  </span>
-                  <code className="ww-addresses__value">{row.pubkeyHex.slice(0, 8)}</code>
-                </div>
+            <div className="ww-contacts__group">
+              {keys.rows.map((row) => (
+                <KeyRow
+                  key={row.pubkeyHex}
+                  row={row}
+                  name={names[row.pubkeyHex]}
+                  onRename={(name) => setNames(savePasskeyName(row.pubkeyHex, name))}
+                />
               ))}
             </div>
             {keys.authKeyCount > keys.rows.length && (
-              <p className="ww-supportid__note">
+              <p className="ww-sheet__note">
                 The account has {keys.authKeyCount} keys; this version shows {keys.rows.length}.
               </p>
             )}
@@ -410,7 +551,7 @@ export function PasskeysModal({
           />
         )}
         {backupPasskeySettingsEnabled && obsidionWallet && record && !panelDeps && (
-          <p className="ww-supportid__note" aria-live="polite">
+          <p className="ww-sheet__note" aria-live="polite">
             {depsFailed ? (
               <>
                 {entryCopy.unreadable}{" "}
@@ -429,7 +570,7 @@ export function PasskeysModal({
           </p>
         )}
         {backupPasskeySettingsEnabled && pending === "unreadable" && (
-          <p className="ww-supportid__note" aria-live="polite">
+          <p className="ww-sheet__note" aria-live="polite">
             {entryCopy.unreadable}{" "}
             <button
               type="button"
@@ -444,7 +585,7 @@ export function PasskeysModal({
         {showEntry && (
           <>
             {cancelled && (
-              <p className="ww-supportid__note" data-testid="backup-cancelled">
+              <p className="ww-sheet__note" data-testid="backup-cancelled">
                 {panelCopy.cancelled} {panelCopy.leftoverPasskey}
               </p>
             )}

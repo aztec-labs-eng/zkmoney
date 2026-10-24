@@ -9,8 +9,12 @@ const LOCK_NAME = "webwallet.passkey-identity-map"
 /** Every mutation of the map runs under one lock, so two tabs cannot erase each other's writes. */
 const withMapLock = <T>(fn: () => Promise<T>) => withWebLock(LOCK_NAME, fn)
 
-/** The record as a reader sees it. `userHandle` is the passkey's `user.id`, base64url, from its creation. */
-export type StoredRecoveryMetadata = RecoveryMetadata & { userHandle?: string }
+/**
+ * The record as a reader sees it. `userHandle` is the passkey's `user.id`, base64url, from its
+ * creation. `securityKey` is the creation driver's verdict, kept apart from `authenticatorType`,
+ * which every sign-up record writes as platform.
+ */
+export type StoredRecoveryMetadata = RecoveryMetadata & { userHandle?: string; securityKey?: true }
 
 /** Where a synced passkey answered a laptop's prompt from: a phone over QR, or this computer. */
 export type PasskeyAnswer = "remote" | "local"
@@ -96,6 +100,20 @@ export function usertagFor(rpId: string, credentialId: string): string | undefin
 export function userHandleFor(rpId: string, credentialId: string): string | undefined {
   const entry = readMap()?.entries[credentialId]
   return entry?.rpId === rpId ? entry.userHandle : undefined
+}
+
+/** What this browser recorded of the authenticator holding the passkey for a pubkey. */
+export type AuthenticatorRecord = Pick<
+  StoredEntry,
+  "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports"
+>
+
+/** The authenticator this browser recorded for the passkey holding `pubkeyHex`, if it ever held one. */
+export function authenticatorFor(pubkeyHex: string): AuthenticatorRecord | undefined {
+  const key = normalKey(pubkeyHex)
+  return Object.values(readMap()?.entries ?? {}).find(
+    (e) => typeof e?.pubkey === "string" && normalKey(e.pubkey) === key,
+  )
 }
 
 /** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */

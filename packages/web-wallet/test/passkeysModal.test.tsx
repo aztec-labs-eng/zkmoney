@@ -5,8 +5,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
+  IconCircle: () => null,
+  RowChevron: () => null,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
+  ),
+  GlassCircleButton: ({ ariaLabel, onClick }: { ariaLabel?: string; onClick?: () => void }) => (
+    <button aria-label={ariaLabel} onClick={onClick} />
+  ),
+  StatusPill: ({ label }: { label: string }) => <span data-pill>{label}</span>,
+  SettingsRow: ({
+    className,
+    label,
+    description,
+    trailing,
+  }: {
+    className?: string
+    label: string
+    description?: React.ReactNode
+    trailing?: React.ReactNode
+  }) => (
+    <div className={className}>
+      <span data-label>{label}</span>
+      {description && <span data-description>{description}</span>}
+      {trailing}
+    </div>
   ),
 }))
 
@@ -25,6 +48,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: h.contractService }),
   useAztecContext: () => ({ obsidionWallet: h.obsidionWallet }),
+  useAccountContext: () => ({ setObsidionAccount: () => {} }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
@@ -86,13 +110,10 @@ async function mount() {
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
-const rows = () => [...container.querySelectorAll(".ww-addresses__row")]
-const labels = () => rows().map((el) => el.querySelector(".ww-addresses__label")?.textContent)
-const fingerprints = () => rows().map((el) => el.querySelector("code")?.textContent)
+const rows = () => [...container.querySelectorAll(".ww-passkeys__row")]
+const labels = () => rows().map((el) => el.querySelector("[data-label]")?.textContent)
 const signsHere = () =>
-  rows().map(
-    (el) => el.querySelector(".ww-addresses__chain")?.textContent === "Signs on this device",
-  )
+  rows().map((el) => el.querySelector("[data-pill]")?.textContent === "Signed in with")
 
 beforeEach(() => {
   h.identity = { address: L2_ADDRESS }
@@ -124,9 +145,9 @@ describe("PasskeysModal", () => {
     })
     h.sessionKeys.mockResolvedValue(sessionWith(backupKey))
     await mount()
-    expect(labels()).toEqual(["Sign-up passkey", "Backup passkey"])
-    expect(fingerprints()).toEqual([pubkeyOf(rootKey).slice(0, 8), pubkeyOf(backupKey).slice(0, 8)])
+    expect(labels()).toEqual(["Sign-up", "Backup"])
     expect(signsHere()).toEqual([false, true])
+    expect(container.textContent).not.toContain(pubkeyOf(rootKey).slice(0, 8))
     expect(h.generationAddresses).toHaveBeenCalledWith(h.config, `0x${pubkeyOf(backupKey)}`)
     expect(h.addressesFor).toHaveBeenCalledWith(MSK, L2_ADDRESS)
     expect(h.resolveOxideIdentity).toHaveBeenCalledWith(
@@ -181,6 +202,7 @@ describe("PasskeysModal", () => {
       .mockReturnValueOnce(new Promise((resolve) => (landFirst = resolve)))
       .mockReturnValueOnce(new Promise((resolve) => (landSecond = resolve)))
     const wallet = h.obsidionWallet
+    h.sessionKeys.mockResolvedValue(sessionWith(key(0x20)))
     await mount()
     // The wallet changes under the open modal: a second read starts and the first is stale.
     h.obsidionWallet = {}
@@ -191,7 +213,7 @@ describe("PasskeysModal", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
     landFirst({ entries: [{ key: key(0x10), metadata: ROOT_METADATA }], authKeyCount: 1 })
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-    expect(fingerprints()).toEqual([pubkeyOf(key(0x20)).slice(0, 8)])
+    expect(signsHere()).toEqual([true])
     h.obsidionWallet = wallet
   })
 

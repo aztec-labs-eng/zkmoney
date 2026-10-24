@@ -56,10 +56,19 @@ export function TransferScannerMount(): null {
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
 
+  // Built for the account the page runs on: its balance is read and cached under its address.
   useEffect(() => {
     const identity = loadWalletIdentity()
     const networkId = getActiveNetworkId()
-    if (!tokenService || !obsidionWallet || !identity || !networkId || !currentNetwork) return
+    if (
+      !tokenService ||
+      !obsidionWallet ||
+      !obsidionAccount ||
+      !identity ||
+      !networkId ||
+      !currentNetwork
+    )
+      return
 
     const transactionStore = TransactionStorage.get(webStorage)
     const stopReconciler = startRequestFulfillmentReconciler(
@@ -109,7 +118,7 @@ export function TransferScannerMount(): null {
           if (!disposed)
             trackRetry = setTimeout(() => trackSavings(account), SAVINGS_LOOKUP_RETRY_MS)
         })
-    if (obsidionAccount) trackSavings(obsidionAccount)
+    trackSavings(obsidionAccount)
 
     const build = async (): Promise<void> => {
       if (disposed || built || building) return
@@ -121,7 +130,7 @@ export function TransferScannerMount(): null {
           source: createWalletSyncSource({
             readBalances: async () => {
               const balances: WalletBalances = {
-                [token.address]: await tokenService.readBalanceAssumingSynced(),
+                [token.address]: await tokenService.readBalanceAssumingSynced(obsidionAccount),
               }
               // Another token's failed read leaves Main's balance standing; the next tick retries it.
               for (const [address, service] of alsoRead) {
@@ -151,7 +160,7 @@ export function TransferScannerMount(): null {
             store: BalanceStorage.get(webStorage),
             scope: balanceScope(
               currentNetwork.type,
-              tokenService.account.getCompleteAddress().toString(),
+              obsidionAccount.getCompleteAddress().toString(),
             ),
             tokenAddress: token.address,
           },
@@ -228,7 +237,7 @@ export function TransferScannerMount(): null {
       built?.release()
       stopReconciler()
     }
-  }, [tokenService, obsidionWallet, currentNetwork, contractService])
+  }, [tokenService, obsidionWallet, obsidionAccount, currentNetwork, contractService])
 
   return null
 }

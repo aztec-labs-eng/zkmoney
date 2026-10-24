@@ -86,8 +86,7 @@ export const fundCopy = {
   approvalsValue: (now: number, moves: number) => `${now} now, then ${moves} to move your balance`,
   takes: "Takes",
   takesValue: "Up to 40 minutes",
-  tabCanClose: "You can close this tab while it waits.",
-  noCancel: "You cannot cancel once the funding is sent.",
+  afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
   fund: "Fund and continue",
 }
 
@@ -114,21 +113,18 @@ export const panelCopy = {
   notCancellable:
     "This attempt cannot be dropped: money may have reached its deposit address. Keep this browser.",
   routeNotLive: "Not available on this network yet",
-  /** The record reached a step this version does not run. */
-  notYet:
-    "This version cannot finish the backup yet. Keep this browser; the next one continues from here.",
   declined: "The passkey request was closed or timed out.",
 }
 
 /**
  * What each attention state says and what the user can do about it from here. Once funded, only
- * the settlement can move the attempt on, so a funded state offers no action; dropping the attempt
- * is offered only where the flow allows it.
+ * the settlement can move the attempt on, so a funded state offers no action beyond running a
+ * paused move again; dropping the attempt is offered only where the flow allows it.
  */
 export function attentionCopy(
   reason: BackupRotationAttention,
   record: BackupRotationRecord,
-): { line: string; actions: ("checkAgain" | "cancel" | "startOver")[] } {
+): { line: string; actions: ("checkAgain" | "retry" | "cancel" | "startOver")[] } {
   switch (reason) {
     case "stranded":
       return {
@@ -154,7 +150,7 @@ export function attentionCopy(
     case "move":
       return {
         line: "Part of your balance could not be moved yet. It stays yours on your previous account.",
-        actions: [],
+        actions: ["retry"],
       }
     default:
       return unknownReason(reason)
