@@ -57,6 +57,8 @@ export const BOOT_ORDER = {
   /** The resolver payment watcher: L1 polls and address derivation, no PXE work. */
   resolverPayments: "notes",
   withdrawalRescan: "restore",
+  /** The account's rows in retired rollups' databases: each opened whole, beside the first sync. */
+  historicActivity: "restore",
   paylinkRescan: "settled",
   migrationProbe: "settled",
   /** A fresh device's search for registration addresses it has no record of. */

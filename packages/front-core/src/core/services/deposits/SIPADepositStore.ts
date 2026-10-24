@@ -203,7 +203,7 @@ export interface SIPADepositRecord {
   walletImageUrl?: string
 }
 
-const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
+export const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
 const KEY_OBSERVED_THROUGH = "@obsidion/sipa-deposits/observed-through/"
 
 const cursorKey = (portal: Address, recipient: string) =>

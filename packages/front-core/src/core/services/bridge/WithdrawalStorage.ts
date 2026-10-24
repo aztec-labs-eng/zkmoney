@@ -24,7 +24,7 @@ import {
 import { RecordStorage } from "./RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
-const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
+export const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
 /** What a burn's recovery data says it paid: the executor, and that executor's fee. */
 export interface BurnExecutor {
