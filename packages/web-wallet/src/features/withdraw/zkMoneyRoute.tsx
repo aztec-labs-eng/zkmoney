@@ -11,7 +11,7 @@ import { ScreeningNotice, type useScreenedAddress } from "../../ui/screening"
 import { Banner, Eyebrow, FrozenExitCard, Lead, Step, Title } from "./frozenExitParts"
 import type { ZkMoneyExitStage } from "./zkMoneyExit"
 
-const step = (n: number) => `WITHDRAW · STEP ${n} OF 3`
+export const zkStep = (n: number) => `WITHDRAW · STEP ${n} OF 3`
 
 export function ZkMoneyRoute(props: {
   destination: string
@@ -104,7 +104,7 @@ export function ZkMoneyProgress({ stage, to }: { stage: ZkMoneyExitStage; to: Ad
           body="Leaving now restarts the withdrawal."
         />
         <Spinner size={40} />
-        <Eyebrow>{step(2)}</Eyebrow>
+        <Eyebrow>{zkStep(2)}</Eyebrow>
         <Title>Preparing your withdrawal</Title>
         <Lead>We are building your proof on this device. Nothing has moved yet.</Lead>
         <p className="ww-sheet__note">When this finishes it is safe to close the app.</p>
@@ -117,7 +117,7 @@ export function ZkMoneyProgress({ stage, to }: { stage: ZkMoneyExitStage; to: Ad
         title="Safe to close the app"
         body="We will finish in the background. Come back any time."
       />
-      <Eyebrow>{step(3)}</Eyebrow>
+      <Eyebrow>{zkStep(3)}</Eyebrow>
       <Title>Sending your funds</Title>
       <Lead>Your signature is in and the transaction is on its way.</Lead>
       <ol className="ww-frozen-exit__box ww-frozen-exit__steps">
