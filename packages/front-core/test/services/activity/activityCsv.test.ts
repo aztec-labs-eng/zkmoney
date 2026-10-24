@@ -195,7 +195,6 @@ const DEPOSIT_KINDS: Record<
 > = {
   "deposit": [{}, {}, "Deposit"],
   "registration": [{}, { intent: "registration" }, "Name registration"],
-  "metadata": [{}, { intent: "metadata" }, "Upgrade in"],
   "user-op": [{}, { intent: "user-op" }, "Backup passkey added"],
   "request": [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
   "migration": [

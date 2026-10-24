@@ -6,6 +6,7 @@ import {
   deploymentSipaRoute,
   sipaIntentName,
   sipaRecordIntent,
+  sipaRecordIntentOf,
   sipaRecordRoute,
   sipaRouteKey,
 } from "../../src/oxide/sipaRoute"
@@ -32,8 +33,15 @@ describe("sipaRoute", () => {
   it("maps a record's intent to the factory intent its address commits to", () => {
     expect(sipaRecordIntent(undefined)).toBe(SipaIntent.Deposit)
     expect(sipaRecordIntent("registration")).toBe(SipaIntent.Registration)
-    expect(sipaRecordIntent("metadata")).toBe(SipaIntent.UpdateMetadata)
     expect(sipaRecordIntent("user-op")).toBe(SipaIntent.UserOp)
+  })
+
+  it("records a factory intent only when the wallet pays it", () => {
+    expect(sipaRecordIntentOf(SipaIntent.Deposit)).toBeUndefined()
+    expect(sipaRecordIntentOf(SipaIntent.Registration)).toBe("registration")
+    expect(sipaRecordIntentOf(SipaIntent.UserOp)).toBe("user-op")
+    expect(sipaRecordIntentOf(SipaIntent.UpdateMetadata)).toBeNull()
+    expect(sipaRecordIntentOf(SipaIntent.None)).toBeNull()
   })
 
   it("settles a user operation on the fee token's row, whatever token funds it", () => {

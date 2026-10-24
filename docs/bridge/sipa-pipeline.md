@@ -31,9 +31,9 @@ Verified against the vendored Oxide contracts at the current pin.
 
 ### Subjects
 
-A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, metadata-update addresses and resolver payments. Sources add subjects to `SIPADepositStore`. They never read L1 themselves.
+A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, user-operation addresses and resolver payments. Sources add subjects to `SIPADepositStore`. They never read L1 themselves.
 
-Several addresses can share one commitment: a registration and the upgrade that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
+Several addresses can share one commitment: a registration and the user operation that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
 
 ### One observation per tick
 
@@ -80,7 +80,7 @@ flowchart TD
   end
   E --> P
   R --> P
-  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its upgrade address"]
+  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its user-op candidates"]
   P --> W{"window per SIPA"}
   W -->|no observedFrom| B["backfill: history start → head"]
   W -->|rescanFrom| X["rescan: its missed window → head"]
@@ -95,7 +95,7 @@ flowchart TD
   end
   M["one Multicall3: balances + ETH"] --> A
   O --> A["attribute each deposit to the SIPA that sent tokens in its tx;<br/>outflows with no deposit are recoveries"]
-  A --> Q["finish: resolve intent (upgrade swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
+  A --> Q["finish: resolve intent (user op swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
   Q --> N["one batched nullifier lookup per row L2 token<br/>for every unclaimed sweep"]
   N -->|spent| WR
   N --> C{"sweep claimable?"}
