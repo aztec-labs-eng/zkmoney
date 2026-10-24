@@ -55,6 +55,7 @@ export function FrozenExitScreen() {
   const [destination, setDestination] = useState("")
   const [summary, setSummary] = useState<Summary>()
   const [scan, setScan] = useState(0)
+  const [scanFailed, setScanFailed] = useState(false)
   const [stage, setStage] = useState<L1ExitStage | "proving">()
   const [sent, setSent] = useState<{ refunded: bigint; hashes: Hex[] }>()
   const [done, setDone] = useState<Done>()
@@ -66,10 +67,15 @@ export function FrozenExitScreen() {
     if (!chain || !portalFrozen) return
     let live = true
     setSummary(undefined)
+    setScanFailed(false)
     frozenExitRuntime(chain)
       .then(frozenExitSummary)
       .then((s) => live && setSummary(s))
-      .catch((e) => live && showReportableError(e, "withdraw:frozen-scan"))
+      .catch((e) => {
+        if (!live) return
+        setScanFailed(true)
+        showReportableError(e, "withdraw:frozen-scan")
+      })
     return () => {
       live = false
     }
@@ -182,6 +188,8 @@ export function FrozenExitScreen() {
                     ? "Waiting for network"
                     : summary
                     ? usdAtomicFloor(summary.refundable)
+                    : scanFailed
+                    ? "Couldn't find your funds"
                     : "Finding your funds…"
                 }
               />
@@ -205,6 +213,16 @@ export function FrozenExitScreen() {
                 <p>Funds leave zk.money for good once sent.</p>
               </div>
             </div>
+            {!working && sent && (
+              <>
+                <p className="ww-sheet__note">
+                  {usdAtomicFloor(sent.refunded)} already sent. Withdraw again to send the rest.
+                </p>
+                {sent.hashes.map((hash) => (
+                  <HashRow key={hash} label="Transaction ID" hash={hash} url={l1TxUrl(hash)} />
+                ))}
+              </>
+            )}
             {working ? (
               <>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -216,6 +234,12 @@ export function FrozenExitScreen() {
                 </div>
                 <p className="ww-sheet__note">Keep zk.money open until funds are sent.</p>
               </>
+            ) : scanFailed ? (
+              <PrimaryGradientButton
+                title="Try again"
+                onClick={() => setScan((n) => n + 1)}
+                style={{ width: "100%", height: 48 }}
+              />
             ) : (
               <PrimaryGradientButton
                 title="Confirm withdrawal"
