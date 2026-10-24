@@ -4,7 +4,7 @@ title: Playground deployments
 
 # Playground deployments
 
-Playground is an independent environment for multiple wallet deployments. `playground/migr-a` owns its wallet, backend workloads, databases, secrets, config profiles, contract deployment namespace, and recovery state. Deployments share playground's VPC, ALB, ECS cluster, ECR repositories, RDS server, and bastion. Playground never reads actual dev's foundation. Existing `dev`, `staging`, and `prod` targets retain their deployment behavior.
+Playground is an independent environment for multiple wallet deployments. `playground/migr-a` owns its wallet, backend workloads, databases, secrets, config profiles, contract deployment namespace, and recovery state. Deployments share playground's VPC, ALB, ECS cluster, ECR repositories, RDS server, and bastion. Playground never reads actual dev's foundation. Existing `dev`, `staging`, and `prod` targets retain their resource and secret namespaces.
 
 Playground runs one account-service task at 0.5 vCPU / 1 GiB per deployment, with no OIDC cron, analytics API, WAF, dashboards, alarms, Container Insights, or RDS monitoring exports. The shared database is single-AZ `db.t4g.micro` with 20 GiB storage capped at 20 GiB; the bastion is `t4g.nano`. Basic service logs remain available. Wallet analytics, feedback, and error-report uploads are disabled. JWK refresh is manual when OAuth tests need it.
 
@@ -23,7 +23,7 @@ Deployment names are lowercase slugs of 1–8 characters, beginning with a lette
 | Terraform state key | `iac/envs/plyg/deployments/migr-a/terraform.tfstate` |
 | Databases and login roles | `plyg_migr_a_account_service`, `plyg_migr_a_zkmoney_api` |
 
-`Deploy Playground` (`deploy-plyg.yml`) takes the deployment name, Oxide manifest URL, Portal, and manifest Aztec version (`v5`). The selected source branch must match the generation input. The optional `node_url` overrides the `playground` GitHub environment's `PLYG_V5_NODE_URL` variable. Preparation resolves the node once and passes that URL to contract deployment, profile publication, and the wallet build. Backend services read it from their selected config profile version. Set either the override or the shared default; an unresolved node stops preparation before AWS access.
+`Deploy Playground` (`deploy-plyg.yml`) takes the deployment name, Oxide manifest URL, Portal, and manifest Aztec version (`v5`). The selected source branch must match the generation input. The optional `node_url` overrides the configured playground node default. `PLYG_V5_NODE_URL` remains a fallback when SSM does not supply one. Preparation resolves the node once and passes that URL to contract deployment, profile publication, and the wallet build. Backend services read it from their selected config profile version. Set either the override or the shared default; an unresolved node stops preparation before infrastructure or contract deployment.
 
 The optional `susds_portal` input (`SUSDS_PORTAL` for workstation commands) selects the sUSDS Portal from that same Oxide manifest. The resolver creates its asset entry, and profile publication pins the selected entry's commit alongside the primary DAI asset. Omit it for a DAI-only deployment without Savings.
 
@@ -38,28 +38,30 @@ Use Node 24, pnpm 9.14.4, Terraform 1.10 or newer, AWS CLI, and the normal contr
 1. Use the existing dev AWS account and state bucket; do not apply the actual dev application root for playground bring-up.
 2. Apply `iac/accounts/dev` from a workstation using `AWS_PROFILE=zkmoney-dev`. Its existing state is `zkmoney-tfstate-dev` / `iac/envs/dev/accounts/terraform.tfstate`. The root owns the `plyg.zk.money` zone and playground deployment role alongside the dev account setup, reusing its GitHub OIDC provider.
 3. Delegate `plyg.zk.money` to the `plyg_name_servers` output through the usual DNS administration process.
-4. Create GitHub environment `playground`, allowing the v5 deployment branch. Set secret `AWS_DEPLOY_ROLE_PLYG` from the account root's `plyg_deploy_role_arn` output and variable `PLYG_V5_NODE_URL` to the shared v5 testnet endpoint. Optional account/state overrides are `PLYG_AWS_ACCOUNT_ID`, `PLYG_AWS_REGION`, and `PLYG_STATE_BUCKET` for workstation commands; workflows use the account and state-bucket variables in this environment. Configure the ordinary shared build settings, including `WEB_WALLET_L1_RPC_URL`, optional node API credentials, Google client ID, and screening settings. Deployment domains and profiles are derived from the deployment name; the workflow supplies the protocol selection and optional node override.
+4. Create GitHub environment `playground` for the v5 and v6 source branches. Set secret `AWS_DEPLOY_ROLE_PLYG` from the account root's `plyg_deploy_role_arn` output. Configure shared credentials and settings in SSM as described in [Secrets](../iac/secrets/README.md#playground-deployments). The existing `PLYG_V5_NODE_URL` variable remains an optional endpoint default. Optional account/state overrides are `PLYG_AWS_ACCOUNT_ID`, `PLYG_AWS_REGION`, and `PLYG_STATE_BUCKET` for workstation commands; workflows use the account and state-bucket variables in this environment. Deployment domains and profiles are derived from the deployment name; the workflow supplies the protocol selection and optional node override.
 5. Run `Deploy Playground Shared` (`deploy-plyg-shared.yml`), review its plan, and dispatch with `plan_only=false` to apply. Its state is `iac/envs/plyg/foundation/terraform.tfstate`. It publishes non-secret outputs under `/obsidion/plyg/facts/foundation`.
 
 The `iac/playground/shared` root directly owns the shared resources. Each deployment's `iac/playground/app` state consumes those outputs and owns its application resources. The dev application does not need to be deployed for playground to work. Shared module address changes use explicit `moved` blocks, so normal plans for existing tiers preserve their AWS identities.
 
 ## Deploy a deployment
 
-Seed independent deployment secrets using the existing dev secret surface:
+Populate playground's shared defaults once as described in [Secrets](../iac/secrets/README.md#playground-deployments). Dispatch `Deploy Playground` with the deployment name and protocol selection. A full deployment resolves secrets, creates missing application infrastructure and its database, deploys contracts, publishes the profile, and builds and deploys the backend and wallet. First infrastructure and generation setup are detected automatically. The wallet bakes the version published by this run while its runtime URL follows `current.json`.
+
+To prepare a deployment without deploying application code:
 
 ```sh
-AWS_PROFILE=zkmoney-dev iac/scripts/seed-secrets.sh playground/migr-a
+AWS_PROFILE=zkmoney-dev pnpm deployctl target prepare --target playground/migr-a
 ```
 
-Dispatch `Deploy Playground` from the v5 source branch with your deployment and protocol inputs. For its first infrastructure apply, select infra only and `bootstrap_infra=true`. Then run `iac/scripts/rds-bootstrap.sh` on playground's bastion with `TIER=playground`, `TARGET_DEPLOYMENT=migr-a`, `AWS_REGION=eu-west-2`, and the RDS endpoint, port, and master-secret ARN from the deployment root's outputs. This creates independent databases and roles and writes their own DATABASE_URL parameters. Fund and authorize this deployment's deploy credentials through the usual procedure.
-
-Deploy infra, contracts, and backend with `bootstrap_generation=true`, initially leaving web off so the first profile exists before the wallet build. Then deploy the wallet. Subsequent normal deployments use the existing phase graph and profile promotion. Backend images remain immutable source-commit tags in playground's shared ECR repository; runtime profiles and secrets distinguish deployments.
+Subsequent deployments refresh shared defaults, preserve explicit overrides and saved generated values, and retain database and contract recovery state. Database setup runs through the shared bastion. The shared funding key must already be funded. GitHub serializes playground deployments; coordinate workstation runs with that queue. Partial deployments retain their selected phases and require any skipped prerequisites to exist. Backend images remain immutable source-commit tags in playground's shared ECR repository; runtime profiles and secrets distinguish deployments.
 
 Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION=v5`, `OXIDE_MANIFEST_URL`, and `OXIDE_PORTAL` with `AWS_PROFILE=zkmoney-dev`. Set `PLYG_V5_NODE_URL` as the shared node default or `NODE_URL` as an override; workstation commands do not fetch GitHub environment variables. `pnpm deployctl target resolve --target playground/migr-a` prints the derived identity. Use the normal root builds and `.github/scripts/build-target-wallet.sh playground/migr-a` before a workstation wallet publish.
 
-## Planned v6 companion
+## Same-origin migration
 
-Same-origin v5-to-v6 migration is a goal for these deployments. The v6 deployment workflow, active-node selection, archive-node configuration, and profile-lineage wiring belong to a companion change after the v5 support lands. Keep each deployment's published v5 profiles, artifacts, recovery files, backend data, browser state, and passkeys for that rehearsal. The intended test upgrades A at the same origin while B remains on v5, then exercises migration and interrupted/reloaded recovery without clearing browser storage.
+Deploy and fund a v5 wallet using the v5 workflow on `next`. Then deploy v6 with the same deployment name, its v6 Oxide selection, active node, and v5 archive endpoint. The origin, passkey RP, backend data, generated secrets, and infrastructure state remain the same. Generation-specific config profiles and contract recovery state stay separate. The first v6 profile captures an immutable reference to that deployment's promoted v5 profile when present; a fresh deployment starts without a predecessor. Later publishes retain the captured reference.
+
+Reload without clearing browser storage or passkeys. Exercise DAI and Savings migration and interrupted/reloaded recovery; leave another deployment on v5 as a control. Retain the v5 profiles, artifacts, and recovery files. The v6 build ships the existing pinned v5 source-generation bundle and refund circuits. A successful deployment does not establish that a funded browser migration passed.
 
 ## Operator responsibility and verification
 

@@ -24,8 +24,10 @@ test("the build wrapper uses the playground node default or override instead of 
     for (const file of [
       ".github/scripts/build-target-wallet.sh",
       ".github/scripts/target-env.sh",
+      ".github/scripts/playground-env.sh",
       "packages/tooling/deployctl/src/target.ts",
       "packages/tooling/deployctl/src/cli.ts",
+      "packages/tooling/deployctl/src/playground.ts",
     ]) {
       mkdirSync(dirname(join(root, file)), { recursive: true })
       cpSync(join(repository, file), join(root, file))
@@ -38,6 +40,13 @@ test("the build wrapper uses the playground node default or override instead of 
       `#!${process.execPath}\n(await import("node:fs")).writeFileSync("build-env.json", JSON.stringify(process.env))\n`,
     )
     chmodSync(join(root, "bin/pnpm"), 0o755)
+    write("bin/aws", `#!${process.execPath}\n
+const args = process.argv.slice(2)
+const input = JSON.parse((await import('node:fs')).readFileSync(args[args.indexOf('--cli-input-json') + 1].slice(7), 'utf8'))
+const values = { 'common/AZTEC_NODE_URL': process.env.SAVED_NODE, 'common/L1_RPC_URL': 'https://l1.example.com' }
+console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]) => ({Name: input.Path + key, Value}))}))
+`)
+    chmodSync(join(root, "bin/aws"), 0o755)
     const env = {
       ...process.env,
       PATH: `${root}/bin:${process.env.PATH}`,
@@ -54,7 +63,7 @@ test("the build wrapper uses the playground node default or override instead of 
       const built = spawnSync(
         "bash",
         [".github/scripts/build-target-wallet.sh", "playground/abcdefgh"],
-        { cwd: root, env: { ...env, NODE_URL: nodeUrl }, encoding: "utf8" },
+        { cwd: root, env: { ...env, NODE_URL: nodeUrl, SAVED_NODE: nodeUrl || env.PLYG_V5_NODE_URL }, encoding: "utf8" },
       )
       assert.equal(built.status, 0, built.stderr)
       return JSON.parse(readFileSync(join(root, "build-env.json"), "utf8"))

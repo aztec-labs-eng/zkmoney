@@ -18,15 +18,7 @@
 # `pnpm deployctl all deploy --promote` remains the workstation-parity path; each job here drives
 # the same layer scripts it does.
 #
-# The web build bakes the tier's config profile (fetched from WEB_WALLET_CONFIG_PROFILE_URL) into
-# the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
-# publishes the document. Two consequences. A run that also ships a slice layer bakes the version
-# being moved off — the fallback is one deploy behind until build-web bakes the run's composed
-# document instead of the store. And for a generation with no current.json yet — a
-# MANIFEST_AZTEC_VERSION bump, or a tier's first stand-up — dispatch once with web_wallet unticked
-# and bootstrap_generation ticked (publishes and promotes the document, with an artifact closure
-# holding only that deployment's classes), then once with only web_wallet ticked; a run that
-# forgets fails at build-web and publishes nothing.
+# Playground builds bake this run's published version while their runtime URL follows current.
 
 name: Deploy zkMoney
 
@@ -220,7 +212,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
-      node_url: ${{ steps.node.outputs.node_url }}
+      node_url: ${{ steps.target.outputs.node_url }}
       previous_generation_profile: ${{ steps.current-pointer.outputs.previous_generation_profile }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -228,17 +220,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24.22.1"
-
-      - name: Resolve playground node URL
-        if: startsWith(inputs.target, 'playground/')
-        id: node
-        env:
-          PLYG_V5_NODE_URL: ${{ vars.PLYG_V5_NODE_URL }}
-        run: |
-          source .github/scripts/target-env.sh "${REQUESTED_TARGET}"
-          : "${NODE_URL:?Set node_url or the playground variable PLYG_V5_NODE_URL}"
-          printf 'NODE_URL=%s\n' "$NODE_URL" >> "$GITHUB_ENV"
-          printf 'node_url=%s\n' "$NODE_URL" >> "$GITHUB_OUTPUT"
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -249,7 +230,9 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
+        id: target
         env:
+          PLYG_V5_NODE_URL: ${{ vars.PLYG_V5_NODE_URL }}
           DEPLOY_INFRA: ${{ inputs.infra }}
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           DEPLOY_BACKEND: ${{ inputs.backend }}
@@ -259,7 +242,14 @@ jobs:
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
-        run: .github/scripts/deploy-gates.sh "${REQUESTED_TARGET}"
+        run: |
+          .github/scripts/deploy-gates.sh "${REQUESTED_TARGET}"
+          if [[ "$REQUESTED_TARGET" = playground/* ]]; then
+            source .github/scripts/playground-env.sh "${REQUESTED_TARGET}"
+            source .github/scripts/target-env.sh "${REQUESTED_TARGET}"
+            printf 'NODE_URL=%s\n' "$NODE_URL" >> "$GITHUB_ENV"
+            printf 'node_url=%s\n' "$NODE_URL" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Verify the artifact-history base
         if: inputs.infra && inputs.contracts
@@ -294,6 +284,14 @@ jobs:
             export TF_VAR_zkmoney_api_track_deployed_image=false
           fi
           packages/tooling/deployctl/bin/deployctl infra deploy --target "${REQUESTED_TARGET}"
+
+      - name: Prepare playground database
+        if: startsWith(inputs.target, 'playground/') && inputs.infra
+        run: node packages/tooling/deployctl/src/playground.ts database "${REQUESTED_TARGET}"
+
+      - name: Check playground database
+        if: startsWith(inputs.target, 'playground/') && inputs.backend
+        run: node packages/tooling/deployctl/src/playground.ts check-database "${REQUESTED_TARGET}"
 
       # Read the service list after a first tier apply has published its facts.
       - name: Check the tier's service set
@@ -553,13 +551,14 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 2c: build the web wallet bundle ───────────────────────────────────
-  # Credential-free but environment-gated: WEB_WALLET_* vars/secrets are environment-scoped
-  # (staging / production hold different values). Independent of the contracts job so a
-  # contracts-less run can still ship the wallet.
+  # Playground reads its resolved build settings from SSM and bakes the published version.
   build-web:
     name: Build web wallet (${{ inputs.target }})
-    needs: [prepare, toolchain]
-    if: inputs.web_wallet
+    needs: [prepare, toolchain, publish-profile]
+    if:
+      ${{ !cancelled() && inputs.web_wallet && needs.prepare.result == 'success' &&
+      needs.toolchain.result == 'success' && (!(inputs.infra && inputs.contracts) ||
+      needs['publish-profile'].result == 'success') }}
     runs-on: ubuntu-latest
     environment:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
@@ -571,6 +570,7 @@ jobs:
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      CONFIG_VERSION: ${{ needs['publish-profile'].outputs.version }}
     timeout-minutes: 60
     steps:
       # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
@@ -586,7 +586,6 @@ jobs:
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
           if [[ "$REQUESTED_TARGET" = playground/* ]]; then
-            [ -n "$S_L1" ] || { echo "::error::WEB_WALLET_L1_RPC_URL is unset"; exit 1; }
             exit 0
           fi
           missing=""
@@ -615,6 +614,12 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
 
       - uses: ./.github/actions/setup-pnpm
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        if: startsWith(inputs.target, 'playground/')
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PLYG }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -700,7 +705,7 @@ jobs:
   # newer than that image is exactly what strands it.
   publish-profile:
     name: Publish profile (${{ inputs.target }})
-    needs: [prepare, toolchain, build-images, contracts, build-web]
+    needs: [prepare, toolchain, build-images, contracts]
     # Runs on every run that ticks both slices, backend or not: the artifact release and the
     # version it pins are one publication, and finalize only ever promotes what this wrote. Only a
     # contracts run authors the oxide pointer, so only such a run can hand the roll a version whose
@@ -709,7 +714,7 @@ jobs:
     if:
       ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' &&
       (!inputs.backend || needs.build-images.result == 'success') && needs.contracts.result ==
-      'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+      'success' }}
     runs-on: ubuntu-latest
     environment:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&

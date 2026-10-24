@@ -42,7 +42,7 @@ export function adminAccountArtifactSource(): CompiledArtifactSource {
   }
 }
 
-/** The promoted base whose closure this release carries forward; absent only for a generation with no history. */
+/** Published artifact history carried into this release; absent for a generation with no history. */
 export interface ArtifactHistory {
   profile: ConfigProfile
   manifestBody: string
