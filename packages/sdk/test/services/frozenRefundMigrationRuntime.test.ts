@@ -140,6 +140,42 @@ describe("FrozenRefundMigrationRuntime", () => {
     ).rejects.toThrow("A frozen refund selection spans payment links")
   })
 
+  it("refunds to the plain executor, or to an executor call the destination builds", async () => {
+    const escrow = {
+      owner: { address: AztecAddress.fromBigIntUnsafe(0xan) },
+      resolveSpendMetadata: vi.fn(async () => ({ masterNullifierHidingKey: new Fr(1n) })),
+    }
+    h.frozenNotes.mockResolvedValue([{ provenNoteHash: new Fr(11), amount: new Fr(5n) }])
+    h.classify.mockResolvedValue({ kind: "spent", nullifier: new Fr(99) })
+    const { runtime: r, options } = runtime({ escrows: vi.fn(async () => [escrow]) })
+    const selection = { kind: "escrow-note" as const, ids: [new Fr(11).toString()] }
+    await r.build(selection, EthAddress.random().toString(), 1n)
+    expect(h.buildNotesRefund).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        executorCall: expect.objectContaining({ executor: options.executor }),
+      }),
+    )
+    const executorCall = {
+      executor: EthAddress.random(),
+      userPayload: Buffer.alloc(64, 1),
+      relayerPayload: Buffer.alloc(20, 2),
+    }
+    const built = await r.buildWithExecutor(selection, executorCall)
+    expect(h.buildNotesRefund).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ executorCall }),
+    )
+    expect(built.amount).toBe(5n)
+  })
+
+  it("checks the selection before the plain executor call", async () => {
+    const { runtime: r } = runtime()
+    await expect(
+      r.build({ kind: "note", ids: [] }, EthAddress.ZERO.toString(), 0n),
+    ).rejects.toThrow("Invalid frozen refund selection")
+  })
+
   it("never reads a failed payment link scan as empty, and does not memoize it", async () => {
     h.classify.mockResolvedValue({ kind: "spent", nullifier: new Fr(99) })
     const escrows = vi.fn().mockRejectedValueOnce(new Error("lane")).mockResolvedValue([])

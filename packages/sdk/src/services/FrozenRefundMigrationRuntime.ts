@@ -20,7 +20,10 @@ import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { InboxMessageSource } from "@oxide/oxide-client/inbox_sibling_path.js"
-import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal.js"
+import {
+  buildPlainExecutorCall,
+  type PlainExecutorCall,
+} from "@oxide/oxide-lib/plain_withdrawal.js"
 import {
   deriveRefundOwnerAddress,
   type RefundOwner,
@@ -497,7 +500,20 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     })
   }
 
-  async build({ kind, ids }: FrozenRefundSelection, recipient: Address, relayerTip: bigint) {
+  async build(selection: FrozenRefundSelection, recipient: Address, relayerTip: bigint) {
+    return this.prove(selection, () => this.executorCall(recipient, relayerTip), relayerTip)
+  }
+
+  /** Prove this selection to an executor call the caller builds, such as a migration executor. */
+  buildWithExecutor(selection: FrozenRefundSelection, executorCall: PlainExecutorCall) {
+    return this.prove(selection, () => executorCall, 0n)
+  }
+
+  private async prove(
+    { kind, ids }: FrozenRefundSelection,
+    executorCall: () => PlainExecutorCall,
+    relayerTip: bigint,
+  ) {
     const o = this.o
     const ctx = { portal: o.portal, chain: o.node, signer: o.teeSigner, l2Token: o.token.address }
     let amount: bigint
@@ -531,7 +547,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         throw new Error("Frozen refund cannot cover its relayer tip")
       const { buildRefundFrozenNotesPortalCalldata } = await refundCalldata()
       calldata = await buildRefundFrozenNotesPortalCalldata(ctx, {
-        executorCall: this.executorCall(recipient, relayerTip),
+        executorCall: executorCall(),
         notesToRefund: notes,
         owner: escrow?.owner ?? o.owner,
         resolveSpendMetadata: escrow?.resolveSpendMetadata ?? o.resolveSpendMetadata,
@@ -546,7 +562,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       if (relayerTip < 0n || amount <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
       const refund = {
-        executorCall: this.executorCall(recipient, relayerTip),
+        executorCall: executorCall(),
         amount,
         sharedSecretSalt: Fr.fromString(descriptor.sharedSecretSalt),
         l2Recipient: o.owner,
