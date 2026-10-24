@@ -17,6 +17,7 @@ import {
   DEPOSIT_SWEEP_FEE,
   METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
+  USER_OP_SWEEP_FEE,
   SipaIntent,
   deployForwardingTable,
   deploySIPAImplementations,
@@ -163,6 +164,7 @@ export interface DeploymentResultWithNitro {
   depositSIPAImplementation: Address
   registrationSIPAImplementation: Address
   updateMetadataSIPAImplementation: Address
+  userOpSIPAImplementation: Address
   portal: OxidePortalContract
   /** The L2 token the portal is bound to, and the immutables it was published with. */
   l2Token: AztecAddress
@@ -363,6 +365,7 @@ export async function deploySandboxOxidePortalStack(
             beneficiaryFee: 0n,
             sweepTip: METADATA_UPDATE_SWEEP_FEE,
           },
+          { intent: SipaIntent.UserOp, beneficiaryFee: 0n, sweepTip: USER_OP_SWEEP_FEE },
         ],
       },
     ],
@@ -371,6 +374,7 @@ export async function deploySandboxOxidePortalStack(
     depositSIPAImplementation,
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,
+    userOpSIPAImplementation,
   } = await deploySIPAImplementations(walletClient, publicClient, {
     sipaFactory,
     forwardingTable,
@@ -408,6 +412,7 @@ export async function deploySandboxOxidePortalStack(
     depositSIPAImplementation,
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,
+    userOpSIPAImplementation,
     portal,
     l2Token,
     immutables,

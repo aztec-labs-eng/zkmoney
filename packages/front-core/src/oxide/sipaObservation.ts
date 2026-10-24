@@ -8,6 +8,7 @@ import type { Address, Hex, PublicClient } from "viem"
 import {
   readPortalDeposits,
   readSipaBalancesMany,
+  readSweepEmitters,
   readTokenTransfers,
   type PortalDeposit,
   type TokenTransfer,
@@ -148,8 +149,31 @@ export async function observeSipas(
     byCommitment.set(key, [...(byCommitment.get(key) ?? []), s])
   }
   const strays: PortalDeposit[] = []
+  // Senders in a transaction whose Sweep logs could not be read: unobserved this pass.
+  const unread = new Set<string>()
+  // One sender swept the deposit. Several in one transaction are told apart by the Sweep log each
+  // emits: the deposit is the sender that emitted one (any contract can emit the log, so an emitter
+  // that is no sender proves nothing), a stray when no sender did, and left for the next pass, with
+  // its senders unobserved, when the receipt cannot be read.
   for (const deposit of [...deposits.values()].sort(byPosition)) {
-    const owner = ownerOf(deposit, byCommitment.get(deposit.recipientCommitment) ?? [], out)
+    const senders = sendersOf(deposit, byCommitment.get(deposit.recipientCommitment) ?? [], out)
+    let owner: string | undefined = senders[0]
+    if (senders.length > 1) {
+      const emitters = await readSweepEmitters(publicClient, deposit.txHash, deposit.index).catch(
+        (err: unknown) => {
+          logger.warn(
+            `[sipaObservation] could not read which SIPA swept deposit ${deposit.index}:`,
+            err,
+          )
+          return null
+        },
+      )
+      if (emitters === null) {
+        for (const key of senders) unread.add(key)
+        continue
+      }
+      owner = senders.find((key) => emitters.some((emitter) => emitter.toLowerCase() === key))
+    }
     if (!owner) {
       strays.push(deposit)
       continue
@@ -163,6 +187,7 @@ export async function observeSipas(
       txHash: deposit.txHash,
     })
   }
+  for (const key of unread) out.delete(key)
   for (const observed of out.values()) {
     const swept = new Set(observed.sweeps.map((s) => s.txHash.toLowerCase()))
     observed.recoveries = observed.outflows.filter((flow) => !swept.has(flow.txHash.toLowerCase()))
@@ -171,19 +196,19 @@ export async function observeSipas(
 }
 
 /**
- * The tracked SIPA a deposit swept: the one with that commitment that sent tokens in the deposit's
- * transaction, as every sweep does. Commitment alone is not enough: addresses that share a salt,
- * such as one name's registrations at two fees, share it.
+ * The tracked SIPAs with the deposit's commitment that sent tokens in its transaction, as every
+ * sweep does. Commitment alone is not enough: addresses that share a salt, such as one name's
+ * registrations at two fees, share it.
  */
-function ownerOf(
+function sendersOf(
   deposit: PortalDeposit,
   candidates: readonly SipaSubject[],
   observed: Map<string, SipaObserved>,
-): string | undefined {
+): string[] {
   const tx = deposit.txHash.toLowerCase()
   return candidates
     .map((s) => s.address.toLowerCase())
-    .find((key) => observed.get(key)?.outflows.some((flow) => flow.txHash.toLowerCase() === tx))
+    .filter((key) => observed.get(key)?.outflows.some((flow) => flow.txHash.toLowerCase() === tx))
 }
 
 function dedupe(subjects: readonly SipaSubject[]): SipaSubject[] {

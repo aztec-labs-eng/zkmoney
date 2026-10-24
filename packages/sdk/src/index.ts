@@ -19,6 +19,12 @@ export * from "./oxide/sipaPortalTerms.js"
 export * from "./oxide/deploymentTable.js"
 export * from "./oxide/proverTipQuote.js"
 export * from "./oxide/tipQuote.js"
+export {
+  assertBackupSweepProfitable,
+  quoteBackupSweep,
+  UnprofitableSweepError,
+  type BackupSweepQuote,
+} from "./oxide/l1OperationQuote.js"
 export type { PlainWithdrawalContext } from "./oxide/plainWithdrawal.js"
 export { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
 export * from "./email/index.js"

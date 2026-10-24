@@ -626,6 +626,21 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect(titles).not.toContain("Deposit complete")
     })
 
+    it("reports nothing for a backup passkey rotation's funding, which its settings panel follows", async () => {
+      producer.start()
+      feed.emit([
+        sipaDeposit({ phase: "resolved", intent: "user-op", amount: "0", endTime: undefined }),
+        sipaDeposit({
+          sipaAddress: "0x00000000000000000000000000000000000000Bb",
+          phase: "claimed",
+          intent: "user-op",
+          endTime: 1_200,
+        }),
+      ])
+      await producer.flush()
+      expect(notifications.list()).toEqual([])
+    })
+
     it("walks the real feed from the exit's release to the arrival to complete, one live row at a time", async () => {
       resetSingleton(ActivityFeed as unknown as { instance: ActivityFeed | null })
       resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })

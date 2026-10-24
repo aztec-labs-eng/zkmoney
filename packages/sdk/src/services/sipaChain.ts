@@ -137,18 +137,19 @@ export async function readTokenTransfers(
 }
 
 /**
- * The SIPA whose sweep made the portal deposit at `index` in `txHash`: the emitter of its `Sweep`
- * log. Undefined when the transaction holds no such sweep.
+ * Every contract that emitted a `Sweep` log for the portal deposit at `index` in `txHash`, in log
+ * order. The SIPA whose sweep made the deposit is among them, and so is any contract that chose to
+ * emit the same log: the caller keeps the one it can vouch for.
  */
-export async function readSweptSipa(
+export async function readSweepEmitters(
   publicClient: PublicClient,
   txHash: Hex,
   index: bigint,
-): Promise<Address | undefined> {
+): Promise<Address[]> {
   const { logs } = await publicClient.getTransactionReceipt({ hash: txHash })
   const sweeps = parseEventLogs({ abi: SIPAAbi, eventName: "Sweep", logs } as never) as unknown as {
     address: Address
     args: { index: bigint }
   }[]
-  return sweeps.find((log) => log.args.index === index)?.address
+  return sweeps.filter((log) => log.args.index === index).map((log) => log.address)
 }

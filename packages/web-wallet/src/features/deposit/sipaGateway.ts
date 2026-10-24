@@ -1540,6 +1540,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return this.serial(async () =>
       syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, msk, AztecAddress.fromStringUnsafe(recipient)),
+        adoptLegacyCursor: isSessionAccount(recipient),
         observeOnly: true,
       }),
     )
@@ -1629,6 +1630,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const result = await this.serial(async () =>
       syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, keys.msk, keys.account.getAddress()),
+        adoptLegacyCursor: true,
         tokenServiceFor: (l2Token) =>
           l2Token.toLowerCase() === pinnedL2Token
             ? Promise.resolve(tokenService)
@@ -1733,6 +1735,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
     return this.store.onListChanged(listener)
   }
+}
+
+/** A portal-wide observation cursor in storage belongs to the session account. */
+function isSessionAccount(recipient: string): boolean {
+  const address = loadWalletIdentity()?.address
+  return !!address && address.toLowerCase() === recipient.toLowerCase()
 }
 
 /**

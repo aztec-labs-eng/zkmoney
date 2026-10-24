@@ -26,9 +26,12 @@ import {
   type SipaDeployArgs,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
+  readForwardingTableRow,
   readSIPAImplementation,
+  SIPAFactoryAbi,
   SipaIntent as OxideSipaIntent,
   type DomainAuthArg,
+  type ForwardingTableRow,
   type R1InstallArg,
   type RegistrationIntent,
   type SignedTermsArg,
@@ -45,7 +48,8 @@ import {
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
+import { erc20Abi, keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
+import { chunkedContractEvents } from "./l1Logs.js"
 
 /**
  * An unset pointer reads as the zero address rather than reverting. Deriving over it yields an
@@ -82,6 +86,169 @@ export async function readRegistrationSIPAImplementation(
     OxideSipaIntent.Registration,
   )
   return requireBlessedImplementation(implementation, "registration")
+}
+
+/** The user-op implementation new SIPAs clone. */
+export async function readUserOpSIPAImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+): Promise<Address> {
+  const implementation = await readSIPAImplementation(
+    publicClient,
+    sipaFactory,
+    OxideSipaIntent.UserOp,
+  )
+  return requireBlessedImplementation(implementation, "user-op")
+}
+
+/**
+ * Every implementation the factory has blessed for `intent`, the one new SIPAs clone first. A bless
+ * replaces that one and keeps the earlier ones blessed, so a SIPA predicted on an earlier
+ * implementation still has code and still sweeps. Blesses are few and indexed, so the factory's
+ * whole history is one request where the RPC allows it. Where it does not, the read covers
+ * `fromBlock` to the head and misses an implementation blessed earlier and since replaced.
+ */
+export async function readBlessedImplementations(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  intent: OxideSipaIntent,
+  fromBlock = 0n,
+): Promise<Address[]> {
+  const [current, head] = await Promise.all([
+    readSIPAImplementation(publicClient, sipaFactory, intent),
+    publicClient.getBlockNumber(),
+  ])
+  const request = {
+    address: sipaFactory,
+    abi: SIPAFactoryAbi,
+    eventName: "ImplementationBlessed",
+    args: { intent },
+  }
+  const logs = (await publicClient
+    .getContractEvents({ ...request, fromBlock: 0n, toBlock: head } as never)
+    .catch(() => chunkedContractEvents(publicClient, request, fromBlock, head))) as {
+    args: { implementation: Address; intent: number | bigint }
+  }[]
+  const seen = new Set<string>()
+  const blessed: Address[] = []
+  const add = (implementation: Address) => {
+    if (/^0x0+$/i.test(implementation) || seen.has(implementation.toLowerCase())) return
+    seen.add(implementation.toLowerCase())
+    blessed.push(implementation)
+  }
+  add(current)
+  for (const { args } of logs) if (Number(args.intent) === intent) add(args.implementation)
+  return blessed
+}
+
+/**
+ * The intent a deployed clone was cloned for, as the factory derives it from the clone's own code
+ * and arguments: `None` for an address that is not one of its clones.
+ */
+export async function readSipaIntent(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  clone: Address,
+): Promise<OxideSipaIntent> {
+  return Number(
+    await publicClient.readContract({
+      address: sipaFactory,
+      abi: SIPAFactoryAbi,
+      functionName: "sipaIntentOf",
+      args: [clone],
+    }),
+  ) as OxideSipaIntent
+}
+
+/**
+ * The implementation a deployed clone delegates to, read from the clone's own code. The zero address
+ * for an address without a clone's code.
+ */
+export async function readSipaCloneImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  clone: Address,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: sipaFactory,
+    abi: SIPAFactoryAbi,
+    functionName: "cloneImplementation",
+    args: [clone],
+  })) as Address
+}
+
+/**
+ * `DepositSubsidy.$depositConfig()`: the profit the subsidy pays a relayer on top of the gas it
+ * prices (the sweep fee caps it), the most it pays for one sweep, and the least a sweep must credit
+ * on L2 to be paid at all.
+ */
+export interface DepositSubsidyConfig {
+  targetRelayerProfit: bigint
+  maxSubsidyPerOperation: bigint
+  minCreditedAmount: bigint
+}
+
+export async function readDepositSubsidyConfig(
+  publicClient: PublicClient,
+  depositSubsidy: Address,
+): Promise<DepositSubsidyConfig> {
+  const [targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount] =
+    (await publicClient.readContract({
+      address: depositSubsidy,
+      abi: DepositSubsidyAbi,
+      functionName: "$depositConfig",
+    })) as readonly [bigint, bigint, bigint]
+  return { targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount }
+}
+
+export type SweepRouteDeadReason =
+  | "the forwarding table has no row for the token and intent"
+  | "the subsidy pays no relayer profit"
+  | "the row's tip is zero, so the subsidy pays no relayer profit"
+  | "the subsidy's cap is zero"
+  | "the subsidy holds none of the token"
+
+export type SweepRouteLiveness =
+  | { live: true; row: ForwardingTableRow; config: DepositSubsidyConfig; balance: bigint }
+  | { live: false; reason: SweepRouteDeadReason }
+
+/**
+ * Whether a sweep of `token` for `intent` is configured to pay a relayer: the row exists, the
+ * subsidy pays a profit on top of the gas, and it can pay. Configuration only; a quote says
+ * whether it pays enough.
+ */
+export async function readSweepRouteLiveness(
+  publicClient: PublicClient,
+  args: {
+    forwardingTable: Address
+    token: Address
+    depositSubsidy: Address
+    intent: OxideSipaIntent
+  },
+): Promise<SweepRouteLiveness> {
+  const [row, config, balance] = await Promise.all([
+    readForwardingTableRow(publicClient, args.forwardingTable, args.token, args.intent),
+    readDepositSubsidyConfig(publicClient, args.depositSubsidy),
+    publicClient.readContract({
+      address: args.token,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [args.depositSubsidy],
+    }),
+  ])
+  if (!row)
+    return { live: false, reason: "the forwarding table has no row for the token and intent" }
+  if (config.targetRelayerProfit === 0n) {
+    return { live: false, reason: "the subsidy pays no relayer profit" }
+  }
+  if (row.sweepTip === 0n) {
+    return { live: false, reason: "the row's tip is zero, so the subsidy pays no relayer profit" }
+  }
+  if (config.maxSubsidyPerOperation === 0n) {
+    return { live: false, reason: "the subsidy's cap is zero" }
+  }
+  if (balance === 0n) return { live: false, reason: "the subsidy holds none of the token" }
+  return { live: true, row, config, balance }
 }
 
 /** A built intent: what a SIPA commits to plus what the sweep reveals. */

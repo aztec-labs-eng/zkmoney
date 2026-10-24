@@ -192,11 +192,12 @@ const DEPOSIT_KINDS: Record<
   string,
   [Partial<ActivityCsvSources>, Partial<SIPADepositRecord>, ActivityCsvRow["type"]]
 > = {
-  deposit: [{}, {}, "Deposit"],
-  registration: [{}, { intent: "registration" }, "Name registration"],
-  metadata: [{}, { intent: "metadata" }, "Upgrade in"],
-  request: [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
-  migration: [
+  "deposit": [{}, {}, "Deposit"],
+  "registration": [{}, { intent: "registration" }, "Name registration"],
+  "metadata": [{}, { intent: "metadata" }, "Upgrade in"],
+  "user-op": [{}, { intent: "user-op" }, "Backup passkey added"],
+  "request": [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
+  "migration": [
     {
       items: [
         withdrawal({ intent: "migration", recipient: SIPA as `0x${string}`, phase: "l2_mined" }),
