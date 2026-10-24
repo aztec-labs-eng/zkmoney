@@ -268,9 +268,13 @@ export async function probeAccountResiduals(
       },
     },
   })
-  // The account's history on a frozen source of another generation, replayed beside this probe.
+  // The account's history on a frozen wallet-token source of another generation, replayed beside
+  // this probe. A source whose destination is a Savings product holds no wallet-token history.
   for (const tuple of historic) {
-    if (symbolOf(tuple)) continue
+    const destination = [...destinations].find(
+      ([portal]) => portal.toLowerCase() === tuple.portal.toLowerCase(),
+    )?.[1]
+    if (destination?.symbol) continue
     void chainFor(tuple)
       .then(async (chain) => {
         if (chain.kind !== "generation" || !(await isReadableSource(current, tuple))) return

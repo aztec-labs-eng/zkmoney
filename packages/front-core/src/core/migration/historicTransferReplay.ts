@@ -3,7 +3,9 @@
  * the scanner that files every incoming transfer, so a retired network's history gets the same rows
  * and the same attribution as the live one, silently. The source head never moves, so one pass is
  * the whole history: the pass that reaches it leaves a marker, and the replay never runs again for
- * that account and network. A pass that falls short leaves none, and the next boot tries again.
+ * that account, network and token. A pass that falls short leaves none, and the next boot tries
+ * again. The marker is read before the transfers, so a finished replay reads nothing; the writes run
+ * while no account switch may commit.
  */
 import type { SourceTransfer } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
@@ -36,7 +38,10 @@ export interface HistoricTransferReplayDeps
   /** The retired network's id: the rows' stamp and the marker's scope. */
   networkId: string
   context: Omit<TransferScanContext, "networkId" | "endpointScope">
-  transfers: readonly SourceTransfer[]
+  /** Read only when the marker is absent. */
+  transfers: () => Promise<readonly SourceTransfer[]>
+  /** Runs the writes while no account switch may commit; absent, they run as they are. */
+  holdSession?: <T>(fn: () => Promise<T>) => Promise<T>
 }
 
 /** True once the pass reached the source head and left its marker; null when already done. */
@@ -44,32 +49,39 @@ export async function replayHistoricTransfers(
   deps: HistoricTransferReplayDeps,
 ): Promise<boolean | null> {
   const storage: IStorageAdapter = deps.storage
-  const key = `${HISTORIC_REPLAY_DONE_KEY}/${
-    deps.networkId
-  }/${deps.context.accountAddress.toLowerCase()}`
+  const key = [
+    HISTORIC_REPLAY_DONE_KEY,
+    deps.networkId,
+    deps.token.address.toLowerCase(),
+    deps.context.accountAddress.toLowerCase(),
+  ].join("/")
   if ((await storage.getItem(key)) !== null) return null
-  let caughtUp = deps.transfers.length === 0
-  if (!caughtUp) {
-    const scanner = new TransferEventScanner({
-      source: historicTransferSource(deps.transfers),
-      storage,
-      transactionStore: deps.transactionStore,
-      tags: deps.tags,
-      contacts: deps.contacts,
-      token: deps.token,
-      silent: true,
-      onCaughtUp: () => {
-        caughtUp = true
-      },
-    })
-    try {
-      await scanner.start({ ...deps.context, networkId: deps.networkId })
-    } finally {
-      scanner.stop()
+  const transfers = await deps.transfers()
+  const writes = async () => {
+    let caughtUp = transfers.length === 0
+    if (!caughtUp) {
+      const scanner = new TransferEventScanner({
+        source: historicTransferSource(transfers),
+        storage,
+        transactionStore: deps.transactionStore,
+        tags: deps.tags,
+        contacts: deps.contacts,
+        token: deps.token,
+        silent: true,
+        onCaughtUp: () => {
+          caughtUp = true
+        },
+      })
+      try {
+        await scanner.start({ ...deps.context, networkId: deps.networkId })
+      } finally {
+        scanner.stop()
+      }
     }
+    if (caughtUp) {
+      await storage.setItem(key, JSON.stringify({ at: Date.now(), transfers: transfers.length }))
+    }
+    return caughtUp
   }
-  if (caughtUp) {
-    await storage.setItem(key, JSON.stringify({ at: Date.now(), transfers: deps.transfers.length }))
-  }
-  return caughtUp
+  return deps.holdSession ? deps.holdSession(writes) : writes()
 }

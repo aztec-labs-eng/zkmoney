@@ -45,12 +45,12 @@ function setup(transfers: SourceTransfer[]) {
     token: TOKEN,
     networkId: OLD,
     context: { accountAddress: ME, accountTag: "me" },
-    transfers,
+    transfers: vi.fn(async () => transfers),
   }
   return { storage, transactions, deps }
 }
 
-const marker = `${HISTORIC_REPLAY_DONE_KEY}/${OLD}/${ME}`
+const marker = `${HISTORIC_REPLAY_DONE_KEY}/${OLD}/${TOKEN.address}/${ME}`
 
 describe("historicTransferSource", () => {
   it("serves the transfers as a frozen chain: head, ranges and block times", async () => {
@@ -93,6 +93,7 @@ describe("replayHistoricTransfers", () => {
     expect(announced).not.toHaveBeenCalled()
     expect(await storage.getItem(marker)).not.toBeNull()
     expect(await replayHistoricTransfers(deps)).toBeNull()
+    expect(deps.transfers).toHaveBeenCalledTimes(1)
     announced.mockRestore()
   })
 
@@ -113,6 +114,19 @@ describe("replayHistoricTransfers", () => {
     expect(await replayHistoricTransfers(empty.deps)).toBe(true)
     expect(await empty.storage.getItem(marker)).not.toBeNull()
     expect(await empty.transactions.getTransactions()).toEqual([])
+  })
+
+  it("runs the writes under holdSession", async () => {
+    const { transactions, deps } = setup([transfer({})])
+    let rowsWhenHeld = -1
+    const holdSession = vi.fn(async <T>(fn: () => Promise<T>) => {
+      rowsWhenHeld = (await transactions.getTransactions()).length
+      return fn()
+    })
+    expect(await replayHistoricTransfers({ ...deps, holdSession })).toBe(true)
+    expect(holdSession).toHaveBeenCalledTimes(1)
+    expect(rowsWhenHeld).toBe(0)
+    expect(await transactions.getTransactions()).toHaveLength(1)
   })
 
   it("leaves no marker when a write fails, so the next boot tries again", async () => {
