@@ -61,6 +61,8 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type SelfResolvedSipa,
+  type SipaSelfCoordinates,
+  MAX_NONCE,
   type SipaIntent,
   BroadcasterContract,
   SipaSelfResolver,
@@ -438,6 +440,16 @@ export function nonceFloor(salts: ReadonlySet<string>, selfSipaKey: Fr): number 
     if (salts.has(deriveSequentialSelfSipaSecret(selfSipaKey, nonce).toString())) floor = nonce + 1
   }
   return floor
+}
+
+/** A self-derived deposit address with what its record and broadcast need. */
+interface DerivedSipa {
+  address: Address
+  nonce: number
+  resolution: SelfResolvedSipa["resolution"]
+  user: AztecAddress
+  intent: SipaIntent
+  sipaArgs: SelfResolvedSipa["sipaArgs"]
 }
 
 /** What a broadcast publishes for one address. */
@@ -1055,17 +1067,29 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
   }
 
-  /**
-   * Everything the address depends on: the salt hashed from this wallet's self-SIPA key, and
-   * the Registry's CREATE2 prediction over the resulting recipient hash. Deterministic in the
-   * nonce, so the publish step re-derives rather than threading state through.
-   */
+  /** A fresh deposit address at sequential `nonce`, recorded so the sync watches it from hand-out. */
   private async deriveSipa(
     wallet: ObsidionWallet,
     tuple: OxideEnvTuple,
     keys: { account: ObsidionAccount; msk: Fr },
     nonce: number,
   ) {
+    const derived = await this.resolveSipa(wallet, tuple, keys, { nonce })
+    await this.recordSipa(tuple, derived)
+    return derived
+  }
+
+  /**
+   * Everything the address depends on: the salt hashed from this wallet's self-SIPA key at `at`, and
+   * the Registry's CREATE2 prediction over the resulting recipient hash. Deterministic in `at`, so
+   * the publish step re-derives rather than threading state through.
+   */
+  private async resolveSipa(
+    wallet: ObsidionWallet,
+    tuple: OxideEnvTuple,
+    keys: { account: ObsidionAccount; msk: Fr },
+    at: SipaSelfCoordinates,
+  ): Promise<DerivedSipa> {
     await this.ensureDiscovery(wallet, tuple)
     const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
     const user = keys.account.getAddress()
@@ -1075,18 +1099,25 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       intent,
       resolution,
     } = await selfResolver.resolveAddress({
+      ...at,
       protocol: tuple.sipaRecoveryProtocol ?? "legacy-eoa",
       user,
       recoveryAccount: predictAccountAddressLocally(
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
       ),
-      nonce,
       publicClient: this.publicClient,
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
+    return { address, nonce: resolution.nonce, resolution, user, intent, sipaArgs }
+  }
+
+  private async recordSipa(
+    tuple: OxideEnvTuple,
+    { address, resolution, user, sipaArgs }: DerivedSipa,
+  ): Promise<void> {
     await this.store.load()
     const existing = this.store.get(address)
     const meta = await this.tokenMeta()
@@ -1123,16 +1154,28 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         startTime: Date.now(),
       },
     )
-    return {
-      address,
-      nonce: resolution.nonce,
-      resolution,
-      selfResolver,
-      user,
-      intent,
-      implementation: sipaArgs.implementation,
-      sipaArgs,
+  }
+
+  /**
+   * The derivation that reproduces `entry.address`: its sequential nonce, else the per-day `(day, nonce)` salt v5 and
+   * earlier v6 wallets derived it at. Recorded again, so the sync watches it. Null when neither does.
+   */
+  private async rederiveSipa(
+    wallet: ObsidionWallet,
+    tuple: OxideEnvTuple,
+    keys: { account: ObsidionAccount; msk: Fr },
+    entry: Pick<CachedSipa, "address" | "nonce"> & { day?: number },
+  ): Promise<DerivedSipa | null> {
+    const candidates: SipaSelfCoordinates[] = [{ nonce: entry.nonce }]
+    if (entry.day !== undefined && entry.nonce < MAX_NONCE)
+      candidates.push({ day: entry.day, nonce: entry.nonce })
+    for (const at of candidates) {
+      const derived = await this.resolveSipa(wallet, tuple, keys, at)
+      if (derived.address.toLowerCase() !== entry.address.toLowerCase()) continue
+      await this.recordSipa(tuple, derived)
+      return derived
     }
+    return null
   }
 
   /** Why the ledger last deferred an address: no rail can pay for it until the name lands. */
@@ -1293,7 +1336,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * Sponsor the L2 broadcast that tells the relayer the address exists, folding the deferred
-   * first-tx subscription in when one is pending. Re-derives from the cached nonce rather
+   * first-tx subscription in when one is pending. Re-derives from the cached coordinates rather
    * than being handed the first derivation's result: the second derivation is INDEPENDENT, which
    * is what makes the equality check below a real check rather than a tautology. An address that
    * no longer re-derives publishes from its record instead; nothing else is published under it.
@@ -1303,7 +1346,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     contractService: ContractService,
     tuple: OxideEnvTuple,
     keys: { account: ObsidionAccount; msk: Fr },
-    entry: Pick<CachedSipa, "address" | "nonce">,
+    entry: Pick<CachedSipa, "address" | "nonce"> & { day?: number },
     opts: {
       onStage?: (stage: DepositStage) => void
       sponsor?: ClaimSponsorContext
@@ -1312,13 +1355,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     } = {},
   ): Promise<string> {
     const { onStage, sponsor: prebuiltSponsor, operationId, onTxHash } = opts
-    const derived = await this.deriveSipa(wallet, tuple, keys, entry.nonce)
+    const derived = await this.rederiveSipa(wallet, tuple, keys, entry)
     // The user already holds `entry.address` and may have shared it. Broadcasting anything else
     // strands whatever they were sent.
-    const inputs: SipaPublishInputs | null =
-      derived.address.toLowerCase() === entry.address.toLowerCase()
-        ? { ...derived, messageSecret: derived.resolution.messageSecret }
-        : await this.recordedPublishInputs(entry.address, tuple)
+    const inputs: SipaPublishInputs | null = derived
+      ? { ...derived, messageSecret: derived.resolution.messageSecret }
+      : await this.recordedPublishInputs(entry.address, tuple)
     if (!inputs) throw new BroadcastAbandoned("The address no longer derives")
     const { address, user, messageSecret, intent, sipaArgs } = inputs
     const [deployed, routes] = await Promise.all([
@@ -1442,7 +1484,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       contractService,
       tuple,
       keys,
-      { address: sipa.sipaAddress, nonce: sipa.resolution.nonce },
+      { address: sipa.sipaAddress, nonce: sipa.resolution.nonce, day: sipa.resolution.day },
       { operationId },
     )
   }

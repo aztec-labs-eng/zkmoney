@@ -20,6 +20,7 @@ import {
   type SipaIntent,
 } from "./sipaIntents.js"
 import {
+  MAX_NONCE,
   computeStealthRecipientHash,
   deriveSelfSipaSecret,
   deriveSequentialSelfSipaSecret,
@@ -37,7 +38,8 @@ export const SELF_BROADCAST_RESWEEPABLE = true
 /**
  * Where a self-resolution's salt comes from. A deposit address takes the account's next sequential `nonce`, counting
  * up from 0 for the account's life, so a fresh device finds the next free one by deriving from 0 up against its own
- * SIPA events. Registration and migration addresses keep their `(day, nonce)` coordinates.
+ * SIPA events. Registration, migration and per-day deposit addresses ({@link perDaySelfSipaNonce}) keep their
+ * `(day, nonce)` coordinates.
  */
 export type SipaSelfCoordinates =
   | { day?: undefined; nonce: number }
@@ -49,6 +51,18 @@ export type SipaSelfResolution<C extends SipaSelfCoordinates = SipaSelfCoordinat
   recipientHash: Fr
   recoveryCommitment: Fr
   recoveryAccount: EthAddress
+}
+
+/**
+ * The per-day nonce of the `slot`-th self deposit address of a day, counting down from `MAX_NONCE - 1`, salted at
+ * `(day, nonce)` by `deriveSelfSipaSecret`. The scheme v5 wallets and v6 wallets before sequential nonces derived their
+ * deposit addresses with; it re-derives those addresses.
+ */
+export function perDaySelfSipaNonce(slot: number): number {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= MAX_NONCE) {
+    throw new Error(`self SIPA slot out of range: ${slot}`)
+  }
+  return MAX_NONCE - 1 - slot
 }
 
 /** The two wallet keys a self-resolution needs. */
