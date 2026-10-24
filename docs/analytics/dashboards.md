@@ -280,7 +280,9 @@ Caveats:
   place before any extension could replace it; `restored` is the browser's method, still on the
   prototype, put back over a wrapper a page script had assigned on the instance before the page's
   own scripts ran (Bitwarden's and Proton Pass's on Chromium, where their page scripts run at
-  document start and always win the race); `skipped_accessor` is an accessor already on the property when the page started,
+  document start and always win the race; a restored Proton Pass wrapper is also kept aside and
+  answers the backup add and the assertions that name this computer, which the props do not show);
+  `skipped_accessor` is an accessor already on the property when the page started,
   whatever its configurability and whoever put it there (1Password installs one before any page
   script; the prop does not name the vendor); `lost_race` is every case the slot was not the lock's
   to take: an override the prototype's method cannot replace (a prototype patch like Dashlane's,

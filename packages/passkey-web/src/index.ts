@@ -20,7 +20,14 @@ export * from "./policy/passkeyTelemetryTracker.js"
 export * from "./ceremony/bytes.js"
 export * from "./ceremony/authenticatorData.js"
 export * from "./ceremony/passkeyCeremony.js"
-export { NATIVE_LOCK_KEY, nativeLockFor, nativeLockScript } from "./ceremony/nativeLock.js"
+export {
+  KEPT_PASSKEY_API_KEY,
+  NATIVE_LOCK_KEY,
+  type KeptPasskeyApi,
+  keptPasskeyApiFor,
+  nativeLockFor,
+  nativeLockScript,
+} from "./ceremony/nativeLock.js"
 export * from "./ceremony/userHandle.js"
 export * from "./ceremony/pubkeyRecovery.js"
 export * from "./policy/relyingParty.js"
