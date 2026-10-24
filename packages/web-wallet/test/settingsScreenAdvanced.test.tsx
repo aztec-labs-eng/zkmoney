@@ -46,6 +46,9 @@ vi.mock("../src/features/onboarding/openRegistration", () => ({
 vi.mock("../src/features/onboarding/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
 vi.mock("../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
+vi.mock("../src/features/backupPasskey/backupRotationStore", () => ({
+  useBackupRotation: () => null,
+}))
 vi.mock("../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => ({ requests: [], allowed: true, setAllowed: vi.fn() }),
 }))

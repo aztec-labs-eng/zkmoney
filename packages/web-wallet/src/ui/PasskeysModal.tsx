@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { GradientText } from "@obsidion/web-ds"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import {
@@ -13,8 +13,30 @@ import {
   useContractServiceContext,
   type ParsedKeyMetadata,
 } from "@obsidion/front-core"
+import type { Address } from "viem"
 import { getConfig } from "../config/env"
+import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
+import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
+import { startBackupAdd, type BackupAddDeps } from "../features/backupPasskey/backupPasskeyAdd"
+import { entryCopy, panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
+import {
+  entryBlock,
+  type EntryAction,
+  type EntryBlock,
+} from "../features/backupPasskey/backupPasskeyEntry"
+import {
+  BackupPasskeyPanel,
+  errorLine,
+  formatDai,
+  warnFailure,
+} from "../features/backupPasskey/BackupPasskeyPanel"
+import { buildBackupAddDeps } from "../features/backupPasskey/backupPasskeyRuntime"
+import {
+  rereadBackupRotation,
+  useBackupRotation,
+} from "../features/backupPasskey/backupRotationStore"
+import { demoEntryFacts } from "../features/backupPasskey/demoRotation"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { generationAddresses } from "../features/onboarding/generationAddresses"
 import { loadOxideGenerations } from "../features/onboarding/oxideGenerations"
@@ -25,7 +47,14 @@ type KeyLabel = "Sign-up passkey" | "Backup passkey" | "Unknown key"
 
 type Row = { pubkeyHex: string; label: KeyLabel; signsHere: boolean }
 
-type AccountKeys = { rows: Row[]; authKeyCount: number }
+type AccountKeys = {
+  rows: Row[]
+  authKeyCount: number
+  /** The L1 account the keys are installed on. */
+  owner: Address
+  /** The key signing this session, hex. */
+  session: string
+}
 
 /** The sign-up passkey keeps its raw credential id; a backup passkey carries an envelope the opener accepts. */
 export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
@@ -42,7 +71,7 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
 async function readAccountKeys(
   wallet: ObsidionWallet,
   contractService: ContractService,
-): Promise<AccountKeys> {
+): Promise<AccountKeys | "unverified"> {
   const keys = await getAuthService().sessionKeys()
   const address = loadWalletIdentity()?.address
   if (!keys || !address) throw new Error("wallet locked")
@@ -58,7 +87,10 @@ async function readAccountKeys(
     address,
     generationAddresses(config, `0x${session}`)(keys.secretKey, address),
   )
-  if (identity.kind !== "verified") throw new Error(`account ${identity.kind}`)
+  // An account the catalog shows and does not verify, or none at all, is not registered; a read
+  // that could not conclude is a failed read, so it gets a retry rather than that verdict.
+  if (identity.kind === "unverified" || identity.kind === "none") return "unverified"
+  if (identity.kind !== "verified") throw new Error(`identity ${identity.kind}`)
   const { entries, authKeyCount } = await createOxideL1Reader(
     l1PublicClient(config),
   ).readAuthKeysCounted(identity.identity.account, MAX_PASSKEY_CANDIDATES)
@@ -70,14 +102,167 @@ async function readAccountKeys(
       signsHere: pubkeyHex === session,
     }
   })
-  return { rows, authKeyCount }
+  return { rows, authKeyCount, owner: identity.identity.account, session }
+}
+
+const actionLabel: Record<EntryAction, string> = {
+  sponsorship: "Sponsored transactions",
+  activity: "Activity",
+  migration: "Upgrade",
+}
+
+type EntryState = "checking" | "unreadable" | "ready" | EntryBlock
+
+/**
+ * The add entry for a one-key account, or one not registered yet: a row that presses only once
+ * every condition holds, the first unmet one named under it, and the line for a device with no
+ * fitting option.
+ */
+function BackupEntry({
+  keys,
+  wallet,
+  attempt,
+  onStarted,
+  onAction,
+}: {
+  keys: AccountKeys | "unverified"
+  wallet: ObsidionWallet
+  /** The modal's slot for the add in flight; the modal aborts it when it closes. */
+  attempt: { current: AbortController | undefined }
+  onStarted: (deps: BackupAddDeps) => void
+  onAction?: (action: EntryAction) => void
+}) {
+  const allowance = useSponsoredAllowance()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+
+  // The entry shows on a one-key account only, where the installed key is the sign-up passkey by
+  // definition, so the session is root when its key is the one installed; an unregistered account
+  // has that key alone. The row label plays no part: it is read off the metadata's shape and a raw
+  // credential id can look like an envelope.
+  const sessionIsRoot = keys === "unverified" || keys.rows.some((row) => row.signsHere)
+  let entry: EntryState
+  const snapshot = allowance.snapshot
+  if (snapshot.status === "unavailable") entry = "unreadable"
+  else if (snapshot.status !== "ready") entry = "checking"
+  else
+    entry =
+      entryBlock(
+        {
+          ...demoEntryFacts,
+          sessionIsRoot,
+          verified: keys !== "unverified",
+          registered: snapshot.state.kind !== "not-subscribed",
+        },
+        formatDai,
+      ) ?? "ready"
+
+  const start = async () => {
+    if (keys === "unverified") return
+    setBusy(true)
+    setError(undefined)
+    const abort = new AbortController()
+    attempt.current = abort
+    try {
+      const deps = await buildBackupAddDeps({ wallet, owner: keys.owner })
+      await startBackupAdd(deps, abort.signal)
+      onStarted(deps)
+    } catch (err) {
+      if (abort.signal.aborted) return
+      warnFailure("add failed", err)
+      setError(errorLine(err))
+    } finally {
+      if (attempt.current === abort) attempt.current = undefined
+      setBusy(false)
+    }
+  }
+
+  const line =
+    entry === "checking"
+      ? entryCopy.checking
+      : entry === "unreadable"
+      ? entryCopy.unreadable
+      : entry === "ready"
+      ? undefined
+      : entry.line
+  const action = typeof entry === "object" ? entry.action : undefined
+  return (
+    <section className="ww-contacts__section" data-testid="backup-entry">
+      <span className="ww-contacts__label">Backup</span>
+      <div className="ww-contacts__group ww-addresses__group">
+        <button
+          type="button"
+          className="ww-addresses__row"
+          disabled={entry !== "ready" || busy}
+          onClick={() => void start()}
+          data-testid="backup-add"
+        >
+          <span className="ww-addresses__head">
+            <span className="ww-addresses__label">{entryCopy.row}</span>
+          </span>
+          {line && (
+            <span className="ww-addresses__value" data-testid="backup-entry-line">
+              {line}
+            </span>
+          )}
+        </button>
+      </div>
+      {action && onAction && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit__link"
+          onClick={() => onAction(action)}
+          data-testid="backup-entry-action"
+        >
+          {actionLabel[action]}
+        </button>
+      )}
+      {entry === "unreadable" && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit__link"
+          onClick={() => allowance.refresh()}
+          data-testid="backup-entry-retry"
+        >
+          {panelCopy.tryAgain}
+        </button>
+      )}
+      <p className="ww-backup__entry-line">{entryCopy.phoneRoute}</p>
+      {error && (
+        <p className="ww-search__error" aria-live="assertive">
+          {error}
+        </p>
+      )}
+    </section>
+  )
 }
 
 /** The passkeys installed on the account, read from L1, with the one signing this session marked. */
-export function PasskeysModal({ onClose }: { onClose: () => void }) {
+export function PasskeysModal({
+  onClose,
+  onAction,
+}: {
+  onClose: () => void
+  /** Where an entry condition sends the user. */
+  onAction?: (action: EntryAction) => void
+}) {
   const { contractService } = useContractServiceContext()
   const { obsidionWallet } = useAztecContext()
-  const [keys, setKeys] = useState<AccountKeys | "unreadable">()
+  const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
+  const [reads, setReads] = useState(0)
+  const pending = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
+  // Any account's record stands in only once the key read has failed; while it is out, no record
+  // is acted on, so another account's attempt is never advanced here.
+  const record = keys !== undefined && pending && typeof pending === "object" ? pending : null
+  const deps = useRef<BackupAddDeps | undefined>(undefined)
+  const [depsReady, setDepsReady] = useState(false)
+  const [depsFailed, setDepsFailed] = useState(false)
+  const [depsRun, setDepsRun] = useState(0)
+  const [cancelled, setCancelled] = useState(false)
+  // Closing the modal ends the add in flight wherever it is: the creation, the seal or the record
+  // write. The entry itself comes and goes with the record, so it cannot own the attempt.
+  const attempt = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => attempt.current?.abort(), [])
 
   useEffect(() => {
     if (!contractService || !obsidionWallet) {
@@ -96,7 +281,45 @@ export function PasskeysModal({ onClose }: { onClose: () => void }) {
     return () => {
       cancelled = true
     }
-  }, [contractService, obsidionWallet])
+  }, [contractService, obsidionWallet, reads])
+
+  const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+  // A record saved on an earlier page needs its dependencies built before the panel can act. They
+  // come from the record and the session, so the panel stands whether or not the key list was read.
+  useEffect(() => {
+    if (!record || !obsidionWallet) return
+    if (deps.current && sameOwner(deps.current.owner, record.owner)) return
+    let stale = false
+    setDepsFailed(false)
+    buildBackupAddDeps({ wallet: obsidionWallet, owner: record.owner as Address }).then(
+      (built) => {
+        if (stale) return
+        deps.current = built
+        setDepsReady(true)
+      },
+      (err) => {
+        warnFailure("dependencies failed", err)
+        if (!stale) setDepsFailed(true)
+      },
+    )
+    return () => {
+      stale = true
+    }
+  }, [record, obsidionWallet, depsRun])
+
+  // A pending record shows whatever the account's key count is, and whether or not the keys could
+  // be read, so it can always be finished or dropped. A new add starts only on a one-key account
+  // whose saved records were read; an unregistered account gets the row with that condition named.
+  const showEntry =
+    backupPasskeySettingsEnabled &&
+    obsidionWallet &&
+    (keys === "unverified" || (typeof keys === "object" && keys.authKeyCount === 1)) &&
+    pending === null
+  const panelDeps =
+    depsReady && record && deps.current && sameOwner(deps.current.owner, record.owner)
+      ? deps.current
+      : undefined
 
   return (
     <Modal variant="create" label="Passkeys" onClose={onClose} className="ww-feedback">
@@ -106,7 +329,23 @@ export function PasskeysModal({ onClose }: { onClose: () => void }) {
       <div className="ww-addresses">
         {keys === undefined && <p className="ww-supportid__note">Loading…</p>}
         {keys === "unreadable" && (
-          <p className="ww-supportid__note">Couldn't read the account's keys.</p>
+          <p className="ww-supportid__note">
+            Couldn't read the account's keys.{" "}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__link"
+              onClick={() => {
+                setKeys(undefined)
+                setReads((n) => n + 1)
+              }}
+              data-testid="keys-retry"
+            >
+              {panelCopy.tryAgain}
+            </button>
+          </p>
+        )}
+        {keys === "unverified" && (
+          <p className="ww-supportid__note">Keys appear once the account is registered.</p>
         )}
         {typeof keys === "object" && (
           <section className="ww-contacts__section">
@@ -130,6 +369,69 @@ export function PasskeysModal({ onClose }: { onClose: () => void }) {
               </p>
             )}
           </section>
+        )}
+        {backupPasskeySettingsEnabled && obsidionWallet && record && panelDeps && (
+          <BackupPasskeyPanel
+            record={record}
+            deps={panelDeps}
+            onCancelled={() => setCancelled(true)}
+            onFinished={() => {
+              setKeys(undefined)
+              setReads((n) => n + 1)
+            }}
+          />
+        )}
+        {backupPasskeySettingsEnabled && obsidionWallet && record && !panelDeps && (
+          <p className="ww-supportid__note" aria-live="polite">
+            {depsFailed ? (
+              <>
+                {entryCopy.unreadable}{" "}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit__link"
+                  onClick={() => setDepsRun((n) => n + 1)}
+                  data-testid="backup-deps-retry"
+                >
+                  {panelCopy.tryAgain}
+                </button>
+              </>
+            ) : (
+              entryCopy.checking
+            )}
+          </p>
+        )}
+        {backupPasskeySettingsEnabled && pending === "unreadable" && (
+          <p className="ww-supportid__note" aria-live="polite">
+            {entryCopy.unreadable}{" "}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__link"
+              onClick={rereadBackupRotation}
+              data-testid="backup-store-retry"
+            >
+              {panelCopy.tryAgain}
+            </button>
+          </p>
+        )}
+        {showEntry && (
+          <>
+            {cancelled && (
+              <p className="ww-supportid__note" data-testid="backup-cancelled">
+                {panelCopy.cancelled} {panelCopy.leftoverPasskey}
+              </p>
+            )}
+            <BackupEntry
+              keys={keys}
+              wallet={obsidionWallet}
+              attempt={attempt}
+              onStarted={(built) => {
+                deps.current = built
+                setDepsReady(true)
+                setCancelled(false)
+              }}
+              onAction={onAction}
+            />
+          </>
         )}
       </div>
     </Modal>

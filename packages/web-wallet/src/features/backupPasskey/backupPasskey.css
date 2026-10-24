@@ -1,0 +1,66 @@
+.ww-backup__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 0 4px;
+  list-style: none;
+  counter-reset: backup-step;
+}
+.ww-backup__step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 28px;
+  position: relative;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-backup__step::before {
+  counter-increment: backup-step;
+  content: counter(backup-step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+.ww-backup__step--done {
+  color: var(--accent-green);
+}
+.ww-backup__step--done::before {
+  content: "✓";
+}
+.ww-backup__step--current {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.ww-backup__detail {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.ww-backup__fund,
+.ww-backup__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-backup__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.ww-backup__entry-line {
+  margin: 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
