@@ -37,7 +37,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
-import { replayHistoricTransfersOnce } from "./historicTransferReplay"
+import { replayHistoricActivityOnce } from "./historicReplay"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSipaSources } from "./sourceSipaSources"
@@ -278,7 +278,12 @@ export async function probeAccountResiduals(
     void chainFor(tuple)
       .then(async (chain) => {
         if (chain.kind !== "generation" || !(await isReadableSource(current, tuple))) return
-        await replayHistoricTransfersOnce(chain.session, tuple)
+        await replayHistoricActivityOnce({
+          session: chain.session,
+          tuple,
+          wallet,
+          sipa: { publicClient, masterSecret: msk, scanHead },
+        })
       })
       .catch((error) =>
         console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),

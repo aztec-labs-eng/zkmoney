@@ -1,20 +1,29 @@
 /**
- * The account's transfers on a retired rollup, read once through its source generation and filed by
- * the scanner that files every incoming transfer, so a retired network's history gets the same rows
- * and the same attribution as the live one, silently. The source head never moves, so one pass is
- * the whole history: the pass that reaches it leaves a marker, and the replay never runs again for
- * that account, network and token. A pass that falls short leaves none, and the next boot tries
- * again. The marker is read before the transfers, so a finished replay reads nothing; the writes run
- * while no account switch may commit.
+ * The account's activity on a retired rollup, read once through its source generation and filed as
+ * the live rollup's is: transfers by the scanner that files every incoming transfer, silently, so
+ * they get the same rows and the same attribution; withdrawals and deposits as the source wallet's
+ * own rescans rebuild them, carried over as the retired-database import carries records. The source
+ * head never moves, so one pass is the whole history: the pass that reaches it leaves a marker, and
+ * the replay never runs again for that account, network and token. A pass that falls short leaves
+ * none, and the next boot tries again. Each marker is read before the source, so a finished replay
+ * reads nothing; the writes run while no account switch may commit.
  */
 import type { SourceTransfer } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
+import type { WithdrawalRecord } from "../services/bridge/types"
+import type { WithdrawalStorage } from "../services/bridge/WithdrawalStorage"
+import {
+  isSettledSipaPhase,
+  type SIPADepositRecord,
+  type SIPADepositStore,
+} from "../services/deposits/SIPADepositStore"
 import {
   TransferEventScanner,
   type TransferEventScannerOptions,
   type TransferEventSource,
   type TransferScanContext,
 } from "../services/transactions/TransferEventScanner"
+import { logger } from "src/utils/logger"
 
 export const HISTORIC_REPLAY_DONE_KEY = "@obsidion/historic-replay/done/v1"
 
@@ -87,6 +96,111 @@ export async function replayHistoricTransfers(
       await storage.setItem(key, JSON.stringify({ at: Date.now(), transfers: transfers.length }))
     }
     return caughtUp
+  }
+  return deps.holdSession ? deps.holdSession(writes) : writes()
+}
+
+export interface HistoricRecordReplayDeps {
+  storage: Pick<IStorageAdapter, "getItem" | "setItem">
+  /** The retired network's id: the records' stamp and the marker's scope. */
+  networkId: string
+  /** The retired deployment's token, the marker's scope. */
+  token: string
+  accountAddress: string
+  /** Read only when the marker is absent: the source wallet's records, plain. */
+  records: () => Promise<unknown[]>
+  /** Runs the writes while no account switch may commit; absent, they run as they are. */
+  holdSession?: <T>(fn: () => Promise<T>) => Promise<T>
+}
+
+const doneKey = (kind: string, deps: HistoricRecordReplayDeps) =>
+  [
+    HISTORIC_REPLAY_DONE_KEY,
+    kind,
+    deps.networkId,
+    deps.token.toLowerCase(),
+    deps.accountAddress.toLowerCase(),
+  ].join("/")
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null
+
+const isWithdrawalRecord = (value: unknown): value is WithdrawalRecord =>
+  isRecord(value) &&
+  typeof value.localId === "string" &&
+  typeof value.l2TxHash === "string" &&
+  typeof value.phase === "string"
+
+const isSipaDepositRecord = (value: unknown): value is SIPADepositRecord =>
+  isRecord(value) && typeof value.sipaAddress === "string" && typeof value.phase === "string"
+
+/**
+ * Files the burns the source wallet rebuilt. Each lands at `finalizing_l1` with the retired
+ * network's id: a burn on a frozen rollup is proven, and the tracker reads its release on the
+ * record's own portal, as for any retired deployment. A burn the source could not bind to its
+ * withdrawal id would never settle here, so it is left out and no marker is written. Returns the
+ * records created; null when already done.
+ */
+export async function replayHistoricWithdrawals(
+  deps: HistoricRecordReplayDeps & {
+    store: Pick<WithdrawalStorage, "load" | "getByL2TxHash" | "create">
+  },
+): Promise<WithdrawalRecord[] | null> {
+  const key = doneKey("withdrawals", deps)
+  if ((await deps.storage.getItem(key)) !== null) return null
+  const records = (await deps.records()).filter(isWithdrawalRecord)
+  const writes = async () => {
+    await deps.store.load()
+    const created: WithdrawalRecord[] = []
+    let complete = true
+    for (const record of records) {
+      if (deps.store.getByL2TxHash(record.l2TxHash!)) continue
+      if (!record.withdrawalId) {
+        logger.warn(`[historicReplay] burn ${record.l2TxHash} has no withdrawal id yet`)
+        complete = false
+        continue
+      }
+      created.push(
+        await deps.store.create(
+          { ...record, networkId: deps.networkId, phase: "finalizing_l1" },
+          { strict: true },
+        ),
+      )
+    }
+    if (complete) {
+      await deps.storage.setItem(key, JSON.stringify({ at: Date.now(), records: records.length }))
+    }
+    return created
+  }
+  return deps.holdSession ? deps.holdSession(writes) : writes()
+}
+
+/**
+ * Files the deposits the source wallet's sync found settled, with the retired network's id, as the
+ * retired-database import files them; one still moving is the upgrade's to report. Returns the
+ * records created; null when already done.
+ */
+export async function replayHistoricDeposits(
+  deps: HistoricRecordReplayDeps & { store: Pick<SIPADepositStore, "load" | "get" | "create"> },
+): Promise<number | null> {
+  const key = doneKey("deposits", deps)
+  if ((await deps.storage.getItem(key)) !== null) return null
+  const records = (await deps.records()).filter(isSipaDepositRecord)
+  const writes = async () => {
+    await deps.store.load()
+    let created = 0
+    for (const record of records) {
+      if (!isSettledSipaPhase(record.phase) || deps.store.get(record.sipaAddress)) continue
+      const { sipaAddress, ...rest } = record
+      const stored = await deps.store.create(
+        sipaAddress,
+        { ...rest, networkId: deps.networkId },
+        { strict: true },
+      )
+      if (stored) created++
+    }
+    await deps.storage.setItem(key, JSON.stringify({ at: Date.now(), records: records.length }))
+    return created
   }
   return deps.holdSession ? deps.holdSession(writes) : writes()
 }

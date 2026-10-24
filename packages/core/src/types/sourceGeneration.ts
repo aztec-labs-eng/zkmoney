@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 6
+export const SOURCE_GENERATION_PROTOCOL = 7
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -130,6 +130,38 @@ export interface SourceTransfer {
   memo?: string
 }
 
+/** The SIPAs of one source deployment: what finding them, and their deposits, needs. */
+export interface SourceSipaScan {
+  tuple: OxideEnvTuple
+  /** Historical resolver senders selected for this deployment. */
+  resolverL2Addresses: string[]
+  /** The account's stealth public key, decimal coordinates. */
+  stealthPublicKey: { x: string; y: string }
+  /** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
+  recoveryAccount?: string
+}
+
+/**
+ * The destination's transaction store, as the source wallet's payment link rescan writes it: the
+ * methods of this wallet's `TransactionStorage` it calls, over plain `Transaction` rows.
+ */
+export interface SourceTransactionStore {
+  hasTxHash(txHash: string): Promise<boolean>
+  findByTxHash(txHash: string): Promise<unknown | undefined>
+  updateTransaction(
+    match: (row: unknown) => boolean,
+    change: (row: unknown) => void,
+  ): Promise<boolean>
+  addRecoveredPaylinkTransaction(row: unknown): Promise<{ tx: unknown; inserted: boolean }>
+  addRecoveredPaylinkPayout(row: unknown): Promise<boolean>
+}
+
+/** Keeps a rescan's block cursor between passes. */
+export interface SourceCursorStore {
+  getItem(key: string): Promise<string | null>
+  setItem(key: string, value: string): Promise<void>
+}
+
 /** The account on one source rollup, read through a PXE of the source release. */
 export interface SourceGenerationSession {
   /** The account's L2 address on the source rollup. */
@@ -144,15 +176,7 @@ export interface SourceGenerationSession {
    * The SIPAs the source deployment sent this account, with their addresses. Only the source
    * generation knows how its SIPA addresses are formed.
    */
-  sipaSources(o: {
-    tuple: OxideEnvTuple
-    /** Historical resolver senders selected for this deployment. */
-    resolverL2Addresses: string[]
-    /** The account's stealth public key, decimal coordinates. */
-    stealthPublicKey: { x: string; y: string }
-    /** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
-    recoveryAccount?: string
-  }): Promise<
+  sipaSources(o: SourceSipaScan): Promise<
     {
       sipaAddress: string
       recipientL2Address: string
@@ -161,6 +185,28 @@ export interface SourceGenerationSession {
       recipientCommitment: string
     }[]
   >
+  /**
+   * The account's payment links on the source token, rebuilt from their funding transfers into
+   * `store` as the source wallet's own rescan files them, stamped with `rollupAddress`. Each link's
+   * share URL is `linkBase` plus its inline form. Resolves to the rows created.
+   */
+  paylinks(o: {
+    tuple: OxideEnvTuple
+    store: SourceTransactionStore
+    cursor: SourceCursorStore
+    linkBase: string
+  }): Promise<number>
+  /**
+   * The account's withdrawals on the source token, rebuilt from their burns as the source wallet's
+   * own rescan rebuilds them: plain `WithdrawalRecord`s at `l2_mined`, each with its `withdrawalId`
+   * when the source node serves the burn.
+   */
+  withdrawals(o: { tuple: OxideEnvTuple }): Promise<unknown[]>
+  /**
+   * The account's SIPA deposits on the source deployment, found as the source wallet's own deposit
+   * sync finds them, claiming nothing: plain `SIPADepositRecord`s.
+   */
+  deposits(o: SourceSipaScan & { token: { symbol: string; decimals: number } }): Promise<unknown[]>
   /** Savings moves recovered from this account's withdrawals on the source token. */
   savingsMoves(o: { tuple: OxideEnvTuple }): Promise<SourceSavingsMove[]>
   /** What a frozen portal can still refund, or `undefined` while it is live. Amounts decimal. */

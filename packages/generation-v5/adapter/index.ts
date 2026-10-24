@@ -6,13 +6,22 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import { InboxContract } from "@aztec/ethereum/contracts"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
+import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
+import { TxHash } from "@aztec/stdlib/tx"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
 import {
   creatorLinksFromRows,
+  deploymentScanRange,
   deriveRefundableSipaSources,
+  rebuildPaylinks,
+  rebuildWithdrawals,
   savingsRoute,
+  SIPADepositStore,
+  syncSipaDeposits,
+  type IStorageAdapter,
   type Transaction,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
   computeStealthRecipientHash,
@@ -21,10 +30,13 @@ import {
   createNode,
   createTransferEventSource,
   discoverFrozenEscrows,
+  encodePaylinkInline,
   fetchSipaEvents,
+  fetchWithdrawalsWithIds,
   FrozenRefundMigrationRuntime,
   getBroadcasterArtifact,
   loadTeeSigner,
+  Network,
   ObsidionAccountContractManager,
   ObsidionWallet,
   PaylinkService,
@@ -38,8 +50,16 @@ import {
   type ObsidionAccount,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts"
-import { createPublicClient, http, type Address, type Chain, type PublicClient } from "viem"
+import {
+  createPublicClient,
+  http,
+  type Address,
+  type Chain,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
+import { sipaFundingTokens } from "../src/features/deposit/loadDepositFacts"
 import { createPxeStore } from "../src/platform/storage/createPxeStore"
 import {
   SOURCE_GENERATION_PROTOCOL,
@@ -49,6 +69,7 @@ import {
   type SourceGenerationSession,
   type SourcePaylinkRows,
   type SourceRefundRuntime,
+  type SourceSipaScan,
 } from "./protocol"
 
 declare const __AZTEC_VERSION__: string
@@ -103,6 +124,17 @@ export const accountAddress: SourceGenerationModule["accountAddress"] = async (o
 
 const hexBuffer = (hex: string) => Buffer.from(hex.replace(/^0x/, ""), "hex")
 
+/** Storage for records read once and handed over: nothing of the source persists in this bundle. */
+function memoryStorage(): IStorageAdapter {
+  const items = new Map<string, string>()
+  return {
+    getItem: async (key) => items.get(key) ?? null,
+    setItem: async (key, value) => void items.set(key, value),
+    removeItem: async (key) => void items.delete(key),
+    clear: async () => items.clear(),
+  }
+}
+
 /** The portal binding reads the chain id from its client, as the v5 wallet's `l1ChainFor` gives it. */
 const l1Chain = (id: number): Chain =>
   [mainnet, sepolia, foundry].find((chain) => chain.id === id) ?? {
@@ -143,6 +175,7 @@ export const open: SourceGenerationModule["open"] = async (params) => {
     account,
     client,
     network: params.network,
+    l1ChainId: params.l1ChainId,
     masterSecret: Fr.fromString(params.account.secretKey),
     rollupAddress: rollupAddress.toString(),
   })
@@ -153,6 +186,7 @@ function session(o: {
   account: ObsidionAccount
   client: PublicClient
   network: string
+  l1ChainId: number
   masterSecret: Fr
   rollupAddress: string
 }): SourceGenerationSession {
@@ -164,6 +198,20 @@ function session(o: {
   const registerClaimFpc = async (tuple: OxideEnvTuple) => {
     if (tuple.fpcBeneficiary)
       await wallet.registerSender(AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary))
+  }
+  // Registers what the deployment's `SIPA` events are tagged with, and the token that holds them.
+  const prepareSipaScan = async ({ tuple, resolverL2Addresses }: SourceSipaScan) => {
+    if (!resolverL2Addresses.length)
+      throw new Error("The source deployment has no resolver senders")
+    for (const sender of resolverL2Addresses)
+      await wallet.registerSender(AztecAddress.fromStringUnsafe(sender))
+    await registerClaimFpc(tuple)
+    if (!tuple.l2Broadcaster) throw new Error("The source deployment has no Broadcaster")
+    const broadcaster = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster)
+    const instance = await wallet.node.getContract(broadcaster)
+    if (!instance) throw new Error(`Broadcaster instance not found at ${tuple.l2Broadcaster}`)
+    await wallet.registerContract(instance, await getBroadcasterArtifact())
+    await TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
   }
   // The account's payment link escrows on the source, found as v5's `sourceFrozenEscrows` finds them.
   const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows) => {
@@ -219,21 +267,120 @@ function session(o: {
       return (await (await TokenService.create(wallet, account, token)).getBalance()).toString()
     },
 
-    async sipaSources(scan) {
-      const { tuple, resolverL2Addresses } = scan
-      if (!resolverL2Addresses.length)
-        throw new Error("The source deployment has no resolver senders")
-      for (const sender of resolverL2Addresses)
-        await wallet.registerSender(AztecAddress.fromStringUnsafe(sender))
+    async paylinks({ tuple, store, cursor, linkBase }) {
       await registerClaimFpc(tuple)
-      if (!tuple.l2Broadcaster) throw new Error("The source deployment has no Broadcaster")
-      const broadcaster = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster)
-      const instance = await wallet.node.getContract(broadcaster)
-      if (!instance) throw new Error(`Broadcaster instance not found at ${tuple.l2Broadcaster}`)
-      await wallet.registerContract(instance, await getBroadcasterArtifact())
-      // Registers the token, whose events these are, in this PXE.
-      const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
-      await TokenService.create(wallet, account, token)
+      const accountAddress = account.getAddress().toString()
+      const tokenService = await TokenService.create(
+        wallet,
+        account,
+        AztecAddress.fromStringUnsafe(tuple.l2Token),
+      )
+      const token = await tokenService.fetchTokenInformation()
+      const contractService = ContractService.getInstance()
+      const created = await rebuildPaylinks({
+        source: createTransferEventSource({
+          wallet,
+          tokenAddress: tuple.l2Token,
+          accountAddress,
+          contractService,
+        }),
+        storage: cursor,
+        accountAddress,
+        masterSecret: o.masterSecret,
+        networkId: o.rollupAddress,
+        paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
+        linkFor: (params) => `${linkBase}${encodePaylinkInline(params)}`,
+        store: store as never,
+        token: { address: tuple.l2Token, symbol: token.symbol, decimals: token.decimals },
+      })
+      return created.length
+    },
+
+    async withdrawals({ tuple }) {
+      await registerClaimFpc(tuple)
+      const tokenService = await TokenService.create(
+        wallet,
+        account,
+        AztecAddress.fromStringUnsafe(tuple.l2Token),
+      )
+      const token = await tokenService.fetchTokenInformation()
+      const records: WithdrawalRecord[] = []
+      const rebuilt = await rebuildWithdrawals({
+        source: createWithdrawEventSource({
+          wallet,
+          tokenAddress: tuple.l2Token,
+          accountAddress: account.getAddress().toString(),
+        }),
+        store: {
+          load: async () => {},
+          getByL2TxHash: (txHash) =>
+            records.find((r) => r.l2TxHash?.toLowerCase() === txHash.toLowerCase()) ?? null,
+          create: async (record) => {
+            records.push(record)
+            return record
+          },
+        },
+        tokenSymbol: token.symbol,
+        deployment: { portal: tuple.portal as Hex, l2Token: tuple.l2Token },
+      })
+      const portal = {
+        l1Portal: tuple.portal as Hex,
+        l2Portal: tuple.l2Token,
+        rollupVersion: BigInt(tuple.rollupVersion),
+        l1ChainId: BigInt(o.l1ChainId),
+      }
+      return Promise.all(
+        rebuilt.map(async (record) => {
+          const { withdrawals } = await fetchWithdrawalsWithIds(
+            wallet.node,
+            TxHash.fromString(record.l2TxHash!),
+            portal,
+          )
+          const withdrawalId = withdrawals[0]?.withdrawalId.toString() as Hex | undefined
+          return withdrawalId ? { ...record, withdrawalId } : record
+        }),
+      )
+    },
+
+    async deposits(scan) {
+      await prepareSipaScan(scan)
+      const { tuple } = scan
+      const token = {
+        address: tuple.token as Address,
+        symbol: scan.token.symbol,
+        decimals: scan.token.decimals,
+      }
+      // `get` keeps one store for the page; this read gets its own.
+      const store = new (SIPADepositStore as unknown as new (
+        s: IStorageAdapter,
+      ) => SIPADepositStore)(memoryStorage())
+      await syncSipaDeposits({
+        publicClient: client,
+        node: wallet.node as never,
+        wallet,
+        store,
+        tuple,
+        recipient: account.getAddress(),
+        stealthPublicKey: {
+          x: BigInt(scan.stealthPublicKey.x),
+          y: BigInt(scan.stealthPublicKey.y),
+        },
+        masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(o.masterSecret),
+        recoveryAccount: scan.recoveryAccount as Address | undefined,
+        token,
+        fundingTokens: sipaFundingTokens(o.network as Network, token),
+        l1ChainId: o.l1ChainId,
+        historyStartBlock: async (head) =>
+          (
+            await deploymentScanRange(client, tuple, head)
+          ).fromBlock,
+      })
+      return store.list()
+    },
+
+    async sipaSources(scan) {
+      await prepareSipaScan(scan)
+      const token = AztecAddress.fromStringUnsafe(scan.tuple.l2Token)
       const events = await fetchSipaEvents(wallet, token, account.getAddress())
       const sources = await deriveRefundableSipaSources({
         events: events.map((event) => ({
@@ -246,7 +393,7 @@ function session(o: {
           x: BigInt(scan.stealthPublicKey.x),
           y: BigInt(scan.stealthPublicKey.y),
         },
-        tuple,
+        tuple: scan.tuple,
         recoveryAccount: scan.recoveryAccount,
       })
       return Promise.all(

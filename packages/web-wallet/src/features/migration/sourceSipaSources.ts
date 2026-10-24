@@ -3,7 +3,7 @@
  * rollup's `SIPA` events and the L1 `Sweep` and `Deposit` logs. A new device finds them too.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@obsidion/core/types"
 import {
   deploymentScanRange,
   deriveBootstrapKey,
@@ -33,50 +33,61 @@ export interface SourceSipaScan {
   scanHead: bigint
 }
 
+/** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
+async function sipaRecoveryAccount(o: Omit<SourceSipaScan, "chain">) {
+  const { tuple, publicClient } = o
+  return tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
+    ? await predictAccountAddress(
+        publicClient,
+        tuple.accountFactory as Address,
+        deriveBootstrapKey(o.masterSecret).address,
+      )
+    : undefined
+}
+
+/** What another generation's session needs to find the deployment's SIPAs, in plain data. */
+export async function sourceSipaScanParams(
+  o: Omit<SourceSipaScan, "chain">,
+): Promise<SourceSipaScanParams> {
+  const { tuple, publicClient } = o
+  if (!tuple.accountMetadataRegistry)
+    throw new Error("The source deployment has no resolver registry")
+  const stealthPublicKey = deriveStealthKey(o.masterSecret).publicKey
+  const senders = (
+    await fetchHistoricalSipaResolverOperators(
+      publicClient,
+      tuple.accountMetadataRegistry as Address,
+      await deploymentScanRange(publicClient, tuple, o.scanHead),
+      {
+        forwardingTable: tuple.forwardingTable ?? tuple.portal,
+        resolverGatewayUrl: tuple.resolverGatewayUrl,
+        ...resolverSelectionPolicy(getConfig().network),
+      },
+    )
+  ).map((record) => record.l2Address)
+  return {
+    tuple,
+    resolverL2Addresses: senders,
+    stealthPublicKey: { x: stealthPublicKey.x.toString(), y: stealthPublicKey.y.toString() },
+    recoveryAccount: await sipaRecoveryAccount(o),
+  }
+}
+
 export async function sourceSipaSources(o: SourceSipaScan) {
-  const { chain, tuple, publicClient } = o
+  const { chain, tuple } = o
   // A deployment without SIPAs, such as Sky savings, has no resolver record to look up.
   if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) return []
-  const stealthPublicKey = deriveStealthKey(o.masterSecret).publicKey
-  // An account-protocol deployment commits its SIPAs to the owner's L1 account.
-  const recoveryAccount =
-    tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
-      ? await predictAccountAddress(
-          publicClient,
-          tuple.accountFactory as Address,
-          deriveBootstrapKey(o.masterSecret).address,
-        )
-      : undefined
   if (chain.kind === "generation") {
-    if (!tuple.accountMetadataRegistry)
-      throw new Error("The source deployment has no resolver registry")
-    const senders = (
-      await fetchHistoricalSipaResolverOperators(
-        publicClient,
-        tuple.accountMetadataRegistry as Address,
-        await deploymentScanRange(publicClient, tuple, o.scanHead),
-        {
-          forwardingTable: tuple.forwardingTable ?? tuple.portal,
-          resolverGatewayUrl: tuple.resolverGatewayUrl,
-          ...resolverSelectionPolicy(getConfig().network),
-        },
-      )
-    ).map((record) => record.l2Address)
-    const sources = await chain.session.sipaSources({
-      tuple,
-      resolverL2Addresses: senders,
-      stealthPublicKey: { x: stealthPublicKey.x.toString(), y: stealthPublicKey.y.toString() },
-      recoveryAccount,
-    })
+    const sources = await chain.session.sipaSources(await sourceSipaScanParams(o))
     return sources.map((source) => ({ ...source, origin: "sipa-event" as const }))
   }
   const { recipient, events } = await pxeSipaEvents({ ...o, chain })
   return deriveRefundableSipaSources({
     events,
     recipientL2Address: recipient,
-    stealthPublicKey,
+    stealthPublicKey: deriveStealthKey(o.masterSecret).publicKey,
     tuple,
-    recoveryAccount,
+    recoveryAccount: await sipaRecoveryAccount(o),
   })
 }
 
