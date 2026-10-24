@@ -125,25 +125,6 @@ export const INTERRUPTED_ERRORS = {
 export const INTERRUPTED_SEND_ERROR =
   "This payment was interrupted before it was sent. The amount is still in your balance."
 
-/** The reason a row carried over unfinished from a retired version shows. */
-export const HISTORIC_UNFINISHED_ERROR =
-  "It was left unfinished on an earlier version of the wallet."
-
-/** A retired version's row as this store keeps it: nothing here can finish it, and no queue here owns it. */
-function historicRow(row: Transaction): Transaction {
-  const kept = { ...row }
-  delete kept.queueId
-  if (kept.status !== TRANSACTION_STATUS.PENDING) return kept
-  return {
-    ...kept,
-    status: TRANSACTION_STATUS.FAILED as TransactionStatus,
-    detailedStatus: QueueStatus.FAILED,
-    progress: TRANSACTION_PROGRESS.COMPLETE,
-    endTime: kept.endTime ?? kept.timestamp,
-    error: HISTORIC_UNFINISHED_ERROR,
-  }
-}
-
 function interruptedErrorFor(tx: Transaction): string {
   if (tx.action === "send") return INTERRUPTED_ERRORS.send
   if (tx.action === PaylinkActionEnum.PAY) return INTERRUPTED_ERRORS.paylinkCreate
@@ -313,38 +294,6 @@ export class TransactionStorage {
    */
   public async getTransactions(): Promise<Transaction[]> {
     return await this.loadTransactions()
-  }
-
-  /**
-   * Rows from a retired version's database, as `historicRow` keeps them. A row already here by hash,
-   * or a link row by link, is skipped, and so is one with neither. Rows keep the network they were
-   * stamped with. Returns how many were added.
-   */
-  public async importHistoricRows(rows: readonly Transaction[]): Promise<number> {
-    return this.withSerializedTransactions(
-      (transactions) => {
-        const hashes = new Set<string>()
-        const links = new Set<string>()
-        const index = (tx: Transaction) => {
-          if (tx.txHash) hashes.add(normalizeTxHash(tx.txHash))
-          if (isPaylinkRow(tx) && tx.paylink) links.add(tx.paylink)
-        }
-        transactions.forEach(index)
-        let added = 0
-        for (const row of rows) {
-          const hash = row.txHash ? normalizeTxHash(row.txHash) : undefined
-          const link = isPaylinkRow(row) ? row.paylink : undefined
-          if (!hash && !link) continue
-          if ((hash && hashes.has(hash)) || (link && links.has(link))) continue
-          const kept = historicRow(row)
-          index(kept)
-          transactions.push(kept)
-          added++
-        }
-        return added
-      },
-      (added) => added > 0,
-    )
   }
 
   public async clearTransactions(): Promise<void> {

@@ -24,7 +24,7 @@ import {
 import { RecordStorage } from "./RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
-export const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
+const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
 /** What a burn's recovery data says it paid: the executor, and that executor's fee. */
 export interface BurnExecutor {
@@ -169,17 +169,16 @@ export class WithdrawalStorage {
 
   /**
    * Create a fresh record (pre-mine). Caller supplies a full record including
-   * the generated `localId`, which remains the stable persistence key. `strict`
-   * rejects when the write does not reach storage.
+   * the generated `localId`, which remains the stable persistence key.
    */
-  async create(record: WithdrawalRecord, opts?: { strict?: boolean }): Promise<WithdrawalRecord> {
+  async create(record: WithdrawalRecord): Promise<WithdrawalRecord> {
     await this.load()
     const stamped = this.stampTerminal({
       ...record,
       version: record.version ?? WITHDRAWAL_RECORD_VERSION,
       networkId: record.networkId ?? getActiveNetworkId(),
     })
-    const stored = await this.store.setRecord(keyForRecord(stamped), stamped, opts)
+    const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
     this.indexAddIfPresent(stored)
     return stored
   }
