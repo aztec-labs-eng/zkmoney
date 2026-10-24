@@ -319,13 +319,37 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     await render()
     await act(async () => button("Upgrade now")!.click())
     const passes = h.runMetadata.mock.calls.map(([, opts]) => opts)
-    expect(passes[0]).toMatchObject({ prepareOnly: true })
+    expect(passes[0]).toMatchObject({ prepareOnly: true, summary: { fees: "0", approvals: 1 } })
     expect(passes[1]).toMatchObject({ prompts: false, untilArriving: true })
     // What follows only observes the run it finished.
     expect(passes.slice(2).every((opts) => opts.observeOnly)).toBe(true)
     // This version's run updates the record: it is no funds-only run.
     const sessions = h.metadataSession.mock.calls.map(([params]) => params)
     expect(sessions.every((params) => !params.recoveryOnly)).toBe(true)
+  })
+
+  it("hands the record update to the bell once it is approved, and a close then keeps its send", async () => {
+    withTokenService()
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: registrationService(),
+    })
+    probed()
+    let signal: AbortSignal | undefined
+    h.runMetadata.mockImplementation(
+      async (_c, opts: { prepareOnly?: boolean; signal: AbortSignal }) => {
+        if (opts.prepareOnly) return { phase: "broadcasting", plan: "signed-plan" }
+        signal = opts.signal
+        return new Promise((resolve) => opts.signal.addEventListener("abort", () => resolve(null)))
+      },
+    )
+    await render()
+    await act(async () => button("Upgrade now")!.click())
+    expect(detectedModal()).toBeNull()
+    await act(async () => openMigrationDialog())
+    await act(async () => button("Close")!.click())
+    expect(signal?.aborted).toBe(false)
+    h.runMetadata.mockReset()
   })
 
   it("offers the upgrade only once the figure its lock holds is known", async () => {
@@ -631,6 +655,41 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       const queued = portals((opts) => !opts.observeOnly && !opts.promptless)
       expect(queued).toContain(old.portal)
       expect(queued).not.toContain(current.portal)
+    })
+
+    it("shows a resumed registration run's approvals with the old version's", async () => {
+      both(
+        registration({
+          phase: "needsApproval",
+          bootstrapTx: undefined,
+          summary: { fees: "0", approvals: 1 },
+        }),
+      )
+      h.runMetadata.mockImplementation(async (_c, opts: RunOptions) => untilAborted(opts.signal))
+      await render()
+      expect(detectedModal()?.textContent).toContain("Approvals 2")
+    })
+
+    it("offers a reload's run mid-approvals, and Continue still leads with the registration run", async () => {
+      both(
+        registration({
+          phase: "broadcasting",
+          bootstrapTx: undefined,
+          approvals: { approved: 1, total: 1 },
+        }),
+        { ...oldRun, phase: "preparing", approvals: { approved: 1, total: 5 } } as never,
+      )
+      h.runMetadata.mockImplementation(async (_c, opts: RunOptions & { prepareOnly?: boolean }) =>
+        opts.observeOnly || opts.promptless
+          ? untilAborted(opts.signal)
+          : { plan: "signed", phase: opts.prepareOnly ? "broadcasting" : "arriving" },
+      )
+      await render()
+      await act(async () => button("Continue approving (2 of 5)")!.click())
+      expect(portals((opts) => !opts.observeOnly && !opts.promptless).slice(0, 2)).toEqual([
+        current.portal,
+        old.portal,
+      ])
     })
 
     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
@@ -1789,7 +1848,8 @@ describe("MigrationDetectionMount — metadata resume", () => {
       controller,
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
-    expect(button("Upgrading…")!.disabled).toBe(true)
+    // The working beat stands in for the sheet until the run is prepared.
+    expect(button("Upgrade now")).toBeUndefined()
     await act(async () => finish())
     // The stop is the dialog's to explain.
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(

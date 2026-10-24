@@ -1,0 +1,201 @@
+[1mdiff --git a/packages/web-wallet/src/features/migration/MigrationDetectionMount.tsx b/packages/web-wallet/src/features/migration/MigrationDetectionMount.tsx[m
+[1mindex 1d1aa6c28e..641103c303 100644[m
+[1m--- a/packages/web-wallet/src/features/migration/MigrationDetectionMount.tsx[m
+[1m+++ b/packages/web-wallet/src/features/migration/MigrationDetectionMount.tsx[m
+[36m@@ -456,7 +456,8 @@[m [mexport function MigrationDetectionMount() {[m
+       featurePending.split(",").includes(source.portal.toLowerCase())[m
+     void (async () => {[m
+       // Every saved run is read before one is chosen. The registration run comes first: an old[m
+[31m-      // version's run waits for it, so it is the run resumed when it waits on the user.[m
+[32m+[m[32m      // version's run waits for it, so it is the run resumed when it waits on the user, unless[m
+[32m+[m[32m      // another run still has approvals to ask. Continue leads with it either way.[m
+       const saved: { source: OxideEnvTuple; record: MetadataMigrationRecord }[] = [][m
+       for (const source of [current, ...historic]) {[m
+         // Its run waits with the source: the source shows as waiting, and nothing offers to continue[m
+[36m@@ -474,7 +475,10 @@[m [mexport function MigrationDetectionMount() {[m
+         record.phase === "waiting" ||[m
+         record.phase === "arriving" ||[m
+         (isCurrent(source) && unattended(record))[m
+[31m-      const resume = saved.find((run) => !onItsOwn(run))[m
+[32m+[m[32m      const waitsOnUser = saved.filter((run) => !onItsOwn(run))[m
+[32m+[m[32m      const resume =[m
+[32m+[m[32m        waitsOnUser.find(({ record: { approvals } }) => approvals && approvals.approved < approvals.total) ??[m
+[32m+[m[32m        waitsOnUser[0][m
+       for (const run of saved.filter(onItsOwn)) {[m
+         // A waiting run goes on in the background by itself; the dialog keeps showing what it shows.[m
+         if (run.record.phase === "waiting") followRun.current(run.source, true, false)[m
+[36m@@ -712,7 +716,7 @@[m [mexport function MigrationDetectionMount() {[m
+     : residuals.find((r) => movableState(r) === true && destinationOf(r.tuple) === current) ??[m
+       residuals.find((r) => movableState(r) === true)[m
+   // With it, every movable source is frozen and moves only funds, through its destination's[m
+[31m-  // migration executor. None updates the registration: that is the DAI deposit's.[m
+[32m+[m[32m  // migration executor. None updates the record: the registration run does.[m
+   const fundsOnly = metadataFlow ? residuals.filter((r) => movableState(r) === true) : [][m
+   // A source still being checked is neither offered nor written off yet.[m
+   const checkingMovable = residuals.some((r) => movableState(r) === undefined)[m
+[36m@@ -852,6 +856,8 @@[m [mexport function MigrationDetectionMount() {[m
+   const registrationOnly = registers && followers.length === 0[m
+   const handsOff =[m
+     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")[m
+[32m+[m[32m  // The user's pass only prepares, and each send is a background operation.[m
+[32m+[m[32m  const sendsInBackground = handsOff || (metadataFlow && registers)[m
+   // What a fresh run's batches pay, and the approvals they ask for. A resumed run keeps the[m
+   // selections it saved, which the quote can't see, so it shows what its start was quoted.[m
+   const upgradeSources =[m
+[36m@@ -882,8 +888,13 @@[m [mexport function MigrationDetectionMount() {[m
+     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined[m
+       ? { fees: valueOf(executing!, sourceQuote.fees).toString(), approvals: sourceQuote.approvals }[m
+       : undefined[m
+[31m-  // The registration run has no quote: it asks the record update's approval and moves nothing.[m
+[31m-  const registrationApprovals = registers ? registrationAnswer?.approvals : 0[m
+[32m+[m[32m  // The registration run has no quote: it asks the record update's approval and moves nothing. A[m
+[32m+[m[32m  // resumed one shows what its start was quoted.[m
+[32m+[m[32m  const registrationApprovals = !registers[m
+[32m+[m[32m    ? 0[m
+[32m+[m[32m    : resumeSource && metadataRecord[m
+[32m+[m[32m    ? metadataRecord.summary?.approvals[m
+[32m+[m[32m    : registrationAnswer?.approvals[m
+   const queueQuotes = upgradeSources[m
+     .slice(registers ? 1 : 0)[m
+     .map((tuple) =>[m
+[36m@@ -1073,7 +1084,7 @@[m [mexport function MigrationDetectionMount() {[m
+   const keepOpen =[m
+     metadataFlow &&[m
+     runActive &&[m
+[31m-    (handsOff ? losesTransaction : !SENT.has(metadataRecord?.phase ?? ""))[m
+[32m+[m[32m    (sendsInBackground ? losesTransaction : !SENT.has(metadataRecord?.phase ?? ""))[m
+   useEffect([m
+     () =>[m
+       setUpgradeStatus({[m
+[36m@@ -1166,6 +1177,7 @@[m [mexport function MigrationDetectionMount() {[m
+    */[m
+   const queueJob = async (tuple: OxideEnvTuple, signal: AbortSignal): Promise<QueueJob> => {[m
+     const destination = destinationOf(tuple)![m
+[32m+[m[32m    const registration = tuple.portal.toLowerCase() === current!.portal.toLowerCase()[m
+     const session = await createWebMetadataMigrationQuietly([m
+       {[m
+         wallet: obsidionWallet!,[m
+[36m@@ -1180,9 +1192,7 @@[m [mexport function MigrationDetectionMount() {[m
+         ),[m
+         historic: tuple,[m
+         current: destination,[m
+[31m-        ...(tuple.portal.toLowerCase() === current!.portal.toLowerCase()[m
+[31m-          ? {}[m
+[31m-          : { recoveryOnly: true }),[m
+[32m+[m[32m        ...(registration ? {} : { recoveryOnly: true }),[m
+       },[m
+       signal,[m
+     )[m
+[36m@@ -1194,10 +1204,13 @@[m [mexport function MigrationDetectionMount() {[m
+     return {[m
+       tuple,[m
+       controller: session.controller,[m
+[31m-      summary:[m
+[31m-        quote?.fees !== undefined && quote.approvals !== undefined[m
+[31m-          ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }[m
+[31m-          : undefined,[m
+[32m+[m[32m      summary: registration[m
+[32m+[m[32m        ? registers && registrationApprovals !== undefined[m
+[32m+[m[32m          ? { fees: "0", approvals: registrationApprovals }[m
+[32m+[m[32m          : undefined[m
+[32m+[m[32m        : quote?.fees !== undefined && quote.approvals !== undefined[m
+[32m+[m[32m        ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }[m
+[32m+[m[32m        : undefined,[m
+     }[m
+   }[m
+   /**[m
+[36m@@ -1528,7 +1541,7 @@[m [mexport function MigrationDetectionMount() {[m
+     : registrationOnly[m
+     ? registrationOnlyCopy.title[m
+     : offerCopy.title[m
+[31m-  const working = runActive && !handedOff && (handsOff || !metadataFlow)[m
+[32m+[m[32m  const working = runActive && !handedOff && (sendsInBackground || !metadataFlow)[m
+   const approvals = metadataRecord?.approvals[m
+   return ([m
+     <Modal[m
+[1mdiff --git a/packages/web-wallet/test/migrationDetectionMount.test.tsx b/packages/web-wallet/test/migrationDetectionMount.test.tsx[m
+[1mindex 617c0314cd..1f77e20d38 100644[m
+[1m--- a/packages/web-wallet/test/migrationDetectionMount.test.tsx[m
+[1m+++ b/packages/web-wallet/test/migrationDetectionMount.test.tsx[m
+[36m@@ -319,7 +319,7 @@[m [mdescribe("MigrationDetectionMount — the record update with nothing to move", ([m
+     await render()[m
+     await act(async () => button("Upgrade now")!.click())[m
+     const passes = h.runMetadata.mock.calls.map(([, opts]) => opts)[m
+[31m-    expect(passes[0]).toMatchObject({ prepareOnly: true })[m
+[32m+[m[32m    expect(passes[0]).toMatchObject({ prepareOnly: true, summary: { fees: "0", approvals: 1 } })[m
+     expect(passes[1]).toMatchObject({ prompts: false, untilArriving: true })[m
+     // What follows only observes the run it finished.[m
+     expect(passes.slice(2).every((opts) => opts.observeOnly)).toBe(true)[m
+[36m@@ -328,6 +328,30 @@[m [mdescribe("MigrationDetectionMount — the record update with nothing to move", ([m
+     expect(sessions.every((params) => !params.recoveryOnly)).toBe(true)[m
+   })[m
+ [m
+[32m+[m[32m  it("hands the record update to the bell once it is approved, and a close then keeps its send", async () => {[m
+[32m+[m[32m    withTokenService()[m
+[32m+[m[32m    h.metadataSession.mockResolvedValue({[m
+[32m+[m[32m      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },[m
+[32m+[m[32m      service: registrationService(),[m
+[32m+[m[32m    })[m
+[32m+[m[32m    probed()[m
+[32m+[m[32m    let signal: AbortSignal | undefined[m
+[32m+[m[32m    h.runMetadata.mockImplementation([m
+[32m+[m[32m      async (_c, opts: { prepareOnly?: boolean; signal: AbortSignal }) => {[m
+[32m+[m[32m        if (opts.prepareOnly) return { phase: "broadcasting", plan: "signed-plan" }[m
+[32m+[m[32m        signal = opts.signal[m
+[32m+[m[32m        return new Promise((resolve) => opts.signal.addEventListener("abort", () => resolve(null)))[m
+[32m+[m[32m      },[m
+[32m+[m[32m    )[m
+[32m+[m[32m    await render()[m
+[32m+[m[32m    await act(async () => button("Upgrade now")!.click())[m
+[32m+[m[32m    expect(detectedModal()).toBeNull()[m
+[32m+[m[32m    await act(async () => openMigrationDialog())[m
+[32m+[m[32m    await act(async () => button("Close")!.click())[m
+[32m+[m[32m    expect(signal?.aborted).toBe(false)[m
+[32m+[m[32m    h.runMetadata.mockReset()[m
+[32m+[m[32m  })[m
+[32m+[m
+   it("offers the upgrade only once the figure its lock holds is known", async () => {[m
+     withTokenService()[m
+     h.metadataSession.mockResolvedValue({[m
+[36m@@ -633,6 +657,41 @@[m [mdescribe("MigrationDetectionMount — a registration run left at boot", () => {[m
+       expect(queued).not.toContain(current.portal)[m
+     })[m
+ [m
+[32m+[m[32m    it("shows a resumed registration run's approvals with the old version's", async () => {[m
+[32m+[m[32m      both([m
+[32m+[m[32m        registration({[m
+[32m+[m[32m          phase: "needsApproval",[m
+[32m+[m[32m          bootstrapTx: undefined,[m
+[32m+[m[32m          summary: { fees: "0", approvals: 1 },[m
+[32m+[m[32m        }),[m
+[32m+[m[32m      )[m
+[32m+[m[32m      h.runMetadata.mockImplementation(async (_c, opts: RunOptions) => untilAborted(opts.signal))[m
+[32m+[m[32m      await render()[m
+[32m+[m[32m      expect(detectedModal()?.textContent).toContain("Approvals 2")[m
+[32m+[m[32m    })[m
+[32m+[m
+[32m+[m[32m    it("offers a reload's run mid-approvals, and Continue still leads with the registration run", async () => {[m
+[32m+[m[32m      both([m
+[32m+[m[32m        registration({[m
+[32m+[m[32m          phase: "broadcasting",[m
+[32m+[m[32m          bootstrapTx: undefined,[m
+[32m+[m[32m          approvals: { approved: 1, total: 1 },[m
+[32m+[m[32m        }),[m
+[32m+[m[32m        { ...oldRun, phase: "preparing", approvals: { approved: 1, total: 5 } } as never,[m
+[32m+[m[32m      )[m
+[32m+[m[32m      h.runMetadata.mockImplementation(async (_c, opts: RunOptions & { prepareOnly?: boolean }) =>[m
+[32m+[m[32m        opts.observeOnly || opts.promptless[m
+[32m+[m[32m          ? untilAborted(opts.signal)[m
+[32m+[m[32m          : { plan: "signed", phase: opts.prepareOnly ? "broadcasting" : "arriving" },[m
+[32m+[m[32m      )[m
+[32m+[m[32m      await render()[m
+[32m+[m[32m      await act(async () => button("Continue approving (2 of 5)")!.click())[m
+[32m+[m[32m      expect(portals((opts) => !opts.observeOnly && !opts.promptless).slice(0, 2)).toEqual([[m
+[32m+[m[32m        current.portal,[m
+[32m+[m[32m        old.portal,[m
+[32m+[m[32m      ])[m
+[32m+[m[32m    })[m
+[32m+[m
+     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {[m
+       both(registration(), { ...oldRun, phase: "waiting" })[m
+       let release!: () => void[m

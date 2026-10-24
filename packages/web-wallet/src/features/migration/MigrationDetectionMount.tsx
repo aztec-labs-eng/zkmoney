@@ -456,7 +456,8 @@ export function MigrationDetectionMount() {
       featurePending.split(",").includes(source.portal.toLowerCase())
     void (async () => {
       // Every saved run is read before one is chosen. The registration run comes first: an old
-      // version's run waits for it, so it is the run resumed when it waits on the user.
+      // version's run waits for it, so it is the run resumed when it waits on the user, unless
+      // another run still has approvals to ask. Continue leads with it either way.
       const saved: { source: OxideEnvTuple; record: MetadataMigrationRecord }[] = []
       for (const source of [current, ...historic]) {
         // Its run waits with the source: the source shows as waiting, and nothing offers to continue
@@ -474,7 +475,10 @@ export function MigrationDetectionMount() {
         record.phase === "waiting" ||
         record.phase === "arriving" ||
         (isCurrent(source) && unattended(record))
-      const resume = saved.find((run) => !onItsOwn(run))
+      const waitsOnUser = saved.filter((run) => !onItsOwn(run))
+      const resume =
+        waitsOnUser.find(({ record: { approvals } }) => approvals && approvals.approved < approvals.total) ??
+        waitsOnUser[0]
       for (const run of saved.filter(onItsOwn)) {
         // A waiting run goes on in the background by itself; the dialog keeps showing what it shows.
         if (run.record.phase === "waiting") followRun.current(run.source, true, false)
@@ -712,7 +716,7 @@ export function MigrationDetectionMount() {
     : residuals.find((r) => movableState(r) === true && destinationOf(r.tuple) === current) ??
       residuals.find((r) => movableState(r) === true)
   // With it, every movable source is frozen and moves only funds, through its destination's
-  // migration executor. None updates the registration: that is the DAI deposit's.
+  // migration executor. None updates the record: the registration run does.
   const fundsOnly = metadataFlow ? residuals.filter((r) => movableState(r) === true) : []
   // A source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some((r) => movableState(r) === undefined)
@@ -852,6 +856,8 @@ export function MigrationDetectionMount() {
   const registrationOnly = registers && followers.length === 0
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
+  // The user's pass only prepares, and each send is a background operation.
+  const sendsInBackground = handsOff || (metadataFlow && registers)
   // What a fresh run's batches pay, and the approvals they ask for. A resumed run keeps the
   // selections it saved, which the quote can't see, so it shows what its start was quoted.
   const upgradeSources =
@@ -882,8 +888,13 @@ export function MigrationDetectionMount() {
     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
       ? { fees: valueOf(executing!, sourceQuote.fees).toString(), approvals: sourceQuote.approvals }
       : undefined
-  // The registration run has no quote: it asks the record update's approval and moves nothing.
-  const registrationApprovals = registers ? registrationAnswer?.approvals : 0
+  // The registration run has no quote: it asks the record update's approval and moves nothing. A
+  // resumed one shows what its start was quoted.
+  const registrationApprovals = !registers
+    ? 0
+    : resumeSource && metadataRecord
+    ? metadataRecord.summary?.approvals
+    : registrationAnswer?.approvals
   const queueQuotes = upgradeSources
     .slice(registers ? 1 : 0)
     .map((tuple) =>
@@ -1073,7 +1084,7 @@ export function MigrationDetectionMount() {
   const keepOpen =
     metadataFlow &&
     runActive &&
-    (handsOff ? losesTransaction : !SENT.has(metadataRecord?.phase ?? ""))
+    (sendsInBackground ? losesTransaction : !SENT.has(metadataRecord?.phase ?? ""))
   useEffect(
     () =>
       setUpgradeStatus({
@@ -1166,6 +1177,7 @@ export function MigrationDetectionMount() {
    */
   const queueJob = async (tuple: OxideEnvTuple, signal: AbortSignal): Promise<QueueJob> => {
     const destination = destinationOf(tuple)!
+    const registration = tuple.portal.toLowerCase() === current!.portal.toLowerCase()
     const session = await createWebMetadataMigrationQuietly(
       {
         wallet: obsidionWallet!,
@@ -1180,9 +1192,7 @@ export function MigrationDetectionMount() {
         ),
         historic: tuple,
         current: destination,
-        ...(tuple.portal.toLowerCase() === current!.portal.toLowerCase()
-          ? {}
-          : { recoveryOnly: true }),
+        ...(registration ? {} : { recoveryOnly: true }),
       },
       signal,
     )
@@ -1194,10 +1204,13 @@ export function MigrationDetectionMount() {
     return {
       tuple,
       controller: session.controller,
-      summary:
-        quote?.fees !== undefined && quote.approvals !== undefined
-          ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }
-          : undefined,
+      summary: registration
+        ? registers && registrationApprovals !== undefined
+          ? { fees: "0", approvals: registrationApprovals }
+          : undefined
+        : quote?.fees !== undefined && quote.approvals !== undefined
+        ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }
+        : undefined,
     }
   }
   /**
@@ -1528,7 +1541,7 @@ export function MigrationDetectionMount() {
     : registrationOnly
     ? registrationOnlyCopy.title
     : offerCopy.title
-  const working = runActive && !handedOff && (handsOff || !metadataFlow)
+  const working = runActive && !handedOff && (sendsInBackground || !metadataFlow)
   const approvals = metadataRecord?.approvals
   return (
     <Modal
