@@ -54,6 +54,7 @@ import {
   type ClaimSponsorContext,
   ContractService,
   fetchSipaEvents,
+  migrationDirectCommitment,
   readSipaBroadcastTxHashes,
   readSipaHoldingsAtHead,
   type AlphaAuthProvider,
@@ -79,7 +80,9 @@ import {
   BroadcastDeferred,
   setupSipaDiscovery,
   syncSipaDeposits,
+  ensureDirectMigrationDepositRecords,
   SIPADepositStore,
+  UpgradeActivity,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
   bootPriority,
@@ -1657,6 +1660,49 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return rows
   }
 
+  /**
+   * Gives each upgrade batch the migration executor deposits straight into a portal, with no SIPA, a
+   * deposit record, so the pass that follows reads its deposit with every other SIPA's and claims it.
+   * Reads no chain. A failure is logged and the next pass tries again.
+   */
+  private async discoverDirectDeposits(
+    tuple: OxideEnvTuple,
+    rows: SipaRow[],
+    keys: { account: ObsidionAccount; msk: Fr },
+  ): Promise<void> {
+    try {
+      const recipient = keys.account.getAddress()
+      const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
+      const recoveryAccount = predictAccountAddressLocally(
+        requireTupleField(tuple, "accountFactory") as Address,
+        deriveBootstrapKey(keys.msk).address,
+      )
+      await ensureDirectMigrationDepositRecords({
+        store: this.store,
+        // Only this account's runs: a run's key ends in its account (`webMetadataMigrationKey`).
+        batches: async () =>
+          (
+            await UpgradeActivity.get(webStorage).directBatches()
+          ).filter((batch) =>
+            batch.run.toLowerCase().endsWith(`/${recipient.toString().toLowerCase()}`),
+          ),
+        rows,
+        // `webMetadataMigrationKey` saves the run's destination portal as its second segment.
+        destinationPortal: (batch) => batch.run.split("/")[1] as Address | undefined,
+        recipient: recipient.toString(),
+        l1ChainId: this.config.l1ChainId,
+        secret: (direct) =>
+          migrationDirectCommitment(
+            { selfResolver, recipient, recoveryAccount },
+            direct.day,
+            direct.nonce,
+          ),
+      })
+    } catch (err) {
+      console.warn("[sipaGateway] direct migration deposit records failed:", err)
+    }
+  }
+
   /** What every pass shares, full or observe-only. */
   private syncDeps(
     wallet: ObsidionWallet,
@@ -1716,8 +1762,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const rows = await this.syncRows(tuple)
     const pinnedL2Token = requireTupleField(tuple, "l2Token").toLowerCase()
 
-    const result = await this.serial(async () =>
-      syncSipaDeposits({
+    const result = await this.serial(async () => {
+      await this.discoverDirectDeposits(tuple, rows, keys)
+      return syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, keys.msk, keys.account.getAddress()),
         adoptLegacyCursor: true,
         tokenServiceFor: (l2Token) =>
@@ -1726,8 +1773,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
             : l2TokenService(wallet, keys.account, l2Token),
         refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         onProgress: opts.onProgress,
-      }),
-    )
+      })
+    })
     // This pass is what creates the records the funding hashes were waiting on.
     await drainFundingTxStash(this.store, this.pendingFundingTx)
     await this.markOwedFunded()

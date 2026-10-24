@@ -169,10 +169,11 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
    ```
    `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it freezes before a checkpoint absorbs the deposit, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
-7. Browser: reload → **Upgrade now** → approve the passkey once for the metadata update and once per refund batch of the account's own funds (three here: the metadata update, the notes, the deposit). The link's refund needs no prompt.
-8. Browser: reload. There is no migration prompt.
+7. [A] Deploy the migration feature for A on B (§6c step 5's command). You can deploy it before or after the freeze (step 6): the subsidy pays only after A is frozen. A frozen source moves only through it: until the manifest lists it, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and offers no upgrade. The wallet reads the manifest again every 30 s, so no reload is needed once the feature is in.
+8. Browser: reload, or wait for the feature to be read. The tag moved with the roll, so the sheet is **Deposit to keep your tag**: **Deposit funds & upgrade** → approve the metadata update → send the DAI it asks for to the address it shows. The wallet then asks one passkey prompt per refund batch of the account's own funds (two here: the notes, the deposit); the link's refund needs no prompt. If the tag is already current, the sheet is **Upgrade now** instead, with the same refund prompts and no metadata update.
+9. Browser: reload. There is no migration prompt.
 
-Expect the upgrade to settle about two and a half minutes after **Upgrade now**, and the funds to reach B about two minutes later. B receives the notes, the deposit and the open link's escrow, less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder.
+Expect the tag to settle about two minutes after the DAI deposit, and the refunds to reach B about two minutes after the last approval. B receives the notes, the deposit and the open link's escrow in full: the migration subsidy pays the relayer, and a direct deposit pays no fee.
 
 **Verify the payout independently:** [A]
 ```shell
@@ -195,9 +196,9 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
-- Per refund batch, B's deposit = A's refund minus the relayer tip, minus the metadata fee for the first batch or the deposit fee for each later one.
+- Per refund batch, B's deposit = A's refund: the migration executor deposits the whole amount under the account's commitment.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
-- No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
+- No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here. Only the tag's deposit uses a SIPA; the refunds use none.
 
 Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
 
@@ -222,23 +223,31 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
    B and the Obsidion contracts go on rollup 2, with B's own NamePortal. The profile keeps A's version, two relayers run (historic on :8080, current on :8081), and resolver-service and account-service restart onto rollup 2. It refuses to start while the deployer holds a pending bridge claim from rollup 1.
-5. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
+5. [A] Deploy the migration feature for A on B. It deploys a `MigrationExecutor` from A into B and its `MigrationSubsidy`, funds the subsidy with 1000 DAI, and adds the feature to B's deployment in the served manifest. You can deploy it before or after the freeze (step 6): the subsidy pays only after A is frozen. Run it again to replace the entry; it uses the executor that the manifest lists for A unless you add `--redeploy`:
+   ```shell
+   A=$(jq -r '.deployments[0] | .feeToken as $fee | .bridges[] | select(.token == $fee) | .portal' \
+     packages/backend/config-service/generated/oxide/sandbox.historic.json)
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:migration-feature --source-portal $A
+   ```
+   This step is required: a frozen source moves only through the executor, with no relayer tip, since the subsidy pays the relayer. Without the feature, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and offers no upgrade; it reads the manifest again every 30 s, so the feature is picked up with no reload. A frozen source never pays for the tag: an outdated tag moves through the DAI modal. The subsidy pays in B's DAI, also for an sUSDS source. For an sUSDS source, add `--destination-portal <B's sUSDS portal>`: the default destination is the pinned DAI portal, and the executor moves funds only between portals of one underlying, so without the flag the script stops with "the executor migrates only between portals of one underlying". `--help` lists the config flags (`--fund`, `--profit`, `--max`, `--min`).
+6. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
    ```shell
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal --unprocessed-after <sweep tx hash>
    ```
-6. [D] Drive rollup 2's blocks:
+7. [D] Drive rollup 2's blocks:
    ```shell
    AZTEC_NODE_URL=http://localhost:8081 pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks
    ```
-7. [A] Check the profile: the current version is on :8081, and A's version on :8080.
+8. [A] Check the profile: the current version is on :8081, and A's version on :8080.
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, with the **Upgrade to keep using zk.money** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its network fee and its approvals, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
-9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. The link's refund asks none. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
-10. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches. Once that row is complete and the banner is gone, **Send** opens the Send screen.
+9. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, and nothing opens by itself. With step 5's feature, A's funds move through the executor and cannot pay for the tag, so the path depends on the tag. If the tag is outdated on this version (the usual case after the cutover), the banner is **Upgrade to keep your tag**, and **Send** opens the **Deposit to keep your tag** sheet: "Deposit at least $X in DAI to keep your tag." If the tag is already current, the banner is **Upgrade to keep using zk.money**, and **Send** opens **Upgrade to send** with its approvals and no fee line. In both cases the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
+10. Browser, tag outdated: **Deposit funds & upgrade** → approve the metadata update's passkey prompt. Once its bootstrap is sent, the deposit screen shows the upgrade's address: send it at least the DAI it asks for. The wallet then asks one passkey prompt for each batch of A's notes and deposits; the link's refund asks none. These batches pay no relayer tip. A refused prompt stops that part of the run, and the dialog and the bell offer to continue it; a reload offers it too.
+    Browser, tag current: **Upgrade now** → approve each prompt as the dialog counts it (**Approve k of N**): the notes and each deposit, with no metadata update. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
+11. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches; each batch shows its amount, its **Status** and the L2 transaction it was **Sent in**, and no relayer tip or deposit address. Once that row is complete and the banner is gone, **Send** opens the Send screen.
 
-Expect steps 3–5 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
+Expect steps 3–6 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
 
 Manual acceptance, in a real Chrome with a real passkey (the automated run's virtual authenticator needs no focus or user activation):
 - **Cancel** the second prompt: **Continue approving (2 of N)** finishes, and no approval is asked twice.

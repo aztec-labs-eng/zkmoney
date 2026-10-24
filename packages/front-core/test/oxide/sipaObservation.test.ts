@@ -341,4 +341,31 @@ describe("observeSipas", () => {
     expect(observed.get(SIPA_A)!.balances).toBeUndefined()
     expect(observed.get(SIPA_A)!.sweeps).toHaveLength(1)
   })
+
+  it("gives a direct deposit's record the deposits to its commitment, and reads nothing at its key", async () => {
+    h.readPortalDeposits.mockResolvedValue([
+      deposit(COMMIT_A, 7n, "0x01"),
+      deposit(COMMIT_B, 8n, "0x02"),
+    ])
+    h.readTokenTransfers.mockImplementation(async (_c: unknown, _t: unknown, side: string) =>
+      side === "from" ? [transfer(SIPA_B, RELAYER, "0x02")] : [],
+    )
+
+    const { observed, strays } = await observeSipas({} as never, {
+      portals: [PORTAL],
+      tokens: [DAI],
+      head: HEAD,
+      subjects: [
+        { address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false, direct: true },
+        { address: SIPA_B, commitment: COMMIT_B, fromBlock: 800n, inflows: true },
+      ],
+    })
+
+    expect(observed.get(SIPA_A)!.sweeps.map((s) => s.index)).toEqual([7n])
+    expect(observed.get(SIPA_A)!.balances).toEqual(new Map())
+    expect(observed.get(SIPA_B)!.sweeps.map((s) => s.index)).toEqual([8n])
+    expect(strays).toEqual([])
+    for (const call of h.readTokenTransfers.mock.calls) expect(call[3]).not.toContain(SIPA_A)
+    expect(h.readSipaBalancesMany.mock.calls[0]![1]).toEqual([SIPA_B])
+  })
 })

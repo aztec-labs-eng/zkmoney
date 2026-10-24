@@ -1,4 +1,5 @@
-import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
+import type { MigrationQueueJob } from "./runMigrationQueue"
+import { backgroundSend, runGatedMigrationQueue } from "./gatedMigration"
 import { reloadPage } from "../../platform/storage/walletStorage"
 import { Modal } from "../../ui/Modal"
 /**
@@ -67,18 +68,23 @@ import questionMark from "../../assets/migration/question-mark-circle.svg"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import {
+  migrationFeatureListed,
   probeAccountResiduals,
   reconcilePendingPaylinks,
   type ResidualDestination,
 } from "./probeAccountResiduals"
-import { watchForFreeze } from "./freezeWatch"
+import {
+  FREEZE_POLL_MS,
+  ManifestUnavailableError,
+  watchForFeature,
+  watchForFreeze,
+} from "./freezeWatch"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
 import { loadMigrationFee, migrationAmounts } from "./migrationFee"
 import {
   isFlowCancelled,
-  runBackgroundOperation,
-  runOperation,
+  runListedOperation,
   useBusyLabel,
   useLeavingLosesTransaction,
 } from "../operations/operations"
@@ -95,13 +101,15 @@ import {
   finishingCopy,
   followingLead,
   offerCopy,
-  upgradeFeeLabel,
-  upgradeFeeTip,
-  upgradePhaseLabel,
+  upgradePhaseText,
   upgradeStopText,
 } from "./upgradeCopy"
 import "./migration.css"
-import { createWebMetadataMigration, webMetadataMigrationKey } from "./createWebMetadataMigration"
+import {
+  createWebMetadataMigration,
+  createWebMetadataMigrationQuietly,
+  webMetadataMigrationKey,
+} from "./createWebMetadataMigration"
 import {
   migrationDialogReason,
   setUpgradeStatus,
@@ -264,39 +272,59 @@ export function MigrationDetectionMount() {
 
   // Only the latest scan answers for the inventory.
   const scans = useRef(0)
-  const refresh = useCallback(async () => {
-    if (!obsidionWallet || !obsidionAccount) return
-    const scan = ++scans.current
-    setRefreshing(true)
-    let found: Awaited<ReturnType<typeof probeAccountResiduals>>
-    try {
-      found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
-    } catch (error) {
-      console.warn("[migration] re-probe failed:", error)
-      return
-    } finally {
-      if (scan === scans.current) setRefreshing(false)
-    }
-    if (scan !== scans.current) return
-    setScanRevision((n) => n + 1)
-    setScanned(!!found)
-    if (!found) {
-      setResiduals([])
-      return
-    }
-    setCurrent(found.current)
-    setOldVersionDestinations(found.current.portal, found.destinations ?? NO_DESTINATIONS)
-    setDestinations(found.destinations ?? NO_DESTINATIONS)
-    setResiduals(found.residuals)
-    setPendingWithdrawals(found.pendingWithdrawals)
-    setChainTimeUnknown(!!found.chainTimeUnknown)
-    // A source that froze since the last probe is historic now.
-    setHistoric(found.historic ?? [])
-  }, [obsidionWallet, obsidionAccount])
+  // Probes in flight, and the timer that probes again after the manifest could not be read.
+  const probing = useRef(0)
+  const probeRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /**
+   * Probes again. `ifIdle` (a timer's probe) starts nothing while a probe is in flight, so a probe
+   * slower than the timer still lands. A manifest that cannot be read keeps the last scan, shows
+   * nothing, and is read again soon.
+   */
+  const refresh = useCallback(
+    async ({ ifIdle = false }: { ifIdle?: boolean } = {}): Promise<void> => {
+      if (!obsidionWallet || !obsidionAccount) return
+      if (ifIdle && probing.current > 0) return
+      const scan = ++scans.current
+      probing.current++
+      setRefreshing(true)
+      let found: Awaited<ReturnType<typeof probeAccountResiduals>>
+      try {
+        found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+      } catch (error) {
+        console.warn("[migration] re-probe failed:", error)
+        if (error instanceof ManifestUnavailableError && scan === scans.current) {
+          clearTimeout(probeRetry.current)
+          probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
+        }
+        return
+      } finally {
+        probing.current--
+        if (scan === scans.current) setRefreshing(false)
+      }
+      if (scan !== scans.current) return
+      setScanRevision((n) => n + 1)
+      setScanned(!!found)
+      if (!found) {
+        setResiduals([])
+        return
+      }
+      setCurrent(found.current)
+      setOldVersionDestinations(found.current.portal, found.destinations ?? NO_DESTINATIONS)
+      setDestinations(found.destinations ?? NO_DESTINATIONS)
+      setResiduals(found.residuals)
+      setPendingWithdrawals(found.pendingWithdrawals)
+      setChainTimeUnknown(!!found.chainTimeUnknown)
+      // A source that froze since the last probe is historic now.
+      setHistoric(found.historic ?? [])
+    },
+    [obsidionWallet, obsidionAccount],
+  )
+  useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
     let cancelled = false
+    let retry: ReturnType<typeof setTimeout> | undefined
     // A retry's probe holds every Try again, as a re-probe does.
     setRefreshing(true)
     void (async () => {
@@ -318,28 +346,45 @@ export function MigrationDetectionMount() {
     })()
       .catch((error) => {
         console.warn("[migration] boot probe failed:", error)
-        if (!cancelled) setCheckFailed(true)
+        if (cancelled) return
+        // A manifest that cannot be read is no failed check: the check runs again soon, and
+        // nothing shows meanwhile.
+        if (error instanceof ManifestUnavailableError)
+          retry = setTimeout(() => setChecks((n) => n + 1), FREEZE_POLL_MS)
+        else setCheckFailed(true)
       })
       .finally(() => {
         if (!cancelled) setRefreshing(false)
       })
     return () => {
       cancelled = true
+      clearTimeout(retry)
     }
   }, [obsidionWallet, obsidionAccount, checks])
 
+  // The sources that wait for their migration feature: a saved run of one waits with it.
+  const featurePending = residuals
+    .filter((r) => r.awaitingFeature)
+    .map((r) => r.tuple.portal.toLowerCase())
+    .join(",")
   // Follows a source's saved run to its end, one follower per source; the dialog's start hands its
-  // run here once what is left needs no user.
-  const followRun = useRef<(source: OxideEnvTuple, promptless: boolean) => void>(() => {})
+  // run here once what is left needs no user. A `shown` run is the one the dialog shows.
+  const followRun = useRef<(source: OxideEnvTuple, promptless: boolean, shown?: boolean) => void>(
+    () => {},
+  )
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !current || !historic) return
     let cancelled = false
     const observing = new AbortController()
     const followed = new Set<string>()
+    // With nothing on an old version to move, the run's source is this version: the user funds it.
+    const isCurrent = (source: OxideEnvTuple) =>
+      source.portal.toLowerCase() === current.portal.toLowerCase()
     // An arriving run finishes from chain evidence with no click, no prompt and no send. A
-    // `promptless` one also sends what needs no prompt, one step at a time in the background, and
-    // is the run the dialog shows. Either asks for the dialog only if it stops for the user.
-    const follow = async (source: OxideEnvTuple, promptless: boolean) => {
+    // `promptless` one also sends what needs no prompt, one step at a time in the background, and,
+    // unless it is not `shown`, is the run the dialog shows. Either asks for the dialog only if it
+    // stops for the user.
+    const follow = async (source: OxideEnvTuple, promptless: boolean, shown = promptless) => {
       if (!contractService || !tokenService) return
       const portal = source.portal.toLowerCase()
       if (followed.has(portal)) return
@@ -349,21 +394,26 @@ export function MigrationDetectionMount() {
       setFollowing(count(1))
       try {
         const destination = destinationOf(source)!
-        const session = await createWebMetadataMigration({
-          wallet: obsidionWallet,
-          account: obsidionAccount,
-          contractService,
-          toTokenService: await destinationTokenService(
-            obsidionWallet,
-            obsidionAccount,
-            destination,
-            current,
-            tokenService,
-          ),
-          historic: source,
-          current: destination,
-        })
-        const unsubscribe = promptless
+        const session = await createWebMetadataMigrationQuietly(
+          {
+            wallet: obsidionWallet,
+            account: obsidionAccount,
+            contractService,
+            toTokenService: await destinationTokenService(
+              obsidionWallet,
+              obsidionAccount,
+              destination,
+              current,
+              tokenService,
+            ),
+            historic: source,
+            current: destination,
+            // An old version's run moves only funds, and waits for the registration run.
+            ...(isCurrent(source) ? {} : { recoveryOnly: true }),
+          },
+          observing.signal,
+        )
+        const unsubscribe = shown
           ? session.controller.subscribe(() => {
               if (observing.signal.aborted) return
               setResumeSource(source)
@@ -378,22 +428,15 @@ export function MigrationDetectionMount() {
               ? {
                   signal: observing.signal,
                   promptless: true,
-                  exclusive: (step) =>
-                    runBackgroundOperation(
-                      {
-                        operationId: `migration_${crypto.randomUUID()}`,
-                        flow: "migration",
-                        summary: "Upgrade",
-                      },
-                      (op) => step(op.operationId),
-                    ),
+                  exclusive: backgroundSend,
                   onProgress: fundingProgress(session, observing.signal, setFunding),
                 }
-              : { signal: observing.signal, observeOnly: true },
+              : // A re-send of a late batch waits its turn on the prover too.
+                { signal: observing.signal, observeOnly: true, exclusive: backgroundSend },
           )
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
-            if (promptless) setResumeSource(null)
+            if (shown) setResumeSource(null)
             await loadAssets()
             await refresh()
             return
@@ -408,22 +451,24 @@ export function MigrationDetectionMount() {
         setFollowing(count(-1))
       }
     }
-    followRun.current = (source, promptless) =>
-      void follow(source, promptless).catch((error) => {
+    followRun.current = (source, promptless, shown) =>
+      void follow(source, promptless, shown).catch((error) => {
         console.warn("[migration] upgrade follow failed:", error)
         if (cancelled) return
         // Not known to be paused: the failed check's retry reads the run again.
-        if (promptless) {
+        if (shown ?? promptless) {
           setResumeSource(null)
           setMetadataRecord(null)
         }
         setCheckFailed(true)
       })
-    // With nothing on an old version to move, the run's source is this version: the user funds it.
-    const isCurrent = (source: OxideEnvTuple) =>
-      source.portal.toLowerCase() === current.portal.toLowerCase()
+    const awaitsFeature = (source: OxideEnvTuple) =>
+      featurePending.split(",").includes(source.portal.toLowerCase())
     void (async () => {
       for (const source of [...historic, current]) {
+        // Its run waits with the source: the source shows as waiting, and nothing offers to continue
+        // the run until the migration route is back.
+        if (awaitsFeature(source)) continue
         const raw = await webStorage.getItem(
           webMetadataMigrationKey(destinationOf(source) ?? current, source, obsidionAccount),
         )
@@ -431,6 +476,11 @@ export function MigrationDetectionMount() {
         if (!raw) continue
         const record = JSON.parse(raw) as MetadataMigrationRecord
         if (record.phase === "done") continue
+        // A waiting run goes on in the background by itself; the dialog keeps showing what it shows.
+        if (record.phase === "waiting") {
+          followRun.current(source, true, false)
+          continue
+        }
         if (record.phase === "arriving" || (isCurrent(source) && unattended(record))) {
           followRun.current(source, record.phase !== "arriving")
           continue
@@ -457,6 +507,7 @@ export function MigrationDetectionMount() {
     contractService,
     tokenService,
     destinationOf,
+    featurePending,
   ])
 
   useEffect(() => {
@@ -477,9 +528,6 @@ export function MigrationDetectionMount() {
     prices: ReadonlyMap<string, bigint>
     failed: boolean
   }>()
-  // Past the saved run's first refund, its source's rest pays only ordinary deposit fees.
-  const settledPortal =
-    resumeSource && firstRefundSettled(metadataRecord) ? resumeSource.portal.toLowerCase() : ""
   // The last scan left an old version's holdings unread.
   const [holdingsUnread, setHoldingsUnread] = useState(false)
   useEffect(() => {
@@ -500,6 +548,8 @@ export function MigrationDetectionMount() {
       return
     }
     let cancelled = false
+    // A manifest that cannot be read holds the quote, which reads as still checking, until it can.
+    const reading = new AbortController()
     void (async () => {
       const next = new Map<string, MigrationSourceQuote>()
       const prices = new Map<string, bigint>()
@@ -519,8 +569,6 @@ export function MigrationDetectionMount() {
         }
       }
       let unread = false
-      // Only an affordable fee-token source can establish registration for later sources.
-      let registrationPrepared = false
       const quoteOrder = [...historic].sort(
         (a, b) =>
           Number(destinationOf(b) === current) - Number(destinationOf(a) === current) ||
@@ -530,7 +578,8 @@ export function MigrationDetectionMount() {
         const portal = tuple.portal.toLowerCase()
         const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
         const quoting = !!r && holdsFunds(r)
-        if (r && liveSource(r)) continue
+        // A source waiting for its migration feature is not quoted until the feature appears.
+        if (r && (liveSource(r) || r.awaitingFeature)) continue
         if (!quoting && !(r && holdsBalance(r))) {
           // Only a complete scan says a source holds nothing.
           if (r?.incomplete) {
@@ -553,30 +602,27 @@ export function MigrationDetectionMount() {
         }
         try {
           const destination = destinationOf(tuple)!
-          const session = await createWebMetadataMigration({
-            wallet: obsidionWallet,
-            account: obsidionAccount,
-            contractService,
-            toTokenService: await destinationTokenService(
-              obsidionWallet,
-              obsidionAccount,
-              destination,
-              current,
-              tokenService,
-            ),
-            historic: tuple,
-            current: destination,
-          })
+          const session = await createWebMetadataMigrationQuietly(
+            {
+              wallet: obsidionWallet,
+              account: obsidionAccount,
+              contractService,
+              toTokenService: await destinationTokenService(
+                obsidionWallet,
+                obsidionAccount,
+                destination,
+                current,
+                tokenService,
+              ),
+              historic: tuple,
+              current: destination,
+              // A frozen source moves only funds, through its destination's migration executor.
+              ...(r?.frozen ? { recoveryOnly: true } : {}),
+            },
+            reading.signal,
+          )
           if (!(await session.holdings())) unread = true
-          if (quoting) {
-            const quote = await session.service.quote({
-              firstBatchSettled: portal === settledPortal,
-              registrationPrepared,
-            })
-            next.set(portal, quote)
-            if (r.frozen && !r.incomplete && destination === current && quote.movable > 0n)
-              registrationPrepared = true
-          }
+          if (quoting) next.set(portal, await session.service.quote())
         } catch (error) {
           unread = true
           if (quoting) failed = true
@@ -590,6 +636,7 @@ export function MigrationDetectionMount() {
     })()
     return () => {
       cancelled = true
+      reading.abort()
     }
   }, [
     residuals,
@@ -597,7 +644,6 @@ export function MigrationDetectionMount() {
     scanned,
     destinationOf,
     metadataFlow,
-    settledPortal,
     resumeSource,
     migrating,
     obsidionWallet,
@@ -622,7 +668,7 @@ export function MigrationDetectionMount() {
     (following.get(r.tuple.portal.toLowerCase()) ?? 0) > 0
   // Nothing moves a source awaiting its freeze. A live source moves only into the pinned deployment.
   const movableState = (r: HistoricResidualSummary) =>
-    r.awaitingFreeze
+    r.awaitingFreeze || r.awaitingFeature
       ? false
       : !metadataFlow
       ? !r.frozen && r.balance > 0n && destinationOf(r.tuple) === current
@@ -642,9 +688,28 @@ export function MigrationDetectionMount() {
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitingPortals, refresh])
-  const migratable =
-    residuals.find((r) => movableState(r) === true && destinationOf(r.tuple) === current) ??
-    residuals.find((r) => movableState(r) === true)
+  // A frozen source waits for its destination's migration feature: each poll reads only the
+  // manifest again, and probes again once a waiting source has a route, with no reload.
+  useEffect(() => {
+    if (!featurePending || !current) return
+    const waiting = residuals
+      .filter((r) => r.awaitingFeature)
+      .map((r) => ({ source: r.tuple, destination: destinationOf(r.tuple) ?? current }))
+    return watchForFeature(
+      () => migrationFeatureListed(waiting),
+      () => void refresh({ ifIdle: true }),
+    )
+    // `featurePending` names the watched set; a new residuals array alone does not restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [featurePending, current, destinationOf, refresh])
+  // Without the metadata flow, a live balance moves whole and also carries the account over.
+  const migratable = metadataFlow
+    ? undefined
+    : residuals.find((r) => movableState(r) === true && destinationOf(r.tuple) === current) ??
+      residuals.find((r) => movableState(r) === true)
+  // With it, every movable source is frozen and moves only funds, through its destination's
+  // migration executor. None updates the registration: that is the DAI deposit's.
+  const fundsOnly = metadataFlow ? residuals.filter((r) => movableState(r) === true) : []
   // A source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some((r) => movableState(r) === undefined)
   const scanFailed = residuals.some((r) => r.incomplete) || !!quoted?.failed
@@ -686,15 +751,20 @@ export function MigrationDetectionMount() {
     if (!registrationAsk) return
     const ask = registrationAsk
     let cancelled = false
+    // A manifest that cannot be read holds the check, which reads as still checking, until it can.
+    const reading = new AbortController()
     void (async () => {
-      const session = await createWebMetadataMigration({
-        wallet: ask.obsidionWallet,
-        account: ask.obsidionAccount,
-        contractService: ask.contractService,
-        toTokenService: ask.tokenService,
-        historic: ask.current,
-        current: ask.current,
-      })
+      const session = await createWebMetadataMigrationQuietly(
+        {
+          wallet: ask.obsidionWallet,
+          account: ask.obsidionAccount,
+          contractService: ask.contractService,
+          toTokenService: ask.tokenService,
+          historic: ask.current,
+          current: ask.current,
+        },
+        reading.signal,
+      )
       const needed = await session.service.needsMigration()
       if (!cancelled) setRegistrationAnswer({ ask, needed })
       // Display only: a failed read leaves the sheet unpriced and never fails the check.
@@ -709,6 +779,7 @@ export function MigrationDetectionMount() {
     })
     return () => {
       cancelled = true
+      reading.abort()
     }
   }, [registrationAsk])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
@@ -748,7 +819,13 @@ export function MigrationDetectionMount() {
   // No check has read every old version yet, and the last one left one unread.
   const holdingsMissing =
     holdingsUnread && !!obsidionAccount && !oldHoldingsRead(obsidionAccount.getAddress().toString())
-  const source = resumeSource ?? migratable?.tuple ?? (registrationOnly ? current : undefined)
+  // TODO: this changes when the zero-fee record update lands: users will keep their tag without a
+  // DAI deposit. Until then, frozen sources move only funds, an outdated registration is updated
+  // through the DAI deposit, and those funds move after it.
+  const source =
+    resumeSource ??
+    migratable?.tuple ??
+    (registrationOnly ? current : registrationOnly === false ? fundsOnly[0]?.tuple : undefined)
   const request = useMigrationDialogRequest()
   const seenRequest = useRef(request)
   useEffect(() => {
@@ -769,6 +846,8 @@ export function MigrationDetectionMount() {
   // when it reaches it, and an externally funded run waits on the user's transfer: both stay here.
   // With nothing to move from, the user funds the upgrade themselves.
   const external = !!source && source.portal.toLowerCase() === current?.portal.toLowerCase()
+  // What moves after an externally funded registration update.
+  const externalFollowers = external ? fundsOnly.map((r) => r.tuple) : []
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // What a fresh run's batches pay, and the approvals they ask for. A resumed run keeps the
@@ -784,6 +863,7 @@ export function MigrationDetectionMount() {
                 !r.incomplete &&
                 holdsFunds(r) &&
                 r.tuple.portal.toLowerCase() !== source.portal.toLowerCase() &&
+                !followed(r) &&
                 quoteOf(r)?.movable,
             )
             .map((r) => r.tuple),
@@ -883,6 +963,7 @@ export function MigrationDetectionMount() {
       executing:
         r === executing ||
         followed(r) ||
+        externalFollowers.includes(r.tuple) ||
         (upgradeSources.length > 1 &&
           upgradeSources.some(
             (tuple) => tuple.portal.toLowerCase() === r.tuple.portal.toLowerCase(),
@@ -937,28 +1018,32 @@ export function MigrationDetectionMount() {
   const settled =
     probed &&
     nothingToMove &&
+    fundsOnly.length === 0 &&
     (!metadataFlow ||
       (registrationOnly === false &&
         !railUnread &&
         (!askRegisteredHere || registeredHere === true)))
-  const state: UpgradeState =
-    runActive || followingRun
-      ? "running"
-      : waiting
-      ? "stopped"
-      : // An unread run, registration or holdings is never offered over; an unread residual can wait.
-      checkFailed || holdingsMissing
-      ? "failed"
-      : // A movable source waits until the saved runs are read, so no run is started over one.
-      source && (recordChecked || resumeSource)
-      ? "offered"
-      : scanFailed
-      ? "failed"
-      : finishing
-      ? "finishing"
-      : settled
-      ? "none"
-      : "checking"
+  const state: UpgradeState = runActive
+    ? "running"
+    : // A run that waits for the user shows over another source's followed run, as a follower
+    // that stopped after an externally funded update does.
+    waiting
+    ? "stopped"
+    : followingRun
+    ? "running"
+    : // An unread run, registration or holdings is never offered over; an unread residual can wait.
+    checkFailed || holdingsMissing
+    ? "failed"
+    : // A movable source waits until the saved runs are read, so no run is started over one.
+    source && (recordChecked || resumeSource)
+    ? "offered"
+    : scanFailed
+    ? "failed"
+    : finishing
+    ? "finishing"
+    : settled
+    ? "none"
+    : "checking"
   // A stop while the run is going is one it is trying again: the user sees only the one it ends on.
   const retrying = (runActive || sourceFollowed) && metadataRecord?.phase === "needsAttention"
   const runPhase =
@@ -1063,6 +1148,80 @@ export function MigrationDetectionMount() {
     setRequested(false)
   }, [])
 
+  type QueueJob = MigrationQueueJob & { tuple: OxideEnvTuple }
+  /** One frozen source of a queued run: it moves only funds, through its migration executor. */
+  const queueJob = async (tuple: OxideEnvTuple, signal: AbortSignal): Promise<QueueJob> => {
+    const destination = destinationOf(tuple)!
+    const session = await createWebMetadataMigrationQuietly(
+      {
+        wallet: obsidionWallet!,
+        account: obsidionAccount!,
+        contractService: contractService!,
+        toTokenService: await destinationTokenService(
+          obsidionWallet!,
+          obsidionAccount!,
+          destination,
+          current!,
+          tokenService!,
+        ),
+        historic: tuple,
+        current: destination,
+        recoveryOnly: true,
+      },
+      signal,
+    )
+    await session.controller.load()
+    const residual = residuals.find(
+      (r) => r.tuple.portal.toLowerCase() === tuple.portal.toLowerCase(),
+    )
+    const quote = residual && quoteOf(residual)
+    return {
+      tuple,
+      controller: session.controller,
+      summary:
+        quote?.fees !== undefined && quote.approvals !== undefined
+          ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }
+          : undefined,
+      onProgress: fundingProgress(session, signal, setFunding),
+    }
+  }
+
+  /**
+   * Moves the funds of the sources that follow an externally funded registration update. The
+   * dialog keeps showing the update's deposit while they run. A follower that stops for the user
+   * becomes the run the dialog and the bell show, so "Continue" or a reload resumes it.
+   *
+   * Only the prepare pass is a user flow. The send pass waits for the registration run's
+   * sponsorship, which a background step sends, so it sends each transaction as its own background
+   * operation. The bell lists the whole upgrade as one operation.
+   */
+  const moveFollowers = async (tuples: OxideEnvTuple[], signal: AbortSignal) => {
+    const jobs: QueueJob[] = []
+    for (const tuple of tuples) jobs.push(await queueJob(tuple, signal))
+    let last: { job: QueueJob; record: MetadataMigrationRecord | null } | undefined
+    await runGatedMigrationQueue(
+      { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
+      jobs,
+      {
+        signal,
+        onPrepared: () => {},
+        onActive: () => () => {},
+        onRecord: (job, record) => {
+          last = { job, record }
+        },
+        onArriving: (job) => followRun.current(job.tuple, false),
+        onEnd: (sent) => {
+          if (sent) return
+          if (last?.record && !signal.aborted) {
+            setResumeSource(last.job.tuple)
+            setMetadataRecord(last.record)
+          }
+          throw new UpgradeStopped("Upgrade stopped before every source was sent")
+        },
+      },
+    )
+  }
+
   const onMigrate = async () => {
     if (migrationRun.current || sourceFollowed || figurePending) return
     if (
@@ -1076,6 +1235,8 @@ export function MigrationDetectionMount() {
       return
     }
     const run = new AbortController()
+    // Read at the press: the scan after the update's bootstrap may change them.
+    const followers = externalFollowers
     migrationRun.current = run
     setMigrating(true)
     setRunActive(true)
@@ -1087,68 +1248,39 @@ export function MigrationDetectionMount() {
         const address = obsidionAccount.getAddress().toString()
         await acquireUpgradeLock(address, heldMain, heldSavings)
         if (upgradeSources.length > 1) {
-          const jobs: (MigrationQueueJob & { tuple: OxideEnvTuple })[] = []
-          for (const [index, tuple] of upgradeSources.entries()) {
-            const destination = destinationOf(tuple)!
-            const session = await createWebMetadataMigration({
-              wallet: obsidionWallet,
-              account: obsidionAccount,
-              contractService,
-              toTokenService: await destinationTokenService(
-                obsidionWallet,
-                obsidionAccount,
-                destination,
-                current,
-                tokenService,
-              ),
-              historic: tuple,
-              current: destination,
-              ...(index > 0 ? { recoveryOnly: true } : {}),
-            })
-            await session.controller.load()
-            const residual = residuals.find(
-              (r) => r.tuple.portal.toLowerCase() === tuple.portal.toLowerCase(),
-            )
-            const quote = residual && quoteOf(residual)
-            jobs.push({
-              tuple,
-              controller: session.controller,
-              summary:
-                quote?.fees !== undefined && quote.approvals !== undefined
-                  ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }
-                  : undefined,
-              onProgress: fundingProgress(session, run.signal, setFunding),
-            })
-          }
+          const jobs: QueueJob[] = []
+          for (const tuple of upgradeSources) jobs.push(await queueJob(tuple, run.signal))
           try {
-            const sent = await runOperation(
+            // Only the prepare pass is a user flow; each send is its own background operation.
+            let approved = false
+            const sent = await runGatedMigrationQueue(
               {
                 operationId: `migration_${crypto.randomUUID()}`,
                 flow: "migration",
                 summary: "Upgrade",
               },
-              async () => {
-                let approved = false
-                const sent = await runMigrationQueue(jobs, {
-                  signal: run.signal,
-                  onPrepared: () => {
-                    approved = true
-                    setPrepared(true)
-                  },
-                  onRecord: (_job, record) => {
-                    if (!run.signal.aborted) setMetadataRecord(record)
-                  },
-                  onActive: (job) => {
-                    // Until every source is approved, a retry must start from the registration leader.
-                    setResumeSource((approved ? job : jobs[0]!).tuple)
-                    return job.controller.subscribe(() => {
-                      if (!run.signal.aborted) setMetadataRecord(job.controller.getSnapshot())
-                    })
-                  },
-                  onArriving: (job) => followRun.current(job.tuple, false),
-                })
-                if (!sent) throw new UpgradeStopped("Upgrade stopped before every source was sent")
-                return sent
+              jobs,
+              {
+                signal: run.signal,
+                onPrepared: () => {
+                  approved = true
+                  setPrepared(true)
+                },
+                onRecord: (_job, record) => {
+                  if (!run.signal.aborted) setMetadataRecord(record)
+                },
+                onActive: (job) => {
+                  // Until every source is approved, a retry starts again from the first source.
+                  setResumeSource((approved ? job : jobs[0]!).tuple)
+                  return job.controller.subscribe(() => {
+                    if (!run.signal.aborted) setMetadataRecord(job.controller.getSnapshot())
+                  })
+                },
+                onArriving: (job) => followRun.current(job.tuple, false),
+                onEnd: (sent) => {
+                  if (!sent)
+                    throw new UpgradeStopped("Upgrade stopped before every source was sent")
+                },
               },
             )
             if (sent) {
@@ -1161,20 +1293,25 @@ export function MigrationDetectionMount() {
           return
         }
         const destination = destinationOf(source)!
-        const session = await createWebMetadataMigration({
-          wallet: obsidionWallet,
-          account: obsidionAccount,
-          contractService,
-          toTokenService: await destinationTokenService(
-            obsidionWallet,
-            obsidionAccount,
-            destination,
-            current,
-            tokenService,
-          ),
-          historic: source,
-          current: destination,
-        })
+        const session = await createWebMetadataMigrationQuietly(
+          {
+            wallet: obsidionWallet,
+            account: obsidionAccount,
+            contractService,
+            toTokenService: await destinationTokenService(
+              obsidionWallet,
+              obsidionAccount,
+              destination,
+              current,
+              tokenService,
+            ),
+            historic: source,
+            current: destination,
+            // A funds-only source prepares only ordinary deposits, whatever registration it finds.
+            ...(handsOff ? { recoveryOnly: true } : {}),
+          },
+          run.signal,
+        )
         const unsubscribe = session.controller.subscribe(() => {
           if (!run.signal.aborted) setMetadataRecord(session.controller.getSnapshot())
         })
@@ -1193,37 +1330,61 @@ export function MigrationDetectionMount() {
                   until: external ? unattended : undefined,
                 }),
               )
-            : await runOperation(
+            : await runListedOperation(
                 {
                   operationId: `migration_${crypto.randomUUID()}`,
                   flow: "migration",
                   summary: migrationSummary(formatUnits(moving, DEFAULT_DECIMALS)),
                 },
                 async () => {
+                  const stopped = (record: MetadataMigrationRecord | null) => {
+                    if (run.signal.aborted) throw new Error("Cancelled")
+                    if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
+                      console.warn("[migration] stopped:", record.error)
+                      throw new UpgradeStopped(record.error)
+                    }
+                  }
+                  // The user's own pass asks for the approvals and builds the proofs. It sends
+                  // nothing, and it ends before the send pass starts.
+                  const prepared = await runUserFlow(() =>
+                    runMetadataMigration(session.controller, {
+                      ...progress,
+                      prepareOnly: true,
+                      retry: true,
+                      onPrepared: () => setPrepared(true),
+                    }),
+                  )
+                  // As in a queue, a stop while preparing is the user's: nothing was sent.
+                  stopped(prepared)
+                  if (!prepared) return prepared
+                  // The send pass can wait for the subsidy or for the registration run's
+                  // sponsorship. Thus it is not a user flow, and each send is a background step.
                   const record = await runMetadataMigration(session.controller, {
                     ...progress,
                     retry: true,
+                    prompts: false,
                     untilArriving: true,
+                    exclusive: backgroundSend,
                     onPrepared: () => setPrepared(true),
                   })
-                  if (run.signal.aborted) throw new Error("Cancelled")
-                  if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
-                    console.warn("[migration] stopped:", record.error)
-                    throw new UpgradeStopped(record.error)
-                  }
+                  stopped(record)
                   return record
                 },
               )
-          // The rest follows from chain evidence, with no prompt and no send.
+          // The rest follows from chain evidence, with no prompt. Only a late batch is sent again.
           const record =
             sent?.phase === "arriving"
               ? await runMetadataMigration(session.controller, {
                   signal: run.signal,
                   observeOnly: true,
+                  exclusive: backgroundSend,
                 })
               : sent
           if (run.signal.aborted) return
-          if (external && record && unattended(record)) followRun.current(source, true)
+          if (external && record && unattended(record)) {
+            followRun.current(source, true)
+            if (followers.length) await moveFollowers(followers, run.signal)
+          }
           if (record?.phase === "done") {
             setResumeSource(null)
             await loadAssets()
@@ -1260,7 +1421,12 @@ export function MigrationDetectionMount() {
     } catch (error) {
       // Back to the prompt: a closed passkey prompt or a cancel is the user's own no, and a stopped
       // upgrade says why itself; anything else is shown.
-      if (!left.current && !isFlowCancelled(error) && !(error instanceof UpgradeStopped)) {
+      if (
+        !left.current &&
+        !run.signal.aborted &&
+        !isFlowCancelled(error) &&
+        !(error instanceof UpgradeStopped)
+      ) {
         showReportableError(error, "migration:intra-rollup")
       }
     } finally {
@@ -1427,7 +1593,7 @@ export function MigrationDetectionMount() {
       </Modal>
     )
   }
-  const phase = metadataRecord && !retrying ? upgradePhaseLabel[metadataRecord.phase] : undefined
+  const phase = metadataRecord && !retrying ? upgradePhaseText(metadataRecord) : undefined
   const title = actionAsked ? actionUpgradeTitle[actionAsked.action] : offerCopy.title
   const working = runActive && !handedOff && (handsOff || !metadataFlow)
   const approvals = metadataRecord?.approvals
@@ -1467,7 +1633,11 @@ export function MigrationDetectionMount() {
               <>
                 <UpgradeIntro
                   title={depositToUpgradeCopy.title}
-                  lead={depositToUpgradeCopy.lead(depositMinimum)}
+                  lead={
+                    externalFollowers.length
+                      ? depositToUpgradeCopy.fundsLead(depositMinimum)
+                      : depositToUpgradeCopy.lead(depositMinimum)
+                  }
                 />
                 <UpgradeFee label={depositToUpgradeCopy.fees}>
                   {depositToUpgradeCopy.tip}
@@ -1499,16 +1669,12 @@ export function MigrationDetectionMount() {
                 </p>
               </>
             )}
+            {/* A frozen source moves through its migration executor with no fee: the sheet
+                counts only the approvals, one for each batch of the account's own funds. */}
             {offer && metadataFlow && summary && (
-              <>
-                <UpgradeFee label={upgradeFeeLabel(usd(dollars(BigInt(summary.fees))))}>
-                  {upgradeFeeTip}
-                </UpgradeFee>
-                {/* Each batch of the account's own funds asks its own passkey approval. */}
-                <div className="ww-pay__summary">
-                  <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
-                </div>
-              </>
+              <div className="ww-pay__summary">
+                <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
+              </div>
             )}
             {offer && migratable && !metadataFlow && (
               <div className="ww-pay__summary">
@@ -1541,7 +1707,7 @@ export function MigrationDetectionMount() {
                 {upgradeStopText(metadataRecord)}
               </p>
             )}
-            {offer && migratable && notes.length > 0 && (
+            {offer && (migratable || (metadataFlow && !external)) && notes.length > 0 && (
               <p className="ww-migration__note">Also there: {notes.join(" · ")}.</p>
             )}
             {pendingWithdrawals > 0 && (
@@ -1603,18 +1769,6 @@ function UpgradeFee({ label, children }: { label: string; children: string }) {
     >
       {children}
     </TipRow>
-  )
-}
-
-/**
- * Whether the saved run's first refund has executed on L1: the deposit it funds has reached the
- * destination, which the run waits for before it activates sponsorship.
- */
-function firstRefundSettled(record: MetadataMigrationRecord | null): boolean {
-  return (
-    !!record &&
-    (["subscribing", "recovering", "arriving", "done"].includes(record.phase) ||
-      (record.phase === "needsApproval" && !!record.subscriptionTx))
   )
 }
 
@@ -1685,7 +1839,9 @@ function holdsBalance(r: HistoricResidualSummary): boolean {
 /** One kind of fund left on a retired version; `amount` in dollars when known. */
 type ResidualItem =
   | { kind: "balance"; amount: number; stranded: "small" | "frozen" }
-  | { kind: "other" | "awaiting"; amount: number }
+  | { kind: "other"; amount: number }
+  /** A waiting source's balance, when it has one, and its unclaimed deposits, which wait with it. */
+  | { kind: "awaiting" | "awaitingFeature"; amount?: number; deposits: number }
   | { kind: "unclaimed" | "transit" | "waiting" | "link"; count: number; amount?: number }
   | { kind: "locked"; count: number; amount?: number; until: string }
 
@@ -1716,8 +1872,14 @@ function residualItems(
   },
 ): ResidualItem[] {
   const items: ResidualItem[] = []
-  if (r.awaitingFreeze) {
-    if (r.balance > 0n) items.push({ kind: "awaiting", amount: dollars(v.value(r.balance)) })
+  const awaiting = r.awaitingFreeze ? "awaiting" : r.awaitingFeature ? "awaitingFeature" : undefined
+  if (awaiting) {
+    if (r.balance > 0n || r.sweptDeposits > 0)
+      items.push({
+        kind: awaiting,
+        amount: r.balance > 0n ? dollars(v.value(r.balance)) : undefined,
+        deposits: r.sweptDeposits,
+      })
   } else if (v.quote) {
     if (!v.executing && v.quote.movable > 0n)
       items.push({ kind: "other", amount: dollars(v.value(v.quote.movable)) })
@@ -1729,7 +1891,7 @@ function residualItems(
   } else if (r.balance > 0n && !v.executing) {
     items.push({ kind: "other", amount: dollars(v.value(r.balance)) })
   }
-  if (r.sweptDeposits > 0 && (r.frozen ? !v.quote : r.balance === 0n))
+  if (r.sweptDeposits > 0 && !awaiting && (r.frozen ? !v.quote : r.balance === 0n))
     items.push({ kind: "unclaimed", count: r.sweptDeposits })
   if (r.inTransitDeposits > 0) {
     const amount = r.inTransitAmount > 0n ? dollars(v.value(r.inTransitAmount)) : undefined
@@ -1764,7 +1926,14 @@ function itemNote(item: ResidualItem): string {
     case "other":
       return `${sum} on another old version`
     case "awaiting":
-      return `${sum} on the old version. You can upgrade it once that version freezes.`
+    case "awaitingFeature": {
+      const held = [sum, item.deposits ? `${item.deposits} unclaimed deposit(s)` : undefined]
+      const once =
+        item.kind === "awaiting" ? "once that version freezes" : "once the new version is ready"
+      return `${held.filter(Boolean).join(" and ")} on the old version. You can upgrade ${
+        item.deposits ? "them" : "it"
+      } ${once}.`
+    }
     case "unclaimed":
       return sum ? `${sum} in unclaimed deposits` : `${item.count} unclaimed deposit(s)`
     case "transit":
@@ -1793,7 +1962,17 @@ function itemLine(item: ResidualItem): string {
     case "other":
       return `${sum} is on another old version`
     case "awaiting":
-      return `${sum} is on the old version and can upgrade once that version freezes`
+    case "awaitingFeature": {
+      const unclaimed =
+        item.deposits === 1 ? "an unclaimed deposit" : `${item.deposits} unclaimed deposits`
+      const held = sum
+        ? `${sum}${item.deposits ? ` and ${unclaimed}` : ""}`
+        : unclaimed.replace(/^an/, "An")
+      const once =
+        item.kind === "awaiting" ? "once that version freezes" : "once the new version is ready"
+      const one = sum ? !item.deposits : item.deposits === 1
+      return `${held} ${one ? "is" : "are"} on the old version and can upgrade ${once}`
+    }
     case "unclaimed":
       return sum
         ? `${sum} in unclaimed deposits can't be moved now`

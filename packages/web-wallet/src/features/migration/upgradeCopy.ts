@@ -11,9 +11,15 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   subscribing: "Setting up your account on the new version",
   recovering: "Sending your remaining funds",
   arriving: "Your funds are on their way",
+  waiting: "Setting up your account on the new version",
   done: "Upgrade complete",
   needsAttention: "Your upgrade needs attention",
   needsApproval: "Your upgrade needs your approval",
+}
+
+/** Where a run stands: a waiting run says why, when it knows. */
+export function upgradePhaseText(record: MetadataMigrationRecord): string {
+  return (record.phase === "waiting" && record.waitReason) || upgradePhaseLabel[record.phase]
 }
 
 /** What stopped a run and what the user can do, in their terms; the cause itself goes to the console. */
@@ -67,6 +73,9 @@ export const depositToUpgradeCopy = {
     `Your balance is too low to cover the network fee. ${
       minimum ? `Deposit at least ${minimum}` : "Deposit funds"
     } and the upgrade runs on its own.`,
+  /** When only the tag needs a deposit: the old-version funds move without one. */
+  fundsLead: (minimum?: string) =>
+    `${minimum ? `Deposit at least ${minimum} in DAI` : "Deposit DAI"} to keep your tag.`,
   fees: "Network fees",
   tip: "The upgrade works as a deposit, and every deposit pays a small network fee that comes out of what you send.",
   button: "Deposit funds & upgrade",
@@ -80,11 +89,6 @@ export const keepOpenCopy = {
     "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a few minutes.",
   desktop: "Don't close this tab or browser until your funds are sent, usually a few minutes.",
 }
-
-/** The sheet's fee, and why it is charged behind its "?" (Figma 12725:37307). */
-export const upgradeFeeLabel = (fees: string) => `Costs ${fees} in network fees`
-export const upgradeFeeTip =
-  "Moving your funds onto the new network works as a deposit, and every deposit pays a small network fee that comes out of your balance."
 
 /** The sheet when an action waits on the upgrade (Figma 12709:37036). */
 export const actionUpgradeTitle: Record<WalletAction, string> = {

@@ -256,7 +256,7 @@ describe("migration activity rows", () => {
   })
 })
 
-// A later refund batch of an upgrade rides its own send, not a burn, to its own deposit address.
+// A refund batch of an upgrade rides its own send, not a burn, to its own deposit address.
 // An upgrade is one row over its batches; each batch's deposit is one of its legs.
 describe("an upgrade's row", () => {
   const RUN = "metadata-migration/0xnew/0xold/0xaccount"

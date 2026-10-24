@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 5
+export const SOURCE_GENERATION_PROTOCOL = 6
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -66,16 +66,40 @@ export interface SourceL1Operation {
   calldata: string
 }
 
-/** `FrozenMigrationRuntime` in plain data. */
+/**
+ * The executor a refund names and the payloads that executor runs. All hex. The refund proof binds
+ * the executor and the sha256 of the user payload.
+ */
+export interface SourceExecutorCall {
+  executor: string
+  userPayload: string
+  relayerPayload: string
+}
+
+/**
+ * `FrozenMigrationRuntime` in plain data. The host selects the executor call of each refund: the
+ * source's plain withdrawal executor, or a migration executor that the destination deploys.
+ */
 export interface SourceRefundRuntime {
   identity: string
   validate(destinationAsset: string): Promise<void>
   candidates(opts?: { fresh?: boolean }): Promise<SourceRefundCandidates>
-  build(
-    selection: { kind: FrozenRefundKind; ids: string[] },
+  /**
+   * The call of the source's plain withdrawal executor, in the encoding that executor reads. It pays
+   * `relayerTip` to the session's tip recipient and the remainder to `recipient`.
+   */
+  plainExecutorCall(
     recipient: string,
     /** Decimal. */
     relayerTip: string,
+  ): Promise<SourceExecutorCall>
+  /**
+   * Proves the refund of `selection` to `executorCall`. The generation does not read the payloads,
+   * so the host checks that the amount covers the tip.
+   */
+  build(
+    selection: { kind: FrozenRefundKind; ids: string[] },
+    executorCall: SourceExecutorCall,
   ): Promise<{ amount: string; operation: SourceL1Operation }>
   refunded(ids: string[]): Promise<boolean>
 }

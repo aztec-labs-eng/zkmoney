@@ -110,6 +110,8 @@ export type SandboxFeature = {
   /** Role → the key of the bridge the contracts bind. */
   bridges: Record<string, string>
   contracts: Record<string, string>
+  /** Values the feature's contracts were deployed with, such as a migration's `sourcePortal`. */
+  variables?: Record<string, string>
 }
 
 /** A deployment's contracts. The top-level bridge fields are the fee token's bridge. */
@@ -271,6 +273,7 @@ export function sandboxDeployment(
                   ]),
                 ),
                 contracts: feature.contracts,
+                ...(feature.variables ? { variables: feature.variables } : {}),
               },
             ]),
           ),
@@ -391,6 +394,34 @@ export function upsertDeployment(
         ? ({ ...shared, ...bridgeFields(d) } as SandboxDeployment)
         : d,
     ),
+  )
+}
+
+/**
+ * The manifest with `feature` (its bridges are bridge ids, as an entry lists them) as feature `id` of deployment `label`, on every bridge of the label. The label's other
+ * features stay. `replaces` picks the label's features that `id` replaces, so a feature can move to a new id.
+ */
+export function withDeploymentFeature(
+  manifest: SandboxManifest,
+  label: string,
+  id: string,
+  feature: SandboxFeature,
+  replaces: (id: string, feature: SandboxFeature) => boolean = () => false,
+): SandboxManifest {
+  const entries = manifest.deployments.filter((d) => d.label === label)
+  if (entries.length === 0) throw new Error(`sandbox manifest has no deployment ${label}`)
+  const bridgeIds = new Set(entries.map((d) => d.bridgeId))
+  const unknown = Object.values(feature.bridges).find((bridge) => !bridgeIds.has(bridge))
+  if (unknown) throw new Error(`feature ${id} binds ${unknown}, which is no bridge of ${label}`)
+  const current = (entries[0]!.features ?? {}) as Record<string, SandboxFeature>
+  const features = {
+    ...Object.fromEntries(
+      Object.entries(current).filter(([key, value]) => key !== id && !replaces(key, value)),
+    ),
+    [id]: feature,
+  }
+  return sandboxManifest(
+    manifest.deployments.map((d) => (d.label === label ? { ...d, features } : d)),
   )
 }
 

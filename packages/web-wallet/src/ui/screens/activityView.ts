@@ -117,7 +117,8 @@ export function depositAttribution(record: SIPADepositRecord): {
 } {
   return {
     funder: record.fundingFromAddress ?? record.walletAddress,
-    fundingTxHash: record.fundingTxHash,
+    // A direct migration deposit has no funding transfer: its portal deposit is the one L1 tx.
+    fundingTxHash: record.fundingTxHash ?? (record.direct ? record.sweepTxHash : undefined),
   }
 }
 

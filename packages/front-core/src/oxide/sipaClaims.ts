@@ -46,6 +46,7 @@ import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { registrationFloor } from "@obsidion/core/constants"
 import {
+  directAnnouncementIntentHash,
   fetchSipaEvents,
   isAlreadyClaimedDepositError,
   readBlessedImplementations,
@@ -92,6 +93,8 @@ import {
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
 import {
+  directDepositKey,
+  directDepositSettled,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   type SIPADepositRecord,
@@ -330,12 +333,14 @@ export async function syncSipaDeposits(
   // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
   // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
   // would ever walk back over them.
-  const [implementation, events, head] = await Promise.all([
+  const [implementation, read, head] = await Promise.all([
     readDepositSIPAImplementation(deps.publicClient, tuple.sipaFactory as Address),
     deps.observeOnly ? Promise.resolve([]) : readRowEvents(deps),
     deps.publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   const depositImplementation = EthAddress.fromString(implementation)
+  // A direct deposit's announcement names no SIPA: it only gives its record, before any derivation.
+  const events = await recordDirectAnnouncements(deps, read)
 
   const seen = new Set<string>()
   const kinds = await Promise.all(events.map((event) => eventKind(event, deps.recipient)))
@@ -489,14 +494,15 @@ export async function syncSipaDeposits(
   // Records are the authoritative list of self-initiated SIPAs, so one whose event is absent
   // (discovery raced the broadcast, PXE reset) still syncs, settled or not: a settled address can
   // be paid again.
-  const eventless = deps.store
-    .list()
-    .filter(
-      (r) =>
-        !!r.messageSecret &&
-        r.recipientL2Address?.toLowerCase() === recipientKey &&
-        !recordSeen({ ...r, messageSecret: r.messageSecret }, new Set(eventPins.keys())),
-    )
+  const eventless = deps.store.list().filter(
+    (r) =>
+      !!r.messageSecret &&
+      r.recipientL2Address?.toLowerCase() === recipientKey &&
+      // A direct deposit's commitment is public: another sender can deposit under it first, so
+      // its record is read until the rail has claimed the batch's whole amount.
+      !(r.direct && directDepositSettled(r)) &&
+      !recordSeen({ ...r, messageSecret: r.messageSecret }, new Set(eventPins.keys())),
+  )
   const total = [...eventPins.values()].reduce((sum, n) => sum + n, 0) + eventless.length
   let done = 0
   const stepProgress = () => deps.onProgress?.(Math.min(++done, total), total)
@@ -591,7 +597,8 @@ export async function syncSipaDeposits(
           // The stored hash is what the address was derived with.
           commitment: (plan.owner?.recipientHash || plan.recipientCommitment.toString()) as Hex,
           fromBlock: windowOf(plan).fromBlock,
-          inflows: !plan.owner?.fundingFromAddress,
+          inflows: !plan.owner?.fundingFromAddress && !plan.owner?.direct,
+          ...(plan.owner?.direct ? { direct: true } : {}),
         })),
       ),
     })
@@ -661,6 +668,67 @@ export async function syncSipaDeposits(
   // yesterday, a few nonces past the last one used). Anything older has no record and no exit.
 
   return result
+}
+
+/**
+ * Writes the deposit record of each event that announces a direct deposit (a migration executor's
+ * deposit straight into the portal, with no SIPA), unless it exists, and returns the other events.
+ * The record has no read window yet, so the pass reads its commitment from the deployment's start.
+ */
+async function recordDirectAnnouncements(
+  deps: SipaDepositSyncDeps,
+  events: readonly SipaEvent[],
+): Promise<SipaEvent[]> {
+  const rest: SipaEvent[] = []
+  for (const event of events) {
+    const commitment = await directAnnouncementOf(event, deps.recipient)
+    if (!commitment) {
+      rest.push(event)
+      continue
+    }
+    const key = directDepositKey(commitment)
+    if (deps.store.get(key)) continue
+    const row = defaultRow(deps, undefined)
+    // A failed write is tried again on the next pass, which reads the event again.
+    await deps.store
+      .upsert(
+        key,
+        { phase: "broadcast", replayed: true },
+        {
+          recipientL2Address: deps.recipient.toString(),
+          messageSecret: event.sharedSecretSalt.toString(),
+          recipientHash: commitment,
+          recoveryAddress: "",
+          l1ChainId: deps.l1ChainId,
+          amount: "0",
+          tokenSymbol: row.token.symbol,
+          tokenAddress: row.token.address,
+          tokenDecimals: row.token.decimals,
+          startTime: Date.now(),
+          direct: { recipientCommitment: commitment },
+          fee: "0",
+        },
+      )
+      .catch((err) =>
+        logger.warn(`[sipaClaims] direct deposit ${commitment} not recorded (will retry):`, err),
+      )
+  }
+  return rest
+}
+
+/** The commitment a direct deposit's announcement names, or undefined for any other event. */
+async function directAnnouncementOf(
+  event: SipaEvent,
+  recipient: AztecAddress,
+): Promise<Hex | undefined> {
+  const commitment = (
+    await computeStealthRecipientHash(event.sharedSecretSalt, recipient)
+  ).toString() as Hex
+  if (!/^0x[0-9a-fA-F]{64}$/.test(commitment) || !/^0x[0-9a-fA-F]+$/.test(event.intentHash))
+    return undefined
+  return BigInt(event.intentHash) === BigInt(directAnnouncementIntentHash(commitment))
+    ? (commitment.toLowerCase() as Hex)
+    : undefined
 }
 
 /**
@@ -1458,6 +1526,8 @@ async function scanOne(due: DueScan): Promise<void> {
   // record marked unclaimed until a later pass reconciles it.
   const sweepFee = async (row: SipaRow): Promise<string | undefined> => {
     const stored = deps.store.get(sipaAddress) ?? record
+    // A direct deposit has no sweep, so it pays no sweep fee.
+    if (stored?.direct) return "0"
     const [read] = await Promise.allSettled([run.feeFor(sipaRecordIntent(intent), row)])
     if (read.status !== "fulfilled") return undefined
     return bigMax(read.value, BigInt(stored?.registrationFee ?? 0)).toString()
@@ -1504,6 +1574,15 @@ async function scanOne(due: DueScan): Promise<void> {
         { phase: current?.phase ?? phase, heldBalance: held },
         fallback,
       )
+  }
+
+  if (sweeps.length === 0 && (deps.store.get(sipaAddress) ?? record)?.direct) {
+    // A direct deposit's key holds nothing and nothing sweeps it: until its deposit is seen, the
+    // pass only notes the window it read.
+    const patch = covered(due)
+    if (Object.keys(patch).length > 0)
+      await deps.store.upsert(sipaAddress, { phase: record?.phase ?? phase, ...patch }, fallback)
+    return
   }
 
   if (sweeps.length === 0) {

@@ -45,6 +45,7 @@ import {
   SOURCE_GENERATION_PROTOCOL,
   type SourceGenerationModule,
   type SourceGenerationOpenParams,
+  type SourceExecutorCall,
   type SourceGenerationSession,
   type SourcePaylinkRows,
   type SourceRefundRuntime,
@@ -373,7 +374,47 @@ async function depositInbox(client: ViemClient, portal: OxidePortalContract) {
   return new InboxContract(client, await portal.getInbox())
 }
 
+/** The v5 runtime's executor call: an executor and its payloads, as v5's portal encodes them. */
+interface V5ExecutorCall {
+  executor: EthAddress
+  userPayload: Buffer
+  relayerPayload: Buffer
+}
+
+/**
+ * The v5 runtime builds each refund's executor call in its private `executorCall`: the call of the
+ * source's plain withdrawal executor. The host selects the call now, so `build` runs on a view of
+ * the runtime whose `executorCall` gives the host's call. The view reads the runtime's state
+ * through its prototype, and one build's call never reaches another build.
+ */
+type ExecutorCallOf = (recipient: Address, relayerTip: bigint) => V5ExecutorCall
+
+function executorCallOf(runtime: FrozenRefundMigrationRuntime): ExecutorCallOf {
+  const method = (runtime as unknown as { executorCall?: ExecutorCallOf }).executorCall
+  if (typeof method !== "function")
+    throw new Error("The v5 refund runtime has no executor call to replace")
+  return method.bind(runtime)
+}
+
+const HEX = /^0x(?:[0-9a-fA-F]{2})*$/
+
+const hex = (bytes: Buffer) => `0x${bytes.toString("hex")}`
+
+function fromHex(value: string, name: string): Buffer {
+  if (!HEX.test(value)) throw new Error(`The executor call's ${name} is not hex`)
+  return Buffer.from(value.slice(2), "hex")
+}
+
+function v5ExecutorCall(call: SourceExecutorCall): V5ExecutorCall {
+  return {
+    executor: EthAddress.fromString(call.executor),
+    userPayload: fromHex(call.userPayload, "user payload"),
+    relayerPayload: fromHex(call.relayerPayload, "relayer payload"),
+  }
+}
+
 function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntime {
+  const plainCall = executorCallOf(runtime)
   return {
     identity: runtime.identity,
     validate: (destinationAsset) => runtime.validate(destinationAsset as Address),
@@ -385,14 +426,32 @@ function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntim
         ...(waiting === undefined ? {} : { waiting: waiting.toString() }),
       }
     },
-    build: async (selection, recipient, relayerTip) => {
-      const built = await runtime.build(selection, recipient as Address, BigInt(relayerTip))
+    plainExecutorCall: async (recipient, relayerTip) => {
+      const call = plainCall(recipient as Address, BigInt(relayerTip))
+      return {
+        executor: call.executor.toString(),
+        userPayload: hex(call.userPayload),
+        relayerPayload: hex(call.relayerPayload),
+      }
+    },
+    build: async (selection, executorCall) => {
+      const call = v5ExecutorCall(executorCall)
+      const view: FrozenRefundMigrationRuntime = Object.create(runtime, {
+        executorCall: { value: (() => call) satisfies ExecutorCallOf },
+      })
+      // The tip is in the host's user payload. The host checks that the amount covers it.
+      const built = await runtime.build.call(
+        view,
+        selection,
+        call.executor.toString() as Address,
+        0n,
+      )
       return {
         amount: built.amount.toString(),
         operation: {
           target: built.operation.target.toString(),
           payoutToken: built.operation.payoutToken.toString(),
-          calldata: `0x${built.operation.calldata.toString("hex")}`,
+          calldata: hex(built.operation.calldata),
         },
       }
     },
