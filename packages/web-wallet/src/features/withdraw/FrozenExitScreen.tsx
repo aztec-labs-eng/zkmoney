@@ -1,39 +1,46 @@
 /**
  * Withdraw on a deployment whose portal is frozen: one button that refunds all the account's funds
- * to the connected L1 wallet, which sends each refund itself. There is no amount to choose.
+ * to the user's own L1 wallet, which sends each refund itself. There is no amount to choose.
  */
 import { useEffect, useState } from "react"
-import type { Hex } from "viem"
+import { isAddress, type Address, type Hex } from "viem"
 import { useAccountContext, useAztecContext } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
   GradientText,
+  Icon,
   PrimaryGradientButton,
   Spinner,
+  TextField,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
-import { injectedWalletChannel, type L1ExitStage } from "../deposit/sipaRecovery"
+import {
+  desktopBridgeChannel,
+  injectedWalletChannel,
+  type L1ExitStage,
+} from "../deposit/sipaRecovery"
 import { ExitWalletRow } from "./ExitWalletRow"
 import { frozenExitRuntime, frozenExitSummary, runFrozenExit } from "./frozenExit"
 
 const STAGE_LABEL: Record<L1ExitStage | "proving", string> = {
-  "proving": "Passkey",
-  "signing": "Approve in wallet",
-  "awaiting-browser": "Approve in your browser",
-  "confirming": "On its way",
+  "proving": "Preparing your withdrawal",
+  "signing": "Approve the transfer in your wallet",
+  "awaiting-browser": "Approve the transfer in your browser",
+  "confirming": "Waiting for Ethereum confirmation",
 }
 
 const EXPLAINER =
-  "Your funds are safe. Withdraw sends all of them to your connected wallet. It costs gas in ETH from your wallet, and it is public. Large balances take more than one transaction."
+  "Everything moves at once. The gas is paid in ETH from your wallet. Large balances need more than one transfer."
 
 type Summary = { refundable: bigint; waiting: bigint }
-type Done = { refunded: bigint; hashes: Hex[]; left: bigint }
+type Done = { refunded: bigint; hashes: Hex[]; left: bigint; to: Address }
 
 export function FrozenExitScreen() {
   const config = getConfig()
@@ -41,6 +48,7 @@ export function FrozenExitScreen() {
   const { obsidionAccount } = useAccountContext()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
+  const [destination, setDestination] = useState("")
   const [summary, setSummary] = useState<Summary>()
   const [scan, setScan] = useState(0)
   const [stage, setStage] = useState<L1ExitStage | "proving">()
@@ -63,16 +71,27 @@ export function FrozenExitScreen() {
     }
   }, [chain?.wallet, chain?.account, scan])
 
-  const ready = !!chain && !!l1.account && !l1.wrongChain && !!summary?.refundable && !bridgeMode
+  const typedValid = isAddress(destination)
+  // The desktop helper page picks its account after the refund is proven, so the user names it.
+  const to = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
+  const ready = !!chain && !!to && (bridgeMode || !l1.wrongChain) && !!summary?.refundable
   const working = !!stage
 
   const submit = async () => {
-    if (!chain || !l1.account) return
+    if (!chain || !to) return
     setStage("proving")
     setSent(undefined)
     try {
-      const runtime = await frozenExitRuntime(chain, l1.account)
-      const channel = await injectedWalletChannel(config, { from: l1.account, onStage: setStage })
+      const runtime = await frozenExitRuntime(chain, to)
+      const channel = bridgeMode
+        ? desktopBridgeChannel({
+            destination: to,
+            chainId: config.l1ChainId,
+            publicClient: l1PublicClient(config),
+            display: { title: "Withdraw from zk.money", lines: [["To", to]] },
+            onStage: setStage,
+          })
+        : await injectedWalletChannel(config, { from: to, onStage: setStage })
       const result = await runFrozenExit(runtime, channel, (progress) => {
         setSent(progress)
         setStage("proving")
@@ -81,6 +100,7 @@ export function FrozenExitScreen() {
         refunded: result.refunded,
         hashes: result.hashes,
         left: result.stranded + result.waiting,
+        to,
       })
     } catch (e) {
       if (!isWalletRejection(e))
@@ -98,7 +118,7 @@ export function FrozenExitScreen() {
           <span className="ww-modal__head-slot" />
           <span className="ww-modal__head-title">
             <GradientText size={24} weight={700}>
-              {done ? "Done" : "Withdraw to Ethereum"}
+              {done ? `${usdAtomicFloor(done.refunded)} withdrawn` : "Review your withdrawal"}
             </GradientText>
           </span>
           <span className="ww-modal__head-slot" />
@@ -109,7 +129,7 @@ export function FrozenExitScreen() {
             <div style={{ textAlign: "center" }}>
               <DoubleCheckIcon size={40} />
               <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45 }}>
-                {usdAtomicFloor(done.refunded)} sent to {shortL1Addr(l1.account ?? "")}.
+                It's in your wallet ({shortL1Addr(done.to)}).
                 {done.left > 0n &&
                   ` ${usdAtomicFloor(
                     done.left,
@@ -125,6 +145,20 @@ export function FrozenExitScreen() {
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
               {EXPLAINER}
             </p>
+            {!working &&
+              (bridgeMode ? (
+                <TextField
+                  label="Your Ethereum address"
+                  placeholder="0x…"
+                  value={destination}
+                  onChange={setDestination}
+                  error={
+                    destination && !typedValid ? "That isn't a valid Ethereum address" : undefined
+                  }
+                />
+              ) : (
+                <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
+              ))}
             <div>
               <ConfirmationSheetDetailRow
                 label="Amount"
@@ -136,13 +170,20 @@ export function FrozenExitScreen() {
                   value={usdAtomicFloor(summary.waiting)}
                 />
               )}
-              <ConfirmationSheetDetailRow label="Network" value={config.l1Chain.name} />
+              <ConfirmationSheetDetailRow
+                label="Network fee"
+                value="Gas in ETH, from your wallet"
+              />
             </div>
-            {bridgeMode ? (
-              <p className="ww-sheet__note">Open zk.money in your browser to withdraw.</p>
-            ) : (
-              !working && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
-            )}
+            <div className="ww-withdraw__warning" data-tone="error" role="note">
+              <span className="ww-withdraw__warning-head">
+                <Icon name="shield-exclamation" size={16} />
+                This cannot be undone
+              </span>
+              <div className="ww-withdraw__warning-body">
+                <p>Funds leave zk.money for good once sent.</p>
+              </div>
+            </div>
             {working ? (
               <>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -156,7 +197,7 @@ export function FrozenExitScreen() {
               </>
             ) : (
               <PrimaryGradientButton
-                title="Withdraw"
+                title="Confirm withdrawal"
                 isDisabled={!ready}
                 onClick={() => void submit()}
                 style={{ width: "100%", height: 48 }}
