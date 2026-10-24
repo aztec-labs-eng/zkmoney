@@ -80,6 +80,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
   const children: ChildProcess[] = []
   const contexts: BrowserContext[] = []
   const stops: Array<() => void> = []
+  const analyticsPrompts: Page[] = []
   try {
     // Runbook §6b steps 2–3: onboard, fund, and spend through a $20 link so the change is a note.
     const address = await onboard(page, handle, 2_400_000)
@@ -192,9 +193,9 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     )
 
     // The user comes back to the wallet, which now boots rollup 2 with no session there. OX-2165: it
-    // signs in from the session rollup 1's database kept, with no prompt. Its wallet database asks
-    // about analytics again once the account signs in.
-    stops.push(declineAnalytics(page))
+    // signs in from the session rollup 1's database kept, with no prompt, and the analytics answer
+    // carries over.
+    stops.push(watchAnalyticsPrompt(page, analyticsPrompts))
     await page.addInitScript(approvalGate, {
       refuseNth: process.env.QA_REFUSE_SECOND === "1" ? 2 : 0,
       // Closes the dialog as the last approval is given, while its proof is still building.
@@ -522,7 +523,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
 
     // OX-2061, OX-2162: the empty account signs in on rollup 2, is asked to deposit to keep its tag,
     // funds the upgrade through the deposit screen, and the upgrade finishes with no further click.
-    stops.push(declineAnalytics(emptyPage))
+    stops.push(watchAnalyticsPrompt(emptyPage, analyticsPrompts))
     await emptyPage.goto("/")
     const emptyModal = emptyPage.getByTestId("migration-detected-modal")
     const emptyBanner = emptyPage.getByTestId("upgrade-banner")
@@ -566,6 +567,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       )
       .toBe("done")
     stamp("the empty account's upgrade finished with no further click")
+    expect(analyticsPrompts, "rollup 2 asked about analytics again").toHaveLength(0)
 
     if (process.env.QA_PAUSE) await page.pause()
   } finally {
@@ -613,16 +615,18 @@ async function createPaylink(page: Page, amount: string): Promise<void> {
 }
 
 /**
- * Rollup 2's wallet database asks about analytics again once an account signs in there, possibly
- * under the migration dialog. Declines it whenever it shows, until the returned stop is called.
+ * Rollup 2 carries the analytics answer from rollup 1's database. If the prompt shows there anyway,
+ * possibly under the migration dialog, records `page` in `seen` and declines it so the run goes on,
+ * until the returned stop is called.
  */
-function declineAnalytics(page: Page): () => void {
+function watchAnalyticsPrompt(page: Page, seen: Page[]): () => void {
   const heading = page.getByRole("heading", { name: "Help improve zk.money" })
   const decline = page.getByRole("button", { name: "No thanks" })
   const timer = setInterval(() => {
     void (async () => {
-      if (await heading.isVisible().catch(() => false))
-        await decline.dispatchEvent("click", undefined, { timeout: 1_000 }).catch(() => {})
+      if (!(await heading.isVisible().catch(() => false))) return
+      if (!seen.includes(page)) seen.push(page)
+      await decline.dispatchEvent("click", undefined, { timeout: 1_000 }).catch(() => {})
     })()
   }, 1_000)
   return () => clearInterval(timer)
