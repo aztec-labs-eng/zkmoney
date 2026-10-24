@@ -4,8 +4,10 @@
  * there. A retired rollup's row can never progress here, so an unfinished one lands failed, and a
  * deposit or withdrawal still moving there stays, for the upgrade to report. Every record keeps, or
  * takes, its retired network's id, so the active network's reconcilers leave it alone; a deposit or
- * withdrawal whose network cannot be told stays too. Runs once per account: a read that could not see
- * every other database leaves no marker, so the next boot tries again.
+ * withdrawal whose network cannot be told stays too. Runs once per account: the writes run while no
+ * account switch may commit, each must reach storage, and only then is the marker written, so a read
+ * that could not see every other database, or a write that failed, leaves no marker and the next boot
+ * tries again.
  */
 import type { IStorageAdapter } from "../storages/adapter"
 import { TRANSACTIONS_STORAGE_KEY } from "../storages/constants"
@@ -48,6 +50,8 @@ export interface HistoricActivityImportDeps {
   withdrawals: Pick<WithdrawalStorage, "load" | "get" | "create">
   /** Whether the account the import started for is still the active one; false stops it before a write. */
   ownsStorage?: () => boolean
+  /** Runs the writes while no account switch may commit; absent, they run as they are. */
+  holdSession?: <T>(fn: () => Promise<T>) => Promise<T>
 }
 
 export interface HistoricActivityImported {
@@ -79,49 +83,56 @@ export async function importHistoricActivity(
       throw new Error("the account changed during the import")
     }
   }
-  const result: HistoricActivityImported = {
-    databases: snapshots.length,
-    transactions: 0,
-    deposits: 0,
-    withdrawals: 0,
-    unstamped: 0,
-  }
-  await Promise.all([deps.sipaDeposits.load(), deps.withdrawals.load()])
-  for (const snapshot of snapshots) {
+  const writes = async (): Promise<HistoricActivityImported> => {
+    const result: HistoricActivityImported = {
+      databases: snapshots.length,
+      transactions: 0,
+      deposits: 0,
+      withdrawals: 0,
+      unstamped: 0,
+    }
     assertOwner()
-    result.transactions += await deps.transactions.importHistoricRows(
-      snapshot.rows.map((row) => ({ ...row, networkId: row.networkId ?? snapshot.networkId })),
+    await Promise.all([deps.sipaDeposits.load(), deps.withdrawals.load()])
+    for (const snapshot of snapshots) {
+      assertOwner()
+      result.transactions += await deps.transactions.importHistoricRows(
+        snapshot.rows.map((row) => ({ ...row, networkId: row.networkId ?? snapshot.networkId })),
+      )
+      for (const record of snapshot.deposits) {
+        if (!isSettledSipaPhase(record.phase)) continue
+        const networkId = record.networkId ?? snapshot.networkId
+        if (!networkId) {
+          result.unstamped++
+          continue
+        }
+        if (deps.sipaDeposits.get(record.sipaAddress)) continue
+        assertOwner()
+        const { sipaAddress, ...rest } = record
+        if (await deps.sipaDeposits.create(sipaAddress, { ...rest, networkId }, { strict: true })) {
+          result.deposits++
+        }
+      }
+      for (const record of snapshot.withdrawals) {
+        if (!WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) continue
+        const networkId = record.networkId ?? snapshot.networkId
+        if (!networkId) {
+          result.unstamped++
+          continue
+        }
+        if (deps.withdrawals.get(record.localId)) continue
+        assertOwner()
+        await deps.withdrawals.create({ ...record, networkId }, { strict: true })
+        result.withdrawals++
+      }
+    }
+    assertOwner()
+    await deps.storage.setItem(
+      HISTORIC_ACTIVITY_IMPORTED_KEY,
+      JSON.stringify({ at: Date.now(), databases: snapshots.map((s) => s.version) }),
     )
-    for (const record of snapshot.deposits) {
-      if (!isSettledSipaPhase(record.phase)) continue
-      const networkId = record.networkId ?? snapshot.networkId
-      if (!networkId) {
-        result.unstamped++
-        continue
-      }
-      if (deps.sipaDeposits.get(record.sipaAddress)) continue
-      assertOwner()
-      const { sipaAddress, ...rest } = record
-      if (await deps.sipaDeposits.create(sipaAddress, { ...rest, networkId })) result.deposits++
-    }
-    for (const record of snapshot.withdrawals) {
-      if (!WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) continue
-      const networkId = record.networkId ?? snapshot.networkId
-      if (!networkId) {
-        result.unstamped++
-        continue
-      }
-      if (deps.withdrawals.get(record.localId)) continue
-      assertOwner()
-      await deps.withdrawals.create({ ...record, networkId })
-      result.withdrawals++
-    }
+    return result
   }
-  assertOwner()
-  await deps.storage.setItem(
-    HISTORIC_ACTIVITY_IMPORTED_KEY,
-    JSON.stringify({ at: Date.now(), databases: snapshots.map((s) => s.version) }),
-  )
+  const result = await (deps.holdSession ? deps.holdSession(writes) : writes())
   logger.info(
     `${LOG_PREFIX} ${result.databases} database(s): ${result.transactions} rows, ${result.deposits} deposits, ` +
       `${result.withdrawals} withdrawals; ${result.unstamped} without a network`,

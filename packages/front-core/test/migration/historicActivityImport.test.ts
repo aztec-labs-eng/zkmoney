@@ -302,6 +302,36 @@ describe("importHistoricActivity", () => {
   })
 })
 
+describe("importHistoricActivity writes", () => {
+  it("runs every write under holdSession", async () => {
+    const { storage, transactions, deps } = setup()
+    const db = database("7", { scanned: [OLD], rows: [row({})], deposits: [deposit({})] })
+    let rowsWhenHeld = -1
+    const holdSession = vi.fn(async <T>(fn: () => Promise<T>) => {
+      rowsWhenHeld = (await transactions.getTransactions()).length
+      return fn()
+    })
+
+    await importHistoricActivity({ ...deps([db]), holdSession })
+
+    expect(holdSession).toHaveBeenCalledTimes(1)
+    expect(rowsWhenHeld).toBe(0)
+    expect(await transactions.getTransactions()).toHaveLength(1)
+    expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
+  })
+
+  it("a record write that does not reach storage fails the import and leaves no marker", async () => {
+    const { storage, deps } = setup()
+    const setItem = storage.setItem.bind(storage)
+    storage.setItem = (key, value) =>
+      key === KEY_SIPA_DEPOSITS ? Promise.reject(new Error("disk full")) : setItem(key, value)
+    const db = database("7", { scanned: [OLD], rows: [row({})], deposits: [deposit({})] })
+
+    await expect(importHistoricActivity(deps([db]))).rejects.toThrow("disk full")
+    expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
+  })
+})
+
 describe("transferScanNetworkOf", () => {
   it("reads the network off a cursor key, with or without an endpoint scope", () => {
     expect(transferScanNetworkOf(cursorKey(OLD))).toBe(OLD)

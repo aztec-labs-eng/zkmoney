@@ -169,16 +169,17 @@ export class WithdrawalStorage {
 
   /**
    * Create a fresh record (pre-mine). Caller supplies a full record including
-   * the generated `localId`, which remains the stable persistence key.
+   * the generated `localId`, which remains the stable persistence key. `strict`
+   * rejects when the write does not reach storage.
    */
-  async create(record: WithdrawalRecord): Promise<WithdrawalRecord> {
+  async create(record: WithdrawalRecord, opts?: { strict?: boolean }): Promise<WithdrawalRecord> {
     await this.load()
     const stamped = this.stampTerminal({
       ...record,
       version: record.version ?? WITHDRAWAL_RECORD_VERSION,
       networkId: record.networkId ?? getActiveNetworkId(),
     })
-    const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
+    const stored = await this.store.setRecord(keyForRecord(stamped), stamped, opts)
     this.indexAddIfPresent(stored)
     return stored
   }

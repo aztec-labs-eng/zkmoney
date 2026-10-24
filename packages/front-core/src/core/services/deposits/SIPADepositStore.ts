@@ -381,14 +381,21 @@ export class SIPADepositStore {
     return stored as SIPADepositRecord
   }
 
-  /** Writes `record` unless one is already stored at `sipaAddress`; resolves to it, or null if not. */
+  /**
+   * Writes `record` unless one is already stored at `sipaAddress`; resolves to it, or null if not.
+   * `strict` rejects when the write does not reach storage.
+   */
   async create(
     sipaAddress: Address,
     record: Omit<SIPADepositRecord, "sipaAddress">,
+    opts?: { strict?: boolean },
   ): Promise<SIPADepositRecord | null> {
     let created: SIPADepositRecord | null = null
-    await this.store.updateRecord(sipaAddress.toLowerCase(), (existing) =>
-      existing ? null : (created = merge(sipaAddress, null, { phase: record.phase }, record)),
+    await this.store.updateRecord(
+      sipaAddress.toLowerCase(),
+      (existing) =>
+        existing ? null : (created = merge(sipaAddress, null, { phase: record.phase }, record)),
+      opts,
     )
     return created
   }
