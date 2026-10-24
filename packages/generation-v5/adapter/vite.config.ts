@@ -29,9 +29,11 @@ function installedVersion(name: string, subpath: string): string {
 }
 
 // vite-plugin-node-polyfills#81: its bare shim specifiers do not resolve from other workspace
-// packages' dist files under pnpm.
+// packages' dist files under pnpm. It runs first, so every importer takes the wallet's own copy,
+// whichever copy pnpm hoists.
 const shimResolveFix: Plugin = {
   name: "node-polyfills-shim-resolve-fix",
+  enforce: "pre",
   resolveId(source, _importer, options) {
     if ((options as { scan?: boolean } | undefined)?.scan) return undefined
     if (/^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.test(source))
