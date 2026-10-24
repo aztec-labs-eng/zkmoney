@@ -220,6 +220,23 @@ describe("ObsidionWallet anchor pin", () => {
     expect(stubPxe.sync).toHaveBeenCalledTimes(2)
   })
 
+  it("a failed snapshot frees the queue and the read syncs", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    stubPxe.getSyncedBlockHeader = vi.fn(async () => ({
+      hash: async () => new Fr(1),
+      globalVariables: { blockNumber: 10 },
+    }))
+    const failed = wallet.getSnapshot(async () => {
+      throw new Error("read failed")
+    })
+    const next = wallet.getSnapshot(async () => 8n)
+    await expect(failed).rejects.toThrow("read failed")
+    expect(await next).toEqual({ value: 8n, anchorBlock: 10 })
+    stubPxe.sync.mockClear()
+    await wallet.executeUtility({} as any, {} as any)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+  })
+
   it("a read entering mid-send skips its sync; after the send it syncs again", async () => {
     const { wallet, stubPxe, releaseProve } = makeStubWallet()
     const from = await AztecAddress.random()
