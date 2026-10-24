@@ -17,6 +17,7 @@ import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortL1Addr } from "../../ui/format"
+import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import { injectedWalletChannel, type L1ExitStage } from "../deposit/sipaRecovery"
 import {
@@ -68,7 +69,8 @@ export function OldVersionWithdrawScreen() {
     if (done) return noteOldVersionWithdrawn
   }, [done])
 
-  const ready = !!l1.account && !l1.wrongChain && !!read?.refundable && !bridgeMode
+  const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "withdraw")
+  const ready = !!l1.account && !l1.wrongChain && cleared && !!read?.refundable && !bridgeMode
   const working = !!stage
 
   const submit = async () => {
@@ -143,6 +145,10 @@ export function OldVersionWithdrawScreen() {
                   value={format(read.waiting)!}
                 />
               )}
+              <ConfirmationSheetDetailRow
+                label="Network fee"
+                value="Gas in ETH, from your wallet"
+              />
             </div>
             {Number(walletBalance) > 0 && (
               <p className="ww-sheet__note" data-testid="old-version-withdraw-current">
@@ -156,6 +162,15 @@ export function OldVersionWithdrawScreen() {
               <p className="ww-sheet__note">Open zk.money in your browser to withdraw.</p>
             ) : (
               !working && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
+            )}
+            {l1.account && !cleared && (
+              <ScreeningNotice
+                verdict={verdict}
+                checkingCopy="Checking address…"
+                blockedFallback="This address can't be used here. Use a different wallet."
+                errorCopy="Couldn't verify this address. Check your internet connection or try another wallet."
+                onRetry={rescreen}
+              />
             )}
             {working ? (
               <>
