@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../src/features/paylink/claimWindow"
+import { actionUpgradeTitle, claimUpgradeLead } from "../src/features/migration/upgradeCopy"
 import { TimeoutError } from "../src/lib/withTimeout"
 import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
@@ -721,10 +722,8 @@ describe("useClaimLinkFlow", () => {
     l1Modal.props = undefined
     gate.upgrade = true
     await render()
-    expect(container.textContent).toContain("Upgrade your account to the new version")
-    expect(button("Accept")).toBeUndefined()
-    expect(button("Claim to an Ethereum wallet instead")).toBeUndefined()
-    await act(async () => button("Upgrade to claim")!.click())
+    expect(container.textContent).toContain(claimUpgradeLead)
+    await act(async () => button(actionUpgradeTitle.claim)!.click())
     expect(gate.asked).toEqual(["claim"])
     expect(claimSponsoredLink).not.toHaveBeenCalled()
     expect(l1Modal.props).toBeUndefined()

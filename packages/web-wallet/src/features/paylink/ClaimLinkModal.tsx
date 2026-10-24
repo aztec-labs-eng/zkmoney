@@ -18,7 +18,7 @@ import type { EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
-import { actionUpgradeTitle } from "../migration/upgradeCopy"
+import { actionUpgradeTitle, claimUpgradeLead } from "../migration/upgradeCopy"
 
 export type ClaimStage = CreateStage | EmailClaimStage
 
@@ -96,7 +96,7 @@ export function ClaimLinkModal({
               {closed
                 ? closed
                 : mustUpgrade
-                ? "Upgrade your account to the new version to receive these funds"
+                ? claimUpgradeLead
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
                 : "Accept to receive funds in your account"}
