@@ -454,8 +454,8 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(sheet().textContent).not.toContain("DAI")
       const details = await openLimit()
       expect(maxCredit(details)).toBe("2,499.9 USDC")
-      // The valuation note lists every accepted token; nothing says a USDC deposit is converted.
-      expect(details.textContent).toContain("counts 1 DAI or USDC as $1")
+      // Nothing says a USDC deposit is converted.
+      expect(details.textContent).toContain(copy.LIMIT_NOTE)
       expect(details.textContent).not.toContain("converted")
       expect(details.textContent).not.toContain("swapped")
       // The quote, the cap and the capacity bucket are the USDC row's.
@@ -479,7 +479,7 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet("DAI")
       await openDrawer()
       const details = await openLimit()
-      expect(details.textContent).toContain("counts 1 DAI as $1")
+      expect(details.textContent).toContain(copy.LIMIT_NOTE)
       expect(details.textContent).not.toContain("sUSDS")
     })
 
