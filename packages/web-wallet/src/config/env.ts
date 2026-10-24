@@ -71,7 +71,7 @@ export type WebWalletConfig = {
   endpoints: Record<EndpointKind, EndpointProvenance>
   /** Digest of the node's normalized endpoint; set only when the node is not the default. */
   nodeEndpointDigest?: string
-  /** The profile's `shared.rollupVersion`, read only by the rollup-skew report. */
+  /** The profile's `shared.rollupVersion`: checked by the rollup-skew report; a paylink from any other is retired. */
   profileRollupVersion: string
   /**
    * The oxide env-registry profile EVERY consumer must use — ContractService's
