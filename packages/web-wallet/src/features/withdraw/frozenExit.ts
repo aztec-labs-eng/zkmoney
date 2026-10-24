@@ -69,6 +69,8 @@ export interface FrozenExitProgress {
 
 // Outlives the screen: a second run would resend the first one's unconfirmed batch.
 let running = false
+// A sent refund whose receipt never came. The next run waits for it, so it never sends it twice.
+let pending: Hex | undefined
 
 /**
  * Refunds batches until none is left. A batch that reverts or comes back after its own refund
@@ -82,6 +84,10 @@ export async function runFrozenExit(
   if (running) throw new Error("A withdrawal is already running. Wait for it to finish.")
   running = true
   try {
+    if (pending) {
+      await channel.waitForReceipt(pending)
+      pending = undefined
+    }
     return await refundAll(runtime, channel, onBatch)
   } finally {
     running = false
@@ -102,8 +108,10 @@ async function refundAll(
     if (ids.some((id) => sent.has(id)))
       throw new Error("A refund already sent is still unconfirmed. Wait a minute and try again.")
     const hash = await channel.sendTransaction(to, data)
-    if (!(await channel.waitForReceipt(hash)))
-      throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
+    pending = hash
+    const ok = await channel.waitForReceipt(hash)
+    pending = undefined
+    if (!ok) throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount
     progress.hashes.push(hash)
