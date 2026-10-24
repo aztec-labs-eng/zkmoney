@@ -2,7 +2,8 @@
 # (deploy-new-version.yml), the web-wallet publish (deploy-web-wallet.yml), and the campaign's
 # deploys. Those jobs reach prod only from a `v<semver>` tag, and the Block Manual Release Tags
 # ruleset lets only the deployer App create one; that App token is pushed by release-prod.yml's
-# release job, behind `release-production`'s required reviewers. One human gate, one admin role.
+# release job, behind `release-production`'s required reviewers. The one exception is the maintenance-page
+# swap (web-wallet-maintenance.yml), which runs from next behind `maintenance-production`'s reviewers.
 #
 # The subject is the environment, not the ref: a bare `refs/tags/v*` subject would let any
 # tag-push job that omits `environment:` assume this role.
@@ -32,8 +33,13 @@ module "deploy_oidc" {
 
   # The campaign's canonical deploys run in their own environment — its variables are the campaign
   # front end's build inputs — but under this same identity, one admin role per tier. Both
-  # environments admit the `v*` tag only.
-  allowed_refs = ["environment:production", "environment:launch-campaign-production"]
+  # environments admit the `v*` tag only. `maintenance-production` runs web-wallet-maintenance.yml
+  # from next, behind its own required reviewers.
+  allowed_refs = [
+    "environment:production",
+    "environment:launch-campaign-production",
+    "environment:maintenance-production",
+  ]
 
   create_oidc_provider       = false
   existing_oidc_provider_arn = local.oidc_provider_arn
