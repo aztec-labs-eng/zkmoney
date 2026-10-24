@@ -57,6 +57,7 @@ export function OldVersionWithdrawScreen() {
   const [destination, setDestination] = useState("")
   const [read, setRead] = useState<Read>()
   const [scan, setScan] = useState(0)
+  const [scanFailed, setScanFailed] = useState(false)
   const [stage, setStage] = useState<L1ExitStage | "proving">()
   const [sent, setSent] = useState(0n)
   const [done, setDone] = useState<{ left: bigint; to: Address }>()
@@ -65,10 +66,15 @@ export function OldVersionWithdrawScreen() {
   useEffect(() => {
     let live = true
     setRead(undefined)
+    setScanFailed(false)
     openOldVersionExit(opened.current)
       .then(async (exit) => ({ ...(await frozenExitSummary(exit.runtime)), ...exit }))
       .then((next) => live && setRead(next))
-      .catch((e) => live && showReportableError(e, "withdraw:old-version-scan"))
+      .catch((e) => {
+        if (!live) return
+        setScanFailed(true)
+        showReportableError(e, "withdraw:old-version-scan")
+      })
     return () => {
       live = false
     }
@@ -165,7 +171,11 @@ export function OldVersionWithdrawScreen() {
             <div>
               <ConfirmationSheetDetailRow
                 label="Amount"
-                value={format(read?.refundable ?? 0n) ?? "Finding your funds…"}
+                value={
+                  scanFailed
+                    ? "Couldn't find your funds"
+                    : format(read?.refundable ?? 0n) ?? "Finding your funds…"
+                }
               />
               {!!read?.waiting && (
                 <ConfirmationSheetDetailRow
@@ -227,12 +237,19 @@ export function OldVersionWithdrawScreen() {
                 <p className="ww-sheet__note">Keep zk.money open until funds are sent.</p>
               </>
             ) : (
-              <PrimaryGradientButton
-                title="Confirm withdrawal"
-                isDisabled={!ready}
-                onClick={() => void submit()}
-                style={{ width: "100%", height: 48 }}
-              />
+              <>
+                {sent > 0n && read && (
+                  <p className="ww-sheet__note">
+                    {format(sent)} already sent. Withdraw again to send the rest.
+                  </p>
+                )}
+                <PrimaryGradientButton
+                  title={scanFailed ? "Try again" : "Confirm withdrawal"}
+                  isDisabled={!scanFailed && !ready}
+                  onClick={() => (scanFailed ? setScan((n) => n + 1) : void submit())}
+                  style={{ width: "100%", height: 48 }}
+                />
+              </>
             )}
           </div>
         )}
