@@ -20,6 +20,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import {
   desktopBridgeChannel,
@@ -28,6 +29,7 @@ import {
 } from "../deposit/sipaRecovery"
 import { ExitWalletRow } from "./ExitWalletRow"
 import { frozenExitRuntime, frozenExitSummary, runFrozenExit } from "./frozenExit"
+import { usePortalFrozen } from "./portalFrozen"
 
 const STAGE_LABEL: Record<L1ExitStage | "proving", string> = {
   "proving": "Preparing your withdrawal",
@@ -48,6 +50,8 @@ export function FrozenExitScreen() {
   const { obsidionAccount } = useAccountContext()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
+  // The build can freeze before its portal does, and refunds need the frozen portal.
+  const portalFrozen = usePortalFrozen()
   const [destination, setDestination] = useState("")
   const [summary, setSummary] = useState<Summary>()
   const [scan, setScan] = useState(0)
@@ -59,7 +63,7 @@ export function FrozenExitScreen() {
     obsidionWallet && obsidionAccount ? { wallet: obsidionWallet, account: obsidionAccount } : null
 
   useEffect(() => {
-    if (!chain) return
+    if (!chain || !portalFrozen) return
     let live = true
     setSummary(undefined)
     frozenExitRuntime(chain)
@@ -69,12 +73,14 @@ export function FrozenExitScreen() {
     return () => {
       live = false
     }
-  }, [chain?.wallet, chain?.account, scan])
+  }, [chain?.wallet, chain?.account, portalFrozen, scan])
 
   const typedValid = isAddress(destination)
   // The desktop helper page picks its account after the refund is proven, so the user names it.
   const to = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
-  const ready = !!chain && !!to && (bridgeMode || !l1.wrongChain) && !!summary?.refundable
+  const { verdict, cleared, rescreen } = useScreenedAddress(to, "withdraw")
+  const ready =
+    !!chain && !!to && cleared && (bridgeMode || !l1.wrongChain) && !!summary?.refundable
   const working = !!stage
 
   const submit = async () => {
@@ -159,10 +165,25 @@ export function FrozenExitScreen() {
               ) : (
                 <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />
               ))}
+            {to && !cleared && (
+              <ScreeningNotice
+                verdict={verdict}
+                checkingCopy="Checking address…"
+                blockedFallback="This address can't be used here. Use a different one."
+                errorCopy="Couldn't verify this address. Check your internet connection and retry."
+                onRetry={rescreen}
+              />
+            )}
             <div>
               <ConfirmationSheetDetailRow
                 label="Amount"
-                value={summary ? usdAtomicFloor(summary.refundable) : "Finding your funds…"}
+                value={
+                  !portalFrozen
+                    ? "Waiting for network"
+                    : summary
+                    ? usdAtomicFloor(summary.refundable)
+                    : "Finding your funds…"
+                }
               />
               {!!summary?.waiting && (
                 <ConfirmationSheetDetailRow

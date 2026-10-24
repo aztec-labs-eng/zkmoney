@@ -1,8 +1,9 @@
 /**
  * Whether the signed-in account may start an action now, and why not. One policy for the action
  * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
- * then the sponsored rail. A deposit stays open to the registration that owes it. A frozen portal
- * closes every action except the withdrawal, which becomes its refund exit.
+ * then the sponsored rail. A deposit stays open to the registration that owes it. A frozen portal,
+ * or a frozen build past its freeze time, closes every action except the withdrawal, which becomes
+ * its refund exit.
  */
 import { useCallback, useEffect, useRef } from "react"
 import { isDemoMode } from "../dev/demoFlag"
@@ -17,6 +18,7 @@ import {
 import { useNameClaimPending, useRegistrationDepositOwed } from "./onboarding/openRegistration"
 import { useSponsoredRailPending } from "./onboarding/sponsoredRailReadiness"
 import { usePortalFrozen } from "./withdraw/portalFrozen"
+import { FREEZES, isFrozen } from "../upgradeFreeze"
 
 export type WalletAction =
   | "send"
@@ -34,8 +36,8 @@ export type WalletAction =
  * - `holding`: whether it must upgrade is not known yet.
  * - `checking`: whether the sponsored rail carries the account is not known yet.
  * - `registering`: the account's registration has yet to reach the rollup.
- * - `frozen`: the deployment's portal is frozen, so the action is closed.
- * - `exit`: the deployment's portal is frozen, so a withdrawal refunds everything to L1.
+ * - `frozen`: the wallet is frozen (`ActionState.frozen`), so the action is closed.
+ * - `exit`: the wallet is frozen, so a withdrawal refunds everything to L1.
  */
 export type ActionVerdict =
   | "open"
@@ -62,7 +64,7 @@ export interface ActionState {
   /** This page has read the account's upgrade runs, so the lock can be trusted. */
   lockChecked: boolean
   demo: boolean
-  /** The deployment's portal is frozen. */
+  /** The deployment's portal is frozen, or this build is past its freeze time. */
   frozen: boolean
 }
 
@@ -130,7 +132,7 @@ export function useActionState(): ActionState {
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
-    frozen: usePortalFrozen(),
+    frozen: usePortalFrozen() || (FREEZES && isFrozen()),
   }
 }
 

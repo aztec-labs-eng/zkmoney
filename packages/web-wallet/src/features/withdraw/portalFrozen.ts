@@ -15,7 +15,7 @@ let frozen = false
 let polling = false
 const listeners = new Set<() => void>()
 
-export async function readPortalFrozen(): Promise<boolean> {
+async function readPortalFrozen(): Promise<boolean> {
   const config = getConfig()
   const tuple = await getOxideTuple(config)
   if (await isPortalFrozen(l1PublicClient(config), tuple.portal as Address)) {
