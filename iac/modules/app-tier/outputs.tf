@@ -52,12 +52,12 @@ output "bastion_instance_id" {
 
 output "backend_waf_web_acl_arn" {
   description = "Shared backend CloudFront WAF ACL attached to account-service and zkmoney-api."
-  value       = module.waf_cloudfront.web_acl_arn
+  value       = one(module.waf_cloudfront[*].web_acl_arn)
 }
 
 output "backend_waf_log_group_name" {
   description = "CloudWatch log group receiving redacted shared-backend WAF logs."
-  value       = module.waf_cloudfront.log_group_name
+  value       = one(module.waf_cloudfront[*].log_group_name)
 }
 
 output "web_wallet_waf_web_acl_arn" {
@@ -72,7 +72,7 @@ output "web_wallet_waf_log_group_name" {
 
 output "waf_cloudfront_acl_arn" {
   description = "Deprecated alias for backend_waf_web_acl_arn."
-  value       = module.waf_cloudfront.web_acl_arn
+  value       = one(module.waf_cloudfront[*].web_acl_arn)
 }
 
 output "secret_path_prefixes" {

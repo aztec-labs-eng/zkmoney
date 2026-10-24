@@ -6,6 +6,8 @@ title: Playground deployments
 
 Playground is an independent environment for multiple wallet deployments. `playground/migr-a` owns its wallet, backend workloads, databases, secrets, config profiles, contract deployment namespace, and recovery state. Deployments share playground's VPC, ALB, ECS cluster, ECR repositories, RDS server, and bastion. Playground never reads actual dev's foundation. Existing `dev`, `staging`, and `prod` targets retain their deployment behavior.
 
+Playground runs one account-service task at 0.5 vCPU / 1 GiB per deployment, with no OIDC cron, analytics API, WAF, dashboards, alarms, Container Insights, or RDS monitoring exports. The shared database is single-AZ `db.t4g.micro` with 20 GiB storage capped at 20 GiB; the bastion is `t4g.nano`. Basic service logs remain available. Wallet analytics, feedback, and error-report uploads are disabled. JWK refresh is manual when OAuth tests need it.
+
 ## Identity and inputs
 
 Deployment names are lowercase slugs of 1–8 characters, beginning with a letter and ending with a letter or digit. Generated resource, profile, database, secret, and state prefixes use `plyg`; the environment name and logical target selector remain `playground`, while DNS uses `plyg.zk.money`. The deployment name determines every namespace. There is no checked-in deployment descriptor or registration step.

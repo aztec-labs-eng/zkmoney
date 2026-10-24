@@ -63,7 +63,7 @@ module "zkmoney_api_cloudfront" {
 
   aliases             = [local.zkmoney_api_host]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+  web_acl_arn         = one(module.waf_cloudfront[*].web_acl_arn)
 
   # Forward the ingest key and the wallet proxy's viewer address and geography.
   forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "x-metrics-key", "x-viewer-geo", "x-obsidion-viewer-ip"]

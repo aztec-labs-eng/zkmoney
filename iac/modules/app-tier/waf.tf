@@ -1,7 +1,18 @@
 # The shared backend CloudFront WAF covers account-service and zkmoney-api. The ALB SG restricts
 # ingress to the CloudFront prefix list, so direct ALB hits get RST.
 
+moved {
+  from = module.waf_cloudfront
+  to   = module.waf_cloudfront[0]
+}
+
+moved {
+  from = aws_wafv2_ip_set.tier_egress
+  to   = aws_wafv2_ip_set.tier_egress[0]
+}
+
 module "waf_cloudfront" {
+  count  = var.waf_enabled ? 1 : 0
   source = "../lib/waf-managed"
   providers = {
     aws = aws.us_east_1
@@ -12,7 +23,7 @@ module "waf_cloudfront" {
   scope       = "CLOUDFRONT"
 
   count_mode               = var.backend_waf_count_mode
-  trusted_proxy_ip_set_arn = aws_wafv2_ip_set.tier_egress.arn
+  trusted_proxy_ip_set_arn = aws_wafv2_ip_set.tier_egress[0].arn
   # CCIP-Read traffic is heavier per IP than direct ALB.
   rate_limit_per_5min   = var.backend_waf_rate_limit_per_5min
   geo_blocked_countries = module.geo_policy.countries
@@ -46,6 +57,7 @@ module "waf_cloudfront" {
 # The tier's own services reach api.zk.money through the public edge, so this ACL sees their NAT
 # address, not the viewer's. Geo-blocking that address blocks every viewer behind it.
 resource "aws_wafv2_ip_set" "tier_egress" {
+  count    = var.waf_enabled ? 1 : 0
   provider = aws.us_east_1
 
   name               = "${local.name_prefix}-tier-egress"
@@ -61,7 +73,7 @@ module "geo_policy" {
 
 # The wallet front end gets its own ACL so its rate rule counts /svc JSON, not the SPA's static GETs.
 module "waf_web_wallet" {
-  count  = var.enable_web_wallet ? 1 : 0
+  count  = var.waf_enabled && var.enable_web_wallet ? 1 : 0
   source = "../lib/waf-managed"
   providers = {
     aws = aws.us_east_1
@@ -87,7 +99,7 @@ module "waf_web_wallet" {
 
 # Wallet previews have their own ACL. Geo counts: testers are in blocked geos.
 module "waf_web_wallet_prod_previews" {
-  count  = local.web_wallet_prod_previews_enabled ? 1 : 0
+  count  = var.waf_enabled && local.web_wallet_prod_previews_enabled ? 1 : 0
   source = "../lib/waf-managed"
   providers = {
     aws = aws.us_east_1
