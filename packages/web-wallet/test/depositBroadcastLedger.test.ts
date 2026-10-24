@@ -25,7 +25,7 @@ const PINNED = {
 }
 const TUPLE = { ...PINNED }
 const DEPLOYMENT = `1:${PINNED.portal}`
-/** The pin moves to a deployment on another rollup that keeps the forwarding table. */
+/** The pin moves, in this wallet database, to another deployment that keeps the forwarding table. */
 const roll = () =>
   Object.assign(TUPLE, { rollupVersion: "2", portal: "0x00000000000000000000000000000000000000b0" })
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({

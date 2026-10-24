@@ -109,7 +109,10 @@ import {
 import { txAmountCap } from "../token/oxideToken"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { walletStorage } from "../../platform/storage/walletStorage"
+import {
+  removeMatchingFromOtherDatabases,
+  walletStorage,
+} from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
@@ -305,28 +308,34 @@ function writeSipaPool(cacheKey: string, entries: CachedSipa[]): void {
   walletStorage.setItem(poolStorageKey(cacheKey), JSON.stringify(entries))
 }
 
+/** Whether `key` is one of `account`'s pools on `network`: `<base><scope>.<account>.<tag>.pool`. */
+function isAccountPoolKey(key: string, network: string, account: string): boolean {
+  const base = `webwallet.sipa.address.${network}.`
+  if (!key.startsWith(base)) return false
+  // A slot of a tag named "pool" has no tag segment.
+  const parts = key.slice(base.length).split(".")
+  return parts.length === 4 && parts[1] === account && `.${parts[3]}` === POOL_SUFFIX
+}
+
 /**
  * Drops every pooled entry of `account` on `network` that is not on `deployment`, whichever table
- * keyed it. Nobody was shown them, so dropping them strands nothing.
+ * keyed it, and every pool of the account in other rollups' databases, which the wallet never serves
+ * from. Nobody was shown them, so dropping them strands nothing.
  */
 export async function drainRetiredSipaPools(
   network: string,
   account: string,
   deployment: string,
 ): Promise<void> {
-  const base = `webwallet.sipa.address.${network}.`
   const ops: Array<[string, string | null]> = []
   for (const key of walletStorage.keys()) {
-    if (!key.startsWith(base)) continue
-    // `<scope>.<account>.<tag>.pool`; a slot of a tag named "pool" has no tag segment.
-    const parts = key.slice(base.length).split(".")
-    if (parts.length !== 4 || parts[1] !== account || `.${parts[3]}` !== POOL_SUFFIX) continue
-    const cacheKey = key.slice(0, -POOL_SUFFIX.length)
-    const kept = readSipaPool(cacheKey, deployment)
+    if (!isAccountPoolKey(key, network, account)) continue
+    const kept = readSipaPool(key.slice(0, -POOL_SUFFIX.length), deployment)
     if (walletStorage.getItem(key) === JSON.stringify(kept)) continue
     ops.push([key, kept.length ? JSON.stringify(kept) : null])
   }
   if (ops.length) await walletStorage.commitTransaction(ops)
+  await removeMatchingFromOtherDatabases((key) => isAccountPoolKey(key, network, account))
 }
 
 /** An unshown pool fill of `cacheKey` on `deployment`. A view taking a fill makes it a deposit job. */

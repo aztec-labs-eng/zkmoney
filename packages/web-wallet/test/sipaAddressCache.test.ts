@@ -5,7 +5,13 @@
  * trustworthy at all, and whether two derivations can be mistaken for one another.
  */
 import { beforeEach, describe, expect, it } from "vitest"
-import { walletStorage } from "../src/platform/storage/walletStorage"
+import { setActiveRollup } from "../src/platform/storage/rollupStorage"
+import {
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../src/platform/storage/walletStorage"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { testWalletDbs } from "./support/fakeWalletDb"
 import type { Address } from "viem"
 import {
@@ -170,6 +176,24 @@ describe("drainRetiredSipaPools", () => {
     expect(
       JSON.parse(walletStorage.getItem(`${newTable}.pool`)!).map((e: { nonce: number }) => e.nonce),
     ).toEqual([3])
+  })
+
+  it("drains the account's pools that another rollup's database kept", async () => {
+    const pool = `${PREFIX}0xtable.0xacct.alice.pool`
+    const othersPool = `${PREFIX}0xtable.0xother.alice.pool`
+    const retired = testWalletDbs().db("111").state
+    retired.set(pool, JSON.stringify([pooled({ published: true, deployment: "111:0xold" })]))
+    retired.set(othersPool, "[]")
+    await closeWalletStore()
+    setActiveRollup("222")
+    try {
+      await openWalletStore("222", { persistent: true })
+      await drainRetiredSipaPools("sandbox", "0xacct", "222:0xnew")
+      expect(retired.has(pool)).toBe(false)
+      expect(retired.has(othersPool)).toBe(true)
+    } finally {
+      setActiveRollup(sandboxProfile().shared.rollupVersion)
+    }
   })
 
   it("leaves slots, other accounts and other networks alone", async () => {
