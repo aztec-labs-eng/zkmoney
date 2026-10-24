@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 
-const { runFrozenExit } = await import("../src/features/withdraw/frozenExit")
+const { frozenExitSummary, runFrozenExit } = await import("../src/features/withdraw/frozenExit")
 
 const USER = `0x${"44".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}`
@@ -57,6 +57,11 @@ describe("the frozen-portal exit", () => {
       { fresh: false },
       { fresh: false },
     ])
+  })
+
+  it("counts a note above the portal's cap as not yet withdrawable", async () => {
+    const { runtime } = frozenPortal({ a: 1n, big: 5_000n })
+    expect(await frozenExitSummary(runtime as never)).toEqual({ refundable: 1n, waiting: 5_009n })
   })
 
   it("stops on a reverted refund", async () => {
