@@ -43,7 +43,7 @@ test("the build wrapper uses the playground node default or override instead of 
     write("bin/aws", `#!${process.execPath}\n
 const args = process.argv.slice(2)
 const input = JSON.parse((await import('node:fs')).readFileSync(args[args.indexOf('--cli-input-json') + 1].slice(7), 'utf8'))
-const values = { 'common/AZTEC_NODE_URL': process.env.SAVED_NODE, 'common/L1_RPC_URL': 'https://l1.example.com' }
+const values = { 'common/AZTEC_NODE_URL': process.env.SAVED_NODE, 'common/L1_RPC_URL': 'https://backend.example.com/backend-only-key' }
 console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]) => ({Name: input.Path + key, Value}))}))
 `)
     chmodSync(join(root, "bin/aws"), 0o755)
@@ -73,6 +73,8 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
     const baked = build("")
     assert.equal(baked.NODE_URL, "https://v6.example.com")
     assert.equal(baked.VITE_NODE_URL, baked.NODE_URL)
+    assert.equal(baked.VITE_L1_RPC_URL, "https://ethereum-sepolia-rpc.publicnode.com")
+    assert.equal(baked.WEB_WALLET_L1_RPC_URL, baked.VITE_L1_RPC_URL)
     assert.equal(baked.VITE_V5_ARCHIVE_NODE_URL, "https://v5-archive.example.com")
     assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
     assert.equal(baked.VITE_CONFIG_EDITOR, "true")
