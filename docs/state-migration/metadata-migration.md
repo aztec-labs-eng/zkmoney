@@ -54,7 +54,7 @@ Unclaimed deposits from Savings moves also enter the frozen-source refund scan. 
 
 ## Withdrawal instead of upgrade
 
-While a frozen source holds refundable funds and no upgrade run holds them, Withdraw refunds all of them to the user's own L1 address instead. The Upgrade sheet offers only the upgrade. The withdrawal uses the same source runtime, planner and saved approvals as the upgrade. The connected L1 wallet is the recipient and the tip recipient, and the relayer tip is 0, so the wallet receives the full amount and any subsidy of the source deployment. The wallet proves one batch, and the connected wallet submits it to the source portal and pays its gas. Then the next batch follows. The withdrawal needs no relayer and no sponsorship on the destination, which an account that has not upgraded lacks. Funds on the destination stay where they are. Deposits still waiting for a final L1 block, and a note above the portal's amount cap, stay on the source. A withdrawal stopped part way refunds only what it sent, and the next Withdraw plans what is left.
+While a frozen source holds refundable funds and no upgrade run holds them, Withdraw refunds all of them to the user's own L1 address. The withdrawal uses the upgrade's source runtime, planner and saved approvals, with no relayer tip. The user's L1 wallet is the recipient and tip recipient, and it submits each batch to the source portal and pays its gas. An account that has not upgraded has no sponsorship on the destination, so it cannot broadcast there. Deposits waiting for a final L1 block and notes above the portal's cap stay on the source.
 
 ## Another rollup
 

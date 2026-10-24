@@ -162,9 +162,7 @@ export async function readRefundableFrozenNotes(o: {
         await computeNoteNullifier(
           note.provenNoteHash,
           o.token.address,
-          (
-            await o.resolveSpendMetadata(note)
-          ).masterNullifierHidingKey,
+          (await o.resolveSpendMetadata(note)).masterNullifierHidingKey,
         )
       ).toString(),
     })),
