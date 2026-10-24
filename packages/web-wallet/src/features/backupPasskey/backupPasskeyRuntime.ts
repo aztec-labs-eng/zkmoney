@@ -1,12 +1,15 @@
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { BrowserPasskeyCeremony } from "@obsidion/passkey-web"
+import { runBackupPasskeyCreation } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { unavailableBackupCreation } from "../../platform/auth/backupCreation"
+import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import type { BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
 import { demoRotation } from "./demoRotation"
+
+/** One id per load of the page: the life of the wallet its sends are seeded under. */
+const WALLET_LIFE = crypto.randomUUID()
 
 /**
  * The name the backup passkey is created under: the account's tag, or a short form of the owner
@@ -43,14 +46,15 @@ export async function buildBackupAddDeps(input: {
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
     rootPubkeyHex,
     create: (ceremony, observe, signal) =>
-      auth.createBackupPasskey(unavailableBackupCreation, ceremony, {
+      auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
         userName,
         observe,
         ...(signal ? { signal } : {}),
       }),
-    track: (run) => run(new BrowserPasskeyCeremony(), () => {}),
+    track: trackBackupPasskeyAdd,
     store: getBackupRotationStore(),
     steps,
     settlement,
+    session: WALLET_LIFE,
   }
 }

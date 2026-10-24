@@ -1,12 +1,17 @@
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
-import { BackupRotationStore, type BackupRotationRecord } from "@obsidion/front-core"
+import {
+  BackupRotationStore,
+  fundingLocalId,
+  moveProgress,
+  type BackupRotationRecord,
+} from "@obsidion/front-core"
 import type { Address } from "viem"
 import type {
   BackupAddDeps,
   RotationSteps,
   Settlement,
 } from "../../src/features/backupPasskey/backupPasskeyAdd"
-import { demoRotation } from "../../src/features/backupPasskey/demoRotation"
+import { DEMO_ROTATION, demoRotation } from "../../src/features/backupPasskey/demoRotation"
 import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony, MemoryStorage } from "./fakePasskeyCeremony"
 
@@ -27,7 +32,13 @@ export const fakeDriver =
     })
     if (!created.prfFirst) throw new Error("fake returned no PRF")
     seen.prf = new Uint8Array(created.prfFirst)
-    return { created, slot: "first", prfOutput: created.prfFirst, securityKey: false }
+    return {
+      created,
+      slot: "first",
+      prfOutput: created.prfFirst,
+      securityKey: false,
+      facts: { provider: "unknown" },
+    }
   }
 
 export function makeBackupAddDeps(
@@ -86,6 +97,7 @@ export function makeBackupAddDeps(
     ...(opts.seal ? { seal: opts.seal } : {}),
     now: () => ++now,
     attemptId: () => "attempt-1",
+    session: "life-1",
   }
   return { deps, store, storage, ceremony, seen, outcomes }
 }
@@ -102,6 +114,7 @@ export const createdRecord = (over: Partial<BackupRotationRecord> = {}): BackupR
     prfSlot: "first",
     securityKey: false,
   },
+  fundings: [],
   createdAt: 1,
   updatedAt: 1,
   ...over,
@@ -117,6 +130,25 @@ export const signedRecord = (over: Partial<BackupRotationRecord> = {}): BackupRo
       approvals: 1,
       moves: 2,
     },
-    approval: { operation: "0x", signature: "0x" },
+    rotation: DEMO_ROTATION,
     ...over,
   })
+
+/** A record whose funding was sent at `sentAt`. */
+export const sent = (sentAt = 5): Pick<BackupRotationRecord, "fundings"> => ({
+  fundings: [
+    {
+      attemptId: "attempt-1",
+      localId: fundingLocalId("attempt-1"),
+      sentAt,
+      session: "life-1",
+      outcome: "pending",
+    },
+  ],
+})
+
+/** The phase with the move's progress, as the tests list what a watch wrote. */
+export const phaseLine = (r: BackupRotationRecord): string => {
+  const moved = moveProgress(r)
+  return moved ? `${r.phase} ${moved.included}/${moved.total}` : r.phase
+}

@@ -1,11 +1,15 @@
 import {
+  fundingLocalId,
+  fundingStarted,
+  moveProgress,
   sealMasterKey,
-  type BackupRotationApproval,
+  stripSettled,
   type BackupRotationPasskey,
   type BackupRotationPhase,
   type BackupRotationPlan,
   type BackupRotationRecord,
   type BackupRotationStore,
+  type BackupRotationStored,
 } from "@obsidion/front-core"
 import {
   bytesToBase64Url,
@@ -22,12 +26,12 @@ export interface RotationSteps {
     rootPubkeyHex: string
     backup: BackupRotationPasskey
   }): Promise<BackupRotationPlan>
-  /** Opens the root passkey's prompt; resolves to the approved operation, kept on the record. */
-  sign(plan: BackupRotationPlan, signal?: AbortSignal): Promise<BackupRotationApproval>
-  /** Whether the network pays for the sweep right now, for the operation as approved. */
+  /** Opens the root passkey's prompt; resolves to the signed change, kept on the record. */
+  sign(plan: BackupRotationPlan, signal?: AbortSignal): Promise<BackupRotationStored>
+  /** Whether the network pays for the sweep right now, for the change as signed. */
   quote(input: {
     plan: BackupRotationPlan
-    approval: BackupRotationApproval
+    rotation: BackupRotationStored
   }): Promise<"ok" | "route">
 }
 
@@ -61,6 +65,8 @@ export interface BackupAddDeps {
   store: BackupRotationStore
   steps: RotationSteps
   settlement: Settlement
+  /** An id for this life of the wallet, written on the funding it seeds. */
+  session: string
   seal?: typeof sealMasterKey
   now?: () => number
   attemptId?: () => string
@@ -144,6 +150,7 @@ async function saveCreated(
       securityKey: creation.securityKey,
       transports: created.transports,
     },
+    fundings: [],
     createdAt: at,
     updatedAt: at,
   }
@@ -159,7 +166,7 @@ async function saveCreated(
   if (signal?.aborted) {
     await deps.store.removeIf(
       deps.owner,
-      (c) => c.attemptId === record.attemptId && c.phase === "created" && !c.funding,
+      (c) => c.attemptId === record.attemptId && c.phase === "created" && !fundingStarted(c),
     )
     signal.throwIfAborted()
   }
@@ -203,15 +210,16 @@ export async function approveBackupAdd(
     rootPubkeyHex: deps.rootPubkeyHex,
     backup: record.backup,
   })
-  const approval = await deps.steps.sign(plan, signal)
+  const rotation = await deps.steps.sign(plan, signal)
   return (
-    await save(deps, record, { phase: "signed", plan, approval }, (c) => c.phase === "created")
+    await save(deps, record, { phase: "signed", plan, rotation }, (c) => c.phase === "created")
   ).record
 }
 
 /** A record the quote may still move: approved, nothing sent, or parked on the route. */
 const quotable = (c: BackupRotationRecord) =>
-  !c.funding && (c.phase === "signed" || (c.phase === "attention" && c.attention === "route"))
+  !fundingStarted(c) &&
+  (c.phase === "signed" || (c.phase === "attention" && c.attention === "route"))
 
 /**
  * Whether the network pays for the sweep. Not paying parks the attempt as `attention: route`;
@@ -222,18 +230,32 @@ export async function checkBackupRoute(
   deps: BackupAddDeps,
   record: BackupRotationRecord,
 ): Promise<BackupRotationRecord> {
-  if (!record.plan || !record.approval)
+  if (!record.plan || !record.rotation)
     throw new BackupStepError("no-plan", "nothing approved to quote")
-  if (record.funding) return record
-  const quote = await deps.steps.quote({ plan: record.plan, approval: record.approval })
+  if (fundingStarted(record)) return record
+  const quote = await deps.steps.quote({ plan: record.plan, rotation: record.rotation })
   if (quote === "ok") {
     return record.phase === "attention"
-      ? (await save(deps, record, { phase: "signed", attention: undefined }, quotable)).record
+      ? (
+          await save(
+            deps,
+            record,
+            { phase: "signed", attention: undefined, suspended: undefined },
+            quotable,
+          )
+        ).record
       : record
   }
   return record.attention === "route"
     ? record
-    : (await save(deps, record, { phase: "attention", attention: "route" }, quotable)).record
+    : (
+        await save(
+          deps,
+          record,
+          (c) => ({ phase: "attention", attention: "route", suspended: c.phase }),
+          quotable,
+        )
+      ).record
 }
 
 /**
@@ -245,12 +267,22 @@ export async function fundBackupAdd(
   deps: BackupAddDeps,
   record: BackupRotationRecord,
 ): Promise<BackupRotationRecord> {
-  if (record.funding) throw new BackupStepError("sent", "funding already sent")
+  if (fundingStarted(record)) throw new BackupStepError("sent", "funding already sent")
   const stamp = await save(
     deps,
     record,
-    { funding: { sentAt: deps.now?.() ?? Date.now() } },
-    (c) => c.phase === "signed" && !c.funding,
+    (c) => ({
+      fundings: [
+        {
+          attemptId: c.attemptId,
+          localId: fundingLocalId(c.attemptId),
+          sentAt: deps.now?.() ?? Date.now(),
+          session: deps.session,
+          outcome: "pending",
+        },
+      ],
+    }),
+    (c) => c.phase === "signed" && !fundingStarted(c),
   )
   if (!stamp.applied) throw new BackupStepError("sent", "funding already sent")
   await deps.settlement.fund(stamp.record)
@@ -273,9 +305,28 @@ const fundedPath: BackupRotationPhase[] = [
 /** Where a phase sits on the funded path; a side state sits before all of them, so a settled phase supersedes it. */
 const rank = (phase: BackupRotationPhase) => fundedPath.indexOf(phase)
 
+/** One forwarding run with `included` of `total` chunks landed, as the settlement reports it. */
+export const moveRun = (
+  moved: { included: number; total: number },
+  at: number,
+): NonNullable<BackupRotationRecord["move"]> => ({
+  runs: [
+    {
+      plannedAt: at,
+      m: moved.total,
+      depositBound: false,
+      chunks: Array.from({ length: moved.total }, (_, i) => ({
+        token: "dai",
+        amount: "0",
+        state: i < moved.included ? "included" : "planned",
+      })),
+    },
+  ],
+})
+
 /**
  * Follow the funding through to `done`, saving each phase it reaches. A phase the record is already
- * past is not written back; the envelope and the approval leave the record at `done`.
+ * past is not written back; the envelope and the signature leave the record at `done`.
  */
 export async function watchBackupAdd(
   deps: BackupAddDeps,
@@ -290,11 +341,11 @@ export async function watchBackupAdd(
         rank(phase) > rank(c.phase) ||
         (phase === "moved" &&
           c.phase === "moved" &&
-          (moved?.included ?? 0) > (c.moved?.included ?? 0))
+          (moved?.included ?? 0) > (moveProgress(c)?.included ?? 0))
       const patch = (c: BackupRotationRecord): Partial<BackupRotationRecord> =>
         phase === "done"
-          ? { phase, approval: undefined, backup: { ...c.backup, envelopeHex: undefined } }
-          : { phase, ...(moved ? { moved } : {}) }
+          ? { ...stripSettled(c), phase }
+          : { phase, ...(moved ? { move: moveRun(moved, deps.now?.() ?? Date.now()) } : {}) }
       current = (await save(deps, current, patch, forward)).record
     },
     signal,
@@ -304,7 +355,7 @@ export async function watchBackupAdd(
 
 /** Whether the user may still drop the attempt: nothing sent, or stopped before anything was. */
 export function cancellable(record: BackupRotationRecord): boolean {
-  if (record.funding) return false
+  if (fundingStarted(record)) return false
   if (record.phase === "attention")
     return record.attention === "route" || record.attention === "corrupt"
   return record.phase === "created" || record.phase === "signed" || record.phase === "conflict"
@@ -336,7 +387,7 @@ export async function cancelBackupAdd(
 export function inFlight(record: BackupRotationRecord): boolean {
   switch (record.phase) {
     case "signed":
-      return record.funding !== undefined
+      return fundingStarted(record)
     case "published":
     case "funded":
     case "swept":

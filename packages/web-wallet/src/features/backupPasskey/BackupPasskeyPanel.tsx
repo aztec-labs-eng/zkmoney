@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { ConfirmationSheetDetailRow, PrimaryGradientButton } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { BackupRotationRecord } from "@obsidion/front-core"
+import { fundingStarted, type BackupRotationRecord } from "@obsidion/front-core"
 import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
 import { formatUnits } from "viem"
 import { tokenFigure } from "../../ui/format"
-import { BackupCreationUnavailableError } from "../../platform/auth/backupCreation"
 import {
   BackupStepError,
   LeftoverPasskeyError,
@@ -63,7 +62,6 @@ function written(error: unknown): boolean {
 }
 
 function failureLine(error: unknown): string {
-  if (error instanceof BackupCreationUnavailableError) return panelCopy.unavailable
   try {
     if (isPasskeyCancelled(error)) return panelCopy.declined
   } catch {
@@ -184,7 +182,8 @@ export function BackupPasskeyPanel({
 
   // The quote runs on each visit to the Fund screen and on "Check again"; a route that stopped
   // paying parks the record, and one paying again returns it.
-  const quoting = !record.funding && (record.phase === "signed" || record.attention === "route")
+  const quoting =
+    !fundingStarted(record) && (record.phase === "signed" || record.attention === "route")
   useEffect(() => {
     if (!quoting) return
     setRoute("checking")
@@ -249,7 +248,7 @@ export function BackupPasskeyPanel({
         </button>
       </div>
     )
-  } else if (record.phase === "signed" && !record.funding) {
+  } else if (record.phase === "signed" && !fundingStarted(record)) {
     body =
       route === "ok" ? (
         <FundScreen

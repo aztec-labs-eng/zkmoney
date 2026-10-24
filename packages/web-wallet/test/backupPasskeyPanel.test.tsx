@@ -27,8 +27,15 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 import { BackupPasskeyPanel } from "../src/features/backupPasskey/BackupPasskeyPanel"
-import type { BackupAddDeps } from "../src/features/backupPasskey/backupPasskeyAdd"
-import { OWNER, createdRecord, makeBackupAddDeps, signedRecord } from "./support/backupAdd"
+import { moveRun, type BackupAddDeps } from "../src/features/backupPasskey/backupPasskeyAdd"
+import {
+  OWNER,
+  createdRecord,
+  makeBackupAddDeps,
+  phaseLine,
+  sent,
+  signedRecord,
+} from "./support/backupAdd"
 import { MemoryStorage } from "./support/fakePasskeyCeremony"
 
 /** Renders the panel over whatever the store holds, as the modal does. */
@@ -230,7 +237,7 @@ describe("BackupPasskeyPanel", () => {
   })
 
   it("reopens a funded attempt at the waiting step with no cancel", async () => {
-    await mount(signedRecord({ phase: "funded", funding: { sentAt: 5 } }), {
+    await mount(signedRecord({ phase: "funded", ...sent() }), {
       watch: () => new Promise(() => {}),
     })
     expect(current()).toContain("Waiting for the network")
@@ -242,15 +249,15 @@ describe("BackupPasskeyPanel", () => {
       { phase: "funded" },
       { phase: "swept" },
       { phase: "rerooted" },
-      { phase: "moved", moved: { included: 1, total: 2 } },
+      { phase: "moved", move: moveRun({ included: 1, total: 2 }, 1) },
     ]
     for (const at of resumable) {
-      const { store } = await reload(signedRecord({ ...at, funding: { sentAt: 5 } }))
+      const { store } = await reload(signedRecord({ ...at, ...sent() }))
       await untilPhase(store, "done")
       const done = await store.get(OWNER)
       expect(done?.phase).toBe("done")
       expect(done?.backup.envelopeHex).toBeUndefined()
-      expect(done?.approval).toBeUndefined()
+      expect(done?.rotation?.signature).toBeUndefined()
       expect(text()).toContain("Your backup passkey is ready.")
       await act(async () => root.unmount())
       container.remove()
@@ -261,7 +268,7 @@ describe("BackupPasskeyPanel", () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
     const realWatch = makeBackupAddDeps().deps.settlement.watch
-    const { store } = await reload(signedRecord({ funding: { sentAt: 5 } }), {
+    const { store } = await reload(signedRecord({ ...sent() }), {
       watch: async (record, onPhase, signal) => {
         await gate
         return realWatch(record, onPhase, signal)
@@ -271,7 +278,7 @@ describe("BackupPasskeyPanel", () => {
     expect(container.querySelector('[data-testid="backup-fund"]')).toBeNull()
     expect(current()).toContain("Waiting for the network")
     expect(button("Cancel")).toBeUndefined()
-    expect(await store.get(OWNER)).toMatchObject({ phase: "signed", funding: { sentAt: 5 } })
+    expect(await store.get(OWNER)).toMatchObject({ phase: "signed", ...sent() })
     release()
     await untilPhase(store, "done")
     expect((await store.get(OWNER))?.phase).toBe("done")
@@ -281,16 +288,16 @@ describe("BackupPasskeyPanel", () => {
     const store = new BackupRotationStore(new MemoryStorage())
     const seen: string[] = []
     store.onChanged(([r]) => {
-      if (r) seen.push(r.moved ? `${r.phase} ${r.moved.included}/${r.moved.total}` : r.phase)
+      if (r) seen.push(phaseLine(r))
     })
-    await mount(signedRecord({ phase: "funded", funding: { sentAt: 5 } }), { store }, true)
+    await mount(signedRecord({ phase: "funded", ...sent() }), { store }, true)
     await untilPhase(store, "done")
     expect(seen).toEqual(["funded", "swept", "rerooted", "moved 1/2", "moved 2/2", "done 2/2"])
     expect((await store.get(OWNER))?.phase).toBe("done")
   })
 
   it("a stamped record whose send may have gone out waits instead of offering the Fund screen", async () => {
-    await mount(signedRecord({ funding: { sentAt: 5 } }), { watch: () => new Promise(() => {}) })
+    await mount(signedRecord({ ...sent() }), { watch: () => new Promise(() => {}) })
     expect(container.querySelector('[data-testid="backup-fund"]')).toBeNull()
     expect(current()).toContain("Waiting for the network")
     expect(button("Cancel")).toBeUndefined()
@@ -300,7 +307,7 @@ describe("BackupPasskeyPanel", () => {
     let attempts = 0
     const made = makeBackupAddDeps()
     const realWatch = made.deps.settlement.watch
-    const { store } = await mount(signedRecord({ phase: "funded", funding: { sentAt: 5 } }), {
+    const { store } = await mount(signedRecord({ phase: "funded", ...sent() }), {
       watch: (record, onPhase, signal) => {
         attempts++
         if (attempts === 1) return Promise.reject(new Error("rpc down"))
@@ -327,7 +334,9 @@ describe("BackupPasskeyPanel", () => {
   })
 
   it("starts over from a damaged record nothing was sent for", async () => {
-    const { store } = await mount(createdRecord({ phase: "attention", attention: "corrupt" }))
+    const { store } = await mount(
+      createdRecord({ phase: "attention", attention: "corrupt", suspended: "signed" }),
+    )
     await click("Start over")
     expect(onCancelled).toHaveBeenCalledTimes(1)
     expect(await store.get(OWNER)).toBeNull()
@@ -335,7 +344,7 @@ describe("BackupPasskeyPanel", () => {
 
   it("shows the step's detail while the move runs", async () => {
     await mount(
-      signedRecord({ phase: "moved", funding: { sentAt: 5 }, moved: { included: 1, total: 2 } }),
+      signedRecord({ phase: "moved", ...sent(), move: moveRun({ included: 1, total: 2 }, 1) }),
       { watch: () => new Promise(() => {}) },
     )
     expect(current()).toContain("Moving your balance (1 of 2).")
@@ -345,27 +354,32 @@ describe("BackupPasskeyPanel", () => {
   it("renders each attention reason with only its permitted actions", async () => {
     const cases: [BackupRotationRecord, string, string[]][] = [
       [
-        createdRecord({ phase: "attention", attention: "stranded", funding: { sentAt: 5 } }),
+        createdRecord({
+          phase: "attention",
+          attention: "stranded",
+          suspended: "funded",
+          ...sent(),
+        }),
         "Your funding is held at the deposit address. Nothing to do yet.",
         [],
       ],
       [
-        createdRecord({ phase: "attention", attention: "corrupt", funding: { sentAt: 5 } }),
+        createdRecord({ phase: "attention", attention: "corrupt", suspended: "funded", ...sent() }),
         "Keep this browser; support can recover it.",
         [],
       ],
       [
-        createdRecord({ phase: "attention", attention: "corrupt" }),
+        createdRecord({ phase: "attention", attention: "corrupt", suspended: "signed" }),
         "This attempt's record is damaged.",
         ["Start over"],
       ],
       [
-        createdRecord({ phase: "attention", attention: "move", funding: { sentAt: 5 } }),
+        createdRecord({ phase: "attention", attention: "move", suspended: "funded", ...sent() }),
         "It stays yours on your previous account.",
         [],
       ],
       [
-        signedRecord({ phase: "attention", attention: "route", funding: { sentAt: 5 } }),
+        signedRecord({ phase: "attention", attention: "route", suspended: "funded", ...sent() }),
         "The network is not paying for this right now.",
         [],
       ],
@@ -375,7 +389,7 @@ describe("BackupPasskeyPanel", () => {
         ["Start over"],
       ],
       [
-        createdRecord({ phase: "conflict", funding: { sentAt: 5 } }),
+        createdRecord({ phase: "conflict", ...sent() }),
         "Your passkeys changed on another device.",
         [],
       ],

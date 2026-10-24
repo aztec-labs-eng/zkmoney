@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { BackupRotationStore, openMasterKey } from "@obsidion/front-core"
+import { BackupRotationStore, fundingStarted, openMasterKey } from "@obsidion/front-core"
 import { bytesToBase64Url } from "@obsidion/passkey-web"
 import { describe, expect, it, vi } from "vitest"
 import {
@@ -12,13 +12,15 @@ import {
   startBackupAdd,
   watchBackupAdd,
 } from "../src/features/backupPasskey/backupPasskeyAdd"
-import { DEMO_APPROVAL, DEMO_FUNDING_AMOUNT } from "../src/features/backupPasskey/demoRotation"
+import { DEMO_FUNDING_AMOUNT, DEMO_ROTATION } from "../src/features/backupPasskey/demoRotation"
 import {
   MASTER_KEY,
   OWNER,
   ROOT_PUBKEY,
   createdRecord,
   makeBackupAddDeps,
+  phaseLine,
+  sent,
   signedRecord,
 } from "./support/backupAdd"
 import { MemoryStorage } from "./support/fakePasskeyCeremony"
@@ -70,7 +72,13 @@ describe("starting a backup add", () => {
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
         abort.abort()
-        return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: created.prfFirst!,
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
     })
     await expect(startBackupAdd(deps, abort.signal)).rejects.toThrow()
@@ -125,7 +133,13 @@ describe("starting a backup add", () => {
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
         handed = created.prfFirst!
-        return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: created.prfFirst!,
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
     })
     const copies: Uint8Array[] = []
@@ -153,7 +167,13 @@ describe("starting a backup add", () => {
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
         handed = created.prfFirst!
-        return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: created.prfFirst!,
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
       seal: async () => {
         throw new Error("seal broke")
@@ -176,7 +196,13 @@ describe("starting a backup add", () => {
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
         handed = created.prfFirst!
-        return { created, slot: "first", prfOutput: created.prfFirst!, securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: created.prfFirst!,
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
     })
     deps.masterKey = () => {
@@ -207,7 +233,13 @@ describe("starting a backup add", () => {
           userName: options.userName,
           prfFirstSalt: new Uint8Array(32).fill(1),
         })
-        return { created, slot: "first", prfOutput: new Uint8Array(16), securityKey: false }
+        return {
+          created,
+          slot: "first",
+          prfOutput: new Uint8Array(16),
+          securityKey: false,
+          facts: { provider: "unknown" },
+        }
       },
     })
     await expect(startBackupAdd(deps)).rejects.toThrow(/prfOutput/)
@@ -234,7 +266,7 @@ describe("the rotation's steps", () => {
     const created = await startBackupAdd(deps)
     const signed = await approveBackupAdd(deps, created)
     expect(signed.phase).toBe("signed")
-    expect(signed.approval).toEqual(DEMO_APPROVAL)
+    expect(signed.rotation).toEqual(DEMO_ROTATION)
     expect(signed.plan).toMatchObject({
       address: `0x2${"ab".repeat(31)}`,
       fundingAmount: DEMO_FUNDING_AMOUNT.toString(),
@@ -267,12 +299,12 @@ describe("the rotation's steps", () => {
     const signed = await approveBackupAdd(deps, await startBackupAdd(deps))
     const published = await fundBackupAdd(deps, signed)
     expect(published.phase).toBe("published")
-    expect(published.funding?.sentAt).toBeGreaterThan(0)
+    expect(published.fundings[0]?.sentAt).toBeGreaterThan(0)
     expect(cancellable(published)).toBe(false)
     expect(inFlight(published)).toBe(true)
     const seen: string[] = []
     const stop = store.onChanged(([r]) => {
-      if (r) seen.push(r.moved ? `${r.phase} ${r.moved.included}/${r.moved.total}` : r.phase)
+      if (r) seen.push(phaseLine(r))
     })
     const done = await watchBackupAdd(deps, published)
     stop()
@@ -293,7 +325,7 @@ describe("the rotation's steps", () => {
     await expect(fundBackupAdd(deps, signed)).rejects.toThrow("rpc down")
     const stamped = (await store.get(OWNER))!
     expect(stamped.phase).toBe("signed")
-    expect(stamped.funding?.sentAt).toBeGreaterThan(0)
+    expect(stamped.fundings[0]?.sentAt).toBeGreaterThan(0)
     expect(cancellable(stamped)).toBe(false)
     expect(inFlight(stamped)).toBe(true)
     expect(await checkBackupRoute(deps, stamped)).toBe(stamped)
@@ -309,7 +341,7 @@ describe("the rotation's steps", () => {
     const funding = fundBackupAdd(deps, signed)
     await new Promise((resolve) => setTimeout(resolve, 0))
     const stamped = (await store.get(OWNER))!
-    expect(stamped.funding).toBeDefined()
+    expect(fundingStarted(stamped)).toBe(true)
     expect((await watchBackupAdd(deps, stamped)).phase).toBe("done")
     finish()
     expect((await funding).phase).toBe("done")
@@ -364,7 +396,7 @@ describe("resuming over a saved record", () => {
     const record = signedRecord()
     await deps.store.put(record)
     expect((await checkBackupRoute(deps, record)).phase).toBe("signed")
-    expect(quote).toHaveBeenCalledWith({ plan: record.plan, approval: record.approval })
+    expect(quote).toHaveBeenCalledWith({ plan: record.plan, rotation: record.rotation })
   })
 
   it("done drops the envelope and the approval, and a fresh store reads it back", async () => {
@@ -372,7 +404,7 @@ describe("resuming over a saved record", () => {
     const signed = await approveBackupAdd(deps, await startBackupAdd(deps))
     const done = await watchBackupAdd(deps, await fundBackupAdd(deps, signed))
     expect(done.phase).toBe("done")
-    expect(done.approval).toBeUndefined()
+    expect(done.rotation?.signature).toBeUndefined()
     expect(done.backup.envelopeHex).toBeUndefined()
     expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(done)
   })
@@ -386,7 +418,7 @@ describe("cancelling", () => {
     await cancelBackupAdd(deps, created)
     expect(await store.get(OWNER)).toBeNull()
 
-    const funded = signedRecord({ phase: "published", funding: { sentAt: 5 } })
+    const funded = signedRecord({ phase: "published", ...sent() })
     await store.put(funded)
     expect(cancellable(funded)).toBe(false)
     await expect(cancelBackupAdd(deps, funded)).rejects.toThrow("cannot be cancelled")
@@ -428,12 +460,18 @@ describe("cancelling", () => {
   })
 
   it("a damaged or conflicting record can be started over only while nothing was funded", () => {
-    const corrupt = createdRecord({ phase: "attention", attention: "corrupt" })
+    const corrupt = createdRecord({ phase: "attention", attention: "corrupt", suspended: "signed" })
     expect(cancellable(corrupt)).toBe(true)
-    expect(cancellable({ ...corrupt, funding: { sentAt: 5 } })).toBe(false)
+    expect(cancellable({ ...corrupt, ...sent() })).toBe(false)
     expect(cancellable(createdRecord({ phase: "conflict" }))).toBe(true)
-    expect(cancellable(createdRecord({ phase: "conflict", funding: { sentAt: 5 } }))).toBe(false)
-    expect(cancellable(createdRecord({ phase: "attention", attention: "stranded" }))).toBe(false)
-    expect(cancellable(createdRecord({ phase: "attention", attention: "move" }))).toBe(false)
+    expect(cancellable(createdRecord({ phase: "conflict", ...sent() }))).toBe(false)
+    expect(
+      cancellable(
+        createdRecord({ phase: "attention", attention: "stranded", suspended: "signed" }),
+      ),
+    ).toBe(false)
+    expect(
+      cancellable(createdRecord({ phase: "attention", attention: "move", suspended: "signed" })),
+    ).toBe(false)
   })
 })

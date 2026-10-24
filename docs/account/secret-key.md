@@ -1032,6 +1032,8 @@ reader and fails when the two diverge. The seam is asked for in
 `oxide-lib/passkey_metadata.ts` subpath. ZKM-1565 tracks the removal: once oxide lands the subpath
 and the pin moves past it, `passkeyEnvelope.ts` imports it and the copy and its drift test go.
 
+**The copied gas table.** The gas limits a rotation's user operation declares — 400 000 for verification, 185 000 for the execute call plus 215 000 per added key — and the batch mode of `OxideAccount.execute` are private to the same `oxide-client/src/passkey_rotation.ts`. The wallet signs no operation whose limits differ, so it holds a copy in [`accountUserOp.ts`](../../packages/front-core/src/oxide/accountUserOp.ts) under the same exception. The parity test in [`accountUserOp.test.ts`](../../packages/front-core/test/oxide/accountUserOp.test.ts) builds an intent with oxide's own `buildRotationIntent` and fails when its limits or its batch encoding leave the copy behind. The seam to ask for is an export of the table (or a `rotationGasLimits(adds, removes)`) from that module; once oxide lands it and the pin moves past it, `accountUserOp.ts` imports it and the copy goes.
+
 ---
 
 ## Open risks and caveats

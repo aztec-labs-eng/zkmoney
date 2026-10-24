@@ -1,13 +1,7 @@
+import type { ChunkFit } from "@obsidion/front-core"
+
 /** Where the user goes to clear a condition. */
 export type EntryAction = "sponsorship" | "activity" | "migration"
-
-/** Whether the fee-sized funding can be spent in one provable chunk. */
-export type ChunkFit =
-  | { kind: "fits" }
-  /** The largest chunk one proof can spend falls short of the funding. */
-  | { kind: "short"; chunk: bigint }
-  /** The deposit set is still syncing, so the shape is not known. */
-  | { kind: "unknown" }
 
 /** What the entry checks, in the order the first unmet one is shown. */
 export interface EntryConditions {
