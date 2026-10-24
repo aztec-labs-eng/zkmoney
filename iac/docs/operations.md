@@ -178,7 +178,8 @@ Swaps the wallet's live HTML for a static notice page, and back: `under-load` (t
 themselves after `off`.
 
 Run it from Actions as **Web Wallet Maintenance** (target, `on`/`off`, page, and an optional end
-time `YYYY-MM-DD HH:MM` in UTC that the maintenance page shows as "Expected back by …"), dispatched
+time `YYYY-MM-DD HH:MM` in UTC that the maintenance page shows as "Expected back by …"; the
+under-load page refuses one), dispatched
 from `next`. A prod run waits for a reviewer on the `maintenance-production` environment, then uses
 the prod admin role; staging runs straight away. It shares the wallet publish mutex, so it queues
 behind a publish instead of racing it.

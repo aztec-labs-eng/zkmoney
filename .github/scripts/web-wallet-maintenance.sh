@@ -27,6 +27,7 @@ if [ -n "${UNTIL}" ]; then
   [[ "${UNTIL}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]] ||
     { echo "end time must be YYYY-MM-DD HH:MM (UTC), got '${UNTIL}'" >&2; exit 1; }
   sed "s/Check back soon\./Expected back by ${UNTIL} UTC./" "${PAGE}" >"${rendered}"
+  grep -q "Expected back by" "${rendered}" || { echo "${PAGE} shows no end time" >&2; exit 1; }
   PAGE="${rendered}"
 fi
 
