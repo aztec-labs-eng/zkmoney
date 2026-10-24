@@ -113,8 +113,8 @@ async function migrateFlow(
   const prepared = await migration.prepareExit({
     account: params.account,
     amount: await fromTokenService.getBalance(params.account),
-    // Shares the receive flow's slot counter: a migration SIPA is one more self-resolution.
-    nextSlot: () => getSipaDepositGateway().nextSelfNonce(params.wallet),
+    // Shares the receive flow's nonce counter: a migration SIPA is one more self-resolution.
+    nextNonce: () => getSipaDepositGateway().nextSelfNonce(params.wallet),
     broadcastSipa: (sipa) => publishMigrationArrival(params, sipa, params.summary, op.operationId),
   })
   const { amount, resolved } = prepared

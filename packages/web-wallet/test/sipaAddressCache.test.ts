@@ -222,22 +222,22 @@ describe("nextSelfSipaNonce", () => {
 
   beforeEach(() => localStorage.clear())
 
-  it("counts up from slot 0, one slot per call, and keeps scopes apart", async () => {
+  it("counts up from 0, one nonce per call, and keeps scopes apart", async () => {
     expect(await nextSelfSipaNonce("scope")).toBe(0)
     expect(await nextSelfSipaNonce("scope")).toBe(1)
     expect(await nextSelfSipaNonce("scope")).toBe(2)
     expect(await nextSelfSipaNonce("other")).toBe(0)
   })
 
-  it("restarts at slot 0 on a corrupt entry", async () => {
-    walletStorage.setItem("scope.slot", "{nope")
+  it("restarts at 0 on a corrupt entry", async () => {
+    walletStorage.setItem("scope.nonce", "{nope")
     expect(await nextSelfSipaNonce("scope")).toBe(0)
   })
 
   it("takes the chain floor when it is ahead of the local counter, and vice versa", async () => {
     expect(await nextSelfSipaNonce("scope", 3)).toBe(3)
     expect(await nextSelfSipaNonce("scope", 1)).toBe(4)
-    walletStorage.setItem("scope.slot", "{nope")
+    walletStorage.setItem("scope.nonce", "{nope")
     expect(await nextSelfSipaNonce("scope", 2)).toBe(2)
   })
 })

@@ -10,6 +10,7 @@ import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
 import {
   deriveRecoveryPrivateKey,
   deriveSelfSipaSecret,
+  deriveSequentialSelfSipaSecret,
   deriveSharedSecret,
 } from "../../src/services/sipaStealth.js"
 
@@ -105,4 +106,16 @@ it("replays the salt an address was derived with before the self key, in place o
   expect(replayed.messageSecret.equals(earlier)).toBe(true)
   const own = await resolver.resolve(user, 123, 4, recovery)
   expect(replayed.recipientHash.equals(own.recipientHash)).toBe(false)
+})
+
+it("salts a deposit address from its sequential nonce alone", async () => {
+  const selfSipaKey = new Fr(789n)
+  const resolver = new SipaSelfResolver({ stealthScalar: 123n, selfSipaKey })
+  const user = AztecAddress.fromBigIntUnsafe(10n)
+  const recovery = EthAddress.fromString(`0x${"33".repeat(20)}`)
+  const sequential = await resolver.resolveSequential(user, 4, recovery)
+  expect(sequential.nonce).toBe(4)
+  expect(sequential.messageSecret.equals(deriveSequentialSelfSipaSecret(selfSipaKey, 4))).toBe(true)
+  const coordinate = await resolver.resolve(user, 123, 4, recovery)
+  expect(sequential.recipientHash.equals(coordinate.recipientHash)).toBe(false)
 })

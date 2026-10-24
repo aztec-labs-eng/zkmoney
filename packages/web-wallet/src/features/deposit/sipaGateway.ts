@@ -47,7 +47,7 @@ import {
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
   predictAccountAddressLocally,
-  deriveSelfSipaSecret,
+  deriveSequentialSelfSipaSecret,
   chainEpochDay,
   DEFAULT_CONTRACTS,
   claimFpcSponsoredFee,
@@ -60,7 +60,6 @@ import {
   type AlphaAuthProvider,
   type ObsidionAccount,
   type ObsidionWallet,
-  SELF_SIPA_DAY,
   type SelfResolvedSipa,
   type SipaIntent,
   BroadcasterContract,
@@ -187,8 +186,8 @@ export interface DepositAddress {
 }
 
 /**
- * A derived address plus what it takes to publish it later. `nonce`, the self deposit slot, regenerates the resolution
- * exactly, so nothing secret is persisted.
+ * A derived address plus what it takes to publish it later. `nonce`, the account's sequential self-SIPA nonce,
+ * regenerates the resolution exactly, so nothing secret is persisted.
  */
 interface CachedSipa {
   address: Address
@@ -403,23 +402,23 @@ export function readUnpublishedSlots(prefix: string): Array<{ key: string; entry
 }
 
 /**
- * The next self deposit slot for this account. Slots are handed out in order for the account's life; the local counter
- * covers what this device derived, `floor` is what the chain already shows broadcast (another device, or this one
- * before its storage was cleared), and the higher of the two wins. Scope is the account, not the view: every view
- * derives from the same keys, so they share one slot space.
+ * The next sequential self-SIPA nonce for this account. Nonces are handed out in order for the account's life; the
+ * local counter covers what this device derived, `floor` is what the chain already shows broadcast (another device, or
+ * this one before its storage was cleared), and the higher of the two wins. Scope is the account, not the view: every
+ * view derives from the same keys, so they share one nonce space.
  */
 export async function nextSelfSipaNonce(scope: string, floor = 0): Promise<number> {
-  const key = `${scope}.slot`
-  let slot = floor
+  const key = `${scope}.nonce`
+  let nonce = floor
   try {
     const stored = JSON.parse(walletStorage.getItem(key) ?? "null")
-    if (Number.isInteger(stored?.next)) slot = Math.max(slot, stored.next)
+    if (Number.isInteger(stored?.next)) nonce = Math.max(nonce, stored.next)
   } catch {
     // corrupt entry: the chain-derived floor still applies
   }
-  // Saved before the nonce is used, so a reload never hands the same slot out again.
-  await walletStorage.commitItem(key, JSON.stringify({ next: slot + 1 }))
-  return slot
+  // Saved before the nonce is used, so a reload never hands the same nonce out again.
+  await walletStorage.commitItem(key, JSON.stringify({ next: nonce + 1 }))
+  return nonce
 }
 
 export function selfSipaScope(network: string, account: string): string {
@@ -427,17 +426,16 @@ export function selfSipaScope(network: string, account: string): string {
 }
 
 /**
- * Unused slots past the last broadcast one before {@link slotFloor} stops looking. A gap is a slot some device derived
- * but never broadcast, so a later slot can still be in use.
+ * Unused nonces past the last broadcast one before {@link nonceFloor} stops looking. A gap is a nonce some device
+ * derived but never broadcast, so a later nonce can still be in use.
  */
-export const SLOT_GAP_LIMIT = 20
+export const NONCE_GAP_LIMIT = 20
 
-/** One past the highest slot already broadcast: slot k is used when its salt is among `salts`. */
-export function slotFloor(salts: ReadonlySet<string>, selfSipaKey: Fr): number {
+/** One past the highest nonce already broadcast: nonce k is used when its salt is among `salts`. */
+export function nonceFloor(salts: ReadonlySet<string>, selfSipaKey: Fr): number {
   let floor = 0
-  for (let slot = 0; slot < floor + SLOT_GAP_LIMIT; slot++) {
-    if (salts.has(deriveSelfSipaSecret(selfSipaKey, SELF_SIPA_DAY, slot).toString()))
-      floor = slot + 1
+  for (let nonce = 0; nonce < floor + NONCE_GAP_LIMIT; nonce++) {
+    if (salts.has(deriveSequentialSelfSipaSecret(selfSipaKey, nonce).toString())) floor = nonce + 1
   }
   return floor
 }
@@ -458,7 +456,7 @@ export interface RecordedPublishInputs extends SipaPublishInputs {
 
 /**
  * The publish inputs an address's record holds, written when the address was derived. An address
- * derived under an earlier key or slot scheme no longer re-derives from its slot, but the user may already
+ * derived under an earlier key or salt scheme no longer re-derives from its nonce, but the user may already
  * have shared it, so it publishes from its record. Null when the record lacks its identity or its
  * intent does not hash to what the address commits to.
  */
@@ -587,11 +585,11 @@ export interface SipaDepositGateway {
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
-  /** This wallet's next self deposit slot; see `nextSelfSipaNonce`. */
+  /** This wallet's next sequential self-SIPA nonce; see `nextSelfSipaNonce`. */
   nextSelfNonce(wallet: ObsidionWallet): Promise<number>
   /**
    * Publish a SIPA the caller already self-resolved (intra-rollup migrate). Same ClaimFPC-sponsored
-   * broadcast as Receive; re-derives from its slot and refuses if the address moved.
+   * broadcast as Receive; re-derives from its nonce and refuses if the address moved.
    * `operationId` tags its proving events with the caller's operation.
    */
   broadcastResolvedSipa(
@@ -745,9 +743,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * The local counter alone would let a fresh device re-derive a slot another device already
+   * The local counter alone would let a fresh device re-derive a nonce another device already
    * broadcast, so the floor is read off the chain, from the salts this wallet's own `SIPA`
-   * events carry. Pure derivation per slot, no L1 read. A broadcast still in flight elsewhere is
+   * events carry. Pure derivation per nonce, no L1 read. A broadcast still in flight elsewhere is
    * invisible here — a duplicate broadcast of the same address, never lost funds.
    */
   private async nextNonce(
@@ -763,8 +761,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       user,
     )
     const salts = new Set(events.map((event) => event.sharedSecretSalt.toString()))
-    const used = slotFloor(salts, deriveSelfSipaKey(keys.msk))
-    console.debug(`[sipaGateway] slot floor ${used} from ${events.length} events`)
+    const used = nonceFloor(salts, deriveSelfSipaKey(keys.msk))
+    console.debug(`[sipaGateway] nonce floor ${used} from ${events.length} events`)
     return nextSelfSipaNonce(selfSipaScope(this.config.network, user.toString()), used)
   }
 
@@ -1060,7 +1058,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /**
    * Everything the address depends on: the salt hashed from this wallet's self-SIPA key, and
    * the Registry's CREATE2 prediction over the resulting recipient hash. Deterministic in the
-   * slot, so the publish step re-derives rather than threading state through.
+   * nonce, so the publish step re-derives rather than threading state through.
    */
   private async deriveSipa(
     wallet: ObsidionWallet,
@@ -1083,7 +1081,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         requireTupleField(tuple, "accountFactory") as Address,
         deriveBootstrapKey(keys.msk).address,
       ),
-      day: SELF_SIPA_DAY,
       nonce,
       publicClient: this.publicClient,
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
@@ -1296,7 +1293,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * Sponsor the L2 broadcast that tells the relayer the address exists, folding the deferred
-   * first-tx subscription in when one is pending. Re-derives from the cached slot rather
+   * first-tx subscription in when one is pending. Re-derives from the cached nonce rather
    * than being handed the first derivation's result: the second derivation is INDEPENDENT, which
    * is what makes the equality check below a real check rather than a tautology. An address that
    * no longer re-derives publishes from its record instead; nothing else is published under it.
@@ -1306,7 +1303,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     contractService: ContractService,
     tuple: OxideEnvTuple,
     keys: { account: ObsidionAccount; msk: Fr },
-    entry: CachedSipa,
+    entry: Pick<CachedSipa, "address" | "nonce">,
     opts: {
       onStage?: (stage: DepositStage) => void
       sponsor?: ClaimSponsorContext
@@ -1445,12 +1442,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       contractService,
       tuple,
       keys,
-      {
-        address: sipa.sipaAddress,
-        day: sipa.resolution.day,
-        nonce: sipa.resolution.nonce,
-        published: false,
-      },
+      { address: sipa.sipaAddress, nonce: sipa.resolution.nonce },
       { operationId },
     )
   }

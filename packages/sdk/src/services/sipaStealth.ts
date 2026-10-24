@@ -7,8 +7,8 @@
  * the secp256k1 ops here are `@noble/curves` instead.
  *
  * A SIPA's salt has two origins: the resolver's ECDH shared secret
- * (`deriveSharedSecret`) for a resolver-issued SIPA, and `deriveSelfSipaSecret`
- * for one the wallet derives itself. Either way the discovered SIPA event
+ * (`deriveSharedSecret`) for a resolver-issued SIPA, and `deriveSequentialSelfSipaSecret`
+ * or `deriveSelfSipaSecret` for one the wallet derives itself. Either way the discovered SIPA event
  * carries the salt, and the recipient commitment and recovery key derive from
  * it with no ECDH and no day/nonce search.
  *
@@ -31,8 +31,9 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 export const MAX_NONCE = 1_000_000
 const DOM_SEP__STEALTH_K = 0x8b6a41145c2309231109ae29649177a76f92d7df34703281d44018b565e9f3n
 
-/** Wallet-owned separator for self-derived salts; oxide has no counterpart, by design. */
+/** Wallet-owned separators for self-derived salts; oxide has no counterpart, by design. */
 const DOM_SEP__SELF_SIPA_SALT = Buffer.from("obsidion:self-sipa-salt")
+const DOM_SEP__SELF_SIPA_NONCE_SALT = Buffer.from("obsidion:self-sipa-nonce-salt")
 
 const CURVE_ORDER = secp256k1.CURVE.n
 
@@ -109,8 +110,8 @@ export function deriveSharedSecret(
 }
 
 /**
- * The salt of a wallet-derived SIPA at `(day, nonce)`. Same coordinates as the
- * resolver's ECDH salt, so slots, ledgers and resumes keep their shape, but
+ * The salt of a wallet-derived registration or migration SIPA at `(day, nonce)`.
+ * Same coordinates as the resolver's ECDH salt, so ledgers and resumes keep their shape, but
  * hashed from a key the resolver never sees: the resolver can replay its own
  * ECDH against the registry stealth key for any `(day, nonce)`, and that would
  * reproduce the wallet's addresses, recipient commitments and recovery
@@ -125,6 +126,22 @@ export function deriveSelfSipaSecret(selfSipaKey: Fr, day: number, nonce: number
     DOM_SEP__SELF_SIPA_SALT,
     selfSipaKey.toBuffer(),
     toBufferBE(BigInt(day), 32),
+    toBufferBE(BigInt(nonce), 32),
+  ])
+}
+
+/**
+ * The salt of the wallet's self deposit address at sequential `nonce`, counting up from 0 for the account's life. Its
+ * own separator keeps it apart from the `(day, nonce)` salts of {@link deriveSelfSipaSecret}.
+ */
+export function deriveSequentialSelfSipaSecret(selfSipaKey: Fr, nonce: number): Fr {
+  if (selfSipaKey.isZero()) {
+    throw new Error("self SIPA key is zero")
+  }
+  assertU32(nonce, "nonce")
+  return sha256ToField([
+    DOM_SEP__SELF_SIPA_NONCE_SALT,
+    selfSipaKey.toBuffer(),
     toBufferBE(BigInt(nonce), 32),
   ])
 }

@@ -15,7 +15,7 @@ export function migrationSummary(amount: string): string {
 
 /**
  * Publish `sipa` inside the migration `parent`; resolves once the chain includes it. The gateway
- * re-derives the address from `(day, nonce)` and refuses one that moved.
+ * re-derives the address from its nonce and refuses one that moved.
  */
 export function publishMigrationArrival(
   deps: { wallet: ObsidionWallet; contractService: ContractService },

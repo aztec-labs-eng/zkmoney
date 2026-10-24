@@ -17,10 +17,10 @@ import {
   deriveRecoveryAddress,
   deriveRecoveryPrivateKey,
   deriveSelfSipaSecret,
+  deriveSequentialSelfSipaSecret,
   deriveSharedSecret,
   type SipaK1Point,
 } from "../../src/services/sipaStealth.js"
-import { SELF_SIPA_DAY } from "../../src/services/sipaSelfResolve.js"
 
 const CURVE_ORDER = secp256k1.CURVE.n
 
@@ -138,15 +138,15 @@ describe("deriveSelfSipaSecret", () => {
     expect(() => deriveSelfSipaSecret(selfKey, -1, 4)).toThrow(/u32/)
   })
 
-  it("is not what the resolver derives for the wallet's slots from the registry stealth key", () => {
-    for (const slot of [0, 1, 2]) {
+  it("is not what the resolver derives from the registry stealth key", () => {
+    for (const nonce of [0, 1, 2]) {
       const asResolver = deriveSharedSecret(
         fixture.userPublicKey,
         fixture.resolverPrivateKey,
-        SELF_SIPA_DAY,
-        slot,
+        fixture.day,
+        nonce,
       )
-      expect(asResolver.equals(deriveSelfSipaSecret(selfKey, SELF_SIPA_DAY, slot))).toBe(false)
+      expect(asResolver.equals(deriveSelfSipaSecret(selfKey, fixture.day, nonce))).toBe(false)
     }
   })
 
@@ -157,6 +157,45 @@ describe("deriveSelfSipaSecret", () => {
     expect(deriveRecoveryAddress(pointOf(recoveryKey), new Fr(0n)).toString()).toBe(
       deriveRecoveryAddress(pointOf(userPrivateKey), salt).toString(),
     )
+  })
+})
+
+describe("deriveSequentialSelfSipaSecret", () => {
+  const selfKey = new Fr(0x5e1fn)
+
+  it("matches the pinned vector and is deterministic", () => {
+    const salt = deriveSequentialSelfSipaSecret(selfKey, 4)
+    expect(salt.toString()).toBe(
+      "0x0016ab419156c192d94f76492907fe82bbbfb23b0092e8fb47829acd0a21ef6d",
+    )
+    expect(deriveSequentialSelfSipaSecret(selfKey, 4).equals(salt)).toBe(true)
+  })
+
+  it("differs across keys and nonces, and from every (day, nonce) salt at that nonce", () => {
+    const base = deriveSequentialSelfSipaSecret(selfKey, 4)
+    expect(base.equals(deriveSequentialSelfSipaSecret(new Fr(0x5e20n), 4))).toBe(false)
+    expect(base.equals(deriveSequentialSelfSipaSecret(selfKey, 5))).toBe(false)
+    for (const day of [0, 123, 0xffffffff]) {
+      expect(base.equals(deriveSelfSipaSecret(selfKey, day, 4))).toBe(false)
+    }
+  })
+
+  it("rejects a zero key and a nonce that is not a u32", () => {
+    expect(() => deriveSequentialSelfSipaSecret(new Fr(0n), 4)).toThrow(/zero/)
+    expect(() => deriveSequentialSelfSipaSecret(selfKey, -1)).toThrow(/u32/)
+    expect(() => deriveSequentialSelfSipaSecret(selfKey, 2 ** 32)).toThrow(/u32/)
+  })
+
+  it("is not what the resolver derives for any day at that nonce", () => {
+    for (const nonce of [0, 1, 2]) {
+      const asResolver = deriveSharedSecret(
+        fixture.userPublicKey,
+        fixture.resolverPrivateKey,
+        fixture.day,
+        nonce,
+      )
+      expect(asResolver.equals(deriveSequentialSelfSipaSecret(selfKey, nonce))).toBe(false)
+    }
   })
 })
 
