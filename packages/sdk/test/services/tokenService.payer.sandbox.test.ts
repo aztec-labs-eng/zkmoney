@@ -28,13 +28,14 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TokenService } from "../../src/services/TokenService.js"
+import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
 import { readClaimFpcAllowance } from "../../src/services/claimFpcAllowance.js"
 import {
   type ClaimSponsorContext,
   hasClaimFpcSubscription,
 } from "../../src/services/claimSponsor.js"
-import { TIMEOUT } from "../utils/index.js"
+import { getChainTimestamp, TIMEOUT, waitForPaylinkDepositMined } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
@@ -141,7 +142,7 @@ describe("sponsored send paid by another account's note", () => {
     await fund(payer)
     await fund(acting)
 
-    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 5 })])
+    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 8 })])
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -317,5 +318,50 @@ describe("sponsored send paid by another account's note", () => {
       }
     },
     TIMEOUT * 3,
+  )
+
+  it(
+    "creates and cancels a paylink on the payer's note",
+    async () => {
+      const tokens = await TokenService.create(
+        sandbox.wallet,
+        acting,
+        sandbox.tokenContract.address,
+        sandbox.teeSigner,
+      )
+      const paylinks = new PaylinkService(
+        sandbox.wallet,
+        acting,
+        tokens,
+        sandbox.contractService,
+        undefined,
+        sandbox.teeSigner,
+      )
+      const paid = { ...sponsor, payer: payer.getAddress() }
+      const before = { acting: await balanceOf(acting), uses: await payerUses() }
+      // The link opens far ahead, so only the sender's refund can spend it.
+      const now = BigInt(await getChainTimestamp(sandbox.node))
+      const params = await paylinks.createSponsoredPaylink(
+        {
+          amount: AMOUNT,
+          token: sandbox.tokenContract.address,
+          window: {
+            fromClaimable: now + 3600n,
+            untilClaimable: now + 7200n,
+            refundableUntil: now + 7200n,
+          },
+          masterSecret: Fr.random(),
+        },
+        paid,
+      )
+      await waitForPaylinkDepositMined(sandbox.node, params)
+      expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
+
+      expect(await paylinks.refundSponsoredPaylink(params, paid)).toBeTruthy()
+      expect(await balanceOf(acting)).toBe(before.acting)
+      expect(await payerUses()).toBe(before.uses - 2)
+      expect(await subscribed(acting)).toBe(false)
+    },
+    TIMEOUT * 2,
   )
 })
