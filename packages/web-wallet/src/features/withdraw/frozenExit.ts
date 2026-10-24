@@ -13,7 +13,9 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { formatUnits, getAddress, type Address, type Hex } from "viem"
+import { isPaylinkTransaction, TransactionStorage } from "@obsidion/front-core"
+import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { connectSavingsSigner, getSavingsTuple } from "../savings/savingsGateway"
@@ -111,10 +113,12 @@ export async function recordFrozenRefund(o: {
   to: Address
   usd?: bigint
   symbol?: string
+  /** When it landed, ms; now by default. */
+  at?: number
 }) {
-  const now = Date.now()
+  const now = o.at ?? Date.now()
   await getWithdrawalStore().create({
-    localId: `wdraw_refund_${o.hash.toLowerCase()}`,
+    localId: refundLocalId(o.hash),
     recipient: getAddress(o.to),
     recipientProvenance: "saved-recipient",
     amount: formatUnits(o.usd ?? o.amount, DEFAULT_DECIMALS),
@@ -129,6 +133,41 @@ export async function recordFrozenRefund(o: {
     l1TxHash: o.hash,
     deployment: await currentDeployment(),
   })
+}
+
+/**
+ * Records the Main refund batches L1 already paid that this device has no row for: sent before it
+ * recorded batches, or from another device.
+ */
+export async function recordSentFrozenRefunds(runtime: FrozenExitRuntime) {
+  const config = getConfig()
+  const client = l1PublicClient(config)
+  const tuple = await getOxideTuple(config)
+  const store = getWithdrawalStore()
+  await store.load()
+  const sent = await runtime.refundsSent(client, BigInt(tuple.deployedAtBlock ?? 0))
+  for (const { hash, amount, recipient, blockNumber } of sent) {
+    if (!recipient || store.get(refundLocalId(hash))) continue
+    const { timestamp } = await client.getBlock({ blockNumber })
+    await recordFrozenRefund({ hash, amount, to: recipient, at: Number(timestamp) * 1000 })
+  }
+}
+
+const refundLocalId = (hash: Hex) => `wdraw_refund_${hash.toLowerCase()}`
+
+/** What this browser's open payment links hold, by its rows: what a complete refund includes. */
+export async function openLinksHeld(): Promise<bigint> {
+  const rows = (await TransactionStorage.get(webStorage).getTransactions()) ?? []
+  return rows
+    .filter(isPaylinkTransaction)
+    .filter(
+      (row) =>
+        row.emailPaymentAction === "Pay To Email" &&
+        row.status === "success" &&
+        !row.isClaimed &&
+        !row.isRefunded,
+    )
+    .reduce((sum, row) => sum + parseUnits(String(row.token?.amount ?? 0), DEFAULT_DECIMALS), 0n)
 }
 
 /** Whether `record` is a frozen refund batch. */

@@ -3,6 +3,7 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
+import { encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, toHex } from "viem"
 
 const h = vi.hoisted(() => ({
   notesCircuit: { bytecode: "0x" } as { bytecode?: string },
@@ -83,6 +84,51 @@ describe("FrozenRefundMigrationRuntime", () => {
     h.frozenNotes.mockReset()
     h.frozenNotes.mockResolvedValue([])
     h.buildNotesRefund.mockClear()
+  })
+
+  it("finds the batches L1 already refunded, through notes the reader would drop", async () => {
+    const notes = [11, 12].map((n) => ({ provenNoteHash: new Fr(n), amount: new Fr(5n) }))
+    h.frozenNotes.mockImplementation(async (portal) =>
+      (await portal.isRefundNullifierSpent()) ? [] : notes,
+    )
+    const executor = EthAddress.random()
+    const { runtime: r, options } = runtime({
+      executor,
+      resolveSpendMetadata: async () => ({ masterNullifierHidingKey: Fr.ONE }),
+    })
+    Object.assign(options.portal, {
+      isRefundNullifierSpent: async (id: Fr) => id.equals(new Fr(11)),
+    })
+    const recipient = `0x${"44".repeat(20)}` as const
+    const hash = `0x${"ab".repeat(32)}` as const
+    const client = {
+      getBlockNumber: async () => 20n,
+      getContractEvents: vi.fn(async () => [
+        { transactionHash: hash, blockNumber: 15n, args: { executionAmount: 5n } },
+      ]),
+      getTransactionReceipt: async () => ({
+        logs: [
+          {
+            address: options.portal.address.toString(),
+            topics: encodeEventTopics({
+              abi: erc20Abi,
+              eventName: "Transfer",
+              args: { from: executor.toString() as `0x${string}`, to: recipient },
+            }),
+            data: encodeAbiParameters([{ type: "uint256" }], [5n]),
+          },
+        ],
+      }),
+    }
+    expect(await r.refundsSent(client as never, 1n)).toEqual([
+      { hash, amount: 5n, recipient: getAddress(recipient), blockNumber: 15n },
+    ])
+    expect(client.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: "WithdrawalOrRefund",
+        args: { nullifier: [toHex(11n, { size: 32 })] },
+      }),
+    )
   })
 
   it("reads each payment link's notes under its escrow, and refunds them as that escrow", async () => {

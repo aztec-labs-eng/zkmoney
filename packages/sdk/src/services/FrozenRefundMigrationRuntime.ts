@@ -5,7 +5,7 @@ import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { InboxContract } from "@aztec/ethereum/contracts"
 import type { ViemClient } from "@aztec/ethereum/types"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+import { OxidePortalAbi, OxidePortalContract } from "@oxide/l1-contracts"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import {
   classifyDepositRefund,
@@ -26,7 +26,16 @@ import {
   type RefundOwner,
 } from "@oxide/oxide-lib/refund_authorization.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
-import { keccak256, toHex, type Address } from "viem"
+import {
+  erc20Abi,
+  keccak256,
+  parseEventLogs,
+  toHex,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
+import { chunkedContractEvents } from "./l1Logs.js"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
@@ -586,6 +595,60 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         condition: L1OperationCondition.immediate(),
       },
     }
+  }
+
+  /** Refund nullifiers of the account's frozen notes, its escrows' included, that L1 refunded. */
+  async refundedNoteIds(): Promise<string[]> {
+    // The reader drops a note L1 refunded: through a portal that reports none, it lists them all.
+    const portal = Object.assign(Object.create(this.o.portal), {
+      isRefundNullifierSpent: async () => false,
+    }) as OxidePortalContract
+    const [notes, escrowNotes] = await Promise.all([
+      readRefundableFrozenNotes({ ...this.o, portal, owner: this.o.owner.address }),
+      readRefundableEscrowNotes({ ...this.o, portal, escrows: await this.readEscrows(false) }),
+    ])
+    const ids = [...notes, ...escrowNotes].map(({ id }) => id)
+    const spent = await Promise.all(
+      ids.map((id) => this.o.portal.isRefundNullifierSpent(Fr.fromString(id))),
+    )
+    return ids.filter((_, i) => spent[i])
+  }
+
+  /**
+   * The note refunds L1 already paid this account since `fromBlock`, from the portal's logs. A batch
+   * logs its first note's refund nullifier; its recipient is what the executor paid.
+   */
+  async refundsSent(client: PublicClient, fromBlock: bigint) {
+    const ids = await this.refundedNoteIds()
+    if (!ids.length) return []
+    const executor = this.o.executor.toString().toLowerCase()
+    const logs = (await chunkedContractEvents(
+      client,
+      {
+        address: this.o.portal.address.toString() as Address,
+        abi: OxidePortalAbi,
+        eventName: "WithdrawalOrRefund",
+        args: { nullifier: ids.map((id) => toHex(BigInt(id), { size: 32 })) },
+      },
+      fromBlock,
+      await client.getBlockNumber(),
+    )) as Array<{ transactionHash: Hex; blockNumber: bigint; args: { executionAmount: bigint } }>
+    return Promise.all(
+      logs.map(async (log) => {
+        const receipt = await client.getTransactionReceipt({ hash: log.transactionHash })
+        const paid = parseEventLogs({
+          abi: erc20Abi,
+          eventName: "Transfer",
+          logs: receipt.logs,
+        }).find((transfer) => transfer.args.from.toLowerCase() === executor)
+        return {
+          hash: log.transactionHash,
+          amount: log.args.executionAmount,
+          recipient: paid?.args.to,
+          blockNumber: log.blockNumber,
+        }
+      }),
+    )
   }
 
   async refunded(ids: string[]): Promise<boolean> {

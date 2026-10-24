@@ -13,6 +13,8 @@ vi.mock("../src/features/withdraw/frozenExit", () => ({
     return portals.savings && { held: portals.savings }
   },
   frozenExitSummary: async (runtime: { held: object }) => runtime.held,
+  recordSentFrozenRefunds: async () => {},
+  openLinksHeld: async () => 10n,
 }))
 
 const { lastFrozenScan, scanFrozenFunds } = await import("../src/features/withdraw/frozenFunds")
@@ -30,21 +32,25 @@ describe("the frozen-portal funds scan", () => {
     await scanFrozenFunds(chain())
     expect(lastFrozenScan()).toMatchObject({
       failed: false,
-      funds: { main: portals.main, savings: portals.savings },
+      funds: { main: portals.main, savings: portals.savings, openLinks: 10n },
     })
   })
 
   it("leaves Savings out while its portal is live", async () => {
     portals.savings = undefined
     await scanFrozenFunds(chain())
-    expect(lastFrozenScan().funds).toEqual({ main: portals.main })
+    expect(lastFrozenScan().funds).toEqual({ main: portals.main, openLinks: 10n })
   })
 
   it("keeps Main when the Savings read fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     portals.savings = new Error("Savings enclave down")
     await scanFrozenFunds(chain())
-    expect(lastFrozenScan().funds).toEqual({ main: portals.main, savingsFailed: true })
+    expect(lastFrozenScan().funds).toEqual({
+      main: portals.main,
+      openLinks: 10n,
+      savingsFailed: true,
+    })
     warn.mockRestore()
   })
 

@@ -2,15 +2,23 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 
-const store = vi.hoisted(() => ({ create: vi.fn() }))
+const store = vi.hoisted(() => ({
+  create: vi.fn(),
+  load: async () => {},
+  get: vi.fn((_id: string): object | null => null),
+}))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   getWithdrawalStore: () => store,
   currentDeployment: async () => undefined,
 }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({ deployedAtBlock: "5" }),
+  l1PublicClient: () => ({ getBlock: async () => ({ timestamp: 1_700_000_000n }) }),
+}))
 
-const { frozenExitSummary, recordFrozenRefund, runFrozenExit } = await import(
-  "../src/features/withdraw/frozenExit"
-)
+const { frozenExitSummary, recordFrozenRefund, recordSentFrozenRefunds, runFrozenExit } =
+  await import("../src/features/withdraw/frozenExit")
 
 const USER = `0x${"44".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}`
@@ -141,6 +149,30 @@ describe("the frozen-portal exit", () => {
         fpcFundingCut: "0",
         phase: "done",
         l1TxHash: hash,
+      }),
+    )
+  })
+
+  it("records past refund batches L1 paid that have no row, and skips the rest", async () => {
+    const hash = (b: string) => `0x${b.repeat(32)}` as Hex
+    store.get.mockImplementation((id) => (id === `wdraw_refund_${hash("01")}` ? {} : null))
+    store.create.mockClear()
+    const runtime = {
+      refundsSent: vi.fn(async (_client: unknown, fromBlock: bigint) => {
+        expect(fromBlock).toBe(5n)
+        return [
+          { hash: hash("01"), amount: 1n, recipient: USER, blockNumber: 7n },
+          { hash: hash("02"), amount: 2n, recipient: USER, blockNumber: 8n },
+        ]
+      }),
+    }
+    await recordSentFrozenRefunds(runtime as never)
+    expect(store.create).toHaveBeenCalledOnce()
+    expect(store.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        l1TxHash: hash("02"),
+        rawAmount: "2",
+        startTime: 1_700_000_000_000,
       }),
     )
   })

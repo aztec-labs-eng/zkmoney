@@ -7,7 +7,13 @@ import { useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { savingsValue } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { createExternalState } from "../../lib/externalState"
-import { frozenExitRuntime, frozenExitSummary, frozenSavingsRuntime } from "./frozenExit"
+import {
+  frozenExitRuntime,
+  frozenExitSummary,
+  frozenSavingsRuntime,
+  openLinksHeld,
+  recordSentFrozenRefunds,
+} from "./frozenExit"
 import { usePortalFrozen } from "./portalFrozen"
 
 export interface FrozenSourceFunds {
@@ -25,6 +31,8 @@ export interface FrozenFunds {
   savings?: FrozenSourceFunds
   /** The Savings scan failed; Main's still stands. */
   savingsFailed?: boolean
+  /** What this browser's open payment links hold, which Main's `links` should match. */
+  openLinks: bigint
 }
 
 type Chain = { wallet: ObsidionWallet; account: ObsidionAccount }
@@ -33,6 +41,8 @@ const state = createExternalState<{ owner?: string; funds?: FrozenFunds; failed:
   failed: false,
 })
 let scanning: { owner: string; run: Promise<void> } | undefined
+// Accounts whose past refund batches this page has read from L1.
+const historyRead = new Set<string>()
 
 /**
  * Rescans both portals. One scan runs per account at a time; `fresh` queues another after it, for
@@ -46,8 +56,17 @@ export function scanFrozenFunds(chain: Chain, fresh = false): Promise<void> {
   state.set({ owner, funds: prev.owner === owner ? prev.funds : undefined, failed: false })
   const run = (async () => {
     try {
-      const [main, savings] = await Promise.all([
-        frozenExitRuntime(chain).then(frozenExitSummary),
+      const [main, savings, openLinks] = await Promise.all([
+        frozenExitRuntime(chain).then((runtime) => {
+          if (!historyRead.has(owner)) {
+            historyRead.add(owner)
+            void recordSentFrozenRefunds(runtime).catch((error) => {
+              historyRead.delete(owner)
+              console.warn("[frozen-exit] refund history read failed:", error)
+            })
+          }
+          return frozenExitSummary(runtime)
+        }),
         frozenSavingsRuntime(chain)
           .then((runtime) => runtime && frozenExitSummary(runtime))
           .then(
@@ -57,6 +76,7 @@ export function scanFrozenFunds(chain: Chain, fresh = false): Promise<void> {
               return { failed: true }
             },
           ),
+        openLinksHeld().catch(() => 0n),
       ])
       if (state.get().owner !== owner) return
       const held = "funds" in savings && savings.funds
@@ -65,6 +85,7 @@ export function scanFrozenFunds(chain: Chain, fresh = false): Promise<void> {
         failed: false,
         funds: {
           main,
+          openLinks,
           ...(held ? { savings: held } : {}),
           ...("failed" in savings ? { savingsFailed: true } : {}),
         },
