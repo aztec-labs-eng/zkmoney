@@ -73,7 +73,12 @@ export async function replayHistoricTransfers(
         },
       })
       try {
-        await scanner.start({ ...deps.context, networkId: deps.networkId })
+        // One cursor per token: two tokens on one retired rollup must each start at block 1.
+        await scanner.start({
+          ...deps.context,
+          networkId: deps.networkId,
+          endpointScope: deps.token.address.toLowerCase(),
+        })
       } finally {
         scanner.stop()
       }

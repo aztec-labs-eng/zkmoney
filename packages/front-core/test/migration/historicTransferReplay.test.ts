@@ -92,6 +92,9 @@ describe("replayHistoricTransfers", () => {
     expect(rows[1]).toMatchObject({ from: "me", to: BOB })
     expect(announced).not.toHaveBeenCalled()
     expect(await storage.getItem(marker)).not.toBeNull()
+    expect(
+      await storage.getItem(`@obsidion/transfer-scan/cursor/v1/${OLD}/${TOKEN.address}/${ME}`),
+    ).toBe("20")
     expect(await replayHistoricTransfers(deps)).toBeNull()
     expect(deps.transfers).toHaveBeenCalledTimes(1)
     announced.mockRestore()
