@@ -18,6 +18,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import { fetchArtifact, runnerSpawnArgs, unpackArtifact } from "@oxide/migration-lib/artifact.js"
+import type { ProtocolVersion } from "@oxide/migration-lib/protocol.js"
 import { RunnerClient } from "@oxide/migration-lib/runner_client.js"
 import {
   isFromCheckout,
@@ -228,8 +229,10 @@ export async function startV5Source(o: { l1RpcUrl: string; underlying: Address }
   const homeDir = await mkdtemp("/tmp/oxide-runner-")
   const logFile = join(homeDir, "runner.log")
   console.log(`v5 runner log: ${logFile}`)
+  // The source list accepts only a protocol this checkout speaks.
   const runner = await RunnerClient.spawn(
     runnerSpawnArgs(artifact, { label: source.id, logFile, homeDir }),
+    source.protocol as ProtocolVersion,
   )
   const enclave = await startEnclave(artifact.root, homeDir).catch(async (error) => {
     await runner.kill()
