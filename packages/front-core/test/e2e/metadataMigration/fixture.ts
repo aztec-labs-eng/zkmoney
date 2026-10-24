@@ -340,6 +340,16 @@ export async function userOperationCost(
   return execution.args.actualGasCost
 }
 
+/** A deposit store of its own, as each device keeps; the process-wide store stays the first one made. */
+function deviceStore(): SIPADepositStore {
+  const singleton = SIPADepositStore as unknown as { instance: SIPADepositStore | null }
+  const held = singleton.instance
+  singleton.instance = null
+  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
+  singleton.instance = held ?? store
+  return store
+}
+
 /**
  * The deposit rail over `recipient`'s SIPAs on the sandbox, as the wallet routes run it: `received` runs one full
  * pass, which observes and claims, then reads the SIPA's record.
@@ -358,7 +368,7 @@ export function sandboxDepositRail(
   },
 ): Record<"received", (sipa: Address) => Promise<boolean>> {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
-  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
+  const store = deviceStore()
   const tuple = {
     portal: d.tokenPortal,
     token: d.testToken,
