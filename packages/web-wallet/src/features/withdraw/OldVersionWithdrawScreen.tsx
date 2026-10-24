@@ -30,6 +30,7 @@ import {
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
+  skipUnrefundableSource,
   useWithdrawableSources,
 } from "../migration/oldVersionWithdraw"
 import { isFlowCancelled, runOperation } from "../operations/operations"
@@ -72,7 +73,17 @@ export function OldVersionWithdrawScreen() {
       live = false
     }
   }, [scan])
+  useEffect(() => {
+    if (read && !read.refundable && !done) skipUnrefundableSource(opened.current.source)
+  }, [read, done])
   // Read again once the user leaves: before that, the gate would replace this screen.
+  const mounted = useRef(true)
+  useEffect(
+    () => () => {
+      mounted.current = false
+    },
+    [],
+  )
   useEffect(() => {
     if (done) return noteOldVersionWithdrawn
   }, [done])
@@ -112,7 +123,8 @@ export function OldVersionWithdrawScreen() {
           )
         },
       )
-      setDone({ left: result.stranded + result.waiting, to })
+      if (mounted.current) setDone({ left: result.stranded + result.waiting, to })
+      else noteOldVersionWithdrawn()
     } catch (e) {
       if (moved) noteOldVersionWithdrawn()
       if (!isFlowCancelled(e) && !isWalletRejection(e))

@@ -22,13 +22,24 @@ export interface WithdrawableSource {
 }
 
 const withdrawable = createExternalState<readonly WithdrawableSource[]>([])
+let published: readonly WithdrawableSource[] = []
+// Portals whose funds no refund batch can take, such as a note above the portal's cap.
+const unrefundable = new Set<string>()
 
 /** Published by the migration check: frozen old versions with funds and no upgrade run. */
 export function setWithdrawableSources(next: readonly WithdrawableSource[]): void {
+  published = next
   const now = withdrawable.get()
+  const shown = next.filter((s) => !unrefundable.has(s.source.portal.toLowerCase()))
   const key = (list: readonly WithdrawableSource[]) =>
     list.map((s) => s.source.portal.toLowerCase()).join(",")
-  if (key(now) !== key(next)) withdrawable.set(next)
+  if (key(now) !== key(shown)) withdrawable.set(shown)
+}
+
+/** No batch refunds `source` now, so Withdraw stops offering it until the page reloads. */
+export function skipUnrefundableSource(source: OxideEnvTuple): void {
+  unrefundable.add(source.portal.toLowerCase())
+  setWithdrawableSources(published)
 }
 
 export function useWithdrawableSources(): readonly WithdrawableSource[] {
