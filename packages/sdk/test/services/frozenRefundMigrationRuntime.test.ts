@@ -173,7 +173,7 @@ describe("FrozenRefundMigrationRuntime", () => {
       const { runtime: r, options } = runtime()
       const { address } = options.token
       Object.assign(options.portal, {
-        getL2Portal: async () => address,
+        getL2Token: async () => address,
         getRollup: async () => address,
         getRollupVersion: async () => 1n,
         isFrozen: async () => true,
