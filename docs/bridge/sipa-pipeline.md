@@ -160,7 +160,7 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 
 | Reader | SIPAs | Reads | When |
 | --- | --- | --- | --- |
-| Metadata migration (`MetadataMigrationService.observe`, `receiveMigrationSweeps`) | The live deployment's metadata SIPA, the subscription's DepositSIPA and one DepositSIPA per batch | Per SIPA: `Sweep` logs from the plan's or batch's `fromBlock` to the head, a receipt per sweep for its message key, readiness, and a claim | Every 5 s while a migration runs, and from boot while one is `arriving` |
+| Metadata migration (`MetadataMigrationService.observe`) | None of its own: each batch is a direct deposit, which the deposit rail finds by its commitment and claims | The rail's record of what it claimed under each batch's commitment | Every 5 s while a migration runs, and from boot while one is `arriving` |
 | Historic probe (`probeAccountResiduals` → `historicResiduals` → `scanRefundableDeposits`) | Every SIPA derived on each retired deployment | Per SIPA, one after another: `balanceOf`, `Sweep` logs over the deployment's life, a receipt per sweep, and an L2 nullifier read per sweep | Once per boot, and on "Try again"; nothing is kept, so every boot repeats it |
 | Frozen source (`sourceSweptDeposits` → `scanSweptDeposits`) | The same retired SIPAs | The same `Sweep` logs and receipts | While a frozen-source migration plans and reconciles its batches |
 

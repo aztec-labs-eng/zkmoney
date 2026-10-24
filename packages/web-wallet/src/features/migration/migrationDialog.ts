@@ -29,8 +29,8 @@ export interface UpgradeStatus {
   phase?: MetadataMigrationPhase
   /** The upgrade also updates the account's registration for this version. */
   registration: boolean
-  /** Nothing on an old version can pay for it: a deposit funds it. */
-  external?: boolean
+  /** It moves no funds: it only updates the account's registration. */
+  registrationOnly?: boolean
   /** The run stops if the app closes now. */
   keepOpen?: boolean
 }
@@ -67,7 +67,7 @@ export function setUpgradeStatus(next: UpgradeStatus): void {
     now.state !== next.state ||
     now.phase !== next.phase ||
     now.registration !== next.registration ||
-    now.external !== next.external ||
+    now.registrationOnly !== next.registrationOnly ||
     now.keepOpen !== next.keepOpen
   ) {
     status.set(next)

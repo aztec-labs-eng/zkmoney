@@ -12,7 +12,6 @@ import { provingProgress } from "@obsidion/proving-progress"
 export type MetadataMigrationPhase =
   | "preparing"
   | "broadcasting"
-  | "funding"
   | "awaitingMessages"
   | "subscribing"
   | "recovering"
@@ -53,8 +52,6 @@ export interface MetadataMigrationRecord {
   approvals?: { approved: number; total: number }
   /** What the run was quoted at its start, kept for a resumed run's sheet. */
   summary?: MetadataMigrationSummary
-  /** The plan's address was swept: it takes nothing more. */
-  swept?: boolean
   /** While the run is `waiting`: why, in the user's terms. Absent while it waits for registration. */
   waitReason?: string
 }
@@ -70,12 +67,10 @@ export interface MetadataMigrationObservation {
   subscriptionStatus?: MigrationTxState
   bootstrapSpent: boolean
   metadataSettled: boolean
-  /** Includes the metadata state, SIPA sweep and actual L1-to-L2 message availability. */
+  /** Includes the metadata state and actual L1-to-L2 message availability. */
   messagesReady: boolean
   /** A synced recurring-rail subscription with executable allowance. */
   recurringSponsorship: boolean
-  /** The plan's address was swept. */
-  swept?: boolean
   /** Every planned later batch has been sent: what is left needs no tab. */
   sent: boolean
   /** Destination deposit receipt verified, including all selected source batches. */
@@ -90,7 +85,7 @@ export interface MetadataMigrationSteps {
   readonly waitsForRegistration?: boolean
   binding(): Promise<string>
   /**
-   * Derive metadata and prepare the first sufficient refund batch and every signature. No tx.
+   * Sign the record update, or plan and prove every batch of a funds-only run. No tx.
    * Resumes `draft`; `saveDraft` must resolve durably before the approval that follows it.
    */
   prepare(
@@ -119,24 +114,13 @@ export interface MetadataMigrationSteps {
     onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void>
-  /** Live source: withdraw to the prepared SIPA. Frozen/external: observe funding only. */
-  fund(plan: string, signal?: AbortSignal): Promise<void>
   subscribe(
     plan: string,
     onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void>
-  /**
-   * Only ordinary DepositSIPAs, and only after recurring sponsorship is established. `published` is
-   * false when the destination record was already current, so no bootstrap carried a first deposit.
-   * It sends each transaction inside `gate`.
-   */
-  recoverRemaining(
-    plan: string,
-    published: boolean,
-    signal?: AbortSignal,
-    gate?: MigrationSendGate,
-  ): Promise<void>
+  /** Send the source's batches, only after recurring sponsorship is established. It sends each transaction inside `gate`. */
+  recoverRemaining(plan: string, signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   /**
    * Bring every sent batch up to date from chain evidence, and send again each batch whose refund
    * is late. It never signs. `signal` stops it before a send. It sends each transaction inside
@@ -273,7 +257,6 @@ export async function advanceMetadataMigration(
     const plan = record.plan!
     const observed = await steps.observe(record)
     await save({
-      ...(observed.swept ? { swept: true } : {}),
       bootstrapStatus: observed.bootstrapStatus,
       subscriptionStatus: observed.subscriptionStatus,
       allowance: observed.recurringSponsorship
@@ -296,7 +279,7 @@ export async function advanceMetadataMigration(
       signal?.throwIfAborted()
       // Each funds send waits its turn through `send`, one transaction at a time.
       if (observeOnly) await steps.reconcileRemaining?.(plan, signal, send)
-      else await steps.recoverRemaining(plan, !!record.bootstrapTx, signal, send)
+      else await steps.recoverRemaining(plan, signal, send)
       if (held) await save({ phase, error: undefined, waitReason: undefined })
     } else if (observeOnly) {
       return record
@@ -346,10 +329,7 @@ export async function advanceMetadataMigration(
           phase: "preparing",
         })
       } else if (observed.bootstrapStatus === "included") {
-        await save({ phase: "funding", error: undefined })
-        signal?.throwIfAborted()
-        await steps.fund(plan, signal)
-        await save({ phase: "awaitingMessages" })
+        await save({ phase: "awaitingMessages", error: undefined })
       } else {
         await save({ phase: "broadcasting", error: undefined })
       }

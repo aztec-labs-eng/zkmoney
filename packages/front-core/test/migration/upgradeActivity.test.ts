@@ -79,39 +79,16 @@ describe("upgrade activity", () => {
     expect(listener).toHaveBeenCalledTimes(3)
   })
 
-  // A live source withdraws rather than refunds: its batches stay off this list.
-  it("lists no batch of a live source", async () => {
+  it("names every batch's deposit address", async () => {
     const s = storage()
-    s.items.set(
-      RUN,
-      JSON.stringify({ phase: "arriving", plan: JSON.stringify({ sourceBatch: "0xhash" }) }),
-    )
-    const live = { binding: "b", recipient: "0xsipa", amount: "100", exitFee: "1", fromBlock: "1" }
-    s.items.set(`${RUN}/source/0xhash`, JSON.stringify({ ...live, burnTx: "0xburn" }))
-    s.items.set(`${RUN}/source/remaining`, JSON.stringify(live))
+    s.items.set(RUN, JSON.stringify({ phase: "arriving", plan: JSON.stringify({}) }))
+    s.items.set(`${RUN}/source/remaining-0`, JSON.stringify(batch({ recipient: "0xFirst" })))
+    s.items.set(`${RUN}/source/remaining-1`, JSON.stringify(batch({ recipient: "0xLast" })))
     const activity = UpgradeActivity.get(s)
 
     await activity.addRun(RUN)
 
-    expect(activity.items()).toEqual([])
-  })
-
-  it("names every batch's deposit address, a live source's included", async () => {
-    const s = storage()
-    s.items.set(
-      RUN,
-      JSON.stringify({ phase: "arriving", plan: JSON.stringify({ sourceBatch: "0xhash" }) }),
-    )
-    const live = { binding: "b", amount: "100", exitFee: "1", fromBlock: "1" }
-    s.items.set(`${RUN}/source/0xhash`, JSON.stringify({ ...live, recipient: "0xMeta" }))
-    s.items.set(`${RUN}/source/remaining`, JSON.stringify({ ...live, recipient: "0xLater" }))
-    s.items.set(`${RUN}/source/remaining-1`, JSON.stringify({ ...live, recipient: "0xLast" }))
-    const activity = UpgradeActivity.get(s)
-
-    await activity.addRun(RUN)
-
-    expect([...activity.recipients()].sort()).toEqual(["0xlast", "0xlater", "0xmeta"])
-    expect(activity.items()).toEqual([])
+    expect([...activity.recipients()].sort()).toEqual(["0xfirst", "0xlast"])
   })
 
   it("lists a run before its record is written, and refuses the write when it cannot", async () => {

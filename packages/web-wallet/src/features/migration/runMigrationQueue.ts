@@ -8,7 +8,6 @@ import {
 export interface MigrationQueueJob {
   controller: MetadataMigrationController
   summary?: MetadataMigrationSummary
-  onProgress?(): Promise<void>
 }
 
 /** Runs one step that sends one transaction, as the operation it names to the step. */
@@ -63,7 +62,6 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
         signal: options.signal,
         prepareOnly: true,
         summary: job.summary,
-        onProgress: job.onProgress,
       })
       options.onRecord?.(job, record)
       if (
@@ -102,7 +100,6 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
         untilArriving: true,
         exclusive: options.exclusive,
         pollMs: options.pollMs,
-        onProgress: job.onProgress,
       })
       options.onRecord?.(job, record)
       if (

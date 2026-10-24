@@ -24,7 +24,6 @@ const chain = vi.hoisted(() => ({
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
-  readOrdinaryDepositFee: async () => 2n,
 }))
 vi.mock("../../src/services/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => ({ day: 1, nonce: ++chain.next }),
@@ -218,11 +217,10 @@ beforeEach(() => {
 })
 
 describe("a source on the migration executor route", () => {
-  it("moves only funds, and never funds a metadata SIPA", async () => {
+  it("moves only funds", async () => {
     const f = fixture()
     const source = f.make()
     expect(source.fundsOnly).toBe(true)
-    await expect(source.prepare()).rejects.toThrow("moves only funds")
     expect(f.build).not.toHaveBeenCalled()
   })
 
@@ -348,14 +346,6 @@ describe("a source on the migration executor route", () => {
     await source.reconcileRemaining()
     expect([...f.saved.values()].some((b) => b.received)).toBe(false)
     expect(await source.remainingComplete()).toBe(false)
-  })
-
-  it("pays no deposit fee and takes the subsidy's floor as its only minimum", async () => {
-    expect(await fixture().make().depositTerms()).toEqual({ fee: 0n, minimum: 1n })
-    expect(await fixture({ minimumMigrated: 500n }).make().depositTerms()).toEqual({
-      fee: 0n,
-      minimum: 500n,
-    })
   })
 
   it("moves and completes amounts below the SIPA fee's minimum", async () => {

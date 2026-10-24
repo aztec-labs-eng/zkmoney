@@ -7,7 +7,6 @@ const chain = vi.hoisted(() => ({
   state: "0xsigned-over" as string,
   uses: 0,
   order: [] as string[],
-  prepareMetadataUpdate: vi.fn(),
   bootstrap: vi.fn(async (_o: { refund?: unknown }) => ({
     payload: {} as { refund?: unknown },
     sendOptions: {},
@@ -15,11 +14,7 @@ const chain = vi.hoisted(() => ({
 }))
 vi.mock("../../sdk/dist/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../sdk/dist/services/metadataMigration.js")>()),
-  readMetadataUpdateFee: async () => 5n,
-  readOrdinaryDepositFee: async () => 2n,
   readMetadataDestinationState: async () => chain.state,
-  assertMetadataUpdateFresh: async () => {},
-  prepareMetadataUpdate: chain.prepareMetadataUpdate,
 }))
 vi.mock("../../sdk/dist/services/migrationBootstrap.js", () => ({
   prepareMigrationBootstrap: chain.bootstrap,
@@ -33,18 +28,6 @@ vi.mock("@oxide/l1-contracts", async (original) => ({
   ...(await original<typeof import("@oxide/l1-contracts")>()),
   encodeUserRecordMetadata: () => "0xrecord",
   userRecordStateHash: () => "0xcurrent",
-  predictSIPA: async () => SIPA,
-  decodeMetadataUpdateProofs: () => "0xconsent",
-  decodeMetadataUpdateIntentData: () => ({
-    metadata: "0xrecord",
-    owner: OWNER,
-    metadataRegistry: REGISTRY,
-    recipientCommitment: "0xrecipient",
-    namePortalRecipient: FPC,
-    namePortal: NAME_PORTAL,
-    rollupVersion: 7n,
-    expectedStateHash: "0xsigned-over",
-  }),
 }))
 
 import {
@@ -82,7 +65,6 @@ function fixture(options: Record<string, unknown>) {
     wallet: { node: { getNodeInfo: async () => ({ rollupVersion: 7 }) } },
     client: { getBlockNumber: async () => 100n },
     nameClaim: async () => ({ kind: "nameClaim" }),
-    signConsent: async () => "0xconsent",
     ...options,
   } as never)
   return { service }
@@ -92,14 +74,6 @@ beforeEach(() => {
   chain.state = "0xsigned-over"
   chain.uses = 0
   chain.order = []
-  chain.prepareMetadataUpdate.mockReset()
-  chain.prepareMetadataUpdate.mockImplementation(
-    async (args: { signConsent(d: string): unknown }) => {
-      chain.order.push("consent")
-      await args.signConsent("0xdigest")
-      return { sipa: SIPA, fee: 5n, intentData: "0x1234", proofs: "0xproofs" }
-    },
-  )
 })
 
 vi.mock("../../front-core/dist/core/migration/runMetadataMigration", async (original) => {
