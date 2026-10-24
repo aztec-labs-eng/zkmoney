@@ -92,8 +92,11 @@ export function useLastFrozenFunds(): FrozenFunds | undefined {
   return useSyncExternalStore(state.subscribe, state.get).funds
 }
 
-/** The shared scan, started once the portal is frozen and the account is loaded. */
-export function useFrozenFunds(): {
+/**
+ * The shared scan, started once the portal is frozen and the account is loaded. `rescanOnMount`
+ * also refreshes a finished scan on mount, as a waiting deposit can become refundable.
+ */
+export function useFrozenFunds({ rescanOnMount = false } = {}): {
   funds?: FrozenFunds
   failed: boolean
   rescan: () => void
@@ -109,6 +112,9 @@ export function useFrozenFunds(): {
   useEffect(() => {
     if (chain && portalFrozen && !current) void scanFrozenFunds(chain)
   }, [obsidionWallet, obsidionAccount, portalFrozen, current])
+  useEffect(() => {
+    if (rescanOnMount && chain && portalFrozen && current) void scanFrozenFunds(chain)
+  }, [obsidionWallet, obsidionAccount, portalFrozen])
   return {
     funds: current ? snapshot.funds : undefined,
     failed: current && snapshot.failed,

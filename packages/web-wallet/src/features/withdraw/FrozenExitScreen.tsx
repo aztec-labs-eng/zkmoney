@@ -51,7 +51,7 @@ export function FrozenExitScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
   // The build can freeze before its portal does, and refunds need the frozen portal.
   const portalFrozen = usePortalFrozen()
-  const { funds, failed, rescan } = useFrozenFunds()
+  const { funds, failed, rescan } = useFrozenFunds({ rescanOnMount: true })
   const sharePrice = useSavingsPosition().position?.sharePrice
   const [destination, setDestination] = useState("")
   const [stage, setStage] = useState<L1ExitStage | "proving">()

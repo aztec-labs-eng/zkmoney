@@ -1,3 +1,5 @@
+import { act, createElement } from "react"
+import { createRoot } from "react-dom/client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const portals = vi.hoisted(() => ({
@@ -15,11 +17,20 @@ vi.mock("../src/features/withdraw/frozenExit", () => ({
   recordSentFrozenRefunds: async () => {},
   openLinksHeld: async () => 10n,
 }))
+const hookChain = vi.hoisted(() => ({ wallet: {}, account: { getAddress: () => "0xhook" } }))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAztecContext: () => ({ obsidionWallet: hookChain.wallet }),
+  useAccountContext: () => ({ obsidionAccount: hookChain.account }),
+}))
+vi.mock("../src/features/withdraw/portalFrozen", () => ({ usePortalFrozen: () => true }))
 vi.mock("../src/features/withdraw/frozenExitRun", () => ({
   frozenExitSummary: async (runtime: { held: object }) => runtime.held,
 }))
 
-const { lastFrozenScan, scanFrozenFunds } = await import("../src/features/withdraw/frozenFunds")
+const { lastFrozenScan, scanFrozenFunds, useFrozenFunds } = await import(
+  "../src/features/withdraw/frozenFunds"
+)
 
 let n = 0
 const chain = () => ({ wallet: {}, account: { getAddress: () => `0x${++n}` } } as never)
@@ -62,5 +73,16 @@ describe("the frozen-portal funds scan", () => {
     portals.main = { refundable: 0n, links: 0n, waiting: 10n }
     await Promise.all([first, scanFrozenFunds(c, true)])
     expect(lastFrozenScan().funds?.main).toEqual({ refundable: 0n, links: 0n, waiting: 10n })
+  })
+
+  it("rescans a finished scan when Withdraw opens, so a deposit that became refundable shows", async () => {
+    await scanFrozenFunds(hookChain as never)
+    portals.main = { refundable: 40n, links: 0n, waiting: 0n }
+    const Withdraw = () => (useFrozenFunds({ rescanOnMount: true }), null)
+    const root = createRoot(document.createElement("div"))
+    await act(async () => root.render(createElement(Withdraw)))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(lastFrozenScan().funds?.main).toEqual({ refundable: 40n, links: 0n, waiting: 0n })
+    act(() => root.unmount())
   })
 })
