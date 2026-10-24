@@ -46,7 +46,7 @@ Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scrip
 | --- | --- |
 | CI, staging on merge | `CD — Web Wallet` |
 | CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release) |
-| Workstation, after building the bundle | `scripts/deployctl web deploy --target <env>` |
+| Workstation, after building the bundle | `pnpm deployctl web deploy --target <env>` |
 
 The script:
 

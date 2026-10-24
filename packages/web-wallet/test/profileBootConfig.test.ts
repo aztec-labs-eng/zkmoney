@@ -953,10 +953,17 @@ describe("the v5 archive node", () => {
 
   it("reads the retired rollup through the archive node the build names", async () => {
     const { config } = await boot(
-      { ...PROFILE_ENV, VITE_V5_ARCHIVE_NODE_URL: "https://archive.example" },
+      {
+        ...PROFILE_ENV,
+        VITE_NODE_API_KEY: "active-key",
+        VITE_V5_ARCHIVE_NODE_URL: "https://archive.example",
+        VITE_V5_ARCHIVE_NODE_API_KEY: "archive-key",
+      },
       serve(withRetiredRollup()),
     )
     expect(config.nodeUrl).toBe("http://profile-node.test")
+    expect(config.nodeApiKey).toBe("active-key")
+    expect(config.sourceRollupApiKey).toBe("archive-key")
     expect(config.sourceRollups?.map((rollup) => rollup.nodeUrl)).toEqual([
       "https://archive.example",
     ])

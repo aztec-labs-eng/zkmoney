@@ -9,7 +9,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../.."
 const SCRIPT = join(REPO_ROOT, ".github/scripts/publish-manifest.sh")
 const dirs: string[] = []
 
-function harness(current: unknown | undefined, previous?: unknown) {
+function harness(current: unknown | undefined, previous?: unknown, target = "staging") {
   const dir = mkdtempSync(join(tmpdir(), "profile-previous-generation-"))
   dirs.push(dir)
   const bin = join(dir, "bin")
@@ -50,7 +50,7 @@ case "$2:$key" in
 esac`,
   )
   const run = (bootstrap: boolean, noPrevious = false) =>
-    spawnSync("bash", [SCRIPT, "snapshot-current", "staging"], {
+    spawnSync("bash", [SCRIPT, "snapshot-current", target], {
       cwd: REPO_ROOT,
       encoding: "utf8",
       env: {
@@ -72,26 +72,32 @@ afterEach(() => {
 })
 
 describe("profile previous-generation snapshot", () => {
-  it("bootstraps a new v6 tier with no previous generation", () => {
-    const h = harness(undefined)
-    const result = h.run(true, true)
-    expect(result.status, result.stderr).toBe(0)
-    expect(JSON.parse(result.stdout)).toEqual({
-      currentEtag: "ABSENT",
-      previousGenerationProfile: null,
-    })
-    expect(h.output()).toContain("previous_generation_profile=\n")
-  })
+  it.each(["staging", "playground/migr-a"])(
+    "bootstraps %s with no previous generation",
+    (target) => {
+      const h = harness(undefined, undefined, target)
+      const result = h.run(true, true)
+      expect(result.status, result.stderr).toBe(0)
+      expect(JSON.parse(result.stdout)).toEqual({
+        currentEtag: "ABSENT",
+        previousGenerationProfile: null,
+      })
+      expect(h.output()).toContain("previous_generation_profile=\n")
+    },
+  )
 
-  it("captures the preceding generation's promoted version before an upgrade", () => {
-    const h = harness(undefined, { current: "0.4.0", versions: { "0.4.0": {} } })
-    const result = h.run(true)
-    expect(result.status, result.stderr).toBe(0)
-    expect(JSON.parse(result.stdout)).toEqual({
-      currentEtag: "ABSENT",
-      previousGenerationProfile: "https://d111.cloudfront.net/profiles/v5/0.4.0.json",
-    })
-  })
+  it.each(["staging", "playground/migr-a"])(
+    "captures %s's promoted v5 version before an upgrade",
+    (target) => {
+      const h = harness(undefined, { current: "0.4.0", versions: { "0.4.0": {} } }, target)
+      const result = h.run(true)
+      expect(result.status, result.stderr).toBe(0)
+      expect(JSON.parse(result.stdout)).toEqual({
+        currentEtag: "ABSENT",
+        previousGenerationProfile: "https://d111.cloudfront.net/profiles/v5/0.4.0.json",
+      })
+    },
+  )
 
   it("stops an upgrade when its preceding generation cannot be read", () => {
     const h = harness(undefined)
