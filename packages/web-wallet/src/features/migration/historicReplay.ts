@@ -92,6 +92,8 @@ export async function replayHistoricActivityOnce(o: HistoricReplay): Promise<voi
         holdSession,
       }),
     // The source reads between its writes, so each write holds the session on its own.
+    // ponytail: no done marker; after one pass the rescan's cursor sits at the source head, so a later
+    // pass reads a reorg margin.
     paylinks: () =>
       session.paylinks({
         tuple,

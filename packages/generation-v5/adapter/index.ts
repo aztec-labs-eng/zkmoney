@@ -288,7 +288,11 @@ function session(o: {
         accountAddress,
         masterSecret: o.masterSecret,
         networkId: o.rollupAddress,
+        // One cursor per token: two tokens on one source rollup must each start at block 1.
+        endpointScope: tuple.l2Token.toLowerCase(),
         paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
+        // ponytail: the share URL opens in the destination wallet, which cannot claim a source link;
+        // the row carries it as the imported rows do.
         linkFor: (params) => `${linkBase}${encodePaylinkInline(params)}`,
         store: store as never,
         token: { address: tuple.l2Token, symbol: token.symbol, decimals: token.decimals },
@@ -321,6 +325,7 @@ function session(o: {
           },
         },
         tokenSymbol: token.symbol,
+        // ponytail: a source burn names no executor or fee, so its record shows none.
         deployment: { portal: tuple.portal as Hex, l2Token: tuple.l2Token },
       })
       const portal = {
@@ -354,7 +359,9 @@ function session(o: {
       const store = new (SIPADepositStore as unknown as new (
         s: IStorageAdapter,
       ) => SIPADepositStore)(memoryStorage())
-      await syncSipaDeposits({
+      // ponytail: no registration schedule or funding cut: only settled records leave here, and
+      // those price nothing.
+      const result = await syncSipaDeposits({
         publicClient: client,
         node: wallet.node as never,
         wallet,
@@ -375,6 +382,8 @@ function session(o: {
             await deploymentScanRange(client, tuple, head)
           ).fromBlock,
       })
+      // A pass that read short is no history: the destination keeps no marker and reads again.
+      if (result.failed > 0) throw new Error(`${result.failed} source deposits could not be read`)
       return store.list()
     },
 

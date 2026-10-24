@@ -160,6 +160,7 @@ export async function replayHistoricWithdrawals(
         complete = false
         continue
       }
+      // ponytail: a burn the frozen portal never released stays here; the upgrade reports it pending.
       created.push(
         await deps.store.create(
           { ...record, networkId: deps.networkId, phase: "finalizing_l1" },
