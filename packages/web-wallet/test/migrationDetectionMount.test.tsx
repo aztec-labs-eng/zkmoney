@@ -998,9 +998,9 @@ describe("MigrationDetectionMount — frozen sources", () => {
       h.metadataSession.mockImplementation(async ({ historic }) => ({
         controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
         service: {
-          quote: async (opts: { firstBatchSettled?: boolean }) => {
+          quote: async (opts: { registrationSettled?: boolean }) => {
             const which = historic.portal === a.portal ? "a" : "b"
-            calls.push([which, opts.firstBatchSettled])
+            calls.push([which, opts.registrationSettled])
             return { movable: quotes[which] * DAI, stranded: stranded[which] ?? 0n, waiting: 0n }
           },
           needsMigration: async () => false,
@@ -1027,7 +1027,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
       return { calls, record }
     }
 
-    it("quotes the resumed source past its first refund and includes the other in the upgrade", async () => {
+    it("quotes the resumed source past its record update and includes the other in the upgrade", async () => {
       const { calls } = await resume("recovering", { a: 30n, b: 50n })
       expect(detectedModal()?.textContent).not.toContain(
         "Also there: $30.00 on another old version.",
@@ -1036,7 +1036,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
       expect(calls.filter(([which]) => which === "a").every(([, settled]) => !settled)).toBe(true)
     })
 
-    it("holds the first batch to its fee until the refund it carries has executed", async () => {
+    it("counts the record update until the run is past it", async () => {
       const { calls } = await resume("awaitingMessages", { a: 30n, b: 50n })
       expect(calls.length).toBeGreaterThan(0)
       expect(calls.every(([, settled]) => !settled)).toBe(true)
@@ -1046,7 +1046,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
       const stranded: { b?: bigint } = {}
       const { record } = await resume("recovering", { a: 30n, b: 50n }, stranded)
       expect(detectedModal()?.textContent).not.toContain("too small to move")
-      // The run's first refund executes before it stops, and leaves dust no batch affords.
+      // The run's refunds execute before it stops, and leave dust no batch affords.
       stranded.b = 3n * 10n ** 17n
       h.runMetadata.mockResolvedValue({ ...record, phase: "needsAttention", error: "x" })
       await act(async () => button("Continue upgrade")!.click())

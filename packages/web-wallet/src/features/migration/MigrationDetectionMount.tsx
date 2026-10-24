@@ -466,9 +466,9 @@ export function MigrationDetectionMount() {
     prices: ReadonlyMap<string, bigint>
     failed: boolean
   }>()
-  // Past the saved run's first refund, its source's rest pays only ordinary deposit fees.
+  // Past the saved run's record update, its source's quote counts only the batches.
   const settledPortal =
-    resumeSource && firstRefundSettled(metadataRecord) ? resumeSource.portal.toLowerCase() : ""
+    resumeSource && registrationSettled(metadataRecord) ? resumeSource.portal.toLowerCase() : ""
   // The last scan left an old version's holdings unread.
   const [holdingsUnread, setHoldingsUnread] = useState(false)
   useEffect(() => {
@@ -559,7 +559,7 @@ export function MigrationDetectionMount() {
           if (!(await session.holdings())) unread = true
           if (quoting) {
             const quote = await session.service.quote({
-              firstBatchSettled: portal === settledPortal,
+              registrationSettled: portal === settledPortal,
               registrationPrepared,
             })
             next.set(portal, quote)
@@ -1500,11 +1500,8 @@ export function MigrationDetectionMount() {
   )
 }
 
-/**
- * Whether the saved run's first refund has executed on L1: the deposit it funds has reached the
- * destination, which the run waits for before it activates sponsorship.
- */
-function firstRefundSettled(record: MetadataMigrationRecord | null): boolean {
+/** Whether the saved run's record update has settled: the run activates sponsorship only then. */
+function registrationSettled(record: MetadataMigrationRecord | null): boolean {
   return (
     !!record &&
     (["subscribing", "recovering", "arriving", "done"].includes(record.phase) ||

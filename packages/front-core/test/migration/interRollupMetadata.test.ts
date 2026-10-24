@@ -3,13 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { privateKeyToAccount } from "viem/accounts"
-import { zeroHash, type Address, type Hex } from "viem"
-import {
-  decodeMetadataUpdateIntentData,
-  decodeUserRecordMetadata,
-  userRecordStateHash,
-} from "@oxide/l1-contracts"
+import { keccak256, toHex, zeroHash, type Address, type Hex } from "viem"
+import { CANONICAL_ENTRY_POINT_V08, userRecordStateHash } from "@oxide/l1-contracts"
+import type { RecordUpdateResult } from "@oxide/oxide-client/record_update.js"
 import {
   MetadataMigrationService,
   type MetadataMigrationServiceOptions,
@@ -25,11 +21,12 @@ import { MetadataMigrationController } from "../../src/core/migration/MetadataMi
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 
-// Real wallet codecs, bootstrap assembly, source adapter and durable driver. Contract responses
-// and source proofs are synthetic. This does not implement or claim compatibility with Aztec v6.
+// Real wallet codecs, record update, bootstrap assembly, source adapter and durable driver. Contract
+// responses, the record update's L1 result and source proofs are synthetic.
 const chain = vi.hoisted(() => ({
   recurring: false,
   attestation: false,
+  recordResult: { status: "not-run", nonceUsed: false } as RecordUpdateResult,
   /** The SIPAs whose every sweep the deposit rail has claimed. */
   received: new Set<string>(),
   subscribe: vi.fn(async (args) => ({ calls: args.innerCalls, gate: args.gate })),
@@ -46,6 +43,10 @@ vi.mock("../../../sdk/src/services/claimSponsor.js", () => ({
   claimFpcSubscriptionUses: async () => (chain.recurring ? 10 : 0),
   hasClaimFpcSubscription: async () => chain.recurring,
 }))
+vi.mock("@oxide/oxide-client/record_update.js", async (original) => ({
+  ...(await original<typeof import("@oxide/oxide-client/record_update.js")>()),
+  readRecordUpdateResult: async () => chain.recordResult,
+}))
 vi.mock("../../../sdk/src/services/registrationMessage.js", () => ({
   registrationInbox: () => ({}),
   findRegistrationMessage: async () =>
@@ -55,7 +56,6 @@ const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 const field = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
 const UNIT = 10n ** 17n
 const token = addr(50),
-  metadataSipa = addr(60),
   depositSipa = addr(61),
   sourcePortal = addr(70),
   depositSubsidy = addr(71)
@@ -70,7 +70,6 @@ function fixture() {
     factory: addr(4),
     forwardingTable: addr(73),
     portal: addr(5),
-    implementation: addr(6),
     namePortal: addr(7),
     token,
     depositSubsidy,
@@ -85,11 +84,13 @@ function fixture() {
     publicKey: resolver.userPublicKey,
     resolverOperator: addr(13),
   }
+  const passkey = { qx: field(20), qy: field(21) }
   const state = {
     hash: zeroHash as Hex,
     registry: destination.metadataRegistry,
     bootstrapSpent: false,
     included: false,
+    nonce: 0n,
   }
   const readContract = vi.fn(
     async ({ functionName, args }: { functionName: string; args?: any[] }) => {
@@ -99,7 +100,15 @@ function fixture() {
         case "registrationController":
           return destination.controller
         case "implementationFor":
-          return args?.[0] === 3 ? destination.implementation : addr(8)
+          return addr(8)
+        case "NAME_REGISTRY":
+          return destination.nameRegistry
+        case "getAuthKeys":
+          return [{ key: passkey, metadata: "0x" }]
+        case "getNonce":
+          return state.nonce
+        case "getUserOpHash":
+          return keccak256(toHex(`${args![0].callData}/${args![0].nonce}`))
         case "nameOf":
           return field(9)
         case "bootstrapOwner":
@@ -107,7 +116,7 @@ function fixture() {
         case "metadataStateHash":
           return state.hash
         case "predictSIPA":
-          return args?.[0] === destination.implementation ? metadataSipa : depositSipa
+          return depositSipa
         // The table routes every intent to the destination portal; a metadata update tips more.
         case "rowFor":
           return [destination.portal, addr(0), 0n, args?.[1] === 3 ? 5n : 2n]
@@ -120,8 +129,6 @@ function fixture() {
           return destination.factory
         case "ROLLUP_VERSION":
           return destination.rollupVersion
-        case "isValidSignature":
-          return "0x1626ba7e"
         default:
           throw new Error(`Unexpected destination read ${functionName}`)
       }
@@ -220,7 +227,14 @@ function fixture() {
         },
       },
     } as unknown as ConstructorParameters<typeof FrozenMetadataMigrationSource>[0])
-  const signConsent = vi.fn((hash: Hex) => privateKeyToAccount(field(123)).sign({ hash }))
+  const signRecordUpdate = vi.fn(async () => ({
+    r: field(1),
+    s: field(2),
+    challengeIndex: 23n,
+    typeIndex: 1n,
+    authenticatorData: field(3),
+    clientDataJSON: "{}",
+  }))
   const options = {
     client,
     wallet,
@@ -236,7 +250,8 @@ function fixture() {
     received,
     nameClaim: async () => ({ kind: "nameClaim" }),
     registrationKeyProof: () => ({} as never),
-    signConsent,
+    recordPasskey: passkey,
+    signRecordUpdate,
   }
   let raw: string | null = null
   const storage = {
@@ -268,7 +283,7 @@ function fixture() {
     candidates,
     sends,
     tokenService,
-    signConsent,
+    signRecordUpdate,
     readContract,
     wallet,
   }
@@ -277,60 +292,64 @@ function fixture() {
 beforeEach(() => {
   vi.clearAllMocks()
   chain.recurring = chain.attestation = false
+  chain.recordResult = { status: "not-run", nonceUsed: false }
   chain.received.clear()
 })
 
 describe("inter-rollup wallet behavior against a synthetic future destination", () => {
-  it("restarts through frozen refunds, new metadata, subscription and an ordinary remaining deposit", async () => {
+  it("restarts through the record update, subscription and ordinary deposits", async () => {
     const f = fixture()
     let { controller } = f
     // What the quote says moves is what the run refunds below: both notes.
     const quoted = await f.service.quote()
     expect(quoted).toMatchObject({ movable: 50n * UNIT, stranded: 0n, waiting: 0n, batches: 2 })
+    expect(quoted.approvals).toBe(3)
     await controller.advance(true)
     expect(controller.getSnapshot()?.error).toBeUndefined()
-    expect(f.sends).toHaveLength(1)
-    const intent = decodeMetadataUpdateIntentData(
-      JSON.parse(controller.getSnapshot()!.plan!).intentData,
+    expect(f.signRecordUpdate).toHaveBeenCalledTimes(1)
+    expect(f.signRecordUpdate).toHaveBeenCalledWith(expect.any(String), zeroHash)
+    // Both batches are proven before anything is sent, each to its own deposit address.
+    expect(f.runtime.build).toHaveBeenCalledTimes(2)
+    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["first"] }, depositSipa, 0n)
+    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["last"] }, depositSipa, 0n)
+    const { update } = JSON.parse(
+      JSON.parse(controller.getSnapshot()!.plan!).recordUpdate,
+      (_, v) => (v && typeof v === "object" && "bigint" in v ? BigInt(v.bigint) : v),
     )
-    expect(intent).toMatchObject({
+    expect(update).toMatchObject({
       owner: addr(11),
       metadataRegistry: addr(2),
       rollupVersion: 60001n,
       namePortal: addr(7),
       namePortalRecipient: field(14),
-      expectedStateHash: zeroHash,
+      record: f.options.record,
     })
-    expect(decodeUserRecordMetadata(intent.metadata)).toEqual(f.options.record)
-    // The bootstrap takes the smallest covering batch, so later batches stay affordable.
-    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["last"] }, metadataSipa, 0n)
-    // The source refund, the metadata SIPA's event, and its deploy-and-sweep through the subsidy.
+    // The bootstrap broadcasts the record update alone, through the EntryPoint.
+    expect(f.sends).toHaveLength(1)
+    expect(f.sends[0].gate.kind).toBe("nameClaim")
     expect(f.sends[0].calls.map((call: any) => call.name)).toEqual([
       expect.stringContaining("broadcast_l1_operation"),
-      "notify_sipa_recipient",
-      expect.stringContaining("broadcast_l1_operation"),
     ])
-    expect(f.sends[0].gate.kind).toBe("nameClaim")
-    expect(f.sends[0].calls[0].args[0].toString()).toBe(sourcePortal)
-    expect(f.sends[0].calls[1].args[2]).toBe(false)
-    expect(f.sends[0].calls[2].args[0].toString()).toBe(depositSubsidy)
+    expect(f.sends[0].calls[0].args[0].toString()).toBe(CANONICAL_ENTRY_POINT_V08.toLowerCase())
     controller = f.make().controller
     await controller.load()
     await controller.advance()
     expect(f.sends).toHaveLength(1)
-    expect(f.signConsent).toHaveBeenCalledTimes(1)
     f.state.included = f.state.bootstrapSpent = true
     await controller.advance()
     expect(controller.getSnapshot()?.phase).toBe("awaitingMessages")
+    // Nothing is refunded until the record update ran.
     expect(chain.sponsor).not.toHaveBeenCalled()
-    // The published refund is still on the source until it executes, and counts once.
-    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(50n * UNIT)
-    f.spent.add("last")
-    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(30n * UNIT)
+    expect((await f.service.quote({ registrationSettled: true })).approvals).toBe(2)
     f.state.hash = userRecordStateHash(f.options.record)
-    chain.received.add(metadataSipa)
+    chain.recordResult = {
+      status: "succeeded",
+      txHash: field(300),
+      notification: { key: field(301), index: 3n },
+      recordHeld: true,
+    }
     await controller.advance()
-    expect(f.sends).toHaveLength(1) // Deposit alone cannot activate registration.
+    expect(f.sends).toHaveLength(1) // The record alone cannot activate registration.
     chain.attestation = true
     await controller.advance()
     expect(f.sends).toHaveLength(2)
@@ -342,25 +361,28 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     chain.recurring = true
     await controller.advance()
     expect(controller.getSnapshot()?.phase).toBe("recovering")
-    expect(f.sends).toHaveLength(3)
-    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["first"] }, depositSipa, 0n)
-    expect(f.sends[2].calls.map((call: any) => call.name)).toEqual([
-      expect.stringContaining("broadcast_l1_operation"),
-      "notify_sipa_recipient",
-      expect.stringContaining("broadcast_l1_operation"),
-    ])
-    expect(chain.sponsor).toHaveBeenCalledTimes(1)
-    expect(f.sends[2].calls[0].args[0].toString()).toBe(sourcePortal)
-    expect(f.sends[2].calls[1].args[2]).toBe(true)
-    expect(f.sends[2].calls[2].args[0].toString()).toBe(depositSubsidy)
-    expect(f.signConsent).toHaveBeenCalledTimes(1)
+    // Each batch: its refund, its deposit address's event, and the address's deploy-and-sweep.
+    expect(f.sends).toHaveLength(4)
+    for (const send of f.sends.slice(2)) {
+      expect(send.calls.map((call: any) => call.name)).toEqual([
+        expect.stringContaining("broadcast_l1_operation"),
+        "notify_sipa_recipient",
+        expect.stringContaining("broadcast_l1_operation"),
+      ])
+      expect(send.calls[0].args[0].toString()).toBe(sourcePortal)
+      expect(send.calls[1].args[2]).toBe(true)
+      expect(send.calls[2].args[0].toString()).toBe(depositSubsidy)
+    }
+    expect(chain.sponsor).toHaveBeenCalledTimes(2)
+    expect(f.signRecordUpdate).toHaveBeenCalledTimes(1)
     f.spent.add("first")
+    f.spent.add("last")
     controller = f.make().controller
     await controller.load()
     await controller.advance()
     // Every planned batch is sent; source spentness is not a receipt.
     expect(controller.getSnapshot()?.phase).toBe("arriving")
-    expect(f.sends).toHaveLength(3)
+    expect(f.sends).toHaveLength(4)
     chain.received.add(depositSipa)
     await controller.advance()
     await controller.advance()
@@ -371,59 +393,122 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(f.readContract.mock.calls.some(([call]) => call.functionName === "userRecords")).toBe(
       false,
     )
-    // The proof runtime has no transaction submission API; all three sends use the destination.
-    expect(f.wallet.sendTx).toHaveBeenCalledTimes(3)
+    // The proof runtime has no transaction submission API; every send uses the destination.
+    expect(f.wallet.sendTx).toHaveBeenCalledTimes(4)
     const refunded = new Set(vi.mocked(f.runtime.build).mock.calls.flatMap(([batch]) => batch.ids))
     const amount = (id: string) => BigInt(f.candidates.find((c) => c.id === id)!.amount)
     expect([...refunded].reduce((sum, id) => sum + amount(id), 0n)).toBe(quoted.movable)
   })
+
   it("proves every batch up front and sends them in one pass when the record is already current", async () => {
     const f = fixture()
     f.state.hash = userRecordStateHash(f.options.record)
     chain.recurring = true
+    expect((await f.service.quote()).approvals).toBe(2)
     await f.controller.advance(true)
     expect(f.controller.getSnapshot()?.error).toBeUndefined()
     expect(f.controller.getSnapshot()?.phase).toBe("recovering")
     expect(f.runtime.build).toHaveBeenCalledTimes(2)
     expect(f.sends).toHaveLength(2)
-    expect(f.signConsent).toHaveBeenCalledTimes(1)
+    expect(f.signRecordUpdate).not.toHaveBeenCalled()
+    expect(JSON.parse(f.controller.getSnapshot()!.plan!).recordUpdate).toBeUndefined()
   })
 
-  it("holds an unmigrated account to the metadata fee and a settled one to the ordinary fee", async () => {
-    // Metadata fee 5, ordinary fee 2, read on chain: no local migration record exists.
+  it("holds every batch to the ordinary deposit fee, migrated or not", async () => {
+    // Ordinary fee 2, read on chain: no local migration record exists.
     const f = fixture()
-    f.candidates.splice(0, 2, { id: "deposit", amount: String(4n), kind: "frozen-deposit" })
+    f.candidates.splice(0, 2, { id: "deposit", amount: String(2n), kind: "frozen-deposit" })
     expect(await f.service.movable()).toBe(false)
+    f.candidates[0]!.amount = String(3n)
+    expect(await f.service.movable()).toBe(true)
     f.state.hash = userRecordStateHash(f.options.record)
     chain.recurring = true
     expect(await f.service.movable()).toBe(true)
-    chain.recurring = false
-    f.candidates[0]!.amount = String(6n)
-    expect(await f.service.movable()).toBe(true)
   })
 
-  it("quotes a remainder between the two fees as movable once the first refund has settled", async () => {
-    // Metadata fee 5, ordinary fee 2: recurring sponsorship is not active yet.
+  it("stops before any refund when the record update failed or was replaced", async () => {
+    for (const result of [
+      { status: "failed", txHash: field(300), revertReason: "0x" },
+      { status: "not-run", nonceUsed: true },
+      {
+        status: "succeeded",
+        txHash: field(300),
+        notification: { key: field(301), index: 3n },
+        recordHeld: false,
+      },
+    ] as RecordUpdateResult[]) {
+      chain.recordResult = { status: "not-run", nonceUsed: false }
+      const f = fixture()
+      await f.controller.advance(true)
+      f.state.included = f.state.bootstrapSpent = true
+      chain.attestation = true
+      await f.controller.advance()
+      expect(f.controller.getSnapshot()?.phase).toBe("awaitingMessages")
+      chain.recordResult = result
+      await f.controller.advance()
+      expect(f.controller.getSnapshot()).toMatchObject({
+        phase: "needsAttention",
+        halt: "reverted",
+      })
+      expect(f.sends).toHaveLength(1)
+    }
+  })
+
+  it("keeps importing sent batches once sponsorship is active, whatever the record holds", async () => {
     const f = fixture()
-    f.candidates.splice(0, 2, { id: "rest", amount: String(4n), kind: "note" })
-    expect(await f.service.quote()).toMatchObject({ movable: 0n, stranded: 4n, waiting: 0n })
-    expect((await f.service.quote({ firstBatchSettled: true })).movable).toBe(4n)
+    await f.controller.advance(true)
+    f.state.included = f.state.bootstrapSpent = true
+    f.state.hash = userRecordStateHash(f.options.record)
+    chain.recordResult = {
+      status: "succeeded",
+      txHash: field(300),
+      notification: { key: field(301), index: 3n },
+      recordHeld: true,
+    }
+    chain.attestation = true
+    await f.controller.advance()
+    chain.recurring = true
+    await f.controller.advance()
+    expect(f.controller.getSnapshot()?.phase).toBe("recovering")
+    // Another record lands after the refunds went out.
+    f.state.hash = field(500)
+    chain.recordResult = { ...chain.recordResult, recordHeld: false }
+    f.spent.add("first")
+    f.spent.add("last")
+    chain.received.add(depositSipa)
+    await f.controller.advance()
+    await f.controller.advance()
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: "done" })
   })
 
-  it("rejects a destination node mismatch before consent or source proving", async () => {
+  it("rejects a destination node mismatch before signing or source proving", async () => {
     const f = fixture()
     f.wallet.node.getNodeInfo.mockResolvedValue({ rollupVersion: 50001 } as never)
     await expect(f.service.prepare()).rejects.toThrow("different destination rollup")
-    expect(f.signConsent).not.toHaveBeenCalled()
+    expect(f.signRecordUpdate).not.toHaveBeenCalled()
     expect(f.runtime.build).not.toHaveBeenCalled()
   })
-  it("rejects a changed registry before publishing a prepared batch", async () => {
+  it("rejects a changed registry before publishing a prepared record update", async () => {
     const f = fixture()
     const plan = await f.service.prepare()
     f.state.registry = addr(200)
     await expect(f.service.broadcast(plan, vi.fn())).rejects.toThrow(
       "registry or controller changed",
     )
+    expect(f.sends).toHaveLength(0)
+  })
+  it("rejects a saved record update once the account sent another operation", async () => {
+    const f = fixture()
+    const plan = await f.service.prepare()
+    f.state.nonce = 1n
+    await expect(f.make().service.broadcast(plan, vi.fn())).rejects.toThrow("another operation")
+    expect(f.sends).toHaveLength(0)
+  })
+  it("rejects a saved record update once the record changed", async () => {
+    const f = fixture()
+    const plan = await f.service.prepare()
+    f.state.hash = field(500)
+    await expect(f.make().service.broadcast(plan, vi.fn())).rejects.toThrow("record changed")
     expect(f.sends).toHaveLength(0)
   })
   it("does not use a new registry to renew the spent bootstrap allowance", async () => {

@@ -17,18 +17,17 @@ import {
   MetadataMigrationService,
   type MetadataMigrationSource,
 } from "../../../sdk/src/services/MetadataMigrationService.js"
-import { LiveMetadataMigrationSource } from "../../../sdk/src/services/LiveMetadataMigrationSource.js"
 import {
   createLocalMetadataMigrationSource,
   frozenSourceSummary,
 } from "../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
 import { FrozenMetadataMigrationSource } from "../../../sdk/src/services/FrozenMetadataMigrationSource.js"
 import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/sourceGenerationRuntime.js"
-import { hasClaimFpcSubscription } from "../../../sdk/src/services/claimSponsor.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
 import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { buildClaimSponsorPayload } from "../../../sdk/src/feePaymentMethod/index.js"
+import { readRecordUpdateResult } from "@oxide/oxide-client/record_update.js"
 import { claimFpcSponsoredFee } from "../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js"
 import { readDepositFee } from "../../../sdk/src/services/sipaClaim.js"
 import { readDepositMessageKey, readSweepEvents } from "../../../sdk/test/utils/sipaSweeps.js"
@@ -55,39 +54,36 @@ import { MigrationFundingStore } from "../../src/core/migration/MigrationFunding
 import {
   deployMigrationSweep,
   METADATA_DOMAIN_KEY,
-  metadataConsent,
   migrationDestination,
+  recordUpdateSigner,
   registerMigrationIdentity,
+  userOperationCost,
   sandboxDepositRail,
   setupMigrationSandbox,
 } from "./metadataMigration/fixture"
 import { MigrationRelayer } from "./metadataMigration/migrationRelayer"
 import { replaceMetadataRegistry } from "./metadataMigration/registry"
-import { prepareLiveMetadataSource } from "./metadataMigration/liveSource"
 import { createPasskeyUsers, FROZEN_NOTES, prepareFrozenMetadataSource } from "./metadataMigration/frozenSource"
 import type { SourceChain } from "./metadataMigration/liveSource"
 import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/v5Source"
 
 /**
- * Metadata migration through the wallet's durable controller and Oxide's relayer: the bootstrap broadcast, the
- * registration update with its NamePortal attestation, the registered subscription, the destination receipt, and
- * a further sponsored transaction. The relayer and the controller restart during settlement.
+ * Metadata migration through the wallet's durable controller and Oxide's relayer: the bootstrap broadcast of the
+ * account's passkey-signed record update, its NamePortal attestation, the registered subscription, the destination
+ * receipt, and a further sponsored transaction. The relayer and the controller restart during settlement.
  *
- * `compatible` keeps the destination record; `absent` and `absent-passkey` start from an empty destination
- * registry, the latter with an installed passkey and a new address, stealth key and resolver operator. Each has no
- * source, so it moves and deposits nothing. `live-source` funds the update-metadata SIPA by withdrawing from a second
- * live portal on the same rollup, then recovers the remainder through an ordinary DepositSIPA. `frozen-source` freezes
- * that portal once its two notes and an unspent deposit are proven, and before a checkpoint absorbs one more deposit;
- * it spends the first deposit on L2 after the freeze, and funds the SIPA with real refunds: the notes in the bootstrap,
- * each deposit as a remainder, the unprocessed one through the L1 Inbox. `frozen-deposits` freezes a portal holding
- * only deposits.
+ * `compatible` keeps the destination record; `absent` starts from an empty destination registry. Neither has a
+ * source, so it moves and deposits nothing. `frozen-source` freezes a second portal on the same rollup once its two
+ * notes and an unspent deposit are proven, and before a checkpoint absorbs one more deposit; it spends the first
+ * deposit on L2 after the freeze, and refunds the notes and each deposit into ordinary DepositSIPAs, the unprocessed one
+ * through the L1 Inbox. `frozen-deposits` freezes a portal holding only deposits.
  *
  * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
  * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`, with
- * `METADATA_LIVE_SOURCE=1` for the live-source case, or with `METADATA_FROZEN_SOURCE=1` for the frozen-source case
- * after `pnpm --filter @obsidion/oxide-build build:refund-circuits`. `two-rollup-frozen` puts that frozen portal on
- * another rollup: set `METADATA_SOURCE_NODE_URL` to the source rollup's node, and `AZTEC_NODE_URL` and
- * `AZTEC_NODE_ADMIN_URL` to the destination's, two local networks on one anvil (`destinationRollup.sh` in sandbox-env).
+ * `METADATA_FROZEN_SOURCE=1` for the frozen-source case after `pnpm --filter @obsidion/oxide-build
+ * build:refund-circuits`. `two-rollup-frozen` puts that frozen portal on another rollup: set `METADATA_SOURCE_NODE_URL`
+ * to the source rollup's node, and `AZTEC_NODE_URL` and `AZTEC_NODE_ADMIN_URL` to the destination's, two local
+ * networks on one anvil (`destinationRollup.sh` in sandbox-env).
  *
  * `v5-frozen` (`METADATA_V5_SOURCE=1`) migrates from the Oxide v5 release on Aztec 5.2.0. Oxide's pinned source runner
  * runs it on the sandbox's anvil, and the web wallet's v5 bundle (`@obsidion/generation-v5`, built or fetched) reads
@@ -103,9 +99,7 @@ const MODES = SOURCE_NODE_URL
     ? (["v5-frozen"] as const)
   : process.env.METADATA_FROZEN_SOURCE === "1"
     ? (["frozen-source", "frozen-deposits"] as const)
-    : process.env.METADATA_LIVE_SOURCE === "1"
-      ? (["live-source"] as const)
-      : (["compatible", "absent", "absent-passkey"] as const)
+    : (["compatible", "absent"] as const)
 /** Anvil account 3: the destination record's resolver operator. */
 const DESTINATION_RESOLVER_KEY =
   "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
@@ -187,12 +181,12 @@ describe("metadata migration through the real relayer", () => {
       publicKey: deriveStealthKey(new Fr(777777n)).publicKey,
       resolverOperator: relayerWallet.account!.address,
     }
-    const { owner, bootstrap } = await registerMigrationIdentity(sandbox, {
+    const { owner } = await registerMigrationIdentity(sandbox, {
       bootstrapKey,
       nameHash,
       record: oldRecord,
     })
-    if (mode === "absent" || mode === "absent-passkey") {
+    if (mode === "absent") {
       await replaceMetadataRegistry(sandbox, owner)
       await operator(d.accountMetadataRegistry)
     }
@@ -234,12 +228,7 @@ describe("metadata migration through the real relayer", () => {
       bootstrapKey,
       deployedIdentity,
     )
-    const signConsent = await metadataConsent(
-      sandbox,
-      owner,
-      bootstrap,
-      mode === "absent-passkey" ? "passkey" : "bootstrap",
-    )
+    const signer = await recordUpdateSigner(sandbox, owner)
     const commonFpc = {
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
@@ -281,7 +270,6 @@ describe("metadata migration through the real relayer", () => {
         .map((key) => key.slice("funding/".length))
       return new Map(await Promise.all(ids.map(async (id) => [id, (await batches.get(id))!] as const)))
     }
-    const liveSource = mode === "live-source" ? await prepareLiveMetadataSource(sandbox, user) : undefined
     const frozenSource =
       mode === "frozen-source" || mode === "frozen-deposits" || sourceChain
         ? await prepareFrozenMetadataSource(
@@ -292,7 +280,7 @@ describe("metadata migration through the real relayer", () => {
           )
         : undefined
     if (v5Keys) v5Source = await prepareV5FrozenSource(sandbox, v5Keys)
-    const sourceFunds = liveSource ?? frozenSource ?? v5Source
+    const sourceFunds = frozenSource ?? v5Source
     const sourceBalance = () =>
       publicClient.readContract({
         address: d.testToken,
@@ -301,8 +289,6 @@ describe("metadata migration through the real relayer", () => {
         args: [sourceFunds!.tuple.portal as Hex],
       })
     const sourceBefore = sourceFunds && (await sourceBalance())
-    let sourceOptions: ConstructorParameters<typeof LiveMetadataMigrationSource>[0] | undefined
-    const localFunds = liveSource ?? frozenSource
     if (v5Source) {
       expect(await v5Source.portal.isFrozen()).toBe(true)
       expect(await v5Source.bundle.frozenSummary(v5Source.tuple)).toEqual({
@@ -312,44 +298,11 @@ describe("metadata migration through the real relayer", () => {
         waitingAmount: "0",
       })
     }
-    if (localFunds) {
-      expect(await localFunds.portal.isFrozen()).toBe(!!frozenSource)
-      if (frozenSource)
-        expect(frozenSource.notes.map(({ note }) => note.amount.toBigInt()).sort()).toEqual(
-          mode === "frozen-deposits" ? [] : [...FROZEN_NOTES].sort(),
-        )
-      const sourceFpc = await setupClaimFPC(
-        wallet,
-        admin,
-        sponsoredFeePaymentMethod,
-        await makeTestClaimFpcConfig([openRailSpec({ maxTx: 10 })], {
-          namePortalAddress: d.namePortal,
-          deployedIdentity,
-        }),
+    if (frozenSource) {
+      expect(await frozenSource.portal.isFrozen()).toBe(true)
+      expect(frozenSource.notes.map(({ note }) => note.amount.toBigInt()).sort()).toEqual(
+        mode === "frozen-deposits" ? [] : [...FROZEN_NOTES].sort(),
       )
-      const rail = sourceFpc.rails[0]!
-      sourceOptions = {
-        ...context,
-        account: user,
-        source: { tuple: localFunds.tuple, tokenService: localFunds.tokenService },
-        batches,
-        sourceSponsor: async () => ({
-          fpcAddress: sourceFpc.fpcAddress,
-          fpcArtifact: sourceFpc.fpcArtifact,
-          railId: rail.railId,
-          policy: rail.policy,
-          gate: "nameClaim",
-          subscribe: (await hasClaimFpcSubscription(
-            wallet,
-            sourceFpc.fpcAddress,
-            sourceFpc.fpcArtifact,
-            user.getAddress(),
-            rail.railId,
-          ))
-            ? undefined
-            : { gate: nameClaimGate(witness) },
-        }),
-      }
     }
     // Each wallet restart rebuilds the source, service and controller from storage alone.
     // The v5 bundle refunds to the destination executor, as the web wallet's migration does.
@@ -367,12 +320,15 @@ describe("metadata migration through the real relayer", () => {
           })
         : frozenSource
           ? await createLocalMetadataMigrationSource({
-              ...sourceOptions!,
+              ...context,
+              account: user,
+              source: { tuple: frozenSource.tuple, tokenService: frozenSource.tokenService },
+              batches,
               teeSigner: frozenSource.signer,
               sourceChain: sourceChain && { wallet: sourceChain.wallet, account: sourceUser! },
               depositDescriptors: async () => frozenSource.descriptors,
             })
-          : sourceOptions && new LiveMetadataMigrationSource(sourceOptions)
+          : undefined
       const service = new MetadataMigrationService({
         ...context,
         record: {
@@ -387,19 +343,11 @@ describe("metadata migration through the real relayer", () => {
           nameHash: toBytes(nameHash),
           ...bootstrapKeyProof(BigInt(bootstrapKey)),
         }),
-        signConsent,
+        recordPasskey: signer.passkey,
+        signRecordUpdate: signer.sign,
         source: source ?? {
           identity: "registered-without-source-funds",
           state: async () => "empty",
-          prepare: async () => {
-            throw new Error("No source refund permitted")
-          },
-          restore: async () => {
-            throw new Error("No source refund permitted")
-          },
-          fund: async () => {
-            throw new Error("No source withdrawal permitted")
-          },
           recoverRemaining: async () => {},
           remainingComplete: async () => true,
         },
@@ -427,19 +375,8 @@ describe("metadata migration through the real relayer", () => {
         plainWithdrawalExecutor: d.plainWithdrawalExecutor,
         ...sweep,
       },
-      historical: liveSource && [
-        {
-          label: "source",
-          portal: liveSource.tuple.portal,
-          l2Token: liveSource.tuple.l2Token,
-          token: liveSource.tuple.token,
-          rollupVersion: sandbox.rollupVersion,
-          l2Broadcaster: liveSource.tuple.l2Broadcaster,
-          plainWithdrawalExecutor: liveSource.tuple.plainWithdrawalExecutor,
-          operationExecutor: sweep.operationExecutor,
-        },
-      ],
-      teeSigner: liveSource?.teeSigner,
+      // The record update pays no payout, so only a relayer without the profit floor runs it.
+      allowUnprofitable: true,
     })
     let controller = new MetadataMigrationController(storage, service, "migration")
     await controller.advance(true)
@@ -448,42 +385,24 @@ describe("metadata migration through the real relayer", () => {
     // Both the relayer and the wallet restart between publication and settlement.
     await relayer.restart()
     controller = await restartWallet()
-    if (migrationSource) {
-      await controller.advance()
-      expect(controller.getSnapshot()?.error).toBeUndefined()
-      // The source's first batch funds the update-metadata SIPA.
-      const { sourceBatch } = JSON.parse(controller.getSnapshot()!.plan!) as { sourceBatch: string }
-      const updateSipa = (await batches.get(sourceBatch))!.recipient as Hex
-      const sipaSweep = await until(
-        async () => (await readSweepEvents(publicClient, updateSipa)).at(-1),
-        600_000,
-      )
-      expect(sipaSweep.amount).toBeGreaterThan(0n)
-      if (frozenSource || v5Source) {
-        // The refund has executed; restart both sides before the destination receipt is processed.
-        await relayer.restart()
-        controller = await restartWallet()
-      }
-      const messageKey = await readDepositMessageKey(
-        publicClient,
-        d.tokenPortal,
-        sipaSweep.txHash,
-        sipaSweep.index,
-      )
-      await waitForSandboxL1ToL2Message(wallet.node, messageKey!)
-      await controller.advance()
-    } else {
-      // Nothing moves, so nothing is deposited: the registration update alone leads to the subscription.
-      const debug = createAztecNodeDebugClient(AZTEC_NODE_URL)
-      await until(async () => {
-        const record = await controller.advance()
-        if (record?.phase === "needsAttention") throw new Error(record.error)
-        if (record?.subscriptionTx) return true
-        // Blocks that take in the update's L1-to-L2 message.
-        await debug.warpL2TimeAtLeastBy(1).catch(() => {})
-        return undefined
-      }, 600_000)
-    }
+    // The relayer runs the record update; its name notification leads to the subscription.
+    const debug = createAztecNodeDebugClient(AZTEC_NODE_URL)
+    await until(async () => {
+      const record = await controller.advance()
+      if (record?.phase === "needsAttention") throw new Error(record.error)
+      if (record?.subscriptionTx) return true
+      // Blocks that take in the notification's L1-to-L2 message.
+      await debug.warpL2TimeAtLeastBy(1).catch(() => {})
+      return undefined
+    }, 600_000)
+    const plan = JSON.parse(controller.getSnapshot()!.plan!) as { fromBlock: string; recordUpdate: string }
+    const { update } = JSON.parse(plan.recordUpdate, (_, v) =>
+      v && typeof v === "object" && "bigint" in v ? BigInt(v.bigint) : v,
+    )
+    expect(
+      await readRecordUpdateResult(publicClient, update, { fromBlock: BigInt(plan.fromBlock) }),
+    ).toMatchObject({ status: "succeeded", recordHeld: true })
+    expect(await userOperationCost(sandbox, update.userOpHash, BigInt(plan.fromBlock))).toBe(0n)
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(controller.getSnapshot()?.subscriptionTx).toBeDefined()
     await relayer.restart()
@@ -532,17 +451,17 @@ describe("metadata migration through the real relayer", () => {
       const remainders = [...stored.keys()].filter((key) => key.startsWith("remaining")).length
       expect(remainders).toBeGreaterThan(0)
       // Each source operation pays its exit fee once, though a remainder record repeats the batch it was prepared
-      // under; the metadata SIPA and each remainder SIPA pay their own deposit fee.
+      // under; each batch's DepositSIPA pays its own deposit fee. The record update pays nothing.
       const exits = [
         ...new Map([...stored].map(([id, b]) => [b.sourceSelection?.join() ?? id, BigInt(b.exitFee)])).values(),
       ].reduce((sum, fee) => sum + fee, 0n)
-      const [ordinaryFee, metadataFee] = await Promise.all(
-        [SipaIntent.Deposit, SipaIntent.UpdateMetadata].map((intent) =>
-          readDepositFee(publicClient, { forwardingTable: d.forwardingTable, token: d.testToken, intent }),
-        ),
-      )
+      const ordinaryFee = await readDepositFee(publicClient, {
+        forwardingTable: d.forwardingTable,
+        token: d.testToken,
+        intent: SipaIntent.Deposit,
+      })
       expect(await sandbox.tokenService.getBalance(user)).toBe(
-        sourceFunds!.total - exits - metadataFee! - ordinaryFee! * BigInt(remainders),
+        sourceFunds!.total - exits - ordinaryFee * BigInt(remainders),
       )
       expect(sourceBefore! - (await sourceBalance())).toBe(sourceFunds!.total)
       expect(await sourceFunds!.portal.isFrozen()).toBe(!!frozenSource || !!v5Source)

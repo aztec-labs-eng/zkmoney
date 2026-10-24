@@ -195,7 +195,7 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
-- Per refund batch, B's deposit = A's refund minus the metadata fee for the first batch or the deposit fee for each later one.
+- Per refund batch, B's deposit = A's refund minus the destination row's deposit fee.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
 - No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
 

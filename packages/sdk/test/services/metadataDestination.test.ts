@@ -3,7 +3,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "@aztec/viem"
 import {
   readMetadataDestination,
-  readMetadataUpdateFee,
   readOrdinaryDepositFee,
   StalePlanError,
 } from "../../src/services/metadataMigration.js"
@@ -19,14 +18,13 @@ const tuple = {
   sipaFactory: addr(4),
   forwardingTable: addr(5),
   portal: addr(6),
-  updateMetadataSIPAImplementation: addr(7),
   namePortal: addr(8),
   token: addr(9),
   depositSubsidy: addr(10),
   operationExecutor: addr(11),
 } as unknown as OxideEnvTuple
 
-it("routes metadata and ordinary sweeps through the portal's asset", async () => {
+it("routes ordinary sweeps through the portal's asset", async () => {
   const susds = addr(20)
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) => {
     if (functionName === "UNDERLYING") return susds
@@ -36,19 +34,21 @@ it("routes metadata and ordinary sweeps through the portal's asset", async () =>
   const client = { readContract } as unknown as PublicClient
   const destination = await readMetadataDestination(client, tuple)
   expect(destination.token.toLowerCase()).toBe(susds.toLowerCase())
+  expect(destination).not.toHaveProperty("implementation")
   expect(tuple.token).toBe(addr(9))
-  await expect(readMetadataUpdateFee(client, destination)).resolves.toBe(3n)
   await expect(readOrdinaryDepositFee(client, destination)).resolves.toBe(3n)
   const rows = readContract.mock.calls
     .map(([request]) => request as { functionName: string; args?: unknown[] })
     .filter((request) => request.functionName === "rowFor")
-  expect(rows).toHaveLength(2)
-  for (const row of rows) expect(row.args?.[0]).toBe(susds)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]!.args?.[0]).toBe(susds)
 })
 
 it("does not use the manifest token when the portal asset read fails", async () => {
   const client = {
-    readContract: async () => { throw new Error("RPC unavailable") },
+    readContract: async () => {
+      throw new Error("RPC unavailable")
+    },
   } as unknown as PublicClient
   await expect(readMetadataDestination(client, tuple)).rejects.toThrow("RPC unavailable")
 })
@@ -61,7 +61,5 @@ it("refuses a table that routes deposits to another portal", async () => {
     } as unknown as PublicClient)
   const route = { forwardingTable: addr(20), token: addr(31), portal: addr(30) }
   expect(await readOrdinaryDepositFee(table(addr(30)), route)).toBe(3n)
-  await expect(readOrdinaryDepositFee(table(addr(5)), route)).rejects.toBeInstanceOf(
-    StalePlanError,
-  )
+  await expect(readOrdinaryDepositFee(table(addr(5)), route)).rejects.toBeInstanceOf(StalePlanError)
 })

@@ -31,6 +31,8 @@ export interface RelayerOptions {
   /** Rows to report, by operation id. More can be added while the relayer runs. */
   watch?: Hex[]
   disableSubmission?: boolean
+  /** Runs operations that pay no profit, as mainnet's relayer does: the record update pays none. */
+  allowUnprofitable?: boolean
 }
 
 export type OperationRow = { status: string; reason?: string; attempts: number }
@@ -116,7 +118,7 @@ export class MigrationRelayer {
         },
         watch: options.watch ?? [],
         disableSubmission: options.disableSubmission ?? false,
-        allowUnprofitable: false,
+        allowUnprofitable: options.allowUnprofitable ?? false,
         status: statusPath,
       }),
     )
@@ -125,8 +127,13 @@ export class MigrationRelayer {
     return relayer
   }
 
-  async restart(): Promise<void> {
+  /** Restarts the worker over the same state, with `config` changed from this run on. */
+  async restart(config: { allowUnprofitable?: boolean } = {}): Promise<void> {
     await this.stop()
+    if (Object.keys(config).length) {
+      const current = JSON.parse(await readFile(this.configPath, "utf8"))
+      await writeFile(this.configPath, JSON.stringify({ ...current, ...config }))
+    }
     await writeFile(this.statusPath, "{}")
     await rm(`${this.statusPath}.stored`, { force: true })
     this.worker = spawn(process.execPath, [WORKER, this.configPath], { stdio: "inherit" })

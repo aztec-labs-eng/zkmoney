@@ -30,11 +30,11 @@ import {
 } from "../obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
 import {
   FrozenMetadataMigrationSource,
+  type MetadataMigrationSourceOptions,
   type FrozenMigrationRuntime,
   type FrozenRefundCandidates,
   type FrozenRefundSelection,
 } from "./FrozenMetadataMigrationSource.js"
-import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { TokenService } from "./TokenService.js"
 
 /** The Aztec major version this runtime proves refunds for. Older sources need their own SDK realm. */
@@ -562,9 +562,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   }
 }
 
-/** Select from actual portal state; never freezes a live source to reuse the refund path. */
+/** A frozen source of this generation; a portal that is not frozen moves nothing. */
 export async function createLocalMetadataMigrationSource(
-  options: LiveMetadataMigrationSourceOptions & {
+  options: MetadataMigrationSourceOptions & {
     teeSigner: RegisteredTeeSigner
     /** The account on the source's rollup; on one rollup it is the destination's. */
     sourceChain?: { wallet: ObsidionWallet; account: ObsidionAccount }
@@ -578,10 +578,7 @@ export async function createLocalMetadataMigrationSource(
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple
   const portal = new OxidePortalContract(client, tuple.portal as Address)
-  if (!(await portal.isFrozen())) {
-    const { LiveMetadataMigrationSource } = await import("./LiveMetadataMigrationSource.js")
-    return new LiveMetadataMigrationSource(options)
-  }
+  if (!(await portal.isFrozen())) throw new Error("The old version is not frozen yet")
   if (!tuple.plainWithdrawalExecutor)
     throw new Error("The frozen source has no withdrawal executor")
   const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }

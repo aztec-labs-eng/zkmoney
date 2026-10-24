@@ -31,8 +31,6 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../onboarding/rails"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows } from "./sourceFrozenEscrows"
@@ -182,13 +180,6 @@ export async function createWebMetadataMigration(params: {
         return {
           identity: "no-source-deployment",
           state: async () => "empty" as const,
-          prepare: async () => {
-            throw new Error("This upgrade moves no funds")
-          },
-          restore: async () => {
-            throw new Error("This upgrade has no source refund")
-          },
-          fund: async () => {},
           recoverRemaining: async () => {},
           remainingComplete: async () => true,
         }
@@ -212,16 +203,6 @@ export async function createWebMetadataMigration(params: {
             masterSecret: keys.secretKey,
             storageId,
           }),
-        sourceSponsor: () =>
-          claimSponsorContext(
-            {
-              wallet: params.wallet,
-              account: params.account,
-              contractService: params.contractService,
-            },
-            RAIL_REGISTERED,
-            { tuple: params.historic },
-          ),
       })
     },
   })

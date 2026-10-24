@@ -17,14 +17,10 @@ import {
   type MetadataMigrationSource,
   type RefundChallengeSigner,
 } from "@obsidion/sdk"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+import { OxidePortalContract, type R1PublicKeyArg } from "@oxide/l1-contracts"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
-import {
-  metadataConsentPrompts,
-  signMetadataConsent,
-  type MetadataConsentSigner,
-} from "../../oxide/metadataConsent"
+import { toWebAuthnAuthArg, type PasskeySignResult } from "../../oxide/oxideWebAuthn"
 import {
   metadataMigrationBinding,
   registrationKeyProof,
@@ -56,7 +52,11 @@ export interface MetadataMigrationSessionOptions {
   storage: Pick<IStorageAdapter, "getItem" | "setItem">
   lock: StorageLock
   key: string
-  passkey?: MetadataConsentSigner["passkey"]
+  /** The account's installed passkey: it signs the record update. */
+  passkey: {
+    publicKey: R1PublicKeyArg
+    signChallenge(challenge: Hex, opts?: { signal?: AbortSignal }): Promise<PasskeySignResult>
+  }
   /** Told of every write, so activity lists this run's batches. */
   activity?: UpgradeActivity
   /** The deposit rail's records: the rail observes and claims the migration's SIPAs. */
@@ -169,16 +169,17 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
     () => gate.check(),
   )
-  const passkey = o.passkey && {
-    ...o.passkey,
-    signChallenge: savedChallengeSigner(
-      o.passkey.signChallenge,
-      o.storage,
-      approvals,
-      undefined,
-      gate,
-    ),
-  }
+  // An approval holds only over the record state it was given for.
+  const signRecordUpdate = async (userOpHash: Hex, expectedStateHash: Hex) =>
+    toWebAuthnAuthArg(
+      await savedChallengeSigner(
+        o.passkey.signChallenge,
+        o.storage,
+        `${approvals}/record/${expectedStateHash}`,
+        undefined,
+        gate,
+      )(userOpHash),
+    )
   const service = new MetadataMigrationService({
     ...context,
     destination,
@@ -207,9 +208,8 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         claimSig: toBytes(claim.signature).slice(0, 64),
       }
     },
-    signConsent: (digest) =>
-      signMetadataConsent({ client: o.client, owner, bootstrap, passkey }, digest),
-    consentPrompts: () => metadataConsentPrompts({ client: o.client, owner }),
+    recordPasskey: o.passkey.publicKey,
+    signRecordUpdate,
   })
   return {
     service,

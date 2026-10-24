@@ -5,8 +5,7 @@ import type { UpgradeStatus } from "./migrationDialog"
 const phaseLabels: Record<MetadataMigrationPhase, string> = {
   preparing: "Preparing your upgrade",
   broadcasting: "Sending your upgrade",
-  funding: "Waiting for funds to upgrade",
-  awaitingMessages: "Waiting for your first transfer to arrive",
+  awaitingMessages: "Updating your tag",
   subscribing: "Setting up your account on the new version",
   recovering: "Sending your remaining funds",
   arriving: "Your funds are on their way",
@@ -18,8 +17,6 @@ const phaseLabels: Record<MetadataMigrationPhase, string> = {
 /** A registration-only run moves no funds, so its waits are for the tag. */
 const registrationPhaseLabels: Record<MetadataMigrationPhase, string> = {
   ...phaseLabels,
-  funding: "Updating your tag",
-  awaitingMessages: "Updating your tag",
   recovering: "Finishing your upgrade",
   arriving: "Finishing your upgrade",
 }

@@ -181,15 +181,17 @@ describe("proving every later batch up front", () => {
     expect([...f.saved.values()].map((b) => b.nonce)).toEqual([7, 8])
   })
 
-  it("leaves out the first batch's selection", async () => {
-    const f = fixture()
-    const source = f.make()
-    const first = await source.prepare("0x0000000000000000000000000000000000000009", 3n)
+  it("never draws the coordinates the plan reserves", async () => {
+    const f = fixture([deposit("a"), deposit("b")])
+    chain.draws = [
+      { day: 1, nonce: 7 },
+      { day: 1, nonce: 8 },
+      { day: 1, nonce: 9 },
+    ]
 
-    await source.prepareRemaining(3n, { exclude: first.id })
+    await f.make().prepareRemaining(3n, { reserved: [{ day: 1, nonce: 7 }] })
 
-    const later = [...f.saved.entries()].filter(([id]) => id.startsWith("remaining-"))
-    expect(later.map(([, b]) => b.sourceSelection)).toEqual([["b"], ["c"]])
+    expect([...f.saved.values()].map((b) => b.nonce)).toEqual([8, 9])
   })
 
   it("abandons a planned batch whose funds were refunded elsewhere", async () => {
@@ -248,23 +250,6 @@ describe("keeping saved batches disjoint and complete", () => {
     const empty = fixture([])
     await empty.make().prepareRemaining(3n, { onApproval })
     expect(progress).toEqual([[0, 0]])
-  })
-
-  it("plans again a saved batch that overlaps a replaced first batch", async () => {
-    const f = fixture()
-    await f.make().prepareRemaining(3n)
-    const source = f.make()
-    // The first batch was replaced by "a", which remaining-0 had already reserved.
-    const first = await source.prepare("0x0000000000000000000000000000000000000009", 3n)
-    expect(f.saved.get(first.id)!.sourceSelection).toEqual(["a"])
-
-    await source.prepareRemaining(3n, { exclude: first.id })
-
-    expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
-    const live = [...f.saved.entries()].filter(
-      ([id, b]) => id.startsWith("remaining-") && !b.abandoned,
-    )
-    expect(live.flatMap(([, b]) => b.sourceSelection)).toEqual(["b", "c"])
   })
 })
 

@@ -31,7 +31,6 @@ function fixture() {
       await onTxHash("bootstrap-hash")
       expect(stored.bootstrapTx).toBe("bootstrap-hash")
     }),
-    fund: vi.fn(async () => {}),
     subscribe: vi.fn(async (_plan, onTxHash) => {
       await onTxHash("subscription-hash")
       expect(stored.subscriptionTx).toBe("subscription-hash")
@@ -64,7 +63,7 @@ describe("shared metadata migration", () => {
     observed.subscriptionStatus = "included"
     observed.recurringSponsorship = true
     await drive()
-    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", true, undefined)
+    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", undefined)
     observed.complete = true
     await drive()
     expect(stored().phase).toBe("done")
@@ -77,7 +76,7 @@ describe("shared metadata migration", () => {
     observed.recurringSponsorship = true
     await drive()
     expect(steps.broadcast).not.toHaveBeenCalled()
-    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", false, undefined)
+    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", undefined)
     expect(stored().phase).toBe("recovering")
     observed.complete = true
     await drive()
@@ -360,7 +359,7 @@ describe("shared metadata migration", () => {
     expect(steps.prepare).not.toHaveBeenCalled()
     expect(steps.ready).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
-    // The subscription: funding checks and a registration-only run's recovery send nothing.
+    // The subscription: a registration-only run's recovery sends nothing.
     expect(exclusive).toHaveBeenCalledTimes(1)
   })
 
@@ -505,7 +504,6 @@ describe("shared metadata migration", () => {
       halt: "reverted",
     })
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
-    expect(steps.fund).not.toHaveBeenCalled()
   })
 
   it("does not renew an allowance when the destination registry changes", async () => {
@@ -516,7 +514,7 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).not.toHaveBeenCalled()
   })
 
-  it("uses an existing recurring subscription to publish the metadata update first", async () => {
+  it("uses an existing recurring subscription to publish the record update first", async () => {
     const { drive, observed, steps } = fixture()
     observed.bootstrapSpent = true
     observed.recurringSponsorship = true
@@ -537,7 +535,7 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).toHaveBeenCalledTimes(2)
   })
 
-  it("does not call source funding or a transaction when the account binding changed", async () => {
+  it("sends no transaction when the account binding changed", async () => {
     const { drive, steps, stored } = fixture()
     steps.binding = vi.fn(async () => "different-account")
     await drive()
@@ -546,7 +544,7 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).not.toHaveBeenCalled()
   })
 
-  it("keeps the zero-old-funds flow waiting until metadata and the deposit reach the destination", async () => {
+  it("keeps the zero-old-funds flow waiting until the record update settles", async () => {
     const { drive, observed, stored } = fixture()
     await drive()
     observed.bootstrapStatus = "included"

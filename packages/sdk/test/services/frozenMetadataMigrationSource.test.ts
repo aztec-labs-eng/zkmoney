@@ -197,58 +197,55 @@ describe("frozen refund batch selection", () => {
 describe("frozen migration batch selection and restart", () => {
   it("selects a sufficient batch within the source limit before proving and rebuilds that selection", async () => {
     const f = fixture()
-    const prepared = await f.make().prepare(f.recipient, 15n * UNIT)
-    expect(prepared.netAmount).toBe(21n * UNIT)
+    await f.make().prepareRemaining(15n * UNIT)
     expect(f.runtime.build).toHaveBeenCalledWith(
       { kind: "note", ids: ["large", "small"] },
       f.recipient,
       0n,
     )
+    expect(f.saved.get("remaining-0")).toMatchObject({
+      amount: String(21n * UNIT),
+      sourceSelection: ["large", "small"],
+      sourceKind: "note",
+      approved: true,
+    })
     vi.mocked(f.runtime.candidates).mockResolvedValue({
       maxNotesPerBatch: 2,
       maxBatchAmount: 1000n * UNIT,
       candidates: [note("new", 100n * UNIT), note("large"), note("small")],
     })
-    await f.make().restore(prepared.id, f.recipient)
+    const restored = await f.make().restore("remaining-0", f.recipient)
+    expect(restored.netAmount).toBe(21n * UNIT)
     expect(f.runtime.build).toHaveBeenLastCalledWith(
       { kind: "note", ids: ["large", "small"] },
       f.recipient,
       0n,
     )
-    expect(f.saved.get(prepared.id)).toMatchObject({
-      sourceSelection: ["large", "small"],
-      sourceKind: "note",
-    })
   })
 
   it("records what the batch's deposit pays on the destination", async () => {
     const f = fixture()
-    const prepared = await f.make().prepare(f.recipient, 15n * UNIT, undefined, 14n * UNIT)
-    expect(f.saved.get(prepared.id)).toMatchObject({ depositFee: String(14n * UNIT) })
+    await f.make().prepareRemaining(15n * UNIT, { depositFee: 14n * UNIT })
+    expect(f.saved.get("remaining-0")).toMatchObject({ depositFee: String(14n * UNIT) })
   })
 
   it("takes a remainder too small to refund alone, and fills free slots with the smallest notes", async () => {
-    const f = fixture()
     const notes = (...ids: Array<"small" | "medium" | "large">) =>
-      vi.mocked(f.runtime.candidates).mockResolvedValue({
-        maxNotesPerBatch: 2,
-        maxBatchAmount: 1000n * UNIT,
-        candidates: ids.map((id) => note(id)),
-      })
-    notes("small")
-    await expect(f.make().prepare(f.recipient, AMOUNTS.small! + 1n)).rejects.toThrow(
-      "No single frozen batch",
-    )
-    notes("small", "large")
-    expect((await f.make().prepare(f.recipient, 15n * UNIT)).netAmount).toBe(21n * UNIT)
+      fixture(ids.map((id) => note(id)))
+    let f = notes("small")
+    await f.make().prepareRemaining(AMOUNTS.small! + 1n)
+    expect(f.saved.size).toBe(0)
+    f = notes("small", "large")
+    await f.make().prepareRemaining(15n * UNIT)
+    expect(f.saved.get("remaining-0")).toMatchObject({ amount: String(21n * UNIT) })
     expect(f.runtime.build).toHaveBeenLastCalledWith(
       { kind: "note", ids: ["large", "small"] },
       f.recipient,
       0n,
     )
     // One batch is a deposit fee, a proof and a passkey prompt, so a free slot is filled.
-    notes("medium", "large")
-    await f.make().prepare(f.recipient, 15n * UNIT)
+    f = notes("medium", "large")
+    await f.make().prepareRemaining(15n * UNIT)
     expect(f.runtime.build).toHaveBeenLastCalledWith(
       { kind: "note", ids: ["large", "medium"] },
       f.recipient,
@@ -256,11 +253,9 @@ describe("frozen migration batch selection and restart", () => {
     )
   })
 
-  it("rejects insufficient batches before generating a proof", async () => {
+  it("plans no batch, so proves nothing, when no batch is sufficient", async () => {
     const f = fixture()
-    await expect(f.make().prepare(f.recipient, 29n * UNIT)).rejects.toThrow(
-      "No single frozen batch",
-    )
+    await f.make().prepareRemaining(29n * UNIT)
     expect(f.runtime.build).not.toHaveBeenCalled()
     expect(f.saved.size).toBe(0)
   })
@@ -268,12 +263,12 @@ describe("frozen migration batch selection and restart", () => {
   it("rejects a proof that the deployed source verifier cannot execute, keeping only its selection", async () => {
     const f = fixture()
     vi.mocked(f.client.call).mockRejectedValue(new Error("source verifier rejected refund"))
-    await expect(f.make().prepare(f.recipient, 15n * UNIT)).rejects.toThrow(
-      "source verifier rejected",
-    )
+    await expect(f.make().prepareRemaining(15n * UNIT)).rejects.toThrow("source verifier rejected")
     expect([...f.saved.values()]).toEqual([
-      expect.not.objectContaining({ broadcastTx: expect.anything() }),
+      expect.objectContaining({ sourceSelection: ["large", "small"] }),
     ])
+    expect(f.saved.get("remaining-0")).not.toHaveProperty("approved")
+    expect(f.saved.get("remaining-0")).not.toHaveProperty("broadcastTx")
   })
 
   it("saves a batch's selection and reports it before that batch's approval", async () => {
@@ -283,26 +278,30 @@ describe("frozen migration batch selection and restart", () => {
       order.push(`build after ${f.saved.size} saved`)
       return vi.mocked(f.runtime.build).getMockImplementation()!(...args)
     })
-    await f.make().prepare(f.recipient, 15n * UNIT, async (id) => {
-      order.push(`selected ${f.saved.has(id)}`)
+    await f.make().prepareRemaining(15n * UNIT, {
+      onApproval: async (approved, total) => {
+        order.push(`${approved} of ${total}, ${f.saved.size} saved`)
+      },
     })
-    expect(order).toEqual(["selected true", "build after 1 saved"])
+    expect(order).toEqual(["0 of 1, 1 saved", "build after 1 saved", "1 of 1, 1 saved"])
   })
 
   it("rejects a changed recipient and a batch already refunded on L1", async () => {
     const f = fixture()
-    const first = await f.make().prepare(f.recipient, 15n * UNIT)
+    await f.make().prepareRemaining(15n * UNIT)
     await expect(
-      f.make().restore(first.id, "0x0000000000000000000000000000000000000002"),
+      f.make().restore("remaining-0", "0x0000000000000000000000000000000000000002"),
     ).rejects.toThrow("does not match")
     vi.mocked(f.runtime.refunded).mockResolvedValue(true)
-    await expect(f.make().restore(first.id, f.recipient)).rejects.toThrow("already been refunded")
+    await expect(f.make().restore("remaining-0", f.recipient)).rejects.toThrow(
+      "already been refunded",
+    )
   })
 
   it("rejects a partially refunded selection even when its proof is cached", async () => {
     const f = fixture()
     const source = f.make()
-    const first = await source.prepare(f.recipient, 24n * UNIT)
+    await source.prepareRemaining(24n * UNIT)
     expect(f.runtime.build).toHaveBeenCalledWith(
       { kind: "note", ids: ["large", "medium"] },
       f.recipient,
@@ -313,17 +312,17 @@ describe("frozen migration batch selection and restart", () => {
       maxBatchAmount: 1000n * UNIT,
       candidates: [note("medium")],
     })
-    await expect(source.restore(first.id, f.recipient)).rejects.toThrow("no longer refundable")
+    await expect(source.restore("remaining-0", f.recipient)).rejects.toThrow("no longer refundable")
     expect(f.runtime.build).toHaveBeenCalledTimes(1)
   })
 
   it("reuses the proof for a selection stored under another batch id", async () => {
     const f = fixture()
     const source = f.make()
-    const first = await source.prepare(f.recipient, 15n * UNIT)
-    f.saved.set("remaining-0", f.saved.get(first.id)!)
+    await source.prepareRemaining(15n * UNIT)
+    f.saved.set("copy", f.saved.get("remaining-0")!)
+    await source.restore("copy", f.recipient)
     await source.restore("remaining-0", f.recipient)
-    await source.restore(first.id, f.recipient)
     expect(f.runtime.build).toHaveBeenCalledTimes(1)
   })
 
@@ -351,13 +350,13 @@ describe("frozen migration batch selection and restart", () => {
   it("migrates a source holding only a deposit", async () => {
     const f = fixture([{ id: "deposit", amount: String(AMOUNTS.deposit), kind: "frozen-deposit" }])
     expect(await f.make().state()).toBe("frozen")
-    const prepared = await f.make().prepare(f.recipient, 15n * UNIT)
+    await f.make().prepareRemaining(15n * UNIT)
     expect(f.runtime.build).toHaveBeenCalledWith(
       { kind: "frozen-deposit", ids: ["deposit"] },
       f.recipient,
       0n,
     )
-    expect(f.saved.get(prepared.id)).toMatchObject({ sourceKind: "frozen-deposit" })
+    expect(f.saved.get("remaining-0")).toMatchObject({ sourceKind: "frozen-deposit" })
   })
 
   it("does not declare completion while a published remainder lacks a destination receipt", async () => {
@@ -386,18 +385,21 @@ describe("frozen migration batch selection and restart", () => {
     expect(f.runtime.candidates).toHaveBeenLastCalledWith({ fresh: true })
     expect(await source.movable(ORDINARY_FEE)).toBe(true)
   })
+
   it("offers the relayer no tip, so the whole batch reaches the deposit", async () => {
     const f = fixture()
-    const prepared = await f.make().prepare(f.recipient, 15n * UNIT)
-    expect(prepared.netAmount).toBe(21n * UNIT)
-    expect(f.saved.get(prepared.id)).toMatchObject({ amount: String(21n * UNIT), exitFee: "0" })
+    await f.make().prepareRemaining(15n * UNIT)
+    expect(f.saved.get("remaining-0")).toMatchObject({ amount: String(21n * UNIT), exitFee: "0" })
+    expect((await f.make().restore("remaining-0", f.recipient)).netAmount).toBe(21n * UNIT)
   })
 
   it("refuses to restore an unsent batch that offers a relayer tip", async () => {
     const f = fixture()
-    const prepared = await f.make().prepare(f.recipient, 15n * UNIT)
-    f.saved.set(prepared.id, { ...f.saved.get(prepared.id)!, exitFee: String(UNIT) })
-    await expect(f.make().restore(prepared.id, f.recipient)).rejects.toThrow("offers a relayer tip")
+    await f.make().prepareRemaining(15n * UNIT)
+    f.saved.set("remaining-0", { ...f.saved.get("remaining-0")!, exitFee: String(UNIT) })
+    await expect(f.make().restore("remaining-0", f.recipient)).rejects.toThrow(
+      "offers a relayer tip",
+    )
   })
 
   it("plans again a remainder never sent that offers a relayer tip", async () => {
@@ -437,9 +439,17 @@ describe("frozen migration quote", () => {
       maxBatchAmount: 1000n * UNIT,
       candidates: [link],
     })
-    const prepared = await f.make().prepare(f.recipient, 15n * UNIT)
-    expect(prepared).toMatchObject({ asksApproval: false })
-    expect(await f.make().restore(prepared.id, f.recipient)).toMatchObject({ asksApproval: false })
+    const progress: [number, number][] = []
+    await f.make().prepareRemaining(15n * UNIT, {
+      onApproval: async (approved, total) => void progress.push([approved, total]),
+    })
+    expect(progress).toEqual([
+      [0, 0],
+      [0, 0],
+    ])
+    expect(await f.make().restore("remaining-0", f.recipient)).toMatchObject({
+      asksApproval: false,
+    })
   })
 
   it("quotes every batch a run takes, and leaves what none can afford stranded", async () => {
@@ -462,7 +472,7 @@ describe("frozen migration quote", () => {
     })
   })
 
-  it("moves nothing when the first batch can't fund the migration, even if later ones could", async () => {
+  it("moves nothing when the first batch can't meet its minimum, even if later ones could", async () => {
     const f = fixture([note("medium")])
     expect(await f.make().quote(minimums)).toEqual({
       movable: 0n,

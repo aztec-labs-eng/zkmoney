@@ -10,7 +10,6 @@ import { provingProgress } from "@obsidion/proving-progress"
 export type MetadataMigrationPhase =
   | "preparing"
   | "broadcasting"
-  | "funding"
   | "awaitingMessages"
   | "subscribing"
   | "recovering"
@@ -57,22 +56,23 @@ export interface MetadataMigrationObservation {
   bootstrapStatus?: MigrationTxState
   subscriptionStatus?: MigrationTxState
   bootstrapSpent: boolean
+  /** The destination record is the upgrade's: its record update ran and holds. */
   metadataSettled: boolean
-  /** Includes the metadata state, SIPA sweep and actual L1-to-L2 message availability. */
+  /** The record settled and the registration message is available to subscribe. */
   messagesReady: boolean
   /** A synced recurring-rail subscription with executable allowance. */
   recurringSponsorship: boolean
   /** Every planned later batch has been sent: what is left needs no tab. */
   sent: boolean
-  /** Destination deposit receipt verified, including all selected source batches. */
+  /** Every planned batch's deposit received. */
   complete: boolean
 }
 
 export interface MetadataMigrationSteps {
   binding(): Promise<string>
   /**
-   * Derive metadata and prepare the first sufficient refund batch and every signature. No tx.
-   * Resumes `draft`; `saveDraft` must resolve durably before the approval that follows it.
+   * Sign the record update, and plan and prove every refund batch. No tx. Resumes `draft`;
+   * `saveDraft` must resolve durably before the approval that follows it.
    */
   prepare(
     draft: string | undefined,
@@ -100,18 +100,13 @@ export interface MetadataMigrationSteps {
     onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void>
-  /** Live source: withdraw to the prepared SIPA. Frozen or empty: observe funding only. */
-  fund(plan: string, signal?: AbortSignal): Promise<void>
   subscribe(
     plan: string,
     onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void>
-  /**
-   * Only ordinary DepositSIPAs, and only after recurring sponsorship is established. `published` is
-   * false when the destination record was already current, so no bootstrap carried a first deposit.
-   */
-  recoverRemaining(plan: string, published: boolean, signal?: AbortSignal): Promise<void>
+  /** Only ordinary DepositSIPAs, and only after recurring sponsorship is established. */
+  recoverRemaining(plan: string, signal?: AbortSignal): Promise<void>
   /** Bring every sent batch up to date from chain evidence, never signing or sending. */
   reconcileRemaining?(plan: string): Promise<void>
   /** Whether the balance holds everything the run imported: the run is done only then. */
@@ -254,7 +249,7 @@ export async function advanceMetadataMigration(
       await save({ phase: observed.sent ? "arriving" : "recovering", error: undefined })
       signal?.throwIfAborted()
       if (observeOnly) await steps.reconcileRemaining?.(plan)
-      else await steps.recoverRemaining(plan, !!record.bootstrapTx, signal)
+      else await steps.recoverRemaining(plan, signal)
     } else if (observeOnly) {
       return record
     } else if (observed.messagesReady) {
@@ -300,10 +295,7 @@ export async function advanceMetadataMigration(
           phase: "preparing",
         })
       } else if (observed.bootstrapStatus === "included") {
-        await save({ phase: "funding", error: undefined })
-        signal?.throwIfAborted()
-        await steps.fund(plan, signal)
-        await save({ phase: "awaitingMessages" })
+        await save({ phase: "awaitingMessages", error: undefined })
       } else {
         await save({ phase: "broadcasting", error: undefined })
       }

@@ -2,7 +2,6 @@ import type { MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { depositAmounts } from "../services/deposits/depositAmounts"
 import { isSettledSipaPhase, type SIPADepositRecord } from "../services/deposits/SIPADepositStore"
-import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 import { logger } from "src/utils/logger"
 
 /** One refund batch of an upgrade, as activity shows it. */
@@ -10,8 +9,6 @@ export interface UpgradeBatchItem {
   /** The run's record key. */
   run: string
   id: string
-  /** The batch the bootstrap carries; the others ride their own sends. */
-  first: boolean
   /** The destination SIPA the refund pays. */
   recipient: string
   /** What the source refunds, before its exit fee. */
@@ -21,7 +18,7 @@ export interface UpgradeBatchItem {
   depositFee?: string
   /** Planned, sent to L2, refunded on L1, or received on the destination. */
   state: "planned" | "sent" | "refunded" | "received"
-  /** The user approved its refund; the first batch's approval comes with the run's plan. */
+  /** The user approved its refund. */
   approved: boolean
   tx?: string
   startTime: number
@@ -59,13 +56,6 @@ export function upgradeRunTotal(
 }
 
 const RUNS_KEY = "metadata-migration/runs"
-/** Past `subscribing`, or once sponsorship was sent, the bootstrap's deposit has been received. */
-const FIRST_RECEIVED: ReadonlySet<MetadataMigrationRecord["phase"]> = new Set([
-  "subscribing",
-  "recovering",
-  "arriving",
-  "done",
-])
 
 /**
  * The upgrade runs this account started and their refund batches, for activity. The batches are the
@@ -169,45 +159,29 @@ export class UpgradeActivity {
     }
   }
 
-  /** A refund batch: a live source's withdrawals carry no selection, so only their address counts. */
+  /** A refund batch, by its selection. */
   private async batch(
     run: string,
     id: string,
     recipients: Set<string>,
-    live = false,
   ): Promise<MigrationFundingBatch | undefined> {
     const raw = await this.storage.getItem(`${run}/source/${id}`)
     const batch = raw ? (JSON.parse(raw) as MigrationFundingBatch) : undefined
     if (batch) recipients.add(batch.recipient.toLowerCase())
-    return batch?.sourceSelection || (live && batch) ? batch : undefined
+    return batch?.sourceSelection ? batch : undefined
   }
 
   private async load(): Promise<{ items: UpgradeBatchItem[]; recipients: Set<string> }> {
     const out: UpgradeBatchItem[] = []
     const recipients = new Set<string>()
     for (const run of await this.runs()) {
-      const raw = await this.storage.getItem(run)
-      const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
-      const plan = record?.plan ? (JSON.parse(record.plan) as { sourceBatch?: string }) : undefined
-      const first = plan?.sourceBatch && (await this.batch(run, plan.sourceBatch, recipients))
-      // A live source's later batches are `remaining`, `remaining-1`, …: only their addresses count.
-      for (let index = 0; await this.batch(run, liveId(index), recipients, true); index++);
-      if (first && record) {
-        const received = FIRST_RECEIVED.has(record.phase) || !!record.subscriptionTx
-        out.push({
-          ...item(run, plan.sourceBatch!, first, true),
-          state: received ? "received" : record.bootstrapTx ? "sent" : "planned",
-          approved: true,
-          tx: record.bootstrapTx,
-        })
-      }
       for (let index = 0; ; index++) {
         const id = `remaining-${index}`
         const batch = await this.batch(run, id, recipients)
         if (!batch) break
         if (batch.abandoned) continue
         out.push({
-          ...item(run, id, batch, false),
+          ...item(run, id, batch),
           state: batch.received
             ? "received"
             : batch.refunded
@@ -224,11 +198,10 @@ export class UpgradeActivity {
   }
 }
 
-function item(run: string, id: string, batch: MigrationFundingBatch, first: boolean) {
+function item(run: string, id: string, batch: MigrationFundingBatch) {
   return {
     run,
     id,
-    first,
     recipient: batch.recipient,
     amount: batch.amount,
     exitFee: batch.exitFee,
@@ -236,5 +209,3 @@ function item(run: string, id: string, batch: MigrationFundingBatch, first: bool
     startTime: batch.sentAt ?? batch.createdAt ?? 0,
   }
 }
-
-const liveId = (index: number) => (index === 0 ? "remaining" : `remaining-${index}`)

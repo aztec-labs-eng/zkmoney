@@ -3,11 +3,14 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import {
+  CANONICAL_ENTRY_POINT_V08,
   claimName,
   deployAccount,
   deployDepositSubsidy,
+  deployEntryPoint,
   deployOperationExecutor,
   encodeAddAuthKey,
+  EntryPointAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   MockV3AggregatorAbi,
@@ -19,10 +22,10 @@ import {
 } from "@oxide/l1-contracts"
 import type { MetadataDestination } from "@obsidion/sdk"
 import { createWalletClient, http, toHex, type Address, type Hex } from "viem"
-import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { p256 } from "@noble/curves/p256"
-import { signMetadataConsent } from "../../../src/oxide/metadataConsent"
+import { toWebAuthnAuthArg } from "../../../src/oxide/oxideWebAuthn"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -70,7 +73,7 @@ export async function setupMigrationSandbox(v5Source = false): Promise<OxideToke
     await client.waitForTransactionReceipt({ hash })
   }
   const domainOwner = privateKeyToAccount(METADATA_DOMAIN_KEY).address
-  return setupOxideTokenSandbox({
+  const sandbox = await setupOxideTokenSandbox({
     existingTestToken,
     relayerPrivateKey,
     registration: {
@@ -80,6 +83,33 @@ export async function setupMigrationSandbox(v5Source = false): Promise<OxideToke
       registrationFee: 5n * 10n ** 17n,
     },
   })
+  await installCanonicalEntryPoint(sandbox)
+  return sandbox
+}
+
+/**
+ * The EntryPoint at the canonical address the account pins, as the sandbox deploy installs it: its runtime moves
+ * there, and its SenderCreator's embedded EntryPoint address is patched to match.
+ */
+async function installCanonicalEntryPoint(sandbox: OxideTokenSandbox) {
+  const { publicClient, relayerWallet } = sandbox.oxideStack
+  if (await publicClient.getCode({ address: CANONICAL_ENTRY_POINT_V08 })) return
+  const deployed = await deployEntryPoint(relayerWallet, publicClient)
+  const setCode = (address: Address, code: Hex) =>
+    publicClient.request({ method: "anvil_setCode" as never, params: [address, code] as never })
+  await setCode(CANONICAL_ENTRY_POINT_V08, (await publicClient.getCode({ address: deployed }))!)
+  const senderCreator = (await publicClient.readContract({
+    address: deployed,
+    abi: EntryPointAbi,
+    functionName: "senderCreator",
+  } as never)) as Address
+  const runtime = (await publicClient.getCode({ address: senderCreator }))!
+  await setCode(
+    senderCreator,
+    runtime
+      .split(deployed.slice(2).toLowerCase())
+      .join(CANONICAL_ENTRY_POINT_V08.slice(2).toLowerCase()) as Hex,
+  )
 }
 
 function l1Client(sandbox: OxideTokenSandbox) {
@@ -200,7 +230,6 @@ export function migrationDestination(
     factory: d.sipaFactory,
     forwardingTable: d.forwardingTable,
     portal: d.tokenPortal,
-    implementation: d.updateMetadataSIPAImplementation,
     namePortal: d.namePortal!,
     token: d.testToken,
     ...sweep,
@@ -210,72 +239,77 @@ export function migrationDestination(
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest()
 
 /**
- * Metadata consent from the account's bootstrap key, or from a P-256 key the fixture installs on the account. Either
- * way the signature passes the deployed account's real ERC-1271 check.
+ * A P-256 key the fixture installs on the account, signing as a passkey would: the record update's
+ * signature passes the deployed account's real WebAuthn check.
  */
-export async function metadataConsent(
-  sandbox: OxideTokenSandbox,
-  owner: Address,
-  bootstrap: PrivateKeyAccount,
-  authority: "bootstrap" | "passkey",
-) {
+export async function recordUpdateSigner(sandbox: OxideTokenSandbox, owner: Address) {
   const { publicClient: client, relayerWallet: wallet } = sandbox.oxideStack
   const scalar = 987654321n
   const point = p256.ProjectivePoint.BASE.multiply(scalar).toAffine()
   const publicKey = { qx: toHex(point.x, { size: 32 }), qy: toHex(point.y, { size: 32 }) }
-  if (authority === "passkey") {
-    await client.request({ method: "anvil_impersonateAccount" as never, params: [owner] as never })
-    try {
-      await client.request({
-        method: "anvil_setBalance" as never,
-        params: [owner, toHex(10n ** 18n)] as never,
-      })
-      const hash = await wallet.sendTransaction({
-        account: owner,
-        chain: wallet.chain,
-        to: owner,
-        data: encodeAddAuthKey(publicKey, "0x"),
-      })
-      if ((await client.waitForTransactionReceipt({ hash })).status !== "success")
-        throw new Error("Fixture passkey installation failed")
-    } finally {
-      await client.request({
-        method: "anvil_stopImpersonatingAccount" as never,
-        params: [owner] as never,
-      })
-    }
+  await client.request({ method: "anvil_impersonateAccount" as never, params: [owner] as never })
+  try {
+    await client.request({
+      method: "anvil_setBalance" as never,
+      params: [owner, toHex(10n ** 18n)] as never,
+    })
+    const hash = await wallet.sendTransaction({
+      account: owner,
+      chain: wallet.chain,
+      to: owner,
+      data: encodeAddAuthKey(publicKey, "0x"),
+    })
+    if ((await client.waitForTransactionReceipt({ hash })).status !== "success")
+      throw new Error("Fixture passkey installation failed")
+  } finally {
+    await client.request({
+      method: "anvil_stopImpersonatingAccount" as never,
+      params: [owner] as never,
+    })
+    // The account pays nothing for its record update, so it holds nothing.
+    await client.request({ method: "anvil_setBalance" as never, params: [owner, "0x0"] as never })
   }
-  const passkey = {
-    publicKey,
-    signChallenge: async (challenge: Hex) => {
-      const clientDataJSON = JSON.stringify({
-        type: "webauthn.get",
-        challenge: Buffer.from(challenge.slice(2), "hex").toString("base64url"),
-        origin: "https://wallet.example",
-      })
-      const authenticatorData = Buffer.concat([
-        sha(Buffer.from("wallet.example")),
-        Buffer.from([5, 0, 0, 0, 1]),
-      ])
-      const signature = p256
-        .sign(sha(Buffer.concat([authenticatorData, sha(Buffer.from(clientDataJSON))])), scalar)
-        .toCompactHex()
-      return {
-        signature: `0x${signature}` as Hex,
-        webauthn: {
-          authenticatorData: toHex(authenticatorData),
-          clientDataJSON,
-          challengeIndex: clientDataJSON.indexOf('"challenge"'),
-          typeIndex: clientDataJSON.indexOf('"type"'),
-        },
-      }
-    },
+  const sign = async (challenge: Hex) => {
+    const clientDataJSON = JSON.stringify({
+      type: "webauthn.get",
+      challenge: Buffer.from(challenge.slice(2), "hex").toString("base64url"),
+      origin: "https://wallet.example",
+    })
+    const authenticatorData = Buffer.concat([
+      sha(Buffer.from("wallet.example")),
+      Buffer.from([5, 0, 0, 0, 1]),
+    ])
+    const signature = p256
+      .sign(sha(Buffer.concat([authenticatorData, sha(Buffer.from(clientDataJSON))])), scalar)
+      .toCompactHex()
+    return toWebAuthnAuthArg({
+      signature: `0x${signature}` as Hex,
+      webauthn: {
+        authenticatorData: toHex(authenticatorData),
+        clientDataJSON,
+        challengeIndex: clientDataJSON.indexOf('"challenge"'),
+        typeIndex: clientDataJSON.indexOf('"type"'),
+      },
+    })
   }
-  return (digest: Hex) =>
-    signMetadataConsent(
-      { client, owner, bootstrap, ...(authority === "passkey" ? { passkey } : {}) },
-      digest,
-    )
+  return { passkey: publicKey, sign }
+}
+
+/** What the EntryPoint charged the account for the user operation `userOpHash`. */
+export async function userOperationCost(
+  sandbox: OxideTokenSandbox,
+  userOpHash: Hex,
+  fromBlock: bigint,
+): Promise<bigint> {
+  const [execution] = (await sandbox.oxideStack.publicClient.getContractEvents({
+    address: CANONICAL_ENTRY_POINT_V08,
+    abi: EntryPointAbi,
+    eventName: "UserOperationEvent",
+    args: { userOpHash },
+    fromBlock,
+  } as never)) as unknown as { args: { actualGasCost: bigint } }[]
+  if (!execution) throw new Error(`User operation ${userOpHash} has not run`)
+  return execution.args.actualGasCost
 }
 
 /**

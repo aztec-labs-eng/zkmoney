@@ -7,19 +7,31 @@ const chain = vi.hoisted(() => ({
   state: "0xsigned-over" as string,
   uses: 0,
   order: [] as string[],
-  prepareMetadataUpdate: vi.fn(),
-  bootstrap: vi.fn(async (_o: { refund?: unknown }) => ({
+  prepareRecordUpdate: vi.fn(),
+  bootstrap: vi.fn(async (_o: { recordUpdate: { operation: unknown } }) => ({
     payload: {} as { refund?: unknown },
     sendOptions: {},
   })),
 }))
+const RECORD = { id: "record" }
 vi.mock("../../sdk/dist/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../sdk/dist/services/metadataMigration.js")>()),
-  readMetadataUpdateFee: async () => 5n,
   readOrdinaryDepositFee: async () => 2n,
   readMetadataDestinationState: async () => chain.state,
-  assertMetadataUpdateFresh: async () => {},
-  prepareMetadataUpdate: chain.prepareMetadataUpdate,
+  prepareRecordUpdate: chain.prepareRecordUpdate,
+  checkRecordUpdate: async (_c: unknown, _d: unknown, signed: object) => ({
+    ...signed,
+    operation: RECORD,
+  }),
+  serializeRecordUpdate: (signed: object) => JSON.stringify(signed),
+  restoreRecordUpdate: async (raw: string) => JSON.parse(raw),
+}))
+// By path: the sdk build imports oxide's module, which this package does not resolve by name.
+vi.mock("../../../vendor/oxide/yarn-project/oxide-client/dest/record_update.js", () => ({
+  readRecordUpdateResult: async () =>
+    chain.state === "0xcurrent"
+      ? { status: "succeeded", txHash: "0x", notification: {}, recordHeld: true }
+      : { status: "not-run", nonceUsed: false },
 }))
 vi.mock("../../sdk/dist/services/migrationBootstrap.js", () => ({
   prepareMigrationBootstrap: chain.bootstrap,
@@ -33,18 +45,6 @@ vi.mock("@oxide/l1-contracts", async (original) => ({
   ...(await original<typeof import("@oxide/l1-contracts")>()),
   encodeUserRecordMetadata: () => "0xrecord",
   userRecordStateHash: () => "0xcurrent",
-  predictSIPA: async () => SIPA,
-  decodeMetadataUpdateProofs: () => "0xconsent",
-  decodeMetadataUpdateIntentData: () => ({
-    metadata: "0xrecord",
-    owner: OWNER,
-    metadataRegistry: REGISTRY,
-    recipientCommitment: "0xrecipient",
-    namePortalRecipient: FPC,
-    namePortal: NAME_PORTAL,
-    rollupVersion: 7n,
-    expectedStateHash: "0xsigned-over",
-  }),
 }))
 
 import {
@@ -56,7 +56,6 @@ const OWNER = "0x00000000000000000000000000000000000000a1"
 const REGISTRY = "0x00000000000000000000000000000000000000a2"
 const NAME_PORTAL = "0x00000000000000000000000000000000000000a3"
 const FPC = "0x00000000000000000000000000000000000000a4"
-const SIPA = "0x00000000000000000000000000000000000000a5"
 
 function fixture(options: Record<string, unknown>) {
   const fpc = { equals: () => true, toString: () => FPC }
@@ -74,7 +73,6 @@ function fixture(options: Record<string, unknown>) {
       rollupVersion: 7n,
       metadataRegistry: REGISTRY,
       namePortal: NAME_PORTAL,
-      implementation: SIPA,
     },
     bootstrap: { fpcAddress: fpc, user: fpc, railId: 0 },
     registered: { fpcAddress: fpc, user: fpc, railId: 1 },
@@ -82,7 +80,8 @@ function fixture(options: Record<string, unknown>) {
     wallet: { node: { getNodeInfo: async () => ({ rollupVersion: 7 }) } },
     client: { getBlockNumber: async () => 100n },
     nameClaim: async () => ({ kind: "nameClaim" }),
-    signConsent: async () => "0xconsent",
+    recordPasskey: { qx: "0x01", qy: "0x02" },
+    signRecordUpdate: async () => ({}),
     ...options,
   } as never)
   return { service }
@@ -92,12 +91,12 @@ beforeEach(() => {
   chain.state = "0xsigned-over"
   chain.uses = 0
   chain.order = []
-  chain.prepareMetadataUpdate.mockReset()
-  chain.prepareMetadataUpdate.mockImplementation(
-    async (args: { signConsent(d: string): unknown }) => {
+  chain.prepareRecordUpdate.mockReset()
+  chain.prepareRecordUpdate.mockImplementation(
+    async (args: { sign(hash: string, state: string): unknown }) => {
       chain.order.push("consent")
-      await args.signConsent("0xdigest")
-      return { sipa: SIPA, fee: 5n, intentData: "0x1234", proofs: "0xproofs" }
+      await args.sign("0xhash", chain.state)
+      return { update: {}, expectedStateHash: chain.state, assertion: {}, operation: RECORD }
     },
   )
 })
@@ -160,8 +159,8 @@ function mixedFixture(route: "other-token" | "same-token") {
   }
   const caches = new Map<string, Map<string, unknown>>()
   const fpc = { equals: () => true, toString: () => FPC }
-  chain.bootstrap.mockImplementation(async (o: { refund?: unknown }) => ({
-    payload: { refund: o.refund },
+  chain.bootstrap.mockImplementation(async (o: { recordUpdate: { operation: unknown } }) => ({
+    payload: { refund: o.recordUpdate.operation },
     sendOptions: {},
   }))
   const apply = (operation: any) => {
@@ -190,7 +189,6 @@ function mixedFixture(route: "other-token" | "same-token") {
     chainId: 31337n,
     metadataRegistry: REGISTRY,
     namePortal: NAME_PORTAL,
-    implementation: SIPA,
   }
   const make = (id: string, recoveryOnly = false) => {
     const gate = new ApprovalGate()
@@ -303,7 +301,7 @@ describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (r
     expect(f.sent).toEqual(["dai", "savings"])
     expect(f.approvals).toEqual(["dai", "savings"])
   })
-  it("sends both approved first refunds when the first source updates registration", async () => {
+  it("sends both sources' refunds after the first source's record update", async () => {
     const f = mixedFixture(route)
     const jobs = [f.make("dai"), f.make("savings", true)]
     const records: any[] = []
@@ -325,7 +323,7 @@ describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (r
       }),
     )
     expect(result).toBe(true)
-    expect(f.sent).toEqual(["dai", "savings"])
+    expect(f.sent).toEqual(["record", "dai", "savings"])
     expect(f.approvals).toEqual(["dai", "savings"])
   })
   it.skipIf(route !== "same-token")(
@@ -350,7 +348,7 @@ describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (r
         }),
       )
       expect(result).toBe(true)
-      expect(f.sent).toEqual(["savings", "dai"])
+      expect(f.sent).toEqual(["record", "savings", "dai"])
     },
   )
   it("restarts the second source under the real approval gate", async () => {
@@ -379,7 +377,7 @@ describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (r
     )
     expect(result?.phase).toBe("needsApproval")
     expect(result?.stale).toBeUndefined()
-    expect(f.sent).toEqual(["dai"])
+    expect(f.sent).toEqual(["record", "dai"])
     expect(f.approvals).toEqual(approvalsBefore)
   })
 })
