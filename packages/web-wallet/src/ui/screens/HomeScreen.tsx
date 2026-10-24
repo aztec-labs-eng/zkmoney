@@ -11,6 +11,7 @@ import {
   type SavingsPosition,
   savingsEarned,
   savingsEarningsPending,
+  savingsValue,
   useBalance,
   useSavings,
 } from "@obsidion/front-core"
@@ -26,6 +27,7 @@ import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard
 import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
 import { useActionGuard, useWalletFrozen } from "../../features/actionGate"
+import { fundsLeft, useFrozenFunds } from "../../features/withdraw/frozenFunds"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
@@ -294,12 +296,24 @@ export function HomeScreen() {
   } = useActivityEntries()
   const mainKnown =
     lock.checked && (frozen || (balanceKnown && !oldHoldings.pending && upgradesLoaded))
+  // A frozen portal's scan says what is left: a refund leaves its notes in the balance.
+  const exitFunds = useFrozenFunds().funds
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const mainShown = frozen ? lock.main : mainAtomic + arriving.main
+  const mainShown = frozen
+    ? lock.main
+    : exitFunds
+    ? fundsLeft(exitFunds.main)
+    : mainAtomic + arriving.main
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
-  const savingsShown = estimate.value === undefined ? undefined : estimate.value + arriving.savings
+  const sharePrice = savings.position?.sharePrice
+  const savingsShown =
+    exitFunds?.savings && sharePrice !== undefined
+      ? savingsValue(fundsLeft(exitFunds.savings), sharePrice)
+      : estimate.value === undefined
+      ? undefined
+      : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
   const totalValue =
     savingsShown !== undefined && mainKnown && mainShown !== undefined

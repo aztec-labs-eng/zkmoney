@@ -3,16 +3,21 @@
  * account, one capped batch per transaction, each sent from that account. Nothing is broadcast on L2
  * and no relayer takes part, so the refund carries no tip.
  */
-import { EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   createFrozenRefundRuntime,
+  isPortalFrozen,
   nextFrozenSelfRefund,
+  TokenService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import type { Address, Hex } from "viem"
+import { formatUnits, getAddress, type Address, type Hex } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { connectSavingsSigner, getSavingsTuple } from "../savings/savingsGateway"
+import { currentDeployment, getWithdrawalStore } from "./withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
@@ -48,18 +53,75 @@ export async function frozenExitRuntime(
   })
 }
 
-/** What the frozen portal refunds now, and what it cannot refund yet. */
+/**
+ * The Savings portal's runtime, or undefined where the profile lists no Savings or its portal is
+ * live. Savings has its own enclave, and refunds pay out its underlying token.
+ */
+export async function frozenSavingsRuntime(
+  chain: { wallet: ObsidionWallet; account: ObsidionAccount },
+  recipient?: Address,
+): Promise<FrozenExitRuntime | undefined> {
+  const config = getConfig()
+  const client = l1PublicClient(config)
+  const tuple = await getSavingsTuple(config)
+  if (!tuple || !(await isPortalFrozen(client, tuple.portal as Address))) return undefined
+  const teeSigner = await connectSavingsSigner(chain.wallet, tuple)
+  const tokenService = await TokenService.create(
+    chain.wallet,
+    chain.account,
+    AztecAddress.fromStringUnsafe(tuple.l2Token),
+    teeSigner,
+  )
+  return createFrozenRefundRuntime({
+    client,
+    tuple,
+    chain,
+    token: await tokenService.getTokenContract(),
+    teeSigner,
+    // Savings takes no deposits and opens no links.
+    depositDescriptors: async () => [],
+    tipRecipient: recipient ? EthAddress.fromString(recipient) : EthAddress.ZERO,
+  })
+}
+
+/** What the frozen portal refunds now, the part of it in payment links, and what waits. */
 export async function frozenExitSummary(runtime: FrozenExitRuntime) {
   const { candidates, waiting, maxBatchAmount } = await runtime.candidates({ fresh: true })
   let refundable = 0n
+  let links = 0n
   // A note above the portal's cap fits no refund.
   let overCap = 0n
   for (const c of candidates) {
-    if (BigInt(c.amount) <= maxBatchAmount) refundable += BigInt(c.amount)
-    else overCap += BigInt(c.amount)
+    if (BigInt(c.amount) > maxBatchAmount) overCap += BigInt(c.amount)
+    else {
+      refundable += BigInt(c.amount)
+      if (c.kind === "escrow-note") links += BigInt(c.amount)
+    }
   }
-  return { refundable, waiting: (waiting ?? 0n) + overCap }
+  return { refundable, links, waiting: (waiting ?? 0n) + overCap }
 }
+
+/** A Main refund batch as a settled withdrawal, so Activity and the bell show what left. */
+export async function recordFrozenRefund(o: { hash: Hex; amount: bigint; to: Address }) {
+  const now = Date.now()
+  await getWithdrawalStore().create({
+    localId: `wdraw_refund_${o.hash.toLowerCase()}`,
+    recipient: getAddress(o.to),
+    recipientProvenance: "saved-recipient",
+    amount: formatUnits(o.amount, DEFAULT_DECIMALS),
+    rawAmount: o.amount.toString(),
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
+    phase: "done",
+    startTime: now,
+    endTime: now,
+    l1TxHash: o.hash,
+    deployment: await currentDeployment(),
+  })
+}
+
+/** Whether `record` is a frozen refund batch. */
+export const isFrozenRefundRecord = (record: { localId: string }) =>
+  record.localId.startsWith("wdraw_refund_")
 
 export interface FrozenExitProgress {
   /** Refunded so far in this run. */

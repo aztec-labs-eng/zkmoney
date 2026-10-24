@@ -3,10 +3,16 @@
  * L1 wallet, which sends each refund itself. There is no amount to choose. The pieces below the
  * screen are exported so a two-route Withdraw can host the wallet route.
  */
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { isAddress, type Address, type Hex } from "viem"
-import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import { formatUnits, isAddress, type Address, type Hex } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import {
+  savingsValue,
+  useAccountContext,
+  useAztecContext,
+  useSavingsPosition,
+} from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -30,10 +36,17 @@ import {
   type L1ExitStage,
 } from "../deposit/sipaRecovery"
 import { ExitWalletRow } from "./ExitWalletRow"
-import { frozenExitRuntime, frozenExitSummary, runFrozenExit } from "./frozenExit"
+import {
+  frozenExitRuntime,
+  frozenSavingsRuntime,
+  recordFrozenRefund,
+  runFrozenExit,
+  type FrozenExitRuntime,
+} from "./frozenExit"
+import { scanFrozenFunds, useFrozenFunds, type FrozenFunds } from "./frozenFunds"
 import { usePortalFrozen } from "./portalFrozen"
 
-export type FrozenExitSummary = { refundable: bigint; waiting: bigint }
+/** Dollar figures: a Savings share at its price. */
 export type FrozenExitSent = { refunded: bigint; hashes: Hex[] }
 export type FrozenExitDone = FrozenExitSent & { left: bigint; to: Address }
 
@@ -49,34 +62,18 @@ export function FrozenExitScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
   // The build can freeze before its portal does, and refunds need the frozen portal.
   const portalFrozen = usePortalFrozen()
+  const { funds, failed, rescan } = useFrozenFunds()
+  const sharePrice = useSavingsPosition().position?.sharePrice
   const [destination, setDestination] = useState("")
-  const [summary, setSummary] = useState<FrozenExitSummary>()
-  const [scan, setScan] = useState(0)
-  const [scanFailed, setScanFailed] = useState(false)
   const [stage, setStage] = useState<L1ExitStage | "proving">()
   const [sent, setSent] = useState<FrozenExitSent>()
   const [done, setDone] = useState<FrozenExitDone>()
 
   const chain =
     obsidionWallet && obsidionAccount ? { wallet: obsidionWallet, account: obsidionAccount } : null
-
-  useEffect(() => {
-    if (!chain || !portalFrozen) return
-    let live = true
-    setSummary(undefined)
-    setScanFailed(false)
-    frozenExitRuntime(chain)
-      .then(frozenExitSummary)
-      .then((s) => live && setSummary(s))
-      .catch((e) => {
-        if (!live) return
-        setScanFailed(true)
-        showReportableError(e, "withdraw:frozen-scan")
-      })
-    return () => {
-      live = false
-    }
-  }, [chain?.wallet, chain?.account, portalFrozen, scan])
+  // Without a read price, a share counts at a dollar.
+  const shareUsd = (shares: bigint) =>
+    sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
 
   // The desktop helper page picks its account after the refund is proven, so the user names it and
   // the helper refuses any other payer.
@@ -88,15 +85,18 @@ export function FrozenExitScreen() {
     ? null
     : l1.account
   const screening = useScreenedAddress(to, "withdraw")
-  const ready = !!chain && !!to && screening.cleared && !!summary?.refundable
+  const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
+  const ready = !!chain && !!to && screening.cleared && refundable
   const home = () => navigate("/")
 
   const submit = async () => {
-    if (!chain || !to) return
+    if (!chain || !to || !funds) return
     setStage("proving")
     setSent(undefined)
+    const progress: FrozenExitSent = { refunded: 0n, hashes: [] }
+    // Savings with nothing refundable yet still has what waits.
+    let left = funds.savings && !funds.savings.refundable ? shareUsd(funds.savings.waiting) : 0n
     try {
-      const runtime = await frozenExitRuntime(chain, to)
       const channel = bridgeMode
         ? desktopBridgeChannel({
             destination: to,
@@ -107,22 +107,43 @@ export function FrozenExitScreen() {
             onStage: setStage,
           })
         : await injectedWalletChannel(config, { from: to, onStage: setStage })
-      const result = await runFrozenExit(runtime, channel, (progress) => {
-        setSent(progress)
-        setStage("proving")
-      })
-      setDone({
-        refunded: result.refunded,
-        hashes: result.hashes,
-        left: result.stranded + result.waiting,
-        to,
-      })
+      // Main first, then Savings, which pays out its own token.
+      const sources: Array<{
+        runtime: () => Promise<FrozenExitRuntime | undefined>
+        main: boolean
+      }> = [
+        { runtime: () => frozenExitRuntime(chain, to), main: true },
+        ...(funds.savings?.refundable
+          ? [{ runtime: () => frozenSavingsRuntime(chain, to), main: false }]
+          : []),
+      ]
+      for (const source of sources) {
+        const runtime = await source.runtime()
+        if (!runtime) continue
+        let before = 0n
+        const usd = (amount: bigint) => (source.main ? amount : shareUsd(amount))
+        const result = await runFrozenExit(runtime, channel, (batch) => {
+          const hash = batch.hashes[batch.hashes.length - 1]!
+          if (source.main)
+            void recordFrozenRefund({ hash, amount: batch.refunded - before, to }).catch((e) =>
+              console.warn("[frozen-exit] refund record failed:", e),
+            )
+          progress.refunded += usd(batch.refunded - before)
+          progress.hashes.push(hash)
+          before = batch.refunded
+          setSent({ ...progress, hashes: [...progress.hashes] })
+          setStage("proving")
+          void scanFrozenFunds(chain, true)
+        })
+        left += usd(result.stranded + result.waiting)
+      }
+      setDone({ ...progress, left, to })
     } catch (e) {
       if (!isWalletRejection(e))
         showReportableError(e, "withdraw:frozen-refund", { title: "Withdrawal stopped" })
-      setScan((n) => n + 1)
     } finally {
       setStage(undefined)
+      void scanFrozenFunds(chain, true)
     }
   }
 
@@ -147,16 +168,17 @@ export function FrozenExitScreen() {
         onDestination={setDestination}
         to={to}
         screening={screening}
-        amount={
+        status={
           !portalFrozen
             ? "Waiting for network"
-            : summary
-            ? usdAtomicFloor(summary.refundable)
-            : scanFailed
+            : funds
+            ? undefined
+            : failed
             ? "Couldn't find your funds"
             : "Finding your funds…"
         }
-        summary={summary}
+        funds={funds}
+        shareUsd={shareUsd}
       />
       {sent && (
         <>
@@ -166,10 +188,10 @@ export function FrozenExitScreen() {
           <HashRows hashes={sent.hashes} />
         </>
       )}
-      {scanFailed ? (
+      {failed ? (
         <PrimaryGradientButton
           title="Try again"
-          onClick={() => setScan((n) => n + 1)}
+          onClick={rescan}
           style={{ width: "100%", height: 48 }}
         />
       ) : connect ? (
@@ -221,10 +243,15 @@ export function FrozenWalletRoute(props: {
   onDestination: (value: string) => void
   to: Address | null
   screening: ReturnType<typeof useScreenedAddress>
-  amount: string
-  summary?: FrozenExitSummary
+  /** Shown in place of the figures while they are not read. */
+  status?: string
+  funds?: FrozenFunds
+  shareUsd: (shares: bigint) => bigint
 }) {
-  const { bridgeMode, destination, to, screening, summary } = props
+  const { bridgeMode, destination, to, screening, funds, shareUsd } = props
+  const savings = funds?.savings
+  const total = funds && funds.main.refundable + (savings ? shareUsd(savings.refundable) : 0n)
+  const waiting = funds && funds.main.waiting + (savings ? shareUsd(savings.waiting) : 0n)
   return (
     <>
       <div className="ww-frozen-exit__to">
@@ -260,18 +287,43 @@ export function FrozenWalletRoute(props: {
         />
       )}
       <div className="ww-frozen-exit__box">
-        <ConfirmationSheetDetailRow label="Amount to send" value={props.amount} />
-        {!!summary?.waiting && (
+        <ConfirmationSheetDetailRow
+          label="Amount to send"
+          value={props.status ?? usdAtomicFloor(total ?? 0n)}
+        />
+        {!!funds?.main.links && (
+          <ConfirmationSheetDetailRow
+            label="From payment links"
+            value={usdAtomicFloor(funds.main.links)}
+          />
+        )}
+        {!!savings?.refundable && (
+          <ConfirmationSheetDetailRow
+            label="From Savings"
+            value={`${shares(savings.refundable)} sUSDS`}
+          />
+        )}
+        {funds?.savingsFailed && (
+          <ConfirmationSheetDetailRow label="Savings" value="Couldn't check. Try again later." />
+        )}
+        {!!waiting && (
           <ConfirmationSheetDetailRow
             label="Not yet withdrawable"
-            value={usdAtomicFloor(summary.waiting)}
+            value={usdAtomicFloor(waiting)}
           />
         )}
         <ConfirmationSheetDetailRow label="Network fee" value="Gas in ETH, from your wallet" />
-        {summary && (
+        {funds && (
           <ConfirmationSheetDetailRow
             label="You'll receive"
-            value={usdAtomicFloor(summary.refundable)}
+            value={
+              [
+                ...(funds.main.refundable
+                  ? [`${usdAtomicFloor(funds.main.refundable)} in DAI`]
+                  : []),
+                ...(savings?.refundable ? [`${shares(savings.refundable)} sUSDS`] : []),
+              ].join(" + ") || usdAtomicFloor(0n)
+            }
           />
         )}
       </div>
@@ -373,6 +425,9 @@ export function FrozenExitDoneCard({
     </FrozenExitCard>
   )
 }
+
+/** sUSDS share count, to two decimals. */
+const shares = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS)).toFixed(2)
 
 function FrozenExitCard({ children }: { children: ReactNode }) {
   return (

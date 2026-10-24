@@ -9,6 +9,9 @@ const CUSTOM = { source: "settings", isDefault: false }
 const state = vi.hoisted(() => ({
   phone: true,
   frozen: false,
+  exitFunds: undefined as
+    | { main: { refundable: bigint; links: bigint; waiting: bigint } }
+    | undefined,
   fresh: false as boolean | undefined,
   navigate: vi.fn(),
   claimFragment: null as string | null,
@@ -240,6 +243,11 @@ vi.mock("../src/errors/errorModal", () => ({
   showReportableError: vi.fn(),
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
+vi.mock("../src/features/withdraw/frozenFunds", () => ({
+  useFrozenFunds: () => ({ funds: state.exitFunds, failed: false, rescan: vi.fn() }),
+  useLastFrozenFunds: () => state.exitFunds,
+  fundsLeft: (f: { refundable: bigint; waiting: bigint }) => f.refundable + f.waiting,
+}))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../src/ui/hooks", async (original) => ({
   ...(await original<typeof import("../src/ui/hooks")>()),
@@ -279,6 +287,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   state.claimFragment = null
   state.frozen = false
+  state.exitFunds = undefined
   state.inviteCode = "k7q2m9x"
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
@@ -950,5 +959,12 @@ describe("Home's Main figure", () => {
     state.arriving = { main: 0n, savings: 0n }
     await renderHome(false)
     expect(balance()).toBe("$30.68")
+  })
+
+  it("shows what the frozen portal still holds, not the refunded notes", async () => {
+    state.walletBalance = 11_352n * CENT
+    state.exitFunds = { main: { refundable: 2_949n * CENT, links: 0n, waiting: 1_000n * CENT } }
+    await renderHome(false)
+    expect(balance()).toBe("$39.49")
   })
 })
