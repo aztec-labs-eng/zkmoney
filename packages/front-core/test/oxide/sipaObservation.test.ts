@@ -1,16 +1,27 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
+import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  parseAbiItem,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem"
+import { MigrationExecutorAbi } from "@oxide/l1-contracts"
+import { isDirectMigrationDeposit } from "../../../sdk/src/services/sipaChain.js"
 
 const h = vi.hoisted(() => ({
   readPortalDeposits: vi.fn(),
   readTokenTransfers: vi.fn(),
   readSipaBalancesMany: vi.fn(),
+  isDirectMigrationDeposit: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", () => ({
   readPortalDeposits: h.readPortalDeposits,
   readTokenTransfers: h.readTokenTransfers,
   readSipaBalancesMany: h.readSipaBalancesMany,
+  isDirectMigrationDeposit: h.isDirectMigrationDeposit,
 }))
 
 import { observeSipas } from "../../src/oxide/sipaObservation"
@@ -50,10 +61,46 @@ const transfer = (from: Address, to: Address, txHash: Hex, value = 5n) => ({
   logIndex: 1,
 })
 
+const receiptLog = (address: Address, topics: Hex[], data: Hex) => ({
+  address,
+  topics,
+  data,
+  blockNumber: 900n,
+  transactionHash: `0x${"00".repeat(32)}` as Hex,
+  logIndex: 0,
+  blockHash: `0x${"00".repeat(32)}` as Hex,
+  transactionIndex: 0,
+  removed: false,
+})
+const sweepLog = (sipa: Address, index: bigint) =>
+  receiptLog(
+    sipa,
+    encodeEventTopics({ abi: [parseAbiItem("event Sweep(uint256 index, uint256 amount)")] }),
+    encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [index, 5n]),
+  )
+const migratedLog = (recipientCommitment: Hex, migrated: bigint) =>
+  receiptLog(
+    "0x00000000000000000000000000000000000000e2",
+    encodeEventTopics({
+      abi: MigrationExecutorAbi,
+      eventName: "Migrated",
+      args: { recipientCommitment },
+    }),
+    encodeAbiParameters(
+      [{ type: "uint8" }, { type: "uint256" }, { type: "address" }, { type: "uint256" }],
+      [1, migrated, zeroAddress, 0n],
+    ),
+  )
+/** A client whose transactions' receipts hold `logs`, by hash. */
+const receipts = (logs: Record<Hex, ReturnType<typeof receiptLog>[]>) => ({
+  getTransactionReceipt: vi.fn(async ({ hash }: { hash: Hex }) => ({ logs: logs[hash] ?? [] })),
+})
+
 beforeEach(() => {
   h.readPortalDeposits.mockReset().mockResolvedValue([])
   h.readTokenTransfers.mockReset().mockResolvedValue([])
   h.readSipaBalancesMany.mockReset().mockResolvedValue(new Map())
+  h.isDirectMigrationDeposit.mockReset().mockImplementation(isDirectMigrationDeposit)
 })
 
 describe("observeSipas", () => {
@@ -281,5 +328,69 @@ describe("observeSipas", () => {
 
     expect(observed.get(SIPA_A)!.balances).toBeUndefined()
     expect(observed.get(SIPA_A)!.sweeps).toHaveLength(1)
+  })
+
+  // A receipt is read once per deposit for good, so each case below uses its own transaction.
+  describe("a migration's direct deposit", () => {
+    const tx = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
+    const subjectA = { address: SIPA_A, commitment: COMMIT_A, fromBlock: 800n, inflows: false }
+    const observe = (client: object, subjects = [subjectA]) =>
+      observeSipas(client as never, { portals: [PORTAL], tokens: [DAI], head: HEAD, subjects })
+
+    it("is the sweep of the one tracked SIPA with its commitment, though that SIPA sent nothing", async () => {
+      h.readPortalDeposits.mockResolvedValue([deposit(COMMIT_A, 7n, tx(0xd1))])
+      const client = receipts({ [tx(0xd1)]: [migratedLog(COMMIT_A, 70n)] })
+
+      const { observed, strays } = await observe(client)
+      await observe(client)
+
+      expect(observed.get(SIPA_A)!.sweeps.map((s) => [s.index, s.amount])).toEqual([[7n, 70n]])
+      expect(observed.get(SIPA_A)!.recoveries).toEqual([])
+      expect(strays).toEqual([])
+      expect(client.getTransactionReceipt).toHaveBeenCalledOnce()
+    })
+
+    it("leaves an untracked SIPA's sweep under the same commitment in its transaction a stray", async () => {
+      const untracked = "0x00000000000000000000000000000000000000cc" as Address
+      h.readPortalDeposits.mockResolvedValue([
+        deposit(COMMIT_A, 7n, tx(0xd2)),
+        { ...deposit(COMMIT_A, 8n, tx(0xd2)), logIndex: 1 },
+      ])
+      const client = receipts({ [tx(0xd2)]: [sweepLog(untracked, 8n), migratedLog(COMMIT_A, 70n)] })
+
+      const { observed, strays } = await observe(client)
+
+      expect(observed.get(SIPA_A)!.sweeps.map((s) => s.index)).toEqual([7n])
+      expect(strays.map((d) => d.index)).toEqual([8n])
+    })
+
+    it("is a stray when several tracked SIPAs share its commitment", async () => {
+      h.readPortalDeposits.mockResolvedValue([deposit(COMMIT_A, 7n, tx(0xd3))])
+      const client = receipts({ [tx(0xd3)]: [migratedLog(COMMIT_A, 70n)] })
+
+      const { observed, strays } = await observe(client, [
+        subjectA,
+        { ...subjectA, address: SIPA_B },
+      ])
+
+      expect(observed.get(SIPA_A)!.sweeps).toEqual([])
+      expect(observed.get(SIPA_B)!.sweeps).toEqual([])
+      expect(strays.map((d) => d.index)).toEqual([7n])
+      expect(client.getTransactionReceipt).not.toHaveBeenCalled()
+    })
+
+    it("fails the observation while its transaction cannot be read, and reads it on the next pass", async () => {
+      h.readPortalDeposits.mockResolvedValue([deposit(COMMIT_A, 7n, tx(0xd4))])
+      const client = receipts({ [tx(0xd4)]: [migratedLog(COMMIT_A, 70n)] })
+      client.getTransactionReceipt.mockRejectedValueOnce(new Error("rpc down"))
+
+      // As a stray it would be left behind once the cursor moves past it.
+      await expect(observe(client)).rejects.toThrow("rpc down")
+
+      const next = await observe(client)
+      expect(next.observed.get(SIPA_A)!.sweeps.map((s) => s.index)).toEqual([7n])
+      expect(next.strays).toEqual([])
+      expect(client.getTransactionReceipt).toHaveBeenCalledTimes(2)
+    })
   })
 })

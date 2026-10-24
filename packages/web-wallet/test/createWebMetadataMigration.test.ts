@@ -14,6 +14,13 @@ const h = vi.hoisted(() => ({
   readSavingsVault: vi.fn(),
   savingsValue: vi.fn(),
 }))
+const passkey = vi.hoisted(() => {
+  const sign = vi.fn(async (..._args: unknown[]) => "assertion")
+  class WebAuthnAlphaAuthProvider {
+    signChallenge = sign
+  }
+  return { sign, WebAuthnAlphaAuthProvider }
+})
 
 vi.mock("@obsidion/front-core", () => ({
   createMetadataMigrationSession: h.session,
@@ -34,6 +41,7 @@ vi.mock("@obsidion/sdk", () => ({
     }
   },
   frozenRuntimeFromSourceGeneration: h.fromGeneration,
+  WebAuthnAlphaAuthProvider: passkey.WebAuthnAlphaAuthProvider,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", oxideProfile: { portal: "0xcurrent" } }),
@@ -73,15 +81,24 @@ const { createWebMetadataMigration } = await import(
   "../src/features/migration/createWebMetadataMigration"
 )
 
-const account = { getAddress: () => "0xacct" } as never
+const auth = { provider: undefined as unknown }
+const account = { getAddress: () => "0xacct", getAuthProvider: () => auth.provider } as never
 const current = { portal: "0xcurrent", rollupVersion: "7" } as never
 const historic = { portal: "0xv5portal", rollupVersion: "5", l2Token: "0xsource-token" } as never
+const migration = { executor: "0xmigration-executor", subsidy: "0xsubsidy", payoutToken: "0xdai" }
 const context = {
   destination: { portal: "0xdestportal", operationExecutor: "0xexecutor" },
   registered: {},
-} as never
+  migration,
+}
+/** The saved-approval wrapper; it marks each challenge it passes on. */
+const savedRefundSigner = vi.fn(
+  (sign: (challenge: Buffer, opts?: unknown) => Promise<unknown>) =>
+    (challenge: Buffer, opts?: unknown) =>
+      sign(Buffer.concat([Buffer.from("saved:"), challenge]), opts),
+)
 
-async function sourceFor(destination = current) {
+async function sourceFor(destination = current, sourceContext: object = context) {
   await createWebMetadataMigration({
     wallet: {} as never,
     account,
@@ -91,12 +108,13 @@ async function sourceFor(destination = current) {
     current: destination,
   })
   const { source } = h.session.mock.calls[0]![0]
-  return source(context, "batches")
+  return source(sourceContext, "batches", savedRefundSigner)
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   h.session.mockResolvedValue("session")
+  auth.provider = new passkey.WebAuthnAlphaAuthProvider()
 })
 
 describe("createWebMetadataMigration — a source of another Aztec generation", () => {
@@ -119,17 +137,16 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
     await expect(call.depositDescriptors()).resolves.toEqual([])
   })
 
-  it("refunds through the generation's runtime into the destination's executor", async () => {
+  it("refunds through the generation's runtime to the destination's migration executor", async () => {
     await sourceFor()
     expect(h.historicTokenContext).not.toHaveBeenCalled()
     expect(h.localSource).not.toHaveBeenCalled()
     const call = refundRuntime.mock.calls[0]![0] as {
       tuple: unknown
-      tipRecipient: string
       depositDescriptors: () => Promise<unknown>
     }
     expect(call.tuple).toBe(historic)
-    expect(call.tipRecipient).toBe("0xexecutor")
+    expect(call).not.toHaveProperty("tipRecipient")
     await expect(call.depositDescriptors()).resolves.toEqual(["d"])
     expect(h.sweptDeposits.mock.calls[0]![0].chain).toEqual({
       kind: "generation",
@@ -139,7 +156,35 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
       batches: "batches",
       destinationAsset: "0xdai",
       runtime: { converted: runtime },
+      migration,
     })
+    expect(h.session.mock.calls[0]![0]).toMatchObject({ sourcePortal: "0xv5portal" })
+  })
+
+  it("signs each refund with the account's passkey through the saved approvals", async () => {
+    await sourceFor()
+    const call = refundRuntime.mock.calls[0]![0] as {
+      signRefund(challenge: Uint8Array): Promise<unknown>
+    }
+    expect(savedRefundSigner).toHaveBeenCalledOnce()
+    await expect(call.signRefund(new Uint8Array([1, 2]))).resolves.toBe("assertion")
+    expect(passkey.sign).toHaveBeenCalledWith(
+      Buffer.concat([Buffer.from("saved:"), Buffer.from([1, 2])]),
+      undefined,
+    )
+  })
+
+  it("refuses an account whose refunds no passkey approves", async () => {
+    auth.provider = {}
+    await expect(sourceFor()).rejects.toThrow("approved with the account's passkey")
+    expect(refundRuntime).not.toHaveBeenCalled()
+  })
+
+  it("still reads the old version when the destination lists no migration executor for it", async () => {
+    const { migration: _, ...withoutExecutor } = context
+    await sourceFor(current, withoutExecutor)
+    expect(h.frozenSource).toHaveBeenCalledTimes(1)
+    expect(h.frozenSource.mock.calls[0]![0]).not.toHaveProperty("migration")
   })
 })
 
@@ -155,8 +200,18 @@ describe("createWebMetadataMigration — a source this release reads", () => {
       teeSigner: "tee",
       source: { tuple: historic, tokenService: "ts" },
       sourceChain: chain,
+      migration,
     })
     expect(h.frozenSource).not.toHaveBeenCalled()
+  })
+
+  it("still reads the old version when the destination lists no migration executor for it", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
+    h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
+    h.localSource.mockResolvedValue("local")
+    const { migration: _, ...withoutExecutor } = context
+    await expect(sourceFor(current, withoutExecutor)).resolves.toBe("local")
+    expect(h.localSource.mock.calls[0]![0]).not.toHaveProperty("migration")
   })
 })
 

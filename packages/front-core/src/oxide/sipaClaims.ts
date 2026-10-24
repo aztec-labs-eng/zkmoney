@@ -1015,6 +1015,7 @@ function sweepsOf(scan: DueScan): PassSweep[] {
       ...(pending.grossAmount && pending.fundingToken
         ? { funding: { token: pending.fundingToken, gross: BigInt(pending.grossAmount) } }
         : {}),
+      ...(pending.direct ? { direct: true as const } : {}),
     })
   }
   return sweeps.sort((a, b) =>
@@ -1541,6 +1542,7 @@ async function scanOne(due: DueScan): Promise<void> {
       ...(swept?.gross === undefined
         ? {}
         : { grossAmount: swept.gross.toString(), fundingToken: swept.token.address }),
+      ...(sweep.direct ? { direct: true as const } : {}),
     })
   }
 
@@ -1611,6 +1613,7 @@ async function scanOne(due: DueScan): Promise<void> {
     // sweep keeps the fee a pass already saved for it, since the owner may reprice the row before
     // the claim.
     const rowFee = async (row: SipaRow) => {
+      if (sweep.direct) return "0"
       const stored = deps.store.get(sipaAddress) ?? record
       if (
         stored?.inboxIndex === indexKey &&

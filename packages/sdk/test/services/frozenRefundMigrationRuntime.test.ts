@@ -75,8 +75,6 @@ function runtime(over: Record<string, unknown> = {}) {
     owner,
     depositMetadata: { ownerAddressPreimage: { address: owner.address } },
     depositDescriptors: vi.fn(async () => [descriptor(1)]),
-    executor: address,
-    tipRecipient: address,
     ...over,
   }
   return { runtime: new FrozenRefundMigrationRuntime(options as never), options }
@@ -132,17 +130,24 @@ describe("FrozenRefundMigrationRuntime", () => {
       undefined,
       { from: NO_FROM, additionalScopes: [a.owner.address] },
     )
-    const recipient = EthAddress.random().toString()
-    await r.build({ kind: "escrow-note", ids: [new Fr(11).toString()] }, recipient, 1n)
+    const executorCall = {
+      executor: EthAddress.random(),
+      userPayload: Buffer.alloc(64, 1),
+      relayerPayload: Buffer.alloc(20),
+    }
+    await r.build({ kind: "escrow-note", ids: [new Fr(11).toString()] }, executorCall)
     expect(h.buildNotesRefund).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ owner: a.owner, resolveSpendMetadata: a.resolveSpendMetadata }),
+      expect.objectContaining({
+        executorCall,
+        owner: a.owner,
+        resolveSpendMetadata: a.resolveSpendMetadata,
+      }),
     )
     await expect(
       r.build(
         { kind: "escrow-note", ids: [new Fr(11).toString(), new Fr(12).toString()] },
-        recipient,
-        1n,
+        executorCall,
       ),
     ).rejects.toThrow("A frozen refund selection spans payment links")
   })

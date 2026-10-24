@@ -16,10 +16,13 @@ import {
   type FrozenRefundCandidate,
 } from "../../../sdk/src/services/FrozenMetadataMigrationSource.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
+import { computeStealthRecipientHash } from "../../../sdk/src/services/sipaStealth.js"
 import { selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import type { ExecutorCall } from "@oxide/oxide-lib/executor.js"
+import { decodeMigrationPayload } from "@oxide/oxide-lib/migration_executor.js"
 
 // Real wallet codecs, record update, bootstrap assembly, source adapter and durable driver. Contract
 // responses, the record update's L1 result and source proofs are synthetic.
@@ -58,7 +61,8 @@ const UNIT = 10n ** 17n
 const token = addr(50),
   depositSipa = addr(61),
   sourcePortal = addr(70),
-  depositSubsidy = addr(71)
+  depositSubsidy = addr(71),
+  migration = { executor: addr(74), subsidy: addr(75), payoutToken: token }
 
 function fixture() {
   const destination = {
@@ -117,11 +121,6 @@ function fixture() {
           return state.hash
         case "predictSIPA":
           return depositSipa
-        // The table routes every intent to the destination portal; a metadata update tips more.
-        case "rowFor":
-          return [destination.portal, addr(0), 0n, args?.[1] === 3 ? 5n : 2n]
-        case "TX_AMOUNT_CAP":
-          return 10n ** 30n
         // The deposit subsidy deploys and sweeps the SIPA it derives from these.
         case "PORTAL":
           return destination.portal
@@ -191,7 +190,7 @@ function fixture() {
       maxBatchAmount: 1000n * UNIT,
       candidates: candidates.filter((c) => !spent.has(c.id)),
     })),
-    build: vi.fn(async ({ ids }, _recipient, _tip) => ({
+    build: vi.fn(async ({ ids }, _executorCall: ExecutorCall) => ({
       amount: BigInt(candidates.find((c) => c.id === ids[0])!.amount),
       operation: {
         target: EthAddress.fromString(sourcePortal),
@@ -209,6 +208,7 @@ function fixture() {
   const makeSource = () =>
     new FrozenMetadataMigrationSource({
       runtime,
+      migration,
       destinationAsset: token,
       client,
       wallet,
@@ -286,6 +286,7 @@ function fixture() {
     signRecordUpdate,
     readContract,
     wallet,
+    user,
   }
 }
 
@@ -297,7 +298,7 @@ beforeEach(() => {
 })
 
 describe("inter-rollup wallet behavior against a synthetic future destination", () => {
-  it("restarts through the record update, subscription and ordinary deposits", async () => {
+  it("restarts through the record update, subscription and direct deposits", async () => {
     const f = fixture()
     let { controller } = f
     // What the quote says moves is what the run refunds below: both notes.
@@ -308,10 +309,17 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(f.signRecordUpdate).toHaveBeenCalledTimes(1)
     expect(f.signRecordUpdate).toHaveBeenCalledWith(expect.any(String), zeroHash)
-    // Both batches are proven before anything is sent, each to its own deposit address.
+    // Both batches are proven to the migration executor before anything is sent, each under its own
+    // deposit address's commitment, with no tip.
     expect(f.runtime.build).toHaveBeenCalledTimes(2)
-    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["first"] }, depositSipa, 0n)
-    expect(f.runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["last"] }, depositSipa, 0n)
+    const proven = vi.mocked(f.runtime.build).mock.calls.map(([{ ids }, call]) => {
+      expect(call.executor.toString()).toBe(migration.executor)
+      const payload = decodeMigrationPayload(call.userPayload)
+      expect(payload.relayerTip).toBe(0n)
+      return [ids[0], payload.recipientCommitment.toString()]
+    })
+    expect(proven.map(([id]) => id).sort()).toEqual(["first", "last"])
+    expect(new Set(proven.map(([, commitment]) => commitment)).size).toBe(2)
     const { update } = JSON.parse(
       JSON.parse(controller.getSnapshot()!.plan!).recordUpdate,
       (_, v) => (v && typeof v === "object" && "bigint" in v ? BigInt(v.bigint) : v),
@@ -361,17 +369,18 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     chain.recurring = true
     await controller.advance()
     expect(controller.getSnapshot()?.phase).toBe("recovering")
-    // Each batch: its refund, its deposit address's event, and the address's deploy-and-sweep.
+    // Each batch: its refund through the migration subsidy, and its deposit address's event. The
+    // executor deposits under the address's commitment, so nothing deploys or sweeps the address.
     expect(f.sends).toHaveLength(4)
     for (const send of f.sends.slice(2)) {
       expect(send.calls.map((call: any) => call.name)).toEqual([
         expect.stringContaining("broadcast_l1_operation"),
         "notify_sipa_recipient",
-        expect.stringContaining("broadcast_l1_operation"),
       ])
-      expect(send.calls[0].args[0].toString()).toBe(sourcePortal)
+      expect(send.calls[0].args[0].toString()).toBe(migration.subsidy)
       expect(send.calls[1].args[2]).toBe(true)
-      expect(send.calls[2].args[0].toString()).toBe(depositSubsidy)
+      const announced = await computeStealthRecipientHash(send.calls[1].args[1], f.user)
+      expect(proven.map(([, commitment]) => commitment)).toContain(announced.toString())
     }
     expect(chain.sponsor).toHaveBeenCalledTimes(2)
     expect(f.signRecordUpdate).toHaveBeenCalledTimes(1)
@@ -414,12 +423,9 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(JSON.parse(f.controller.getSnapshot()!.plan!).recordUpdate).toBeUndefined()
   })
 
-  it("holds every batch to the ordinary deposit fee, migrated or not", async () => {
-    // Ordinary fee 2, read on chain: no local migration record exists.
+  it("moves a batch of one unit, migrated or not, reading no deposit fee", async () => {
     const f = fixture()
-    f.candidates.splice(0, 2, { id: "deposit", amount: String(2n), kind: "frozen-deposit" })
-    expect(await f.service.movable()).toBe(false)
-    f.candidates[0]!.amount = String(3n)
+    f.candidates.splice(0, 2, { id: "deposit", amount: String(1n), kind: "frozen-deposit" })
     expect(await f.service.movable()).toBe(true)
     f.state.hash = userRecordStateHash(f.options.record)
     chain.recurring = true

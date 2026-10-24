@@ -7,6 +7,7 @@ import type { Address, PublicClient } from "viem"
 import type { MetadataDestination } from "./metadataMigration.js"
 import {
   assertSubsidySweepsSipa,
+  buildSipaBroadcast,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
   type SipaOperationBroadcaster,
@@ -105,4 +106,28 @@ export async function migrationDepositCalls(
   return (await Promise.all(interactions.map((call) => call.request()))).flatMap(
     (payload) => payload.calls,
   )
+}
+
+/**
+ * The call that announces `resolved` to its recipient alone: a migration deposits into the portal under the
+ * address's commitment, so the address is never funded or swept, and the notification is how every device finds the
+ * deposit.
+ */
+export async function migrationNotificationCalls(
+  c: MigrationDestinationContext,
+  resolved: SelfResolvedSipa,
+): Promise<FunctionCall[]> {
+  const { sipaArgs, intent, resolution } = resolved
+  const [notify] = buildSipaBroadcast(
+    c.token,
+    c.broadcaster,
+    {
+      recipient: c.recipient,
+      sharedSecretSalt: resolution.messageSecret,
+      resweepable: sipaArgs.resweepable,
+      intentHash: intent.intentHash,
+    },
+    [],
+  )
+  return (await notify!.request()).calls
 }

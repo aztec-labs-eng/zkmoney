@@ -191,21 +191,17 @@ export async function startV5Bundle(o: {
           tupleHere(tuple),
         ) as Promise<{ notes: string; deposits: number; waiting: number } | undefined>,
       /** The session's refund runtime, called across the page boundary with plain data only. */
-      refundRuntime: async (
-        tuple: OxideEnvTuple,
-        tipRecipient: string,
-      ): Promise<SourceRefundRuntime> => {
+      refundRuntime: async (tuple: OxideEnvTuple): Promise<SourceRefundRuntime> => {
         const identity = await page.evaluate(
-          async ({ tuple, tipRecipient }) => {
+          async ({ tuple }) => {
             const w = globalThis as PageWindow
             w.v5.runtime = await w.v5.session.refundRuntime({
               tuple,
-              tipRecipient,
               depositDescriptors: () => w.v5Deposits(),
             })
             return w.v5.runtime.identity as string
           },
-          { tuple: tupleHere(tuple), tipRecipient },
+          { tuple: tupleHere(tuple) },
         )
         const call = <T>(method: string, args: unknown[]) =>
           page.evaluate(
@@ -216,8 +212,7 @@ export async function startV5Bundle(o: {
           identity,
           validate: (asset) => call("validate", [asset]),
           candidates: (opts) => call("candidates", [opts]),
-          build: (selection, recipient, relayerTip) =>
-            call("build", [selection, recipient, relayerTip]),
+          build: (selection, executorCall) => call("build", [selection, executorCall]),
           refunded: (ids) => call("refunded", [ids]),
         }
       },

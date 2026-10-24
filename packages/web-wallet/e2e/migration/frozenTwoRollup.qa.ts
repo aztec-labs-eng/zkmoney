@@ -99,7 +99,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const emptyPage = await emptyContext.newPage()
     forwardBrowserProblems(emptyPage, "empty")
     const emptyAuthenticator = await addVirtualAuthenticator(emptyContext, emptyPage)
-    // The least the chain takes, so the registration leaves nothing a refund could move.
+    // The least the chain takes: the registration leaves only cents.
     await onboard(emptyPage, emptyHandle, 2_400_000, {
       fund: async (address) =>
         fundSipaAddress(
@@ -107,10 +107,9 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
           await signedRegistrationFloor(await storedRegistrationTerms(emptyPage)),
         ),
     })
-    // What the registration leaves stays as notes no frozen refund batch can afford: nothing on A
-    // can move.
     await pollBalance(emptyPage, 240_000).toBeGreaterThan(0.01)
-    stamp(`onboarded the empty account @${emptyHandle}, $${await walletBalance(emptyPage)} left`)
+    const emptyOnA = await walletBalance(emptyPage)
+    stamp(`onboarded the small account @${emptyHandle}, $${emptyOnA} left`)
     // An ordinary SIPA deposit nothing spends before the freeze: it refunds as a frozen deposit.
     run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
       AZTEC_NODE_URL: SOURCE_NODE,
@@ -126,7 +125,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       moreSipas.push(sipaFunded(`fund-sipa-${n}`))
     }
     stamp(`two more deposits swept on A from ${moreSipas.join(", ")}`)
-    // OX-2003: a deposit too small for any refund batch stays on A.
+    // A deposit worth cents: with no fee to clear, it moves like the others.
     run("fund-sipa-tiny", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 0.3`, {
       AZTEC_NODE_URL: SOURCE_NODE,
     })
@@ -190,7 +189,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await page.addInitScript(approvalGate, {
       refuseNth: process.env.QA_REFUSE_SECOND === "1" ? 2 : 0,
       // Closes the dialog as the last approval is given, while its proof is still building.
-      closeAfterNth: process.env.QA_CLOSE_PREPARING === "1" ? 6 : 0,
+      closeAfterNth: process.env.QA_CLOSE_PREPARING === "1" ? 7 : 0,
       holdAfterNth: process.env.QA_RELOAD_PREPARING === "1" ? 2 : 0,
     })
     await page.goto("/")
@@ -225,7 +224,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     console.log(`[qa] modal: ${shown.slice(0, 600)}`)
     await page.screenshot({ path: logPath("modal-before.png") })
     // OX-2000, OX-2159: Home counts the notes, every deposit and the open link (OX-1985) on A; the
-    // sheet names the tiny deposit apart and shows neither a fee nor the amount.
+    // sheet shows neither a fee nor the amount, and nothing apart.
     const [sweep] = await sweeps(l1, fundedSipa)
     const moreSweeps = await Promise.all(
       moreSipas.map(async (sipa) => (await sweeps(l1, sipa))[0]!),
@@ -248,12 +247,11 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .toBeLessThan(0.02)
     expect(shown).not.toMatch(/Amount\s*\$/)
     expect(shown).not.toContain("network fees")
-    const tinyLine = `$${dai(tinySweep!.args.amount!).toFixed(2)} too small to move`
-    expect(shown).toContain(`Also there: ${tinyLine}`)
-    // OX-2138: the sheet names the approvals: the consent, the notes and each of the four deposits.
-    // The link's refund asks none.
+    expect(shown).not.toContain("too small to move")
+    // OX-2138: the sheet names the approvals: the record update, the notes and each of the five
+    // deposits. The link's refund asks none.
     const approvalsShown = Number(shown.match(/Approvals\s*(\d+)/)?.[1])
-    expect(approvalsShown).toBe(6)
+    expect(approvalsShown).toBe(7)
 
     // The leave guard: leaving asks first only while the run binds the tab.
     const leavePrompts: string[] = []
@@ -395,8 +393,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
             ) {
               continued = true
               stamp(`refused: ${await alert.first().textContent()}`)
-              // The consent is saved: the notes' approval is the second of six.
-              await modal.getByRole("button", { name: "Continue approving (2 of 6)" }).click()
+              // The record update's approval is saved: the notes' approval is the second of seven.
+              await modal.getByRole("button", { name: "Continue approving (2 of 7)" }).click()
               return now
             }
             if (await alert.count()) return `alert: ${await alert.first().textContent()}`
@@ -423,11 +421,11 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // The tab is bound until every batch is sent, and free after.
     expect(checks.arrivingReload).toEqual({ leave: 0 })
     if (process.env.QA_RELOAD_PREPARING === "1")
-      expect(checks.preparingReload).toEqual({ leave: 1, label: "Continue approving (3 of 6)" })
+      expect(checks.preparingReload).toEqual({ leave: 1, label: "Continue approving (3 of 7)" })
     if (process.env.QA_CLOSE_PREPARING === "1")
       expect(checks.closed).toEqual({ phase: "preparing", bootstrapTx: undefined })
     expect(await approvals()).toEqual({
-      granted: 6,
+      granted: 7,
       refused: process.env.QA_REFUSE_SECOND === "1" ? 1 : 0,
     })
     await page.screenshot({ path: logPath("modal-after.png") })
@@ -438,9 +436,13 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     )
 
     await navigateTo(page, "Home")
-    // The notes, about $80, the four $10 deposits and the $20 link, less the deposit fees.
-    await pollBalance(page, 1_200_000).toBeGreaterThan(119)
-    stamp("balance on B")
+    // Everything A held arrives on B. `onA` adds a rounded read, so the two may differ by a cent.
+    await expect
+      .poll(async () => Math.round(Math.abs((await walletBalance(page)) - onA) * 100), {
+        timeout: 1_200_000,
+      })
+      .toBeLessThanOrEqual(1)
+    stamp("balance on B equals A's")
     // With the upgrade done, and the wallet past its last check, Send opens.
     await expect(page.getByTestId("upgrade-banner")).toHaveCount(0, { timeout: 600_000 })
     await navigateTo(page, "Send")
@@ -450,17 +452,17 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     stamp("Send opens once the upgrade is done")
     const portalA = oxideManifestEntries(JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")))[0]!
       .portal as Address
+    const refundLogs = (flow?: number) =>
+      l1.getLogs({
+        address: portalA,
+        event: parseAbiItem(
+          "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
+        ),
+        args: flow === undefined ? {} : { flow },
+        fromBlock: 0n,
+      })
     const refunds = async (flow: number) =>
-      (
-        await l1.getLogs({
-          address: portalA,
-          event: parseAbiItem(
-            "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
-          ),
-          args: { flow },
-          fromBlock: 0n,
-        })
-      ).map((log) => log.args.executionAmount)
+      (await refundLogs(flow)).map((log) => log.args.executionAmount)
     const noteRefunds = await refunds(FROZEN_NOTES_REFUND)
     const frozenRefunds = await refunds(FROZEN_DEPOSIT_REFUND)
     const unprocessedRefunds = await refunds(UNPROCESSED_DEPOSIT_REFUND)
@@ -468,7 +470,45 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     stamp(`frozen-deposit refunds on A: ${frozenRefunds.join(", ")}`)
     stamp(`unprocessed-deposit refunds on A: ${unprocessedRefunds.join(", ")}`)
     // The portal refunds each deposit's credited amount, which its sweep logged.
-    for (const amount of frozenAmounts) expect(frozenRefunds).toContain(amount)
+    for (const amount of [...frozenAmounts, tinySweep!.args.amount!])
+      expect(frozenRefunds).toContain(amount)
+    // Every refund pays B's migration executor, which deposits it straight into B.
+    const migration = Object.values(
+      entryB.features as Record<string, { project: string; contracts: Record<string, string> }>,
+    ).find((feature) => feature.project === "migration")!
+    const executors = new Set(
+      (await refundLogs()).map((log) => log.args.executor!.toLowerCase()),
+    )
+    expect([...executors]).toEqual([migration.contracts.migrationExecutor!.toLowerCase()])
+    // In base units, B's executor deposited exactly what A refunded, with no fee or tip, and the
+    // account's balance on B holds all of it.
+    const sum = (amounts: bigint[]) => amounts.reduce((a, b) => a + b, 0n)
+    const refunded = async () => sum((await refundLogs()).map((log) => log.args.executionAmount!))
+    const balanceOnB = async (p: Page) => {
+      const records = await readAccountStorage<
+        Record<string, { scope: string; tokenAddress: string; balance: string }>
+      >(p, "@obsidion/balances/records")
+      const record = Object.values(records ?? {}).find(
+        (r) =>
+          !r.scope.includes("/old/") &&
+          r.tokenAddress.toLowerCase() === (entryB.l2Token as string).toLowerCase(),
+      )
+      return record && BigInt(record.balance)
+    }
+    const expectParity = async () => {
+      const migrated = await l1.getLogs({
+        address: migration.contracts.migrationExecutor as Address,
+        event: parseAbiItem(
+          "event Migrated(uint8 flow, bytes32 indexed recipientCommitment, uint256 migrated, address tipRecipient, uint256 relayerTip)",
+        ),
+        fromBlock: 0n,
+      })
+      expect(sum(migrated.map((log) => log.args.migrated!))).toBe(await refunded())
+      expect(migrated.every((log) => log.args.relayerTip === 0n)).toBe(true)
+    }
+    await expectParity()
+    const movedFromA = await refunded()
+    await expect.poll(() => balanceOnB(page), { timeout: 600_000 }).toBe(movedFromA)
     expect(unprocessedRefunds).toEqual([unprocessedSweep.args.amount])
     // OX-1985: the open link's escrow refunds its note in a batch of its own.
     expect(noteRefunds).toContain(LINK_AMOUNT)
@@ -477,12 +517,12 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await navigateTo(page, "Activity")
     const upgradeRow = page.getByRole("button", { name: "Open upgrade details" })
     await expect(upgradeRow).toHaveCount(1)
-    await expect(upgradeRow).toContainText("6 transfers", { timeout: 600_000 })
+    await expect(upgradeRow).toContainText("7 transfers", { timeout: 600_000 })
     await upgradeRow.click()
-    await expect(page.getByTestId("upgrade-legs").getByRole("button")).toHaveCount(6)
+    await expect(page.getByTestId("upgrade-legs").getByRole("button")).toHaveCount(7)
     await page.screenshot({ path: logPath("upgrade-legs.png") })
     await page.keyboard.press("Escape")
-    stamp("one Upgrade row with its six batches")
+    stamp("one Upgrade row with its seven batches")
 
     await page.reload()
     const bell = page.getByRole("button", { name: "Notifications" })
@@ -490,36 +530,12 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await page.waitForTimeout(60_000)
     await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
     stamp("no prompt after reload")
-    // OX-2003: only the tiny deposit is left, as a notification that opens the dialog's list.
-    await expect
-      .poll(() => residualsRow(page), { timeout: 300_000 })
-      .toMatchObject({
-        description: tinyLine,
-      })
-    await bell.click()
-    await page.locator(".ww-notifications__row", { hasText: tinyLine }).click()
-    const list = page.getByTestId("migration-residuals-modal")
-    await expect(list).toContainText("can't be moved now")
-    // Past the sheet's entry animation.
-    await page.waitForTimeout(1_000)
-    await page.screenshot({ path: logPath("residuals-list.png") })
-    // The text button, not the corner ✕ of the same name.
-    await list.getByRole("button", { name: "Close" }).last().click()
-    await page.reload()
-    await unlockIfLocked(page, bell, 240_000)
-    await expect
-      .poll(
-        async () => {
-          const row = await residualsRow(page)
-          return row && { description: row.description, dismissed: row.dismissedAt !== undefined }
-        },
-        { timeout: 300_000 },
-      )
-      .toEqual({ description: tinyLine, dismissed: false })
-    stamp("the tiny deposit's row opens the list and survives a reload")
+    // Nothing is left on A to report.
+    expect(await residualsRow(page)).toBeUndefined()
+    stamp("nothing left on A")
 
-    // OX-2061: the empty account signs in on rollup 2, is asked to upgrade to keep its tag, and the
-    // upgrade finishes on its one approval, with no deposit and no further click.
+    // The small account signs in on rollup 2: with no fee to clear, the cents its registration left
+    // move too, on two approvals (the record update and its notes) and no further click.
     stops.push(declineAnalytics(emptyPage))
     await emptyPage.goto("/")
     const emptyModal = emptyPage.getByTestId("migration-detected-modal")
@@ -531,24 +547,15 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     if (await emptyLogIn.isVisible()) await emptyLogIn.click()
     await signInAsListed(emptyPage, emptyHandle)
     await approveAgainIfAsked(emptyPage, emptyBanner, stamp)
-    await expect(emptyBanner).toContainText("Upgrade to keep your tag", { timeout: 600_000 })
+    await expect(emptyBanner).toContainText("Faster zk.money available", { timeout: 600_000 })
     await openUpgrade(emptyPage)
-    await expect(emptyModal).toContainText("Upgrade to keep your tag", { timeout: 600_000 })
-    await expect(emptyModal).toContainText("Your tag moves to the new version with you.")
-    // The consent is the upgrade's one approval.
-    await expect(emptyModal).toContainText(/Approvals\s*1/)
+    await expect(emptyModal).toContainText(/Approvals\s*2/, { timeout: 600_000 })
     await expect(emptyModal).not.toContainText("Deposit")
-    await emptyPage.screenshot({ path: logPath("empty-registration.png") })
-    await emptyModal.getByRole("button", { name: "Maybe later" }).click()
-    // Every action asks for the upgrade first (Figma 12709:37036).
-    await navigateTo(emptyPage, "Send")
-    await expect(emptyModal).toContainText("Upgrade to send", { timeout: 300_000 })
-    await expect(emptyModal).toContainText("Your tag moves to the new version with you.")
-    await expect(emptyPage).not.toHaveURL(/\/send$/)
-    stamp("the empty account's Send asks it to upgrade to keep its tag")
+    await expect(emptyModal).not.toContainText("too small to move")
+    await emptyPage.screenshot({ path: logPath("small-upgrade.png") })
     const emptyPromptsBefore = await assertionCount(emptyAuthenticator)
     await emptyModal.getByRole("button", { name: "Upgrade now" }).click()
-    stamp("clicked Upgrade now with nothing to deposit")
+    stamp("the small account clicked Upgrade now")
     const emptyPhase = async () => {
       const [record] = Object.entries(await walletEntries(emptyPage)).filter(
         ([key]) =>
@@ -569,8 +576,16 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
         { timeout: 1_800_000, intervals: CHAIN_READ_POLL.intervals },
       )
       .toBe("done")
-    expect((await assertionCount(emptyAuthenticator)) - emptyPromptsBefore).toBe(1)
-    stamp("the empty account's upgrade finished on one approval, with no further click")
+    expect((await assertionCount(emptyAuthenticator)) - emptyPromptsBefore).toBe(2)
+    await navigateTo(emptyPage, "Home")
+    await expect
+      .poll(async () => walletBalance(emptyPage), { timeout: 1_200_000 })
+      .toBe(emptyOnA)
+    await expectParity()
+    await expect
+      .poll(() => balanceOnB(emptyPage), { timeout: 600_000 })
+      .toBe((await refunded()) - movedFromA)
+    stamp("the small account's upgrade finished on two approvals, its cents on B")
 
     if (process.env.QA_PAUSE) await page.pause()
   } finally {

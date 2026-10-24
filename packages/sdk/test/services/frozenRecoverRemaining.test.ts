@@ -1,30 +1,40 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
+import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 
 const chain = vi.hoisted(() => ({
   draws: [] as { day: number; nonce: number }[],
   next: 0,
   received: vi.fn(async () => false),
-}))
-vi.mock("../../src/services/metadataMigration.js", async (original) => ({
-  ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
-  readOrdinaryDepositFee: async () => 2n,
+  depositCalls: vi.fn(async () => [{ sweep: true }]),
+  sent: [] as unknown[][],
 }))
 vi.mock("../../src/services/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => chain.draws.shift() ?? { day: 1, nonce: ++chain.next },
   resolveMigrationDeposit: async (_c: unknown, day: number, nonce: number) => ({
     sipaAddress: `0x${String(day * 1000 + nonce).padStart(40, "0")}`,
-    resolution: { messageSecret: { day, nonce } },
+    resolution: {
+      messageSecret: { day, nonce },
+      recipientHash: `0x${String(day * 1000 + nonce).padStart(64, "0")}`,
+    },
   }),
-  migrationDepositCalls: async () => [],
+  migrationDepositCalls: chain.depositCalls,
+  migrationNotificationCalls: async (_c: unknown, resolved: { sipaAddress: string }) => [
+    { notify: resolved.sipaAddress },
+  ],
 }))
 vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
-  broadcastL1Operation: () => ({ request: async () => ({ calls: [] }) }),
+  broadcastL1Operation: (_broadcaster: unknown, operation: unknown) => ({
+    request: async () => ({ calls: [{ broadcast: operation }] }),
+  }),
 }))
 vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", () => ({
-  buildClaimSponsorPayload: async () => ({}),
+  buildClaimSponsorPayload: async ({ innerCalls }: { innerCalls: unknown[] }) => {
+    chain.sent.push(innerCalls)
+    return {}
+  },
 }))
 vi.mock("../../src/feePaymentMethod/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
@@ -36,6 +46,11 @@ const { FrozenMetadataMigrationSource } = await import(
 const { ApprovalNeededError } = await import("../../src/services/metadataMigration.js")
 
 const UNIT = 10n ** 17n
+const MIGRATION = {
+  executor: "0x00000000000000000000000000000000000000e1",
+  subsidy: "0x00000000000000000000000000000000000000e2",
+  payoutToken: "0x00000000000000000000000000000000000000d1",
+} as const
 
 const deposit = (id: string, amount = 20n * UNIT) => ({
   id,
@@ -62,14 +77,19 @@ function fixture(
   const saved = new Map<string, MigrationFundingBatch>()
   const order: string[] = []
   const spent = new Set<string>()
-  const build = vi.fn(async ({ ids }: { ids: string[] }, recipient: string) => {
+  const build = vi.fn(async ({ ids }: { ids: string[] }, _executorCall: unknown) => {
     order.push(`build ${ids.join(",")} after ${saved.size} saved`)
     return {
       amount: ids.reduce(
         (sum, id) => sum + BigInt(candidates.find((c) => c.id === id)!.amount),
         0n,
       ),
-      operation: { target: recipient, payoutToken: recipient, calldata: "0x1234" as const },
+      operation: {
+        target: EthAddress.fromString("0x00000000000000000000000000000000000000a1"),
+        payoutToken: EthAddress.fromString(MIGRATION.payoutToken),
+        calldata: Buffer.from("1234", "hex"),
+        condition: L1OperationCondition.immediate(),
+      },
     }
   })
   const sendTx = vi.fn(
@@ -94,6 +114,7 @@ function fixture(
     received: chain.received,
     ...hooks,
     runtime,
+    migration: MIGRATION,
     destinationAsset: "0x0000000000000000000000000000000000000001",
     destination: { portal: "0x01", factory: "0x01", rollupVersion: 5n },
     registered: { user: AztecAddress.ZERO, policy: {} },
@@ -115,6 +136,8 @@ beforeEach(() => {
   chain.next = 0
   chain.received.mockReset()
   chain.received.mockResolvedValue(false)
+  chain.depositCalls.mockClear()
+  chain.sent = []
 })
 
 describe("proving every later batch up front", () => {
@@ -129,14 +152,6 @@ describe("proving every later batch up front", () => {
       "build c after 3 saved",
     ])
     expect([...f.saved.values()].every((b) => b.approved && b.day !== undefined)).toBe(true)
-  })
-
-  it("records what each batch's deposit pays on the destination", async () => {
-    const f = fixture()
-
-    await f.make().prepareRemaining(3n, { depositFee: 2n })
-
-    expect([...f.saved.values()].map((b) => b.depositFee)).toEqual(["2", "2", "2"])
   })
 
   it("resumes a refused approval with the same batches, unapproved ones first", async () => {
@@ -265,6 +280,25 @@ describe("sending the planned batches", () => {
     expect([...f.saved.values()].every((b) => b.broadcastTx)).toBe(true)
     expect(await source.remainingSent()).toBe(true)
     expect(f.build).toHaveBeenCalledTimes(3)
+  })
+
+  it("sends each batch as its refund through the subsidy and its address's notification, with no sweep", async () => {
+    const f = fixture([deposit("a")])
+    const source = f.make()
+    await source.prepareRemaining(3n)
+
+    await source.recoverRemaining()
+
+    const recipient = f.saved.get("remaining-0")!.recipient
+    expect(chain.sent).toEqual([
+      [
+        { broadcast: expect.objectContaining({ calldata: Buffer.from("1234", "hex") }) },
+        { notify: recipient },
+      ],
+    ])
+    const { broadcast } = chain.sent[0]![0] as { broadcast: { target: EthAddress } }
+    expect(broadcast.target.toString()).toBe(MIGRATION.subsidy)
+    expect(chain.depositCalls).not.toHaveBeenCalled()
   })
 
   it("sends nothing more while an earlier saved carrier is not yet included", async () => {

@@ -3,6 +3,14 @@ import type { Address, Hex } from "viem"
 
 const observation = vi.hoisted(() => ({ observeSipas: vi.fn() }))
 vi.mock("../../../src/oxide/sipaObservation", () => observation)
+// What the real observation reads, for the cases that run it.
+const chain = vi.hoisted(() => ({
+  readPortalDeposits: vi.fn(),
+  readTokenTransfers: vi.fn(async () => []),
+  readSipaBalancesMany: vi.fn(),
+  isDirectMigrationDeposit: vi.fn(),
+}))
+vi.mock("@obsidion/sdk", () => chain)
 
 import {
   scanRefundableDeposits,
@@ -51,7 +59,9 @@ function observe(observed: Record<string, ReturnType<typeof seen>>, strays: unkn
   })
 }
 
-beforeEach(() => observation.observeSipas.mockReset())
+beforeEach(() => {
+  observation.observeSipas.mockReset()
+})
 
 describe("scanRefundableDeposits", () => {
   it("reads every source in one observation of the portal, from the deployment's start", async () => {
@@ -122,6 +132,44 @@ describe("scanRefundableDeposits", () => {
     await expect(scanRefundableDeposits(TARGET, [source(A, 1)])).rejects.toThrow("balance")
 
     observe({ [A]: seen([]) }, [{ commitment: source(A, 1).recipientCommitment }])
+    await expect(scanRefundableDeposits(TARGET, [source(A, 1)])).rejects.toThrow("did not derive")
+  })
+
+  it("lists a migration's direct deposit to a source as refundable, not as a stray", async () => {
+    const { observeSipas } = await vi.importActual<
+      typeof import("../../../src/oxide/sipaObservation")
+    >("../../../src/oxide/sipaObservation")
+    observation.observeSipas.mockImplementation(observeSipas)
+    const portalDeposit = (index: bigint, txHash: Hex) => ({
+      portal: PORTAL,
+      recipientCommitment: source(A, 1).recipientCommitment,
+      amount: 30n,
+      key: key(Number(index)),
+      index,
+      blockNumber: 54n,
+      txHash,
+      logIndex: 0,
+    })
+    chain.readSipaBalancesMany.mockResolvedValue(new Map([[A, new Map([[TOKEN, 0n]])]]))
+    chain.isDirectMigrationDeposit.mockImplementation(
+      async (_client: unknown, deposit: { txHash: Hex }) => deposit.txHash === key(2001),
+    )
+
+    chain.readPortalDeposits.mockResolvedValue([portalDeposit(4n, key(2001))])
+    const scan = await scanRefundableDeposits(TARGET, [source(A, 1)])
+    expect(scan.refundable).toEqual([
+      {
+        sipaAddress: A,
+        l2Recipient: RECIPIENT,
+        messageSecret: source(A, 1).messageSecret,
+        messageKey: key(4),
+        messageLeafIndex: 4n,
+        amount: 30n,
+        sweepBlockNumber: 54n,
+      },
+    ])
+
+    chain.readPortalDeposits.mockResolvedValue([portalDeposit(5n, key(2002))])
     await expect(scanRefundableDeposits(TARGET, [source(A, 1)])).rejects.toThrow("did not derive")
   })
 

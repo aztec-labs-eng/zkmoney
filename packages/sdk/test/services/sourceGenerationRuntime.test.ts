@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from "vitest"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { SourceRefundRuntime } from "@obsidion/core/types"
 import { L1OperationConditionKind } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { frozenRuntimeFromSourceGeneration } from "../../src/services/sourceGenerationRuntime.js"
 
 const PORTAL = "0x" + "11".repeat(20)
 const DAI = "0x" + "22".repeat(20)
+const EXECUTOR = "0x" + "33".repeat(20)
+const executorCall = {
+  executor: EthAddress.fromString(EXECUTOR),
+  userPayload: Buffer.from("c0".repeat(64), "hex"),
+  relayerPayload: Buffer.alloc(20),
+}
 
 function source(calldata = "0xabcd"): SourceRefundRuntime {
   return {
@@ -37,14 +44,28 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     await expect(runtime.refunded(["0x01"])).resolves.toBe(true)
   })
 
+  it("hands the bundle the executor call as hex, unchanged", async () => {
+    const plain = source()
+    await frozenRuntimeFromSourceGeneration(plain).build(
+      { kind: "note", ids: ["0x01"] },
+      executorCall,
+    )
+    expect(plain.build).toHaveBeenCalledWith(
+      { kind: "note", ids: ["0x01"] },
+      {
+        executor: EXECUTOR,
+        userPayload: `0x${"c0".repeat(64)}`,
+        relayerPayload: `0x${"00".repeat(20)}`,
+      },
+    )
+  })
+
   it("builds an immediate L1 operation from the plain one", async () => {
     const plain = source()
     const built = await frozenRuntimeFromSourceGeneration(plain).build(
       { kind: "note", ids: ["0x01"] },
-      PORTAL as never,
-      3n,
+      executorCall,
     )
-    expect(plain.build).toHaveBeenCalledWith({ kind: "note", ids: ["0x01"] }, PORTAL, "3")
     expect(built.amount).toBe(5n)
     expect(built.operation.target.toString()).toBe(PORTAL)
     expect(built.operation.payoutToken.toString()).toBe(DAI)
@@ -56,20 +77,8 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     await expect(
       frozenRuntimeFromSourceGeneration(source("abcd")).build(
         { kind: "note", ids: ["0x01"] },
-        PORTAL as never,
-        3n,
+        executorCall,
       ),
     ).rejects.toThrow(/malformed calldata/)
   })
-})
-
-it("does not open another source approval after the upgrade queue is prepared", async () => {
-  const plain = source()
-  const runtime = frozenRuntimeFromSourceGeneration(plain, () => {
-    throw new Error("approval required")
-  })
-  await expect(runtime.build({ kind: "note", ids: ["0x01"] }, PORTAL as never, 3n)).rejects.toThrow(
-    "approval required",
-  )
-  expect(plain.build).not.toHaveBeenCalled()
 })

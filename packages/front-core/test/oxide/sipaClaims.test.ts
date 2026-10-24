@@ -1752,6 +1752,23 @@ describe("syncSipaDeposits", () => {
     expect(record.fee).toBeUndefined()
   })
 
+  it("claims a migration executor's direct deposit at its full amount, with no fee", async () => {
+    const { deps, store, tokenService } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH, direct: true },
+    ])
+    mocks.readDepositFee.mockResolvedValue(100n)
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 0 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+    const record = store.records.get(SIPA_A)!
+    expect(record).toMatchObject({ phase: "claimed", netAmount: "990000", fee: "0" })
+    expect(record.sweeps![0]).toMatchObject({ netAmount: "990000", fee: "0" })
+  })
+
   it("retries a rejected fee read for the next event in the same pass", async () => {
     const store = makeStore()
     const pinned = (secret: ReturnType<typeof fr>) => ({

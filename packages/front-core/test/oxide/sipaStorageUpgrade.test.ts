@@ -81,6 +81,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
       },
     ),
     readSweptSipa: vi.fn(async (_c: unknown, txHash: string) => chain.sweptBy.get(txHash)),
+    // No migration executor deposits on this chain.
+    isDirectMigrationDeposit: vi.fn(async () => false),
     readSipaBalancesMany: vi.fn(
       async (_c: unknown, sipas: string[]) =>
         new Map(

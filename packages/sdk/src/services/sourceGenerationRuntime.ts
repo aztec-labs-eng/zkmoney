@@ -6,10 +6,7 @@ import type { FrozenMigrationRuntime } from "./FrozenMetadataMigrationSource.js"
 const HEX = /^0x(?:[0-9a-fA-F]{2})*$/
 
 /** A source generation's refund runtime, read back into this release's types. */
-export function frozenRuntimeFromSourceGeneration(
-  source: SourceRefundRuntime,
-  beforeBuild?: () => void,
-): FrozenMigrationRuntime {
+export function frozenRuntimeFromSourceGeneration(source: SourceRefundRuntime): FrozenMigrationRuntime {
   return {
     identity: source.identity,
     validate: (destinationAsset) => source.validate(destinationAsset),
@@ -17,9 +14,12 @@ export function frozenRuntimeFromSourceGeneration(
       const read = await source.candidates(opts)
       return { ...read, maxBatchAmount: BigInt(read.maxBatchAmount) }
     },
-    build: async (selection, recipient, relayerTip) => {
-      beforeBuild?.()
-      const built = await source.build(selection, recipient, relayerTip.toString())
+    build: async (selection, executorCall) => {
+      const built = await source.build(selection, {
+        executor: executorCall.executor.toString(),
+        userPayload: `0x${executorCall.userPayload.toString("hex")}`,
+        relayerPayload: `0x${executorCall.relayerPayload.toString("hex")}`,
+      })
       const { target, payoutToken, calldata } = built.operation
       if (!HEX.test(calldata)) throw new Error("The source generation returned malformed calldata")
       return {

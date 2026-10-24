@@ -6,7 +6,7 @@
 
 import type { Address, Hex, PublicClient } from "viem"
 import { erc20Abi, parseEventLogs } from "viem"
-import { OxidePortalEventsAbi, SIPAAbi } from "@oxide/l1-contracts"
+import { MigrationExecutorAbi, OxidePortalEventsAbi, SIPAAbi } from "@oxide/l1-contracts"
 import { chunkedContractEvents } from "./l1Logs.js"
 
 /** Topic values per filter. */
@@ -151,4 +151,30 @@ export async function readSweptSipa(
     args: { index: bigint }
   }[]
   return sweeps.find((log) => log.args.index === index)?.address
+}
+
+/**
+ * Whether the portal deposit at `index` in `txHash` came straight from a migration executor: no `Sweep` names it,
+ * and the transaction holds a `Migrated` event for its commitment and amount. Such a deposit belongs to the address
+ * whose commitment it pays, though that address never held it.
+ */
+export async function isDirectMigrationDeposit(
+  publicClient: PublicClient,
+  deposit: Pick<PortalDeposit, "txHash" | "index" | "recipientCommitment" | "amount">,
+): Promise<boolean> {
+  const { logs } = await publicClient.getTransactionReceipt({ hash: deposit.txHash })
+  const sweeps = parseEventLogs({ abi: SIPAAbi, eventName: "Sweep", logs } as never) as unknown as {
+    args: { index: bigint }
+  }[]
+  if (sweeps.some((log) => log.args.index === deposit.index)) return false
+  const migrations = parseEventLogs({
+    abi: MigrationExecutorAbi,
+    eventName: "Migrated",
+    logs,
+  } as never) as unknown as { args: { recipientCommitment: Hex; migrated: bigint } }[]
+  return migrations.some(
+    (log) =>
+      log.args.recipientCommitment.toLowerCase() === deposit.recipientCommitment.toLowerCase() &&
+      log.args.migrated === deposit.amount,
+  )
 }

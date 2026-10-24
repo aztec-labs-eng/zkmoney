@@ -80,6 +80,8 @@ export interface SIPAPendingSweep {
   /** What the sweep took out of the SIPA and in which token, once the window it was seen in is gone. */
   grossAmount?: string
   fundingToken?: Address
+  /** A migration executor's deposit, which no SIPA sweep took a fee from. */
+  direct?: true
 }
 
 export interface SIPADepositRecord {

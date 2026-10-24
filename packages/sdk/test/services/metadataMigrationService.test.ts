@@ -7,12 +7,10 @@ const chain = vi.hoisted(() => ({
   uses: 1,
   /** A subscription note whose allowance may be spent; defaults to having uses left. */
   subscribed: undefined as boolean | undefined,
-  ordinary: vi.fn(async (..._args: unknown[]) => 2n),
   result: vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined),
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
-  readOrdinaryDepositFee: chain.ordinary,
   readMetadataDestinationState: async () => (chain.recordCurrent ? "0xcurrent" : "0xstale"),
   restoreRecordUpdate: async (raw: string) => JSON.parse(raw),
 }))
@@ -87,17 +85,16 @@ function service(recordCurrent: boolean, otherAsset = false) {
       depositDestination,
     } as never),
     quote,
-    depositDestination,
   }
 }
 
-// Ordinary deposit fee 2, and recurring sponsorship already active.
+// Recurring sponsorship already active.
 describe("the minimum each batch must net", () => {
-  it("holds every batch to the ordinary deposit fee, whether or not the record is current", async () => {
+  it("holds every batch to one unit, whether or not the record is current", async () => {
     for (const current of [false, true]) {
       const f = service(current)
       await f.service.quote()
-      expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
+      expect(f.quote).toHaveBeenCalledWith({ first: 1n, later: 1n })
     }
   })
 
@@ -123,15 +120,14 @@ describe("a Savings source beside the fee-token bridge", () => {
     const f = service(false, true)
     const result = await f.service.quote()
     expect(result).toMatchObject({ movable: 0n, waiting: 1n, batches: 0, approvals: 0 })
-    expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
+    expect(f.quote).toHaveBeenCalledWith({ first: 1n, later: 1n })
   })
 
-  it("quotes ordinary deposits of Savings once registration and recurring sponsorship are current", async () => {
+  it("quotes Savings once registration and recurring sponsorship are current", async () => {
     const f = service(true, true)
     const result = await f.service.quote()
     expect(result.movable).toBe(1n)
-    expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
-    expect(chain.ordinary).toHaveBeenLastCalledWith(undefined, f.depositDestination)
+    expect(f.quote).toHaveBeenCalledWith({ first: 1n, later: 1n })
   })
 })
 
@@ -139,10 +135,10 @@ it("quotes the Savings approvals beside a queued registration update", async () 
   const f = service(false, true)
   const quote = await f.service.quote({ registrationPrepared: true })
   expect(quote.movable).toBe(1n)
-  expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
+  expect(f.quote).toHaveBeenCalledWith({ first: 1n, later: 1n })
 })
 
-it("quotes a DAI-bound follower at ordinary fees with no record update approval", async () => {
+it("quotes a DAI-bound follower at one unit a batch with no record update approval", async () => {
   const f = service(false)
   f.quote.mockResolvedValue({
     movable: 30n,
@@ -151,7 +147,7 @@ it("quotes a DAI-bound follower at ordinary fees with no record update approval"
     batches: 2,
   })
   const quote = await f.service.quote({ registrationPrepared: true })
-  expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
+  expect(f.quote).toHaveBeenCalledWith({ first: 1n, later: 1n })
   expect(quote).toMatchObject({ approvals: 2 })
 })
 

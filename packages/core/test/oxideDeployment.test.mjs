@@ -265,6 +265,22 @@ test("a deployment lists its features and each feature's bridges by role", () =>
   assert.equal(featureBridge(deployment, feature, "eur"), undefined)
 })
 
+test("a feature keeps its variables, and drops variables that are not plain values", () => {
+  const manifest = withFeature()
+  const feature = manifest.deployments[0].features["fea-swap-v6"]
+  feature.variables = { sourcePortal: USDC_PORTAL, gasCeiling: 5, enabled: true }
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+  assert.deepEqual(deployment.features[0].variables, {
+    sourcePortal: USDC_PORTAL,
+    gasCeiling: 5,
+    enabled: true,
+  })
+
+  feature.variables = { nested: { not: "plain" } }
+  const { deployment: dropped } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+  assert.equal(dropped.features[0].variables, undefined)
+})
+
 test("a deployment without features lists none", () => {
   const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
 

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex, PublicClient } from "viem"
-import { encodeAbiParameters, encodeEventTopics, parseAbiItem } from "viem"
+import { encodeAbiParameters, encodeEventTopics, parseAbiItem, zeroAddress } from "viem"
+import { MigrationExecutorAbi } from "@oxide/l1-contracts"
 import {
+  isDirectMigrationDeposit,
   readPortalDeposits,
   readSweptSipa,
   readTokenTransfers,
@@ -110,28 +112,71 @@ describe("readTokenTransfers", () => {
   })
 })
 
-describe("readSweptSipa", () => {
-  const sweepEvent = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
-  const sweepLog = (address: Address, index: bigint) => ({
-    address,
-    topics: encodeEventTopics({ abi: [sweepEvent], eventName: "Sweep" }),
-    data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [index, 5n]),
-    blockNumber: 1n,
-    transactionHash: hex(9, 32),
-    logIndex: 0,
-    blockHash: hex(1, 32),
-    transactionIndex: 0,
-    removed: false,
-  })
+const sweepEvent = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
+const sweepLog = (address: Address, index: bigint) => ({
+  address,
+  topics: encodeEventTopics({ abi: [sweepEvent], eventName: "Sweep" }),
+  data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [index, 5n]),
+  blockNumber: 1n,
+  transactionHash: hex(9, 32),
+  logIndex: 0,
+  blockHash: hex(1, 32),
+  transactionIndex: 0,
+  removed: false,
+})
+const receipt = (logs: unknown[]) =>
+  ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
 
+describe("readSweptSipa", () => {
   it("names the SIPA whose Sweep carries the deposit's index", async () => {
     const a = hex(0xaa, 20) as Address
     const b = hex(0xbb, 20) as Address
-    const client = {
-      getTransactionReceipt: vi.fn(async () => ({ logs: [sweepLog(a, 3n), sweepLog(b, 4n)] })),
-    } as unknown as PublicClient
+    const client = receipt([sweepLog(a, 3n), sweepLog(b, 4n)])
 
     expect(await readSweptSipa(client, hex(9, 32), 4n)).toBe(b)
     expect(await readSweptSipa(client, hex(9, 32), 5n)).toBeUndefined()
+  })
+})
+
+describe("isDirectMigrationDeposit", () => {
+  const commitment = hex(0xc0, 32)
+  const deposit = { txHash: hex(9, 32), index: 4n, recipientCommitment: commitment, amount: 7n }
+  const migratedLog = (recipientCommitment: Hex, migrated: bigint) => ({
+    ...sweepLog(hex(0xe1, 20) as Address, 0n),
+    topics: encodeEventTopics({
+      abi: MigrationExecutorAbi,
+      eventName: "Migrated",
+      args: { recipientCommitment },
+    }),
+    data: encodeAbiParameters(
+      [{ type: "uint8" }, { type: "uint256" }, { type: "address" }, { type: "uint256" }],
+      [1, migrated, zeroAddress, 0n],
+    ),
+  })
+  const sipa = hex(0xaa, 20) as Address
+
+  it("is a migration's deposit when its Migrated event carries the commitment and amount and no Sweep names it", async () => {
+    expect(await isDirectMigrationDeposit(receipt([migratedLog(commitment, 7n)]), deposit)).toBe(
+      true,
+    )
+    const besideAnotherSweep = receipt([sweepLog(sipa, 3n), migratedLog(commitment, 7n)])
+    expect(await isDirectMigrationDeposit(besideAnotherSweep, deposit)).toBe(true)
+  })
+
+  it("is a SIPA's sweep when a Sweep names its index", async () => {
+    const client = receipt([sweepLog(sipa, 4n), migratedLog(commitment, 7n)])
+    expect(await isDirectMigrationDeposit(client, deposit)).toBe(false)
+  })
+
+  it("is not a migration's deposit when the Migrated event pays another amount or commitment", async () => {
+    expect(await isDirectMigrationDeposit(receipt([migratedLog(commitment, 8n)]), deposit)).toBe(
+      false,
+    )
+    const other = receipt([migratedLog(hex(0xc1, 32), 7n)])
+    expect(await isDirectMigrationDeposit(other, deposit)).toBe(false)
+  })
+
+  it("is not a migration's deposit when the transaction holds no Migrated event", async () => {
+    expect(await isDirectMigrationDeposit(receipt([]), deposit)).toBe(false)
   })
 })

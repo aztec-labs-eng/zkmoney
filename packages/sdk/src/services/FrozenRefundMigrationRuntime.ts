@@ -1,7 +1,7 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Contract, SimulateInteractionOptions } from "@aztec-labs/aztec.js/contracts"
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
@@ -17,7 +17,7 @@ import { assertRefundOwner } from "@oxide/oxide-client/refund_signature.js"
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
-import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import type { ExecutorCall } from "@oxide/oxide-lib/executor.js"
 import type { RefundOwner } from "@oxide/oxide-lib/refund_authorization.js"
 import { keccak256, toHex, type Address } from "viem"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
@@ -64,10 +64,6 @@ interface Options {
   /** The account's payment link escrows on the source rollup. A failed or partial scan must throw. */
   escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
   teeSigner: RegisteredTeeSigner
-  /** The source deployment's plain withdrawal executor; it pays the tip and forwards the rest. */
-  executor: EthAddress
-  /** Paid the relayer tip: the destination's operation executor, which forwards it to the relayer. */
-  tipRecipient: EthAddress
 }
 
 /** The alpha account's passkey as the owner a frozen refund authorizes with. */
@@ -351,7 +347,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
           version: String(o.rollupVersion),
           token: o.token.address.toString(),
           owner: o.owner.address.toString(),
-          executor: o.executor.toString(),
         }),
       ),
     )
@@ -465,17 +460,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     }
   }
 
-  private executorCall(recipient: Address, relayerTip: bigint) {
-    const o = this.o
-    return buildPlainExecutorCall({
-      executor: o.executor,
-      recipient: EthAddress.fromString(recipient),
-      relayerTip,
-      tipRecipient: o.tipRecipient,
-    })
-  }
-
-  async build({ kind, ids }: FrozenRefundSelection, recipient: Address, relayerTip: bigint) {
+  async build({ kind, ids }: FrozenRefundSelection, executorCall: ExecutorCall) {
     const o = this.o
     const ctx = { portal: o.portal, chain: o.node, signer: o.teeSigner, l2Token: o.token.address }
     let amount: bigint
@@ -505,11 +490,10 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         throw new Error("A frozen refund selection spans payment links")
       const notes = picked.map((c) => c.note)
       amount = notes.reduce((sum, note) => sum + note.amount.toBigInt(), 0n)
-      if (relayerTip < 0n || amount <= relayerTip)
-        throw new Error("Frozen refund cannot cover its relayer tip")
+      if (amount <= 0n) throw new Error("A frozen refund moves a positive amount")
       const { buildRefundFrozenNotesCalldata } = await refundCalldata()
       calldata = await buildRefundFrozenNotesCalldata(ctx, {
-        executorCall: this.executorCall(recipient, relayerTip),
+        executorCall,
         notesToRefund: notes,
         owner: escrow?.owner ?? o.owner,
         resolveSpendMetadata: escrow?.resolveSpendMetadata ?? o.resolveSpendMetadata,
@@ -521,10 +505,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       if (!deposit) throw new Error("The selected frozen deposit is no longer refundable")
       const { descriptor } = deposit
       amount = BigInt(descriptor.amount)
-      if (relayerTip < 0n || amount <= relayerTip)
-        throw new Error("Frozen refund cannot cover its relayer tip")
+      if (amount <= 0n) throw new Error("A frozen refund moves a positive amount")
       const refund = {
-        executorCall: this.executorCall(recipient, relayerTip),
+        executorCall,
         amount,
         sharedSecretSalt: Fr.fromString(descriptor.sharedSecretSalt),
         l2Recipient: o.owner,
@@ -573,14 +556,15 @@ export async function createLocalMetadataMigrationSource(
     /** The source account's payment link escrows, registered in the source chain's wallet. */
     escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
-  } & Pick<ConstructorParameters<typeof FrozenMetadataMigrationSource>[0], "depositSettled">,
+  } & Pick<
+    ConstructorParameters<typeof FrozenMetadataMigrationSource>[0],
+    "depositSettled" | "migration"
+  >,
 ) {
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple
   const portal = new OxidePortalContract(client, tuple.portal as Address)
   if (!(await portal.isFrozen())) throw new Error("The old version is not frozen yet")
-  if (!tuple.plainWithdrawalExecutor)
-    throw new Error("The frozen source has no withdrawal executor")
   const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
   const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
@@ -602,8 +586,6 @@ export async function createLocalMetadataMigrationSource(
       depositDescriptors: options.depositDescriptors,
       escrows: options.escrows,
       teeSigner: options.teeSigner,
-      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
-      tipRecipient: EthAddress.fromString(options.destination.operationExecutor),
     }),
   })
 }

@@ -359,6 +359,10 @@ export function parseDeployment(entry: Record<string, unknown>): {
 const isStringRecord = (value: unknown): value is Record<string, string> =>
   isRecord(value) && Object.values(value).every((v) => typeof v === "string")
 
+const isVariables = (value: unknown): value is Record<string, string | number | boolean> =>
+  isRecord(value) &&
+  Object.values(value).every((v) => ["string", "number", "boolean"].includes(typeof v))
+
 /**
  * The deployment's `features`, by ID. A feature serves only its own bridges, so a malformed one is left out rather
  * than failing the deployment; its contracts and roles are checked where they are used.
@@ -378,6 +382,9 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
               project: feature.project,
               bridges: Object.freeze({ ...feature.bridges }),
               contracts: Object.freeze({ ...feature.contracts }),
+              ...(isVariables(feature.variables)
+                ? { variables: Object.freeze({ ...feature.variables }) }
+                : {}),
             }),
           ]
         : [],

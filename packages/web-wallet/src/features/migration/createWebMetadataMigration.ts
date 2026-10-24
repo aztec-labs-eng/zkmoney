@@ -13,6 +13,7 @@ import {
   createLocalMetadataMigrationSource,
   FrozenMetadataMigrationSource,
   frozenRuntimeFromSourceGeneration,
+  WebAuthnAlphaAuthProvider,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -101,6 +102,7 @@ export async function createWebMetadataMigration(params: {
     current: params.current,
     metadataCurrent: await getFeeTokenBridgeTuple(config),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
+    ...(hasSource ? { sourcePortal: params.historic.portal as Address } : {}),
     network: config.network,
     client,
     secretKey: keys.secretKey,
@@ -159,12 +161,16 @@ export async function createWebMetadataMigration(params: {
         return getAuthService().signMetadataChallenge(digest, opts)
       },
     },
-    source: async (context, batches, savedRefundSigner, beforeSourceApproval) => {
+    source: async (context, batches, savedRefundSigner) => {
       if (chain?.kind === "generation") {
+        const auth = params.account.getAuthProvider()
+        if (!(auth instanceof WebAuthnAlphaAuthProvider))
+          throw new Error("The old version's refunds are approved with the account's passkey")
+        const signRefund = savedRefundSigner((challenge, opts) => auth.signChallenge(challenge, opts))
         const runtime = await chain.session.refundRuntime({
           tuple: params.historic,
-          tipRecipient: context.destination.operationExecutor,
           depositDescriptors,
+          signRefund: (challenge) => signRefund(Buffer.from(challenge)),
         })
         const asset = await portalContract(client, context.destination.portal).getUnderlying()
         return new FrozenMetadataMigrationSource({
@@ -172,7 +178,7 @@ export async function createWebMetadataMigration(params: {
           client,
           wallet: params.wallet,
           batches,
-          runtime: frozenRuntimeFromSourceGeneration(runtime, beforeSourceApproval),
+          runtime: frozenRuntimeFromSourceGeneration(runtime),
           destinationAsset: asset.toString() as Address,
         })
       }

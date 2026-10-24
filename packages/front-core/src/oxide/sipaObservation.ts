@@ -6,6 +6,7 @@
 
 import type { Address, Hex, PublicClient } from "viem"
 import {
+  isDirectMigrationDeposit,
   readPortalDeposits,
   readSipaBalancesMany,
   readTokenTransfers,
@@ -36,6 +37,8 @@ export interface ObservedSweep {
   messageKey: Hex
   blockNumber: bigint
   txHash: Hex
+  /** A migration executor made it for the SIPA's commitment: the SIPA never held it, so no fee was taken. */
+  direct?: true
 }
 
 export interface SipaObserved {
@@ -149,7 +152,10 @@ export async function observeSipas(
   }
   const strays: PortalDeposit[] = []
   for (const deposit of [...deposits.values()].sort(byPosition)) {
-    const owner = ownerOf(deposit, byCommitment.get(deposit.recipientCommitment) ?? [], out)
+    const candidates = byCommitment.get(deposit.recipientCommitment) ?? []
+    const swept = ownerOf(deposit, candidates, out)
+    const direct = swept ? undefined : await directOwner(publicClient, deposit, candidates, out)
+    const owner = swept ?? direct
     if (!owner) {
       strays.push(deposit)
       continue
@@ -161,6 +167,7 @@ export async function observeSipas(
       messageKey: deposit.key,
       blockNumber: deposit.blockNumber,
       txHash: deposit.txHash,
+      ...(direct ? { direct: true as const } : {}),
     })
   }
   for (const observed of out.values()) {
@@ -184,6 +191,31 @@ function ownerOf(
   return candidates
     .map((s) => s.address.toLowerCase())
     .find((key) => observed.get(key)?.outflows.some((flow) => flow.txHash.toLowerCase() === tx))
+}
+
+/** Direct migration deposits already identified, by transaction and inbox index: a receipt never changes. */
+const directDeposits = new Map<string, boolean>()
+
+/**
+ * The tracked SIPA a migration executor deposited to directly: the one subject with that commitment, which never held
+ * the funds. Several subjects sharing the commitment leave the deposit a stray.
+ */
+async function directOwner(
+  publicClient: PublicClient,
+  deposit: PortalDeposit,
+  candidates: readonly SipaSubject[],
+  observed: Map<string, SipaObserved>,
+): Promise<string | undefined> {
+  const key = candidates.length === 1 ? candidates[0]!.address.toLowerCase() : undefined
+  if (!key || !observed.has(key)) return undefined
+  const id = `${deposit.txHash.toLowerCase()}:${deposit.index}`
+  let direct = directDeposits.get(id)
+  if (direct === undefined) {
+    // A failed read fails the observation: as a stray, the deposit would be left behind the cursor.
+    direct = await isDirectMigrationDeposit(publicClient, deposit)
+    directDeposits.set(id, direct)
+  }
+  return direct ? key : undefined
 }
 
 function dedupe(subjects: readonly SipaSubject[]): SipaSubject[] {

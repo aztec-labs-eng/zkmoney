@@ -13,7 +13,6 @@ import {
   readMetadataStateHash,
   readNameOf,
   readRegistrationController,
-  SipaIntent,
   userRecordStateHash,
   type R1PublicKeyArg,
   type UserRecordArg,
@@ -29,7 +28,6 @@ import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldat
 import { zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { readSipaPortalTerms } from "../oxide/sipaPortalTerms.js"
 
 export interface MetadataDestination {
   chainId: bigint
@@ -287,20 +285,4 @@ export async function restoreRecordUpdate(
   if (!same(await getUserOpHash(client, CANONICAL_ENTRY_POINT_V08, op), update.userOpHash))
     throw new StalePlanError("Stored record update does not match its hash")
   return signed
-}
-
-/** What an ordinary DepositSIPA on the destination pays before its deposit. */
-export async function readOrdinaryDepositFee(
-  client: PublicClient,
-  destination: Pick<MetadataDestination, "forwardingTable" | "token" | "portal">,
-): Promise<bigint> {
-  const terms = await readSipaPortalTerms(client, {
-    forwardingTable: destination.forwardingTable,
-    token: destination.token,
-    intent: SipaIntent.Deposit,
-  })
-  if (!same(terms.portal, destination.portal)) {
-    throw new StalePlanError("Destination table routes deposits to another portal")
-  }
-  return terms.depositFee
 }

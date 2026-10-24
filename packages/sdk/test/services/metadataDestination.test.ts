@@ -1,11 +1,7 @@
 import { expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "@aztec/viem"
-import {
-  readMetadataDestination,
-  readOrdinaryDepositFee,
-  StalePlanError,
-} from "../../src/services/metadataMigration.js"
+import { readMetadataDestination } from "../../src/services/metadataMigration.js"
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 
@@ -24,24 +20,17 @@ const tuple = {
   operationExecutor: addr(11),
 } as unknown as OxideEnvTuple
 
-it("routes ordinary sweeps through the portal's asset", async () => {
+it("takes the destination token from the portal's asset", async () => {
   const susds = addr(20)
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) => {
     if (functionName === "UNDERLYING") return susds
-    if (functionName === "rowFor") return [tuple.portal, addr(0), 1n, 2n]
-    return 10n ** 24n
+    throw new Error(`unexpected read ${functionName}`)
   })
   const client = { readContract } as unknown as PublicClient
   const destination = await readMetadataDestination(client, tuple)
   expect(destination.token.toLowerCase()).toBe(susds.toLowerCase())
   expect(destination).not.toHaveProperty("implementation")
   expect(tuple.token).toBe(addr(9))
-  await expect(readOrdinaryDepositFee(client, destination)).resolves.toBe(3n)
-  const rows = readContract.mock.calls
-    .map(([request]) => request as { functionName: string; args?: unknown[] })
-    .filter((request) => request.functionName === "rowFor")
-  expect(rows).toHaveLength(1)
-  expect(rows[0]!.args?.[0]).toBe(susds)
 })
 
 it("does not use the manifest token when the portal asset read fails", async () => {
@@ -51,15 +40,4 @@ it("does not use the manifest token when the portal asset read fails", async () 
     },
   } as unknown as PublicClient
   await expect(readMetadataDestination(client, tuple)).rejects.toThrow("RPC unavailable")
-})
-
-it("refuses a table that routes deposits to another portal", async () => {
-  const table = (portal: Address) =>
-    ({
-      readContract: async ({ functionName }: { functionName: string }) =>
-        functionName === "rowFor" ? [portal, addr(0), 1n, 2n] : 10n ** 24n,
-    } as unknown as PublicClient)
-  const route = { forwardingTable: addr(20), token: addr(31), portal: addr(30) }
-  expect(await readOrdinaryDepositFee(table(addr(30)), route)).toBe(3n)
-  await expect(readOrdinaryDepositFee(table(addr(5)), route)).rejects.toBeInstanceOf(StalePlanError)
 })

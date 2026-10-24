@@ -151,6 +151,8 @@ export interface OxideFeature {
   bridges: Readonly<Record<string, string>>
   /** Name → L1 address. */
   contracts: Readonly<Record<string, string>>
+  /** The feature's deployment inputs, e.g. the source portal a migration feature serves. */
+  variables?: Readonly<Record<string, string | number | boolean>>
 }
 
 export interface OxideEnvTuple {

@@ -274,9 +274,7 @@ function session(o: {
       }
     },
 
-    async refundRuntime({ tuple, tipRecipient, depositDescriptors }) {
-      if (!tuple.plainWithdrawalExecutor)
-        throw new Error("The frozen source has no withdrawal executor")
+    async refundRuntime({ tuple, depositDescriptors, signRefund }) {
       await registerClaimFpc(tuple)
       const portal = portalOf(tuple)
       const teeSigner = await loadTeeSigner(
@@ -303,18 +301,20 @@ function session(o: {
           inbox: new InboxContract(client as unknown as ViemClient, inbox),
           rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
           rollupVersion: BigInt(info.rollupVersion),
-          owner: await passkeyRefundOwner(wallet, account),
+          owner: await passkeyRefundOwner(
+            wallet,
+            account,
+            signRefund && (() => (challenge) => signRefund(challenge)),
+          ),
           resolveSpendMetadata: await account.makeSpendMetadataResolver(),
           depositMetadata: await (
             await account.makeDepositSpendMetadataResolver()
           )(account.getAddress()),
           depositDescriptors,
           teeSigner,
-          executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
-          withdrawalSubsidy: tuple.withdrawalSubsidy
-            ? EthAddress.fromString(tuple.withdrawalSubsidy)
-            : undefined,
-          tipRecipient: EthAddress.fromString(tipRecipient),
+          // The destination names the executor of every refund; v5's own executor path is unused.
+          executor: EthAddress.ZERO,
+          tipRecipient: EthAddress.ZERO,
         }),
       )
     },
@@ -334,8 +334,12 @@ function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntim
       const read = await runtime.candidates(opts)
       return { ...read, maxBatchAmount: read.maxBatchAmount.toString() }
     },
-    build: async (selection, recipient, relayerTip) => {
-      const built = await runtime.build(selection, recipient as Address, BigInt(relayerTip))
+    build: async (selection, executorCall) => {
+      const built = await runtime.buildWithExecutor(selection, {
+        executor: EthAddress.fromString(executorCall.executor),
+        userPayload: Buffer.from(executorCall.userPayload.slice(2), "hex"),
+        relayerPayload: Buffer.from(executorCall.relayerPayload.slice(2), "hex"),
+      })
       return {
         amount: built.amount.toString(),
         operation: {

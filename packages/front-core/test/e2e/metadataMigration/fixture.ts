@@ -8,6 +8,7 @@ import {
   deployAccount,
   deployDepositSubsidy,
   deployEntryPoint,
+  deployMigrationExecutor,
   deployOperationExecutor,
   encodeAddAuthKey,
   EntryPointAbi,
@@ -21,7 +22,7 @@ import {
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import type { MetadataDestination } from "@obsidion/sdk"
-import { createWalletClient, http, toHex, type Address, type Hex } from "viem"
+import { createWalletClient, http, keccak256, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { p256 } from "@noble/curves/p256"
@@ -216,6 +217,33 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
   }
 }
 
+/**
+ * The destination's migration executor for `sourcePortal`, with its subsidy, as the deployment's migration feature
+ * lists them. The subsidy stays unconfigured: the relayer runs migrations without a profit floor.
+ */
+export async function deployMigrationFeature(
+  sandbox: OxideTokenSandbox,
+  sweep: Awaited<ReturnType<typeof deployMigrationSweep>>,
+  sourcePortal: Address,
+) {
+  const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
+  const { executor, subsidy } = await deployMigrationExecutor(l1Client(sandbox), {
+    sourcePortal: EthAddress.fromString(sourcePortal),
+    destinationPortal: EthAddress.fromString(d.tokenPortal),
+    payoutToken: EthAddress.fromString(d.testToken),
+    subsidyOwner: EthAddress.fromString(relayerWallet.account!.address),
+    operationExecutorCodeHash: keccak256(
+      (await publicClient.getCode({ address: sweep.operationExecutor }))!,
+    ),
+    priceFeed: EthAddress.fromString(ETH_USD_FEED),
+  })
+  return {
+    executor: executor.toString() as Address,
+    subsidy: subsidy.toString() as Address,
+    payoutToken: d.testToken as Address,
+  }
+}
+
 export function migrationDestination(
   sandbox: OxideTokenSandbox,
   sweep: Awaited<ReturnType<typeof deployMigrationSweep>>,
@@ -320,6 +348,7 @@ export function sandboxDepositRail(
   sandbox: OxideTokenSandbox,
   o: {
     wallet: OxideTokenSandbox["wallet"]
+    tokenService?: OxideTokenSandbox["tokenService"]
     recipient: AztecAddress
     recoveryAccount: Address
     /** The recipient account's own key: the rail finds already-spent deposits by its nullifiers. */
@@ -349,7 +378,7 @@ export function sandboxDepositRail(
       publicClient: publicClient as never,
       node: o.wallet.node as never,
       wallet: o.wallet as never,
-      tokenServiceFor: async () => sandbox.tokenService,
+      tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
       store,
       tuple,
       recipient: o.recipient,

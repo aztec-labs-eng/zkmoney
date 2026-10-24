@@ -4,6 +4,7 @@ import type { Network } from "@obsidion/core/constants"
 import {
   MetadataMigrationService,
   readMetadataDestination,
+  readMigrationFeature,
   metadataMigrationContext,
   readNameClaimLog,
   SipaSelfResolver,
@@ -15,6 +16,7 @@ import {
   type TokenService,
   type MetadataMigrationServiceOptions,
   type MetadataMigrationSource,
+  type MigrationFeature,
   type RefundChallengeSigner,
 } from "@obsidion/sdk"
 import { OxidePortalContract, type R1PublicKeyArg } from "@oxide/l1-contracts"
@@ -46,6 +48,8 @@ export interface MetadataMigrationSessionOptions {
   metadataCurrent?: OxideEnvTuple
   /** A preceding queued source establishes registration before this source sends. */
   recoveryOnly?: boolean
+  /** The retired portal the run moves funds from; absent when it moves none. */
+  sourcePortal?: Address
   network: Network
   secretKey: Fr
   client: PublicClient
@@ -78,12 +82,15 @@ export interface MetadataMigrationSessionOptions {
       | "owner"
       | "destination"
       | "received"
-    > & { tokenService: TokenService; depositSettled(recipient: Address): Promise<boolean> },
+    > & {
+      tokenService: TokenService
+      depositSettled(recipient: Address): Promise<boolean>
+      /** The destination's migration executor for the source portal; absent when it lists none. */
+      migration?: MigrationFeature
+    },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
-    /** A source-generation build may ask for a passkey before proving. */
-    beforeSourceApproval?: () => void,
   ): Promise<MetadataMigrationSource>
 }
 
@@ -163,11 +170,12 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   }
   const depositSettled = async (recipient: Address) =>
     legSettled({ arrival: (await o.deposit?.(recipient)) ?? undefined })
+  const migration =
+    o.sourcePortal && (await readMigrationFeature(o.client, o.current, o.sourcePortal))
   const source = await o.source(
-    { ...context, destination: depositDestination, depositSettled },
+    { ...context, destination: depositDestination, depositSettled, ...(migration ? { migration } : {}) },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
-    () => gate.check(),
   )
   // An approval holds only over the record state it was given for.
   const signRecordUpdate = async (userOpHash: Hex, expectedStateHash: Hex) =>

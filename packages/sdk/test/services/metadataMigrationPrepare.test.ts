@@ -10,7 +10,6 @@ const chain = vi.hoisted(() => ({
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
-  readOrdinaryDepositFee: async () => 2n,
   readMetadataDestinationState: async () => chain.state,
   prepareRecordUpdate: chain.prepareRecordUpdate,
   restoreRecordUpdate: async (raw: string) => JSON.parse(raw),
@@ -171,7 +170,7 @@ describe("preparing an upgrade", () => {
     ])
   })
 
-  it("quotes the approvals preparing then asks for, every batch at the ordinary fee", async () => {
+  it("quotes the approvals preparing then asks for, every batch at one unit", async () => {
     const { service, source } = fixture()
     const quoteSource = vi.fn(async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }))
     Object.assign(source, { quote: quoteSource })
@@ -188,7 +187,7 @@ describe("preparing an upgrade", () => {
     )
 
     expect(quote).toEqual({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3, approvals: 4 })
-    expect(quoteSource).toHaveBeenCalledWith({ first: 2n + 1n, later: 2n + 1n })
+    expect(quoteSource).toHaveBeenCalledWith({ first: 1n, later: 1n })
     expect(totals[0]).toBe(quote.approvals)
     expect(await service.quote({ registrationSettled: true })).toMatchObject({ approvals: 3 })
   })
@@ -262,17 +261,17 @@ describe("preparing an upgrade", () => {
     expect(await fixture().service.consentApprovals()).toBe(1)
   })
 
-  it("plans every batch at the ordinary fee beside the plan's own coordinates", async () => {
+  it("plans every batch at one unit with no deposit fee, beside the plan's own coordinates", async () => {
     const { service, source } = fixture()
 
     const plan = JSON.parse(await service.prepare(undefined, async () => {}))
 
-    expect(source.prepareRemaining).toHaveBeenCalledWith(3n, {
-      depositFee: 2n,
+    expect(source.prepareRemaining).toHaveBeenCalledWith(1n, {
       reserved: [{ day: plan.day, nonce: plan.nonce }],
       signal: undefined,
       onApproval: undefined,
     })
+    expect(source.prepareRemaining.mock.calls[0]![1]).not.toHaveProperty("depositFee")
   })
 
   it("resumes a draft at its coordinates", async () => {
@@ -283,7 +282,7 @@ describe("preparing an upgrade", () => {
     expect(saveDraft).not.toHaveBeenCalled()
     expect(JSON.parse(plan)).toMatchObject({ day: 3, nonce: 9 })
     expect(source.prepareRemaining).toHaveBeenCalledWith(
-      3n,
+      1n,
       expect.objectContaining({ reserved: [{ day: 3, nonce: 9 }] }),
     )
   })
@@ -427,10 +426,7 @@ it("prepares Savings recovery without a fee-token bootstrap after registration s
   const plan = JSON.parse(await f.service.prepare())
   expect(plan).not.toHaveProperty("recordUpdate")
   expect(chain.prepareRecordUpdate).not.toHaveBeenCalled()
-  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
-    3n,
-    expect.objectContaining({ depositFee: 2n }),
-  )
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(1n, expect.anything())
   expect(chain.bootstrap).not.toHaveBeenCalled()
 })
 
@@ -441,10 +437,7 @@ it("collects Savings approvals before registration without signing another recor
   expect(plan).not.toHaveProperty("recordUpdate")
   expect(chain.prepareRecordUpdate).not.toHaveBeenCalled()
   expect(chain.bootstrap).not.toHaveBeenCalled()
-  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
-    3n,
-    expect.objectContaining({ depositFee: 2n }),
-  )
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(1n, expect.anything())
 })
 
 it("prepares a DAI-bound queue follower without a record update", async () => {
@@ -454,10 +447,7 @@ it("prepares a DAI-bound queue follower without a record update", async () => {
   expect(JSON.parse(raw)).not.toHaveProperty("recordUpdate")
   expect(chain.prepareRecordUpdate).not.toHaveBeenCalled()
   expect(chain.bootstrap).not.toHaveBeenCalled()
-  expect(f.source.prepareRemaining).toHaveBeenCalledWith(
-    3n,
-    expect.objectContaining({ depositFee: 2n }),
-  )
+  expect(f.source.prepareRemaining).toHaveBeenCalledWith(1n, expect.anything())
   // Registration can change before the follower starts without making its plan stale.
   chain.state = "0xcurrent"
   chain.uses = 1

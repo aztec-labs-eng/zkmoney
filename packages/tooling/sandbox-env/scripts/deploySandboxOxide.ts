@@ -92,6 +92,7 @@ import {
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployOxideAccountFactory,
+  deployMigrationExecutor,
   deployOperationExecutor,
   deployOxidePaymaster,
   deployPlainWithdrawalExecutor,
@@ -130,6 +131,7 @@ import {
   erc20Abi,
   getContract,
   http,
+  keccak256,
   parseEther,
   type Address,
   type Hex,
@@ -1157,6 +1159,8 @@ export async function deployLocalOxideSandbox(params: {
   newNameCore?: boolean
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
+  /** A retired portal of the same asset: deploy the migration executor that moves its funds into this one. */
+  migrateFrom?: Address
 }): Promise<OxideSandboxOutputs> {
   console.log(
     params.adoptShared
@@ -1457,6 +1461,30 @@ export async function deployLocalOxideSandbox(params: {
         owner,
         priceFeed,
       ))
+    // Unfunded, like the other subsidies: the relayer runs migrations --allow-unprofitable.
+    const migration =
+      params.migrateFrom &&
+      (await deployMigrationExecutor(extendedClient, {
+        sourcePortal: EthAddress.fromString(params.migrateFrom),
+        destinationPortal: portalContract.address,
+        payoutToken: EthAddress.fromString(token as Address),
+        subsidyOwner: owner,
+        operationExecutorCodeHash: keccak256(
+          (await publicClient.getCode({ address: operationExecutor.toString() as Address }))!,
+        ),
+        priceFeed,
+      }))
+    const migrationFeature = migration && {
+      migration: {
+        project: "migration",
+        bridges: { destination: DAI_ROW },
+        contracts: {
+          migrationExecutor: migration.executor.toString(),
+          migrationExecutorSubsidy: migration.subsidy.toString(),
+        },
+        variables: { sourcePortal: params.migrateFrom!, payoutToken: token as string },
+      },
+    }
     const skyOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
       sky && sUsdsPlain
         ? {
@@ -1491,6 +1519,9 @@ export async function deployLocalOxideSandbox(params: {
     return {
       bridgeKey: DAI_ROW,
       ...skyOutputs,
+      ...(migrationFeature
+        ? { features: { ...skyOutputs.features, ...migrationFeature } }
+        : {}),
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,

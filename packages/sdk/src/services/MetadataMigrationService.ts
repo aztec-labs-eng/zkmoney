@@ -20,7 +20,6 @@ import {
   MigrationHaltedError,
   prepareRecordUpdate,
   readMetadataDestinationState,
-  readOrdinaryDepositFee,
   restoreRecordUpdate,
   serializeRecordUpdate,
   StalePlanError,
@@ -62,8 +61,6 @@ export interface MetadataMigrationSource {
   prepareRemaining?(
     minimumNetAmount: bigint,
     opts: {
-      /** What each batch's deposit pays on the destination, recorded with it. */
-      depositFee?: bigint
       reserved?: { day: number; nonce: number }[]
       signal?: AbortSignal
       onApproval?: (approved: number, total: number) => Promise<void>
@@ -214,10 +211,9 @@ export class MetadataMigrationService {
     )
   }
 
-  /** What every batch must net: more than its destination deposit fee. */
+  /** What every batch must net: a direct deposit charges no fee, so any amount moves. */
   private async minimum(): Promise<bigint> {
-    const o = this.options
-    return (await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)) + 1n
+    return 1n
   }
 
   /**
@@ -308,9 +304,7 @@ export class MetadataMigrationService {
   ) {
     const o = this.options
     if (!o.source.prepareRemaining) return
-    const depositFee = await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
-    await o.source.prepareRemaining(depositFee + 1n, {
-      depositFee,
+    await o.source.prepareRemaining(await this.minimum(), {
       reserved: [{ day: plan.day, nonce: plan.nonce }],
       signal,
       onApproval,

@@ -1,7 +1,11 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
+import { buildMigrationOperation } from "@oxide/oxide-client/migration_operation.js"
+import type { ExecutorCall } from "@oxide/oxide-lib/executor.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { buildMigrationExecutorCall } from "@oxide/oxide-lib/migration_executor.js"
 import type { FrozenRefundKind, MigrationFundingBatch, OxideEnvTuple } from "@obsidion/core/types"
 import { keccak256, toHex, type Address } from "viem"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
@@ -13,18 +17,15 @@ import type {
 import type { TokenService } from "./TokenService.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
+import { ApprovalNeededError, MigrationHaltedError, StalePlanError } from "./metadataMigration.js"
 import {
-  ApprovalNeededError,
-  MigrationHaltedError,
-  readOrdinaryDepositFee,
-  StalePlanError,
-} from "./metadataMigration.js"
-import {
-  migrationDepositCalls,
+  migrationNotificationCalls,
   migrationSipaCoordinates,
   resolveMigrationDeposit,
   type MigrationDestinationContext,
 } from "./migrationDeposit.js"
+import type { MigrationFeature } from "./migrationFeature.js"
+import type { SelfResolvedSipa } from "./sipaSelfResolve.js"
 
 /** What a migration source reads and pays on the destination, and where it keeps its batches. */
 export interface MetadataMigrationSourceOptions
@@ -78,11 +79,10 @@ export interface FrozenMigrationRuntime {
    * L1. Errors must propagate. `fresh` re-reads what the runtime may memoize between calls.
    */
   candidates(opts?: { fresh?: boolean }): Promise<FrozenRefundCandidates>
-  /** Prove this exact selection. The runtime validates recipient, tip, and source spentness. */
+  /** Prove this exact selection to `executorCall`. The runtime validates source spentness. */
   build(
     selection: FrozenRefundSelection,
-    recipient: Address,
-    relayerTip: bigint,
+    executorCall: ExecutorCall,
   ): Promise<{
     amount: bigint
     operation: BroadcastL1Operation
@@ -94,8 +94,11 @@ export interface FrozenMigrationRuntime {
 /** The covering note subset is searched exactly over this many of the largest notes. */
 const EXACT_COVER_NOTES = 16
 
-/** What a refund offers the relayer that sends it: oxide's refund subsidy pays the relayer instead. */
+/** What a refund offers the relayer that sends it: the migration subsidy pays the relayer instead. */
 const RELAYER_TIP = 0n
+
+/** Every refundable amount moves: a direct deposit charges no fee to clear. */
+const MINIMUM = 1n
 
 type Note = { id: string; amount: bigint }
 
@@ -232,6 +235,11 @@ type Options = Pick<
 > & {
   runtime: FrozenMigrationRuntime
   destinationAsset: Address
+  /**
+   * The destination's migration executor for this source portal, and the subsidy that pays its relayer. Without one
+   * the source still reads what it holds, but moves nothing.
+   */
+  migration?: Pick<MigrationFeature, "executor" | "subsidy" | "payoutToken">
   /** Nothing more arrives at deposit address `recipient`: its deposit settled, credited or not. */
   depositSettled?(recipient: Address): Promise<boolean>
 }
@@ -246,6 +254,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       toHex(
         JSON.stringify({
           source: o.runtime.identity,
+          executor: o.migration?.executor.toLowerCase(),
           destination: [
             o.destination.portal,
             o.destination.factory,
@@ -298,6 +307,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /** Every batch a run takes, chosen as `prepare` and recovery choose them. */
   async quote(minimums: { first: bigint; later: bigint }): Promise<MigrationSourceQuote> {
     const { candidates, waiting = 0n, ...limits } = await this.inventory()
+    // Without an executor for this portal, everything held waits for one.
+    if (!this.o.migration) {
+      const held = candidates.reduce((sum, c) => sum + BigInt(c.amount), waiting)
+      return { movable: 0n, stranded: 0n, waiting: held, batches: 0, approvals: 0 }
+    }
     let left = candidates
     let movable = 0n
     let batches = 0
@@ -336,7 +350,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return batch
   }
 
-  async restore(id: string, recipient: Address) {
+  /** Rebuild a saved batch's proof to the executor, depositing under `resolved`'s commitment. */
+  async restore(id: string, resolved: SelfResolvedSipa) {
+    const recipient = resolved.sipaAddress
     const batch = await this.read(id, recipient)
     const kind = batch.sourceKind ?? "note"
     const ids = batch.sourceSelection!
@@ -362,31 +378,34 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     if (BigInt(batch.exitFee) !== RELAYER_TIP)
       throw new StalePlanError("The saved frozen refund offers a relayer tip")
     const key = this.proofKey(recipient, kind, ids, batch.exitFee)
+    const migration = this.o.migration
+    if (!migration) throw new Error("This version lists no way to move funds from the old version")
+    const executorCall = buildMigrationExecutorCall({
+      executor: EthAddress.fromString(migration.executor),
+      recipientCommitment: resolved.resolution.recipientHash,
+    })
     const built =
-      this.prepared.get(key) ??
-      (await this.o.runtime.build({ kind, ids }, recipient, BigInt(batch.exitFee)))
+      this.prepared.get(key) ?? (await this.o.runtime.build({ kind, ids }, executorCall))
     if (built.amount !== BigInt(batch.amount))
       throw new Error("Restored source proof amount changed")
-    await this.validateOperation(built.operation, recipient)
+    const calldata = `0x${built.operation.calldata.toString("hex")}` as const
+    // Verify against the deployed source portal and verifier before consuming destination
+    // sponsorship, called as the subsidy that forwards it. eth_call discards all effects.
+    await this.o.client.call({
+      account: migration.subsidy,
+      to: built.operation.target.toString() as Address,
+      data: calldata,
+    })
     this.prepared.set(key, built)
     return {
       netAmount: built.amount - BigInt(batch.exitFee),
-      operation: built.operation,
+      operation: buildMigrationOperation({
+        subsidy: EthAddress.fromString(migration.subsidy),
+        payoutToken: EthAddress.fromString(migration.payoutToken),
+        calldata,
+      }),
       asksApproval: asksApproval(kind),
     }
-  }
-
-  private async validateOperation(
-    operation: Awaited<ReturnType<FrozenMigrationRuntime["build"]>>["operation"],
-    recipient: Address,
-  ) {
-    // Verify against the deployed source portal and verifier before consuming destination
-    // sponsorship. eth_call discards all effects.
-    await this.o.client.call({
-      account: recipient,
-      to: operation.target.toString() as Address,
-      data: `0x${operation.calldata.toString("hex")}`,
-    })
   }
 
   /** Every saved `remaining-N` still in play, in order; an abandoned one is skipped. */
@@ -405,10 +424,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if (!(await this.o.batches.get(`remaining-${index}`))) return index
   }
 
-  private async ordinaryFee() {
-    return readOrdinaryDepositFee(this.o.client, this.o.destination)
-  }
-
   /**
    * Plan every later batch and prove it. Each batch's selection, coordinates and recipient are saved
    * before its approval; the batches still to approve go first, so a refused prompt never waits
@@ -418,7 +433,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   async prepareRemaining(
     minimumNetAmount: bigint,
     opts: {
-      depositFee?: bigint
       /** Coordinates another SIPA of this migration already uses. */
       reserved?: { day: number; nonce: number }[]
       signal?: AbortSignal
@@ -426,6 +440,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     } = {},
   ): Promise<void> {
     const o = this.o
+    // Without an executor the funds wait, as the quote says.
+    if (!o.migration) return
     await o.runtime.validate(o.destinationAsset)
     const { candidates, waiting: _, ...limits } = await o.runtime.candidates()
     const available = new Map(candidates.map((c) => [c.id, BigInt(c.amount)]))
@@ -459,7 +475,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         recipient: resolved.sipaAddress,
         amount: String(selected.amount),
         exitFee: String(RELAYER_TIP),
-        ...(opts.depositFee === undefined ? {} : { depositFee: String(opts.depositFee) }),
         sourceSelection: selected.ids,
         sourceKind: selected.kind,
         fromBlock: String(await o.client.getBlockNumber()),
@@ -484,7 +499,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     for (const { id, batch } of order) {
       opts.signal?.throwIfAborted()
       try {
-        await this.restore(id, batch.recipient as Address)
+        await this.restore(id, await this.resolve(batch))
       } catch (error) {
         if (!(error instanceof StalePlanError)) throw error
         // Its funds moved while it was proven: the next plan covers what is left of them.
@@ -525,10 +540,10 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       const resolved = await this.resolve(batch)
       if (resolved.sipaAddress.toLowerCase() !== batch.recipient.toLowerCase())
         throw new MigrationHaltedError("recipient", "Remaining-funds SIPA changed")
-      const { operation } = await this.restore(id, resolved.sipaAddress)
+      const { operation } = await this.restore(id, resolved)
       const innerCalls = [
         ...(await broadcastL1Operation(o.broadcaster, operation).request()).calls,
-        ...(await migrationDepositCalls(this.deposits, resolved)),
+        ...(await migrationNotificationCalls(this.deposits, resolved)),
       ]
       const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
       await o.wallet.sendTx(payload, {
@@ -571,7 +586,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if (await this.deposits.received(resolved.sipaAddress))
         await o.batches.set(id, { ...batch, refunded: true, received: true })
     }
-    if ((await this.allSettled()) && (await this.movable((await this.ordinaryFee()) + 1n, true)))
+    if ((await this.allSettled()) && (await this.movable(MINIMUM, true)))
       throw new ApprovalNeededError("More funds reached the old version; approve moving them")
   }
 
@@ -589,6 +604,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /** Complete once every planned batch settled and a fresh scan finds no affordable remainder. */
   async remainingComplete(): Promise<boolean> {
     if (!(await this.allSettled())) return false
-    return !(await this.movable((await this.ordinaryFee()) + 1n, true))
+    return !(await this.movable(MINIMUM, true))
   }
 }

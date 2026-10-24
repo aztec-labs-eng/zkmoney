@@ -158,6 +158,10 @@ Wait until Home shows the notes, then run this.`)
     pcr0: pcr0Bytes(retiringTuple.pcr0),
     adoptShared,
     sky: false,
+    // The upgrade refunds A's funds straight into B through B's migration executor.
+    ...(env("OXIDE_SANDBOX_METADATA_MIGRATION") === "1"
+      ? { migrateFrom: retiringTuple.portal as Address }
+      : {}),
   })
 
   const resolverGatewayUrl = str(retiring.resolverGatewayUrl)

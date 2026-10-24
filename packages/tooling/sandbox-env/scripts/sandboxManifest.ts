@@ -110,6 +110,8 @@ export type SandboxFeature = {
   /** Role → the key of the bridge the contracts bind. */
   bridges: Record<string, string>
   contracts: Record<string, string>
+  /** The feature's deployment inputs, e.g. the portal a migration feature moves funds from. */
+  variables?: Record<string, string>
 }
 
 /** A deployment's contracts. The top-level bridge fields are the fee token's bridge. */
@@ -271,6 +273,7 @@ export function sandboxDeployment(
                   ]),
                 ),
                 contracts: feature.contracts,
+                ...(feature.variables ? { variables: feature.variables } : {}),
               },
             ]),
           ),

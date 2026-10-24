@@ -16,7 +16,6 @@ const chain = vi.hoisted(() => ({
 const RECORD = { id: "record" }
 vi.mock("../../sdk/dist/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../sdk/dist/services/metadataMigration.js")>()),
-  readOrdinaryDepositFee: async () => 2n,
   readMetadataDestinationState: async () => chain.state,
   prepareRecordUpdate: chain.prepareRecordUpdate,
   checkRecordUpdate: async (_c: unknown, _d: unknown, signed: object) => ({
@@ -114,9 +113,12 @@ vi.mock("../../sdk/dist/services/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => ({ day: 1, nonce: ++nonce }),
   resolveMigrationDeposit: async (_c: unknown, day: number, n: number) => ({
     sipaAddress: `0x${String(day * 1000 + n).padStart(40, "0")}`,
-    resolution: { messageSecret: {} },
+    resolution: {
+      messageSecret: {},
+      recipientHash: `0x${String(day * 1000 + n).padStart(64, "0")}`,
+    },
   }),
-  migrationDepositCalls: async () => [],
+  migrationNotificationCalls: async () => [],
 }))
 vi.mock("../../sdk/dist/feePaymentMethod/claimSponsoredCall.js", () => ({
   buildClaimSponsorPayload: async (o: { innerCalls: unknown[] }) => ({ refund: o.innerCalls[0] }),
@@ -129,7 +131,10 @@ import { MetadataMigrationController } from "../../front-core/dist/core/migratio
 import { runMetadataMigration } from "../../front-core/dist/core/migration/runMetadataMigration"
 import { runMigrationQueue } from "../src/features/migration/runMigrationQueue"
 import { frozenRuntimeFromSourceGeneration } from "../../sdk/dist/services/sourceGenerationRuntime.js"
-import { ApprovalGate } from "../../front-core/dist/core/migration/savedApprovals"
+import {
+  ApprovalGate,
+  savedChallengeSigner,
+} from "../../front-core/dist/core/migration/savedApprovals"
 let nonce = 0
 const DAI = "0x00000000000000000000000000000000000000b0"
 const SUSDS = "0x00000000000000000000000000000000000000b1"
@@ -193,8 +198,24 @@ function mixedFixture(route: "other-token" | "same-token") {
   const make = (id: string, recoveryOnly = false) => {
     const gate = new ApprovalGate()
     const asset = id === "savings" && route === "other-token" ? SUSDS : DAI
+    // Each source's refunds pay through its own subsidy, which keys the broadcast it sends.
+    const subsidy =
+      id === "dai"
+        ? "0x00000000000000000000000000000000000000c1"
+        : "0x00000000000000000000000000000000000000c2"
     let saved = caches.get(id)
     if (!saved) caches.set(id, (saved = new Map()))
+    // The bundle signs each refund's challenge through the session's saved, gated signer.
+    const signRefund = savedChallengeSigner(
+      async (_challenge: Uint8Array) => {
+        approvals.push(id)
+        return { approved: id }
+      },
+      storage,
+      `${id}/approvals`,
+      undefined,
+      gate,
+    )
     const runtime = {
       identity: id,
       candidates: async () => ({
@@ -204,45 +225,39 @@ function mixedFixture(route: "other-token" | "same-token") {
       }),
       validate: async () => {},
       refunded: async () => spent.has(id),
-      build: async (_selection: unknown, recipient: string) => {
-        approvals.push(id)
+      build: async () => {
+        await signRefund(Buffer.from(id))
+        return { amount: 100n, operation: { id } }
+      },
+    }
+    const sourceRuntime = frozenRuntimeFromSourceGeneration({
+      identity: runtime.identity,
+      validate: runtime.validate,
+      refunded: runtime.refunded,
+      candidates: async () => {
+        const read = await runtime.candidates()
+        return { ...read, maxBatchAmount: String(read.maxBatchAmount) }
+      },
+      build: async () => {
+        const built = await runtime.build()
+        operations.set(subsidy, built.operation)
         return {
-          amount: 100n,
+          amount: String(built.amount),
           operation: {
-            id,
-            target: recipient,
+            target: "0x00000000000000000000000000000000000000a5",
             payoutToken: asset,
-            calldata: Buffer.from("1234", "hex"),
+            calldata: `0x${Buffer.from(id).toString("hex")}`,
           },
         }
       },
-    }
-    const sourceRuntime = frozenRuntimeFromSourceGeneration(
-      {
-        identity: runtime.identity,
-        validate: runtime.validate,
-        refunded: runtime.refunded,
-        candidates: async () => {
-          const read = await runtime.candidates()
-          return { ...read, maxBatchAmount: String(read.maxBatchAmount) }
-        },
-        build: async (selection: unknown, recipient: string) => {
-          const built = await runtime.build(selection, recipient)
-          operations.set(recipient, built.operation)
-          return {
-            amount: String(built.amount),
-            operation: {
-              target: recipient,
-              payoutToken: asset,
-              calldata: `0x${Buffer.from(id).toString("hex")}`,
-            },
-          }
-        },
-      } as never,
-      () => gate.check(),
-    )
+    } as never)
     const source = new FrozenMetadataMigrationSource({
       runtime: sourceRuntime,
+      migration: {
+        executor: "0x00000000000000000000000000000000000000c0",
+        subsidy,
+        payoutToken: asset,
+      },
       broadcaster,
       destinationAsset: asset,
       destination: { ...destination, token: asset },
@@ -351,7 +366,10 @@ describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (r
       expect(f.sent).toEqual(["record", "savings", "dai"])
     },
   )
-  it("restarts the second source under the real approval gate", async () => {
+  it.each([
+    ["sends it from its saved approval, asking none again", true],
+    ["waits for an approval it never saved, under the real approval gate", false],
+  ])("restarts the second source and %s", async (_, kept) => {
     const f = mixedFixture(route)
     const first = f.make("dai"),
       second = f.make("savings", true)
@@ -363,6 +381,8 @@ describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (r
       pollMs: 0,
       untilArriving: true,
     })
+    if (!kept)
+      for (const k of f.durable.keys()) if (k.startsWith("savings/approvals/")) f.durable.delete(k)
     const approvalsBefore = [...f.approvals]
     const restarted = f.make("savings")
     await restarted.controller.load()
@@ -373,11 +393,11 @@ describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (r
       untilArriving: true,
     })
     console.log(
-      JSON.stringify({ route, restart: true, result, sent: f.sent, approvals: f.approvals }),
+      JSON.stringify({ route, restart: true, kept, result, sent: f.sent, approvals: f.approvals }),
     )
-    expect(result?.phase).toBe("needsApproval")
+    expect(result?.phase).toBe(kept ? "done" : "needsApproval")
     expect(result?.stale).toBeUndefined()
-    expect(f.sent).toEqual(["record", "dai"])
+    expect(f.sent).toEqual(kept ? ["record", "dai", "savings"] : ["record", "dai"])
     expect(f.approvals).toEqual(approvalsBefore)
   })
 })
