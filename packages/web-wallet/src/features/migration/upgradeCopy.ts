@@ -62,6 +62,7 @@ export const recipientNotUpgradedCopy = {
     `@${tag} hasn't upgraded yet. You can send or request funds once they upgrade.`,
   requestHint: (tag: string) =>
     `@${tag} hasn't upgraded yet. You can request funds once they upgrade.`,
+  payPageHint: "They haven't upgraded yet. You can pay them once they upgrade.",
 }
 
 /** The sheet that offers the upgrade (Figma 12709:36185). */
