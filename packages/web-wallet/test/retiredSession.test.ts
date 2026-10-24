@@ -92,7 +92,9 @@ describe("retired session", () => {
 
   it("is none for a key that does not derive its storage id", async () => {
     await seedRetired("111", await service().createPasskey("@alice"))
-    dbs.db("111").state.set("webwallet.storageId", "other")
+    const state = dbs.db("111").state
+    const cache = JSON.parse(state.get("webwallet.msk")!)
+    state.set("webwallet.msk", JSON.stringify({ ...cache, msk: `0x${"01".repeat(32)}` }))
     await boot()
     expect(retiredSession()).toBeUndefined()
   })
