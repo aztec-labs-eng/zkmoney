@@ -436,6 +436,31 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
 }
 
 /**
+ * Removes every key `match` selects from every other rollup's database. A database another document
+ * holds, or one that fails, is skipped and left whole; a later call finishes it.
+ */
+export function removeMatchingFromOtherDatabases(match: (key: string) => boolean): Promise<void> {
+  return onOtherDatabases(async () => {
+    if (!walletStoreIsPersistent()) return
+    const others = (await store.backend.list()).filter((version) => version !== store.version)
+    for (const version of others) {
+      let db: WalletDb | undefined
+      try {
+        db = await store.backend.open(version, true)
+        const { state } = await db.load()
+        const ops = [...state.keys()].filter(match).map((key): WalletOp => [key, null])
+        if (ops.length) await db.apply(ops)
+      } catch (error) {
+        if (!isWalletOpenElsewhere(error))
+          console.warn(`[wallet-store] could not edit wallet_${version}:`, error)
+      } finally {
+        await db?.close().catch(() => {})
+      }
+    }
+  })
+}
+
+/**
  * Reads `key` from every other rollup's database: what this browser kept before the wallet moved to
  * another rollup. A database another document holds, one that fails to read, or one without the key
  * is skipped; with `strict`, the first two fail the read, so a caller that needs every copy never
