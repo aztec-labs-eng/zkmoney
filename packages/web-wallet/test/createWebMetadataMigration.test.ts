@@ -305,11 +305,11 @@ describe("an unusable migration feature", () => {
   })
 
   it("still opens it for a withdrawal to the user's own address", async () => {
-    const refundRuntime = vi.fn(async () => ({ identity: "v5" }))
+    const refundRuntime = vi.fn(async (_o: object) => ({ identity: "v5" }))
     h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime } })
     await sourceFor(current, "0xuser")
     expect(refundRuntime.mock.calls[0]![0]).toMatchObject({ tipRecipient: "0xuser" })
-    expect(h.fromGeneration.mock.calls[0]![2]).toBeUndefined()
+    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toBeUndefined()
   })
 })
 
