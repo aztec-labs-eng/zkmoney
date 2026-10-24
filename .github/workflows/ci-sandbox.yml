@@ -470,7 +470,8 @@ jobs:
             deployer=$!
           fi
           sdk=0
-          (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
+          # Fail inside the job budget, so the sandbox log step runs and the step log is kept.
+          (cd packages/sdk && timeout -k 30s 9m pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
           if [ -n "$DEPLOYER_TASK" ]; then
             status=0
             wait "$deployer" || status=$?
