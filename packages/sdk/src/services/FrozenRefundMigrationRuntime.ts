@@ -700,14 +700,12 @@ export async function createLocalMetadataMigrationSource(
     escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
     /**
-     * The destination's deployment. When it publishes a migration feature for the source portal,
-     * a frozen source refunds through that feature's executor; see {@link migrationRouteFor}.
+     * The destination's deployment. A frozen source migrates only through the migration feature it
+     * publishes for the source portal; see {@link migrationRouteFor}. Without one, a frozen source
+     * is refused.
      */
     destinationDeployment?: Pick<OxideDeployment, "features" | "bridges">
-  } & Pick<
-      ConstructorParameters<typeof FrozenMetadataMigrationSource>[0],
-      "depositSettled" | "directDepositClaimed"
-    >,
+  } & Pick<ConstructorParameters<typeof FrozenMetadataMigrationSource>[0], "directDepositClaimed">,
 ) {
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple
@@ -722,8 +720,11 @@ export async function createLocalMetadataMigrationSource(
     options.destination.portal,
     options.destination.operationExecutor,
   )
-  if (!migration && !tuple.plainWithdrawalExecutor)
-    throw new Error("The frozen source has no withdrawal executor")
+  // A frozen source moves funds only through the destination's migration executor.
+  if (!migration)
+    throw new Error(
+      "A frozen source moves funds only through the destination's migration executor, and the destination publishes no migration feature for it",
+    )
   const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
   const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)

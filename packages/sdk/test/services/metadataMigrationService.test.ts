@@ -58,15 +58,6 @@ describe("the first batch a source must fund", () => {
     }
   })
 
-  it("holds a frozen source to the ordinary fee only once the destination record is current", async () => {
-    let f = service("frozen", false)
-    await f.service.quote()
-    expect(f.quote).toHaveBeenCalledWith({ first: 6n, later: 3n })
-    f = service("frozen", true)
-    await f.service.quote()
-    expect(f.quote).toHaveBeenCalledWith({ first: 3n, later: 3n })
-  })
-
   it("holds every batch to the ordinary fee once the saved run's first refund has settled", async () => {
     const f = service("frozen", false)
     await f.service.quote({ firstBatchSettled: true })

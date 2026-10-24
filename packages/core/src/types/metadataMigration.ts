@@ -84,6 +84,12 @@ export interface MigrationFundingBatch {
    * sees the same operation id, never a second operation for the same refund.
    */
   operation?: MigrationSavedOperation
-  /** Set when the batch goes through the migration executor; it then has no SIPA and no top-level `day`/`nonce`. */
+  /**
+   * The migration executor deposit of a frozen source's batch: every frozen batch has one, and no
+   * SIPA and no top-level `day`/`nonce`. Absent on a live source's batch.
+   */
   direct?: MigrationDirectDeposit
 }
+
+/** A frozen source's batch: it always moves through the migration executor. */
+export type FrozenMigrationFundingBatch = MigrationFundingBatch & { direct: MigrationDirectDeposit }

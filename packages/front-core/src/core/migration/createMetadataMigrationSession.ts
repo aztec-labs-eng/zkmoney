@@ -45,8 +45,6 @@ import {
   webAuthnAssertionCodec,
 } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
-import { legSettled } from "./upgradeRuns"
-import type { SIPADepositRecord } from "../services/deposits/SIPADepositStore"
 import { logger } from "src/utils/logger"
 
 export interface MetadataMigrationSessionOptions {
@@ -76,8 +74,6 @@ export interface MetadataMigrationSessionOptions {
   holdings?(amount: bigint, anchor: number): Promise<void>
   /** A funding address is shown for the first time: seed it on the rail, as a registration address is. */
   seedFunding?(sipa: Address, resolution: { messageSecret: Fr; recipientHash: Fr }): Promise<void>
-  /** The wallet's record of the deposit at a SIPA address, if it has one. */
-  deposit?(sipa: Address): Promise<SIPADepositRecord | null | undefined>
   source(
     context: Pick<
       MetadataMigrationServiceOptions,
@@ -92,7 +88,6 @@ export interface MetadataMigrationSessionOptions {
       | "swept"
     > & {
       tokenService: TokenService
-      depositSettled(recipient: Address): Promise<boolean>
       /** Whether the rail claimed the direct deposit to `recipientCommitment`, which has no SIPA. */
       directDepositClaimed(recipientCommitment: Hex): Promise<boolean>
     },
@@ -182,13 +177,10 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       return false
     }
   }
-  const depositSettled = async (recipient: Address) =>
-    legSettled({ arrival: (await o.deposit?.(recipient)) ?? undefined })
   const source = await o.source(
     {
       ...context,
       destination: depositDestination,
-      depositSettled,
       directDepositClaimed: (recipientCommitment) =>
         directDepositClaimed(o.deposits, recipientCommitment),
     },

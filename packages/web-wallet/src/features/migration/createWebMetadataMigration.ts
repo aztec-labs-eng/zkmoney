@@ -105,7 +105,7 @@ export async function createWebMetadataMigration(params: {
   /**
    * The destination deployment and the source's migration route on it. A feature for the source
    * that cannot be used (two features, missing fields, another destination portal) is logged and
-   * left out, so the source takes the plain route and no other source is blocked.
+   * reads as none: that source cannot move yet, and no other source is blocked.
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
     const { deployment } = await getOxideDeployment(config)
@@ -119,7 +119,7 @@ export async function createWebMetadataMigration(params: {
       return { deployment, route }
     } catch (error) {
       console.warn(
-        `[migration] the migration feature for ${params.historic.portal} is unusable; using the plain route:`,
+        `[migration] the migration feature for ${params.historic.portal} is unusable:`,
         error,
       )
       return { deployment: undefined, route: undefined }
@@ -164,12 +164,6 @@ export async function createWebMetadataMigration(params: {
         anchor,
         { strict: true },
       )
-    },
-    deposit: async (sipa) => {
-      checkSession()
-      const deposits = SIPADepositStore.get(webStorage)
-      await deposits.load()
-      return deposits.get(sipa)
     },
     // Seeded exactly like a registration address (registrationDepositSeed.ts): the rail's known-
     // address scan picks it up and claims its sweep from then on, same as any other tracked SIPA.
@@ -219,6 +213,16 @@ export async function createWebMetadataMigration(params: {
     },
     source: async (context, batches, savedRefundSigner, beforeSourceApproval) => {
       if (chain?.kind === "generation") {
+        // A frozen source moves only through its destination's migration executor. The probe
+        // lists a source with no usable feature as waiting, so no run reaches here without one.
+        const { route } = await usableRoute(
+          context.destination.portal,
+          context.destination.operationExecutor,
+        )
+        if (!route)
+          throw new Error(
+            `The new version lists no migration route for ${params.historic.portal} yet`,
+          )
         const runtime = await chain.session.refundRuntime({
           tuple: params.historic,
           tipRecipient: context.destination.operationExecutor,
@@ -226,21 +230,15 @@ export async function createWebMetadataMigration(params: {
           paylinkRows,
         })
         const asset = await portalContract(client, context.destination.portal).getUnderlying()
-        // A migration feature for the source portal routes its refunds through the executor.
-        const { route } = await usableRoute(
-          context.destination.portal,
-          context.destination.operationExecutor,
-        )
         return new FrozenMetadataMigrationSource({
           ...context,
           client,
           wallet: params.wallet,
           batches,
-          runtime: frozenRuntimeFromSourceGeneration(
-            runtime,
-            beforeSourceApproval,
-            route && { route, client },
-          ),
+          runtime: frozenRuntimeFromSourceGeneration(runtime, beforeSourceApproval, {
+            route,
+            client,
+          }),
           destinationAsset: asset.toString() as Address,
         })
       }

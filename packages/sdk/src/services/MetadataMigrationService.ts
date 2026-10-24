@@ -52,13 +52,15 @@ export interface MetadataMigrationSource {
   identity: string
   /**
    * The source moves only funds, never the metadata update: its run is a recovery-only run, as with
-   * {@link MetadataMigrationServiceOptions.recoveryOnly}. Another source, or a deposit, funds the update.
+   * {@link MetadataMigrationServiceOptions.recoveryOnly}. Every frozen source is funds-only; an
+   * external deposit funds the update.
    */
   readonly fundsOnly?: boolean
   /**
    * What each of this source's batches pays on the destination and the least it must move, when the
-   * source sets them. Undefined: an ordinary DepositSIPA's fee, and one more than it. A source on the
-   * migration executor route deposits with no SIPA: its fee is 0 and its minimum is the subsidy's.
+   * source sets them. A frozen source deposits through the migration executor with no SIPA: its fee
+   * is 0 and its minimum is the subsidy's. Undefined (a live source): an ordinary DepositSIPA's fee,
+   * and one more than it.
    */
   depositTerms?(): Promise<{ fee: bigint; minimum: bigint } | undefined>
   /** Read actual source state. This must not freeze a live deployment. */
@@ -229,8 +231,9 @@ export class MetadataMigrationService {
   }
 
   /**
-   * What each ordinary batch pays on the destination and the least it moves: the source's own terms
-   * when it sets them, else the ordinary DepositSIPA fee and one more than it.
+   * What each later batch pays on the destination and the least it moves. A frozen source sets its
+   * own: no fee, and the migration subsidy's floor. A live source's later batches are ordinary
+   * DepositSIPAs: their fee, and one more than it.
    */
   private async depositTerms(): Promise<{ fee: bigint; minimum: bigint }> {
     const o = this.options
@@ -339,11 +342,13 @@ export class MetadataMigrationService {
         recoveryOnly: true,
       } satisfies Plan)
     }
-    // A current destination record publishes no bootstrap, so its refund would never be broadcast.
-    const first = await this.firstBatch(async () => sourceState)
-    // The consent, then each batch's approval, counted up front for the run's screen.
+    // A frozen source moves only funds, through the migration executor; it never funds the update.
+    if (sourceState === "frozen")
+      throw new Error("A frozen source moves only funds; it cannot fund the metadata update")
+    const first = await this.firstBatch()
+    // The consent, then the first batch's approval, counted up front for the run's screen.
     const consent = await this.consentApprovals()
-    const total = consent + (sourceState === "frozen" ? await this.batchApprovals(first) : 0)
+    const total = consent
     await onApproval?.(0, total)
     signal?.throwIfAborted()
     const metadata = await prepareMetadataUpdate({
@@ -358,30 +363,18 @@ export class MetadataMigrationService {
     })
     await onApproval?.(consent, total)
     const batch =
-      sourceState === "empty" || first.skipped
+      sourceState === "empty"
         ? undefined
         : await this.firstSourceBatch(saved, metadata.sipa, first, saveDraft, signal)
-    const before = consent + (batch && batch.asksApproval !== false ? 1 : 0)
-    if (batch) await onApproval?.(before, total)
-    signal?.throwIfAborted()
-    if (sourceState === "frozen")
-      await this.prepareLater(
-        { day, nonce, sourceBatch: batch?.id },
-        signal,
-        onApproval && ((approved, of) => onApproval(before + approved, before + of)),
-      )
+    if (batch) await onApproval?.(consent + (batch.asksApproval !== false ? 1 : 0), total)
     signal?.throwIfAborted()
     if (batch && batch.netAmount <= metadata.fee)
       throw new Error("The first batch cannot fund the migration fee and a positive deposit")
-    if (sourceState === "frozen" && !first.skipped && !batch?.operation)
-      throw new Error("Frozen migration requires a source refund operation")
     if (sourceState === "live" && batch?.operation)
       throw new Error("A live source must use its withdrawal path")
     // Preparing the real payload also checks the call budget, gate and every signature before
     // front-core persists the plan. It does not prove or submit a transaction.
-    const prepared = first.skipped
-      ? undefined
-      : await this.bootstrap(metadata, resolution.messageSecret, batch?.operation)
+    const prepared = await this.bootstrap(metadata, resolution.messageSecret, batch?.operation)
     const plan = JSON.stringify({
       binding: await this.binding(),
       day,
@@ -392,22 +385,13 @@ export class MetadataMigrationService {
       sourceState,
       sourceBatch: batch?.id,
     } satisfies Plan)
-    this.prepared = prepared ? { plan, batch: prepared } : undefined
+    this.prepared = { plan, batch: prepared }
     return plan
   }
 
   /** The consent counts as an approval when it asks a passkey. */
   private async consentApprovals(): Promise<number> {
     return (await this.options.consentPrompts?.()) === false ? 0 : 1
-  }
-
-  /** How many approvals a frozen source's batches ask now, by the rules preparing applies. */
-  private async batchApprovals(first: { minimum: bigint; skipped: boolean }): Promise<number> {
-    const o = this.options
-    if (!o.source.quote) return 0
-    const later = (await this.depositTerms()).minimum
-    const quote = await o.source.quote({ first: first.skipped ? later : first.minimum, later })
-    return quote.approvals ?? quote.batches ?? 0
   }
 
   /** The draft's batch when it still pays this SIPA, else a new selection saved before its approval. */
@@ -566,15 +550,10 @@ export class MetadataMigrationService {
     )
   }
 
-  /**
-   * The source's first batch. A frozen source skips it once the destination record is current,
-   * and recovers through ordinary deposits. Every other first batch funds the metadata update.
-   */
-  private async firstBatch(state: () => ReturnType<MetadataMigrationSource["state"]>) {
+  /** The source's first batch, which funds the metadata update: its fee and the least it moves. */
+  private async firstBatch() {
     const o = this.options
-    const skipped = (await this.bootstrapSkipped()) && (await state()) === "frozen"
     if (
-      !skipped &&
       o.depositDestination &&
       o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase()
     ) {
@@ -582,10 +561,8 @@ export class MetadataMigrationService {
         "Update registration through the fee-token bridge before migrating this asset",
       )
     }
-    const fee = skipped
-      ? await readOrdinaryDepositFee(o.client, o.depositDestination ?? o.destination)
-      : await readMetadataUpdateFee(o.client, o.destination)
-    return { skipped, fee, minimum: fee + 1n }
+    const fee = await readMetadataUpdateFee(o.client, o.destination)
+    return { fee, minimum: fee + 1n }
   }
 
   /**
@@ -621,9 +598,7 @@ export class MetadataMigrationService {
       (!!o.depositDestination &&
         o.depositDestination.token.toLowerCase() !== o.destination.token.toLowerCase())
     const first =
-      opts.firstBatchSettled || assetRecovery
-        ? later
-        : (await this.firstBatch(() => o.source.state())).minimum
+      opts.firstBatchSettled || assetRecovery ? later : (await this.firstBatch()).minimum
     const quote = await o.source.quote({ first, later })
     if (quote.batches === undefined) return quote
     const batches = BigInt(quote.batches)
@@ -726,8 +701,6 @@ export class MetadataMigrationService {
     if (plan.recoveryOnly) throw new Error("Asset recovery cannot broadcast a metadata update")
     if ((await o.source.state()) !== plan.sourceState)
       throw new StalePlanError("Source state changed; prepare migration again")
-    if (plan.sourceState === "frozen" && !plan.sourceBatch)
-      throw new StalePlanError("Destination metadata changed; prepare migration again")
     const batch = plan.sourceBatch ? await o.source.restore(plan.sourceBatch, sipa) : undefined
     if (batch && batch.netAmount <= metadata!.fee)
       throw new Error("Source batch no longer covers migration funding")

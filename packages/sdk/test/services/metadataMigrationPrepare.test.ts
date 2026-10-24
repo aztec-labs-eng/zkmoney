@@ -56,18 +56,23 @@ const SIPA = "0x00000000000000000000000000000000000000a5"
 function fixture(options: object = {}) {
   const fpc = { equals: () => true, toString: () => FPC }
   const source = {
-    identity: "frozen-source",
-    state: vi.fn(async () => "frozen" as const),
+    // A live source: its first batch funds the metadata update. A frozen source moves only funds.
+    identity: "live-source",
+    state: vi.fn(async (): Promise<"live" | "frozen" | "empty"> => "live"),
     prepare: vi.fn(
       async (_sipa: string, _minimum: bigint, onSelected?: (id: string) => Promise<void>) => {
         await onSelected?.("batch-1")
         chain.order.push("batch approval")
-        return { id: "batch-1", netAmount: 10n, operation: { proven: true } }
+        return { id: "batch-1", netAmount: 10n } as {
+          id: string
+          netAmount: bigint
+          asksApproval?: boolean
+        }
       },
     ),
     restore: vi.fn(async () => {
       chain.order.push("batch rebuilt")
-      return { netAmount: 10n, operation: { proven: true } }
+      return { netAmount: 10n }
     }),
     prepareRemaining: vi.fn(async () => {
       chain.order.push("later batches")
@@ -131,41 +136,6 @@ describe("preparing an upgrade", () => {
       "consent",
       "draft day,nonce,sourceBatch",
       "batch approval",
-      "later batches",
-    ])
-  })
-
-  it("counts every approval before the first, the consent first", async () => {
-    const { service, source } = fixture()
-    Object.assign(source, {
-      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }),
-    })
-    source.prepareRemaining.mockImplementation(
-      async (_minimum: bigint, opts: { onApproval(a: number, t: number): Promise<void> }) => {
-        await opts.onApproval(0, 2)
-        await opts.onApproval(1, 2)
-        await opts.onApproval(2, 2)
-      },
-    )
-    const progress: [number, number][] = []
-
-    await service.prepare(
-      undefined,
-      async () => {},
-      undefined,
-      async (approved, total) => {
-        progress.push([approved, total])
-        if (!approved) expect(chain.order).toEqual([])
-      },
-    )
-
-    expect(progress).toEqual([
-      [0, 4],
-      [1, 4],
-      [2, 4],
-      [2, 4],
-      [3, 4],
-      [4, 4],
     ])
   })
 
@@ -188,7 +158,8 @@ describe("preparing an upgrade", () => {
 
     // The metadata fee on the first deposit, the ordinary fee on the other two, a tip on each.
     expect(quote).toMatchObject({ approvals: 4, fees: 3n * WITHDRAW_RELAYER_TIP + 5n + 2n * 2n })
-    expect(totals[0]).toBe(quote.approvals)
+    // Preparing a live source asks only the consent up front.
+    expect(totals[0]).toBe(1)
     expect(await service.quote({ firstBatchSettled: true })).toMatchObject({
       approvals: 3,
       fees: 3n * WITHDRAW_RELAYER_TIP + 3n * 2n,
@@ -203,41 +174,6 @@ describe("preparing an upgrade", () => {
     expect(await service.quote({ firstBatchSettled: true })).toMatchObject({
       fees: 3n * 7n + 3n * 2n,
     })
-  })
-
-  it("counts no approval for a batch that asks none", async () => {
-    const { service, source } = fixture()
-    Object.assign(source, {
-      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 2, approvals: 1 }),
-    })
-    source.prepare.mockImplementation(async (_sipa, _minimum, onSelected) => {
-      await onSelected?.("batch-1")
-      return { id: "batch-1", netAmount: 10n, operation: { proven: true }, asksApproval: false }
-    })
-    source.prepareRemaining.mockImplementation(
-      async (_minimum: bigint, opts: { onApproval(a: number, t: number): Promise<void> }) => {
-        await opts.onApproval(0, 1)
-        await opts.onApproval(1, 1)
-      },
-    )
-    const progress: [number, number][] = []
-
-    const quote = await service.quote()
-    await service.prepare(
-      undefined,
-      async () => {},
-      undefined,
-      async (approved, total) => void progress.push([approved, total]),
-    )
-
-    expect(quote.approvals).toBe(2)
-    expect(progress).toEqual([
-      [0, 2],
-      [1, 2],
-      [1, 2],
-      [1, 2],
-      [2, 2],
-    ])
   })
 
   it("counts no consent approval for an account that signs it with its bootstrap key", async () => {
@@ -258,50 +194,29 @@ describe("preparing an upgrade", () => {
     )
 
     expect(quote.approvals).toBe(3)
-    expect(progress.slice(0, 3)).toEqual([
-      [0, 3],
-      [0, 3],
-      [1, 3],
+    expect(progress.slice(0, 2)).toEqual([
+      [0, 0],
+      [0, 0],
     ])
   })
 
-  it("quotes every deposit at the ordinary fee when the destination record is current", async () => {
-    chain.uses = 1
-    chain.state = "0xcurrent"
+  it("funds the update from a live source's first batch at the update's fee", async () => {
     const { service, source } = fixture()
-    Object.assign(source, {
-      quote: async () => ({ movable: 30n, stranded: 0n, waiting: 0n, batches: 3 }),
-    })
-    const totals: number[] = []
 
-    const quote = await service.quote()
-    await service.prepare(
-      undefined,
-      async () => {},
-      undefined,
-      async (_approved, total) => {
-        totals.push(total)
-      },
-    )
+    await service.prepare(undefined, async () => {})
 
-    expect(quote).toMatchObject({ approvals: 4, fees: 3n * WITHDRAW_RELAYER_TIP + 3n * 2n })
-    expect(totals[0]).toBe(quote.approvals)
+    expect(source.prepare).toHaveBeenCalledWith(expect.anything(), 6n, expect.any(Function), 5n)
+    expect(source.prepareRemaining).not.toHaveBeenCalled()
   })
 
-  it("proves every later batch beside the first batch and the plan's own coordinates", async () => {
+  it("refuses to fund the update from a frozen source, which moves only funds", async () => {
     const { service, source } = fixture()
+    source.state.mockResolvedValue("frozen")
 
-    const plan = JSON.parse(await service.prepare(undefined, async () => {}))
-
-    // Each batch learns the fee its deposit pays: the update's for the first, the ordinary one after.
-    expect(source.prepare).toHaveBeenCalledWith(expect.anything(), 6n, expect.any(Function), 5n)
-    expect(source.prepareRemaining).toHaveBeenCalledWith(3n, {
-      depositFee: 2n,
-      exclude: "batch-1",
-      reserved: [{ day: plan.day, nonce: plan.nonce }],
-      signal: undefined,
-      onApproval: undefined,
-    })
+    await expect(service.prepare(undefined, async () => {})).rejects.toThrow(
+      "A frozen source moves only funds",
+    )
+    expect(chain.prepareMetadataUpdate).not.toHaveBeenCalled()
   })
 
   it("resumes a draft at its coordinates and rebuilds its saved batch", async () => {
@@ -399,6 +314,7 @@ it("prepares Savings recovery without a fee-token bootstrap after registration s
   chain.state = "0xcurrent"
   chain.uses = 1
   const f = fixture({ depositDestination: { token: "0x00000000000000000000000000000000000000b1" } })
+  f.source.state.mockResolvedValue("frozen")
   chain.bootstrap.mockClear()
   const plan = JSON.parse(await f.service.prepare())
   expect(plan.sourceBatch).toBeUndefined()
@@ -412,6 +328,7 @@ it("prepares Savings recovery without a fee-token bootstrap after registration s
 
 it("collects Savings approvals before registration without signing another metadata consent", async () => {
   const f = fixture({ depositDestination: { token: "0x00000000000000000000000000000000000000b1" } })
+  f.source.state.mockResolvedValue("frozen")
   const record = JSON.parse(await f.service.prepare())
   expect(record).toMatchObject({
     recoveryOnly: true,
@@ -430,6 +347,7 @@ it("collects Savings approvals before registration without signing another metad
 
 it("prepares a DAI-bound queue follower without a metadata consent or excluded first batch", async () => {
   const f = fixture({ recoveryOnly: true })
+  f.source.state.mockResolvedValue("frozen")
   const raw = await f.service.prepare()
   expect(JSON.parse(raw)).toMatchObject({
     recoveryOnly: true,
@@ -460,6 +378,7 @@ it("runs a funds-only source as a recovery: no consent, no first batch, the sour
         functionName === "decimals" ? 18 : "sUSDS",
     },
   })
+  f.source.state.mockResolvedValue("frozen")
   Object.assign(f.source, {
     fundsOnly: true,
     depositTerms: async () => ({ fee: 0n, minimum: 1n }),

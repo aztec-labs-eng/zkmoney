@@ -579,6 +579,7 @@ export type SIPADepositPhase =
   | "recovered" // recoverERC20/recoverETH completed. Terminal.
 export type {
   FrozenDepositDescriptor,
+  FrozenMigrationFundingBatch,
   FrozenRefundKind,
   MigrationDirectDeposit,
   MigrationFundingBatch,

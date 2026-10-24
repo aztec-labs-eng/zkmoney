@@ -16,7 +16,12 @@ export interface UpgradeBatchItem {
   id: string
   /** The batch the bootstrap carries; the others ride their own sends. */
   first: boolean
-  /** The destination SIPA the refund pays; for a direct batch, its deposit record's key. */
+  /**
+   * Identifies where the batch's arrival is logged:
+   * - For frozen batches, this is the direct-deposit record key.
+   * - For live batches, this refers to the SIPA record.
+   * - For batches saved before the migration executor, this points to the payout record.
+   */
   recipient: string
   /**
    * Set when the migration executor deposits the refund straight into the destination portal:

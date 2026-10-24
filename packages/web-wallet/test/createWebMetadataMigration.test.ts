@@ -87,6 +87,7 @@ const { createWebMetadataMigration } = await import(
 
 const account = { getAddress: () => "0xacct" } as never
 const destinationDeployment = { features: [], bridges: [] }
+const route = { executor: "0xroute", subsidy: "0xsubsidy" }
 const current = { portal: "0xcurrent", rollupVersion: "7" } as never
 const historic = { portal: "0xv5portal", rollupVersion: "5", l2Token: "0xsource-token" } as never
 const context = {
@@ -110,6 +111,7 @@ async function sourceFor(destination = current) {
 beforeEach(() => {
   vi.clearAllMocks()
   h.routeFor.mockReset()
+  h.routeFor.mockReturnValue(route)
   h.session.mockResolvedValue("session")
 })
 
@@ -157,6 +159,8 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
       destinationAsset: "0xdai",
       runtime: { converted: runtime },
     })
+    // A frozen source refunds only through its destination's migration executor.
+    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toMatchObject({ route })
   })
 })
 
@@ -271,7 +275,7 @@ describe("an unusable migration feature", () => {
     })
   })
 
-  it("leaves a source this release reads on the plain route", async () => {
+  it("hands a source this release reads no route, which the sdk refuses for a frozen one", async () => {
     h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
     h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
     h.localSource.mockResolvedValue("local")
@@ -286,14 +290,11 @@ describe("an unusable migration feature", () => {
     )
   })
 
-  it("leaves a source of another generation on the plain route", async () => {
-    h.sourceChain.mockResolvedValue({
-      kind: "generation",
-      session: { refundRuntime: async () => ({ identity: "v5" }) },
-    })
-    h.sweptDeposits.mockResolvedValue({ descriptors: [] })
-    await sourceFor()
-    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toBeUndefined()
-    expect(h.frozenSource).toHaveBeenCalled()
+  it("refuses a source of another generation before it reads the source", async () => {
+    const refundRuntime = vi.fn(async () => ({ identity: "v5" }))
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime } })
+    await expect(sourceFor()).rejects.toThrow("lists no migration route")
+    expect(refundRuntime).not.toHaveBeenCalled()
+    expect(h.frozenSource).not.toHaveBeenCalled()
   })
 })

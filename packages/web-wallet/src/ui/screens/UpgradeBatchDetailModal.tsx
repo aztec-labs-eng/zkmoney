@@ -1,7 +1,7 @@
 /**
- * One refund batch of an upgrade: what left the old version and where it went. It refunds funds
- * the old version froze, so nothing here comes off the balance, and its arrival is the deposit
- * the activity pairs with it.
+ * One refund batch of an upgrade: what left the old version. It refunds funds the old version
+ * froze, so nothing here comes off the balance. The migration executor deposits it straight into
+ * the new version's portal, with no tip and no deposit address, and that deposit is its arrival.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { upgradeBatchStatus, type UpgradeBatchItem } from "@obsidion/front-core"
@@ -10,7 +10,7 @@ import { formatUnits } from "viem"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { Modal } from "../Modal"
-import { l1AddressUrl, whenLabel } from "../detailRows"
+import { whenLabel } from "../detailRows"
 import { usdFigure } from "../format"
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
@@ -50,17 +50,6 @@ export function UpgradeBatchDetailModal({
         <DepositFact label="Status">
           <DepositStatusValue {...batchStatus(batch)} />
         </DepositFact>
-        {/* The migration executor deposits a direct batch with no tip and no deposit address. */}
-        <DepositFact label="Relayer tip">
-          <b>{batch.direct ? "None" : figure(batch.exitFee)}</b>
-        </DepositFact>
-        {!batch.direct && (
-          <DepositHashFact
-            label="Paid to"
-            hash={batch.recipient}
-            url={l1AddressUrl(batch.recipient)}
-          />
-        )}
         {batch.tx && (
           <DepositHashFact
             label="Sent in"

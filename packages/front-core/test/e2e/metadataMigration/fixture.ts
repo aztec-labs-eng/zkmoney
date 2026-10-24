@@ -33,6 +33,7 @@ import { syncSipaDeposits } from "../../../src/oxide/sipaClaims"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import {
+  directDepositClaimed,
   SIPADepositStore,
   sipaSweepsReceived,
 } from "../../../src/core/services/deposits/SIPADepositStore"
@@ -44,7 +45,7 @@ import {
 
 export const METADATA_DOMAIN_KEY = `0x${"22".repeat(32)}` as Hex
 /** Chainlink's mainnet ETH/USD feed address, where the relayer's price oracle reads. */
-const ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
+export const ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
 /** The harness with a registration controller, NamePortal and account factory, gated by the test domain owner. */
@@ -243,21 +244,34 @@ export async function deployMigrationExecutorFeature(
     subsidy,
     MIGRATION_SUBSIDY_FUNDING,
   )
+  const feature = {
+    project: "migration",
+    bridges: { destination: "harness" },
+    contracts: { migrationExecutor: executor, migrationExecutorSubsidy: subsidy },
+    variables: {
+      sourcePortal: args.sourcePortal,
+      payoutToken: d.testToken,
+      operationExecutorCodeHash: keccak256(code),
+    },
+  }
   return {
     executor,
     subsidy,
     /** The deployment's `features`, as the manifest lists them. */
-    features: {
-      "fea-migration-harness": {
-        project: "migration",
-        bridges: { destination: "harness" },
-        contracts: { migrationExecutor: executor, migrationExecutorSubsidy: subsidy },
-        variables: {
-          sourcePortal: args.sourcePortal,
-          payoutToken: d.testToken,
-          operationExecutorCodeHash: keccak256(code),
+    features: { "fea-migration-harness": feature },
+    /** The destination deployment as the wallet parses it: what `migrationRouteFor` reads. */
+    deployment: {
+      features: [{ id: "fea-migration-harness", ...feature }],
+      bridges: [
+        {
+          id: "harness",
+          underlying: d.testToken,
+          token: d.testToken,
+          portal: d.tokenPortal,
+          l2Token: sandbox.tokenContract.address.toString(),
+          tuple: {} as OxideEnvTuple,
         },
-      },
+      ],
     },
   }
 }
@@ -369,7 +383,9 @@ export function sandboxDepositRail(
     /** Only a legacy-eoa SIPA's recovery address uses it; account-protocol SIPAs recover to `recoveryAccount`. */
     stealthSecret: Fr
   },
-): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> {
+): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> & {
+  directDepositClaimed(recipientCommitment: Hex): Promise<boolean>
+} {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
   const store = SIPADepositStore.get(new InMemoryStorageAdapter())
   const tuple = {
@@ -386,8 +402,8 @@ export function sandboxDepositRail(
     updateMetadataSIPAImplementation: d.updateMetadataSIPAImplementation,
     sipaRecoveryProtocol: "account",
   } as OxideEnvTuple
-  const received = async (sipa: Address) => {
-    await syncSipaDeposits({
+  const pass = () =>
+    syncSipaDeposits({
       publicClient: publicClient as never,
       node: o.wallet.node as never,
       wallet: o.wallet as never,
@@ -413,7 +429,17 @@ export function sandboxDepositRail(
       ],
       l1ChainId: foundry.id,
     })
+  const received = async (sipa: Address) => {
+    await pass()
     return sipaSweepsReceived(store.get(sipa))
   }
-  return { received, swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash }
+  return {
+    received,
+    swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash,
+    // A frozen batch's deposit has no SIPA: the pass learns of it from its L2 announcement.
+    directDepositClaimed: async (recipientCommitment: Hex) => {
+      await pass()
+      return directDepositClaimed(store, recipientCommitment)
+    },
+  }
 }

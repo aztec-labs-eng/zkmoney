@@ -14,7 +14,6 @@ const commitment = (day: number, nonce: number) =>
 
 const chain = vi.hoisted(() => ({
   next: 0,
-  quoteTip: vi.fn(),
   depositCalls: vi.fn(async () => [{ sipa: true }]),
   broadcastOperations: [] as unknown[],
   resolveDeposit: vi.fn(async (_c: unknown, day: number, nonce: number) => ({
@@ -41,7 +40,6 @@ vi.mock("../../src/services/migrationDeposit.js", () => ({
     recipientCommitment: string,
   ) => [{ announce: recipientCommitment, day, nonce }],
 }))
-vi.mock("../../src/oxide/frozenRefundTip.js", () => ({ quoteFrozenRefundTip: chain.quoteTip }))
 vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
   broadcastL1Operation: (_b: unknown, operation: unknown) => ({
     request: async () => {
@@ -183,7 +181,6 @@ beforeEach(() => {
   vi.restoreAllMocks()
   chain.resolveDeposit.mockClear()
   chain.next = 0
-  chain.quoteTip.mockReset()
   chain.depositCalls.mockClear()
   chain.broadcastOperations = []
 })
@@ -193,7 +190,7 @@ describe("a source on the migration executor route", () => {
     const f = fixture()
     const source = f.make()
     expect(source.fundsOnly).toBe(true)
-    await expect(source.prepare(addr("33"), 3n)).rejects.toThrow("moves only funds")
+    await expect(source.prepare()).rejects.toThrow("moves only funds")
     expect(f.build).not.toHaveBeenCalled()
   })
 
@@ -201,7 +198,6 @@ describe("a source on the migration executor route", () => {
     const f = fixture()
     await f.make().prepareRemaining(3n)
 
-    expect(chain.quoteTip).not.toHaveBeenCalled()
     expect(chain.resolveDeposit).not.toHaveBeenCalled()
     const batches = [...f.saved.values()]
     expect(batches).toHaveLength(3)
@@ -385,18 +381,11 @@ describe("a source on the migration executor route", () => {
     ])
   })
 
-  it("re-plans unsent direct batches on the plain route once the route is gone", async () => {
+  it("refuses to run once the destination drops the route", () => {
     const f = fixture()
-    await f.make().prepareRemaining(3n)
-    chain.quoteTip.mockResolvedValue({ relayerTip: 1n, minPayout: 1n })
-    const plain = f.make(null)
-    expect(plain.fundsOnly).toBe(false)
-    await plain.prepareRemaining(3n)
-
-    const open = [...f.saved.values()].filter((b) => !b.abandoned)
-    expect(open).toHaveLength(3)
-    expect(open.every((b) => !b.direct && b.day === 1 && b.exitFee === "1")).toBe(true)
-    expect(chain.resolveDeposit).toHaveBeenCalled()
+    expect(() => f.make(null)).toThrow(
+      "A frozen source moves funds only through the destination's migration executor",
+    )
   })
 
   it("abandons and re-plans a saved batch below a raised subsidy floor", async () => {

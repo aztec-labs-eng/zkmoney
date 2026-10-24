@@ -169,10 +169,11 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
    ```
    `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it freezes before a checkpoint absorbs the deposit, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
-7. Browser: reload → **Upgrade now** → approve the passkey once for the metadata update and once per refund batch of the account's own funds (three here: the metadata update, the notes, the deposit). The link's refund needs no prompt.
-8. Browser: reload. There is no migration prompt.
+7. [A] Deploy the migration feature for A on B (§6c step 5's command). A frozen source moves only through it: until the manifest lists it, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and offers no upgrade. The wallet reads the manifest again every 30 s, so no reload is needed once the feature is in.
+8. Browser: reload, or wait for the feature to be read. The tag moved with the roll, so the sheet is **Deposit to keep your tag**: **Deposit funds & upgrade** → approve the metadata update → send the DAI it asks for to the address it shows. The wallet then asks one passkey prompt per refund batch of the account's own funds (two here: the notes, the deposit); the link's refund needs no prompt. If the tag is already current, the sheet is **Upgrade now** instead, with the same refund prompts and no metadata update.
+9. Browser: reload. There is no migration prompt.
 
-Expect the upgrade to settle about two and a half minutes after **Upgrade now**, and the funds to reach B about two minutes later. B receives the notes, the deposit and the open link's escrow, less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder.
+Expect the tag to settle about two minutes after the DAI deposit, and the refunds to reach B about two minutes after the last approval. B receives the notes, the deposit and the open link's escrow in full: the migration subsidy pays the relayer, and a direct deposit pays no fee.
 
 **Verify the payout independently:** [A]
 ```shell
@@ -195,9 +196,9 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
-- Per refund batch, B's deposit = A's refund minus the relayer tip, minus the metadata fee for the first batch or the deposit fee for each later one.
+- Per refund batch, B's deposit = A's refund: the migration executor deposits the whole amount under the account's commitment.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
-- No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
+- No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here. Only the tag's deposit uses a SIPA; the refunds use none.
 
 Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
 
@@ -228,7 +229,7 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
      packages/backend/config-service/generated/oxide/sandbox.historic.json)
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:migration-feature --source-portal $A
    ```
-   With the feature present, the wallet moves A's funds through the executor with no relayer tip: the subsidy pays the relayer. The tag moves through the DAI modal when nothing else can pay for it. The subsidy pays in B's DAI, also for an sUSDS source. `--help` lists the config flags (`--fund`, `--profit`, `--max`, `--min`).
+   This step is required: a frozen source moves only through the executor, with no relayer tip, since the subsidy pays the relayer. Without the feature, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and offers no upgrade; it reads the manifest again every 30 s, so the feature is picked up with no reload. A frozen source never pays for the tag: an outdated tag moves through the DAI modal. The subsidy pays in B's DAI, also for an sUSDS source. `--help` lists the config flags (`--fund`, `--profit`, `--max`, `--min`).
 6. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
    ```shell
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal --unprocessed-after <sweep tx hash>
