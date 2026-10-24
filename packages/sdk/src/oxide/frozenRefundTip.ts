@@ -14,13 +14,13 @@ import {
   gasCostAtQuotePrice,
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import type { PublicClient } from "viem"
-import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
+import { FROZEN_REFUND_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 
 /** L1 gas the relayer spends on one frozen refund through its `OperationExecutor` (OX-1913). */
 export const FROZEN_REFUND_GAS = 2_300_000n
 
 export interface FrozenRefundTipQuote {
-  /** The tip to commit: `minPayout` with `L1_OPERATION_TIP_MARGIN_BPS`. 18-dec token units. */
+  /** The tip to commit: `minPayout` with `FROZEN_REFUND_TIP_MARGIN_BPS`. 18-dec token units. */
   relayerTip: bigint
   /** The relayer's floor for the refund now. */
   minPayout: bigint
@@ -43,5 +43,5 @@ export async function quoteFrozenRefundTip(
     feeValues,
     weiToUSD(WEI_PER_ETH, usdPerEth),
   )
-  return { relayerTip: (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n, minPayout }
+  return { relayerTip: (minPayout * FROZEN_REFUND_TIP_MARGIN_BPS + 9_999n) / 10_000n, minPayout }
 }

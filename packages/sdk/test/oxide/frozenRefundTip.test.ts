@@ -11,7 +11,7 @@ import {
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
 } from "@oxide/oxide-client/l1_operation_quote.js"
-import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
+import { FROZEN_REFUND_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { FROZEN_REFUND_GAS, quoteFrozenRefundTip } from "../../src/oxide/frozenRefundTip.js"
 
 const NOW = 1_800_000_000n
@@ -45,7 +45,7 @@ describe("quoteFrozenRefundTip", () => {
 
     expect(tip).toEqual({
       minPayout,
-      relayerTip: (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n,
+      relayerTip: (minPayout * FROZEN_REFUND_TIP_MARGIN_BPS + 9_999n) / 10_000n,
     })
     // A 10 gwei base fee at $4,000 ETH asks for more than 100 DAI, not a fixed 0.1 DAI.
     expect(tip.relayerTip).toBeGreaterThan(100n * 10n ** 18n)

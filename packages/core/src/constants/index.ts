@@ -555,6 +555,9 @@ export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
  */
 export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
 
+/** A frozen refund's proof commits its tip long before the send, so gas has longer to rise. */
+export const FROZEN_REFUND_TIP_MARGIN_BPS = 15_000n
+
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one
