@@ -9,8 +9,7 @@ const h = vi.hoisted(() => ({
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
-  assetTuple: vi.fn(),
-  assets: [] as { symbol: string }[],
+  savingsTuple: vi.fn(),
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
@@ -56,12 +55,14 @@ vi.mock("@obsidion/sdk", () => ({
   readSipaDepositsConsumed: h.readSipaDepositsConsumed,
 }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: h.assets }),
+  getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
   getOtherManifestSources: h.otherSources,
-  getAssetTuple: h.assetTuple,
+}))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  getSavingsTuple: h.savingsTuple,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
@@ -133,6 +134,7 @@ beforeEach(() => {
   h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
   h.isReadableSource.mockResolvedValue(true)
   h.otherSources.mockResolvedValue([])
+  h.savingsTuple.mockResolvedValue(undefined)
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
@@ -310,12 +312,9 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     h.sourceChain.mockResolvedValue({ kind: "generation", session })
   })
 
-  it("moves a source into the product of its asset, named by the profile", async () => {
+  it("finds the Savings migration destination without profile assets", async () => {
     const savings = { ...current, portal: "0xsavings" }
-    h.assets.splice(0, h.assets.length, { symbol: "DAI" }, { symbol: "sUSDS" })
-    h.assetTuple.mockImplementation(async (_config: unknown, symbol: string) =>
-      symbol === "sUSDS" ? savings : current,
-    )
+    h.savingsTuple.mockResolvedValue(savings)
     const v5 = { ...tuple, portal: "0xv5susds" }
     h.detect.mockResolvedValue({
       current,
@@ -323,9 +322,8 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       destinations: new Map([["0xv5susds", savings]]),
     })
     const found = await probeAccountResiduals(wallet, account)
-    expect(h.detect.mock.calls[0]![0].products).toEqual([current, savings])
+    expect(h.detect.mock.calls[0]![0].products).toEqual([savings])
     expect(found!.destinations.get(v5.portal)).toEqual({ tuple: savings, symbol: "sUSDS" })
-    h.assets.splice(0)
   })
 
   it("detects the deployments another generation's manifest publishes", async () => {

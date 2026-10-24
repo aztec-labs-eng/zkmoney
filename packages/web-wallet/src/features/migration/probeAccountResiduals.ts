@@ -23,11 +23,12 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { getAssetTuple, getOtherManifestSources, l1PublicClient } from "../../config/oxideTuple"
+import { getOtherManifestSources, l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
+import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
@@ -67,27 +68,8 @@ export async function reconcilePendingPaylinks(
 /** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
 export interface ResidualDestination {
   tuple: OxideEnvTuple
-  /** The profile asset's symbol; absent for the pinned deployment when no asset names it. */
+  /** The destination product's symbol; absent for the pinned deployment. */
   symbol?: string
-}
-
-/** The profile's other assets, each a product that another rollup's deployment of it moves into. */
-async function assetProducts(
-  config: ReturnType<typeof getConfig>,
-): Promise<{ tuple: OxideEnvTuple; symbol: string }[]> {
-  const found = await Promise.all(
-    config.assets.map(async ({ symbol }) => {
-      try {
-        const tuple = await getAssetTuple(config, symbol)
-        return tuple && [{ tuple, symbol }]
-      } catch (error) {
-        // Under-report; next boot retries.
-        console.warn(`[migration] the ${symbol} deployment failed to load:`, error)
-        return []
-      }
-    }),
-  )
-  return found.flatMap((products) => products ?? [])
 }
 
 export async function probeAccountResiduals(
@@ -112,7 +94,11 @@ export async function probeAccountResiduals(
     console.warn("[migration] another generation's manifest failed to load:", error)
     return []
   })
-  const products = await assetProducts(config)
+  const savings = await getSavingsTuple(config).catch((error) => {
+    console.warn("[migration] the Savings deployment failed to load:", error)
+    return undefined
+  })
+  const products = savings ? [{ tuple: savings, symbol: "sUSDS" }] : []
   const detected = await IntraRollupMigrationService.detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
