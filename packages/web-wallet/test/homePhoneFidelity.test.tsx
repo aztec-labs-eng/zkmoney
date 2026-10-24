@@ -8,6 +8,7 @@ const DEFAULT = { source: "default", isDefault: true }
 const CUSTOM = { source: "settings", isDefault: false }
 const state = vi.hoisted(() => ({
   phone: true,
+  frozen: false,
   fresh: false as boolean | undefined,
   navigate: vi.fn(),
   claimFragment: null as string | null,
@@ -48,6 +49,7 @@ vi.mock("../src/features/actionGate", () => ({
     if (!state.upgrade.has(action)) run()
   },
   useActionVerdict: (action: string) => (state.upgrade.has(action) ? "upgrade" : "open"),
+  useWalletFrozen: () => state.frozen,
 }))
 vi.mock("@obsidion/front-core", () => ({
   useBalance: () => ({ walletAsset: { balanceAtomic: state.walletBalance }, balanceKnown: true }),
@@ -103,10 +105,19 @@ vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
     <button onClick={onClick}>{title}</button>
   ),
-  HomeQuickActionsRow: ({ actions }: { actions: { title: string; onClick: () => void }[] }) => (
+  HomeQuickActionsRow: ({
+    actions,
+  }: {
+    actions: { title: string; disabled?: boolean; onClick: () => void }[]
+  }) => (
     <div>
       {actions.map((a) => (
-        <button key={a.title} onClick={a.onClick}>
+        <button
+          key={a.title}
+          className="zkm-quick-action"
+          disabled={a.disabled}
+          onClick={a.onClick}
+        >
           {a.title}
         </button>
       ))}
@@ -267,6 +278,7 @@ beforeEach(() => {
   root = createRoot(host)
   vi.clearAllMocks()
   state.claimFragment = null
+  state.frozen = false
   state.inviteCode = "k7q2m9x"
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
@@ -725,6 +737,19 @@ describe("Home's actions wait for the upgrade", () => {
     state.upgrade = new Set()
     click("Move to Main Account")
     expect(host.querySelector('[data-testid="move-sheet"]')).not.toBeNull()
+  })
+})
+
+describe("frozen Home", () => {
+  it.each([true, false])("leaves only Withdraw open, phone=%s", async (phone) => {
+    state.frozen = true
+    await renderHome(phone)
+    const tile = (title: string) =>
+      [...host.querySelectorAll<HTMLButtonElement>(".zkm-quick-action")].find((b) =>
+        b.textContent?.includes(title),
+      )!
+    for (const title of ["Deposit", "Receive", "Send"]) expect(tile(title).disabled).toBe(true)
+    expect(tile("Withdraw").disabled).toBe(false)
   })
 })
 

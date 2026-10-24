@@ -25,7 +25,7 @@ import { inviteLink, useInvite } from "../../features/invite/useInvite"
 import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
 import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
-import { useActionGuard } from "../../features/actionGate"
+import { useActionGuard, useWalletFrozen } from "../../features/actionGate"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
@@ -387,17 +387,21 @@ export function HomeScreen() {
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
+  // Frozen, only Withdraw stays open.
+  const closed = useWalletFrozen()
   const receive: HomeAction = {
     title: "Receive",
     icon: "arrow-down",
     phoneIcon: "arrow-down",
     run: () => guard("receive", () => navigate("/receive")),
+    disabled: closed,
   }
   const send: HomeAction = {
     title: "Send",
     icon: "send",
     phoneIcon: "send",
     run: () => guard("send", () => navigate("/send")),
+    disabled: closed,
   }
   const withdraw: HomeAction = {
     title: "Withdraw",
@@ -407,22 +411,29 @@ export function HomeScreen() {
   }
   const actions: HomeAction[] = onSavings
     ? [
-        { title: "Add to Savings", icon: "earn", phoneIcon: "earn", run: () => openMove("in") },
+        {
+          title: "Add to Savings",
+          icon: "earn",
+          phoneIcon: "earn",
+          run: () => openMove("in"),
+          disabled: closed,
+        },
         {
           title: "Move to Main Account",
           icon: "payments-arrows-horizontal",
           run: () => openMove("out"),
+          disabled: closed,
         },
       ]
     : phone
     ? [
-        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit },
+        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit, disabled: closed },
         receive,
         send,
         withdraw,
       ]
     : [
-        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit },
+        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit, disabled: closed },
         send,
         receive,
         withdraw,
