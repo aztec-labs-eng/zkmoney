@@ -122,6 +122,7 @@ import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1Depos
 import { sipaFundingTokens } from "./loadDepositFacts"
 import { readSipaDeployed } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
+import { readPortalFrozen } from "../withdraw/portalFrozen"
 
 /** How long one read of the resolver deployments serves the watcher. */
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
@@ -1609,10 +1610,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       decimals: meta.decimals,
     }
 
+    // A frozen portal's rollup never settles a sweep's message, so nothing is claimed or retried.
+    const portalFrozen = await readPortalFrozen().catch(() => false)
     const result = await this.serial(() =>
       syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, token, keys.msk, keys.account.getAddress()),
         tokenService,
+        observeOnly: portalFrozen,
         refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         onProgress: opts.onProgress,
       }),

@@ -15,7 +15,9 @@ let frozen = false
 let polling = false
 const listeners = new Set<() => void>()
 
-async function readPortalFrozen(): Promise<boolean> {
+/** Reads the portal until it is seen frozen; from then on answers from memory. */
+export async function readPortalFrozen(): Promise<boolean> {
+  if (frozen) return true
   const config = getConfig()
   const tuple = await getOxideTuple(config)
   if (await isPortalFrozen(l1PublicClient(config), tuple.portal as Address)) {
@@ -30,7 +32,11 @@ async function poll() {
   setTimeout(() => void poll(), POLL_MS)
 }
 
-function subscribe(listener: () => void) {
+/** The last read, for code outside React. */
+export const portalFrozenNow = () => frozen
+
+/** Calls `listener` once the portal is seen frozen. */
+export function subscribe(listener: () => void) {
   listeners.add(listener)
   if (!polling) {
     polling = true
