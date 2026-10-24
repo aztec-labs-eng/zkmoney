@@ -1674,12 +1674,21 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
       "It takes about 40 minutes, and your balance stays safe.",
     )
     h.metadataSession.mockClear()
+    h.runMetadata.mockResolvedValueOnce({ plan: "signed-plan", phase: "broadcasting" })
     await act(async () => button("Upgrade now")!.click())
     expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({
       historic: incomplete.tuple,
       recoveryOnly: true,
     })
-    expect(h.runMetadata).toHaveBeenCalledTimes(1)
+    // The user's pass only prepares. The send pass is not a user flow: each send waits its turn.
+    const calls = h.runMetadata.mock.calls.map(([, o]) => o)
+    expect(calls.map((o) => ({ prepare: !!o.prepareOnly, prompts: o.prompts }))).toEqual([
+      { prepare: true, prompts: undefined },
+      { prepare: false, prompts: false },
+    ])
+    expect(calls[0].exclusive).toBeUndefined()
+    expect(calls[1]).toMatchObject({ retry: true, untilArriving: true })
+    expect(calls[1].exclusive).toEqual(expect.any(Function))
   })
 
   it("reopens on request after Later", async () => {
@@ -1914,6 +1923,17 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   /** Runs until the mount aborts it, as on unmount. */
   const untilAborted = (signal: AbortSignal) =>
     new Promise((resolve) => signal.addEventListener("abort", () => resolve(snapshot)))
+  /** The start's prepare pass approves everything, and ends before its send pass. */
+  const prepares = () =>
+    h.runMetadata.mockImplementationOnce(
+      async (_c: unknown, o: { onPrepared?: () => void; prepareOnly?: boolean }) => {
+        expect(o.prepareOnly).toBe(true)
+        o.onPrepared?.()
+        snapshot = { phase: "broadcasting", plan: "p" }
+        publish()
+        return snapshot
+      },
+    )
   /** The run ends at `record`, after preparing when `prepared`; with no record it goes on. */
   const runTo = (record: RunRecord | null, prepared = true) =>
     h.runMetadata.mockImplementationOnce(
@@ -1990,6 +2010,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   it("stops asking to keep the tab open once every batch is sent", async () => {
+    prepares()
     runTo({ phase: "arriving", plan: "p" })
     runTo(null, false)
     await move()
@@ -2001,6 +2022,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
   it("keeps zk.money open at arriving, on every screen once the dialog closes, until the run lets go", async () => {
     let finish!: (record: RunRecord) => void
+    prepares()
     h.runMetadata.mockImplementationOnce(async (_c: unknown, o: { onPrepared?: () => void }) => {
       o.onPrepared?.()
       snapshot = { phase: "arriving", plan: "p" }
@@ -2064,17 +2086,20 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   it("settles once every batch is sent, then follows the rest without a prompt or a send", async () => {
+    prepares()
     runTo({ phase: "arriving", plan: "p" })
     runTo(null)
     await move()
     expect(operation()?.state).toBe("settled")
+    // A late batch the observe pass sends again waits its turn, as a background step.
     expect(h.runMetadata).toHaveBeenLastCalledWith(
       expect.anything(),
-      expect.objectContaining({ observeOnly: true }),
+      expect.objectContaining({ observeOnly: true, exclusive: expect.any(Function) }),
     )
   })
 
   it("keeps a stop after the hand-off in the bell, until the run moves on", async () => {
+    prepares()
     runTo({ phase: "needsAttention", plan: "p", error: "The relayer is down" })
     await move()
     expect(runRow()).toMatchObject({
@@ -2181,6 +2206,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   it("keeps a stop in the bell while the scan after it is still running", async () => {
+    prepares()
     runTo({ phase: "needsAttention", plan: "p", error: "The relayer is down" })
     await render()
     h.probe.mockImplementation(() => new Promise(() => {}))
@@ -2245,6 +2271,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       approvals: 3,
       fees: 10n ** 18n,
     })
+    prepares()
     runTo({ phase: "arriving", plan: "p" })
     runTo({ phase: "done", plan: "p" }, false)
     await move()
@@ -2254,6 +2281,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   it("never offers a finished run's source again from the quote taken before it", async () => {
+    prepares()
     runTo({ phase: "arriving", plan: "p" })
     runTo({ phase: "done", plan: "p" }, false)
     await render()

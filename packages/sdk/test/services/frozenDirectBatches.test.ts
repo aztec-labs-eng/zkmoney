@@ -3,6 +3,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { provingProgress } from "@obsidion/proving-progress"
 import {
   computeL1OperationId,
   L1OperationCondition,
@@ -625,6 +626,58 @@ describe("a source on the migration executor route", () => {
     await expect(f.make().reconcileRemaining(cancel.signal)).rejects.toThrow()
     expect(f.saved.get("remaining-0")).toMatchObject({ broadcastTx: sent })
     expect(f.saved.get("remaining-0")!.resends).toBeUndefined()
+  })
+
+  it("sends each batch, and saves its hash, inside the gate, as the operation the gate names", async () => {
+    const f = fixture({ candidates: [deposit("a"), deposit("b")], claimed: false })
+    let t = 1_000
+    vi.spyOn(Date, "now").mockImplementation(() => t)
+    const saved = vi.fn()
+    const emitted = vi.spyOn(provingProgress, "emitTxHashSaved")
+    let open: string | undefined
+    let ids = 0
+    const gate = vi.fn(async <T>(step: (operationId?: string) => Promise<T>) => {
+      open = `op-${++ids}`
+      try {
+        return await step(open)
+      } finally {
+        open = undefined
+      }
+    })
+    f.sendTx.mockImplementation(async (_payload, opts) => {
+      expect(open).toBeDefined()
+      expect((opts as { operationId?: string }).operationId).toBe(open)
+      await opts.onTxHash(`0x${String(f.sendTx.mock.calls.length).padStart(64, "0")}`)
+      saved(open)
+    })
+    await f.make().prepareRemaining()
+    await f.make().recoverRemaining(undefined, gate)
+    const sends = f.sendTx.mock.calls.length
+    expect(sends).toBeGreaterThan(0)
+    expect(gate).toHaveBeenCalledTimes(sends)
+    expect(saved.mock.calls.map(([id]) => id)).toEqual(
+      gate.mock.results.map((_, i) => `op-${i + 1}`),
+    )
+    expect(emitted).toHaveBeenCalledWith("op-1", expect.any(String))
+
+    // A background re-send waits its turn the same way.
+    t += MIGRATION_RESEND_AFTER_MS
+    await f.make().reconcileRemaining(undefined, gate)
+    expect(f.sendTx.mock.calls.length).toBeGreaterThan(sends)
+    expect(gate).toHaveBeenCalledTimes(f.sendTx.mock.calls.length)
+  })
+
+  it("never sends a batch that was cancelled while it waited in the gate", async () => {
+    const f = fixture({ candidates: [deposit("a")], claimed: false })
+    await f.make().prepareRemaining()
+    const cancel = new AbortController()
+    const gate = async <T>(step: (operationId?: string) => Promise<T>) => {
+      cancel.abort()
+      return step()
+    }
+    await expect(f.make().recoverRemaining(cancel.signal, gate)).rejects.toThrow()
+    expect(f.sendTx).not.toHaveBeenCalled()
+    expect(f.saved.get("remaining-0")!.broadcastTx).toBeUndefined()
   })
 
   it("asks nothing in the background: it never rebuilds a batch, and waits while the subsidy would not pay", async () => {

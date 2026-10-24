@@ -253,7 +253,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     fund: (...args) => service.fund(...args),
     subscribe: (...args) => service.subscribe(...args),
     recoverRemaining: (...args) => service.recoverRemaining(...args),
-    reconcileRemaining: (plan, signal) => service.reconcileRemaining(plan, signal),
+    reconcileRemaining: (...args) => service.reconcileRemaining(...args),
     confirmBalance: () => service.confirmBalance(),
   }
   return {

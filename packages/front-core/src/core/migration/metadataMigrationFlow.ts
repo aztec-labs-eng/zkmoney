@@ -4,6 +4,7 @@ import {
   MigrationSubsidyNotReadyError,
   StalePlanError,
   type MigrationHalt,
+  type MigrationSendGate,
 } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 
@@ -128,13 +129,20 @@ export interface MetadataMigrationSteps {
   /**
    * Only ordinary DepositSIPAs, and only after recurring sponsorship is established. `published` is
    * false when the destination record was already current, so no bootstrap carried a first deposit.
+   * It sends each transaction inside `gate`.
    */
-  recoverRemaining(plan: string, published: boolean, signal?: AbortSignal): Promise<void>
+  recoverRemaining(
+    plan: string,
+    published: boolean,
+    signal?: AbortSignal,
+    gate?: MigrationSendGate,
+  ): Promise<void>
   /**
    * Bring every sent batch up to date from chain evidence, and send again each batch whose refund
-   * is late. It never signs. `signal` stops it before a send.
+   * is late. It never signs. `signal` stops it before a send. It sends each transaction inside
+   * `gate`.
    */
-  reconcileRemaining?(plan: string, signal?: AbortSignal): Promise<void>
+  reconcileRemaining?(plan: string, signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   /** Whether the balance holds everything the run imported: the run is done only then. */
   confirmBalance?(): Promise<boolean>
 }
@@ -186,9 +194,9 @@ function needsApproval(error: unknown): boolean {
  * that pass has nothing left to approve or prove. `observeOnly` reconciles what was sent and saves
  * what it sees, but never prepares, signs or sends. A `promptless` pass carries a published plan on:
  * it sends, but never prepares, signs a consent or broadcasts a bootstrap, and stops for the user
- * where one of those is next. `exclusive` runs each step that sends one transaction, the bootstrap
- * and the subscription, as the operation it names to the step; a promptless pass sends nothing else.
- * A start saves its `summary` with the record.
+ * where one of those is next. `exclusive` runs each step that sends one transaction, as the
+ * operation it names to the step: the bootstrap, the subscription, and each send of the remaining
+ * funds and of their re-sends. A start saves its `summary` with the record.
  */
 export async function advanceMetadataMigration(
   initial: MetadataMigrationRecord,
@@ -212,7 +220,7 @@ export async function advanceMetadataMigration(
     /** Persist approvals and return before observing or sending. */
     prepareOnly?: boolean
     summary?: MetadataMigrationSummary
-    exclusive?: <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
+    exclusive?: MigrationSendGate
   } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
@@ -286,8 +294,9 @@ export async function advanceMetadataMigration(
       const held = record.phase === "waiting" && !!record.waitReason
       if (!held) await save({ phase, error: undefined })
       signal?.throwIfAborted()
-      if (observeOnly) await steps.reconcileRemaining?.(plan, signal)
-      else await steps.recoverRemaining(plan, !!record.bootstrapTx, signal)
+      // Each funds send waits its turn through `send`, one transaction at a time.
+      if (observeOnly) await steps.reconcileRemaining?.(plan, signal, send)
+      else await steps.recoverRemaining(plan, !!record.bootstrapTx, signal, send)
       if (held) await save({ phase, error: undefined, waitReason: undefined })
     } else if (observeOnly) {
       return record

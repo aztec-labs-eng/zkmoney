@@ -14,7 +14,12 @@ import type {
 } from "@obsidion/core/types"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../oxide/address.js"
-import type { MetadataMigrationSource, MigrationSourceQuote } from "./MetadataMigrationService.js"
+import { provingProgress } from "@obsidion/proving-progress"
+import type {
+  MetadataMigrationSource,
+  MigrationSendGate,
+  MigrationSourceQuote,
+} from "./MetadataMigrationService.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
@@ -748,12 +753,13 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
    * since the next spends the subscription note it re-inserts. A send never waits for a refund on
    * L1. Proofs come from memory or a rebuild from saved approvals; this never plans a batch. A sent
    * batch whose refund has not executed in time is sent again; see {@link MIGRATION_RESEND_AFTER_MS}.
+   * Each send runs inside `gate`.
    */
-  async recoverRemaining(signal?: AbortSignal): Promise<void> {
+  async recoverRemaining(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void> {
     const o = this.o
     // L1 refund evidence first: a refunded batch's carrier landed, whatever its receipt says now.
     await this.reconcileBatches()
-    await this.resendDueBatches(signal, true)
+    await this.resendDueBatches(signal, true, gate)
     await this.assertNoNewFunds()
     for (const { id, batch } of await this.remaining()) {
       if (batch.broadcastTx) {
@@ -765,12 +771,16 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       }
       signal?.throwIfAborted()
       const carrier = await this.carrier(id, batch)
-      await this.send(id, batch, carrier.calls, signal, {
-        sentAt: Date.now(),
-        operation: carrier.operation,
-      })
+      await this.send(
+        id,
+        batch,
+        carrier.calls,
+        signal,
+        { sentAt: Date.now(), operation: carrier.operation },
+        gate,
+      )
     }
-    await this.reconcileRemaining(signal)
+    await this.reconcileRemaining(signal, gate)
   }
 
   /**
@@ -797,7 +807,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
    * not sent again. Without `rebuild`, a subsidy that would not pay stops the pass with no error,
    * and a later pass tries again.
    */
-  private async resendDueBatches(signal: AbortSignal | undefined, rebuild: boolean) {
+  private async resendDueBatches(
+    signal: AbortSignal | undefined,
+    rebuild: boolean,
+    gate: MigrationSendGate | undefined,
+  ) {
     const o = this.o
     const sent = (await this.remaining()).filter(
       ({ batch }) => batch.broadcastTx && !batch.refunded && !batch.received,
@@ -817,33 +831,51 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         if (!rebuild && error instanceof MigrationSubsidyNotReadyError) return
         throw error
       }
-      await this.send(id, batch, carrier.calls, signal, {
-        resends: (batch.resends ?? 0) + 1,
-        resentAt: Date.now(),
-        operation: carrier.operation,
-      })
+      await this.send(
+        id,
+        batch,
+        carrier.calls,
+        signal,
+        {
+          resends: (batch.resends ?? 0) + 1,
+          resentAt: Date.now(),
+          operation: carrier.operation,
+        },
+        gate,
+      )
     }
   }
 
-  /** Sends a batch's carrier under recurring sponsorship and saves its hash with `update`. */
+  /**
+   * Sends a batch's carrier under recurring sponsorship and saves its hash with `update`. The send
+   * and the save of its hash run inside `gate`, as the operation that `gate` names.
+   */
   private async send(
     id: string,
     batch: MigrationFundingBatch,
     innerCalls: Awaited<ReturnType<FrozenMetadataMigrationSource["carrier"]>>["calls"],
     signal: AbortSignal | undefined,
     update: Partial<MigrationFundingBatch>,
+    gate: MigrationSendGate = (step) => step(),
   ) {
     const o = this.o
     const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
-    await o.wallet.sendTx(payload, {
-      from: NO_FROM,
-      sendMessagesAs: o.registered.user,
-      additionalScopes: [o.registered.user],
-      fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-      onTxHash: async (hash) => {
-        signal?.throwIfAborted()
-        await o.batches.set(id, { ...batch, ...update, broadcastTx: hash })
-      },
+    await gate(async (operationId) => {
+      // A send cancelled while it waited its turn never starts.
+      signal?.throwIfAborted()
+      await o.wallet.sendTx(payload, {
+        from: NO_FROM,
+        sendMessagesAs: o.registered.user,
+        additionalScopes: [o.registered.user],
+        fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
+        operationId,
+        onTxHash: async (hash) => {
+          signal?.throwIfAborted()
+          await o.batches.set(id, { ...batch, ...update, broadcastTx: hash })
+          // The batch holds the hash, so the operation is safe to reload over.
+          if (operationId) provingProgress.emitTxHashSaved(operationId, hash)
+        },
+      })
     })
   }
 
@@ -879,11 +911,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
    * due ({@link MIGRATION_RESEND_AFTER_MS}), byte for byte as first sent. A re-send asks no
    * approval: a batch with no saved operation is not sent again here. Funds that reach the source
    * once every batch settled wait for the user's approval. A cancelled `signal` stops it before a
-   * send records a new hash.
+   * send records a new hash. Each send runs inside `gate`.
    */
-  async reconcileRemaining(signal?: AbortSignal): Promise<void> {
+  async reconcileRemaining(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void> {
     await this.reconcileBatches()
-    await this.resendDueBatches(signal, false)
+    await this.resendDueBatches(signal, false, gate)
     await this.assertNoNewFunds()
   }
 

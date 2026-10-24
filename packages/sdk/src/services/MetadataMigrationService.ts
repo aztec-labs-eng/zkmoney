@@ -45,6 +45,12 @@ import {
   type MigrationDestinationContext,
 } from "./migrationDeposit.js"
 
+/**
+ * Runs one step that sends one transaction, as the operation it names to the step. The host uses it
+ * to send each transaction in its turn on the prover. The default runs the step immediately.
+ */
+export type MigrationSendGate = <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
+
 /** A source generation supplies public DTOs; its Aztec objects/prover never cross into this SDK. */
 export interface MetadataMigrationSource {
   /** Includes source rollup, portal, asset and proof generation. */
@@ -92,8 +98,11 @@ export interface MetadataMigrationSource {
    * `signal` stops it before recording a new hash.
    */
   fund(id: string, recipient: Address, signal?: AbortSignal): Promise<void>
-  /** Existing source recovery adapter, restricted to ordinary DepositSIPAs after bootstrap. */
-  recoverRemaining(signal?: AbortSignal): Promise<void>
+  /**
+   * Existing source recovery adapter, restricted to ordinary DepositSIPAs after bootstrap. It sends
+   * each transaction inside `gate`.
+   */
+  recoverRemaining(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   /**
    * Plan and prove every later batch inside the user's action, so recovery only sends. A source
    * without it plans each batch during recovery. Only a funds-only source has it: it chooses its
@@ -110,9 +119,9 @@ export interface MetadataMigrationSource {
   /**
    * Bring every sent batch up to date from chain evidence. It asks no approval. It can send again
    * a broadcast that a relayer did not run in time, byte for byte as first sent. A cancelled
-   * `signal` stops it before a send records a new hash.
+   * `signal` stops it before a send records a new hash. It sends each transaction inside `gate`.
    */
-  reconcileRemaining?(signal?: AbortSignal): Promise<void>
+  reconcileRemaining?(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   remainingComplete(): Promise<boolean>
   /**
    * What a run moves from here now, by the rule each batch applies: the first must net at least
@@ -852,17 +861,28 @@ export class MetadataMigrationService {
   /**
    * Bring the run's sent batches up to date from chain evidence, and send again each broadcast that
    * is due. It asks no approval. A cancelled `signal` stops it before a send records a new hash.
+   * The source sends each transaction inside `gate`.
    */
-  async reconcileRemaining(raw: string, signal?: AbortSignal): Promise<void> {
+  async reconcileRemaining(
+    raw: string,
+    signal?: AbortSignal,
+    gate?: MigrationSendGate,
+  ): Promise<void> {
     await this.restore(raw)
-    await this.options.source.reconcileRemaining?.(signal)
+    await this.options.source.reconcileRemaining?.(signal, gate)
   }
 
-  async recoverRemaining(raw: string, published: boolean, signal?: AbortSignal): Promise<void> {
+  /** The source sends each transaction inside `gate`. */
+  async recoverRemaining(
+    raw: string,
+    published: boolean,
+    signal?: AbortSignal,
+    gate?: MigrationSendGate,
+  ): Promise<void> {
     await this.restore(raw)
     if (!(await this.recurring())) throw new Error("Recurring sponsorship is not available")
     if (published && !(await this.received(raw)))
       throw new Error("The first migration deposit is not available")
-    await this.options.source.recoverRemaining(signal)
+    await this.options.source.recoverRemaining(signal, gate)
   }
 }

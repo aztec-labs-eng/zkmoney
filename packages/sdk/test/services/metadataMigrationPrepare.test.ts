@@ -398,16 +398,18 @@ it("quotes a follower funding address at the ordinary deposit fee", async () => 
   })
 })
 
-it("passes the cancel signal to the source's reconcile, which can send a due broadcast again", async () => {
+it("passes the cancel signal and the send gate to the source's reconcile, which can send a due broadcast again", async () => {
   const f = fixture()
-  const reconcileRemaining = vi.fn(async (_signal?: AbortSignal) => {})
+  const reconcileRemaining = vi.fn(async (_signal?: AbortSignal, _gate?: unknown) => {})
   Object.assign(f.source, { reconcileRemaining })
   const restore = vi.fn(async () => ({}))
   Object.assign(f.service, { restore })
   const cancel = new AbortController()
 
-  await f.service.reconcileRemaining("signed-plan", cancel.signal)
+  const gate = <T>(step: (operationId?: string) => Promise<T>) => step()
+
+  await f.service.reconcileRemaining("signed-plan", cancel.signal, gate)
 
   expect(restore).toHaveBeenCalledWith("signed-plan")
-  expect(reconcileRemaining).toHaveBeenCalledWith(cancel.signal)
+  expect(reconcileRemaining).toHaveBeenCalledWith(cancel.signal, gate)
 })

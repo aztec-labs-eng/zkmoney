@@ -9,9 +9,11 @@ import { keccak256, toHex, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
+import { provingProgress } from "@obsidion/proving-progress"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
+  MigrationSendGate,
   MigrationSourceQuote,
 } from "./MetadataMigrationService.js"
 import type { TokenService } from "./TokenService.js"
@@ -249,7 +251,11 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
     }
   }
 
-  async recoverRemaining(signal?: AbortSignal): Promise<void> {
+  /** Sends each transaction, the deposit broadcast and the source withdrawal, inside `gate`. */
+  async recoverRemaining(
+    signal?: AbortSignal,
+    gate: MigrationSendGate = (step) => step(),
+  ): Promise<void> {
     const o = this.options
     const { id, batch: saved } = await this.nextRemaining()
     let batch = saved
@@ -286,22 +292,31 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
     if (!batch.broadcastTx) {
       const innerCalls = await migrationDepositCalls(this.deposits, resolved)
       const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
-      await o.wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: o.registered.user,
-        additionalScopes: [o.registered.user],
-        fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-        onTxHash: async (hash) => {
-          signal?.throwIfAborted()
-          batch!.broadcastTx = hash
-          await o.batches.set(id, batch!)
-        },
+      await gate(async (operationId) => {
+        // A send cancelled while it waited its turn never starts.
+        signal?.throwIfAborted()
+        await o.wallet.sendTx(payload, {
+          from: NO_FROM,
+          sendMessagesAs: o.registered.user,
+          additionalScopes: [o.registered.user],
+          fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
+          operationId,
+          onTxHash: async (hash) => {
+            signal?.throwIfAborted()
+            batch!.broadcastTx = hash
+            await o.batches.set(id, batch!)
+            if (operationId) provingProgress.emitTxHashSaved(operationId, hash)
+          },
+        })
       })
       return
     }
     await this.requireIncluded(batch.broadcastTx, "Remaining-funds broadcast")
     if (!batch.burnTx) {
-      await this.fund(id, resolved.sipaAddress, signal)
+      await gate(async () => {
+        signal?.throwIfAborted()
+        await this.fund(id, resolved.sipaAddress, signal)
+      })
       return
     }
     if (await this.deposits.received(resolved.sipaAddress))

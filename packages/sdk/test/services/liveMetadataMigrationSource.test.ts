@@ -139,6 +139,38 @@ describe("live migration withdrawal durability", () => {
     expect(saved.get("remaining")!.burnTx).toBeUndefined()
   })
 
+  it("sends the remaining-funds broadcast and the burn inside the gate", async () => {
+    const f = fixture()
+    const first = { ...(await f.batches.get())!, received: true, broadcastTx: f.txHash }
+    const saved = new Map<string, MigrationFundingBatch>([["remaining", first]])
+    f.batches.get.mockImplementation(async (id?: string) => saved.get(id!))
+    f.batches.set.mockImplementation(async (id: string, next: MigrationFundingBatch) => {
+      saved.set(id, JSON.parse(JSON.stringify(next)))
+    })
+    f.balance.mockResolvedValue(10n * WITHDRAW_RELAYER_TIP)
+    let open = false
+    const gate = vi.fn(async <T>(step: (operationId?: string) => Promise<T>) => {
+      open = true
+      try {
+        return await step("op")
+      } finally {
+        open = false
+      }
+    })
+    f.sendTx.mockImplementation(async (_payload, options) => {
+      expect(open).toBe(true)
+      expect(options.operationId).toBe("op")
+      await options.onTxHash(`0x${"22".repeat(32)}`)
+    })
+    await f.source.recoverRemaining(undefined, gate)
+    expect(gate).toHaveBeenCalledOnce()
+    f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.SUCCESS })
+    f.withdraw.mockImplementation(async () => expect(open).toBe(true))
+    await f.source.recoverRemaining(undefined, gate)
+    expect(f.withdraw).toHaveBeenCalledOnce()
+    expect(gate).toHaveBeenCalledTimes(2)
+  })
+
   it("refuses a changed recipient or a source exit fee above the prepared one", async () => {
     const f = fixture()
     await expect(

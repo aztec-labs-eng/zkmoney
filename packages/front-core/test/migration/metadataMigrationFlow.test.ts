@@ -64,7 +64,12 @@ describe("shared metadata migration", () => {
     observed.subscriptionStatus = "included"
     observed.recurringSponsorship = true
     await drive()
-    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", true, undefined)
+    expect(steps.recoverRemaining).toHaveBeenCalledWith(
+      "signed-plan",
+      true,
+      undefined,
+      expect.any(Function),
+    )
     observed.complete = true
     await drive()
     expect(stored().phase).toBe("done")
@@ -77,7 +82,12 @@ describe("shared metadata migration", () => {
     observed.recurringSponsorship = true
     await drive()
     expect(steps.broadcast).not.toHaveBeenCalled()
-    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", false, undefined)
+    expect(steps.recoverRemaining).toHaveBeenCalledWith(
+      "signed-plan",
+      false,
+      undefined,
+      expect.any(Function),
+    )
     expect(stored().phase).toBe("recovering")
     observed.complete = true
     await drive()
@@ -280,7 +290,11 @@ describe("shared metadata migration", () => {
     observed.sent = true
     await drive({ observeOnly: true })
     expect(stored().phase).toBe("arriving")
-    expect(steps.reconcileRemaining).toHaveBeenCalledWith("signed-plan", undefined)
+    expect(steps.reconcileRemaining).toHaveBeenCalledWith(
+      "signed-plan",
+      undefined,
+      expect.any(Function),
+    )
     expect(steps.recoverRemaining).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
   })
@@ -304,7 +318,12 @@ describe("shared metadata migration", () => {
     observed.recurringSponsorship = true
     await drive({ promptless: true })
     expect(stored().phase).toBe("recovering")
-    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", false, undefined)
+    expect(steps.recoverRemaining).toHaveBeenCalledWith(
+      "signed-plan",
+      false,
+      undefined,
+      expect.any(Function),
+    )
   })
 
   it("waits for the migration subsidy with its reason, and goes on once it pays", async () => {
@@ -340,7 +359,11 @@ describe("shared metadata migration", () => {
     })
     await drive({ start: true })
     await drive({ observeOnly: true, signal })
-    expect(steps.reconcileRemaining).toHaveBeenCalledWith("signed-plan", signal)
+    expect(steps.reconcileRemaining).toHaveBeenCalledWith(
+      "signed-plan",
+      signal,
+      expect.any(Function),
+    )
     expect(stored()).toMatchObject({
       phase: "waiting",
       waitReason: "The fund that pays for moves is low. Try again later.",
@@ -348,6 +371,47 @@ describe("shared metadata migration", () => {
     vi.mocked(steps.reconcileRemaining).mockResolvedValue(undefined)
     await drive({ observeOnly: true, signal })
     expect(stored().phase).toBe("arriving")
+  })
+
+  it("sends each funds transaction through `exclusive`, from a recovery pass and an observe pass", async () => {
+    const { drive, steps, observed } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    const sends: (string | undefined)[] = []
+    const send = async (gate?: <T>(step: (id?: string) => Promise<T>) => Promise<T>) => {
+      await gate!(async (operationId) => void sends.push(operationId))
+    }
+    steps.recoverRemaining = vi.fn(async (_plan, _published, _signal, gate) => send(gate))
+    steps.reconcileRemaining = vi.fn(async (_plan, _signal, gate) => send(gate))
+    let ids = 0
+    const exclusive = vi.fn(<T>(step: (operationId?: string) => Promise<T>) => step(`op-${++ids}`))
+    await drive({ start: true, exclusive })
+    await drive({ observeOnly: true, exclusive })
+    expect(steps.recoverRemaining).toHaveBeenCalledOnce()
+    expect(steps.reconcileRemaining).toHaveBeenCalledOnce()
+    expect(exclusive).toHaveBeenCalledTimes(2)
+    expect(sends).toEqual(["op-1", "op-2"])
+  })
+
+  it("never starts a funds send that was cancelled while it waited its turn", async () => {
+    const { drive, steps, observed } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    const cancel = new AbortController()
+    const sent = vi.fn()
+    steps.reconcileRemaining = vi.fn(async (_plan, _signal, gate) => {
+      await gate!(async () => sent())
+    })
+    await drive({ start: true })
+    await drive({
+      observeOnly: true,
+      signal: cancel.signal,
+      exclusive: (step) => {
+        cancel.abort()
+        return step()
+      },
+    })
+    expect(sent).not.toHaveBeenCalled()
   })
 
   it("stops for the user's approval instead of prompting from a background pass", async () => {

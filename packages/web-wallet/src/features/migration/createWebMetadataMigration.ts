@@ -205,6 +205,10 @@ export async function createWebMetadataMigration(params: {
         await webStorage.setItem(key, value)
       },
     },
+    // A pass holds this lock from start to end, and a gated send inside it waits for its turn on
+    // the prover. A user flow that then asks for this lock would wait on that send, which waits on
+    // the user flow. The mount prevents it: a followed source is never offered or queued. Keep it
+    // so, or take the prover turn before the lock.
     lock: (fn) =>
       navigator.locks.request(`${storageId}/${key}`, async () => {
         checkSession()

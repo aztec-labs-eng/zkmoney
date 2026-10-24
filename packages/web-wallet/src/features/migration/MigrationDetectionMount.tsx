@@ -1,4 +1,5 @@
-import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
+import type { MigrationQueueJob } from "./runMigrationQueue"
+import { backgroundSend, runGatedMigrationQueue } from "./gatedMigration"
 import { reloadPage } from "../../platform/storage/walletStorage"
 import { Modal } from "../../ui/Modal"
 /**
@@ -83,8 +84,7 @@ import { migrationSummary } from "./migrationArrival"
 import { loadMigrationFee, migrationAmounts } from "./migrationFee"
 import {
   isFlowCancelled,
-  runBackgroundOperation,
-  runOperation,
+  runListedOperation,
   useBusyLabel,
   useLeavingLosesTransaction,
 } from "../operations/operations"
@@ -428,18 +428,11 @@ export function MigrationDetectionMount() {
               ? {
                   signal: observing.signal,
                   promptless: true,
-                  exclusive: (step) =>
-                    runBackgroundOperation(
-                      {
-                        operationId: `migration_${crypto.randomUUID()}`,
-                        flow: "migration",
-                        summary: "Upgrade",
-                      },
-                      (op) => step(op.operationId),
-                    ),
+                  exclusive: backgroundSend,
                   onProgress: fundingProgress(session, observing.signal, setFunding),
                 }
-              : { signal: observing.signal, observeOnly: true },
+              : // A re-send of a late batch waits its turn on the prover too.
+                { signal: observing.signal, observeOnly: true, exclusive: backgroundSend },
           )
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
@@ -1196,30 +1189,34 @@ export function MigrationDetectionMount() {
    * Moves the funds of the sources that follow an externally funded registration update. The
    * dialog keeps showing the update's deposit while they run. A follower that stops for the user
    * becomes the run the dialog and the bell show, so "Continue" or a reload resumes it.
+   *
+   * Only the prepare pass is a user flow. The send pass waits for the registration run's
+   * sponsorship, which a background step sends, so it sends each transaction as its own background
+   * operation. The bell lists the whole upgrade as one operation.
    */
   const moveFollowers = async (tuples: OxideEnvTuple[], signal: AbortSignal) => {
     const jobs: QueueJob[] = []
     for (const tuple of tuples) jobs.push(await queueJob(tuple, signal))
-    await runOperation(
+    let last: { job: QueueJob; record: MetadataMigrationRecord | null } | undefined
+    await runGatedMigrationQueue(
       { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
-      async () => {
-        let last: { job: QueueJob; record: MetadataMigrationRecord | null } | undefined
-        const sent = await runMigrationQueue(jobs, {
-          signal,
-          onPrepared: () => {},
-          onActive: () => () => {},
-          onRecord: (job, record) => {
-            last = { job, record }
-          },
-          onArriving: (job) => followRun.current(job.tuple, false),
-        })
-        if (!sent) {
+      jobs,
+      {
+        signal,
+        onPrepared: () => {},
+        onActive: () => () => {},
+        onRecord: (job, record) => {
+          last = { job, record }
+        },
+        onArriving: (job) => followRun.current(job.tuple, false),
+        onEnd: (sent) => {
+          if (sent) return
           if (last?.record && !signal.aborted) {
             setResumeSource(last.job.tuple)
             setMetadataRecord(last.record)
           }
           throw new UpgradeStopped("Upgrade stopped before every source was sent")
-        }
+        },
       },
     )
   }
@@ -1253,34 +1250,36 @@ export function MigrationDetectionMount() {
           const jobs: QueueJob[] = []
           for (const tuple of upgradeSources) jobs.push(await queueJob(tuple, run.signal))
           try {
-            const sent = await runOperation(
+            // Only the prepare pass is a user flow; each send is its own background operation.
+            let approved = false
+            const sent = await runGatedMigrationQueue(
               {
                 operationId: `migration_${crypto.randomUUID()}`,
                 flow: "migration",
                 summary: "Upgrade",
               },
-              async () => {
-                let approved = false
-                const sent = await runMigrationQueue(jobs, {
-                  signal: run.signal,
-                  onPrepared: () => {
-                    approved = true
-                    setPrepared(true)
-                  },
-                  onRecord: (_job, record) => {
-                    if (!run.signal.aborted) setMetadataRecord(record)
-                  },
-                  onActive: (job) => {
-                    // Until every source is approved, a retry starts again from the first source.
-                    setResumeSource((approved ? job : jobs[0]!).tuple)
-                    return job.controller.subscribe(() => {
-                      if (!run.signal.aborted) setMetadataRecord(job.controller.getSnapshot())
-                    })
-                  },
-                  onArriving: (job) => followRun.current(job.tuple, false),
-                })
-                if (!sent) throw new UpgradeStopped("Upgrade stopped before every source was sent")
-                return sent
+              jobs,
+              {
+                signal: run.signal,
+                onPrepared: () => {
+                  approved = true
+                  setPrepared(true)
+                },
+                onRecord: (_job, record) => {
+                  if (!run.signal.aborted) setMetadataRecord(record)
+                },
+                onActive: (job) => {
+                  // Until every source is approved, a retry starts again from the first source.
+                  setResumeSource((approved ? job : jobs[0]!).tuple)
+                  return job.controller.subscribe(() => {
+                    if (!run.signal.aborted) setMetadataRecord(job.controller.getSnapshot())
+                  })
+                },
+                onArriving: (job) => followRun.current(job.tuple, false),
+                onEnd: (sent) => {
+                  if (!sent)
+                    throw new UpgradeStopped("Upgrade stopped before every source was sent")
+                },
               },
             )
             if (sent) {
@@ -1330,33 +1329,54 @@ export function MigrationDetectionMount() {
                   until: external ? unattended : undefined,
                 }),
               )
-            : await runOperation(
+            : await runListedOperation(
                 {
                   operationId: `migration_${crypto.randomUUID()}`,
                   flow: "migration",
                   summary: migrationSummary(formatUnits(moving, DEFAULT_DECIMALS)),
                 },
                 async () => {
+                  const stopped = (record: MetadataMigrationRecord | null) => {
+                    if (run.signal.aborted) throw new Error("Cancelled")
+                    if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
+                      console.warn("[migration] stopped:", record.error)
+                      throw new UpgradeStopped(record.error)
+                    }
+                  }
+                  // The user's own pass asks for the approvals and builds the proofs. It sends
+                  // nothing, and it ends before the send pass starts.
+                  const prepared = await runUserFlow(() =>
+                    runMetadataMigration(session.controller, {
+                      ...progress,
+                      prepareOnly: true,
+                      retry: true,
+                      onPrepared: () => setPrepared(true),
+                    }),
+                  )
+                  // As in a queue, a stop while preparing is the user's: nothing was sent.
+                  stopped(prepared)
+                  if (!prepared) return prepared
+                  // The send pass can wait for the subsidy or for the registration run's
+                  // sponsorship. Thus it is not a user flow, and each send is a background step.
                   const record = await runMetadataMigration(session.controller, {
                     ...progress,
                     retry: true,
+                    prompts: false,
                     untilArriving: true,
+                    exclusive: backgroundSend,
                     onPrepared: () => setPrepared(true),
                   })
-                  if (run.signal.aborted) throw new Error("Cancelled")
-                  if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
-                    console.warn("[migration] stopped:", record.error)
-                    throw new UpgradeStopped(record.error)
-                  }
+                  stopped(record)
                   return record
                 },
               )
-          // The rest follows from chain evidence, with no prompt and no send.
+          // The rest follows from chain evidence, with no prompt. Only a late batch is sent again.
           const record =
             sent?.phase === "arriving"
               ? await runMetadataMigration(session.controller, {
                   signal: run.signal,
                   observeOnly: true,
+                  exclusive: backgroundSend,
                 })
               : sent
           if (run.signal.aborted) return
