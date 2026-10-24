@@ -341,7 +341,15 @@ export const HashRows = ({ hashes }: { hashes: Hex[] }) => (
   </>
 )
 
-function Banner({ tone, title, body }: { tone: "warning" | "error"; title: string; body: string }) {
+export function Banner({
+  tone,
+  title,
+  body,
+}: {
+  tone: "warning" | "error" | "success"
+  title: string
+  body: string
+}) {
   return (
     <div className="ww-withdraw__warning" data-tone={tone} role="note">
       <span className="ww-withdraw__warning-head">
@@ -355,7 +363,7 @@ function Banner({ tone, title, body }: { tone: "warning" | "error"; title: strin
   )
 }
 
-function Step({ state, label }: { state: "done" | "active" | "todo"; label: string }) {
+export function Step({ state, label }: { state: "done" | "active" | "todo"; label: string }) {
   return (
     <li className="ww-frozen-exit__step" data-state={state}>
       {state === "done" ? (
