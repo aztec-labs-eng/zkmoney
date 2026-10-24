@@ -12,7 +12,6 @@ import { feeTokenBridge, oxideManifestGroups, pinnedOxideDeployment } from "@obs
 import {
   type ConfigContractEntry,
   type ConfigProfile,
-  type ConfigProfileReference,
   NETWORK_L1_CHAIN_IDS,
   formatProfileIssues,
   parseConfigProfile,
@@ -78,7 +77,7 @@ export interface SandboxProfileInputs {
   /** The profile a cutover retired. */
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
-  retiredProfileReference?: ConfigProfileReference
+  retiredProfileUrl?: string
   now?: () => Date
   warn?: (message: string) => void
 }
@@ -229,15 +228,13 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   ]
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
-  if (input.retired && !input.retiredProfileReference) {
-    throw new Error("a retired sandbox profile requires its immutable profile reference")
+  if (input.retired && !input.retiredProfileUrl) {
+    throw new Error("a retired sandbox profile requires its immutable profile URL")
   }
   const versionId = input.retired
     ? nextVersionId(Object.keys(input.retired.versions))
     : SANDBOX_VERSION_ID
-  const predecessorProfile = input.retiredProfileReference ?? null
-  const previousGenerationProfile =
-    input.retired?.shared.previousGenerationProfile ?? predecessorProfile
+  const previousGenerationProfile = input.retiredProfileUrl ?? null
   const document = {
     profileId: SANDBOX_PROFILE_ID,
     network: Network.SANDBOX,
@@ -258,7 +255,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         gitSha: envelope.gitSha,
         // Generation time is deploy time here — the one case where the two genuinely coincide.
         deployedAt: new Date(publishedAt).toISOString(),
-        predecessorProfile,
         nodeUrl: input.endpoints.nodeUrl,
         l1RpcUrl: input.endpoints.l1RpcUrl,
         accountServiceUrl: input.endpoints.accountServiceUrl,
@@ -355,14 +351,8 @@ async function main() {
   const historyPath = historyFile ? join(outDir, historyFile) : undefined
   const portOffset = Number(process.env.PORT_OFFSET || "0")
   const configServiceHost = process.env.OXIDE_SANDBOX_HOST_URL || "http://localhost"
-  const retiredProfileReference = retired
-    ? {
-        profileUrl: `${configServiceHost}:${
-          SERVICE_PORTS.configService + portOffset
-        }/profiles/${historyFile}`,
-        expectedProfileId: retired.profileId,
-        expectedVersion: retired.current,
-      }
+  const retiredProfileUrl = retired
+    ? `${configServiceHost}:${SERVICE_PORTS.configService + portOffset}/profiles/${historyFile}`
     : undefined
   if (retired && historyPath) writeProfileFile(historyPath, retired)
   const profile = await buildSandboxProfile({
@@ -371,7 +361,7 @@ async function main() {
     endpoints,
     readSymbol: (token) =>
       l1.readContract({ address: token as Address, abi: erc20Abi, functionName: "symbol" }),
-    ...(retired ? { retired, retiredProfileReference } : {}),
+    ...(retired ? { retired, retiredProfileUrl } : {}),
   })
   writeProfileFile(path, profile)
   console.log(`wrote ${profile.profileId} profile → ${path} (expires ${profile.expiresAt})`)
