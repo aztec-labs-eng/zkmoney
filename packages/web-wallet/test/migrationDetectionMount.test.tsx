@@ -286,7 +286,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       pendingWithdrawals: 0,
     })
 
-  it("offers the ordinary sheet, counting the record update's one approval and no fee", async () => {
+  it("offers the funded sheet, counting the record update's one approval and no fee", async () => {
     withTokenService()
     h.metadataSession.mockResolvedValue({
       controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
@@ -295,13 +295,12 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     probed()
     await render()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Upgrade to keep your tag")
-    expect(text).toContain("Your tag moves to the new version with you.")
+    expect(text).toContain("Upgrade to a faster zk.money")
     expect(text).toContain("Approvals 1")
     expect(text).not.toContain("Deposit")
     expect(text).not.toContain("fee")
     expect(button("Upgrade now")).toBeDefined()
-    expect(upgradeStatus()).toMatchObject({ state: "offered", registrationOnly: true })
+    expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
   })
 
   it("asks the approval in the user's flow and sends the bootstrap in the background", async () => {
@@ -1609,8 +1608,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
       residuals,
       pendingWithdrawals: 0,
     })
-  const registrationPrompt = () =>
-    detectedModal()?.textContent?.includes("Upgrade to keep your tag")
+  const registrationPrompt = () => !!detectedModal() && !!button("Upgrade now")
   let flag: () => boolean
   function Flag() {
     const { state, registration } = useUpgradeStatus()
@@ -1724,7 +1722,6 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     // The record update's approval and both batches'; nothing asks for a deposit.
     expect(detectedModal()?.textContent).toContain("Approvals 3")
     expect(detectedModal()?.textContent).not.toContain("Deposit")
-    expect(upgradeStatus().registrationOnly).toBeUndefined()
     h.metadataSession.mockClear()
     h.runMetadata.mockImplementation(async (_c, opts: { prepareOnly?: boolean }) =>
       opts.prepareOnly

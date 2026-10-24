@@ -6,7 +6,7 @@ import type { UpgradeStatus } from "./migrationDialog"
 export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   preparing: "Preparing your upgrade",
   broadcasting: "Sending your upgrade",
-  awaitingMessages: "Updating your tag",
+  awaitingMessages: "Updating your account",
   subscribing: "Setting up your account on the new version",
   recovering: "Sending your remaining funds",
   arriving: "Your funds are on their way",
@@ -16,22 +16,9 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   needsApproval: "Your upgrade needs your approval",
 }
 
-/** A registration-only run moves no funds: what is left after the tag is to finish. */
-const registrationOnlyPhaseLabel: Partial<Record<MetadataMigrationPhase, string>> = {
-  recovering: "Finishing your upgrade",
-  arriving: "Finishing your upgrade",
-}
-
 /** Where a run stands: a waiting run says why, when it knows. */
-export function upgradePhaseText(
-  record: MetadataMigrationRecord,
-  registrationOnly = false,
-): string {
-  return (
-    (record.phase === "waiting" && record.waitReason) ||
-    (registrationOnly && registrationOnlyPhaseLabel[record.phase]) ||
-    upgradePhaseLabel[record.phase]
-  )
+export function upgradePhaseText(record: MetadataMigrationRecord): string {
+  return (record.phase === "waiting" && record.waitReason) || upgradePhaseLabel[record.phase]
 }
 
 /** What stopped a run and what the user can do, in their terms; the cause itself goes to the console. */
@@ -74,14 +61,6 @@ export const offerCopy = {
   liveLead: "Upgrade to send and receive faster. Your balance stays safe.",
 }
 
-/** The upgrade when nothing on an old version moves: it only moves the account's tag. */
-export const registrationOnlyCopy = {
-  bannerTitle: "Upgrade to keep your tag",
-  title: "Upgrade to keep your tag",
-  lead: "Upgrade to send and receive faster. Your tag moves to the new version with you.",
-  following: "Your tag is moving to the new version. Nothing more is needed from you.",
-}
-
 export const keepOpenCopy = {
   title: "Keep zk.money open",
   phone:
@@ -120,9 +99,7 @@ export function upgradeBannerCopy(
     case "offered":
       // actionGate.ts blocks every action while an upgrade is offered.
       return {
-        title: status.registrationOnly
-          ? registrationOnlyCopy.bannerTitle
-          : "Upgrade to keep using zk.money",
+        title: "Upgrade to keep using zk.money",
         body: "A better wallet with quicker transactions.",
         cta: "Upgrade now",
       }

@@ -97,7 +97,6 @@ import {
   finishingCopy,
   followingLead,
   offerCopy,
-  registrationOnlyCopy,
   upgradePhaseText,
   upgradeStopText,
 } from "./upgradeCopy"
@@ -477,8 +476,9 @@ export function MigrationDetectionMount() {
         (isCurrent(source) && unattended(record))
       const waitsOnUser = saved.filter((run) => !onItsOwn(run))
       const resume =
-        waitsOnUser.find(({ record: { approvals } }) => approvals && approvals.approved < approvals.total) ??
-        waitsOnUser[0]
+        waitsOnUser.find(
+          ({ record: { approvals } }) => approvals && approvals.approved < approvals.total,
+        ) ?? waitsOnUser[0]
       for (const run of saved.filter(onItsOwn)) {
         // A waiting run goes on in the background by itself; the dialog keeps showing what it shows.
         if (run.record.phase === "waiting") followRun.current(run.source, true, false)
@@ -852,8 +852,6 @@ export function MigrationDetectionMount() {
   // and the old versions' funds follow it in one queue.
   const registers = !!source && source.portal.toLowerCase() === current?.portal.toLowerCase()
   const followers = registers ? fundsOnly.map((r) => r.tuple) : []
-  // It moves only the account's tag.
-  const registrationOnly = registers && followers.length === 0
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // The user's pass only prepares, and each send is a background operation.
@@ -1091,10 +1089,9 @@ export function MigrationDetectionMount() {
         state,
         phase: runPhase,
         registration,
-        registrationOnly: registrationOnly || undefined,
         keepOpen: keepOpen || undefined,
       }),
-    [state, runPhase, registration, registrationOnly, keepOpen],
+    [state, runPhase, registration, keepOpen],
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
   // Fully upgraded here: Home shows the live balance again.
@@ -1534,13 +1531,8 @@ export function MigrationDetectionMount() {
       </Modal>
     )
   }
-  const phase =
-    metadataRecord && !retrying ? upgradePhaseText(metadataRecord, registrationOnly) : undefined
-  const title = actionAsked
-    ? actionUpgradeTitle[actionAsked.action]
-    : registrationOnly
-    ? registrationOnlyCopy.title
-    : offerCopy.title
+  const phase = metadataRecord && !retrying ? upgradePhaseText(metadataRecord) : undefined
+  const title = actionAsked ? actionUpgradeTitle[actionAsked.action] : offerCopy.title
   const working = runActive && !handedOff && (sendsInBackground || !metadataFlow)
   const approvals = metadataRecord?.approvals
   return (
@@ -1578,23 +1570,14 @@ export function MigrationDetectionMount() {
             {offer ? (
               <UpgradeIntro
                 title={title}
-                lead={
-                  registrationOnly
-                    ? registrationOnlyCopy.lead
-                    : metadataFlow
-                    ? offerCopy.lead
-                    : offerCopy.liveLead
-                }
+                lead={metadataFlow ? offerCopy.lead : offerCopy.liveLead}
               />
             ) : holding ? (
               <UpgradeIntro title={title} lead={checkingLead} />
             ) : state === "finishing" ? (
               <UpgradeIntro title={finishingCopy.title} lead={finishingCopy.lead} />
             ) : state === "running" ? (
-              <UpgradeIntro
-                title={title}
-                lead={registrationOnly ? registrationOnlyCopy.following : followingLead}
-              />
+              <UpgradeIntro title={title} lead={followingLead} />
             ) : (
               <>
                 <GradientText
