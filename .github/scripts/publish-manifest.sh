@@ -347,8 +347,8 @@ if [ "${ACTION}" = finalize ]; then
     { echo "finalize: ${OUT_FILE} must carry ${ver} as its only entry and its current — recompose from a clean scratch dir" >&2; exit 1; }
 
   if [ "${PROMOTE:-false}" = true ]; then
-    echo "${doc}" | jq -e --arg ver "${ver}" '.versions[$ver]
-      | (.nodeUrl and .l1RpcUrl and .accountServiceUrl and .zkmoneyApiUrl and .paylinkDomain
+    echo "${doc}" | jq -e --arg ver "${ver}" --arg deployment "${TARGET_DEPLOYMENT}" '.versions[$ver]
+      | (.nodeUrl and .l1RpcUrl and .accountServiceUrl and (.zkmoneyApiUrl or $deployment != "") and .paylinkDomain
          and .contracts and .oxide)' >/dev/null ||
       { echo "entry ${ver} is missing a layer's slice — refusing to promote (did a --skip-* omit its publish?)" >&2; exit 1; }
   fi
@@ -526,8 +526,9 @@ case "${ACTION}" in
       --arg account "${ACCOUNT_URL}" --arg zkmoney "${ZKMONEY_URL}" \
       --arg paylink "${PAYLINK_VAL}" '
       .versions[$ver] += {nodeUrl: $node, l1RpcUrl: $l1rpc,
-                          accountServiceUrl: $account, zkmoneyApiUrl: $zkmoney,
-                          paylinkDomain: $paylink}')"
+                          accountServiceUrl: $account, paylinkDomain: $paylink}
+      | if $zkmoney == "NONE" then del(.versions[$ver].zkmoneyApiUrl)
+        else .versions[$ver].zkmoneyApiUrl = $zkmoney end')"
     ;;
   contracts)
     SLOT="$("${HERE}/resolve-contract-slot.sh" "${SLOT_ARG}")"

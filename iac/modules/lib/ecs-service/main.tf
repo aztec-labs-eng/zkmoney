@@ -300,7 +300,14 @@ resource "aws_appautoscaling_target" "this" {
   max_capacity       = var.autoscale.max
 }
 
+moved {
+  from = aws_appautoscaling_policy.cpu
+  to   = aws_appautoscaling_policy.cpu[0]
+}
+
 resource "aws_appautoscaling_policy" "cpu" {
+  count = var.autoscale.cpu_policy_enabled ? 1 : 0
+
   name               = "${local.full_name}-cpu"
   service_namespace  = aws_appautoscaling_target.this.service_namespace
   resource_id        = aws_appautoscaling_target.this.resource_id

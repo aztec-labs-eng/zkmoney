@@ -437,17 +437,19 @@ locals {
         ]
       }
     },
-    {
-      type = "metric", width = 24, height = 7,
-      properties = {
-        title = "Backend WAF", region = "us-east-1", period = 300, view = "timeSeries", stacked = false,
-        metrics = [
-          ["AWS/WAFV2", "AllowedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
-          ["AWS/WAFV2", "BlockedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
-          ["AWS/WAFV2", "CountedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
-        ]
-      }
-    },
+    ], [for widget in [
+      {
+        type = "metric", width = 24, height = 7,
+        properties = {
+          title = "Backend WAF", region = "us-east-1", period = 300, view = "timeSeries", stacked = false,
+          metrics = [
+            ["AWS/WAFV2", "AllowedRequests", "WebACL", one(module.waf_cloudfront[*].web_acl_name), "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
+            ["AWS/WAFV2", "BlockedRequests", "WebACL", one(module.waf_cloudfront[*].web_acl_name), "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
+            ["AWS/WAFV2", "CountedRequests", "WebACL", one(module.waf_cloudfront[*].web_acl_name), "Rule", "ALL", { label = "Counted", stat = "Sum" }],
+          ]
+        }
+      },
+    ] : widget if var.waf_enabled], [
     {
       type = "metric", width = 24, height = 7,
       properties = {
@@ -489,6 +491,7 @@ locals {
           ]
         }
       },
+      ] : widget if var.enable_web_wallet], [for widget in [
       {
         type = "metric", width = 24, height = 7,
         properties = {
@@ -500,7 +503,7 @@ locals {
           ]
         }
       },
-      ] : widget if var.enable_web_wallet], [for widget in [
+      ] : widget if var.enable_web_wallet && var.waf_enabled], [for widget in [
       {
         type = "metric", width = 24, height = 7,
         properties = {

@@ -14,7 +14,7 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export VITE_WALLET_URL="$(jq -r .walletOrigin "${TARGET_FILE}")"
   export VITE_NODE_URL="${NODE_URL:?Set NODE_URL or PLYG_V6_NODE_URL for playground}"
   export VITE_V5_ARCHIVE_NODE_URL="${V5_ARCHIVE_NODE_URL:?Set V5_ARCHIVE_NODE_URL or PLYG_V5_ARCHIVE_NODE_URL for playground}"
-  export VITE_ZKMONEY_API_URL=/svc/usage
+  export VITE_ZKMONEY_API_URL=""
 else
   [ "${VITE_ADMISSION_GATE:-}" = true ] || { echo "Canonical wallet deployments require admission" >&2; exit 1; }
 fi
