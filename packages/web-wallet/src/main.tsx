@@ -71,6 +71,6 @@ function startWallet() {
 if (FREEZES && isFrozen() && !KEEPS_EXITS) {
   void showFreezePage()
 } else {
-  if (FREEZES) reloadAtFreeze()
+  if (FREEZES && !isFrozen()) reloadAtFreeze()
   startWallet()
 }

@@ -64,7 +64,7 @@ export interface ActionState {
   /** This page has read the account's upgrade runs, so the lock can be trusted. */
   lockChecked: boolean
   demo: boolean
-  /** The deployment's portal is frozen, or this build is past its freeze time. */
+  /** `useWalletFrozen`. */
   frozen: boolean
 }
 
@@ -119,6 +119,11 @@ export function upgradeVerdict({
   }
 }
 
+/** The deployment's portal is frozen, or this build is past its freeze time. */
+export function useWalletFrozen(): boolean {
+  return usePortalFrozen() || (FREEZES && isFrozen())
+}
+
 export function useActionState(): ActionState {
   const identity = loadWalletIdentity()
   const lock = useUpgradeLock(identity?.address)
@@ -132,7 +137,7 @@ export function useActionState(): ActionState {
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
-    frozen: usePortalFrozen() || (FREEZES && isFrozen()),
+    frozen: useWalletFrozen(),
   }
 }
 

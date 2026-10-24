@@ -63,11 +63,28 @@ export interface FrozenExitProgress {
   hashes: Hex[]
 }
 
+// Outlives the screen: a second run would resend the first one's unconfirmed batch.
+let running = false
+
 /**
  * Refunds batches until none is left. A batch that reverts or comes back after its own refund
  * stops the run. Resolves to what moved and what is left behind.
  */
 export async function runFrozenExit(
+  runtime: FrozenExitRuntime,
+  channel: L1ExitChannel,
+  onBatch?: (progress: FrozenExitProgress) => void,
+) {
+  if (running) throw new Error("A withdrawal is already running. Wait for it to finish.")
+  running = true
+  try {
+    return await refundAll(runtime, channel, onBatch)
+  } finally {
+    running = false
+  }
+}
+
+async function refundAll(
   runtime: FrozenExitRuntime,
   channel: L1ExitChannel,
   onBatch?: (progress: FrozenExitProgress) => void,

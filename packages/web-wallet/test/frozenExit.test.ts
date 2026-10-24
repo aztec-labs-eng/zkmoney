@@ -66,6 +66,13 @@ describe("the frozen-portal exit", () => {
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
   })
 
+  it("refuses a second run while one is in flight", async () => {
+    const { runtime, channel } = frozenPortal({ a: 1n })
+    const first = runFrozenExit(runtime as never, channel)
+    await expect(runFrozenExit(runtime as never, channel)).rejects.toThrow(/already running/)
+    await expect(first).resolves.toMatchObject({ refunded: 1n })
+  })
+
   it("never sends a batch again while the portal still lists it", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     channel.waitForReceipt.mockResolvedValue(true)
