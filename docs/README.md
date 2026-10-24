@@ -64,6 +64,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Moving a registered account's record and funds to a new Oxide deployment. |
+| `ops` | [`state-migration/v5-to-v6-qa-runbook.md`](state-migration/v5-to-v6-qa-runbook.md) | v5 to v6 cutover: preflight, the v5 freeze and v6 payload timeline, rollback, post-cutover smoke, and the QA case matrix for the upgrade. |
 
 ## Operations and verification
 
