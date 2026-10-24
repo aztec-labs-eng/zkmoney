@@ -113,6 +113,9 @@ export const panelCopy = {
   notCancellable:
     "This attempt cannot be dropped: money may have reached its deposit address. Keep this browser.",
   routeNotLive: "Not available on this network yet",
+  /** The device minted an id longer than a backup key can carry; no retry changes it. */
+  credentialIdTooLong:
+    "This passkey can't be a backup: its credential id is longer than the account can store. Cancel and use another passkey.",
   declined: "The passkey request was closed or timed out.",
 }
 

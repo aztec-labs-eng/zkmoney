@@ -2,7 +2,7 @@ import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { BackupRotationStore, type BackupRotationRecord } from "@obsidion/front-core"
-import type { PersistedRotationVerdict } from "@obsidion/sdk"
+import { BackupCredentialIdLengthError, type PersistedRotationVerdict } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -27,7 +27,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Spinner: () => null,
 }))
 
-import { BackupPasskeyPanel } from "../src/features/backupPasskey/BackupPasskeyPanel"
+import { BackupPasskeyPanel, errorLine } from "../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupFlowDeps } from "../src/features/backupPasskey/backupPasskeyRuntime"
 import {
   OWNER,
@@ -613,5 +613,13 @@ describe("BackupPasskeyPanel", () => {
     await click("Done")
     expect(onFinished).toHaveBeenCalledTimes(1)
     expect(await store.get(OWNER)).toBeNull()
+  })
+})
+
+describe("errorLine", () => {
+  it("names a credential id the account cannot store, which no retry changes", () => {
+    expect(errorLine(new BackupCredentialIdLengthError(129))).toBe(
+      "This passkey can't be a backup: its credential id is longer than the account can store. Cancel and use another passkey.",
+    )
   })
 })

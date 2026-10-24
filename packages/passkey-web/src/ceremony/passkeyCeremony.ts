@@ -35,6 +35,12 @@ export type PasskeyAttachment = "platform" | "cross-platform"
 /** WebAuthn Level 3 UI hints — advisory steering for the browser sheet, never enforcement. */
 export type PasskeyHint = "hybrid" | "client-device" | "security-key"
 
+/**
+ * Whether the authenticator must store the passkey. `"preferred"` admits one it rebuilds from the
+ * credential id instead (a Ledger's); such a passkey answers only a request that names its id.
+ */
+export type PasskeyResidentKey = "required" | "preferred"
+
 export type PasskeyCreateRequest = {
   rpId: string
   rpName: string
@@ -42,6 +48,8 @@ export type PasskeyCreateRequest = {
   /** Which authenticator class to ask for; the response's attachment is what the caller checks. */
   authenticatorAttachment?: PasskeyAttachment
   hints?: readonly PasskeyHint[]
+  /** Absent requires a stored passkey. */
+  residentKey?: PasskeyResidentKey
   /** PRF `eval.first` salt — the browser applies K(·) itself before the authenticator sees it. */
   prfFirstSalt: Uint8Array
   /** PRF `eval.second` salt, evaluated in the same ceremony. */
@@ -77,6 +85,8 @@ export type PasskeyCreateResult = {
    * where the class is decided.
    */
   transports: readonly string[] | undefined
+  /** Whether the authenticator stored the passkey (`credProps.rk`); undefined when the browser did not say. */
+  discoverable?: boolean
   /** The `user.id` the passkey was created under; the one key that can relabel it later. */
   userHandle: Uint8Array
 }
@@ -737,6 +747,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
     const userHandle = encodeUserHandle(request.userName, request.provenance)
+    const residentKey = request.residentKey ?? "required"
     const publicKey: CreationOptionsL3 = {
       rp: { id: request.rpId, name: request.rpName },
       // The name and the creation's provenance ride in the handle so an assertion anywhere hands
@@ -753,8 +764,8 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       // the browser refuse before it writes anything.
       pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       authenticatorSelection: {
-        residentKey: "required",
-        requireResidentKey: true,
+        residentKey,
+        requireResidentKey: residentKey === "required",
         userVerification: "required", // load-bearing: hmac-secret/PRF keys on UV
         ...(request.authenticatorAttachment
           ? { authenticatorAttachment: request.authenticatorAttachment }
@@ -763,7 +774,8 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       ...(request.hints ? { hints: request.hints } : {}),
       attestation: "none",
       timeout: request.timeoutMs ?? this.timing.createTimeoutMs,
-      extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
+      // `credProps` asks whether the passkey was stored; the answer is evidence, never a decision.
+      extensions: { ...prfInputs(request.prfFirstSalt, request.prfSecondSalt), credProps: true },
     }
     const credential = (await withTabSlot(
       (signal) => {
@@ -805,8 +817,12 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
       }
 
-      const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
+      const extensions = credential.getClientExtensionResults() as {
+        prf?: { results?: unknown }
+        credProps?: { rk?: unknown }
+      }
       const flags = readFlags(authData)
+      const rk = extensions.credProps?.rk
       return {
         credentialId: credential.id,
         pubkey,
@@ -818,6 +834,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         aaguid: readAaguid(authData),
         attestedAaguid: authData ? tryRead(() => parseAttestedAaguid(authData)) : undefined,
         transports: readTransports(response),
+        discoverable: typeof rk === "boolean" ? rk : undefined,
         userHandle,
       }
     } catch (err) {

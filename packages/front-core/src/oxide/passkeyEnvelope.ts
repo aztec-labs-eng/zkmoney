@@ -12,8 +12,9 @@
  * the flow that adds a backup refuses one that roots a registered account before it seals.
  *
  * On chain the envelope sits behind oxide's metadata prefix, `0x01 ‖ keccak256(tag ‖ credential id)`
- * (`oxide-client/passkey_rotation.ts`). That prefix is copied here because the module defining it
- * cannot be imported at runtime; the drift test pins the copy to oxide's own output. The sign-up
+ * (`oxide-client/passkey_rotation.ts`), and the raw credential id follows it, so a sign-in by tag
+ * can name a passkey the browser cannot list. The prefix is copied here because the module defining
+ * it cannot be imported at runtime; the drift test pins the copy to oxide's own output. The sign-up
  * passkey keeps its raw credential id as metadata, so the readers accept both layouts.
  */
 
@@ -151,19 +152,25 @@ export function credentialIdHash(credentialId: string): Hex {
 export type ParsedKeyMetadata =
   /** The sign-up passkey's raw credential id. */
   | { kind: "credential-id"; credentialId: string }
-  /** Oxide's layout: `0x01 ‖ hash ‖ payload`, the payload an envelope's length but not yet opened. */
-  | { kind: "envelope-prefixed"; credentialIdHash: Hex; payload: Uint8Array }
+  /**
+   * Oxide's layout: `0x01 ‖ hash ‖ envelope [‖ credential id]`. The envelope is unvalidated: the
+   * first 62 bytes after the prefix, or all of them when fewer. The id is present only when the
+   * bytes after the envelope hash to the prefix.
+   */
+  | {
+      kind: "envelope-prefixed"
+      credentialIdHash: Hex
+      envelope: Uint8Array
+      /** base64url. */
+      credentialId?: string
+    }
   | { kind: "unknown" }
 
-/**
- * Classify an auth key's metadata by its length and first byte: oxide's prefix over an envelope-length
- * payload, else a raw credential id. A raw id may itself start with oxide's version byte, so only the
- * length a v1 envelope gives the layout reads as prefixed.
- */
+/** Classify an auth key's metadata by length and first byte only. */
 export function parseKeyMetadata(metadata: Hex): ParsedKeyMetadata {
   const bytes = hexToBytes(metadata)
   const prefixed = splitPasskeyMetadata(bytes)
-  if (prefixed) return { kind: "envelope-prefixed", ...prefixed }
+  if (prefixed) return prefixed
   if (bytes.length >= MIN_CREDENTIAL_ID_BYTES && bytes.length <= MAX_CREDENTIAL_ID_BYTES) {
     return { kind: "credential-id", credentialId: metadataToCredentialId(bytesToHex(bytes)) }
   }
@@ -189,16 +196,30 @@ export function matchKind(metadata: Hex, credentialId: string): "raw" | "hash" |
 
 function splitPasskeyMetadata(
   bytes: Uint8Array,
-): { credentialIdHash: Hex; payload: Uint8Array } | undefined {
+): Extract<ParsedKeyMetadata, { kind: "envelope-prefixed" }> | undefined {
   if (
-    bytes.length !== METADATA_PREFIX_BYTES + PASSKEY_ENVELOPE_BYTES ||
+    bytes.length < METADATA_PREFIX_BYTES ||
     bytesToHex(bytes.subarray(0, 1)) !== METADATA_VERSION
   ) {
     return undefined
   }
+  const credentialIdHash = bytesToHex(bytes.subarray(1, METADATA_PREFIX_BYTES))
+  const payload = bytes.slice(METADATA_PREFIX_BYTES)
+  if (payload.length < PASSKEY_ENVELOPE_BYTES) {
+    return { kind: "envelope-prefixed", credentialIdHash, envelope: payload }
+  }
+  const envelope = payload.slice(0, PASSKEY_ENVELOPE_BYTES)
+  const tail = bytesToHex(payload.subarray(PASSKEY_ENVELOPE_BYTES))
+  const tailBytes = payload.length - PASSKEY_ENVELOPE_BYTES
+  const appended =
+    tailBytes >= MIN_CREDENTIAL_ID_BYTES &&
+    tailBytes <= MAX_CREDENTIAL_ID_BYTES &&
+    keccak256(concat([CREDENTIAL_ID_TAG, tail])) === credentialIdHash
   return {
-    credentialIdHash: bytesToHex(bytes.subarray(1, METADATA_PREFIX_BYTES)),
-    payload: bytes.slice(METADATA_PREFIX_BYTES),
+    kind: "envelope-prefixed",
+    credentialIdHash,
+    envelope,
+    ...(appended ? { credentialId: metadataToCredentialId(tail) } : {}),
   }
 }
 

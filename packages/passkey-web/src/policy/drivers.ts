@@ -50,6 +50,7 @@ import {
   isSecurityKey,
   offerableTransports,
   requestedAttachment,
+  residentKeyFor,
   signInHintsFor,
   slotForAttachment,
 } from "./slotRule.js"
@@ -185,6 +186,7 @@ export async function runPasskeyCreation(
       userName: options.userName,
       authenticatorAttachment: requested,
       hints,
+      residentKey: residentKeyFor(posture, hints),
       provenance: creationProvenanceFor({
         posture,
         userAgent: options.userAgent,
@@ -398,6 +400,7 @@ export async function runBackupPasskeyCreation(
       rpName: options.rpName,
       userName: options.userName,
       hints: BACKUP_CREATION_HINTS,
+      residentKey: residentKeyFor(posture, BACKUP_CREATION_HINTS),
       provenance: creationProvenanceFor({
         posture,
         userAgent: options.userAgent,

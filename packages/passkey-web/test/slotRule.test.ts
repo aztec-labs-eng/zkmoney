@@ -17,6 +17,7 @@ import {
   isPhysicalOnly,
   isSecurityKey,
   requestedAttachment,
+  residentKeyFor,
   signInHintsFor,
   slotForAttachment,
 } from "../src/policy/slotRule.js"
@@ -403,6 +404,20 @@ describe("hints", () => {
     ])
     expect(signInHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
     expect(signInHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
+  })
+
+  it("a laptop creation that names a security key may leave the passkey unstored", () => {
+    // Every laptop route but 1Password's names a key, so each admits a Ledger.
+    expect(residentKeyFor("laptop", creationHintsFor("laptop"))).toBe("preferred")
+    expect(residentKeyFor("laptop", creationHintsFor("laptop", ["security-key"]))).toBe("preferred")
+    expect(residentKeyFor("laptop", creationHintsFor("laptop", undefined, true))).toBe("preferred")
+    expect(residentKeyFor("laptop", ["client-device", "security-key"])).toBe("preferred")
+    // A manager's route, the hint-free build, and a phone (whose hints name a key too) require one.
+    expect(residentKeyFor("laptop", creationHintsFor("laptop", ["client-device"], true))).toBe(
+      "required",
+    )
+    expect(residentKeyFor("laptop", creationHintsFor("laptop", null))).toBe("required")
+    expect(residentKeyFor("phone", creationHintsFor("phone"))).toBe("required")
   })
 
   it("a laptop sign-in names both routes it accepts, since a local answer is refused anyway", () => {

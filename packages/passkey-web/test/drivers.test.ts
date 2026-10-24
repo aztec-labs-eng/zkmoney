@@ -695,6 +695,22 @@ describe("runPasskeyCreation", () => {
     expect(ceremony.creates[0]!.prfSecondSalt).toHaveLength(32)
   })
 
+  it("lets a laptop route that names a key leave the passkey unstored, and nothing else", async () => {
+    const residentKey = async (
+      posture: "laptop" | "phone",
+      over: Partial<PasskeyCreationOptions> = {},
+    ) => {
+      const fake = create(posture, { route: posture === "laptop" ? "cross-device" : "local" }, over)
+      await fake.run
+      return fake.ceremony.creates[0]!.residentKey
+    }
+    expect(await residentKey("laptop")).toBe("preferred")
+    expect(await residentKey("laptop", { laptopHints: ["security-key"] })).toBe("preferred")
+    // The phone names a key too, but keeps the requirement; the hint-free build sends no hints.
+    expect(await residentKey("phone")).toBe("required")
+    expect(await residentKey("laptop", { laptopHints: null })).toBe("required")
+  })
+
   it("phone: its own answer with both slots binds second, asking for no class and hinting both", async () => {
     const { ceremony, run } = create("phone", { route: "local" })
     const result = await run
@@ -1511,7 +1527,7 @@ describe("security keys at creation", () => {
   })
 
   describe("a key the browser lists no transports for", () => {
-    /** Chrome's shape for a Trezor: an empty list and an id attested as zeros. */
+    /** Chrome's shape for a Trezor, and for a Ledger: an empty list and an id attested as zeros. */
     const trezor = (over: FakeCeremonyOptions = {}) =>
       key({ transports: [], aaguid: ZERO_AAGUID, ...over })
 
@@ -1524,10 +1540,13 @@ describe("security keys at creation", () => {
       expect(atCreate.created.aaguid).toBeUndefined()
       expect(atCreate.created.attestedAaguid).toBe(ZERO_AAGUID)
 
+      // A Ledger: no PRF at creation, and a passkey it did not store, so the creation must have
+      // allowed one and the follow-up must name it.
       const { ceremony, run } = create("laptop", trezor({ prfAtCreate: false }))
       const chained = await run
       expect(chained.securityKey).toBe(true)
       expect(chained.slot).toBe("first")
+      expect(ceremony.creates[0]!.residentKey).toBe("preferred")
       expect(ceremony.assertRequests).toHaveLength(1)
       expect(ceremony.assertRequests[0]).toMatchObject({
         credentialIds: [chained.created.credentialId],

@@ -314,10 +314,11 @@ produced; the anchors still decide the account.
 
 The by-tag read lists every key installed on the account, up to eight, with how its metadata names
 a credential: the sign-up passkey's raw credential id, or oxide's prefixed layout
-(`0x01 ‖ keccak256(tag ‖ id)`) whose payload is a backup passkey's envelope. The prompt pins the raw
-ids when every listed key has one and is left open when a backup key is listed, since its id is
-known only by hash; the credential that answers is matched by raw id first, then by hash, and a
-sign-in pinned to a tag commits only the account that tag names. On its own browser a record whose
+(`0x01 ‖ keccak256(tag ‖ id)`) whose payload is a backup passkey's envelope followed by its raw
+credential id. The prompt is held to the ids the listed keys name — a sign-up key's raw id, a
+backup key's appended id — so a passkey the browser cannot list still answers; the credential that
+answers is matched by raw id first, then by hash, and a sign-in pinned to a tag commits only the
+account that tag names. On its own browser a record whose
 set strictly contains the listed keys wins; otherwise the listed keys are the set. A record the
 listed keys strictly contain is stale (a backup added on another browser): it still picks the key,
 by its own set and address, the entry derives under the listed keys, and the record is rewritten

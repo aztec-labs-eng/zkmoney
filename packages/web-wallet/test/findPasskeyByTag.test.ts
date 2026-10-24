@@ -126,11 +126,11 @@ const rootKey = (created: Created) => {
   const metadata = credentialIdToMetadata(created.credentialId)
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
 }
-/** The chain's entry for a backup key: oxide's prefix over the id's hash, then its envelope. */
+/** The chain's entry for a backup key: oxide's prefix over the id's hash, the envelope, then the raw id. */
 const backupKey = (created: Created, envelope: Uint8Array) => {
   const metadata = `0x01${credentialIdHash(created.credentialId).slice(2)}${Buffer.from(
     envelope,
-  ).toString("hex")}` as const
+  ).toString("hex")}${credentialIdToMetadata(created.credentialId).slice(2)}` as const
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
 }
 /** What a tag read hands the sign-in: the account `created`'s master key opens, and its keys. */
@@ -383,8 +383,8 @@ describe("enterWithPasskey under a credential hint", () => {
       hints: hint(a, keys),
     })
     expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
-    // An envelope key hides its id behind a hash, so the sheet was left open.
-    expect(ceremony.asserts).toEqual([undefined])
+    // The sheet is held to the root's raw id and the backup's appended id.
+    expect(ceremony.asserts).toEqual([[a.credentialId, b.credentialId]])
     expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
     expect(getActiveCredentialId()).toBe(b.credentialId)
     expect(await map.get(b.credentialId)).toMatchObject({

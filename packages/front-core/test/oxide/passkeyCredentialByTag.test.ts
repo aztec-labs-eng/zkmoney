@@ -9,6 +9,7 @@ import { metadataToCredentialId } from "../../src/oxide/oxideWebAuthn"
 import { credentialIdHash, parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
   answeringKey,
+  candidateCredentialIds,
   readPasskeyCredentialsByTag,
   type InstalledPasskey,
 } from "../../src/oxide/passkeyCredentialByTag"
@@ -225,10 +226,25 @@ describe("readPasskeyCredentialsByTag", () => {
   describe("every key with its kind", () => {
     const ROOT_ID = toBase64Url(bytesOf(16, 1))
     const BACKUP_ID = toBase64Url(bytesOf(20, 2))
-    const ENVELOPE = `0x${"ee".repeat(62)}` as Hex
+    /** A well-formed envelope header (version 1, slot `first`) over an opaque body. */
+    const ENVELOPE = `0x0100${"ee".repeat(60)}` as Hex
     const BQX = `0x${"5a".repeat(32)}` as Hex
     const root = key(credentialIdToMetadata(ROOT_ID))
+    /** An envelope entry with no appended id: the prefix and the envelope alone. */
     const backup = key(passkeyMetadata(credentialIdToMetadata(BACKUP_ID), ENVELOPE), { qx: BQX })
+    /** A backup entry as the wallet writes it: the raw id behind the envelope. */
+    const backupNamed = key(
+      passkeyMetadata(
+        credentialIdToMetadata(BACKUP_ID),
+        `${ENVELOPE}${credentialIdToMetadata(BACKUP_ID).slice(2)}` as Hex,
+      ),
+      { qx: BQX },
+    )
+    const installed = (entry: AuthKeyEntry): InstalledPasskey => ({
+      pubkeyHex: "11".repeat(64),
+      metadata: entry.metadata,
+      parsed: parseKeyMetadata(entry.metadata),
+    })
 
     it("lists a raw-id key and an envelope key in on-chain order, with their kinds", async () => {
       const out = await readPasskeyCredentialsByTag("alice", reader({ keys: [root, backup] }))
@@ -247,13 +263,65 @@ describe("readPasskeyCredentialsByTag", () => {
           parsed: {
             kind: "envelope-prefixed",
             credentialIdHash: credentialIdHash(BACKUP_ID),
-            payload: expect.any(Uint8Array),
+            envelope: expect.any(Uint8Array),
           },
         },
       ])
     })
 
-    it("a prefixed entry not at the envelope's length is a raw id; an 8-byte one is unknown and still listed", async () => {
+    it("a backup entry carrying its id lists the id with the envelope", async () => {
+      const out = await readPasskeyCredentialsByTag("alice", reader({ keys: [root, backupNamed] }))
+      if (out.kind !== "resolved") throw new Error(out.kind)
+      expect(out.keys[1]!.parsed).toEqual({
+        kind: "envelope-prefixed",
+        credentialIdHash: credentialIdHash(BACKUP_ID),
+        envelope: expect.any(Uint8Array),
+        credentialId: BACKUP_ID,
+      })
+      expect(answeringKey(out.keys, BACKUP_ID)).toEqual({ key: out.keys[1], by: "hash" })
+    })
+
+    describe("candidateCredentialIds", () => {
+      const raw40 = bytesOf(40, 5)
+      raw40[0] = 0x01
+      const raw40Id = toBase64Url(raw40)
+      const root40 = key(credentialIdToMetadata(raw40Id))
+
+      it("names a root's raw id and a backup's appended id", () => {
+        expect(candidateCredentialIds([installed(root), installed(backupNamed)])).toEqual([
+          ROOT_ID,
+          BACKUP_ID,
+        ])
+      })
+
+      it("names an envelope entry with no appended id by its whole metadata, as a root", () => {
+        const whole = metadataToCredentialId(backup.metadata)
+        expect(candidateCredentialIds([installed(root), installed(backup)])).toEqual([
+          ROOT_ID,
+          whole,
+        ])
+        expect(candidateCredentialIds([installed(backup)])).toEqual([whole])
+      })
+
+      it("names a root whose raw id begins with 0x01 by its whole metadata, alone and beside a backup", () => {
+        expect(candidateCredentialIds([installed(root40)])).toEqual([raw40Id])
+        expect(candidateCredentialIds([installed(root40), installed(backupNamed)])).toEqual([
+          raw40Id,
+          BACKUP_ID,
+        ])
+        expect(answeringKey([installed(root40), installed(backupNamed)], raw40Id)).toEqual({
+          key: installed(root40),
+          by: "raw",
+        })
+      })
+
+      it("skips an unknown entry, which nothing can answer for", () => {
+        const tiny = key(`0x${"07".repeat(8)}`)
+        expect(candidateCredentialIds([installed(root), installed(tiny)])).toEqual([ROOT_ID])
+      })
+    })
+
+    it("a 94-byte prefixed entry is envelope-prefixed; an 8-byte one is unknown and still listed", async () => {
       const short = key(passkeyMetadata(credentialIdToMetadata(BACKUP_ID), `0x${"ee".repeat(61)}`))
       const tiny = key(`0x${"07".repeat(8)}`)
       const out = await readPasskeyCredentialsByTag("alice", reader({ keys: [root, short, tiny] }))
@@ -261,7 +329,7 @@ describe("readPasskeyCredentialsByTag", () => {
       if (out.kind !== "resolved") return
       expect(out.keys.map((k) => k.parsed.kind)).toEqual([
         "credential-id",
-        "credential-id",
+        "envelope-prefixed",
         "unknown",
       ])
       expect(out.keys[2]!.pubkeyHex).toHaveLength(128)
@@ -297,7 +365,7 @@ describe("readPasskeyCredentialsByTag", () => {
         parsed: {
           kind: "envelope-prefixed",
           credentialIdHash: `0x${"00".repeat(32)}`,
-          payload: new Uint8Array(7),
+          envelope: new Uint8Array(7),
         },
       }
       const hashed: InstalledPasskey = {
@@ -306,7 +374,7 @@ describe("readPasskeyCredentialsByTag", () => {
         parsed: {
           kind: "envelope-prefixed",
           credentialIdHash: credentialIdHash(raw40Id),
-          payload: new Uint8Array(62),
+          envelope: new Uint8Array(62),
         },
       }
       expect(answeringKey([hashed, looksPrefixed], raw40Id)).toEqual({

@@ -286,13 +286,46 @@ describe("metadata readers", () => {
       if (parsed.kind !== "envelope-prefixed") return
       expect(parsed.credentialIdHash).toBe(credentialIdHash(id))
       expect(parsed.credentialIdHash).toBe(keccak256(concat([tag, credentialIdToMetadata(id)])))
-      expect(bytesToHex(parsed.payload)).toBe(envelopeHex)
+      expect(bytesToHex(parsed.envelope)).toBe(envelopeHex)
+      expect(parsed.credentialId).toBeUndefined()
     }
     expect(
       toBase64Url(
         Uint8Array.from([0xfb, 0xff, 0xbf, 0xfb, 0xff, 0xbf, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
       ),
     ).toMatch(/[-_]/)
+  })
+
+  it("reads the credential id appended behind the envelope when it hashes to the prefix", () => {
+    for (const len of [16, 64, 1023]) {
+      const id = toBase64Url(patterned(len, 71))
+      const idHex = credentialIdToMetadata(id)
+      const metadata = passkeyMetadata(idHex, concat([envelopeHex, idHex]))
+      expect(hexToBytes(metadata).length).toBe(95 + len)
+      expect(parseKeyMetadata(metadata)).toEqual({
+        kind: "envelope-prefixed",
+        credentialIdHash: credentialIdHash(id),
+        envelope: hexToBytes(envelopeHex),
+        credentialId: id,
+      })
+      expect(matchKind(metadata, id)).toBe("hash")
+    }
+    const dropped = (id: string, tail: Hex) =>
+      parseKeyMetadata(passkeyMetadata(credentialIdToMetadata(id), concat([envelopeHex, tail])))
+    const noId = {
+      kind: "envelope-prefixed",
+      credentialIdHash: credentialIdHash(CRED),
+      envelope: hexToBytes(envelopeHex),
+    }
+    // Another credential's bytes behind the envelope: the envelope is kept, the tail is not an id.
+    expect(dropped(CRED, credentialIdToMetadata(OTHER_CRED))).toEqual(noId)
+    // A tail too short to be an id, even one that hashes to the prefix.
+    const short = toBase64Url(patterned(15, 73))
+    expect(dropped(short, credentialIdToMetadata(short))).toEqual({
+      ...noId,
+      credentialIdHash: credentialIdHash(short),
+    })
+    expect(dropped(CRED, `0x${"5c".repeat(8)}`)).toEqual(noId)
   })
 
   it("reads a raw credential id back as credential-id", () => {
@@ -305,26 +338,31 @@ describe("metadata readers", () => {
     }
   })
 
-  it("reads oxide's prefix only at the envelope's length; a raw id may start with its version byte", () => {
+  it("judges by length and first byte only", () => {
     const prefixed = (len: number) =>
-      new Uint8Array(len).fill(0x5c).map((b, i) => (i === 0 ? 0x01 : b))
+      bytesToHex(new Uint8Array(len).fill(0x5c).map((b, i) => (i === 0 ? 0x01 : b)))
     const raw20 = patterned(20, 61)
     raw20[0] = 0x01
     expect(parseKeyMetadata(bytesToHex(raw20))).toEqual({
       kind: "credential-id",
       credentialId: toBase64Url(raw20),
     })
-    for (const len of [40, 94, 96]) {
-      expect(parseKeyMetadata(bytesToHex(prefixed(len)))).toEqual({
-        kind: "credential-id",
-        credentialId: toBase64Url(prefixed(len)),
-      })
+    const raw40 = parseKeyMetadata(prefixed(40))
+    expect(raw40.kind).toBe("envelope-prefixed")
+    if (raw40.kind === "envelope-prefixed") expect(raw40.envelope.length).toBe(7)
+    // A payload shorter than an envelope is kept whole; a longer one is cut at the envelope's length.
+    for (const [len, envelopeLen] of [
+      [94, 61],
+      [96, 62],
+      [200, 62],
+    ] as const) {
+      const parsed = parseKeyMetadata(prefixed(len))
+      expect(parsed.kind).toBe("envelope-prefixed")
+      if (parsed.kind !== "envelope-prefixed") return
+      expect(parsed.envelope.length).toBe(envelopeLen)
+      expect(parsed.credentialId).toBeUndefined()
+      expect(() => envelopeSlot(parsed.envelope)).toThrow(/version/)
     }
-    const parsed = parseKeyMetadata(bytesToHex(prefixed(95)))
-    expect(parsed.kind).toBe("envelope-prefixed")
-    if (parsed.kind !== "envelope-prefixed") return
-    expect(parsed.payload.length).toBe(PASSKEY_ENVELOPE_BYTES)
-    expect(() => envelopeSlot(parsed.payload)).toThrow(/version/)
     expect(parseKeyMetadata("0x")).toEqual({ kind: "unknown" })
     expect(parseKeyMetadata(bytesToHex(new Uint8Array(8)))).toEqual({ kind: "unknown" })
     expect(parseKeyMetadata(bytesToHex(new Uint8Array(1024)))).toEqual({ kind: "unknown" })
@@ -349,7 +387,7 @@ describe("metadata readers", () => {
     expect(matchKind(bytesToHex(raw40), toBase64Url(raw40))).toBe("raw")
     const short = passkeyMetadata(credentialIdToMetadata(CRED), `0x${"ee".repeat(61)}`)
     expect(hexToBytes(short).length).toBe(94)
-    expect(matchKind(short, CRED)).toBeUndefined()
+    expect(matchKind(short, CRED)).toBe("hash")
   })
 })
 

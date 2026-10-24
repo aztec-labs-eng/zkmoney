@@ -420,7 +420,7 @@ the passkey is; a synced passkey's signature sends nothing, so the copy on this 
 signature steered by that inference that ends without an answer, for any reason, drops the
 inference, so the next attempt is unsteered; a steer from a creation list is never dropped.
 On a laptop the same assertions also record, beside the record, where a passkey last answered from: another device with a passkey that can be backed up (in practice a phone over QR, though the answer cannot prove it), or this computer where the browser's label can be believed. It changes no request. It decides one thing: while the last answer came from another device, the review step of a send, paylink, withdrawal or claim to Ethereum, and the screen each transaction then waits on, say the copy on this computer may answer instead, beside at most three signature attempts in all, until the user dismisses the line. A record known to be a hardware key, and an iCloud Keychain passkey on a laptop that is not a Mac, never get the line, since no copy can exist there.
-A sign-in on `/enter` starts on a screen, on laptop and phone alike, once the arrival probe has found no cached key (a cached key still reopens the wallet with no screen and no prompt). The screen lists every account this browser remembers — the identity-map records that carry a claimed tag, newest first, five visible and the rest scrolling — and a click on one pins the prompt to that record's credential, sending its transports when they name only physical routes (a security key opens on USB; a synced passkey's `hybrid`/`internal` list is dropped, since it would hide the local copy). Below the list a tag field resolves as it is typed, over the cached-tuple resolver, and Login holds the prompt to the credential ids the tag's L1 account installed — a sign-up key's raw id; a backup key hides its id behind a hash, so an account holding one gets the open prompt, where any of its passkeys may answer; a tag the list already shows is not read — the field says so, and that row is the way in. "Show passkeys" is the open request — no credential named, no transport restriction — so the browser's own chooser lists whatever holds the passkey: this computer's synced copy, a phone over QR, a security key. Whichever way the prompt opened, the anchors decide whichever answers. Every prompt opens on the screen's own tap: the screen enables its actions only once the manifest is read and the one cache proof has settled, and a tap-driven entry never restores the cache on its way to the prompt. A failure card offers Back to the screen and the cancel; the certain wrong-key verdict offers no retry, since the same local copy would answer again. On a Mac it leads with Use my phone, which re-runs the last sign-in (open or pinned) steered to the phone: the cross-device hints, no `internal` transport for a known credential, no cached key answering, and, where the browser's label for which device answered is trusted (`trustsAttachmentLabel`, outside the Safari mislabel window), this computer's answer refused as `PhoneRequiredError`; on Safari before 26.4 and Firefox the answer is left to the anchors, and the attempt's observation names no device class, so it never earns the certain verdict again. "No wallet for this passkey" leads with it too on a Mac when the answer was not known to be another device's (`macCopyMayBeWrong`, which also rules out a record naming another manager), Show passkeys stays beside both, and a phone attempt that offered nothing keeps a retry on the phone. Off a Mac the wrong-key card offers Show passkeys. On a Mac, the cards the Apple bug may explain also suggest a macOS update, worded by the reported version: the plain line below the measured floors on Chromium, a conditional one where no version is reported, none at or above the floors. An unlock names the session's own credential, as it always has; on a Mac its wrong-key card leads with Use my phone, the same unlock steered to the phone, which keeps the session. Creation
+A sign-in on `/enter` starts on a screen, on laptop and phone alike, once the arrival probe has found no cached key (a cached key still reopens the wallet with no screen and no prompt). The screen lists every account this browser remembers — the identity-map records that carry a claimed tag, newest first, five visible and the rest scrolling — and a click on one pins the prompt to that record's credential, sending its transports when they name only physical routes (a security key opens on USB; a synced passkey's `hybrid`/`internal` list is dropped, since it would hide the local copy). Below the list a tag field resolves as it is typed, over the cached-tuple resolver, and Login holds the prompt to the credential ids the tag's L1 account installed — a sign-up key's raw id, a backup key's id appended behind its sealed envelope (`candidateCredentialIds`, below), so a passkey the browser cannot list still answers; a tag the list already shows is not read — the field says so, and that row is the way in. "Show passkeys" is the open request — no credential named, no transport restriction — so the browser's own chooser lists whatever holds the passkey: this computer's synced copy, a phone over QR, a security key. Whichever way the prompt opened, the anchors decide whichever answers. Every prompt opens on the screen's own tap: the screen enables its actions only once the manifest is read and the one cache proof has settled, and a tap-driven entry never restores the cache on its way to the prompt. A failure card offers Back to the screen and the cancel; the certain wrong-key verdict offers no retry, since the same local copy would answer again. On a Mac it leads with Use my phone, which re-runs the last sign-in (open or pinned) steered to the phone: the cross-device hints, no `internal` transport for a known credential, no cached key answering, and, where the browser's label for which device answered is trusted (`trustsAttachmentLabel`, outside the Safari mislabel window), this computer's answer refused as `PhoneRequiredError`; on Safari before 26.4 and Firefox the answer is left to the anchors, and the attempt's observation names no device class, so it never earns the certain verdict again. "No wallet for this passkey" leads with it too on a Mac when the answer was not known to be another device's (`macCopyMayBeWrong`, which also rules out a record naming another manager), Show passkeys stays beside both, and a phone attempt that offered nothing keeps a retry on the phone. Off a Mac the wrong-key card offers Show passkeys. On a Mac, the cards the Apple bug may explain also suggest a macOS update, worded by the reported version: the plain line below the measured floors on Chromium, a conditional one where no version is reported, none at or above the floors. An unlock names the session's own credential, as it always has; on a Mac its wrong-key card leads with Use my phone, the same unlock steered to the phone, which keeps the session. Creation
 refuses a passkey
 whose backup flag is unreadable, a provider outside the measured set (naming it where the id is
 known), a provider that returns no PRF at all, and a provider that evaluates only one salt and left
@@ -685,7 +685,7 @@ detect-and-fail-closed**.
 | **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. On a computer its browser extension returns **PRF**: a laptop sign-in through it opened a phone-made account on staging (2026-09-18, 2026-10-12), and a Mac extension, an Android app and an iPhone app returned the same pair for one passkey (2026-10-12). Its Windows app, answering in the Windows passkey window, returns **no PRF** (2026-10-10). On a Mac the macOS passkey sheet with 1Password as its provider returned PRF on a wallet sign-in (2026-10-07) and, in Safari 26.4, a creation with both slots that the same Mac read back (2026-10-13); the Safari extension's creation read the same on an Android phone and an iPhone the same day. In Firefox 153 (2026-10-15, production's related origin) the sheet made a passkey with both slots that the same Mac read back and an iPhone's 1Password read over QR. The Safari sheet's phone read is a release gate; Chromium reaching the sheet is unmeasured. The Mac-browser reads without PRF recorded in 2026-06 and on 2026-10-08 were a harness misread. A laptop sign-in lets either surface answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
 | **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
 | **FIDO2 security keys (Trezor)**                                    | 🧪 Measured              | Measured on the key probe from Mac Chrome 155 on 2026-10-21, not signed up in the wallet yet. The Trezor answers as another device with **no transports**, an all-zero attested AAGUID, BE false and PRF on the chained assertion; that shape is admitted as a key. Safe 3, Safe 5, Safe 7 and Model T on universal firmware should behave the same; the Model One and Bitcoin-only firmware make no passkey — see [below](#security-keys-yubikey). |
-| **FIDO2 security keys (Ledger)**                                    | ❌ Cannot sign up        | Ledger's Security Key app makes no resident (discoverable) passkey, and every wallet creation asks for one, so no Ledger model can hold a zk.money passkey, first or backup — see [below](#security-keys-yubikey). |
+| **FIDO2 security keys (Ledger)**                                    | 🧪 Admitted, unstored    | Ledger's Security Key app stores no passkey: it rebuilds one from the credential id, so a laptop creation that names a security key only prefers a stored passkey instead of requiring one. Such a passkey answers only a sign-in that names its id (a typed tag), never "Show passkeys" or the reminder email's link, and returns no user handle — see [below](#security-keys-yubikey). |
 | **Proton Pass**                                                     | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on every OS but iOS, after its browser extension in Chrome on a Mac and its Android app each gave the same PRF on a read naming the passkey as at creation (2026-10-22); its iOS app returns no PRF — see [Backup passkeys](#backup-passkeys). |
 | **LastPass**                                                        | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
 | **Bitwarden, Dashlane, NordPass**                                   | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
@@ -727,14 +727,21 @@ What's true about the security-key path on the web:
   (below); a wallet sign-up with it is still owed. Safe 3, Safe 5, Safe 7 and Model T on universal
   firmware should behave the same. The Model One is U2F only and Bitcoin-only firmware leaves the
   passkey app out, so neither makes a passkey.
-- **Cannot sign up: Ledger.** Ledger's Security Key app makes no resident (discoverable) passkey:
-  Ledger's support page says so, and the app refuses the request. Every wallet creation asks for one
-  (`residentKey: "required"`), so no Ledger model can hold a zk.money passkey, first or backup. A
-  Nano X on Mac Chrome 155 (macOS 26.5.1, 2026-10-21) made a passkey on the key probe only through
-  its non-discoverable opt-out, after two refused creates, and then gave 32 bytes of PRF on the
-  chained assertion and the same PRF on a pinned read; the wallet has no such opt-out. Resident
-  passkeys, if Ledger ships them, sit in app storage that an app or OS update wipes, after which the
-  passkey stops answering, so turning them on would not make a Ledger safe to admit.
+- **Ledger: admitted through an unstored passkey.** Ledger's Security Key app makes no resident
+  (discoverable) passkey: Ledger's support page says so, and the app refuses a creation that demands
+  one. A laptop creation that names a security key (every sign-up route but 1Password's, and the
+  backup add) asks `residentKey: "preferred"` instead, so the app makes a passkey it rebuilds from
+  the credential id and the device's 24 words; a YubiKey, a Trezor, a phone and a password manager
+  store theirs whatever is asked, and the creation result's `discoverable` (`credProps.rk`) says
+  which happened. A Nano X on Mac Chrome 155 (macOS 26.5.1, 2026-10-21) made such a passkey on the
+  key probe and gave 32 bytes of PRF on the chained assertion and the same PRF on a read that named
+  it; a read that named none failed. What follows from a passkey the device does not store: only a
+  sign-in that names its id reaches it (a typed tag; the sign-in collects every installed key's id,
+  a backup's from the on-chain entry), "Show passkeys" and the reminder email's claim link never
+  find it, the account name in the user handle does not come back on a new browser, and forgetting
+  or renaming it from the page is a no-op the device ignores. Phones keep `"required"`: a Ledger is
+  admitted from a laptop only. Resident passkeys, if Ledger ships them, sit in app storage that an
+  app or OS update wipes, so the unstored passkey is also the durable one.
 - **Two gestures at create.** CTAP2 `hmac-secret` (FIDO 2.1) only evaluates PRF on _assertion_ — at
   create it just provisions the secret. So a security-key signup is **create → immediate chained
   assertion** (touch + PIN twice), not one tap. (Only YubiKey fw 5.8's `hmac-secret-mc` returns PRF
@@ -1000,9 +1007,25 @@ flow that adds a backup refuses a passkey that roots a registered account before
 
 On chain the envelope sits behind oxide's metadata prefix,
 `0x01 ‖ keccak256("oxide.passkey.credential-id.v1" ‖ credential id)`, the layout oxide's own passkey
-rotation writes. The sign-up passkey keeps its raw credential id as metadata, so the readers accept
-both: a key is classified by length and first byte only (`parseKeyMetadata`), and the credential
-that answers a prompt is matched by raw id first, then by hash (`answeringKey`).
+rotation writes, and the raw credential id follows the envelope:
+
+```
+0x01 ‖ keccak256(tag ‖ credential id) ‖ envelope(62) ‖ credential id
+```
+
+The appended id is what lets a sign-in by tag hold the prompt to every key, so a passkey the
+browser cannot list — a Ledger's, which is never stored — still answers; the prefix alone would hide
+it behind a hash. A reader takes the 62 bytes after the prefix as the envelope and the rest as the
+id only when it is 16..1023 bytes and hashes to the prefix; otherwise the entry is read as a sign-up
+key whose raw id happens to begin with `0x01` and is named by its whole metadata, since every backup
+the wallet installs carries its id. The writer holds the id to 16..128 bytes
+(`MAX_BACKUP_CREDENTIAL_ID_BYTES`): four storage words past the envelope keep the rotation's sweep
+under the deposit subsidy's gas ceiling at oxide's fixed per-add allowance, so a longer id is
+refused before anything is signed. The sign-up passkey keeps its raw credential id as metadata, so the
+readers accept both: a key is classified by length and first byte only (`parseKeyMetadata`), the
+ids a prompt names come from `candidateCredentialIds`, and the credential that answers is matched by
+raw id first, then by hash (`answeringKey`). The sdk composes the bytes behind the prefix in one
+place (`backupKeyPayload`), so the install, the intent check and the record verification agree.
 
 The opener refuses with `PasskeyEnvelopeError`: `version` for an unknown layout, `decrypt` for a
 wrong key, account or credential, `unverified` for an assertion without user verification. The
@@ -1076,9 +1099,8 @@ and the pin moves past it, `passkeyEnvelope.ts` imports it and the copy and its 
 - **The AAGUID is a self-reported hint** under `attestation: "none"`, absent on assertions and
   withheld by some browsers — adequate as steering, not a cryptographic control;
   `attestation: "direct"` (x5c chain) is the lever if it ever needs to be one.
-- **Security-key evidence is thin** — one YubiKey 5 NFC signed up on the web and a Trezor measured
-  by the key probe but not yet signed up; no Ledger can make the wallet's passkey — see the
-  security-keys section.
+- **Security-key evidence is thin** — one YubiKey 5 NFC signed up on the web, a Trezor and a Ledger
+  measured by the key probe but not yet signed up — see the security-keys section.
 
 ---
 

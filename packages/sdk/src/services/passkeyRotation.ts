@@ -49,6 +49,7 @@ import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitmen
 import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import {
+  concatHex,
   decodeAbiParameters,
   encodeFunctionData,
   encodeFunctionResult,
@@ -58,6 +59,7 @@ import {
   keccak256,
   numberToBytes,
   parseAbiParameters,
+  size,
   slice,
   toHex,
   type Address,
@@ -89,8 +91,40 @@ export interface BackupPasskeyAdd {
   pubkey: R1PublicKeyArg
   /** The raw credential id. */
   credentialId: Hex
-  /** The wallet key sealed under the passkey; the key's metadata carries it verbatim. */
+  /** The wallet key sealed under the passkey; the key's metadata carries it, then the credential id. */
   envelope: Hex
+}
+
+/**
+ * The longest credential id a backup may carry: four storage words past the envelope keep the
+ * sweep under the subsidy's gas ceiling at oxide's fixed per-add allowance.
+ */
+export const MAX_BACKUP_CREDENTIAL_ID_BYTES = 128
+/** WebAuthn's floor, which the on-chain reader also holds the appended id to. */
+const MIN_BACKUP_CREDENTIAL_ID_BYTES = 16
+
+/** The credential id is outside the length a backup key can carry. */
+export class BackupCredentialIdLengthError extends Error {
+  constructor(readonly bytes: number) {
+    super(
+      `The credential id is ${bytes} bytes; a backup key carries ` +
+        `${MIN_BACKUP_CREDENTIAL_ID_BYTES}..${MAX_BACKUP_CREDENTIAL_ID_BYTES}`,
+    )
+    this.name = "BackupCredentialIdLengthError"
+  }
+}
+
+/**
+ * The bytes the installed key's metadata carries behind oxide's prefix: the envelope, then the raw
+ * credential id, so a sign-in can name a passkey the browser cannot list. Refuses an id the
+ * rotation's gas cannot store.
+ */
+export function backupKeyPayload(add: BackupPasskeyAdd): Hex {
+  const bytes = size(add.credentialId)
+  if (bytes < MIN_BACKUP_CREDENTIAL_ID_BYTES || bytes > MAX_BACKUP_CREDENTIAL_ID_BYTES) {
+    throw new BackupCredentialIdLengthError(bytes)
+  }
+  return concatHex([add.envelope, add.credentialId])
 }
 
 /** The record the account must hold for a rotation to be prepared. */
@@ -194,7 +228,7 @@ export function sameUserRecord(a: UserRecordArg, b: UserRecordArg): boolean {
 
 /** The auth key entry a rotation installs for `add`. */
 export function backupKeyEntry(add: BackupPasskeyAdd): AuthKeyEntry {
-  return { key: add.pubkey, metadata: passkeyMetadata(add.credentialId, add.envelope) }
+  return { key: add.pubkey, metadata: passkeyMetadata(add.credentialId, backupKeyPayload(add)) }
 }
 
 /**
@@ -234,7 +268,11 @@ export async function prepareBackupRotation(
     record,
     recipient: args.recipient,
     add: [
-      { passkey: add.pubkey, credentialId: add.credentialId, encryptedWalletKey: add.envelope },
+      {
+        passkey: add.pubkey,
+        credentialId: add.credentialId,
+        encryptedWalletKey: backupKeyPayload(add),
+      },
     ],
     remove: [],
   })
@@ -525,7 +563,7 @@ export async function verifyPersistedRotation(
       functionName: "setUserRecord",
       args: [record.owner, record.builtOver],
     })
-    encodeAddAuthKey(record.add.pubkey, passkeyMetadata(record.add.credentialId, record.add.envelope))
+    encodeAddAuthKey(record.add.pubkey, backupKeyEntry(record.add).metadata)
     for (const expected of record.expectedKeys) encodeAddAuthKey(expected.key, expected.metadata)
     encodeUserOpIntentData(record.intent)
     encodeFunctionData({
@@ -583,7 +621,7 @@ export async function verifyPersistedRotation(
         {
           passkey: record.add.pubkey,
           credentialId: record.add.credentialId,
-          encryptedWalletKey: record.add.envelope,
+          encryptedWalletKey: backupKeyPayload(record.add),
         },
       ],
       remove: [],

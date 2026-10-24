@@ -16,7 +16,7 @@ import {
   type FlowWait,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
-import { RotationRouteNotLiveError } from "@obsidion/sdk"
+import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { shortAddr, tokenFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
@@ -80,6 +80,7 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
 
 function failureLine(error: unknown): string {
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
+  if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong
   if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
   try {
     if (isPasskeyCancelled(error)) return panelCopy.declined

@@ -81,6 +81,7 @@ import { foundry } from "viem/chains"
 import { quoteBackupSweep } from "../../src/oxide/l1OperationQuote.js"
 import {
   BackupSetConflictError,
+  MAX_BACKUP_CREDENTIAL_ID_BYTES,
   backupKeyEntry,
   buildBackupSweep,
   fundingAmount,
@@ -305,13 +306,23 @@ interface Rotation {
   credited: bigint
 }
 
+/** The wallet's envelope layout: version 1, slot `first`, then a nonzero body, 62 bytes in all. */
+const BACKUP_ENVELOPE = `0x0100${"ab".repeat(60)}` as Hex
+/** A credential id at the cap a backup may carry, nonzero throughout: the sweep is metered at its longest. */
+const credentialIdFor = (owner: Address): Hex =>
+  concatHex(
+    Array.from({ length: MAX_BACKUP_CREDENTIAL_ID_BYTES / 32 }, (_, i) =>
+      keccak256(toHex(`credential-${owner}-${i}`)),
+    ),
+  )
+
 /** Prepare, sign and build the sweep of a backup key for `account`, and size its funding. */
 async function rotationFor(account: NamedAccount): Promise<Rotation> {
   const backup = new SoftwareWebauthnKey()
   const add: BackupPasskeyAdd = {
     pubkey: r1Key(backup),
-    credentialId: toHex(`credential-${account.owner}`),
-    envelope: `0x${"ab".repeat(48)}` as Hex,
+    credentialId: credentialIdFor(account.owner),
+    envelope: BACKUP_ENVELOPE,
   }
   const prepared = await prepareBackupRotation(publicClient, {
     tuple,
@@ -693,6 +704,8 @@ describe("backup passkey rotation on the sandbox L1", () => {
 
       const keys = await getAuthKeys(publicClient, account.owner)
       expect(keys).toEqual([{ key: r1Key(account.rootKey), metadata: "0x" }, backupKeyEntry(add)])
+      // Prefix, envelope, then the raw credential id.
+      expect(hexToBytes(keys[1]!.metadata)).toHaveLength(33 + 62 + MAX_BACKUP_CREDENTIAL_ID_BYTES)
       const after = await readAccountState(publicClient, account.owner, {
         metadataRegistry: l1.accountMetadataRegistry,
       })

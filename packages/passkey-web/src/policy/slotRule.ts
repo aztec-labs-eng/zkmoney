@@ -1,6 +1,10 @@
 import { ZERO_AAGUID } from "@obsidion/core/constants"
 import type { PrfSlot } from "@obsidion/core/types"
-import type { PasskeyAttachment, PasskeyHint } from "../ceremony/passkeyCeremony.js"
+import type {
+  PasskeyAttachment,
+  PasskeyHint,
+  PasskeyResidentKey,
+} from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
 import type { LocalManager } from "./laptopCreation.js"
 import {
@@ -233,6 +237,20 @@ export function creationHintsFor(
   if (laptopHints === null) return undefined
   if (local) return laptopHints?.length ? laptopHints : LAPTOP_LOCAL_CREATION_HINTS
   return laptopHints?.length ? namingSecurityKey(laptopHints) : LAPTOP_CREATION_HINTS
+}
+
+/**
+ * Whether a creation may leave the passkey unstored. A laptop creation that names a security key
+ * asks `"preferred"`: a Ledger stores no passkey and refuses a creation that demands one, while a
+ * YubiKey, a Trezor, a phone and a password manager store theirs whatever is asked. A phone's
+ * hints name a key too, but a Ledger is admitted from a laptop only, and a laptop route that names
+ * no key is a manager's: both keep `"required"`.
+ */
+export function residentKeyFor(
+  posture: DevicePosture,
+  hints: readonly PasskeyHint[] | undefined,
+): PasskeyResidentKey {
+  return posture === "laptop" && hints?.includes("security-key") ? "preferred" : "required"
 }
 
 /** The two routes a laptop sign-in accepts when the device's own copy is not admitted. */

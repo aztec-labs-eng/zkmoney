@@ -84,7 +84,7 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
   if (parsed.kind === "credential-id") return "Sign-up"
   if (parsed.kind !== "envelope-prefixed") return "Unknown key"
   try {
-    envelopeSlot(parsed.payload)
+    envelopeSlot(parsed.envelope)
     return "Backup"
   } catch {
     return "Unknown key"

@@ -178,7 +178,7 @@ export const PHONE_STEPS_COPY = {
       "iCloud Keychain",
       "Google Password Manager",
       "1Password",
-      "YubiKey 5 security key",
+      "YubiKey 5, Trezor or Ledger security key",
     ],
     refused: "Other password managers aren't supported yet.",
   },
@@ -215,8 +215,8 @@ export const PHONE_STEPS_COPY = {
     note:
       "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
       "backup, and there is no account recovery: lose the key, lose the wallet.",
-    /** The allowlist admits the Yubico family, but one model is verified end to end. */
-    models: "YubiKey 5 series keys are supported today",
+    /** The key families the wallet admits; not every model of each is measured. */
+    models: "YubiKey 5 series, Trezor and Ledger keys are supported today",
     /** Back to the phone variant; offered only where a phone route exists. */
     back: USE_PHONE,
     routes: [{ hint: "security-key", label: "Use security key" }] as readonly StepsRoute[],
@@ -378,7 +378,7 @@ export const SIGN_UP_SHEET_COPY = {
   },
   key: {
     label: "Security key",
-    description: "A YubiKey 5 you plug in or tap",
+    description: "A YubiKey 5, Trezor or Ledger you plug in or tap",
     /** Where no phone can be reached but this computer can still save the passkey. */
     noPhone: "This computer can't reach a phone.",
   },
