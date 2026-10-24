@@ -23,7 +23,7 @@ rendered="$(mktemp)"
 trap 'rm -f "${current}" "${rendered}"' EXIT
 # The maintenance page says when it ends, if given. Strict format: it lands in HTML.
 UNTIL="${4:-}"
-if [ -n "${UNTIL}" ]; then
+if [ "${MODE}" = on ] && [ -n "${UNTIL}" ]; then
   [[ "${UNTIL}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]] ||
     { echo "end time must be YYYY-MM-DD HH:MM (UTC), got '${UNTIL}'" >&2; exit 1; }
   sed "s/Check back soon\./Expected back by ${UNTIL} UTC./" "${PAGE}" >"${rendered}"
