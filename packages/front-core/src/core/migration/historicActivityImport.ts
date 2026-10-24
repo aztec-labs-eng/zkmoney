@@ -10,7 +10,7 @@
  * tries again.
  */
 import type { IStorageAdapter } from "../storages/adapter"
-import { TRANSACTIONS_STORAGE_KEY } from "../storages/constants"
+import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../storages/constants"
 import type { TransactionStorage } from "../storages/TransactionStorage"
 import type { Transaction } from "../../types/transactions"
 import {
@@ -142,7 +142,7 @@ export async function importHistoricActivity(
 
 function snapshotOf(db: RetiredDatabase): Snapshot {
   const label = `wallet_${db.version}`
-  const rows = parseList<Transaction>(db.get(TRANSACTIONS_STORAGE_KEY), label)
+  const rows = transactionRows(db, label)
   const deposits = parseRecords<SIPADepositRecord>(db.get(KEY_SIPA_DEPOSITS), label).filter(
     (r) => typeof r.sipaAddress === "string" && typeof r.phase === "string",
   )
@@ -162,6 +162,17 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
   }
   const [networkId] = networks.size === 1 ? networks : []
   return { version: db.version, networkId, rows, deposits, withdrawals }
+}
+
+/** The database's transaction list; a database no build split yet still holds it on the account blob. */
+function transactionRows(db: RetiredDatabase, label: string): Transaction[] {
+  const own = db.get(TRANSACTIONS_STORAGE_KEY)
+  if (own !== undefined) return parseList<Transaction>(own, label)
+  const account = parseJson(db.get(ACCOUNT_STORAGE_KEY), label)
+  const legacy = isRecord(account)
+    ? (account as { transactions?: unknown }).transactions
+    : undefined
+  return Array.isArray(legacy) ? (legacy.filter(isRecord) as Transaction[]) : []
 }
 
 const isRecord = (value: unknown): value is object => typeof value === "object" && value !== null

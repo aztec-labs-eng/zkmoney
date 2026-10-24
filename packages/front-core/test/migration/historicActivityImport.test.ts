@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
 import {
+  ACCOUNT_STORAGE_KEY,
   AccountStorage,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   HISTORIC_UNFINISHED_ERROR,
@@ -282,6 +283,24 @@ describe("importHistoricActivity", () => {
     await expect(importHistoricActivity(deps([db], () => false))).rejects.toThrow("account changed")
     expect(await transactions.getTransactions()).toEqual([])
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
+  })
+
+  it("reads a database no build split yet from its account blob, and prefers the split list", async () => {
+    const { transactions, deps } = setup()
+    const unsplit = retired("5", {
+      [ACCOUNT_STORAGE_KEY]: JSON.stringify({
+        address: "0xacc",
+        transactions: [row({ txHash: "0xL1" }), null],
+      }),
+      [cursorKey(OLD)]: "1",
+    })
+    const split = retired("6", {
+      [ACCOUNT_STORAGE_KEY]: JSON.stringify({ transactions: [row({ txHash: "0xSTALE" })] }),
+      [TRANSACTIONS_STORAGE_KEY]: JSON.stringify([row({ txHash: "0xS1" })]),
+    })
+
+    expect((await importHistoricActivity(deps([unsplit, split])))?.transactions).toBe(2)
+    expect((await transactions.getTransactions()).map((r) => r.txHash)).toEqual(["0xL1", "0xS1"])
   })
 
   it("skips malformed values and rows with neither hash nor link", async () => {
