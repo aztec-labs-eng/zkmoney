@@ -1,7 +1,8 @@
 /**
  * Freezes a retired sandbox portal for frozen-source migration QA. `freeze()` snapshots the rollup's proven
  * checkpoint, so the script first waits until the user's funds are in a proven block: the L2 tip at start, or the
- * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node.
+ * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node. A portal freezes only once its rollup is not its
+ * registry's canonical one, so the script first makes a stand-in rollup canonical, as the migration e2e does.
  *
  * `--unprocessed-after <L1 tx>` leaves the portal deposit of that L1 transaction (a SIPA sweep, say) unprocessed:
  * it freezes before a checkpoint absorbs the deposit, then mines L1 past the deposit's finality, which the refund
@@ -17,11 +18,15 @@ import { parseArgs } from "util"
 import dotenv from "dotenv"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { RegistryContract } from "@aztec-labs/ethereum/contracts"
+import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import { OxidePortalContract } from "@oxide/l1-contracts"
+import { MockRollupAbi, MockRollupBytecode } from "@oxide/l1-contracts/artifacts.js"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { isAbsorbedAtFrozenTip } from "@oxide/oxide-client/deposit_refund_eligibility.js"
+import { createWalletClient, http, parseAbi, toHex } from "viem"
 import { foundry } from "viem/chains"
 import type { Hex } from "viem"
 import { readSandboxManifest } from "./sandboxManifest.js"
@@ -97,15 +102,8 @@ export async function freezeSandboxPortal(options: {
   console.log(`Waiting until L2 block ${target} is proven...`)
   await waitForProvenBlock(node, nodeDebug(nodeUrl), target)
 
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await portal.freeze({ waitForReceipt: true })
-      break
-    } catch (error) {
-      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
-      await new Promise((done) => setTimeout(done, 1_000))
-    }
-  }
+  await retireRollup(l1Client, portal)
+  await racingRelayer(() => portal.freeze({ waitForReceipt: true }))
   console.log(`Froze portal ${portalAddress} at archive ${await portal.getFreezeArchive()}`)
   if (unprocessed) {
     await l1Client.request({
@@ -121,6 +119,54 @@ export async function freezeSandboxPortal(options: {
       } at the freeze archive`,
     )
   }
+}
+
+/** Retries a send from the relayer's key that lost the nonce race. */
+async function racingRelayer<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send()
+    } catch (error) {
+      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
+      await new Promise((done) => setTimeout(done, 1_000))
+    }
+  }
+}
+
+/**
+ * Makes a stand-in rollup canonical in the portal's registry. Each sandbox rollup keeps a registry of its own, so its
+ * governance adds the stand-in; the nodes keep running their own rollups.
+ */
+async function retireRollup(
+  l1Client: ReturnType<typeof createExtendedL1Client>,
+  portal: OxidePortalContract,
+): Promise<void> {
+  const registryAddress = (await portal.getRegistry()).toString() as Hex
+  const registry = new RegistryContract(l1Client, registryAddress)
+  if (!(await registry.getCanonicalAddress()).equals(await portal.getRollup())) return
+  const { address: standIn } = await racingRelayer(() =>
+    deployL1Contract(l1Client, MockRollupAbi, MockRollupBytecode, []),
+  )
+  const governance = (await registry.getOwner()).toString() as Hex
+  const anvil = (method: string, params: unknown[]) => l1Client.request({ method, params } as never)
+  await anvil("anvil_impersonateAccount", [governance])
+  try {
+    await anvil("anvil_setBalance", [governance, toHex(10n ** 18n)])
+    const hash = await createWalletClient({
+      account: governance,
+      chain: foundry,
+      transport: http(env("L1_RPC_URL", DEFAULT_L1_RPC_URL)),
+    }).writeContract({
+      address: registryAddress,
+      abi: parseAbi(["function addRollup(address)"]),
+      functionName: "addRollup",
+      args: [standIn.toString() as Hex],
+    })
+    await l1Client.waitForTransactionReceipt({ hash })
+  } finally {
+    await anvil("anvil_stopImpersonatingAccount", [governance])
+  }
+  console.log(`Made stand-in rollup ${standIn} canonical in registry ${registryAddress}`)
 }
 
 /** The portal deposit of an L1 transaction, which no checkpoint has absorbed yet. */
