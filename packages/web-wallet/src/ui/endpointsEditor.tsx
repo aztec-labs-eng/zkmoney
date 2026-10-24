@@ -5,7 +5,6 @@
  */
 import { Fragment, useState } from "react"
 import { Icon } from "@obsidion/web-ds"
-import type { EndpointProvenance, WebWalletConfig } from "../config/env"
 import {
   readEndpointOverrides,
   sameOverrides,
@@ -83,32 +82,6 @@ const CHANGED = "Another tab changed the endpoints. Close this and open it again
 type Values = Record<EndpointKind, string> & { nodeApiKey: string }
 
 /**
- * The host of each default the editor's placeholders show: only while that default is in use, and
- * the old network's only when the profile names one node for it. A kind the config does not report
- * counts as the default.
- */
-export function defaultEndpointHosts(
-  config: Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl" | "enclaveUrl" | "sourceRollupNodes"> & {
-    endpoints: Partial<Record<EndpointKind, EndpointProvenance>>
-  },
-): Partial<Record<EndpointKind, string>> {
-  const sourceNodes = new Set(config.sourceRollupNodes?.values())
-  const urls: Record<EndpointKind, string | undefined> = {
-    node: config.nodeUrl,
-    sourceNode: sourceNodes.size === 1 ? [...sourceNodes][0] : undefined,
-    l1Rpc: config.l1RpcUrl,
-    enclave: config.enclaveUrl,
-  }
-  const hosts: Partial<Record<EndpointKind, string>> = {}
-  for (const [kind, url] of Object.entries(urls) as [EndpointKind, string | undefined][]) {
-    if (!url || config.endpoints[kind]?.isDefault === false) continue
-    const normalized = tryNormalizeEndpoint(url)
-    if (normalized) hosts[kind] = new URL(normalized).host
-  }
-  return hosts
-}
-
-/**
  * "Custom node, RPC" for the Home pill and the Settings row; undefined when every endpoint is the
  * default. A kind the config does not report counts as the default.
  */
@@ -117,6 +90,12 @@ export function customEndpointsLabel(
 ): string | undefined {
   const custom = FIELDS.filter((f) => endpoints[f.kind]?.isDefault === false).map((f) => f.short)
   return custom.length ? `Custom ${custom.join(", ")}` : undefined
+}
+
+/** The host of a default URL, for a placeholder; undefined when it is not an absolute URL. */
+export function defaultHost(url: string): string | undefined {
+  const normalized = tryNormalizeEndpoint(url)
+  return normalized ? new URL(normalized).host : undefined
 }
 
 /** Why a typed value cannot be stored, by the same rules the store applies; undefined when it can. */

@@ -13,12 +13,7 @@ import {
   writeEndpointOverrides,
 } from "../src/config/endpointOverrides"
 import { resolveBootConfig } from "../src/config/env"
-import {
-  EndpointFields,
-  customEndpointsLabel,
-  defaultEndpointHosts,
-  useEndpointEditor,
-} from "../src/ui/endpointsEditor"
+import { EndpointFields, customEndpointsLabel, useEndpointEditor } from "../src/ui/endpointsEditor"
 import { openSourceRollupWallet } from "../src/platform/sourceRollupWallet"
 import { sandboxProfile, serve } from "./fixtures/sandboxProfile"
 
@@ -118,42 +113,18 @@ describe("the old network's node", () => {
     )
   })
 
-  it("shows the profile's old host only when its retired portals share one node", () => {
-    const base = {
-      nodeUrl: "https://node.example/rpc",
-      l1RpcUrl: "https://l1.example",
-      enclaveUrl: "",
-      endpoints: { node: DEFAULT, sourceNode: DEFAULT },
-    }
-    const one = new Map([[OLD_PORTAL, OLD_NODE]])
-    expect(defaultEndpointHosts({ ...base, sourceRollupNodes: one })).toEqual({
-      node: "node.example",
-      sourceNode: "old-node.test",
-      l1Rpc: "l1.example",
-    })
-    const several = new Map([...one, ["0x" + "cd".repeat(20), MY_OLD_NODE]])
-    expect(defaultEndpointHosts({ ...base, sourceRollupNodes: several }).sourceNode).toBeUndefined()
-    expect(defaultEndpointHosts({ ...base }).sourceNode).toBeUndefined()
-    expect(
-      defaultEndpointHosts({ ...base, sourceRollupNodes: one, endpoints: { sourceNode: CUSTOM } })
-        .sourceNode,
-    ).toBeUndefined()
-  })
-
   it("has its own editor field and commits beside the node", async () => {
     let editor!: ReturnType<typeof useEndpointEditor>
     function Harness() {
       editor = useEndpointEditor()
-      return <EndpointFields editor={editor} defaults={{ sourceNode: "old-node.test" }} />
+      return <EndpointFields editor={editor} />
     }
     const container = document.body.appendChild(document.createElement("div"))
     const root: Root = createRoot(container)
     await act(async () => root.render(<Harness />))
-    const field = container.querySelector<HTMLInputElement>("#endpoint-sourceNode")!
     expect(container.querySelector('label[for="endpoint-sourceNode"]')?.textContent).toBe(
       "Old network node URL",
     )
-    expect(field.placeholder).toBe("Default: old-node.test")
     expect(container.textContent).toContain("Only used to upgrade funds from the old network")
 
     await act(async () => editor.edit({ node: "https://new.example", sourceNode: MY_OLD_NODE }))

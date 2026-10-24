@@ -413,7 +413,14 @@ function mergeProfileConfig(
   // `||`, not `??`: the deploy script writes every allow-listed key into .env.production even
   // when the operator left it unset, so an omitted var arrives as "" rather than undefined.
   const node = resolveEndpoint(stored.node, env.VITE_NODE_URL || boot.nodeUrl)
-  const sourceNode = resolveSourceNode(stored.sourceNode, retiredRollupNodes(boot.profile))
+  // The old network's node: one override for every portal another supported version names, the
+  // default when it matches the one node they share.
+  const profileSourceNodes = retiredRollupNodes(boot.profile)
+  const sharedSourceNode = new Set(profileSourceNodes.values())
+  const sourceNode = resolveEndpoint(
+    stored.sourceNode,
+    sharedSourceNode.size === 1 ? [...sharedSourceNode][0] : "",
+  )
   const l1Rpc = resolveEndpoint(stored.l1Rpc, env.VITE_L1_RPC_URL || boot.version.l1RpcUrl)
   const enclave = resolveEndpoint(stored.enclave, defaultEnclaveUrl(env, base.network))
   return {
@@ -439,7 +446,9 @@ function mergeProfileConfig(
     accountServiceUrl: accountServiceFrom(boot),
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
-    sourceRollupNodes: sourceNode.nodes,
+    sourceRollupNodes: stored.sourceNode
+      ? new Map([...profileSourceNodes.keys()].map((portal) => [portal, stored.sourceNode!]))
+      : profileSourceNodes,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }
@@ -467,24 +476,6 @@ function resolveEndpoint(
 
 function customDigest({ url, provenance }: { url: string; provenance: EndpointProvenance }) {
   return provenance.isDefault ? undefined : endpointDigest(tryNormalizeEndpoint(url) ?? url)
-}
-
-/**
- * The old network's node: the stored override for every portal another supported version names,
- * else each portal's own. It is the default when it matches the one node those portals share; a
- * profile naming no old network, or several, makes any override custom.
- */
-function resolveSourceNode(
-  stored: string | undefined,
-  profileNodes: ReadonlyMap<string, string>,
-): { url: string; provenance: EndpointProvenance; nodes: ReadonlyMap<string, string> } {
-  const shared = new Set(profileNodes.values())
-  const fallback = shared.size === 1 ? [...shared][0] : ""
-  const { url, provenance } = resolveEndpoint(stored, fallback)
-  const nodes = stored
-    ? new Map([...profileNodes.keys()].map((portal) => [portal, stored]))
-    : profileNodes
-  return { url, provenance, nodes }
 }
 
 /** Browser-restricted SIP ports reach the profile's local service through the app proxy. */

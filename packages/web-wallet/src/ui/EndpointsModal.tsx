@@ -2,22 +2,24 @@ import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../config/env"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
+import type { EndpointKind } from "../config/endpointOverrides"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { EndpointFields, defaultEndpointHosts, useEndpointEditor } from "./endpointsEditor"
+import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"
 import { Modal } from "./Modal"
 
 export { customEndpointsLabel } from "./endpointsEditor"
 
+/** The config field each dialed default comes from; the old network's node shows no host. */
+const CONFIG_KEYS = { node: "nodeUrl", l1Rpc: "l1RpcUrl", enclave: "enclaveUrl" } as const
 const BUSY =
   "A transaction is still being sent, and saving reloads the wallet. Wait for it to finish."
 
 type EndpointsModalProps = { onClose: () => void; reload?: () => void }
 
 /**
- * Edits the node (with its API key), old-network node, L1 RPC and enclave overrides for this
- * browser. Nothing is probed here: the boot gate checks the node against the RPC after the reload,
- * the enclave is checked against L1 on first use, and the old network's node when an upgrade reads
- * it.
+ * Edits the node (with its API key), L1 RPC and enclave overrides for this browser. Nothing is
+ * probed here: the boot gate checks the node against the RPC after the reload, and the enclave is
+ * checked against L1 on first use.
  */
 export function EndpointsModal(props: EndpointsModalProps) {
   // Read live: the block lifts by itself once the transaction settles.
@@ -40,7 +42,14 @@ function EndpointsDialog({
   const editor = useEndpointEditor({ onEdit: () => setSaveError(undefined) })
   const canSave = editor.dirty && editor.valid && !losesTransaction
 
-  const defaults = defaultEndpointHosts(config)
+  // A custom URL hides the default it replaced.
+  const defaults: Partial<Record<EndpointKind, string>> = {}
+  for (const kind of Object.keys(CONFIG_KEYS) as (keyof typeof CONFIG_KEYS)[]) {
+    const host = config.endpoints[kind].isDefault
+      ? defaultHost(config[CONFIG_KEYS[kind]])
+      : undefined
+    if (host) defaults[kind] = host
+  }
 
   const save = () => {
     if (!canSave) return
