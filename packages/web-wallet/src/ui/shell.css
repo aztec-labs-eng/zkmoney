@@ -6212,6 +6212,14 @@
   flex-direction: column;
   gap: 12px;
 }
+.ww-frozen-exit__confirm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 .ww-frozen-exit__step {
   display: flex;
   align-items: center;
