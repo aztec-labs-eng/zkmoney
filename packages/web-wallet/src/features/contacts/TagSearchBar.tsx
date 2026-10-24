@@ -193,6 +193,14 @@ export function TagSearchBar({
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}
+          {panel.kind === "not-upgraded" && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={`@${panel.tag} hasn't upgraded yet`}
+              subtitle="They can receive funds once they upgrade"
+              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+            />
+          )}
           {location.pathname !== "/contacts" && (
             <button
               type="button"
