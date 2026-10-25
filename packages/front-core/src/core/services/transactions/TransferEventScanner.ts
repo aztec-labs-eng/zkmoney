@@ -148,8 +148,15 @@ export interface TransferEventScannerOptions {
   tags: ITagForwardResolver
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
-  /** Publishes each chunk's validated snapshot before event attribution or persistence. */
-  onSynced?: (anchorBlock: number, balances?: WalletBalances) => Promise<void>
+  /**
+   * Publishes each chunk's validated snapshot before event attribution or persistence. `readAt` is
+   * when the snapshot read began.
+   */
+  onSynced?: (
+    anchorBlock: number,
+    balances: WalletBalances | undefined,
+    readAt: number,
+  ) => Promise<void>
   /** Each pass that read every chunk up to head. */
   onCaughtUp?: () => void
   pollIntervalMs?: number
@@ -317,6 +324,7 @@ export class TransferEventScanner {
       // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.
       if (!this.running || this.context !== ctx) return true
       const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
+      const readAt = this.now()
       const snapshot = this.opts.source.readSnapshot
         ? await this.bounded(
             this.opts.source.readSnapshot(
@@ -341,7 +349,7 @@ export class TransferEventScanner {
       anchor = snapshot.anchorBlock
       // Publish the balance before attribution or persistence can defer an event. The bounded
       // snapshot has no side effects: a late result after timeout/stop can never publish here.
-      const balanceComplete = await this.synced(ctx, anchor, snapshot.balances)
+      const balanceComplete = await this.synced(ctx, anchor, snapshot.balances, readAt)
       const complete = await this.ingestEvents(ctx, snapshot.events)
       if (!this.running || this.context !== ctx) return true
       if (!complete || !balanceComplete) return false
@@ -359,11 +367,12 @@ export class TransferEventScanner {
   private async synced(
     ctx: TransferScanContext,
     anchor: number,
-    balances?: WalletBalances,
+    balances: WalletBalances | undefined,
+    readAt: number,
   ): Promise<boolean> {
     if (!this.opts.onSynced || !this.running || this.context !== ctx) return true
     try {
-      await this.bounded(this.opts.onSynced(anchor, balances), "onSynced")
+      await this.bounded(this.opts.onSynced(anchor, balances, readAt), "onSynced")
       return true
     } catch (err) {
       logger.warn(`${LOG_PREFIX} onSynced failed:`, err)

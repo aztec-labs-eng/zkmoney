@@ -47,7 +47,7 @@ export interface WalletSyncCoordinatorOptions
         token: string,
         balance: bigint,
         anchor?: number,
-        opts?: { strict?: boolean },
+        opts?: { strict?: boolean; readAt?: number },
       ): Promise<boolean>
     }
     scope: string
@@ -142,8 +142,8 @@ export class WalletSyncCoordinator {
     this.boot = boot ?? bootPriority
     this.scanner = new TransferEventScanner({
       ...scannerOptions,
-      onSynced: async (anchor, balances) => {
-        await this.writeBalances(balances, anchor)
+      onSynced: async (anchor, balances, readAt) => {
+        await this.writeBalances(balances, anchor, { readAt })
         this.boot.notesSynced()
       },
       onCaughtUp: () => this.boot.historyReplayed(),
@@ -217,7 +217,7 @@ export class WalletSyncCoordinator {
   private async writeBalances(
     balances: WalletBalances | undefined,
     anchor: number,
-    opts?: { strict?: boolean },
+    opts?: { strict?: boolean; readAt?: number },
   ): Promise<boolean> {
     const { store, scope, tokenAddress } = this.opts.balance
     if (balances?.[tokenAddress] === undefined)
@@ -234,8 +234,9 @@ export class WalletSyncCoordinator {
   private async readBalanceNow(): Promise<boolean> {
     for (let attempt = 1; ; attempt++) {
       try {
+        const readAt = Date.now()
         const { balances, anchorBlock } = await this.opts.source.readBalanceSnapshot()
-        return await this.writeBalances(balances, anchorBlock, { strict: true })
+        return await this.writeBalances(balances, anchorBlock, { strict: true, readAt })
       } catch (err) {
         if (attempt >= BALANCE_READ_ATTEMPTS) throw err
       }
