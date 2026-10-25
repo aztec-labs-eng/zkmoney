@@ -30,6 +30,7 @@ import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { useDepositTokens } from "../deposit/loadDepositFacts"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { upgradeRunToken } from "../migration/upgradeRunAccount"
 
 export function NotificationsMount(): null {
   const { obsidionWallet } = useAztecContext()
@@ -41,6 +42,8 @@ export function NotificationsMount(): null {
     mainToken: tokens?.settlement.address,
     savingsToken: savings?.assetAddress,
     sharePrice: position?.sharePrice,
+    runToken: (run) =>
+      upgradeRunToken(run, { main: tokens?.settlement.address, savings: savings?.assetAddress }),
   }
 
   useEffect(() => {
