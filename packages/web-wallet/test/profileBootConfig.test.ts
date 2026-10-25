@@ -763,7 +763,12 @@ describe("endpoint overrides", () => {
     expect(config.nodeUrl).toBe("http://profile-node.test")
     expect(config.l1RpcUrl).toBe("http://profile-l1.test")
     expect(config.enclaveUrl).toBe("/svc/enclave")
-    expect(config.endpoints).toEqual({ node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT })
+    expect(config.endpoints).toEqual({
+      node: DEFAULT,
+      sourceNode: DEFAULT,
+      l1Rpc: DEFAULT,
+      enclave: DEFAULT,
+    })
     expect(config.nodeApiKey).toBe("gateway-key")
     expect(config.nodeEndpointDigest).toBeUndefined()
   })
@@ -819,7 +824,12 @@ describe("endpoint overrides", () => {
     expect(config.nodeUrl).toBe("https://n.example")
     expect(config.l1RpcUrl).toBe("https://l1.example")
     expect(config.enclaveUrl).toBe("https://e.example")
-    expect(config.endpoints).toEqual({ node: CUSTOM, l1Rpc: CUSTOM, enclave: CUSTOM })
+    expect(config.endpoints).toEqual({
+      node: CUSTOM,
+      sourceNode: DEFAULT,
+      l1Rpc: CUSTOM,
+      enclave: CUSTOM,
+    })
     expect(config.nodeApiKey).toBeUndefined()
     expect(config.nodeEndpointDigest).toBe(digestOf("https://n.example"))
   })
