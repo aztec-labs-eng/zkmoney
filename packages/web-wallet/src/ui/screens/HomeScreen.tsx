@@ -24,7 +24,7 @@ import { inviteLink, useInvite } from "../../features/invite/useInvite"
 import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
 import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
-import { useActionGuard } from "../../features/actionGate"
+import { useActionGuard, useUpgradeSettled } from "../../features/actionGate"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
@@ -262,8 +262,10 @@ export function HomeScreen() {
   const oldHoldings = useOldVersionHoldings()
   const address = loadWalletIdentity()?.address
   const lock = useUpgradeLock(address)
-  // Held, Main stays at what the upgrade will land, with nothing from the new version.
-  const frozen = lock.state === "held"
+  // Held, each account stays at what the upgrade will land, until its registration settles: from
+  // then the account can send, so each shows what it holds and what the upgrade still brings.
+  const upgrading = lock.state === "held"
+  const frozen = upgrading && !useUpgradeSettled()
   const savingsFrozen = frozen && lock.savings !== undefined
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
@@ -288,6 +290,7 @@ export function HomeScreen() {
     savingsHydrated,
     savingsLedger,
     arriving,
+    upgradeArriving,
     oldVersionLeft,
     upgradesLoaded,
     hydrated,
@@ -297,7 +300,12 @@ export function HomeScreen() {
   const mainKnown =
     lock.checked && (frozen || (balanceKnown && !oldHoldings.pending && upgradesLoaded))
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const mainShown = frozen ? lock.main : mainAtomic + arriving.main
+  const settledUpgrade = upgrading && !frozen
+  const owed = {
+    main: arriving.main + (settledUpgrade ? upgradeArriving.main : 0n),
+    savings: arriving.savings + (settledUpgrade ? upgradeArriving.savings : 0n),
+  }
+  const mainShown = frozen ? lock.main : mainAtomic + owed.main
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
@@ -305,7 +313,7 @@ export function HomeScreen() {
     ? lock.savings
     : oldHoldings.pending || estimate.value === undefined
     ? undefined
-    : estimate.value + arriving.savings
+    : estimate.value + owed.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
   const totalValue =
     savingsShown !== undefined && mainKnown && mainShown !== undefined
@@ -508,7 +516,7 @@ export function HomeScreen() {
             aria-busy={syncing}
           >
             {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
-              <TickingUsd position={savings.position} at={(value) => value + arriving.savings} />
+              <TickingUsd position={savings.position} at={(value) => value + owed.savings} />
             ) : (
               balanceText
             )}
@@ -579,7 +587,7 @@ export function HomeScreen() {
           {/* Funds an upgrade still moves are the account's: no invitation to deposit over them. */}
           {hydrated &&
           feedEntries.length === 0 &&
-          !frozen &&
+          !upgrading &&
           !oldHoldings.pending &&
           oldHoldings.total === 0n ? (
             <div className="ww-home__cta">

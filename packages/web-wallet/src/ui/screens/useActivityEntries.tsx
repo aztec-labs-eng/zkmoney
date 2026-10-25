@@ -80,6 +80,8 @@ import {
   useSavingsSource,
   useEnsName,
   type SavingsMoveRecord,
+  upgradeArriving,
+  upgradeLegsOf,
   upgradeRecipients,
   upgradeRunsOf,
   upgradeRunValue,
@@ -569,6 +571,8 @@ export interface ActivityEntriesState {
   savingsLedger: SavingsLedger | undefined
   /** Funds on their way into Main and Savings, which their balances show before they land. */
   arriving: ArrivingFunds
+  /** What the upgrade still brings to Main and Savings, which `arriving` never counts. */
+  upgradeArriving: ArrivingFunds
   /** What old versions still hold that no balance here shows. */
   oldVersionLeft: OldVersionLeftovers
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
@@ -1536,6 +1540,7 @@ export function useActivityEntries(): ActivityEntriesState {
       upgradeRecipients: upgrades.recipients(),
       oldVersions: { main: oldHoldings.main, savings: oldHoldings.savings },
     }),
+    upgradeArriving: upgradeArriving(upgradeLegsOf(items), upgradePricing),
     upgradesLoaded: upgradesHydrated,
     hydrated:
       depositsHydrated &&

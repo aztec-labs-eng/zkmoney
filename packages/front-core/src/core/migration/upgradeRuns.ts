@@ -41,8 +41,8 @@ export const legArrived = (leg: UpgradeLeg) => upgradeBatchArrived(leg.arrival)
 export const legSettled = (leg: Pick<UpgradeLeg, "arrival">) =>
   !!leg.arrival && isSettledSipaPhase(leg.arrival.phase)
 
-/** The feed's upgrade batches by run, each with its deposit; a run shows once a batch is sent. */
-export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
+/** The feed's upgrade batches, planned ones included, each with its deposit. */
+export function upgradeLegsOf(items: readonly ActivityItem[]): UpgradeLeg[] {
   const deposits = new Map(
     items.flatMap((item) =>
       item.kind === "bridge.sipaDeposit" && !item.credit
@@ -50,12 +50,20 @@ export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
         : [],
     ),
   )
+  return items.flatMap((item) =>
+    item.kind === "upgrade.batch"
+      ? [{ batch: item.batch, arrival: deposits.get(item.batch.recipient.toLowerCase()) }]
+      : [],
+  )
+}
+
+/** The feed's upgrade batches by run, each with its deposit; a run shows once a batch is sent. */
+export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
   const runs = new Map<string, UpgradeLeg[]>()
-  for (const item of items) {
-    if (item.kind !== "upgrade.batch") continue
-    const legs = runs.get(item.batch.run) ?? []
-    legs.push({ batch: item.batch, arrival: deposits.get(item.batch.recipient.toLowerCase()) })
-    runs.set(item.batch.run, legs)
+  for (const leg of upgradeLegsOf(items)) {
+    const legs = runs.get(leg.batch.run) ?? []
+    legs.push(leg)
+    runs.set(leg.batch.run, legs)
   }
   return [...runs.entries()]
     .filter(([, legs]) => legs.some((leg) => leg.batch.state !== "planned"))
@@ -136,21 +144,46 @@ export interface UpgradePricing {
   runToken?(run: string): string | undefined
 }
 
-/** Dollar value in the credited asset. An unknown credited token or Savings price stays unknown. */
-export function upgradeLegValue(leg: UpgradeLeg, pricing: UpgradePricing): bigint | undefined {
-  if (legSettled(leg) && !legArrived(leg)) return 0n
+/** The token a leg credits: its deposit's once swept, its run's until then. */
+function legToken(leg: UpgradeLeg, pricing: UpgradePricing): string | undefined {
   const arrival = leg.arrival
-  const token = (
+  return (
     arrival?.netAmount == null
       ? pricing.runToken?.(leg.batch.run)
       : arrival.rowToken ?? arrival.tokenAddress
   )?.toLowerCase()
+}
+
+/** Dollar value in the credited asset. An unknown credited token or Savings price stays unknown. */
+export function upgradeLegValue(leg: UpgradeLeg, pricing: UpgradePricing): bigint | undefined {
+  if (legSettled(leg) && !legArrived(leg)) return 0n
+  const token = legToken(leg, pricing)
   if (!token) return undefined
-  const amount = upgradeBatchFigure(leg.batch, arrival)
+  const amount = upgradeBatchFigure(leg.batch, leg.arrival)
   if (token === pricing.mainToken?.toLowerCase()) return amount
   if (token === pricing.savingsToken?.toLowerCase() && pricing.sharePrice !== undefined)
     return savingsValue(amount, pricing.sharePrice)
   return undefined
+}
+
+/**
+ * What the upgrade still brings to each account, in dollars: every leg not yet settled, the planned
+ * ones included. A leg of unknown value counts nothing.
+ */
+export function upgradeArriving(
+  legs: readonly UpgradeLeg[],
+  pricing: UpgradePricing,
+): { main: bigint; savings: bigint } {
+  let main = 0n
+  let savings = 0n
+  for (const leg of legs) {
+    if (legSettled(leg)) continue
+    const value = upgradeLegValue(leg, pricing)
+    if (value === undefined) continue
+    if (legToken(leg, pricing) === pricing.savingsToken?.toLowerCase()) savings += value
+    else main += value
+  }
+  return { main, savings }
 }
 
 export function upgradeRunValue(run: UpgradeRun, pricing: UpgradePricing): bigint | undefined {

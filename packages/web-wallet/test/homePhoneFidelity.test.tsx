@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
   growing: false,
   arriving: { main: 0n, savings: 0n },
+  upgradeArriving: { main: 0n, savings: 0n },
+  upgradeSettled: false,
   walletBalance: 0n,
   oldHoldings: { total: 0n, pending: false },
   lock: { state: "pending", checked: true } as {
@@ -53,6 +55,7 @@ vi.mock("../src/features/actionGate", () => ({
     if (!state.upgrade.has(action)) run()
   },
   useActionVerdict: (action: string) => (state.upgrade.has(action) ? "upgrade" : "open"),
+  useUpgradeSettled: () => state.upgradeSettled,
 }))
 vi.mock("@obsidion/front-core", () => ({
   useBalance: () => ({ walletAsset: { balanceAtomic: state.walletBalance }, balanceKnown: true }),
@@ -255,6 +258,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
       savingsHydrated: true,
       savingsLedger: state.savingsLedger,
       arriving: state.arriving,
+      upgradeArriving: state.upgradeArriving,
       upgradesLoaded: true,
       oldVersionLeft: {
         savings: 0n,
@@ -284,6 +288,8 @@ beforeEach(() => {
   state.savingsLedger = undefined
   state.savingsEntries = []
   state.arriving = { main: 0n, savings: 0n }
+  state.upgradeArriving = { main: 0n, savings: 0n }
+  state.upgradeSettled = false
   state.walletBalance = 0n
   state.oldHoldings = { total: 0n, pending: false }
   state.lock = { state: "pending", checked: true }
@@ -893,6 +899,20 @@ describe("Home over an upgrade", () => {
     await renderHome(false)
 
     expect(balance()).toBe("$101.00")
+    expect(host.textContent).not.toContain("Deposit funds")
+  })
+
+  it("shows what Main holds and what the upgrade still brings once its registration settles", async () => {
+    state.lock = { state: "held", main: 101n * WAD, checked: true }
+    state.upgradeSettled = true
+    // 61 of the upgrade's 101 has landed, and 10 has been sent since.
+    state.walletBalance = 51n * WAD
+    state.upgradeArriving = { main: 40n * WAD, savings: 0n }
+    state.arriving = { main: 5n * WAD, savings: 0n }
+
+    await renderHome(false)
+
+    expect(balance()).toBe("$96.00")
     expect(host.textContent).not.toContain("Deposit funds")
   })
 

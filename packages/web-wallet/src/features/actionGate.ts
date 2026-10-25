@@ -2,11 +2,12 @@
  * Whether the signed-in account may start an action now, and why not. One policy for the action
  * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
  * then the sponsored rail. A deposit stays open to the registration that owes it. Withdraw refunds
- * an old version's funds to L1 before anything else, since that needs none of them.
+ * an old version's funds to L1 before anything else, since that needs none of them. Send opens
+ * during an upgrade once its registration has settled here.
  */
 import { useCallback, useEffect, useRef } from "react"
 import { isDemoMode } from "../dev/demoFlag"
-import { useUpgradeLock } from "./migration/upgradeLock"
+import { useUpgradeLock, type UpgradeLock } from "./migration/upgradeLock"
 import { loadWalletIdentity } from "./identity/walletIdentity"
 import {
   openMigrationDialog,
@@ -59,6 +60,8 @@ export interface ActionState {
   locked: boolean
   /** This page has read the account's upgrade runs, so the lock can be trusted. */
   lockChecked: boolean
+  /** `upgradeSettled`. */
+  upgradeSettled: boolean
   demo: boolean
   /** A frozen old version holds funds that withdraw can refund to L1. */
   oldWithdrawable: boolean
@@ -82,7 +85,7 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
   if (needs.claim && s.claimPending) return "home"
-  const upgrade = s.demo ? undefined : upgradeVerdict(s)
+  const upgrade = s.demo || (action === "send" && s.upgradeSettled) ? undefined : upgradeVerdict(s)
   if (upgrade) return upgrade
   if (!needs.rail || s.demo) return "open"
   if (s.railPending === undefined) return "checking"
@@ -116,18 +119,33 @@ export function upgradeVerdict({
   }
 }
 
+/**
+ * An upgrade is under way and the account rides the sponsored rail here: its registration has
+ * settled, so it can send while the upgrade's batches arrive.
+ */
+export function upgradeSettled(lock: UpgradeLock, railPending: boolean | undefined): boolean {
+  return lock.state === "held" && railPending === false
+}
+
+export function useUpgradeSettled(): boolean {
+  const lock = useUpgradeLock(loadWalletIdentity()?.address)
+  return upgradeSettled(lock, useSponsoredRailPending())
+}
+
 export function useActionState(): ActionState {
   const identity = loadWalletIdentity()
   const lock = useUpgradeLock(identity?.address)
+  const railPending = useSponsoredRailPending()
   return {
     named: !identity || !!identity.handle,
     claimPending: useNameClaimPending(),
     depositOwed: useRegistrationDepositOwed(),
-    railPending: useSponsoredRailPending(),
+    railPending,
     upgrade: useUpgradeStatus().state,
     current: lock.state === "released",
     locked: lock.state === "held",
     lockChecked: lock.checked,
+    upgradeSettled: upgradeSettled(lock, railPending),
     demo: isDemoMode(),
     oldWithdrawable: useWithdrawableSources().length > 0,
   }

@@ -16,7 +16,7 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
 }))
 
-const { actionVerdict, useActionGuard } = await import("../src/features/actionGate")
+const { actionVerdict, upgradeSettled, useActionGuard } = await import("../src/features/actionGate")
 const { migrationDialogReason, setUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
@@ -32,6 +32,7 @@ const ready: State = {
   current: false,
   locked: false,
   lockChecked: true,
+  upgradeSettled: false,
   demo: false,
   oldWithdrawable: false,
 }
@@ -76,6 +77,17 @@ describe("whether an action may start", () => {
         )
     },
   )
+
+  it("opens only send once the upgrade's registration has settled", () => {
+    const settled = { ...ready, upgrade: "running" as const, locked: true, upgradeSettled: true }
+    expect(actionVerdict("send", settled)).toBe("open")
+    for (const action of ACTIONS.filter((a) => a !== "send"))
+      expect(actionVerdict(action, settled)).toBe("upgrade")
+    expect(upgradeSettled({ state: "held" }, false)).toBe(true)
+    expect(upgradeSettled({ state: "held" }, true)).toBe(false)
+    expect(upgradeSettled({ state: "held" }, undefined)).toBe(false)
+    expect(upgradeSettled({ state: "released" }, false)).toBe(false)
+  })
 
   it.each(ACTIONS)("holds %s until the page has read the account's upgrade runs", (action) => {
     expect(actionVerdict(action, { ...ready, current: true, lockChecked: false })).toBe("holding")

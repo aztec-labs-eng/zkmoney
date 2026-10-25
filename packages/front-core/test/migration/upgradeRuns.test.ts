@@ -4,7 +4,9 @@ import type { ActivityItem } from "../../src/core/services/bridge/BridgeActivity
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import {
+  upgradeArriving,
   upgradeBatchStatus,
+  upgradeLegsOf,
   upgradeLegStatus,
   upgradeRecipients,
   upgradeRunsOf,
@@ -176,6 +178,20 @@ describe("upgrade dollar values", () => {
         ...extra,
       }),
     ])[0]!
+
+  it("counts what is still to land on each account, planned batches included", () => {
+    const legs = upgradeLegsOf([
+      batch("remaining-0", "received"),
+      deposit("0xremaining-0", "claimed", { tokenAddress: mainToken as `0x${string}` }),
+      batch("remaining-1", "sent"),
+      batch("remaining-2", "planned", { run: "savings-run" }),
+    ])
+    const runToken = (run: string) => (run === "savings-run" ? savingsToken : mainToken)
+    expect(upgradeArriving(legs, { ...pricing, runToken })).toEqual({
+      main: 10n * DAI,
+      savings: (125n * DAI) / 10n,
+    })
+  })
 
   it("prices credited sUSDS shares with the existing vault price", () => {
     expect(upgradeRunValue(run(savingsToken), pricing)).toBe(50n * DAI)
