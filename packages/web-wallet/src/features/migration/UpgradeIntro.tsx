@@ -43,7 +43,9 @@ export function UpgradeBanner() {
       data-testid="upgrade-banner"
       onClick={() => openMigrationDialog()}
     >
-      <img src={badge} alt="" />
+      <span className="ww-banner__badge">
+        <img src={badge} alt="" />
+      </span>
       <span className="ww-banner__text">
         <span className="ww-banner__title">{copy.title}</span>
         {copy.body && <span className="ww-banner__body">{copy.body}</span>}
