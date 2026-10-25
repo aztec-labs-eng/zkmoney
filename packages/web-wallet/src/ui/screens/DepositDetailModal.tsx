@@ -67,6 +67,7 @@ export function DepositDetailModal({
   registrationTag,
   exit,
   notice,
+  onBack,
   onClose,
 }: {
   /** Full text of the notification that opened this detail. */
@@ -76,6 +77,8 @@ export function DepositDetailModal({
   registrationTag?: string
   /** The exit the row offers, if any. A sweep is an escape hatch, so it is not the gradient button. */
   exit?: { title: string; onStart: () => void; sweep?: boolean }
+  /** Returns to the sheet that opened this one, such as an upgrade's. */
+  onBack?: () => void
   onClose: () => void
 }) {
   const config = getConfig()
@@ -109,6 +112,7 @@ export function DepositDetailModal({
       variant="create"
       label={registrationTag ? "Registration deposit details" : "Deposit details"}
       className="ww-sheet ww-sheet--detail"
+      onBack={onBack}
       onClose={onClose}
     >
       <span className="ww-deposit__connect-icon ww-sheet__icon">

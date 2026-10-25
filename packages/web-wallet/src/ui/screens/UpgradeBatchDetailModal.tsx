@@ -23,9 +23,11 @@ export function batchStatus(batch: UpgradeBatchItem): { label: string; badge: St
 
 export function UpgradeBatchDetailModal({
   batch,
+  onBack,
   onClose,
 }: {
   batch: UpgradeBatchItem
+  onBack?: () => void
   onClose: () => void
 }) {
   const config = getConfig()
@@ -35,6 +37,7 @@ export function UpgradeBatchDetailModal({
       variant="create"
       label="Upgrade transfer details"
       className="ww-sheet ww-sheet--detail"
+      onBack={onBack}
       onClose={onClose}
     >
       <span className="ww-deposit__connect-icon ww-sheet__icon">

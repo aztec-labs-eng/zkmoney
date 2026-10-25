@@ -754,6 +754,8 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [upgradeDetailId, setUpgradeDetailId] = useState<string | null>(null)
   const [upgradeRunId, setUpgradeRunId] = useState<string | null>(null)
+  // The upgrade whose sheet opened the transfer detail on screen, which Back returns to.
+  const [upgradeBackRun, setUpgradeBackRun] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
@@ -968,6 +970,7 @@ export function useActivityEntries(): ActivityEntriesState {
     const offer = depositDetailOffer(record, processing)
     if (!offer) return
     setDepositDetailId(null)
+    setUpgradeBackRun(null)
     setExit({
       kind: "deposit",
       record,
@@ -1054,6 +1057,14 @@ export function useActivityEntries(): ActivityEntriesState {
   const upgradeRuns = upgradeRunsOf(items)
   const upgradeArrivals = upgradeRecipients(items)
   const upgradeRunDetail = upgradeRuns.find((run) => run.run === upgradeRunId) ?? null
+  const upgradeBack = (close: () => void) =>
+    upgradeBackRun
+      ? () => {
+          close()
+          setUpgradeBackRun(null)
+          setUpgradeRunId(upgradeBackRun)
+        }
+      : undefined
   const openUpgradeRun = routerState?.openUpgradeRun
   useEffect(() => {
     if (!openUpgradeRun || !upgradeRuns.some((run) => run.run === openUpgradeRun)) return
@@ -1521,7 +1532,14 @@ export function useActivityEntries(): ActivityEntriesState {
           />
         )}
         {upgradeDetail && (
-          <UpgradeBatchDetailModal batch={upgradeDetail} onClose={() => setUpgradeDetailId(null)} />
+          <UpgradeBatchDetailModal
+            batch={upgradeDetail}
+            onBack={upgradeBack(() => setUpgradeDetailId(null))}
+            onClose={() => {
+              setUpgradeDetailId(null)
+              setUpgradeBackRun(null)
+            }}
+          />
         )}
         {upgradeRunDetail && (
           <UpgradeRunDetailModal
@@ -1530,10 +1548,12 @@ export function useActivityEntries(): ActivityEntriesState {
             pricing={upgradePricing}
             onViewDeposit={(deposit) => {
               setUpgradeRunId(null)
+              setUpgradeBackRun(upgradeRunDetail.run)
               setDepositDetailId(deposit.sipaAddress)
             }}
             onViewBatch={(batch) => {
               setUpgradeRunId(null)
+              setUpgradeBackRun(upgradeRunDetail.run)
               setUpgradeDetailId(`${batch.run}/${batch.id}`)
             }}
             onClose={() => setUpgradeRunId(null)}
@@ -1572,7 +1592,11 @@ export function useActivityEntries(): ActivityEntriesState {
                 : undefined
             }
             notice={notice?.text}
-            onClose={() => setDepositDetailId(null)}
+            onBack={upgradeBack(() => setDepositDetailId(null))}
+            onClose={() => {
+              setDepositDetailId(null)
+              setUpgradeBackRun(null)
+            }}
           />
         )}
         {exit?.kind === "deposit" && (

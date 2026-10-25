@@ -320,6 +320,11 @@ export function Modal({
           className,
         ].filter(Boolean).join(" ")}
       >
+        {variant === "create" && onBack && (
+          <div className="ww-modal__back">
+            <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+          </div>
+        )}
         {variant === "create" && onClose && (
           <div className="ww-modal__close">
             <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
