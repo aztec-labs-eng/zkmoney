@@ -304,7 +304,7 @@ export function OldVersionWithdrawScreen() {
         amount={total}
         fee={refundable ? fee : undefined}
         status={status}
-        failed={failed || feeFailed}
+        failed={unread || feeFailed}
         signing={signing}
         onRetry={() => setScan((n) => n + 1)}
         onWithdraw={() => setSigning(true)}
