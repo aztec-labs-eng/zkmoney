@@ -406,6 +406,22 @@ function parseTokenImmutables(
 const isStringRecord = (value: unknown): value is Record<string, string> =>
   isRecord(value) && Object.values(value).every((v) => typeof v === "string")
 
+type FeatureVariable = string | number | boolean
+
+const isFeatureVariable = (value: unknown): value is FeatureVariable =>
+  typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+
+/** A feature's `variables`: absent on older manifests, so read as none. A value of another type is left out. */
+function featureVariables(value: unknown): Readonly<Record<string, FeatureVariable>> | undefined {
+  if (value === undefined) return Object.freeze({})
+  if (!isRecord(value)) return undefined
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(value).filter((e): e is [string, FeatureVariable] => isFeatureVariable(e[1])),
+    ),
+  )
+}
+
 /**
  * The deployment's `features`, by ID. A feature serves only its own bridges, so a malformed one is left out rather
  * than failing the deployment; its contracts and roles are checked where they are used.
@@ -418,13 +434,15 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
       typeof feature.project === "string" &&
       /\S/.test(feature.project) &&
       isStringRecord(feature.bridges) &&
-      isStringRecord(feature.contracts)
+      isStringRecord(feature.contracts) &&
+      featureVariables(feature.variables)
         ? [
             Object.freeze({
               id,
               project: feature.project,
               bridges: Object.freeze({ ...feature.bridges }),
               contracts: Object.freeze({ ...feature.contracts }),
+              variables: featureVariables(feature.variables)!,
             }),
           ]
         : [],
@@ -610,6 +628,8 @@ export interface LoadOxideManifestOpts {
   expectedGitSha?: string
   /** Injectable fetch implementation; defaults to global fetch. */
   fetchImpl?: typeof fetch
+  /** `no-cache` makes a deployment read revalidate with the host, so a host `max-age` cannot delay a change. */
+  cache?: "no-cache"
 }
 
 /** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
@@ -633,7 +653,10 @@ export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promi
 export async function loadOxideDeployment(
   opts: LoadOxideManifestOpts,
 ): Promise<PinnedOxideDeployment> {
-  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
+  const load = opts.fetchImpl ?? fetch
+  const response = await (opts.cache
+    ? load(opts.manifestUrl, { cache: opts.cache })
+    : load(opts.manifestUrl))
   if (!response.ok) {
     throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
   }

@@ -1,8 +1,10 @@
 import {
   ApprovalNeededError,
   MigrationHaltedError,
+  MigrationSubsidyNotReadyError,
   StalePlanError,
   type MigrationHalt,
+  type MigrationSendGate,
 } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 
@@ -10,11 +12,15 @@ import { provingProgress } from "@obsidion/proving-progress"
 export type MetadataMigrationPhase =
   | "preparing"
   | "broadcasting"
-  | "funding"
   | "awaitingMessages"
   | "subscribing"
   | "recovering"
   | "arriving"
+  /**
+   * The run cannot send now and observes again until it can: it waits for the registration of
+   * another run, or for the migration subsidy (`waitReason`). It never stops for the user.
+   */
+  | "waiting"
   | "done"
   | "needsAttention"
   | "needsApproval"
@@ -46,8 +52,8 @@ export interface MetadataMigrationRecord {
   approvals?: { approved: number; total: number }
   /** What the run was quoted at its start, kept for a resumed run's sheet. */
   summary?: MetadataMigrationSummary
-  /** The plan's address was swept: it takes nothing more. */
-  swept?: boolean
+  /** While the run is `waiting`: why, in the user's terms. Absent while it waits for registration. */
+  waitReason?: string
 }
 
 /** A run's network fees, in the token's base units, and the approvals it asks for. */
@@ -61,12 +67,10 @@ export interface MetadataMigrationObservation {
   subscriptionStatus?: MigrationTxState
   bootstrapSpent: boolean
   metadataSettled: boolean
-  /** Includes the metadata state, SIPA sweep and actual L1-to-L2 message availability. */
+  /** Includes the metadata state and actual L1-to-L2 message availability. */
   messagesReady: boolean
   /** A synced recurring-rail subscription with executable allowance. */
   recurringSponsorship: boolean
-  /** The plan's address was swept. */
-  swept?: boolean
   /** Every planned later batch has been sent: what is left needs no tab. */
   sent: boolean
   /** Destination deposit receipt verified, including all selected source batches. */
@@ -74,9 +78,14 @@ export interface MetadataMigrationObservation {
 }
 
 export interface MetadataMigrationSteps {
+  /**
+   * The run moves only funds, and another run registers the account. Until the destination has
+   * recurring sponsorship and current metadata, the run waits; it never stops for the user.
+   */
+  readonly waitsForRegistration?: boolean
   binding(): Promise<string>
   /**
-   * Derive metadata and prepare the first sufficient refund batch and every signature. No tx.
+   * Sign the record update, or plan and prove every batch of a funds-only run. No tx.
    * Resumes `draft`; `saveDraft` must resolve durably before the approval that follows it.
    */
   prepare(
@@ -105,20 +114,19 @@ export interface MetadataMigrationSteps {
     onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void>
-  /** Live source: withdraw to the prepared SIPA. Frozen/external: observe funding only. */
-  fund(plan: string, signal?: AbortSignal): Promise<void>
   subscribe(
     plan: string,
     onTxHash: (txHash: string) => Promise<void>,
     operationId?: string,
   ): Promise<void>
+  /** Send the source's batches, only after recurring sponsorship is established. It sends each transaction inside `gate`. */
+  recoverRemaining(plan: string, signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   /**
-   * Only ordinary DepositSIPAs, and only after recurring sponsorship is established. `published` is
-   * false when the destination record was already current, so no bootstrap carried a first deposit.
+   * Bring every sent batch up to date from chain evidence, and send again each batch whose refund
+   * is late. It never signs. `signal` stops it before a send. It sends each transaction inside
+   * `gate`.
    */
-  recoverRemaining(plan: string, published: boolean, signal?: AbortSignal): Promise<void>
-  /** Bring every sent batch up to date from chain evidence, never signing or sending. */
-  reconcileRemaining?(plan: string): Promise<void>
+  reconcileRemaining?(plan: string, signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   /** Whether the balance holds everything the run imported: the run is done only then. */
   confirmBalance?(): Promise<boolean>
 }
@@ -145,6 +153,14 @@ function refusedPrompt(error: unknown): boolean {
   return name === "NotAllowedError" || name === "AbortError"
 }
 
+/** The migration subsidy does not pay for a refund now; it can clear by itself. Matched by name too. */
+function subsidyNotReady(error: unknown): boolean {
+  return (
+    error instanceof MigrationSubsidyNotReadyError ||
+    (error as Error | undefined)?.name === "MigrationSubsidyNotReadyError"
+  )
+}
+
 function needsApproval(error: unknown): boolean {
   return (
     error instanceof ApprovalNeededError ||
@@ -162,9 +178,9 @@ function needsApproval(error: unknown): boolean {
  * that pass has nothing left to approve or prove. `observeOnly` reconciles what was sent and saves
  * what it sees, but never prepares, signs or sends. A `promptless` pass carries a published plan on:
  * it sends, but never prepares, signs a consent or broadcasts a bootstrap, and stops for the user
- * where one of those is next. `exclusive` runs each step that sends one transaction, the bootstrap
- * and the subscription, as the operation it names to the step; a promptless pass sends nothing else.
- * A start saves its `summary` with the record.
+ * where one of those is next. `exclusive` runs each step that sends one transaction, as the
+ * operation it names to the step: the bootstrap, the subscription, and each send of the remaining
+ * funds and of their re-sends. A start saves its `summary` with the record.
  */
 export async function advanceMetadataMigration(
   initial: MetadataMigrationRecord,
@@ -188,7 +204,7 @@ export async function advanceMetadataMigration(
     /** Persist approvals and return before observing or sending. */
     prepareOnly?: boolean
     summary?: MetadataMigrationSummary
-    exclusive?: <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
+    exclusive?: MigrationSendGate
   } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
@@ -241,7 +257,6 @@ export async function advanceMetadataMigration(
     const plan = record.plan!
     const observed = await steps.observe(record)
     await save({
-      ...(observed.swept ? { swept: true } : {}),
       bootstrapStatus: observed.bootstrapStatus,
       subscriptionStatus: observed.subscriptionStatus,
       allowance: observed.recurringSponsorship
@@ -257,12 +272,20 @@ export async function advanceMetadataMigration(
     if (complete && (await steps.confirmBalance?.()) !== false) {
       await save({ phase: "done", error: undefined })
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
-      await save({ phase: observed.sent ? "arriving" : "recovering", error: undefined })
+      const phase = observed.sent ? "arriving" : "recovering"
+      // A run that waits for the subsidy keeps its reason until a pass gets past it.
+      const held = record.phase === "waiting" && !!record.waitReason
+      if (!held) await save({ phase, error: undefined })
       signal?.throwIfAborted()
-      if (observeOnly) await steps.reconcileRemaining?.(plan)
-      else await steps.recoverRemaining(plan, !!record.bootstrapTx, signal)
+      // Each funds send waits its turn through `send`, one transaction at a time.
+      if (observeOnly) await steps.reconcileRemaining?.(plan, signal, send)
+      else await steps.recoverRemaining(plan, signal, send)
+      if (held) await save({ phase, error: undefined, waitReason: undefined })
     } else if (observeOnly) {
       return record
+    } else if (steps.waitsForRegistration) {
+      // It sends nothing until the registration run sets up the destination; a later pass observes again.
+      await save({ phase: "waiting", error: undefined, waitReason: undefined })
     } else if (observed.messagesReady) {
       if (record.subscriptionTx && observed.subscriptionStatus !== "dropped") {
         if (observed.subscriptionStatus === "reverted") {
@@ -306,10 +329,7 @@ export async function advanceMetadataMigration(
           phase: "preparing",
         })
       } else if (observed.bootstrapStatus === "included") {
-        await save({ phase: "funding", error: undefined })
-        signal?.throwIfAborted()
-        await steps.fund(plan, signal)
-        await save({ phase: "awaitingMessages" })
+        await save({ phase: "awaitingMessages", error: undefined })
       } else {
         await save({ phase: "broadcasting", error: undefined })
       }
@@ -343,6 +363,10 @@ export async function advanceMetadataMigration(
     if (signal?.aborted) return record
     if (needsApproval(error)) {
       await save({ phase: "needsApproval", error: (error as Error).message })
+      return record
+    }
+    if (subsidyNotReady(error)) {
+      await save({ phase: "waiting", error: undefined, waitReason: (error as Error).message })
       return record
     }
     await save({

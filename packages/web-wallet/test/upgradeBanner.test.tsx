@@ -51,12 +51,6 @@ describe("Home's upgrade banner", () => {
     expect(shown.opened).toBe(true)
   })
 
-  it("asks to keep the tag when a deposit must fund the upgrade", async () => {
-    const shown = await banner({ state: "offered", registration: true, external: true })
-    expect(shown.text).toContain("Upgrade to keep your tag")
-    expect(shown.opened).toBe(true)
-  })
-
   it("says what is left to do or where a run stands", async () => {
     expect((await banner({ state: "finishing", registration: true })).text).toBe(
       "Finish your upgrade",

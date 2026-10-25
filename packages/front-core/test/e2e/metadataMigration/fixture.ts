@@ -3,11 +3,13 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import {
+  CANONICAL_ENTRY_POINT_V08,
   claimName,
   deployAccount,
   deployDepositSubsidy,
   deployOperationExecutor,
   encodeAddAuthKey,
+  EntryPointAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   MockV3AggregatorAbi,
@@ -15,21 +17,25 @@ import {
   setUserRecord,
   signDomainAuth,
   updateRegistrationController,
+  MigrationSubsidyAbi,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
+import { deployMigrationExecutor } from "@oxide/l1-contracts/deploy/deploy_migration_executor.js"
 import type { MetadataDestination } from "@obsidion/sdk"
-import { createWalletClient, http, toHex, type Address, type Hex } from "viem"
-import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
+import { createWalletClient, http, keccak256, toHex, type Address, type Hex } from "viem"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { p256 } from "@noble/curves/p256"
-import { signMetadataConsent } from "../../../src/oxide/metadataConsent"
+import { toWebAuthnAuthArg } from "../../../src/oxide/oxideWebAuthn"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { syncSipaDeposits } from "../../../src/oxide/sipaClaims"
+import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import {
+  directDepositClaimed,
   SIPADepositStore,
   sipaSweepsReceived,
 } from "../../../src/core/services/deposits/SIPADepositStore"
@@ -38,10 +44,11 @@ import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,
 } from "../../../../sdk/test/utils/oxideTokenSandbox.js"
+import { deployCanonicalEntryPoint } from "../../../../sdk/src/sandbox/entryPoint.js"
 
 export const METADATA_DOMAIN_KEY = `0x${"22".repeat(32)}` as Hex
 /** Chainlink's mainnet ETH/USD feed address, where the relayer's price oracle reads. */
-const ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
+export const ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
 /** The harness with a registration controller, NamePortal and account factory, gated by the test domain owner. */
@@ -70,7 +77,7 @@ export async function setupMigrationSandbox(v5Source = false): Promise<OxideToke
     await client.waitForTransactionReceipt({ hash })
   }
   const domainOwner = privateKeyToAccount(METADATA_DOMAIN_KEY).address
-  return setupOxideTokenSandbox({
+  const sandbox = await setupOxideTokenSandbox({
     existingTestToken,
     relayerPrivateKey,
     registration: {
@@ -80,6 +87,9 @@ export async function setupMigrationSandbox(v5Source = false): Promise<OxideToke
       registrationFee: 5n * 10n ** 17n,
     },
   })
+  // The account pins the canonical EntryPoint, which runs its record update.
+  await deployCanonicalEntryPoint(sandbox.oxideStack.relayerWallet, sandbox.oxideStack.publicClient)
+  return sandbox
 }
 
 function l1Client(sandbox: OxideTokenSandbox) {
@@ -111,7 +121,12 @@ export async function registerMigrationIdentity(
     chain: foundry,
     transport: http(L1_URL),
   })
-  await updateRegistrationController(relayerWallet, publicClient, d.nameRegistry, domainOwner.address)
+  await updateRegistrationController(
+    relayerWallet,
+    publicClient,
+    d.nameRegistry,
+    domainOwner.address,
+  )
   await claimName(
     asDomainOwner,
     publicClient,
@@ -149,7 +164,10 @@ export async function installEthUsdFeed(sandbox: OxideTokenSandbox) {
   )
   await publicClient.request({
     method: "anvil_setCode" as never,
-    params: [ETH_USD_FEED, await publicClient.getCode({ address: feed.address.toString() })] as never,
+    params: [
+      ETH_USD_FEED,
+      await publicClient.getCode({ address: feed.address.toString() }),
+    ] as never,
   })
   for (const [slot, value] of [
     [0n, 8n],
@@ -186,6 +204,84 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
   }
 }
 
+/** The subsidy config Oxide's own direct-migration harness sets: profit, cap per operation, least migrated. */
+const MIGRATION_SUBSIDY_CONFIG = [10n ** 17n, 50n * 10n ** 18n, 10n ** 18n] as const
+const MIGRATION_SUBSIDY_FUNDING = 1_000n * 10n ** 18n
+
+/**
+ * A `MigrationExecutor` from `sourcePortal` into the harness portal, as the destination deploys one before the freeze,
+ * and the manifest feature that publishes it. Its subsidy pays in the harness token, accepts only the sweep's
+ * `OperationExecutor`, and is configured and funded, so the relayer runs a migration at a profit.
+ */
+export async function deployMigrationExecutorFeature(
+  sandbox: OxideTokenSandbox,
+  args: {
+    sourcePortal: Address
+    sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
+    /** The ETH/USD feed the subsidy prices gas with (`installEthUsdFeed`). */
+    priceFeed: Address
+  },
+) {
+  const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
+  const client = l1Client(sandbox)
+  const code = await publicClient.getCode({ address: args.sweep.operationExecutor })
+  if (!code) throw new Error(`OperationExecutor ${args.sweep.operationExecutor} has no code`)
+  const deployed = await deployMigrationExecutor(client, {
+    sourcePortal: EthAddress.fromString(args.sourcePortal),
+    destinationPortal: EthAddress.fromString(d.tokenPortal),
+    payoutToken: EthAddress.fromString(d.testToken),
+    subsidyOwner: EthAddress.fromString(client.account.address),
+    operationExecutorCodeHash: keccak256(code),
+    priceFeed: EthAddress.fromString(args.priceFeed),
+  })
+  const executor = deployed.executor.toString() as Address
+  const subsidy = deployed.subsidy.toString() as Address
+  const hash = await client.writeContract({
+    address: subsidy,
+    abi: MigrationSubsidyAbi,
+    functionName: "setConfig",
+    args: [...MIGRATION_SUBSIDY_CONFIG],
+  })
+  await client.waitForTransactionReceipt({ hash })
+  await mintTestTokens(
+    relayerWallet,
+    publicClient,
+    d.testToken as Address,
+    subsidy,
+    MIGRATION_SUBSIDY_FUNDING,
+  )
+  const feature = {
+    project: "migration",
+    bridges: { destination: "harness" },
+    contracts: { migrationExecutor: executor, migrationExecutorSubsidy: subsidy },
+    variables: {
+      sourcePortal: args.sourcePortal,
+      payoutToken: d.testToken,
+      operationExecutorCodeHash: keccak256(code),
+    },
+  }
+  return {
+    executor,
+    subsidy,
+    /** The deployment's `features`, as the manifest lists them. */
+    features: { "fea-migration-harness": feature },
+    /** The destination deployment as the wallet parses it: what `migrationRouteFor` reads. */
+    deployment: {
+      features: [{ id: "fea-migration-harness", ...feature }],
+      bridges: [
+        {
+          id: "harness",
+          underlying: d.testToken,
+          token: d.testToken,
+          portal: d.tokenPortal,
+          l2Token: sandbox.tokenContract.address.toString(),
+          tuple: {} as OxideEnvTuple,
+        },
+      ],
+    },
+  }
+}
+
 export function migrationDestination(
   sandbox: OxideTokenSandbox,
   sweep: Awaited<ReturnType<typeof deployMigrationSweep>>,
@@ -210,72 +306,87 @@ export function migrationDestination(
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest()
 
 /**
- * Metadata consent from the account's bootstrap key, or from a P-256 key the fixture installs on the account. Either
- * way the signature passes the deployed account's real ERC-1271 check.
+ * A P-256 key the fixture installs on the account, signing as a passkey would: the record update's
+ * signature passes the deployed account's real WebAuthn check.
  */
-export async function metadataConsent(
-  sandbox: OxideTokenSandbox,
-  owner: Address,
-  bootstrap: PrivateKeyAccount,
-  authority: "bootstrap" | "passkey",
-) {
+export async function recordUpdateSigner(sandbox: OxideTokenSandbox, owner: Address) {
   const { publicClient: client, relayerWallet: wallet } = sandbox.oxideStack
   const scalar = 987654321n
   const point = p256.ProjectivePoint.BASE.multiply(scalar).toAffine()
   const publicKey = { qx: toHex(point.x, { size: 32 }), qy: toHex(point.y, { size: 32 }) }
-  if (authority === "passkey") {
-    await client.request({ method: "anvil_impersonateAccount" as never, params: [owner] as never })
-    try {
-      await client.request({
-        method: "anvil_setBalance" as never,
-        params: [owner, toHex(10n ** 18n)] as never,
-      })
-      const hash = await wallet.sendTransaction({
-        account: owner,
-        chain: wallet.chain,
-        to: owner,
-        data: encodeAddAuthKey(publicKey, "0x"),
-      })
-      if ((await client.waitForTransactionReceipt({ hash })).status !== "success")
-        throw new Error("Fixture passkey installation failed")
-    } finally {
-      await client.request({
-        method: "anvil_stopImpersonatingAccount" as never,
-        params: [owner] as never,
-      })
-    }
+  await client.request({ method: "anvil_impersonateAccount" as never, params: [owner] as never })
+  try {
+    await client.request({
+      method: "anvil_setBalance" as never,
+      params: [owner, toHex(10n ** 18n)] as never,
+    })
+    const hash = await wallet.sendTransaction({
+      account: owner,
+      chain: wallet.chain,
+      to: owner,
+      data: encodeAddAuthKey(publicKey, "0x"),
+    })
+    if ((await client.waitForTransactionReceipt({ hash })).status !== "success")
+      throw new Error("Fixture passkey installation failed")
+  } finally {
+    await client.request({
+      method: "anvil_stopImpersonatingAccount" as never,
+      params: [owner] as never,
+    })
+    // The account pays nothing for its record update, so it holds nothing.
+    await client.request({ method: "anvil_setBalance" as never, params: [owner, "0x0"] as never })
   }
-  const passkey = {
-    publicKey,
-    signChallenge: async (challenge: Hex) => {
-      const clientDataJSON = JSON.stringify({
-        type: "webauthn.get",
-        challenge: Buffer.from(challenge.slice(2), "hex").toString("base64url"),
-        origin: "https://wallet.example",
-      })
-      const authenticatorData = Buffer.concat([
-        sha(Buffer.from("wallet.example")),
-        Buffer.from([5, 0, 0, 0, 1]),
-      ])
-      const signature = p256
-        .sign(sha(Buffer.concat([authenticatorData, sha(Buffer.from(clientDataJSON))])), scalar)
-        .toCompactHex()
-      return {
-        signature: `0x${signature}` as Hex,
-        webauthn: {
-          authenticatorData: toHex(authenticatorData),
-          clientDataJSON,
-          challengeIndex: clientDataJSON.indexOf('"challenge"'),
-          typeIndex: clientDataJSON.indexOf('"type"'),
-        },
-      }
-    },
+  const sign = async (challenge: Hex) => {
+    const clientDataJSON = JSON.stringify({
+      type: "webauthn.get",
+      challenge: Buffer.from(challenge.slice(2), "hex").toString("base64url"),
+      origin: "https://wallet.example",
+    })
+    const authenticatorData = Buffer.concat([
+      sha(Buffer.from("wallet.example")),
+      Buffer.from([5, 0, 0, 0, 1]),
+    ])
+    const signature = p256
+      .sign(sha(Buffer.concat([authenticatorData, sha(Buffer.from(clientDataJSON))])), scalar)
+      .toCompactHex()
+    return toWebAuthnAuthArg({
+      signature: `0x${signature}` as Hex,
+      webauthn: {
+        authenticatorData: toHex(authenticatorData),
+        clientDataJSON,
+        challengeIndex: clientDataJSON.indexOf('"challenge"'),
+        typeIndex: clientDataJSON.indexOf('"type"'),
+      },
+    })
   }
-  return (digest: Hex) =>
-    signMetadataConsent(
-      { client, owner, bootstrap, ...(authority === "passkey" ? { passkey } : {}) },
-      digest,
-    )
+  return { passkey: publicKey, sign }
+}
+
+/** What the EntryPoint charged the account for the user operation `userOpHash`. */
+export async function userOperationCost(
+  sandbox: OxideTokenSandbox,
+  userOpHash: Hex,
+  fromBlock: bigint,
+): Promise<bigint> {
+  const [execution] = (await sandbox.oxideStack.publicClient.getContractEvents({
+    address: CANONICAL_ENTRY_POINT_V08,
+    abi: EntryPointAbi,
+    eventName: "UserOperationEvent",
+    args: { userOpHash },
+    fromBlock,
+  } as never)) as unknown as { args: { actualGasCost: bigint } }[]
+  if (!execution) throw new Error(`User operation ${userOpHash} has not run`)
+  return execution.args.actualGasCost
+}
+
+/** A deposit store of its own, as each device keeps; the process-wide store stays the first one made. */
+function deviceStore(): SIPADepositStore {
+  const singleton = SIPADepositStore as unknown as { instance: SIPADepositStore | null }
+  const held = singleton.instance
+  singleton.instance = null
+  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
+  singleton.instance = held ?? store
+  return store
 }
 
 /**
@@ -286,6 +397,7 @@ export function sandboxDepositRail(
   sandbox: OxideTokenSandbox,
   o: {
     wallet: OxideTokenSandbox["wallet"]
+    tokenService?: OxideTokenSandbox["tokenService"]
     recipient: AztecAddress
     recoveryAccount: Address
     /** The recipient account's own key: the rail finds already-spent deposits by its nullifiers. */
@@ -293,9 +405,11 @@ export function sandboxDepositRail(
     /** Only a legacy-eoa SIPA's recovery address uses it; account-protocol SIPAs recover to `recoveryAccount`. */
     stealthSecret: Fr
   },
-): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> {
+): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> & {
+  directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
+} {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
-  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
+  const store = deviceStore()
   const tuple = {
     portal: d.tokenPortal,
     token: d.testToken,
@@ -310,12 +424,12 @@ export function sandboxDepositRail(
     updateMetadataSIPAImplementation: d.updateMetadataSIPAImplementation,
     sipaRecoveryProtocol: "account",
   } as OxideEnvTuple
-  const received = async (sipa: Address) => {
-    await syncSipaDeposits({
+  const pass = () =>
+    syncSipaDeposits({
       publicClient: publicClient as never,
       node: o.wallet.node as never,
       wallet: o.wallet as never,
-      tokenServiceFor: async () => sandbox.tokenService,
+      tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
       store,
       tuple,
       recipient: o.recipient,
@@ -326,14 +440,28 @@ export function sandboxDepositRail(
         {
           portal: d.tokenPortal as Address,
           l2Token: tuple.l2Token,
-          token: { address: d.testToken as Address, symbol: "TST", decimals: sandbox.tokenDecimals },
+          token: {
+            address: d.testToken as Address,
+            symbol: "TST",
+            decimals: sandbox.tokenDecimals,
+          },
           swapped: [],
           intents: ["deposit", "registration", "metadata"],
         },
       ],
       l1ChainId: foundry.id,
     })
+  const received = async (sipa: Address) => {
+    await pass()
     return sipaSweepsReceived(store.get(sipa))
   }
-  return { received, swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash }
+  return {
+    received,
+    swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash,
+    // A frozen batch's deposit has no SIPA: the pass learns of it from its L2 announcement.
+    directDepositClaimed: async (recipientCommitment: Hex) => {
+      await pass()
+      return directDepositClaimed(store, recipientCommitment)
+    },
+  }
 }

@@ -23,10 +23,8 @@ const batch = (
   batch: {
     run: "run",
     id,
-    first: id === "proof",
     recipient,
     amount: (10n * 10n ** 18n).toString(),
-    exitFee: (10n ** 17n).toString(),
     state,
     approved,
     startTime: 1_000,
@@ -50,8 +48,8 @@ describe("an upgrade's sheet", () => {
   it("lists every batch in order, each opening its own detail", async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const [run] = upgradeRunsOf([
-      batch("remaining-1", "0xb2", "sent"),
-      batch("proof", "0xa1", "received"),
+      batch("remaining-2", "0xb2", "sent"),
+      batch("remaining-0", "0xa1", "received"),
       arrival,
     ])
     const onViewLeg = vi.fn()
@@ -69,7 +67,7 @@ describe("an upgrade's sheet", () => {
       ),
     )
     const text = document.body.textContent ?? ""
-    expect(text).not.toContain("+$19.80")
+    expect(text).not.toContain("+$19.90")
     expect(text).toContain("—")
     expect(text).toContain("1 of 2 transfers arrived")
     const legs = [...document.querySelectorAll('[data-testid="upgrade-legs"] button')]
@@ -85,7 +83,7 @@ describe("an upgrade's sheet", () => {
   it("shows the vault value rather than the share count", async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const [run] = upgradeRunsOf([
-      batch("proof", "0xa1", "received"),
+      batch("remaining-0", "0xa1", "received"),
       {
         ...arrival,
         record: {
@@ -119,8 +117,8 @@ describe("an upgrade's sheet", () => {
 describe("an upgrade's steps", () => {
   const legOf = (state: UpgradeBatchItem["state"], approved = true) =>
     upgradeRunsOf([
-      batch("proof", "0xa1", "sent"),
-      batch("remaining-0", "0xb2", state, approved),
+      batch("remaining-0", "0xa1", "sent"),
+      batch("remaining-1", "0xb2", state, approved),
     ])[0]!.legs[1]!
 
   it("waits for approval until the user approves a planned batch", () => {
@@ -132,14 +130,14 @@ describe("an upgrade's steps", () => {
   it("draws a badge for every step the row can name", () => {
     for (const approved of [false, true]) {
       const run = upgradeRunsOf([
-        batch("remaining-0", "0xb2", "planned", approved),
-        batch("proof", "0xa1", "sent"),
+        batch("remaining-1", "0xb2", "planned", approved),
+        batch("remaining-0", "0xa1", "sent"),
       ])[0]!
       expect(statusBadgeStyle(upgradeRowStatusLabel(run)!), String(approved)).toBe("pending")
     }
     for (const phase of ["funded", "pendingClaim", "recoverable"] as const) {
       const run = upgradeRunsOf([
-        batch("proof", "0xa1", "received"),
+        batch("remaining-0", "0xa1", "received"),
         { ...arrival, record: { ...arrival.record, phase, endTime: undefined } },
       ])[0]!
       expect(statusBadgeStyle(upgradeRowStatusLabel(run)!), phase).toBeDefined()

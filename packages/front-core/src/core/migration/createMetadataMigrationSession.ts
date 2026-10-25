@@ -17,22 +17,19 @@ import {
   type MetadataMigrationSource,
   type RefundChallengeSigner,
 } from "@obsidion/sdk"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+import { OxidePortalContract, type R1PublicKeyArg } from "@oxide/l1-contracts"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
-import {
-  metadataConsentPrompts,
-  signMetadataConsent,
-  type MetadataConsentSigner,
-} from "../../oxide/metadataConsent"
+import { toWebAuthnAuthArg, type PasskeySignResult } from "../../oxide/oxideWebAuthn"
 import {
   metadataMigrationBinding,
   registrationKeyProof,
 } from "../../oxide/metadataMigrationBinding"
 import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
-import { sipaSweepsReceived, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
+import { directDepositClaimed, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
 import { MetadataMigrationController } from "./MetadataMigrationController"
+import type { MetadataMigrationSteps } from "./metadataMigrationFlow"
 import { MigrationFundingStore } from "./MigrationFundingStore"
 import {
   ApprovalGate,
@@ -41,8 +38,6 @@ import {
   webAuthnAssertionCodec,
 } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
-import { legSettled } from "./upgradeRuns"
-import type { SIPADepositRecord } from "../services/deposits/SIPADepositStore"
 import { logger } from "src/utils/logger"
 
 export interface MetadataMigrationSessionOptions {
@@ -61,19 +56,19 @@ export interface MetadataMigrationSessionOptions {
   storage: Pick<IStorageAdapter, "getItem" | "setItem">
   lock: StorageLock
   key: string
-  passkey?: MetadataConsentSigner["passkey"]
+  /** The account's installed passkey: it signs the record update. */
+  passkey: {
+    publicKey: R1PublicKeyArg
+    signChallenge(challenge: Hex, opts?: { signal?: AbortSignal }): Promise<PasskeySignResult>
+  }
   /** Told of every write, so activity lists this run's batches. */
   activity?: UpgradeActivity
-  /** The deposit rail's records: the rail observes and claims the migration's SIPAs. */
+  /** The deposit rail's records: the rail claims the migration's direct deposits. */
   deposits: Pick<SIPADepositStore, "load" | "get">
   /** Whether a balance read begun now is stored: a run is done only once it holds all it imported. */
   confirmBalance?(): Promise<boolean>
   /** Stores what the source holds; `anchor` is the L1 block its read began at, so no older read lands last. */
   holdings?(amount: bigint, anchor: number): Promise<void>
-  /** A funding address is shown for the first time: seed it on the rail, as a registration address is. */
-  seedFunding?(sipa: Address, resolution: { messageSecret: Fr; recipientHash: Fr }): Promise<void>
-  /** The wallet's record of the deposit at a SIPA address, if it has one. */
-  deposit?(sipa: Address): Promise<SIPADepositRecord | null | undefined>
   source(
     context: Pick<
       MetadataMigrationServiceOptions,
@@ -84,9 +79,13 @@ export interface MetadataMigrationSessionOptions {
       | "token"
       | "owner"
       | "destination"
-      | "received"
-      | "swept"
-    > & { tokenService: TokenService; depositSettled(recipient: Address): Promise<boolean> },
+    > & {
+      tokenService: TokenService
+      /** The total the rail claimed from the direct deposits to `recipientCommitment`, which have no SIPA. */
+      directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
+      /** The coordinates of the direct batches the account's other runs saved; a new batch avoids them. */
+      reservedCoordinates(): Promise<{ day: number; nonce: number }[]>
+    },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
@@ -146,19 +145,11 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     owner,
     destination,
     tokenService: o.tokenService,
-    received: async (sipa: Address) => {
-      await o.deposits.load()
-      return sipaSweepsReceived(o.deposits.get(sipa))
-    },
-    swept: async (sipa: Address) => {
-      await o.deposits.load()
-      return !!o.deposits.get(sipa)?.sweepTxHash
-    },
   }
   const bindingWitness = (nameHash: Hex) =>
     metadataMigrationBinding(o.secretKey, o.account.getAddress().toString() as Hex, nameHash)
   const storage = o.activity ? o.activity.reporting(o.key, o.storage) : o.storage
-  const approvals = approvalsPrefix(o.key, o.passkey?.publicKey)
+  const approvals = approvalsPrefix(o.key, o.passkey.publicKey)
   const gate = new ApprovalGate()
   // A failed read leaves the last stored figure until a read succeeds.
   const holdings = async (): Promise<boolean> => {
@@ -173,24 +164,36 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       return false
     }
   }
-  const depositSettled = async (recipient: Address) =>
-    legSettled({ arrival: (await o.deposit?.(recipient)) ?? undefined })
   const source = await o.source(
-    { ...context, destination: depositDestination, depositSettled },
+    {
+      ...context,
+      destination: depositDestination,
+      directDepositClaimed: (recipientCommitment) =>
+        directDepositClaimed(o.deposits, recipientCommitment),
+      // The coordinates of every direct batch the account's runs saved on this device, planned
+      // ones included, so no new batch repeats one. Storage only, no chain read.
+      reservedCoordinates: async () => {
+        await o.activity?.changed()
+        return (o.activity?.items() ?? []).flatMap((item) =>
+          item.direct ? [{ day: item.direct.day, nonce: item.direct.nonce }] : [],
+        )
+      },
+    },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
     () => gate.check(),
   )
-  const passkey = o.passkey && {
-    ...o.passkey,
-    signChallenge: savedChallengeSigner(
-      o.passkey.signChallenge,
-      o.storage,
-      approvals,
-      undefined,
-      gate,
-    ),
-  }
+  // An approval holds only over the record state it was given for.
+  const signRecordUpdate = async (userOpHash: Hex, expectedStateHash: Hex) =>
+    toWebAuthnAuthArg(
+      await savedChallengeSigner(
+        o.passkey.signChallenge,
+        o.storage,
+        `${approvals}/record/${expectedStateHash}`,
+        undefined,
+        gate,
+      )(userOpHash),
+    )
   const service = new MetadataMigrationService({
     ...context,
     destination,
@@ -201,7 +204,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     client: o.client,
     wallet: o.wallet,
     confirmBalance: o.confirmBalance,
-    seedFunding: o.seedFunding,
     record: {
       l2Address: o.account.getAddress().toString() as Hex,
       rollupVersion: destination.rollupVersion,
@@ -220,14 +222,28 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         claimSig: toBytes(claim.signature).slice(0, 64),
       }
     },
-    signConsent: (digest) =>
-      signMetadataConsent({ client: o.client, owner, bootstrap, passkey }, digest),
-    consentPrompts: () => metadataConsentPrompts({ client: o.client, owner }),
+    recordPasskey: o.passkey.publicKey,
+    signRecordUpdate,
   })
+  const steps: MetadataMigrationSteps = {
+    // A funds-only run waits for the run that registers the account; it never stops for it.
+    waitsForRegistration: !!o.recoveryOnly || !!source.fundsOnly,
+    binding: () => service.binding(),
+    prepare: (...args) => service.prepare(...args),
+    ready: (...args) => service.ready(...args),
+    observe: (record) => service.observe(record),
+    broadcast: (...args) => service.broadcast(...args),
+    subscribe: (...args) => service.subscribe(...args),
+    recoverRemaining: (...args) => service.recoverRemaining(...args),
+    reconcileRemaining: (...args) => service.reconcileRemaining(...args),
+    confirmBalance: () => service.confirmBalance(),
+  }
   return {
     service,
-    controller: new MetadataMigrationController(storage, service, o.key, o.lock, gate),
+    controller: new MetadataMigrationController(storage, steps, o.key, o.lock, gate),
     /** Reads and stores what the source holds; false when that failed. Never throws. */
     holdings,
+    /** The source moves only funds, through its destination's migration executor, with no tip. */
+    fundsOnly: !!source.fundsOnly,
   }
 }

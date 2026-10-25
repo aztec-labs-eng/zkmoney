@@ -216,7 +216,6 @@ const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
   "request": "Payment request paid",
   "registration": "Name registration",
   "migration": "Upgrade in",
-  "metadata": "Upgrade in",
   "user-op": "Backup passkey added",
 }
 
@@ -430,15 +429,12 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   }
 }
 
-/** What a batch's refund took off the old version: the tip is its fee. */
+/** What a batch's refund took off the old version. The migration executor takes no fee. */
 function upgradeRow(batch: UpgradeBatchItem, token: ActivityCsvToken): ActivityCsvRow {
-  const gross = BigInt(batch.amount)
-  const fee = BigInt(batch.exitFee)
   return {
     timestampMs: batch.startTime,
     type: "Upgrade out",
-    sent: money(gross - fee, token.decimals, token.symbol),
-    fee: money(fee, token.decimals, token.symbol),
+    sent: money(BigInt(batch.amount), token.decimals, token.symbol),
     counterparty: { address: batch.recipient, network: "Ethereum" },
     aztecTxHash: batch.tx,
   }

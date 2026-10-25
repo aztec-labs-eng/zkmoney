@@ -1,6 +1,7 @@
 import { createHash } from "crypto"
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs"
-import { dirname, resolve } from "path"
+import { existsSync, readFileSync } from "fs"
+import { resolve } from "path"
+import { atomicWrite } from "./lib/atomicWrite.js"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
@@ -1608,17 +1609,7 @@ export function resolverDeploymentEnv(
   }
 }
 
-export function atomicWrite(path: string, content: string): void {
-  mkdirSync(dirname(path), { recursive: true })
-  const tmp = `${path}.${process.pid}.tmp`
-  try {
-    writeFileSync(tmp, content)
-    renameSync(tmp, path)
-  } catch (error) {
-    rmSync(tmp, { force: true })
-    throw error
-  }
-}
+export { atomicWrite }
 
 async function main(): Promise<void> {
   const { values } = parseArgs({

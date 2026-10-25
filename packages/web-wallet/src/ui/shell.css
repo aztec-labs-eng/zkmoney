@@ -9298,6 +9298,10 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 12px;
   color: var(--accent-pink);
 }
+.ww-receive__hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 .ww-receive__muted {
   margin-top: -4px;
   font-size: 14px;

@@ -218,28 +218,19 @@ jobs:
         include:
           - mode: bootstrap
             script: test:e2e:metadata-bootstrap
-            live: "0"
             frozen: "0"
           - mode: settlement
             script: test:e2e:metadata-settlement
-            live: "0"
-            frozen: "0"
-          - mode: live-source
-            script: test:e2e:metadata-settlement
-            live: "1"
             frozen: "0"
           - mode: frozen-source
             script: test:e2e:metadata-settlement
-            live: "0"
             frozen: "1"
           - mode: two-rollup-frozen
             script: test:e2e:metadata-settlement
-            live: "0"
             frozen: "1"
             rollups: "2"
           - mode: v5-frozen
             script: test:e2e:metadata-settlement
-            live: "0"
             frozen: "0"
             v5: "1"
 
@@ -345,7 +336,6 @@ jobs:
 
       - name: Run ${{ matrix.mode }}
         env:
-          METADATA_LIVE_SOURCE: ${{ matrix.live }}
           METADATA_FROZEN_SOURCE: ${{ matrix.frozen }}
           METADATA_V5_SOURCE: ${{ matrix.v5 || '0' }}
           # The v5 runner artifact is an asset of Oxide's private migration-sources release.

@@ -58,6 +58,23 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
 })
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+// A test's own target stands in for the registration's.
+const targeted = vi.hoisted(() => ({
+  target: undefined as import("../src/features/deposit/depositTarget").DepositTarget | undefined,
+}))
+vi.mock("../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
+  const real = await importOriginal<
+    typeof import("../src/features/onboarding/registrationDepositTarget")
+  >()
+  return {
+    useRegistrationDepositTarget: (
+      ...args: Parameters<typeof real.useRegistrationDepositTarget>
+    ) => {
+      const made = real.useRegistrationDepositTarget(...args)
+      return targeted.target ?? made
+    },
+  }
+})
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
@@ -287,6 +304,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   afterEach(async () => {
     dbs.onApply = undefined
     await act(async () => root.unmount())
+    targeted.target = undefined
     container.remove()
   })
 
@@ -544,26 +562,16 @@ describe("DepositScreen after an unresolved desktop send", () => {
   it("records a send to a target's address at the target's fee, not the plain deposit's", async () => {
     sentFacts.length = 0
     const fee = 5n * 10n ** 17n
-    await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen
-              target={{
-                kind: "upgrade",
-                address: { address: SECOND as Hex, name: "alice" },
-                fee,
-                floor: fee + 1n,
-                ask: 10n ** 18n,
-                onFunded: () => {},
-                onShown: () => {},
-              }}
-            />
-          </ScreeningProvider>
-        </MemoryRouter>,
-      )
-    })
-    for (let i = 0; i < 3; i++) await act(async () => {})
+    targeted.target = {
+      kind: "registration",
+      address: { address: SECOND as Hex, name: "alice" },
+      fee,
+      floor: fee + 1n,
+      ask: 10n ** 18n,
+      onFunded: () => {},
+      onShown: () => {},
+    }
+    await render()
     await act(async () => buttonContaining("deposit from your browser")!.click())
     expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
     await click("sent")
