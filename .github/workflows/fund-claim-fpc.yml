@@ -1,0 +1,203 @@
+# Tops up a tier's ClaimFPC with fee juice. The address comes from the tier's served config profile
+# (its current version), and `scripts/bridgeFeeJuice.ts` bridges from the tier's L1 funder and claims
+# on L2, the claim tx paid through the tier's PasswordFPC — the admin signs but never holds fee juice.
+#
+# A run that dies after the L1 deposit prints `bridgeResult=<json>` in its log; re-dispatch with that
+# JSON as `claim_only` to finish the claim without bridging again.
+
+name: Fund ClaimFPC
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "staging | prod (prod only from a v<semver> tag)"
+        required: true
+        type: choice
+        options: [staging, prod]
+      amount:
+        description: "Whole fee juice to bridge (the tier's L1 funder must already hold it)"
+        required: true
+        type: string
+        default: "100"
+      claim_only:
+        description: "Resume: the bridgeResult JSON a failed run printed (skips the bridge)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+# The all-layer deploy's group: both bridge from the tier's L1 funder.
+concurrency:
+  group: deploy-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  AZTEC_VERSION: 5.2.0 # must match pnpm-lock.yaml
+  AWS_REGION: eu-west-2
+
+jobs:
+  # Ungated and credential-free, so a bad dispatch fails before anyone approves the environment.
+  guard:
+    name: Guard (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check inputs and source
+        env:
+          TARGET: ${{ inputs.target }}
+          REF: ${{ github.ref }}
+          AMOUNT: ${{ inputs.amount }}
+        run: |
+          [[ "${AMOUNT}" =~ ^[1-9][0-9]*$ ]] || { echo "::error::amount must be a positive whole number"; exit 1; }
+          if [ "${TARGET}" = prod ] && [[ ! "${REF}" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::prod only funds from a v<semver> tag, got ${REF}"
+            exit 1
+          fi
+
+  # The sdk build and the PasswordFPC registration both need this commit's compiled contracts.
+  toolchain:
+    name: Compile contracts
+    needs: guard
+    runs-on: >-
+      ${{ inputs.target == 'prod' &&
+      fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
+          || 'gantry-aztec-8cpu' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .noir-store
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v2-
+
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+
+      - name: Seed nargo dependencies
+        if: steps.noir.outputs.all-hit != 'true'
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Build contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      - name: Codegen TS artifacts
+        run: pnpm codegen
+
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+
+  fund:
+    name: Fund ClaimFPC (${{ inputs.target }})
+    needs: [guard, toolchain]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      # The sdk build forge-builds the vendored oxide L1 contracts.
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
+
+      - name: Build workspace packages
+        run: pnpm build:sdk && pnpm build:service-runtime
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume:
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD ||
+            secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Bridge + claim
+        env:
+          TARGET: ${{ inputs.target }}
+          AMOUNT: ${{ inputs.amount }}
+          CLAIM_ONLY: ${{ inputs.claim_only }}
+          PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/target-env.sh "${TARGET}"
+          network="$(jq -r .network "${TARGET_FILE}")"
+
+          profile="$(curl -fsS "${PROFILE_URL:?WEB_WALLET_CONFIG_PROFILE_URL unset}")"
+          [ "$(jq -r .network <<<"${profile}")" = "${network}" ] ||
+            { echo "::error::${PROFILE_URL} is not a ${network} profile"; exit 1; }
+          claim_fpc="$(jq -er '.versions[.current].contracts.claimFpc.address' <<<"${profile}")"
+          password_fpc="$(jq -er '.versions[.current].contracts.passwordFPC.address' <<<"${profile}")"
+          echo "ClaimFPC ${claim_fpc}, claim paid by PasswordFPC ${password_fpc} ($(jq -r .current <<<"${profile}"))"
+
+          # Secrets stay in this step's process env, never the job's.
+          env_file="$(mktemp)"
+          GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
+            ${TARGET_SSM_PREFIX}/deploy/ ADMIN_SECRET_KEY
+            ${TARGET_SSM_PREFIX}/deploy/ FPC_PASSWORD
+            ${TARGET_SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
+            ${TARGET_SSM_PREFIX}/common/ L1_RPC_URL
+            ${TARGET_SSM_PREFIX}/common/ AZTEC_NODE_URL
+          " OPTIONAL_PARAMS="
+            ${TARGET_SSM_PREFIX}/deploy/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
+          " .github/scripts/fetch-deploy-params.sh
+          while IFS= read -r kv; do
+            [ -n "${kv}" ] && export "${kv?}"
+          done < "${env_file}"
+          rm -f "${env_file}"
+
+          args=(--network "${network}" --recipient "${claim_fpc}" --passwordFpcAddress "${password_fpc}"
+                --amount "${AMOUNT}" --nodeUrl "${AZTEC_NODE_URL}")
+          [ -z "${CLAIM_ONLY}" ] || args+=(--claimOnly "${CLAIM_ONLY}")
+          cd packages/tooling/l2-contracts-deployer && pnpm exec tsx scripts/bridgeFeeJuice.ts "${args[@]}"

@@ -10,7 +10,8 @@
  *
  * Required:
  *   --recipient <address>          L2 address to receive fee juice
- *   --sponsoredFpcAddress <addr>   Aztec's Sponsored FPC address (for claim tx fee)
+ *   --sponsoredFpcAddress <addr>   Aztec's Sponsored FPC address (for claim tx fee), or
+ *   --passwordFpcAddress <addr>    our PasswordFPC (for claim tx fee; needs FPC_PASSWORD env)
  *
  * Optional:
  *   --amount <number>              Amount in whole fee juice units (default: 1000)
@@ -18,12 +19,14 @@
  *   --adminSecretKey <key>         Admin secret key (or ADMIN_SECRET_KEY env)
  *   --l1PrivateKey <key>           L1 private key (or L1_PRIVATE_KEY env)
  *   --l1RpcUrl <url>               L1 RPC URL (default: Sepolia public RPC)
+ *   --nodeUrl <url>                Aztec node URL (default per network)
  *   --timeout <seconds>            Bridge timeout (default: 600)
  *
  * Environment Variables:
  *   ADMIN_SECRET_KEY               Admin account secret key
  *   L1_PRIVATE_KEY                 L1 wallet private key for bridging
  *   L1_MNEMONIC                    L1 wallet mnemonic (fallback if no private key)
+ *   FPC_PASSWORD                   PasswordFPC password (with --passwordFpcAddress)
  */
 
 import { parseArgs } from "node:util"
@@ -37,7 +40,12 @@ import {
   L1_CHAIN_ID,
   Network,
   createNode,
+  DEFAULT_CONTRACTS,
+  getHardcodedArtifact,
+  PasswordFPCPaymentMethod,
 } from "@obsidion/sdk"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
+import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
 import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -55,6 +63,8 @@ const { values } = parseArgs({
     l1RpcUrl: { type: "string" },
     timeout: { type: "string", default: "600" },
     sponsoredFpcAddress: { type: "string" },
+    passwordFpcAddress: { type: "string" },
+    nodeUrl: { type: "string" },
     claimOnly: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -71,7 +81,8 @@ Usage:
 
 Required:
   --recipient <address>          L2 address to receive fee juice
-  --sponsoredFpcAddress <addr>   Aztec's Sponsored FPC address (for claim tx fee)
+  --sponsoredFpcAddress <addr>   Aztec's Sponsored FPC address (for claim tx fee), or
+  --passwordFpcAddress <addr>    our PasswordFPC (for claim tx fee; needs FPC_PASSWORD env)
 
 Options:
   --amount <number>              Amount in whole fee juice units (default: 1000)
@@ -80,6 +91,7 @@ Options:
   --l1PrivateKey <key>           L1 private key (or L1_PRIVATE_KEY env)
   --l1Mnemonic <mnemonic>        L1 mnemonic (or L1_MNEMONIC env, fallback)
   --l1RpcUrl <url>               L1 RPC URL
+  --nodeUrl <url>                Aztec node URL (default per network)
   --timeout <seconds>            Bridge timeout (default: 600)
   -h, --help                     Show this help message
 
@@ -100,8 +112,14 @@ async function main() {
     console.error("❌ --recipient is required")
     process.exit(1)
   }
-  if (!values.sponsoredFpcAddress && values.network !== Network.SANDBOX) {
-    console.error("❌ --sponsoredFpcAddress is required (Aztec's Sponsored FPC for claim tx fee)")
+  if (
+    !values.sponsoredFpcAddress &&
+    !values.passwordFpcAddress &&
+    values.network !== Network.SANDBOX
+  ) {
+    console.error(
+      "❌ --sponsoredFpcAddress or --passwordFpcAddress is required (pays the claim tx fee)",
+    )
     process.exit(1)
   }
 
@@ -129,7 +147,9 @@ async function main() {
 
   const isMainnet = network === Network.MAINNET
   // Mainnet has no bundled Aztec node URL — it must come from env for this dev/ops script.
-  const nodeUrl = isSandbox ? AZTEC_NODE_URL : isMainnet ? process.env.NODE_URL_MAINNET || "" : TESTNET_NODE_URL
+  const nodeUrl =
+    (values.nodeUrl as string | undefined) ||
+    (isSandbox ? AZTEC_NODE_URL : isMainnet ? process.env.NODE_URL_MAINNET || "" : TESTNET_NODE_URL)
   const l1RpcUrl =
     values.l1RpcUrl ||
     process.env.L1_RPC_URL ||
@@ -137,11 +157,13 @@ async function main() {
   const l1ChainId = isSandbox
     ? L1_CHAIN_ID.LOCAL
     : isMainnet
-      ? L1_CHAIN_ID.MAINNET
-      : L1_CHAIN_ID.SEPOLIA
+    ? L1_CHAIN_ID.MAINNET
+    : L1_CHAIN_ID.SEPOLIA
 
   if (isMainnet && !nodeUrl) {
-    console.error("❌ --network mainnet requires NODE_URL_MAINNET (no default node URL for mainnet)")
+    console.error(
+      "❌ --network mainnet requires NODE_URL_MAINNET (no default node URL for mainnet)",
+    )
     process.exit(1)
   }
 
@@ -153,7 +175,7 @@ async function main() {
   console.log(`  Node URL:    ${nodeUrl}`)
   console.log(`  L1 RPC:      ${l1RpcUrl}`)
   console.log(`  Timeout:     ${timeout}s`)
-  console.log(`  Aztec FPC:   ${sponsoredFpcAddress}`)
+  console.log(`  Claim payer: ${values.passwordFpcAddress ?? sponsoredFpcAddress}`)
   console.log()
 
   // 1. Initialize wallet
@@ -204,13 +226,31 @@ async function main() {
     console.log(`   ✅ Ready to bridge (${mintCount} mints, balance: ${currentL1})`)
   }
 
-  // 6. Register Aztec's Sponsored FPC.
-  console.log("\n🔧 Registering Aztec's Sponsored FPC...")
-  // Sandbox uses the canonical salt-derived SponsoredFPC; passing an address would select the testnet artifact.
-  const aztecFeePaymentMethod = await new FPCDeployer(wallet).registerAndGetExistingSponsoredFPC(
-    isSandbox ? undefined : sponsoredFpcAddress,
-  )
-  console.log("   ✅ Aztec FPC registered")
+  // 6. Register the FPC that pays the claim tx.
+  console.log("\n🔧 Registering the claim fee payer...")
+  let aztecFeePaymentMethod
+  if (values.passwordFpcAddress) {
+    const password = assertFpcPassword()
+    const address = AztecAddress.fromStringUnsafe(String(values.passwordFpcAddress))
+    const instance = await node.getContract(address)
+    if (!instance) throw new Error(`no PasswordFPC deployed at ${address.toString()}`)
+    await wallet.registerContract(
+      instance,
+      await getHardcodedArtifact(DEFAULT_CONTRACTS.passwordFPC),
+    )
+    // Same settings `claim` declares, so the FPC's max-fee check sees what is sent.
+    const gasSettings = GasSettings.fallback({
+      maxFeesPerGas: await node.getCurrentMinFees(),
+      gasLimits: Gas.from((await node.getNodeInfo()).txsLimits.gas),
+    })
+    aztecFeePaymentMethod = new PasswordFPCPaymentMethod(password, address, gasSettings)
+  } else {
+    // Sandbox uses the canonical salt-derived SponsoredFPC; passing an address would select the testnet artifact.
+    aztecFeePaymentMethod = await new FPCDeployer(wallet).registerAndGetExistingSponsoredFPC(
+      isSandbox ? undefined : sponsoredFpcAddress,
+    )
+  }
+  console.log("   ✅ Claim fee payer registered")
 
   // 7. Bridge from L1 to L2 (or use saved bridge result for claim-only mode)
   let bridgeResult
