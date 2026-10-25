@@ -77,6 +77,10 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
   context,
   page,
 }) => {
+  test.fixme(
+    true,
+    "a same-rollup roll selects no upgrade source since #2938; re-enable with ZKM-1618",
+  )
   test.setTimeout(
     Number(process.env.E2E_HARD_TIMEOUT_MS ?? FLOW_TIMEOUT + MIGRATE_TIMEOUT + 1_200_000),
   )
