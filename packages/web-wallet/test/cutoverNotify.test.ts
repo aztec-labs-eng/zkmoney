@@ -32,6 +32,23 @@ describe("notify me when ready", () => {
     expect(shown).toHaveBeenCalledOnce()
   })
 
+  it("shows a notice whose run ended while the permission prompt was open", async () => {
+    userAgent("Mozilla/5.0 (Macintosh)")
+    let grant!: (p: string) => void
+    FakeNotification.permission = "default"
+    FakeNotification.requestPermission.mockImplementationOnce(
+      () => new Promise((resolve) => (grant = resolve)),
+    )
+    armNotify()
+    notifyIfArmed("Upgrade complete", "Done")
+    expect(shown).not.toHaveBeenCalled()
+    FakeNotification.permission = "granted"
+    grant("granted")
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(shown).toHaveBeenCalledWith("Upgrade complete", "Done")
+  })
+
   it("is not offered where a page cannot show a notification", () => {
     userAgent("Mozilla/5.0 (Linux; Android 14)")
     expect(notifySupported()).toBe(false)

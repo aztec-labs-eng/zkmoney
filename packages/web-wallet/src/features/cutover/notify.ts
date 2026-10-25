@@ -13,16 +13,29 @@ const armed = createExternalState(false)
 /** The user asked to be notified. */
 export const useNotifyArmed = () => useSyncExternalStore(armed.subscribe, armed.get)
 
-/** Asks for the browser's permission, and arms the notice once it is given. */
+/** A notice whose run ended while the permission prompt was open. */
+let pending: { title: string; body: string } | undefined
+
+/** Arms the notice, and asks for the browser's permission. A refusal disarms it. */
 export function armNotify(): void {
   if (!notifySupported()) return
-  if (Notification.permission === "granted") return armed.set(true)
-  void Notification.requestPermission().then((p) => armed.set(p === "granted"))
+  armed.set(true)
+  if (Notification.permission === "granted") return
+  void Notification.requestPermission().then((p) => {
+    const notice = pending
+    pending = undefined
+    if (p !== "granted") return armed.set(false)
+    if (notice) notifyIfArmed(notice.title, notice.body)
+  })
 }
 
 /** Shows the notice once, if the user asked for it. */
 export function notifyIfArmed(title: string, body: string): void {
   if (!armed.get() || !notifySupported()) return
+  if (Notification.permission !== "granted") {
+    pending = { title, body }
+    return
+  }
   armed.set(false)
   new Notification(title, { body })
 }
