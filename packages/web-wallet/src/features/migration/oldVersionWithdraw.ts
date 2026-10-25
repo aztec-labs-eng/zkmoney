@@ -11,6 +11,7 @@ import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
@@ -25,14 +26,15 @@ export interface WithdrawableSource {
 
 const withdrawable = createExternalState<readonly WithdrawableSource[]>([])
 let published: readonly WithdrawableSource[] = []
-// Portals whose funds no refund batch can take, such as a note above the portal's cap.
+// Each account's portals whose funds no refund batch can take, such as a note above the portal's cap.
 const unrefundable = new Set<string>()
+const skipKey = (portal: string) => `${getActiveStorageId()}:${portal.toLowerCase()}`
 
 /** Published by the migration check: frozen old versions with funds and no upgrade run. */
 export function setWithdrawableSources(next: readonly WithdrawableSource[]): void {
   published = next
   const now = withdrawable.get()
-  const shown = next.filter((s) => !unrefundable.has(s.source.portal.toLowerCase()))
+  const shown = next.filter((s) => !unrefundable.has(skipKey(s.source.portal)))
   const key = (list: readonly WithdrawableSource[]) =>
     list.map((s) => s.source.portal.toLowerCase()).join(",")
   if (key(now) !== key(shown)) withdrawable.set(shown)
@@ -40,7 +42,7 @@ export function setWithdrawableSources(next: readonly WithdrawableSource[]): voi
 
 /** No batch refunds `source` now, so Withdraw stops offering it until the page reloads. */
 export function skipUnrefundableSource(source: OxideEnvTuple): void {
-  unrefundable.add(source.portal.toLowerCase())
+  unrefundable.add(skipKey(source.portal))
   setWithdrawableSources(published)
 }
 

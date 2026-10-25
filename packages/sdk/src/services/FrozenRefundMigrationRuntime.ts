@@ -700,6 +700,8 @@ export async function createLocalMetadataMigrationSource(
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
     /** Takes the deployment's subsidy; the destination's executor unless the user submits. */
     tipRecipient?: Address
+    /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
+    withdrawal?: boolean
     /**
      * The destination's deployment. A frozen source migrates only through the migration feature it
      * publishes for the source portal; see {@link migrationRouteFor}. Without one, a frozen source
@@ -723,7 +725,7 @@ export async function createLocalMetadataMigrationSource(
   )
   // A frozen source moves funds only through the destination's migration executor. A withdrawal to
   // the user's own address needs none.
-  if (!migration && !options.tipRecipient)
+  if (!migration && !options.withdrawal)
     throw new Error(
       "A frozen source moves funds only through the destination's migration executor, and the destination publishes no migration feature for it",
     )

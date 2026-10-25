@@ -282,6 +282,14 @@ describe("an unusable migration feature", () => {
     })
   })
 
+  it("tells the sdk a withdrawal needs no route", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
+    h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
+    h.localSource.mockResolvedValue("local")
+    await sourceFor(current, {})
+    expect(h.localSource.mock.calls[0]![0]).toMatchObject({ withdrawal: true })
+  })
+
   it("hands a source this release reads no route, which the sdk refuses for a frozen one", async () => {
     h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
     h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
