@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { suites, validateSuites } from "../src/suites.mjs"
-import { ciMatrix } from "../src/ci-matrix.mjs"
+import { ciMatrix, describeMatrix, fullReason } from "../src/ci-matrix.mjs"
 
 test("CI gives ordinary, expiry and migration suites independent stacks", () => {
   const matrix = ciMatrix()
@@ -9,6 +9,7 @@ test("CI gives ordinary, expiry and migration suites independent stacks", () => 
     matrix.map((job) => job.name),
     ["ordinary", "expiry", "migration"],
   )
+  assert.ok(matrix.every((job) => job.suites === ""))
   assert.equal(matrix[0].mode, "ordinary")
   assert.equal(matrix[0].specs, "")
   assert.equal(matrix[1].mode, "expiry")
@@ -21,6 +22,59 @@ test("CI gives ordinary, expiry and migration suites independent stacks", () => 
   )
   assert.equal(ciMatrix("canary")[0].mode, "canary")
   assert.throws(() => ciMatrix("isolated"), /Unknown E2E mode/)
+})
+
+const plan = (changedFiles, overrides = {}) => ({
+  version: 6,
+  source: { base: null, workingTree: false, all: false },
+  changedFiles,
+  workspaceGlobalFiles: [],
+  outsideWorkspaceFiles: [],
+  ...overrides,
+})
+
+test("smoke runs the canaries alone for a product change", () => {
+  const matrix = ciMatrix("smoke", plan(["packages/web-wallet/src/App.tsx"]))
+  assert.deepEqual(matrix, [{ name: "smoke", mode: "canary", specs: "", suites: "" }])
+  assert.match(describeMatrix(matrix, "smoke", plan([])), /Deferred to the full tier/)
+})
+
+test("smoke adds every suite whose spec the diff changes", () => {
+  const matrix = ciMatrix(
+    "smoke",
+    plan([
+      "packages/web-wallet/e2e/payments/send.spec.ts",
+      "packages/web-wallet/e2e/bridge/deposit.spec.ts",
+      "packages/sdk/test/sandbox/skySavings.relayer.test.ts",
+      "packages/web-wallet/e2e/paylink-swap/claim.spec.ts",
+      "packages/web-wallet/e2e/migration/detection.spec.ts",
+    ]),
+  )
+  assert.deepEqual(
+    matrix.map((job) => job.name),
+    ["smoke", "expiry", "migration"],
+  )
+  // A changed canary is already in the smoke run.
+  assert.deepEqual(matrix[0].suites.split(" "), ["payments-send", "sdk-sky-savings"])
+})
+
+test("smoke falls back to the complete inventory when the diff reaches every suite", () => {
+  const full = ciMatrix("shared")
+  for (const [name, input] of [
+    ["missing plan", undefined],
+    ["unknown version", { ...plan([]), version: 5 }],
+    ["fail-open", plan([], { source: { all: true } })],
+    ["global input", plan(["pnpm-lock.yaml"], { workspaceGlobalFiles: ["pnpm-lock.yaml"] })],
+    ["unknown input", plan(["mystery"], { outsideWorkspaceFiles: ["mystery"] })],
+    ["harness", plan(["packages/e2e-harness/src/run/suites.ts"])],
+    ["shared e2e helper", plan(["packages/web-wallet/e2e/support/wallet.ts"])],
+    ["playwright config", plan(["packages/web-wallet/playwright.config.ts"])],
+    ["oxide pin", plan(["vendor/oxide"])],
+  ]) {
+    assert.deepEqual(ciMatrix("smoke", input), full, name)
+    assert.ok(fullReason(input), name)
+  }
+  assert.equal(fullReason(plan(["docs/README.md"])), null)
 })
 
 test("every browser spec and SDK relayer suite is scheduled exactly once", () => {

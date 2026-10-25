@@ -19,9 +19,14 @@ on:
     # One input per environment-backed job. build-contracts has none — it produces the artifact every other job
     # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
     inputs:
+      # `smoke` reads `plan` to run the canaries plus the changed suites, or the complete group when
+      # the diff reaches every suite (packages/e2e-harness/src/ci-matrix.mjs).
       e2e_mode:
         type: string
         default: shared
+      plan:
+        type: string
+        default: ""
       run_sdk:
         type: boolean
         default: true
@@ -579,9 +584,11 @@ jobs:
         name: Validate suites and emit job matrix
         env:
           E2E_MODE: ${{ inputs.e2e_mode || 'shared' }}
-        run:
-          echo "matrix=$(node packages/e2e-harness/src/ci-matrix.mjs "$E2E_MODE")" >>
-          "$GITHUB_OUTPUT"
+          PLAN: ${{ inputs.plan }}
+        run: |
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          matrix=$(node packages/e2e-harness/src/ci-matrix.mjs "$E2E_MODE" --plan "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   web-wallet-e2e:
     name: Web Wallet E2E (${{ matrix.shard.name }})
@@ -818,6 +825,7 @@ jobs:
         env:
           SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD: "1"
           E2E_MODE: ${{ matrix.shard.mode }}
+          E2E_SUITES: ${{ matrix.shard.suites }}
         run: exec pnpm e2e:shared "$E2E_MODE" --lanes "$E2E_LANES"
         timeout-minutes: 55
 

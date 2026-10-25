@@ -74,6 +74,8 @@ Everything under `.github/` selects the repository invariants only. It never wid
 
 The required gate asks the planner for the changed-file inventory, executes the returned build tasks topologically, then runs only the affected packages' canonical `test` and `typecheck` tasks. If a package declares byte-identical `build` and `typecheck` commands, the latter is omitted as a duplicate. Environment-backed suites are attached to package owners: for example, the full sandbox e2e suite has a graph-only package that depends on every service it boots, so changing config-service reaches that suite through an ordinary dependency edge rather than a routing-table path. The runner shares the existing pnpm and Noir package caches; unaffected package tasks are omitted entirely.
 
+The graph selects the web E2E capability, not the suites inside it. A pull request runs that capability's smoke tier and other events run every suite; [CI test tiers](../ci-test-tiers.md#tiers) owns that policy, and the e2e harness maps changed spec files to their own suites.
+
 Affected leaf applications run their declared production builds as ordinary package tasks: for example, a front-core change reaches web-wallet and runs its complete Vite bundle with the configured 8 GB Node heap. This is deliberate dependent-build validation, and the measured full graph remains within the package job's budget.
 
 A test that crosses a package boundary belongs in the consuming package's graph through a declared development dependency; a test that exercises higher-layer behavior must live in that higher layer. Adding a new package or dependency therefore changes CI selection through the same manifest edit needed to build the code—there is no second domain map to update.

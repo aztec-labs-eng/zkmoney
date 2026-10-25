@@ -28,7 +28,7 @@ flowchart LR
 
 ## Pull request checks
 
-`ci.yml` runs a planner (`scripts/ci-plan.mjs`) that picks the suites a change needs from the pnpm package graph. The required check is `ci / gate`.
+`ci.yml` runs a planner (`scripts/ci-plan.mjs`) that picks the suites a change needs from the pnpm package graph. The required check is `ci / gate`. A pull request runs the smoke web E2E tier; pushes to long-lived branches, the merge queue, manual dispatches and the `ci-full` label run every suite ([CI test tiers](../ci-test-tiers.md#tiers)).
 
 For infrastructure, `ci-infra.yml` adds:
 

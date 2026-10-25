@@ -7,6 +7,8 @@ name: ci-draft
 #
 # The label is what runs CI on work in progress. Marking a PR ready for review stays a statement
 # that it IS ready to be reviewed.
+#
+# Adding `ci-full` dispatches ci.yml's full tier on a PR that already runs CI (docs/ci-test-tiers.md).
 
 on:
   pull_request:
@@ -20,7 +22,10 @@ permissions:
 jobs:
   toggle:
     name: ci-draft toggle
-    if: github.event.label.name == 'ci-draft' && github.event.pull_request.draft
+    if: >-
+      (github.event.label.name == 'ci-draft' && github.event.pull_request.draft) ||
+      (github.event.label.name == 'ci-full' && github.event.action == 'labeled' &&
+      (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -29,6 +34,8 @@ jobs:
           script: |
             const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
+            const labels = pr.labels.map((l) => l.name);
+            const tier = labels.includes('ci-full') ? 'full' : 'pr';
 
             // ci.yml fans out to every reusable suite and reports through `ci / gate`, so it is
             // the whole validation surface bar the standalone shards below.
@@ -46,6 +53,18 @@ jobs:
               },
             ];
             const ALL = [...ALWAYS, ...PATH_FILTERED.map((w) => w.file)];
+
+            if (context.payload.label.name === 'ci-full') {
+              if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+                core.setFailed('ci-full cannot dispatch onto a fork branch.');
+                return;
+              }
+              core.info(`Dispatching ci.yml (full tier) on ${pr.head.ref}`);
+              await github.rest.actions.createWorkflowDispatch({
+                owner, repo, workflow_id: 'ci.yml', ref: pr.head.ref, inputs: { tier: 'full' },
+              });
+              return;
+            }
 
             if (context.payload.action === 'unlabeled') {
               // By branch, not head SHA: a run dispatched before a later push carries the older
@@ -74,5 +93,6 @@ jobs:
             const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
             for (const workflow_id of selected) {
               core.info(`Dispatching ${workflow_id} on ${pr.head.ref}`);
-              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref });
+              const inputs = workflow_id === 'ci.yml' ? { tier } : undefined;
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref, inputs });
             }
