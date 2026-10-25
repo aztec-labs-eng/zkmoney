@@ -771,10 +771,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /**
    * Plan every batch and prove it. Each batch's selection, coordinates and commitment are saved
    * before its approval; the batches still to approve go first, so a refused prompt never waits
-   * behind proofs that ask nothing. With an `approvalPass`, every approval comes before any proof. Re-running it resumes: saved batches keep their ids, coordinates
-   * and commitments, and only funds no saved batch covers are planned anew. The minimum is the
-   * subsidy's, read fresh. New coordinates avoid every saved batch of this run, `reserved`, and
-   * the coordinates that the account's other runs saved (the `reservedCoordinates` option).
+   * behind proofs that ask nothing. With an `approvalPass`, every approval comes before any proof.
+   * Re-running it resumes: saved batches keep their ids, coordinates and commitments, and only
+   * funds no saved batch covers are planned anew. The minimum is the subsidy's, read fresh. New
+   * coordinates avoid every saved batch of this run, `reserved`, and the coordinates that the
+   * account's other runs saved (the `reservedCoordinates` option).
    */
   async prepareRemaining(
     opts: {
