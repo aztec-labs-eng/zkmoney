@@ -96,12 +96,6 @@ function declined(error: unknown): boolean {
   }
 }
 
-/**
- * An approval prompt that ended without an answer. A wrong passkey ends it the way a closed one
- * does. Its line is built when shown, so it names the approver as it stands then.
- */
-const approvalDeclined = Symbol("approval declined")
-
 function Named({ line: [before, name, after] }: { line: NamedLine }) {
   return (
     <>
@@ -251,17 +245,14 @@ export function BackupPasskeyPanel({
   pollMs?: number
 }) {
   const [busy, setBusy] = useState(false)
-  const [stepError, setStepError] = useState<string | typeof approvalDeclined>()
+  const [stepError, setStepError] = useState<{ error: unknown; approving: boolean }>()
   const [resume, setResume] = useState<{ wait?: FlowWait; error?: string; again: boolean }>()
   const [resumeRun, setResumeRun] = useState(0)
   const latest = useRef(record)
   latest.current = record
   const resuming = useRef<{ key: string; promise: Promise<FlowResult> }>(undefined)
 
-  const run = async (
-    step: () => Promise<unknown>,
-    lineFor: (err: unknown) => string | typeof approvalDeclined = errorLine,
-  ) => {
+  const run = async (step: () => Promise<unknown>, approving = false) => {
     setBusy(true)
     setStepError(undefined)
     try {
@@ -269,7 +260,7 @@ export function BackupPasskeyPanel({
     } catch (err) {
       if (alreadyShown(err)) return
       warnFailure("step failed", err)
-      setStepError(lineFor(err))
+      setStepError({ error: err, approving })
     } finally {
       setBusy(false)
     }
@@ -329,12 +320,16 @@ export function BackupPasskeyPanel({
   }, [again, pollMs, resumeRun])
 
   const checking = resumable && resume === undefined
-  const error =
-    stepError === approvalDeclined ? (
+  // Worded here so a declined approval names the approver as it stands. A wrong passkey ends the
+  // prompt the way a closed one does.
+  const stepLine =
+    stepError &&
+    (stepError.approving && declined(stepError.error) ? (
       <Named line={approveCopy.declined(approver)} />
     ) : (
-      stepError ?? resume?.error
-    )
+      errorLine(stepError.error)
+    ))
+  const error = stepLine ?? resume?.error
   const checkAgain = () => {
     setStepError(undefined)
     setResumeRun((n) => n + 1)
@@ -362,10 +357,7 @@ export function BackupPasskeyPanel({
           title={busy ? panelCopy.approving : approveCopy.button(approver)}
           isLoading={busy}
           onClick={() =>
-            run(
-              async () => signRotation(deps, record, await deps.prepare(record)),
-              (err) => (declined(err) ? approvalDeclined : errorLine(err)),
-            )
+            run(async () => signRotation(deps, record, await deps.prepare(record)), true)
           }
           testId="backup-approve"
         />
