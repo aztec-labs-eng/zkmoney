@@ -65,11 +65,13 @@ function recordState(store: BackupRotationStore) {
 /** Renders the panel over whatever the store holds, as the modal does. */
 function Host({
   deps,
+  approver,
   onCancelled,
   onFinished,
   pollMs,
 }: {
   deps: BackupFlowDeps
+  approver?: string
   onCancelled: () => void
   onFinished: () => void
   pollMs: number
@@ -80,6 +82,7 @@ function Host({
     <BackupPasskeyPanel
       record={record}
       deps={deps}
+      approver={approver}
       onCancelled={onCancelled}
       onFinished={onFinished}
       pollMs={pollMs}
@@ -107,10 +110,11 @@ async function mount(
   record: BackupRotationRecord,
   opts: Parameters<typeof makeFlowDeps>[0] = {},
   pollMs = 0,
+  approver?: string,
 ) {
   const made = makeFlowDeps(opts)
   await made.store.put(record)
-  return render(made, false, pollMs)
+  return render(made, false, pollMs, approver)
 }
 
 /** Flushes until the stored record reaches `phase`, or gives up after `cap` rounds. */
@@ -129,12 +133,18 @@ async function untilText(line: string, cap = 40) {
   }
 }
 
-async function render(made: Made, strict: boolean, pollMs = 0) {
+async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
   const host = (
-    <Host deps={made.deps} onCancelled={onCancelled} onFinished={onFinished} pollMs={pollMs} />
+    <Host
+      deps={made.deps}
+      approver={approver}
+      onCancelled={onCancelled}
+      onFinished={onFinished}
+      pollMs={pollMs}
+    />
   )
   await act(async () => {
     root.render(strict ? <StrictMode>{host}</StrictMode> : host)
@@ -208,10 +218,10 @@ describe("BackupPasskeyPanel", () => {
     const made = await mount(createdRecord())
     const { store, deps } = made
     expect(steps()).toEqual(["done", "current", "todo", "todo", "todo"])
-    expect(current()).toContain("Approve the change")
+    expect(current()).toContain("Approve with your current passkey")
     expect(button("Cancel")).toBeDefined()
 
-    await click("Continue")
+    await click("Approve with your current passkey")
     await untilPhase(store, "published")
     expect(deps.prepare).toHaveBeenCalledTimes(1)
     expect(deps.sign).toHaveBeenCalledTimes(1)
@@ -600,9 +610,52 @@ describe("BackupPasskeyPanel", () => {
     made.deps.sign = vi.fn(async () => {
       throw new Error("declined")
     })
-    await click("Continue")
+    await click("Approve with your current passkey")
     expect(errorText()).toBe("Could not check, try again")
     expect((await made.store.get(OWNER))?.phase).toBe("created")
+  })
+
+  it("names the passkey that approves, in the line under the step and on the button", async () => {
+    await mount(createdRecord(), {}, 0, "Security key")
+    expect(current()).toBe(
+      "2Approve with your current passkeyUse Security key (the one you signed in with). Only a passkey already on your account can add a new one.",
+    )
+    expect(container.querySelector('[aria-current="step"] b')?.textContent).toBe("Security key")
+    expect(button("Approve with Security key")).toBeDefined()
+  })
+
+  it("says to use the passkey signed in with where its name is not known", async () => {
+    await mount(createdRecord())
+    expect(current()).toContain(
+      "Use the passkey you signed in with. Only a passkey already on your account can add a new one.",
+    )
+    expect(container.querySelector('[aria-current="step"] b')).toBeNull()
+  })
+
+  it("names the approving passkey when the approval prompt ends without it", async () => {
+    const made = await mount(createdRecord(), {}, 0, "Security key")
+    made.deps.sign = vi.fn(async () => {
+      throw new DOMException("closed", "NotAllowedError")
+    })
+    await click("Approve with Security key")
+    expect(errorText()).toBe(
+      "Use Security key, the passkey you signed in with. The new backup can't approve itself.",
+    )
+    expect(container.querySelector('[data-testid="backup-error"] b')?.textContent).toBe(
+      "Security key",
+    )
+    expect((await made.store.get(OWNER))?.phase).toBe("created")
+    await act(async () => root.unmount())
+    container.remove()
+
+    const unnamed = await mount(createdRecord())
+    unnamed.deps.sign = vi.fn(async () => {
+      throw new DOMException("closed", "NotAllowedError")
+    })
+    await click("Approve with your current passkey")
+    expect(errorText()).toBe(
+      "Use the passkey you signed in with. The new backup can't approve itself.",
+    )
   })
 
   it("drops a finished record on Done", async () => {

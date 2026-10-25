@@ -23,6 +23,7 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { BackupStepError, LeftoverPasskeyError } from "./backupPasskeyAdd"
 import {
+  approveCopy,
   attentionCopy,
   entryCopy,
   fundCopy,
@@ -30,6 +31,7 @@ import {
   rotationSteps,
   stepDetail,
   stepIndex,
+  type NamedLine,
 } from "./backupPasskeyCopy"
 import type { BackupFlowDeps } from "./backupPasskeyRuntime"
 import "./backupPasskey.css"
@@ -82,12 +84,34 @@ function failureLine(error: unknown): string {
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong
   if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
+  return declined(error) ? panelCopy.declined : panelCopy.unverifiable
+}
+
+function declined(error: unknown): boolean {
   try {
-    if (isPasskeyCancelled(error)) return panelCopy.declined
+    return isPasskeyCancelled(error)
   } catch {
     // An error whose fields throw when read is still a failure.
+    return false
   }
-  return panelCopy.unverifiable
+}
+
+/**
+ * What a failed approval says. A wrong passkey ends the prompt the way a closed one does, so both
+ * name the passkey that can approve.
+ */
+function approveErrorLine(error: unknown, approver?: string): React.ReactNode {
+  return declined(error) ? <Named line={approveCopy.declined(approver)} /> : errorLine(error)
+}
+
+function Named({ line: [before, name, after] }: { line: NamedLine }) {
+  return (
+    <>
+      {before}
+      {name && <b>{name}</b>}
+      {after}
+    </>
+  )
 }
 
 /** A refusal the record already shows: the step ran elsewhere, or the attempt is gone. */
@@ -105,10 +129,11 @@ const resumeKey = (record: BackupRotationRecord) =>
     ...record.fundings.map((funding) => `${funding.localId}:${funding.outcome}`),
   ].join("|")
 
-function Steps({ record }: { record: BackupRotationRecord }) {
+function Steps({ record, approver }: { record: BackupRotationRecord; approver?: string }) {
   const current =
     record.phase === "attention" || record.phase === "conflict" ? -1 : stepIndex(record)
-  const detail = stepDetail(record)
+  const detail =
+    record.phase === "created" ? <Named line={approveCopy.detail(approver)} /> : stepDetail(record)
   return (
     <ol className="ww-backup__steps" aria-label="Backup passkey steps">
       {rotationSteps.map((label, i) => {
@@ -213,26 +238,32 @@ function SecondaryButton({
 export function BackupPasskeyPanel({
   record,
   deps,
+  approver,
   onCancelled,
   onFinished,
   pollMs = RESUME_POLL_MS,
 }: {
   record: BackupRotationRecord
   deps: BackupFlowDeps
+  /** The passkey that approves the add, as the key list names it; unnamed where it is not known. */
+  approver?: string
   /** The attempt was dropped; the caller shows the leftover-passkey line. */
   onCancelled: () => void
   onFinished: () => void
   pollMs?: number
 }) {
   const [busy, setBusy] = useState(false)
-  const [stepError, setStepError] = useState<string>()
+  const [stepError, setStepError] = useState<React.ReactNode>()
   const [resume, setResume] = useState<{ wait?: FlowWait; error?: string; again: boolean }>()
   const [resumeRun, setResumeRun] = useState(0)
   const latest = useRef(record)
   latest.current = record
   const resuming = useRef<{ key: string; promise: Promise<FlowResult> }>(undefined)
 
-  const run = async (step: () => Promise<unknown>) => {
+  const run = async (
+    step: () => Promise<unknown>,
+    lineFor: (err: unknown) => React.ReactNode = errorLine,
+  ) => {
     setBusy(true)
     setStepError(undefined)
     try {
@@ -240,7 +271,7 @@ export function BackupPasskeyPanel({
     } catch (err) {
       if (alreadyShown(err)) return
       warnFailure("step failed", err)
-      setStepError(errorLine(err))
+      setStepError(lineFor(err))
     } finally {
       setBusy(false)
     }
@@ -325,9 +356,14 @@ export function BackupPasskeyPanel({
     body = (
       <div className="ww-backup__actions">
         <PrimaryGradientButton
-          title={busy ? panelCopy.approving : panelCopy.approve}
+          title={busy ? panelCopy.approving : approveCopy.button(approver)}
           isLoading={busy}
-          onClick={() => run(async () => signRotation(deps, record, await deps.prepare(record)))}
+          onClick={() =>
+            run(
+              async () => signRotation(deps, record, await deps.prepare(record)),
+              (err) => approveErrorLine(err, approver),
+            )
+          }
           testId="backup-approve"
         />
         <SecondaryButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
@@ -460,7 +496,7 @@ export function BackupPasskeyPanel({
   return (
     <section className="ww-contacts__section ww-backup" data-testid="backup-panel">
       <span className="ww-contacts__label">Backup passkey</span>
-      <Steps record={record} />
+      <Steps record={record} approver={approver} />
       <p
         className="ww-search__error ww-backup__error"
         aria-live="assertive"
