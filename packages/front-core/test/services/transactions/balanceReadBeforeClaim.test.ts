@@ -1,6 +1,6 @@
 /**
  * Home counts a stored Savings claim as arriving until its destination's balance was read after the
- * claim's `storedAt`. A read that began before the claim must not look like one that holds it.
+ * claim's `storedAt`. A read that resolved before the claim must not look like one that holds it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
@@ -31,7 +31,7 @@ describe("a balance read in flight across a claim", () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it("is stamped with when its read began", async () => {
+  it("is stamped with when its read resolved, not when it was stored", async () => {
     vi.setSystemTime(1_000)
     let shares = 6n * E18
     const read = deferred()
@@ -46,9 +46,10 @@ describe("a balance read in flight across a claim", () => {
         listIncoming: async () => [],
         readSnapshot: async () => {
           const balances = { "0xtok": 0n, [SHARES]: shares }
+          const readAt = { "0xtok": Date.now(), [SHARES]: Date.now() }
           read.resolve()
           await release.promise
-          return { events: [], balances, anchorBlock: 100 }
+          return { events: [], balances, readAt, anchorBlock: 100 }
         },
         readBalanceSnapshot: async () => ({
           balances: { "0xtok": 0n, [SHARES]: shares },
@@ -82,7 +83,7 @@ describe("a balance read in flight across a claim", () => {
     const record = storage.list().find((r) => r.tokenAddress === SHARES)!
     expect(BigInt(record.balance)).toBe(6n * E18)
     // What useAsset and useSavingsContext report as the read time.
-    expect(record.readAt ?? record.updatedAt).toBeLessThan(storedAt)
+    expect(record.readAt ?? record.updatedAt).toBe(1_000)
     coordinator.stop()
   })
 })
