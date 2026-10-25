@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
+import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 
@@ -20,24 +20,31 @@ vi.mock("../../src/services/migrationDeposit.js", () => ({
     recipientCommitment: `0x${String(day * 1000 + nonce).padStart(64, "0")}`,
     sharedSecret: BigInt(day * 1000 + nonce),
   }),
-  migrationDirectAnnouncementCalls: async () => [],
+  migrationDirectAnnouncementCalls: async (_c: unknown, _day: number, nonce: number) => [{ nonce }],
 }))
 vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
   broadcastL1Operation: () => ({ request: async () => ({ calls: [] }) }),
 }))
 vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", () => ({
-  buildClaimSponsorPayload: async () => ({}),
+  buildClaimSponsorPayload: async ({ innerCalls }: { innerCalls: unknown[] }) => ({ innerCalls }),
 }))
 vi.mock("../../src/feePaymentMethod/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
 
-const { FrozenMetadataMigrationSource } = await import(
-  "../../src/services/FrozenMetadataMigrationSource.js"
+const {
+  FrozenMetadataMigrationSource,
+  MAX_MIGRATION_RESENDS,
+  MIGRATION_RESEND_AFTER_MS,
+  MigrationSubsidyNotReadyError,
+} = await import("../../src/services/FrozenMetadataMigrationSource.js")
+const { ApprovalNeededError, MigrationHaltedError } = await import(
+  "../../src/services/metadataMigration.js"
 )
-const { ApprovalNeededError } = await import("../../src/services/metadataMigration.js")
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
+/** The hash of the fixture's `n`th send. */
+const hash = (n: number) => `0x${String(n).padStart(64, "0")}`
 const ROUTE = {
   executor: addr("e1"),
   subsidy: addr("5b"),
@@ -88,14 +95,21 @@ function fixture(
   })
   const sendTx = vi.fn(
     async (_payload: unknown, opts: { onTxHash(hash: string): Promise<void> }) => {
-      await opts.onTxHash(`0x${String(sendTx.mock.calls.length).padStart(64, "0")}`)
+      await opts.onTxHash(hash(sendTx.mock.calls.length))
     },
   )
-  const receipt = vi.fn(async () => ({ executionResult: TxExecutionResult.SUCCESS }))
+  const receipt = vi.fn(
+    async (_hash: {
+      toString(): string
+    }): Promise<{ status?: TxStatus; executionResult?: TxExecutionResult }> => ({
+      executionResult: TxExecutionResult.SUCCESS,
+    }),
+  )
   const runtime = {
     identity: "frozen",
     migration: ROUTE,
     minimumMigratedAmount: async () => 3n,
+    assertMigrationReady: vi.fn(async () => {}),
     validate: async () => {},
     candidates: vi.fn(async () => ({
       maxNotesPerBatch: 2,
@@ -129,8 +143,38 @@ function fixture(
     },
   } as never
   const make = () => new FrozenMetadataMigrationSource(options)
-  return { make, saved, order, build, sendTx, receipt, runtime, spent, candidates }
+  /**
+   * The first `times` sends of each batch drawn with a nonce in `nonces` save their hash, then fail
+   * with `failed` as their receipt.
+   */
+  const fail = (
+    nonces: number[],
+    failed: { status?: TxStatus; executionResult?: TxExecutionResult },
+    times = Infinity,
+  ) => {
+    const left = new Map(nonces.map((nonce) => [nonce, times]))
+    const hashes = new Set<string>()
+    receipt.mockImplementation(async (tx) =>
+      hashes.has(tx.toString()) ? failed : { executionResult: TxExecutionResult.SUCCESS },
+    )
+    sendTx.mockImplementation(async (payload, opts) => {
+      const tx = hash(sendTx.mock.calls.length)
+      const nonce = (payload as { innerCalls: { nonce?: number }[] }).innerCalls[0]?.nonce ?? 0
+      const failing = (left.get(nonce) ?? 0) > 0
+      if (failing) {
+        left.set(nonce, left.get(nonce)! - 1)
+        hashes.add(tx)
+      }
+      await opts.onTxHash(tx)
+      if (failing) throw new Error(`Transaction ${tx} failed`)
+    })
+  }
+  return { make, saved, order, build, sendTx, receipt, runtime, spent, candidates, fail }
 }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 beforeEach(() => {
   chain.draws = []
@@ -305,7 +349,7 @@ describe("sending the planned batches", () => {
       ...f.saved.get("remaining-0")!,
       broadcastTx: `0x${"0a".repeat(32)}`,
     })
-    f.receipt.mockResolvedValue({ executionResult: undefined } as never)
+    f.receipt.mockResolvedValue({ status: TxStatus.DROPPED })
     f.spent.add("a")
 
     await f.make().recoverRemaining()
@@ -314,6 +358,135 @@ describe("sending the planned batches", () => {
     expect(f.saved.get("remaining-1")!.broadcastTx).toBeDefined()
   })
 
+  it.each([
+    ["reverted", { executionResult: TxExecutionResult.REVERTED }],
+    ["dropped", { status: TxStatus.DROPPED }],
+  ])(
+    "sends the batches after a %s carrier, then that carrier again, in one pass",
+    async (_, failed) => {
+      const f = fixture()
+      const source = f.make()
+      await source.prepareRemaining()
+      f.fail([2], failed, 1)
+
+      await source.recoverRemaining()
+
+      expect(f.sendTx).toHaveBeenCalledTimes(4)
+      expect(f.build).toHaveBeenCalledTimes(3)
+      expect(f.saved.get("remaining-1")).toMatchObject({ broadcastTx: hash(4), resends: 1 })
+      expect(f.saved.get("remaining-2")!.broadcastTx).toBe(hash(3))
+    },
+  )
+
+  it("sends every other batch in one pass while two carriers fail every send, then stops for the user", async () => {
+    const f = fixture()
+    const source = f.make()
+    await source.prepareRemaining()
+    f.fail([1, 2], { executionResult: TxExecutionResult.REVERTED })
+
+    await expect(source.recoverRemaining()).rejects.toMatchObject({ halt: "reverted" })
+
+    expect(f.saved.get("remaining-2")!.broadcastTx).toBe(hash(3))
+    expect(f.saved.get("remaining-0")).toMatchObject({ resends: MAX_MIGRATION_RESENDS })
+    expect(f.saved.get("remaining-1")).toMatchObject({ resends: MAX_MIGRATION_RESENDS })
+    expect(f.sendTx).toHaveBeenCalledTimes(3 + 2 * MAX_MIGRATION_RESENDS)
+    await expect(source.reconcileRemaining()).rejects.toBeInstanceOf(MigrationHaltedError)
+    expect(f.sendTx).toHaveBeenCalledTimes(3 + 2 * MAX_MIGRATION_RESENDS)
+  })
+
+  it("sends no failed carrier again while a later one is not yet included", async () => {
+    const f = fixture([deposit("a"), deposit("b")])
+    const source = f.make()
+    await source.prepareRemaining()
+    await source.recoverRemaining()
+    f.receipt.mockImplementation(async (tx) =>
+      tx.toString() === hash(1) ? { status: TxStatus.DROPPED } : { executionResult: undefined },
+    )
+
+    await source.reconcileRemaining()
+
+    expect(f.sendTx).toHaveBeenCalledTimes(2)
+  })
+
+  it("waits for a carrier a reorg returned to the pool, then sends again the one it dropped", async () => {
+    const f = fixture()
+    const source = f.make()
+    await source.prepareRemaining()
+    await source.recoverRemaining()
+    // A prune returns the first carrier to the pool and drops the second, sent on top of it.
+    const pruned = new Map<string, { status: TxStatus }>([
+      [hash(1), { status: TxStatus.PENDING }],
+      [hash(2), { status: TxStatus.DROPPED }],
+    ])
+    f.receipt.mockImplementation(
+      async (tx) => pruned.get(tx.toString()) ?? { executionResult: TxExecutionResult.SUCCESS },
+    )
+
+    await source.recoverRemaining()
+    await source.reconcileRemaining()
+    expect(f.sendTx).toHaveBeenCalledTimes(3)
+
+    pruned.delete(hash(1))
+    await source.reconcileRemaining()
+
+    expect(f.sendTx).toHaveBeenCalledTimes(4)
+    expect(f.saved.get("remaining-0")!.broadcastTx).toBe(hash(1))
+    expect(f.saved.get("remaining-1")).toMatchObject({ broadcastTx: hash(4), resends: 1 })
+    expect(f.saved.get("remaining-2")!.broadcastTx).toBe(hash(3))
+  })
+
+  it("sends nothing while a refunded batch's replacement carrier is not yet included", async () => {
+    const f = fixture()
+    const source = f.make()
+    await source.prepareRemaining()
+    const replacement = `0x${"0b".repeat(32)}`
+    f.saved.set("remaining-0", { ...f.saved.get("remaining-0")!, broadcastTx: replacement })
+    f.saved.set("remaining-1", { ...f.saved.get("remaining-1")!, broadcastTx: hash(9) })
+    f.spent.add("a")
+    f.receipt.mockImplementation(async (tx) =>
+      tx.toString() === replacement
+        ? { status: TxStatus.PENDING }
+        : { executionResult: TxExecutionResult.REVERTED },
+    )
+
+    await source.recoverRemaining()
+    await source.reconcileRemaining()
+
+    expect(f.saved.get("remaining-0")).toMatchObject({ refunded: true })
+    expect(f.sendTx).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [0, "recoverRemaining"],
+    [1, "recoverRemaining"],
+    [0, "reconcileRemaining"],
+    [1, "reconcileRemaining"],
+  ] as const)(
+    "stops for the user on batch %i's failed carrier with no send left while the subsidy holds up the other (%s)",
+    async (failedIndex, pass) => {
+      const f = fixture([deposit("a"), deposit("b")])
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000)
+      const source = f.make()
+      await source.prepareRemaining()
+      await source.recoverRemaining()
+      const failed = `remaining-${failedIndex}`
+      f.saved.set(failed, { ...f.saved.get(failed)!, resends: MAX_MIGRATION_RESENDS })
+      f.receipt.mockImplementation(async (tx) => ({
+        executionResult:
+          tx.toString() === f.saved.get(failed)!.broadcastTx
+            ? TxExecutionResult.REVERTED
+            : TxExecutionResult.SUCCESS,
+      }))
+      f.runtime.assertMigrationReady.mockRejectedValue(
+        new MigrationSubsidyNotReadyError(["The price feed answer is stale"]),
+      )
+      now.mockReturnValue(1_000 + MIGRATION_RESEND_AFTER_MS)
+
+      await expect(source[pass]()).rejects.toMatchObject({ halt: "reverted" })
+      expect(f.sendTx).toHaveBeenCalledTimes(2)
+    },
+  )
+
   it("never plans a batch itself: uncovered funds wait for the user's approval", async () => {
     const f = fixture([deposit("late")])
 
@@ -321,6 +494,24 @@ describe("sending the planned batches", () => {
 
     expect(f.build).not.toHaveBeenCalled()
     expect(f.saved.size).toBe(0)
+  })
+
+  it("stops once cancelled while a failed send's receipt is read", async () => {
+    const f = fixture([deposit("a"), deposit("b")])
+    const source = f.make()
+    await source.prepareRemaining()
+    const cancel = new AbortController()
+    f.sendTx.mockImplementationOnce(async (_payload, opts) => {
+      await opts.onTxHash(hash(1))
+      throw new Error("Timeout awaiting isMined")
+    })
+    f.receipt.mockImplementation(async () => {
+      cancel.abort()
+      return { executionResult: undefined }
+    })
+
+    await expect(source.recoverRemaining(cancel.signal)).rejects.toThrow()
+    expect(f.sendTx).toHaveBeenCalledOnce()
   })
 
   it("records no hash, so submits nothing, once cancelled while a batch is proven", async () => {
@@ -416,14 +607,21 @@ describe("reconciling sent batches", () => {
     expect(f.sendTx).toHaveBeenCalledTimes(sends)
   })
 
-  it("reports a reverted carrier whose refund never executed", async () => {
+  it("sends a reverted carrier again from the background reconcile, with its saved proof", async () => {
     const f = fixture([deposit("a")])
     const source = f.make()
     await source.prepareRemaining()
     await source.recoverRemaining()
-    f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.REVERTED })
+    f.receipt.mockImplementation(async (tx) => ({
+      executionResult:
+        tx.toString() === hash(1) ? TxExecutionResult.REVERTED : TxExecutionResult.SUCCESS,
+    }))
 
-    await expect(source.reconcileRemaining()).rejects.toThrow("reverted")
+    await source.reconcileRemaining()
+
+    expect(f.sendTx).toHaveBeenCalledTimes(2)
+    expect(f.build).toHaveBeenCalledTimes(1)
+    expect(f.saved.get("remaining-0")).toMatchObject({ broadcastTx: hash(2), resends: 1 })
   })
 })
 

@@ -91,7 +91,6 @@ function fixture() {
     hash: zeroHash as Hex,
     registry: destination.metadataRegistry,
     bootstrapSpent: false,
-    included: false,
     nonce: 0n,
   }
   const readContract = vi.fn(
@@ -157,10 +156,11 @@ function fixture() {
         },
       })),
       findLeavesIndexes: async () => [state.bootstrapSpent ? { index: 1n } : undefined],
-      getTxReceipt: async () =>
-        state.included
-          ? { status: TxStatus.PROVEN, executionResult: TxExecutionResult.SUCCESS }
-          : { status: TxStatus.DROPPED },
+      // A send resolves once its transaction is included.
+      getTxReceipt: async () => ({
+        status: TxStatus.PROVEN,
+        executionResult: TxExecutionResult.SUCCESS,
+      }),
     },
     sendTx: vi.fn(async (payload, options) => {
       await options.onTxHash(field(80 + sends.length))
