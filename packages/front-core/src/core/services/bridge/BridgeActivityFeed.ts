@@ -69,7 +69,6 @@ export class ActivityFeed {
   private unsubProcessing: (() => void) | null = null
   private upgrades: UpgradeActivity | null = null
   private unsubUpgrades: (() => void) | null = null
-  private upgradeFunders: ReadonlyMap<string, string> = new Map()
   /** Fires when a deposit hidden behind its own withdrawal has sat long enough to need the user. */
   private wake: ReturnType<typeof setTimeout> | null = null
 
@@ -130,12 +129,8 @@ export class ActivityFeed {
 
   /** Deposits no run of this device covers, once its runs are read, so none is listed twice. */
   private chainUpgrades(): UpgradeBatchItem[] {
-    if (this.upgradeFunders.size === 0 || (this.upgrades && !this.upgrades.loaded())) return []
-    return chainUpgradeBatches(
-      this.sipaDeposits.list(),
-      this.upgradeFunders,
-      this.upgrades?.recipients() ?? new Set(),
-    )
+    if (this.upgrades && !this.upgrades.loaded()) return []
+    return chainUpgradeBatches(this.sipaDeposits.list(), this.upgrades?.recipients() ?? new Set())
   }
 
   /**
@@ -172,12 +167,6 @@ export class ActivityFeed {
     this.unsubUpgrades = null
     this.upgrades = source
     if (this.changedListeners.size > 0) this.ensureSubscribed()
-    this.emit()
-  }
-
-  /** Attach the retired executors whose payouts list as upgrade batches (`upgradeFunders`). */
-  setUpgradeFunders(funders: ReadonlyMap<string, string>): void {
-    this.upgradeFunders = funders
     this.emit()
   }
 

@@ -246,18 +246,18 @@ describe("ActivityFeed across rows", () => {
     expect(ActivityFeed.get(sipaDeposits).list()).toHaveLength(1)
   })
 
-  describe("with retired upgrade funders", () => {
-    const EXECUTOR = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Address
-    const SIPA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
-    const funders = new Map([[EXECUTOR, "chain-upgrade/0xportal"]])
+  describe("with direct migration deposits", () => {
+    const KEY = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
+    const SIPA = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Address
 
-    async function fundedFeed() {
+    async function directFeed() {
       const sipaDeposits = makeStore()
       await sipaDeposits.upsert(
-        SIPA,
-        { phase: "claimed", fundingFromAddress: EXECUTOR },
+        KEY,
+        { phase: "claimed", direct: { recipientCommitment: `0x${"ab".repeat(32)}` } },
         sipaFallback(300),
       )
+      await sipaDeposits.upsert(SIPA, { phase: "claimed" }, sipaFallback(200))
       return ActivityFeed.get(sipaDeposits)
     }
 
@@ -272,20 +272,18 @@ describe("ActivityFeed across rows", () => {
     const batches = (feed: ActivityFeed) =>
       feed.list().flatMap((item) => (item.kind === "upgrade.batch" ? [item.batch] : []))
 
-    it("lists a deposit a retired executor funded as an upgrade batch", async () => {
-      const feed = await fundedFeed()
-      feed.setUpgradeFunders(funders)
-      expect(batches(feed).map((b) => [b.run, b.recipient])).toEqual([
-        ["chain-upgrade/0xportal", SIPA],
+    it("lists a direct deposit as an upgrade batch, and a SIPA deposit as itself", async () => {
+      const feed = await directFeed()
+      expect(batches(feed).map((b) => [b.run, b.recipient, b.inferred])).toEqual([
+        ["chain-upgrade", KEY, true],
       ])
     })
 
     it("waits for this device's runs, and leaves them the deposits they pay", async () => {
-      const feed = await fundedFeed()
-      feed.setUpgradeFunders(funders)
+      const feed = await directFeed()
       feed.setUpgradeSource(upgrades(false))
       expect(batches(feed)).toEqual([])
-      feed.setUpgradeSource(upgrades(true, [SIPA]))
+      feed.setUpgradeSource(upgrades(true, [KEY.toLowerCase()]))
       expect(batches(feed)).toEqual([])
       feed.setUpgradeSource(upgrades(true))
       expect(batches(feed)).toHaveLength(1)
