@@ -14,11 +14,13 @@ export interface OldVersionRefund {
   l2TxHash: string
   /** Set once the portal ran it. */
   l1TxHash?: string
+  /** Its broadcast was dropped or reverted on L2, so it never runs and its funds stay to retry. */
+  dropped?: boolean
 }
 
 /**
- * Old-version funds sent to an L1 address from zk.money. It is `sending` until the portal ran every
- * refund, then `done`.
+ * Old-version funds sent to an L1 address from zk.money. It is `sending` until its run sent its last
+ * refund and the portal ran or L2 dropped each one, then `done`, or `failed` when none ran.
  */
 export interface OldVersionWithdrawal {
   id: string
@@ -29,7 +31,9 @@ export interface OldVersionWithdrawal {
   /** The L1 block the run began at: no refund ran before it. */
   fromBlock: string
   refunds: OldVersionRefund[]
-  phase: "sending" | "done"
+  /** The run sent its last refund, or stopped: no refund joins the record after this. */
+  allSent?: boolean
+  phase: "sending" | "done" | "failed"
 }
 
 /** The withdrawals this front made from old versions. Strict: a sent refund must be durable. */
@@ -51,5 +55,13 @@ export class OldVersionWithdrawalStorage extends RecordStorage<OldVersionWithdra
 
   put(record: OldVersionWithdrawal): Promise<OldVersionWithdrawal> {
     return this.setRecord(record.id, record)
+  }
+
+  /** Changes the latest copy of `id`, so a run and a check that write at once both land. */
+  update(
+    id: string,
+    change: (record: OldVersionWithdrawal) => OldVersionWithdrawal,
+  ): Promise<OldVersionWithdrawal | null> {
+    return this.updateRecord(id, (current) => current && change(current))
   }
 }

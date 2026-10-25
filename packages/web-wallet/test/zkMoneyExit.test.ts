@@ -32,6 +32,12 @@ vi.mock("../src/features/withdraw/oldVersionWithdrawals", () => ({
     list: () => m.pending,
     put: async (record: Record) => {
       m.saved.push(record)
+      return record
+    },
+    update: async (_id: string, change: (record: Record) => Record) => {
+      const next = change(m.saved.at(-1)!)
+      m.saved.push(next)
+      return next
     },
   }),
   pendingRefundIds: (records: Record[]) =>
@@ -112,9 +118,10 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     // Safe to close only once every refund is broadcast.
     expect(m.order).toEqual(["preparing", "register", "refund m", "refund s", "sending"])
     expect(main.frozen.refundTo).toHaveBeenCalledWith(TO, TIP, expect.anything())
-    expect(m.saved.map((r) => r.refunds.length)).toEqual([1, 2])
+    expect(m.saved.map((r) => r.refunds.length)).toEqual([1, 2, 2])
     expect(m.saved.at(-1)).toMatchObject({
       phase: "sending",
+      allSent: true,
       feeUsd: String(TIP + 2n * TIP),
       refunds: [
         { ids: ["m0"], usd: String(2n * TIP) },

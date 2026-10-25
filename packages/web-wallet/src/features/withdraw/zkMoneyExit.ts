@@ -82,6 +82,8 @@ async function settled(id: string) {
   for (const end = Date.now() + CONFIRM_TIMEOUT_MS; ; await pause(POLL_MS)) {
     const record = await settleOldVersionWithdrawal(id)
     if (record?.phase === "done") return record
+    if (record?.phase === "failed")
+      throw new Error("Your withdrawal didn't go through. Nothing moved.")
     if (Date.now() > end)
       throw new Error(
         "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
@@ -118,7 +120,7 @@ export function zkMoneyExit(): ZkMoneyExit {
       if (sources[0]) await register(sources[0])
       const records = getOldVersionWithdrawalStore()
       const skip = await inFlight()
-      let record: OldVersionWithdrawal = {
+      const base: OldVersionWithdrawal = {
         id: crypto.randomUUID(),
         startTime: Date.now(),
         to,
@@ -127,41 +129,49 @@ export function zkMoneyExit(): ZkMoneyExit {
         refunds: [],
         phase: "sending",
       }
+      let sent = 0
       let left = 0n
-      // Main first, then Savings, which pays out its own token.
-      for (const ws of [
-        ...sources.filter((s) => !s.savings),
-        ...sources.filter((s) => s.savings),
-      ]) {
-        const result = await (
-          await openSource(ws)
-        ).refundTo(to, WITHDRAW_RELAYER_TIP, {
-          skip,
-          onSent: async ({ ids, amount, txHash }) => {
-            record = {
-              ...record,
-              feeUsd: String(BigInt(record.feeUsd) + usd(ws, WITHDRAW_RELAYER_TIP)),
-              refunds: [
-                ...record.refunds,
-                {
-                  portal: ws.source.portal,
-                  ids,
-                  usd: String(usd(ws, amount - WITHDRAW_RELAYER_TIP)),
-                  l2TxHash: txHash,
-                },
-              ],
-            }
-            await records.put(record)
-            await notifyOldVersionWithdrawal(record)
-          },
-        })
-        left += usd(ws, result.stranded + result.waiting)
+      try {
+        // Main first, then Savings, which pays out its own token.
+        for (const ws of [
+          ...sources.filter((s) => !s.savings),
+          ...sources.filter((s) => s.savings),
+        ]) {
+          const result = await (
+            await openSource(ws)
+          ).refundTo(to, WITHDRAW_RELAYER_TIP, {
+            skip,
+            onSent: async ({ ids, amount, txHash }) => {
+              const add = (record: OldVersionWithdrawal): OldVersionWithdrawal => ({
+                ...record,
+                feeUsd: String(BigInt(record.feeUsd) + usd(ws, WITHDRAW_RELAYER_TIP)),
+                refunds: [
+                  ...record.refunds,
+                  {
+                    portal: ws.source.portal,
+                    ids,
+                    usd: String(usd(ws, amount - WITHDRAW_RELAYER_TIP)),
+                    l2TxHash: txHash,
+                  },
+                ],
+              })
+              const saved = sent++
+                ? await records.update(base.id, add)
+                : await records.put(add(base))
+              if (saved) await notifyOldVersionWithdrawal(saved)
+            },
+          })
+          left += usd(ws, result.stranded + result.waiting)
+        }
+      } finally {
+        // A stopped run sends no more, so its record can end once its refunds do.
+        if (sent) await records.update(base.id, (record) => ({ ...record, allSent: true }))
       }
-      if (!record.refunds.length)
+      if (!sent)
         throw new Error("Nothing is left to send. A withdrawal on its way shows in Activity.")
       // Every refund is broadcast, so closing the app now loses nothing.
       onStage("sending")
-      const done = await settled(record.id)
+      const done = await settled(base.id)
       const hash = done.refunds.at(-1)?.l1TxHash as Hex | undefined
       return { sent: withdrawalSent(done), left, ...(hash ? { hash } : {}) }
     },

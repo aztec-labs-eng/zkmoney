@@ -125,6 +125,8 @@ export function OldVersionWithdrawScreen() {
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
   const fee = quote && quote.tips.main + shareUsd(quote.tips.savings)
   const moving = quote && quote.moving.main + shareUsd(quote.moving.savings)
+  // Each refund's dollar figure is saved, so Savings waits for a real share price.
+  const priced = !quote?.moving.savings || sharePrice !== undefined
   const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
     source.savings ? shareUsd(amount) : amount
   const home = () => navigate("/")
@@ -334,7 +336,7 @@ export function OldVersionWithdrawScreen() {
       <ZkReview
         to={to}
         amount={moving ?? total}
-        fee={refundable && moving ? fee : undefined}
+        fee={refundable && moving && priced ? fee : undefined}
         status={status ?? (moving === 0n ? "Nothing to send yet" : undefined)}
         failed={unread || feeFailed}
         signing={signing}

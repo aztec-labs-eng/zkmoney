@@ -15,6 +15,11 @@ vi.mock("@obsidion/front-core", () => ({
       m.records.set(record.id, record)
       return record
     }
+    update = async (id: string, change: (record: unknown) => unknown) => {
+      const next = change(m.records.get(id))
+      m.records.set(id, next)
+      return next
+    }
   },
   AppNotificationStore: { get: () => ({ load: async () => {}, upsert: m.upsert }) },
   useCachedRecords: () => ({ records: [], hydrated: true }),
@@ -42,6 +47,7 @@ const record = {
   to: TO,
   feeUsd: String(2n * 10n ** 17n),
   fromBlock: "10",
+  allSent: true,
   phase: "sending",
   refunds: [
     { portal: "0xold", ids: ["a"], usd: String(1965n * 10n ** 16n), l2TxHash: "0x01" },
@@ -77,5 +83,30 @@ describe("following a withdrawal of old-version funds", () => {
         target: { type: "withdraw.oldVersion", id: "w1" },
       }),
     )
+  })
+
+  it("ends a withdrawal whose broadcasts L2 dropped as failed, freeing its funds", async () => {
+    const dropped = async () => "dropped" as const
+    expect(await settleOldVersionWithdrawal("w1", dropped)).toMatchObject({
+      phase: "failed",
+      refunds: [{ dropped: true }, { dropped: true }],
+    })
+    expect(m.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Withdrawal didn't go through", severity: "error" }),
+    )
+  })
+
+  it("keeps a refund the run adds during a check, and stays pending until the run sent its last", async () => {
+    m.ran.set("0xaaa", "a")
+    m.ran.set("0xbbb", "b")
+    m.records.set("w1", { ...record, allSent: false })
+    const settling = settleOldVersionWithdrawal("w1")
+    // The run sends a third refund while the check reads L1.
+    const third = { portal: "0xold", ids: ["d"], usd: "1", l2TxHash: "0x03" }
+    m.records.set("w1", { ...record, allSent: false, refunds: [...record.refunds, third] })
+    expect(await settling).toMatchObject({
+      phase: "sending",
+      refunds: [{ l1TxHash: "0xaaa" }, { l1TxHash: "0xbbb" }, { ids: ["d"] }],
+    })
   })
 })
