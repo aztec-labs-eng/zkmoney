@@ -27,8 +27,10 @@ import {
   readDepositSIPAImplementation,
   resolveSipaAddress,
   SELF_BROADCAST_RESWEEPABLE,
+  SipaNameUndepositableError,
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
 
@@ -107,6 +109,14 @@ export class RequestDecimalsMismatchError extends Error {
   }
 }
 
+/** The requester's tag is still on a retired rollup, so nothing can deposit to it yet. */
+export class RequesterNotUpgradedError extends Error {
+  constructor(readonly tag: string) {
+    super(recipientNotUpgradedCopy.title(tag))
+    this.name = "RequesterNotUpgradedError"
+  }
+}
+
 export async function resolveAccountlessRequest(
   packet: RequestInlinePacket,
   deps: {
@@ -166,6 +176,7 @@ export async function resolveAccountlessRequest(
     sipaAddress = undefined
   if (!sipaAddress) {
     // A CCIP address is derived from the live tag, so an unresolvable tag has no payee at all.
+    if (pin.notUpgraded) throw new RequesterNotUpgradedError(packet.requesterTag)
     if (pin.error) throw new Error(pin.error)
     sipaAddress = await resolveSipaViaCcip(packet, deps)
     deployment = "active"
@@ -236,6 +247,10 @@ async function resolveSipaViaCcip(
       resolveSipaAddress(deps.publicClient, sipaResolver, `${packet.requesterTag}.${ensDomain}`),
       deadline,
     ])
+  } catch (e) {
+    if (e instanceof SipaNameUndepositableError)
+      throw new RequesterNotUpgradedError(packet.requesterTag)
+    throw e
   } finally {
     clearTimeout(timer)
   }
@@ -244,9 +259,12 @@ async function resolveSipaViaCcip(
 async function pinRequester(
   packet: RequestInlinePacket,
   deps: { resolveRequester(tag: string): Promise<RegistryTagResolution> },
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; notUpgraded?: true }> {
   try {
     const resolution = await deps.resolveRequester(packet.requesterTag)
+    if (resolution.status === "staleRollup") {
+      return { error: recipientNotUpgradedCopy.title(packet.requesterTag), notUpgraded: true }
+    }
     if (resolution.status !== "resolved") {
       return { error: `@${packet.requesterTag} is no longer registered` }
     }
