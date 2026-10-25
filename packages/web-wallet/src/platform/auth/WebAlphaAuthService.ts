@@ -190,6 +190,25 @@ export type MismatchVerdict = "wrong-key" | "not-reproduced"
 /** An unlock ceremony in flight, with the signal that decides who may join it. */
 type UnlockFlight = { promise: Promise<void>; signal?: AbortSignal }
 
+/** What an unlock asks for; see `unlock`. */
+type UnlockOptions = {
+  signal?: AbortSignal
+  own?: PasskeyRequestScope
+  phone?: boolean
+  credentialId?: string
+}
+
+/** What one recovery assertion asks for; see `assertForRecovery`. */
+type RecoveryAsk = {
+  credentialIds?: string[]
+  transports?: readonly string[]
+  securityKey?: boolean
+  signal?: AbortSignal
+  own?: PasskeyRequestScope
+  phone?: boolean
+  chosen?: { transports?: readonly string[] }
+}
+
 /** A `StoredAddressMismatchError` the wallet tagged with which verdict the screens should render. */
 export const mismatchVerdictOf = (err: unknown): MismatchVerdict | undefined =>
   err instanceof StoredAddressMismatchError
@@ -519,20 +538,19 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /**
    * What steers a prompt named to one credential, from one read of its record: its creation list,
    * whether this browser knows it to be a hardware key (a synced passkey, and a credential it never
-   * saw, are not), and, when the user chose it, the transports recorded or inferred for it.
+   * saw, are not), and, when the user `chosen` it, the transports recorded or inferred for it.
    */
-  private async reachOf(credentialId: string): Promise<{
-    transports?: readonly string[]
-    securityKey: boolean
-    chosen: { transports?: readonly string[] }
-  }> {
+  private async reachOf(
+    credentialId: string,
+    chosen = false,
+  ): Promise<Pick<RecoveryAsk, "transports" | "securityKey" | "chosen">> {
     const record = await this.identityMap.get(credentialId)
     const key = this.keyTransportsOf(credentialId, record)
-    const chosen = record?.transports ?? key?.transports
+    const steer = record?.transports ?? key?.transports
     return {
       transports: record?.transports,
       securityKey: key !== undefined,
-      chosen: chosen ? { transports: chosen } : {},
+      ...(chosen ? { chosen: steer ? { transports: steer } : {} } : {}),
     }
   }
 
@@ -600,14 +618,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private async assertForRecovery(
     posture: DevicePosture,
     challenge: Buffer,
-    credentialIds?: string[],
-    transports?: readonly string[],
-    securityKey = false,
-    signal?: AbortSignal,
-    own?: PasskeyRequestScope,
-    phone = false,
-    chosen?: { transports?: readonly string[] },
+    ask: RecoveryAsk = {},
   ): Promise<PasskeyAssertResult> {
+    const {
+      credentialIds,
+      transports,
+      securityKey = false,
+      signal,
+      own,
+      phone = false,
+      chosen,
+    } = ask
     const localAllowed = posture === "laptop" && !(phone && this.labelTrusted())
     return runPasskeyAssertion(this.asking(own), {
       posture,
@@ -1372,15 +1393,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * of the session's set instead, the key the user chose; this browser must hold its record for the
    * same wallet, and the session moves to it.
    */
-  async unlock(
-    deriveAddress: AddressDeriver,
-    options?: {
-      signal?: AbortSignal
-      own?: PasskeyRequestScope
-      phone?: boolean
-      credentialId?: string
-    },
-  ): Promise<void> {
+  async unlock(deriveAddress: AddressDeriver, options: UnlockOptions = {}): Promise<void> {
     await this.restoreFromCache()
     if (this.msk) return
     // Concurrent callers share one ceremony. The unlock gate, a `/link` claim and a re-tapped
@@ -1389,12 +1402,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // flight only while its owner's signal is still live; an owner that has gone away starts its own.
     // The shared ceremony is the flight owner's, so its attempt is the one the requests are
     // reported as.
-    const { signal, own, phone, credentialId } = options ?? {}
     const current = this.unlocking
     if (current && !current.signal?.aborted) return current.promise
     const flight: UnlockFlight = {
-      signal,
-      promise: this.runUnlock(deriveAddress, signal, own, phone, credentialId).finally(() => {
+      signal: options.signal,
+      promise: this.runUnlock(deriveAddress, options).finally(() => {
         if (this.unlocking === flight) this.unlocking = undefined
       }),
     }
@@ -1402,13 +1414,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return flight.promise
   }
 
-  private async runUnlock(
-    deriveAddress: AddressDeriver,
-    signal?: AbortSignal,
-    own?: PasskeyRequestScope,
-    phone?: boolean,
-    asked?: string,
-  ): Promise<void> {
+  private async runUnlock(deriveAddress: AddressDeriver, options: UnlockOptions): Promise<void> {
+    const { signal, own, phone, credentialId: asked } = options
     const storageId = getActiveStorageId()
     const sessionId = getActiveCredentialId()
     const epoch = this.epoch
@@ -1560,18 +1567,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
       : asked?.credentialId ?? (await this.identityMap.getOpeningRecord())?.credentialId
     // The record for that credential, when this browser holds one: what it says about reaching the
     // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
-    const reach = rootId ? await this.reachOf(rootId) : undefined
-    const assertion = await this.assertForRecovery(
-      posture,
-      randomChallenge(),
-      rootId ? [rootId] : undefined,
-      reach?.transports,
-      reach?.securityKey ?? false,
-      asked?.signal,
-      asked?.own,
-      asked?.phone,
-      asked?.chosen ? reach?.chosen : undefined,
-    )
+    const assertion = await this.assertForRecovery(posture, randomChallenge(), {
+      ...(rootId
+        ? { credentialIds: [rootId], ...(await this.reachOf(rootId, asked?.chosen)) }
+        : {}),
+      signal: asked?.signal,
+      own: asked?.own,
+      phone: asked?.phone,
+    })
     // The sheet was held to the named credential; an answer from any other is not the session's.
     if (rootId && assertion.credentialId !== rootId) throw new Error(UNASKED_PASSKEY_MESSAGE)
     const record = await this.openingRecord(assertion.credentialId)
@@ -1689,18 +1692,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const named = chosen !== undefined ? [chosen] : rawIds
     // Steering from this browser's record applies when exactly one credential is named.
     const pinned = named.length === 1 ? named[0] : undefined
-    const reach = pinned ? await this.reachOf(pinned) : undefined
-    const assertion = await this.assertForRecovery(
-      posture,
-      randomChallenge(),
-      named.length > 0 ? named : undefined,
-      reach?.transports,
-      reach?.securityKey ?? false,
-      hint.signal,
-      hint.own,
-      hint.phone,
-      chosen !== undefined ? reach?.chosen : undefined,
-    )
+    const assertion = await this.assertForRecovery(posture, randomChallenge(), {
+      ...(named.length > 0 ? { credentialIds: named } : {}),
+      ...(pinned ? await this.reachOf(pinned, chosen !== undefined) : {}),
+      signal: hint.signal,
+      own: hint.own,
+      phone: hint.phone,
+    })
     if (chosen !== undefined && assertion.credentialId !== chosen) {
       throw new Error(UNASKED_PASSKEY_MESSAGE)
     }

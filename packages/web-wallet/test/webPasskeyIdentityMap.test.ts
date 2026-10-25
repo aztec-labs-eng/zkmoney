@@ -323,7 +323,7 @@ describe("a remembered wallet's keys", () => {
       { pubkeyHex: ROOT, record: { credentialId: "root", backup: false } },
       {
         pubkeyHex: SPARE,
-        record: { credentialId: "spare", backup: true, prfAaguid: spare.prfAaguid },
+        record: { credentialId: "spare", backup: true, aaguid: spare.prfAaguid },
       },
     ]
     expect(walletKeysFor(RP, "root")).toEqual(keys)

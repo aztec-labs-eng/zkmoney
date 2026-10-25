@@ -6,7 +6,6 @@ import {
   PasskeyEnvelopeError,
   StoredAddressMismatchError,
   composeWireNameHash,
-  installedCredentials,
   normalizeTag,
   useAccountContext,
   useAztecContext,
@@ -29,8 +28,6 @@ import {
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
   type PasskeyClassification,
-  type SignInKeyChoice,
-  signInKeyChoices,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { servesAnotherAccount } from "../../platform/session"
@@ -63,20 +60,17 @@ import {
 import { GateStep } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import {
-  type AccountPasskeys,
   mismatchVerdictOf,
   observedOf,
   type Observation,
 } from "../../platform/auth/WebAlphaAuthService"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
-  authenticatorFor,
   listRetiredUsertagCandidates,
   listUsertagCandidates,
   usertagFor,
   walletKeysFor,
   type RememberedAccount,
-  type WalletKey,
 } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveSignInTag } from "../contacts/registryResolution"
 import { peekClaimStash } from "../paylink/claimStash"
@@ -104,7 +98,6 @@ import {
   reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
-  type SignInHints,
 } from "./oxideOnboarding"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
 import { confirmRegistrationTag } from "./openRegistration"
@@ -113,76 +106,9 @@ import { probeNameAvailability } from "./nameAvailability"
 import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
-import { ConfirmTagModal, type ByTagNotice, type RowKeys } from "./steps/ConfirmTagModal"
+import { type AccountFound, type Found, keyOptions, oneRowPerWallet, useRowKeys } from "./rowKeys"
+import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
-
-/** What a tap pins the sign-in to: the tag's account and keys as L1 lists them, or a remembered credential. */
-type Found = {
-  tag: string
-  l2Address: string
-  hints: SignInHints
-  /** The L1 read found keys beyond the first; unset on a remembered account, which had no read. */
-  moreKeys?: boolean
-  /** The account's keys to choose between before any prompt; unset for a one-key account. */
-  keys?: KeyOption[]
-}
-
-/** One key a sign-in may be pinned to, and the sign-in that names it alone. */
-type KeyOption = SignInKeyChoice & { target: Found }
-
-/** A tag's account as its L1 read found it. */
-type AccountFound = Found & { hints: AccountPasskeys }
-
-/**
- * The choice among the keys a tag's read lists; none for a one-key account. Each option names only
- * its own credential, still matched against every key; on a remembered row, a key this browser
- * holds an opening record for is pinned by that record instead.
- */
-function keyOptions(
-  found: AccountFound,
-  recorded?: readonly NonNullable<WalletKey["record"]>[],
-): KeyOption[] | undefined {
-  const installed = installedCredentials(found.hints.keys)
-  const choices = signInKeyChoices(
-    installed.map(({ credentialId, backup, key }) => {
-      const known = authenticatorFor(key.pubkeyHex)
-      return { credentialId, backup, aaguid: known?.prfAaguid, usedAt: known?.usedAt }
-    }),
-  )
-  return choices?.map((choice) => {
-    const { credentialId } = choice
-    const target: Found = recorded?.some((r) => r.credentialId === credentialId)
-      ? { tag: found.tag, l2Address: found.l2Address, hints: { credentialId, chosen: true } }
-      : { ...found, keys: undefined, hints: { ...found.hints, chosen: credentialId } }
-    return { ...choice, target }
-  })
-}
-
-/**
- * One row per wallet: records of one address list once, by the record naming the most keys and,
- * on a tie, the sign-up key's, so the row offers every key this browser knows for it.
- */
-function oneRowPerWallet(
-  rows: RememberedAccount[],
-  keyCount: (row: RememberedAccount) => number,
-): RememberedAccount[] {
-  const kept = new Map<string, { row: RememberedAccount; keys: number }>()
-  for (const row of rows) {
-    const address = row.l2Address.toLowerCase()
-    const keys = keyCount(row)
-    const held = kept.get(address)
-    if (!held || keys > held.keys || (keys === held.keys && held.row.backup && !row.backup)) {
-      kept.set(address, { row, keys })
-    }
-  }
-  return rows.filter((row) => kept.get(row.l2Address.toLowerCase())?.row === row)
-}
-
-/** A remembered row's keys as the screen holds them, each option with its sign-in. */
-type RowChoice = Omit<RowKeys, "credentialId" | "choices"> & {
-  account: RememberedAccount
-  options: KeyOption[]
-}
 
 type Unclaimed = Extract<EnterResult, { reason: "unclaimed" }>
 
@@ -408,7 +334,7 @@ export function EnterAppScreen() {
   const [prepared, setPrepared] = useState<"pending" | "ready" | "failed">("pending")
   const [typed, setTyped] = useState("")
   const [found, setFound] = useState<Found>()
-  const [rowChoice, setRowChoice] = useState<RowChoice>()
+  const rows = useRowKeys(config.rpId)
   const [notice, setNotice] = useState<ByTagNotice>()
   const [resolving, setResolving] = useState(false)
   const [endpointsOpen, setEndpointsOpen] = useState(false)
@@ -440,7 +366,6 @@ export function EnterAppScreen() {
   // Each resolve and each preparation carries a generation; only the current one may land.
   const resolveGen = useRef(0)
   const prepareGen = useRef(0)
-  const rowGen = useRef(0)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   // The accounts this browser remembers on earlier rollups, read once the screen shows. They follow
@@ -861,7 +786,7 @@ export function EnterAppScreen() {
     setNotice(undefined)
     dropResolve()
     // Typing a tag leaves the selected row: one account's keys show at a time.
-    closeRowKeys()
+    rows.close()
     const tag = normalizeTag(value)
     if (!tag) return
     debounceRef.current = setTimeout(() => {
@@ -1286,78 +1211,22 @@ export function EnterAppScreen() {
     chooserRef.current = true
     enter()
   }
-  /**
-   * A remembered wallet's keys, shown in place of Login once its row is selected. Records this
-   * browser holds name them at once; a key it holds none for is found by reading the row's tag, so
-   * its option pins the tag's account.
-   */
-  const openRowKeys = (account: RememberedAccount, keys: WalletKey[]) => {
-    const gen = ++rowGen.current
-    const recorded = keys.flatMap((k) => (k.record ? [k.record] : []))
-    if (recorded.length === keys.length) {
-      const choices = signInKeyChoices(
-        recorded.map((r) => ({
-          credentialId: r.credentialId,
-          backup: r.backup,
-          aaguid: r.prfAaguid,
-          usedAt: r.usedAt,
-        })),
-      )
-      const options = (choices ?? []).map((choice) => ({
-        ...choice,
-        target: {
-          tag: account.usertag,
-          l2Address: account.l2Address,
-          hints: { credentialId: choice.credentialId, chosen: true },
-        },
-      }))
-      setRowChoice({ account, options })
-      return
-    }
-    const failed = () =>
-      gen === rowGen.current && setRowChoice({ account, options: [], failed: true })
-    setRowChoice({ account, options: [], reading: true })
-    void lookupPasskeyByTag(account.usertag, { resolveTag: resolveSignInTag }).then((read) => {
-      if (gen !== rowGen.current) return
-      if (read.kind !== "resolved") return failed()
-      const options = keyOptions(
-        {
-          tag: account.usertag,
-          l2Address: read.l2Address,
-          hints: { account: read.account, l2Address: read.l2Address, keys: read.keys },
-          moreKeys: read.moreKeys,
-        },
-        recorded,
-      )
-      if (!options) return failed()
-      setRowChoice({ account, options })
-    }, failed)
-  }
-  const closeRowKeys = () => {
-    rowGen.current++
-    setRowChoice(undefined)
-  }
-  const rowKeysAgain = () => {
-    if (!rowChoice) return
-    const keys = walletKeysFor(config.rpId, rowChoice.account.credentialId)
-    if (keys && keys.length > 1) openRowKeys(rowChoice.account, keys)
-  }
   const chooseAccount = (account: RememberedAccount) => {
     dropResolve()
     const keys = walletKeysFor(config.rpId, account.credentialId)
     if (keys && keys.length > 1) {
-      if (rowChoice?.account.credentialId === account.credentialId) {
-        closeRowKeys()
+      if (rows.selected?.credentialId === account.credentialId) {
+        rows.close()
         return
       }
       // The selected row's keys take Login's place, so the tag field steps aside.
       setTyped("")
       setFound(undefined)
       setNotice(undefined)
-      openRowKeys(account, keys)
+      rows.open(account, keys)
       return
     }
-    closeRowKeys()
+    rows.close()
     pinned({
       tag: account.usertag,
       l2Address: account.l2Address,
@@ -1365,7 +1234,7 @@ export function EnterAppScreen() {
     })
   }
   const chooseRowKey = (credentialId: string) => {
-    const option = rowChoice?.options.find((o) => o.credentialId === credentialId)
+    const option = rows.optionFor(credentialId)
     if (!option) return
     dropResolve()
     pinned(option.target)
@@ -1401,7 +1270,7 @@ export function EnterAppScreen() {
         ? ownRows().find((c) => c.l2Address.toLowerCase() === picked.l2Address.toLowerCase())
         : undefined
       const keys = row ? walletKeysFor(config.rpId, row.credentialId) : undefined
-      if (row && keys && keys.length > 1) openRowKeys(row, keys)
+      if (row && keys && keys.length > 1) rows.open(row, keys)
       // The unmount drops the seed's read, so the replay seeds again.
       return () => {
         seeded.current = false
@@ -1471,7 +1340,7 @@ export function EnterAppScreen() {
     abortOp()
     cancelGate()
     dropResolve()
-    closeRowKeys()
+    rows.close()
     setNotice(undefined)
     setFound(undefined)
     setTyped("")
@@ -1618,14 +1487,9 @@ export function EnterAppScreen() {
               candidates,
               onCandidate: chooseAccount,
               keyed,
-              rowKeys: rowChoice && {
-                credentialId: rowChoice.account.credentialId,
-                choices: rowChoice.options,
-                reading: rowChoice.reading,
-                failed: rowChoice.failed,
-              },
+              rowKeys: rows.rowKeys,
               onRowKey: chooseRowKey,
-              onRowKeysAgain: rowKeysAgain,
+              onRowKeysAgain: rows.again,
               tagKeys: found?.keys,
               onTagKey: chooseTagKey,
               value: typed,

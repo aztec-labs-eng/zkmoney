@@ -36,12 +36,16 @@ import { signOut } from "./signOut"
 type OtherKey = { label: string; credentialId?: string }
 
 /**
- * The session wallet's other keys, for the pane's "Use your backup passkey". A key with no record
- * here is reached through /enter, which reads it from the chain.
+ * The session wallet's keys, read once. With a record here for every key, `cards` are them all, the
+ * session's key tagged as last used, and `others` the rest by name for the refusal card. A key with
+ * no record here is reached through /enter, which reads it from the chain.
  */
-function otherKeys(rpId: string, credentialId: string): OtherKey[] {
+function sessionKeys(
+  rpId: string,
+  credentialId: string,
+): { cards?: SignInKeyChoice[]; others: OtherKey[] } {
   const keys = walletKeysFor(rpId, credentialId) ?? []
-  if (keys.length < 2) return []
+  if (keys.length < 2) return { others: [] }
   const recorded = keys.flatMap((k) => (k.record ? [k.record] : []))
   if (recorded.length < keys.length) {
     const ownBackup = recorded.find((r) => r.credentialId === credentialId)?.backup
@@ -51,30 +55,19 @@ function otherKeys(rpId: string, credentialId: string): OtherKey[] {
         : ownBackup
         ? "Use your sign-up passkey"
         : "Use your backup passkey"
-    return [{ label }]
+    return { others: [{ label }] }
   }
-  const choices = signInKeyChoices(
-    recorded.map((r) => ({ credentialId: r.credentialId, backup: r.backup, aaguid: r.prfAaguid })),
+  // The session's key opened the wallet last, whatever the records' stamps say.
+  const cards = (signInKeyChoices(recorded.map(({ usedAt: _, ...key }) => key)) ?? []).map((c) =>
+    c.credentialId === credentialId ? { ...c, lastUsed: true as const } : c,
   )
-  return (choices ?? [])
+  const others = cards
     .filter((c) => c.credentialId !== credentialId)
     .map((c) => ({
       label: `Use your ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`,
       credentialId: c.credentialId,
     }))
-}
-
-/**
- * The session wallet's keys as cards, when this browser holds a record for each. The session's key
- * opened the wallet last, so it carries the tag.
- */
-function unlockCards(rpId: string, credentialId: string): SignInKeyChoice[] | undefined {
-  const keys = walletKeysFor(rpId, credentialId) ?? []
-  const recorded = keys.flatMap((k) => (k.record ? [k.record] : []))
-  if (keys.length < 2 || recorded.length < keys.length) return undefined
-  return signInKeyChoices(
-    recorded.map((r) => ({ credentialId: r.credentialId, backup: r.backup, aaguid: r.prfAaguid })),
-  )?.map((c) => (c.credentialId === credentialId ? { ...c, lastUsed: true as const } : c))
+  return { cards, others }
 }
 
 /**
@@ -231,8 +224,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const failed = refusal?.asked ?? credentialId ?? undefined
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
   const avoid = refusal?.macPhone ? failed : undefined
-  const others = credentialId ? otherKeys(getConfig().rpId, credentialId) : []
-  const cards = credentialId ? unlockCards(getConfig().rpId, credentialId) : undefined
+  const { cards, others } = credentialId
+    ? sessionKeys(getConfig().rpId, credentialId)
+    : { cards: undefined, others: [] }
   const exits = (
     <>
       {others.map((other) => (

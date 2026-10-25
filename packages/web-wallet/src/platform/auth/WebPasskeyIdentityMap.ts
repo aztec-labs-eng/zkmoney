@@ -1,4 +1,5 @@
 import { withFeePayer, type IStorageAdapter } from "@obsidion/front-core"
+import type { AccountKey } from "@obsidion/passkey-web"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
 import { PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY, WEB_STORAGE_PREFIX } from "../storage/storageKeys"
 import { readFromOtherDatabases, walletStorage } from "../storage/walletStorage"
@@ -129,11 +130,11 @@ export type RememberedAccount = {
   backup: boolean
 }
 
-/** A key of a wallet's set, with this browser's record that opens the wallet with it, when it holds one. */
-export type WalletKey = {
-  pubkeyHex: string
-  record?: { credentialId: string; backup: boolean; prfAaguid?: string; usedAt?: number }
-}
+/**
+ * A key of a wallet's set, with this browser's record that opens the wallet with it, when it holds
+ * one, as a sign-in names the key.
+ */
+export type WalletKey = { pubkeyHex: string; record?: AccountKey }
 
 /**
  * The keys of the set `credentialId`'s record names, in its order. Undefined unless that record
@@ -165,7 +166,7 @@ export function walletKeysFor(rpId: string, credentialId: string): WalletKey[] |
     const record = {
       credentialId: e.credentialId,
       backup: e.backup !== undefined,
-      ...(e.prfAaguid ? { prfAaguid: e.prfAaguid } : {}),
+      ...(e.prfAaguid ? { aaguid: e.prfAaguid } : {}),
       ...(typeof e.usedAt === "number" ? { usedAt: e.usedAt } : {}),
     }
     return { pubkeyHex, record }
