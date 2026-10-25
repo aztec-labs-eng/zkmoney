@@ -6,12 +6,10 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { isAddress, type Address } from "viem"
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { usdAtomicFloor } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import {
@@ -26,27 +24,23 @@ import {
   useWithdrawableSources,
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
+import { openMigrationDialog } from "../migration/migrationDialog"
 import { isFlowCancelled, runOperation } from "../operations/operations"
-import { ExitWalletRow } from "./ExitWalletRow"
 import {
-  Eyebrow,
-  FrozenExitApprove,
-  FrozenExitCard,
-  FrozenExitDoneCard,
-  FrozenExitPreparing,
-  FrozenWalletRoute,
-  HashRows,
-  HowToSend,
-  Lead,
-  step,
-  TextButton,
-  Title,
   type FrozenExitDone,
   type FrozenExitSent,
   type FrozenFunds,
   type FrozenSourceFunds,
 } from "./frozenExitParts"
 import { frozenExitSummary, runFrozenExit } from "./frozenExitRun"
+import {
+  WalletApprove,
+  WalletConnectStep,
+  WalletDone,
+  WalletPreparing,
+  WalletReviewStep,
+} from "./ownWalletSteps"
+import { Fact, glyphs, Option, Primary, Tertiary, WithdrawFrame } from "./withdrawFlow"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
 const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({
@@ -91,6 +85,7 @@ export function OldVersionWithdrawScreen() {
   const [stage, setStage] = useState<L1ExitStage | "proving">()
   const [sent, setSent] = useState<FrozenExitSent>()
   const [done, setDone] = useState<FrozenExitDone>()
+  const [view, setView] = useState<"choose" | "connect" | "review">("choose")
   const shareUsd = (shares: bigint) =>
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
   const home = () => navigate("/")
@@ -143,6 +138,8 @@ export function OldVersionWithdrawScreen() {
   const screening = useScreenedAddress(to, "withdraw")
   const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
   const ready = !!to && screening.cleared && refundable
+  const total = funds ? funds.main.refundable + shareUsd(funds.savings?.refundable ?? 0n) : 0n
+  const walletName = bridgeMode ? null : l1.walletName
 
   const submit = async () => {
     if (!to || !funds) return
@@ -200,62 +197,81 @@ export function OldVersionWithdrawScreen() {
     }
   }
 
-  if (done) return <FrozenExitDoneCard done={done} onClose={home} />
-  if (stage === "proving") return <FrozenExitPreparing sent={sent} bridgeMode={bridgeMode} />
-  if (stage) return <FrozenExitApprove stage={stage} sent={sent} bridgeMode={bridgeMode} />
-
-  const connect = !bridgeMode && (!l1.account || l1.wrongChain)
-  return (
-    <FrozenExitCard>
-      <Eyebrow>{step(1)}</Eyebrow>
-      <Title>Review your withdrawal</Title>
-      <Lead>
-        Everything moves at once. The gas is paid in ETH from your wallet. Large balances need more
-        than one transfer.
-      </Lead>
-      <HowToSend />
-      <FrozenWalletRoute
+  if (done) return <WalletDone done={done} walletName={walletName} onClose={home} />
+  if (stage === "proving") return <WalletPreparing sent={sent} bridgeMode={bridgeMode} />
+  if (stage)
+    return (
+      <WalletApprove
+        stage={stage}
+        walletName={walletName}
+        total={total}
+        sent={sent}
         bridgeMode={bridgeMode}
-        wallet={<ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
+      />
+    )
+
+  if (view === "connect")
+    return (
+      <WalletConnectStep
+        l1={l1}
+        chainName={config.l1Chain.name}
+        chainId={config.l1ChainId}
+        bridgeMode={bridgeMode}
         destination={destination}
         onDestination={setDestination}
-        to={to}
-        screening={screening}
-        status={funds ? undefined : failed ? "Couldn't find your funds" : "Finding your funds…"}
-        funds={funds}
-        savingsSymbol={scanned?.savingsSymbol ?? "sUSDS"}
-        shareUsd={shareUsd}
+        onBack={() => setView("choose")}
+        onContinue={() => setView("review")}
       />
-      {sent && (
+    )
+  if (view === "review")
+    return (
+      <WalletReviewStep
+        to={to}
+        walletName={walletName}
+        screening={screening}
+        funds={funds}
+        status={funds ? undefined : failed ? "Couldn't find your funds" : "Finding your funds…"}
+        shareUsd={shareUsd}
+        savingsSymbol={scanned?.savingsSymbol ?? "sUSDS"}
+        sent={sent}
+        ready={ready}
+        failed={failed}
+        onRetry={() => setScan((n) => n + 1)}
+        onConfirm={() => void submit()}
+        onBack={() => setView("connect")}
+      />
+    )
+  return (
+    <WithdrawFrame
+      onBack={home}
+      hero={glyphs.withdraw}
+      eyebrow="WITHDRAW"
+      title="How do you want to withdraw?"
+      lead="Both send everything to Ethereum: Spendable, Savings and refunded payment links."
+      footer={
         <>
-          <p className="ww-sheet__note">
-            {usdAtomicFloor(sent.refunded)} already sent. Withdraw again to send the rest.
-          </p>
-          <HashRows hashes={sent.hashes} />
+          <Primary title="Continue" onClick={() => setView("connect")} />
+          <Tertiary onClick={() => openMigrationDialog()}>Upgrade instead</Tertiary>
         </>
-      )}
-      {failed ? (
-        <PrimaryGradientButton
-          title="Try again"
-          onClick={() => setScan((n) => n + 1)}
-          style={{ width: "100%", height: 48 }}
+      }
+    >
+      <div className="ww-wf__options" role="radiogroup" aria-label="How to withdraw">
+        <Option
+          checked={false}
+          disabled
+          title="Withdraw to Ethereum"
+          body="The fee comes out of the amount. No ETH needed."
+          meta="Available after the upgrade"
+          onSelect={() => {}}
         />
-      ) : connect ? (
-        <PrimaryGradientButton
-          title={l1.account ? `Switch to ${config.l1Chain.name}` : "Connect your wallet"}
-          isDisabled={l1.connecting}
-          onClick={() => void (l1.account ? l1.switchNetwork() : l1.connect())}
-          style={{ width: "100%", height: 48 }}
+        <Option
+          checked
+          title="Withdraw with my own wallet"
+          body="Connect a wallet and pay the gas from it in ETH."
+          onSelect={() => {}}
         />
-      ) : (
-        <PrimaryGradientButton
-          title="Confirm withdrawal"
-          isDisabled={!ready}
-          onClick={() => void submit()}
-          style={{ width: "100%", height: 48 }}
-        />
-      )}
-      <TextButton onClick={home}>Back</TextButton>
-    </FrozenExitCard>
+      </div>
+      <Fact>Upgrading keeps your tag and balance</Fact>
+    </WithdrawFrame>
   )
 }
