@@ -72,3 +72,4 @@ The coordinator server is typechecked against the sdk's own config in the shared
 ```sh
 pnpm --filter @obsidion/sdk typecheck:shared-e2e
 ```
+<!-- [throwaway] CI tier measurement: docs-only diff -->
