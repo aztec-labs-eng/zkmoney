@@ -33,12 +33,21 @@ const frame: FigmaNode = {
       absoluteBoundingBox: box(187, 370, 28, 28),
       children: [{ id: "1:4", name: "Vector", type: "VECTOR" }],
     },
-    { id: "1:5", name: "hidden", type: "FRAME", visible: false },
+    {
+      id: "1:5",
+      name: "hidden",
+      type: "FRAME",
+      visible: false,
+      fills: [{ type: "IMAGE", imageRef: "hidden-node" }],
+    },
     {
       id: "1:6",
       name: "badge",
       type: "RECTANGLE",
-      fills: [{ type: "IMAGE", imageRef: "abc", scaleMode: "FILL" }],
+      fills: [
+        { type: "IMAGE", imageRef: "abc", scaleMode: "FILL" },
+        { type: "IMAGE", imageRef: "hidden-paint", visible: false },
+      ],
     },
   ],
 }

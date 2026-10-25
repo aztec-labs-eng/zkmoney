@@ -165,7 +165,9 @@ export function icons(node: FigmaNode, found = new Map<string, string>()) {
 }
 
 export function imageRefs(node: FigmaNode, refs = new Set<string>()) {
-  for (const p of node.fills ?? []) if (p.type === "IMAGE" && p.imageRef) refs.add(p.imageRef)
+  if (node.visible === false) return refs
+  for (const p of node.fills ?? [])
+    if (p.type === "IMAGE" && p.imageRef && p.visible !== false) refs.add(p.imageRef)
   for (const child of node.children ?? []) imageRefs(child, refs)
   return refs
 }
@@ -224,7 +226,10 @@ async function main() {
     if (!url) throw new Error(`Figma returned no URL for ${target}`)
     const response = await fetch(url)
     if (!response.ok) throw new Error(`Download ${target}: ${response.status}`)
-    await writeFile(target, Buffer.from(await response.arrayBuffer()))
+    // A file in the cache counts as complete, so it appears only once written.
+    const temp = `${target}.${process.pid}`
+    await writeFile(temp, Buffer.from(await response.arrayBuffer()))
+    await rename(temp, target)
   }
 
   const nodesFile = path.join(out, "nodes.json")
@@ -254,21 +259,22 @@ async function main() {
     icons(frame, iconIds)
   }
 
-  const jobs: Promise<void>[] = []
+  // Downloads start after the last API call, so a failed one cannot cut those calls short.
+  const jobs: [string | null | undefined, string][] = []
   const unrendered = []
   const png = (base: string) => `${base}@${values.scale}x.png`
   for (const f of frames) if (!(await exists(png(f.base)))) unrendered.push(f)
   if (unrendered.length) {
     const ids = unrendered.map((f) => f.id).join(",")
     const renders = await api(`images/${file}?ids=${ids}&format=png&scale=${values.scale}`)
-    for (const f of unrendered) jobs.push(download(renders.images[f.id], png(f.base)))
+    for (const f of unrendered) jobs.push([renders.images[f.id], png(f.base)])
   }
   const newRefs = []
   for (const ref of refs) if (!(await exists(path.join(out, "images", ref)))) newRefs.push(ref)
   if (newRefs.length) {
     const fills = await api(`files/${file}/images`)
     for (const ref of newRefs) {
-      jobs.push(download(fills.meta?.images?.[ref], path.join(out, "images", ref)))
+      jobs.push([fills.meta?.images?.[ref], path.join(out, "images", ref)])
     }
   }
   const newIcons = []
@@ -279,9 +285,9 @@ async function main() {
       `images/${file}?ids=${newIcons.map(([, id]) => id).join(",")}&format=svg`,
     )
     for (const [name, id] of newIcons)
-      jobs.push(download(svgs.images[id], path.join(out, "icons", `${name}.svg`)))
+      jobs.push([svgs.images[id], path.join(out, "icons", `${name}.svg`)])
   }
-  await Promise.all(jobs)
+  await Promise.all(jobs.map(([url, target]) => download(url, target)))
   for (const { id, frame, base } of frames)
     process.stdout.write(`${id} ${frame.name}: ${png(base)} ${base}.spec.txt\n`)
   process.stdout.write(
