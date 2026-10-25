@@ -519,16 +519,18 @@ export function MigrationDetectionMount() {
       const onItsOwn = ({ source, record }: (typeof saved)[number]) =>
         record.phase === "waiting" ||
         record.phase === "arriving" ||
-        (isCurrent(source) && unattended(record))
+        (isCurrent(source) ? unattended(record) : approvedRecovery(record))
       const waitsOnUser = saved.filter((run) => !onItsOwn(run))
       const resume =
         waitsOnUser.find(
           ({ record: { approvals } }) => approvals && approvals.approved < approvals.total,
         ) ?? waitsOnUser[0]
       for (const run of saved.filter(onItsOwn)) {
-        // A waiting run goes on in the background by itself; the dialog keeps showing what it shows.
-        if (run.record.phase === "waiting") followRun.current(run.source, true, false)
-        else if (run.record.phase === "arriving") followRun.current(run.source, false)
+        // A waiting run or an old version's recovery goes on in the background by itself; the dialog
+        // keeps showing what it shows.
+        if (run.record.phase === "arriving") followRun.current(run.source, false)
+        else if (run.record.phase === "waiting" || !isCurrent(run.source))
+          followRun.current(run.source, true, false)
         // The registration run the dialog shows, unless another run waits on the user.
         else followRun.current(run.source, true, !resume)
       }
@@ -2041,6 +2043,17 @@ function unattended(record: MetadataMigrationRecord): boolean {
     !!record.bootstrapTx &&
     record.phase !== "needsApproval" &&
     (record.phase !== "needsAttention" || retryableStop(record))
+  )
+}
+
+/**
+ * An old version's run, a frozen source's recovery, sends its approved batches without a prompt once
+ * the registration run has set up the destination.
+ */
+function approvedRecovery(record: MetadataMigrationRecord): boolean {
+  return (
+    record.phase === "recovering" &&
+    !(record.approvals && record.approvals.approved < record.approvals.total)
   )
 }
 

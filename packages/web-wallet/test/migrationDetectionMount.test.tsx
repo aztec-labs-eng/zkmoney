@@ -583,6 +583,24 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
     expect(upgradeStatus().state).toBe("stopped")
   })
 
+  // A press of Send would otherwise open the sheet and start what is left again.
+  it("carries an old version's recovery on at boot once the registration has settled", async () => {
+    const old = { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) }
+    h.keyFor = (portal) => `migration-test/${portal.toLowerCase()}`
+    saved(
+      { plan: JSON.stringify({ sourceState: "frozen", recoveryOnly: true }), phase: "recovering" },
+      `migration-test/${old.portal.toLowerCase()}`,
+    )
+    h.runMetadata.mockImplementation((_c: unknown, opts: RunOptions) => untilAborted(opts.signal))
+    h.probe.mockResolvedValue({ current, historic: [old], residuals: [], pendingWithdrawals: 0 })
+    await render()
+    expect(runs()).toHaveLength(1)
+    expect(runs()[0]).toMatchObject({ promptless: true })
+    expect(h.metadataSession).toHaveBeenCalledWith(expect.objectContaining({ historic: old }))
+    expect(upgradeStatus().state).toBe("running")
+    expect(button("Continue upgrade")).toBeUndefined()
+  })
+
   it("reads a follower that failed as a failed check, never as a paused run", async () => {
     snapshot = registration()
     saved(snapshot)
@@ -1198,7 +1216,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
         portal === a.portal ? "migration-a" : portal === b.portal ? "migration-b" : "migration-new"
       const records: Record<string, object> = {
         "migration-a": { plan: "signed-plan", phase: "arriving" },
-        "migration-b": { plan: "signed-plan", phase: "recovering" },
+        "migration-b": { plan: "signed-plan", phase: "needsAttention", error: "x" },
       }
       const read = webStorage.getItem.bind(webStorage)
       const saved = vi
@@ -1249,7 +1267,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
 
     it("quotes again once a run stops, not from before it", async () => {
       const stranded: { b?: bigint } = {}
-      const { record } = await resume("recovering", { a: 30n, b: 50n }, stranded)
+      const { record } = await resume("needsAttention", { a: 30n, b: 50n }, stranded)
       expect(detectedModal()?.textContent).not.toContain("too small to move")
       // The run's first refund executes before it stops, and leaves dust no batch affords.
       stranded.b = 3n * 10n ** 17n
@@ -2480,11 +2498,15 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(runRow()).toBeNull()
   })
 
-  it("keeps a run the tab left mid-send in the bell at boot, with no prompt", async () => {
+  it("carries a run the tab left mid-send on at boot, with no prompt", async () => {
+    h.keyFor = (portal) => (portal === source.portal ? "migration-test" : "migration-none")
     boot({ phase: "recovering", plan: "p" })
+    h.runMetadata.mockImplementation((_c: unknown, o: { signal: AbortSignal }) =>
+      untilAborted(o.signal),
+    )
     await render()
-    expect(h.runMetadata).not.toHaveBeenCalled()
-    expect(runRow()).toMatchObject({ description: "Your upgrade is paused. Open it to continue." })
+    expect(h.runMetadata.mock.calls.map(([, o]) => o.promptless)).toEqual([true])
+    expect(runRow()).toBeNull()
   })
 
   it("continues a refused approval from where it stopped", async () => {
@@ -2560,7 +2582,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   it("hands a resumed frozen run to the bell once its old version holds nothing more", async () => {
-    boot({ phase: "recovering", plan: JSON.stringify({ sourceState: "frozen" }) })
+    boot({
+      phase: "needsAttention",
+      error: "The relayer is down",
+      plan: JSON.stringify({ sourceState: "frozen" }),
+    })
     h.probe.mockResolvedValue({
       current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
       historic: [source],
