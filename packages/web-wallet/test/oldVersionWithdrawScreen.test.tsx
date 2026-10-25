@@ -78,7 +78,10 @@ const { OldVersionWithdrawScreen } = await import(
 )
 
 const ADDRESS = `0x${"12".repeat(20)}`
-const TIPS = { main: 35n * 10n ** 16n, savings: 0n }
+const TIPS = {
+  moving: { main: 10n * 10n ** 18n, savings: 0n },
+  tips: { main: 35n * 10n ** 16n, savings: 0n },
+}
 let root: Root
 let host: HTMLDivElement
 

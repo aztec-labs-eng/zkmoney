@@ -521,7 +521,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
    * Withdraw in place of the upgrade, with no ETH: refund every batch to the L1 address `to`, each
    * in a broadcast that the account's recurring sponsorship pays. The relayer that runs a refund
    * takes `relayerTip` from it. Each send waits for L2 inclusion, not for the refund on L1. A batch
-   * never takes an id in `skip`, such as one sent earlier whose refund has not run yet.
+   * never takes an id in `skip`, such as one sent earlier whose refund has not run yet. `onSent`
+   * runs once a refund is submitted, before its inclusion, and must save it: a send whose receipt
+   * read fails may still land.
    */
   async refundTo(
     to: Address,
@@ -533,7 +535,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       gate = (step) => step(),
     }: {
       skip?: ReadonlySet<string>
-      onSent?: (batch: FrozenAddressRefund) => void
+      onSent?: (batch: FrozenAddressRefund) => Promise<void> | void
       signal?: AbortSignal
       gate?: MigrationSendGate
     } = {},
@@ -562,26 +564,23 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       })
       const innerCalls = (await broadcastL1Operation(o.broadcaster, operation).request()).calls
       const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
-      const txHash = await gate(async (operationId) => {
+      await gate(async (operationId) => {
         signal?.throwIfAborted()
-        let hash = ""
         await o.wallet.sendTx(payload, {
           from: NO_FROM,
           sendMessagesAs: o.registered.user,
           additionalScopes: [o.registered.user],
           fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
           operationId,
-          onTxHash: async (sentHash) => {
-            hash = sentHash
-            if (operationId) provingProgress.emitTxHashSaved(operationId, sentHash)
+          onTxHash: async (txHash) => {
+            batch.ids.forEach((id) => taken.add(id))
+            const refund = { ids: batch.ids, amount, txHash }
+            sent.push(refund)
+            await onSent?.(refund)
+            if (operationId) provingProgress.emitTxHashSaved(operationId, txHash)
           },
         })
-        return hash
       })
-      batch.ids.forEach((id) => taken.add(id))
-      const refund = { ids: batch.ids, amount, txHash }
-      sent.push(refund)
-      onSent?.(refund)
     }
   }
 

@@ -129,6 +129,11 @@ import {
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { useNowMs, useSavingsMoveTiming } from "../../features/savings/savingsMoveTiming"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
+import {
+  useOldVersionWithdrawals,
+  withdrawalSent,
+} from "../../features/withdraw/oldVersionWithdrawals"
+import { l1TxUrl } from "../detailRows"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
@@ -702,6 +707,7 @@ export function useActivityEntries(): ActivityEntriesState {
     (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
   const depositTokens = useDepositTokens()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
+  const { records: oldVersionWithdrawals } = useOldVersionWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
   )
@@ -1213,6 +1219,29 @@ export function useActivityEntries(): ActivityEntriesState {
         ),
       }),
     ),
+    // Old-version funds sent to Ethereum from zk.money: pending until the old portals ran every refund.
+    ...oldVersionWithdrawals.map((record): ActivityEntry => {
+      const url = record.refunds.at(-1)?.l1TxHash && l1TxUrl(record.refunds.at(-1)!.l1TxHash!)
+      return {
+        id: `old-version-withdrawal:${record.id}`,
+        ts: record.startTime,
+        direction: "out",
+        pending: record.phase === "sending",
+        node: (
+          <ActivityListRow
+            key={record.id}
+            counterparty={shortL1Addr(record.to)}
+            counterpartyBadge="Old version"
+            timestamp={rowTimestamp(record.startTime)}
+            amount={`-${usdFigure(formatUnits(withdrawalSent(record), DEFAULT_DECIMALS))}`}
+            statusLabel={record.phase === "done" ? undefined : "Releasing"}
+            avatarIcon="arrow.up.right"
+            onClick={() => url && window.open(url, "_blank", "noopener")}
+            ariaLabel="Open the withdrawal on Ethereum"
+          />
+        ),
+      }
+    }),
     // One row for the two burns of a legacy fresh-address withdrawal: worst leg's status, total burned.
     ...withdrawalGroups.map((group): ActivityEntry => {
       const head = group.legs.gas ?? group.records[0]

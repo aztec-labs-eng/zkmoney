@@ -44,7 +44,7 @@ import {
   WalletReviewStep,
 } from "./ownWalletSteps"
 import { Fact, glyphs, Option, Primary, Tertiary, WithdrawFrame } from "./withdrawFlow"
-import { zkMoneyExit, type ZkMoneyExitStage } from "./zkMoneyExit"
+import { zkMoneyExit, type ZkMoneyExitStage, type ZkMoneyQuote } from "./zkMoneyExit"
 import { ZkDestination, ZkDone, ZkProgress, ZkReview } from "./zkMoneyRoute"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
@@ -115,7 +115,7 @@ export function OldVersionWithdrawScreen() {
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
-  const [tips, setTips] = useState<{ main: bigint; savings: bigint }>()
+  const [quote, setQuote] = useState<ZkMoneyQuote>()
   const [feeFailed, setFeeFailed] = useState(false)
   const [signing, setSigning] = useState(false)
   const [zkStage, setZkStage] = useState<ZkMoneyExitStage>()
@@ -123,7 +123,9 @@ export function OldVersionWithdrawScreen() {
   const zkRoute = route === "zk-money"
   const shareUsd = (shares: bigint) =>
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
-  const fee = tips && tips.main + shareUsd(tips.savings)
+  const fee = quote && quote.tips.main + shareUsd(quote.tips.savings)
+  // What the sponsored refunds move: a refund no larger than its tip stays behind.
+  const moving = quote && quote.moving.main + shareUsd(quote.moving.savings)
   const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
     source.savings ? shareUsd(amount) : amount
   const home = () => navigate("/")
@@ -177,10 +179,10 @@ export function OldVersionWithdrawScreen() {
   useEffect(() => {
     let live = true
     // A quote from before the last run must not price the next one.
-    setTips(undefined)
+    setQuote(undefined)
     setFeeFailed(false)
     zk.fee(opened.current)
-      .then((next) => live && setTips(next))
+      .then((next) => live && setQuote(next))
       .catch((e) => {
         if (!live) return
         setFeeFailed(true)
@@ -295,7 +297,7 @@ export function OldVersionWithdrawScreen() {
       <ZkProgress
         stage={zkStage}
         to={to}
-        receive={total > (fee ?? 0n) ? total - (fee ?? 0n) : 0n}
+        receive={(moving ?? total) > (fee ?? 0n) ? (moving ?? total) - (fee ?? 0n) : 0n}
       />
     )
   if (done) return <WalletDone done={done} walletName={walletName} onClose={home} />
@@ -332,9 +334,9 @@ export function OldVersionWithdrawScreen() {
     return (
       <ZkReview
         to={to}
-        amount={total}
-        fee={refundable ? fee : undefined}
-        status={status}
+        amount={moving ?? total}
+        fee={refundable && moving ? fee : undefined}
+        status={status ?? (moving === 0n ? "Nothing to send yet" : undefined)}
         failed={unread || feeFailed}
         signing={signing}
         onRetry={() => setScan((n) => n + 1)}
