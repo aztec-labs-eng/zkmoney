@@ -168,6 +168,7 @@ jobs:
           DEPLOY_BACKEND: ${{ inputs.backend }}
           DEPLOY_WEB: ${{ inputs.web_wallet }}
           BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
           PLYG_MANIFEST: ${{ inputs.oxide_manifest_url }}
           PLYG_PORTAL: ${{ inputs.oxide_portal }}
           PLYG_GENERATION: ${{ inputs.manifest_aztec_version }}
@@ -190,8 +191,12 @@ jobs:
             staging) ;;
             prod)
               if [ "$EVENT_NAME" = push ] &&
-                 [[ "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                :
+                 [[ "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-bootstrap)?$ ]]; then
+                if [[ "$REF" == *-bootstrap ]] &&
+                   { [ "$BOOTSTRAP_GENERATION" != true ] || [ "$DEPLOY_WEB" != false ]; }; then
+                  echo "::error::-bootstrap tags require bootstrap_generation without the web wallet"
+                  exit 1
+                fi
               elif [ "$EVENT_NAME" = workflow_dispatch ] && [ "$REF" = refs/heads/next ]; then
                 if [ "$DEPLOY_INFRA" != false ] || [ "$DEPLOY_CONTRACTS" != false ] ||
                    [ "${DEPLOY_BACKEND}${DEPLOY_WEB}" = falsefalse ]; then
@@ -199,7 +204,7 @@ jobs:
                   exit 1
                 fi
               else
-                echo "::error::prod requires a protected v<semver> tag push or a code-only dispatch from next, got $EVENT_NAME $REF"
+                echo "::error::prod requires a protected v<semver> or v<semver>-bootstrap tag push or a code-only dispatch from next, got $EVENT_NAME $REF"
                 exit 1
               fi
               ;;

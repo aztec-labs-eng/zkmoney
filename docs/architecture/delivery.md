@@ -12,7 +12,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 | --- | --- | --- |
 | staging | A merge to `next` deploys infra and the wallet automatically. Backend images and contracts deploy on dispatch. | `staging` GitHub environment branch policy |
 | dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
-| prod | A `v<semver>` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `next` | `release-production` reviewers for tags; `production` environment |
+| prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `next` | `release-production` reviewers for tags; `production` environment |
 
 ```mermaid
 flowchart LR
@@ -112,9 +112,11 @@ sequenceDiagram
 
 ## Production release
 
-1. Dispatch **Release Prod** (`release-prod.yml`) from `next` with a `version` (and optionally a `commit` on `next`).
-2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag. No branch moves.
-3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs `Deploy zkMoney` with `target: prod`, all layers.
+1. Dispatch **Release Prod** (`release-prod.yml`) from `next` with a `version` (and optionally a `commit` on `next`). Select `bootstrap` for the first deploy of a profile generation.
+2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, or `v<version>-bootstrap` when `bootstrap` is selected. No branch moves.
+3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
+
+Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `next` can deploy the web wallet against the published profile.
 
 `Release Staging` creates an `rc-<version>` marker tag on `next`. Nothing deploys from it.
 
@@ -174,7 +176,7 @@ Rules that keep this safe:
 | CD — Backend APIs | `services`, `build_only` | Build and roll staging backend images from `next` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | CD — Web Wallet | none | Republish the staging wallet |
-| Release Prod | `version`, `commit` | Cut a production release |
+| Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
 | Add OIDC aud (staging) | `aud` | Register a new OAuth client id on the staging `OidcKeyRegistry` |
 | Cleanup Expired Previews | none | Run the preview sweep now |
 
