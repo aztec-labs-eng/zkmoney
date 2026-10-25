@@ -206,6 +206,12 @@
 .ww-wf .ww-wf__brand[data-step-back] {
   display: none;
 }
+/* The phone frames draw the lockup at 32px, 32/44 of its size. */
+@media (max-width: 640px) {
+  .ww-wf .ww-wf__brand .ww-brand {
+    zoom: 0.7273;
+  }
+}
 .ww-wf .ww-wf__lead {
   margin: 0;
   font-size: 15px;
@@ -634,8 +640,10 @@
     margin: auto;
     padding: 45px;
     border-radius: 32px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(253, 253, 253, 0.08);
+    background: rgba(14, 14, 16, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(20px);
   }
   .ww-wf[data-layout="split"] .ww-wf__panel {
     display: grid;
