@@ -247,6 +247,7 @@ export function OldVersionWithdrawScreen() {
       hero={glyphs.withdraw}
       eyebrow="WITHDRAW"
       title="How do you want to withdraw?"
+      compact
       lead="Both send everything to Ethereum: Spendable, Savings and refunded payment links."
       footer={
         <>

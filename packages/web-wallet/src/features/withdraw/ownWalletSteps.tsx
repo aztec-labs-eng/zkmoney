@@ -198,11 +198,13 @@ export function WalletReviewStep(props: {
   // Open links this browser recorded that the refund found no escrow notes for.
   const missing =
     funds && funds.openLinks > funds.main.links ? funds.openLinks - funds.main.links : 0n
-  const receive =
-    [
-      ...(funds?.main.refundable ? [`${usdAtomicFloor(funds.main.refundable)} in DAI`] : []),
-      ...(savings?.refundable ? [`${shares(savings.refundable)} ${savingsSymbol}`] : []),
-    ].join(" + ") || usdAtomicFloor(0n)
+  // Savings pays out its own token, so both tokens are named only when both pay out.
+  const receive = !savings?.refundable
+    ? usdAtomicFloor(funds?.main.refundable ?? 0n)
+    : [
+        ...(funds?.main.refundable ? [`${usdAtomicFloor(funds.main.refundable)} in DAI`] : []),
+        `${shares(savings.refundable)} ${savingsSymbol}`,
+      ].join(" + ")
   const rows: SummaryRow[] = [
     ...(to
       ? [
@@ -225,7 +227,9 @@ export function WalletReviewStep(props: {
       : []),
     ...(waiting ? [{ label: "Not yet withdrawable", value: usdAtomicFloor(waiting) }] : []),
     { label: "Network fee", value: "Gas in ETH, from your wallet" },
-    ...(funds ? (["divider", { label: "You receive", value: receive }] as SummaryRow[]) : []),
+    ...(funds
+      ? (["divider", { label: "You receive", value: receive, total: true }] as SummaryRow[])
+      : []),
   ]
   return (
     <WithdrawFrame

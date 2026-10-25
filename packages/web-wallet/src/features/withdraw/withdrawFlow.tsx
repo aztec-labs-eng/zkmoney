@@ -37,6 +37,8 @@ export function WithdrawFrame(props: {
   hero?: ReactNode
   eyebrow?: string
   title: string
+  /** W2's smaller title, beside its options. */
+  compact?: boolean
   lead?: ReactNode
   /** Above the intro, as a banner or the proof's ring. */
   before?: ReactNode
@@ -53,7 +55,7 @@ export function WithdrawFrame(props: {
         <img src={bgCircle} alt="" />
       </div>
       <div className="ww-wf__top">
-        {props.onBack ? (
+        {props.onBack && (
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-wf__back"
@@ -62,9 +64,11 @@ export function WithdrawFrame(props: {
           >
             <img src={arrowLeft} alt="" width={20} height={20} />
           </button>
-        ) : (
-          <BrandLockup />
         )}
+        {/* Desktop shows the brand on every step, and its footer holds Back. */}
+        <span className="ww-wf__brand" data-step-back={!!props.onBack || undefined}>
+          <BrandLockup />
+        </span>
         {identity?.handle && (
           <div className="ww-wf__account">
             <GradientInitialAvatar name={identity.handle} size={28} />
@@ -78,7 +82,7 @@ export function WithdrawFrame(props: {
       <div className="ww-wf__panel">
         <div className="ww-wf__body" data-hero={hero || undefined}>
           {props.before}
-          <div className="ww-wf__intro" data-hero={hero || undefined}>
+          <div className="ww-wf__intro" data-compact={props.compact || undefined}>
             {hero && (
               <div className="ww-wf__hero">
                 <div className="ww-wf__glyph">{props.hero}</div>
@@ -151,9 +155,9 @@ export const Fact = ({ children }: { children: string }) => (
   </p>
 )
 
-export type SummaryRow = { label: string; value: string; tone?: "fee" } | "divider"
+export type SummaryRow = { label: string; value: string; tone?: "fee"; total?: boolean } | "divider"
 
-/** Key and value rows. The last row after a divider is the total. */
+/** Key and value rows. */
 export function Summary({ rows }: { rows: SummaryRow[] }) {
   return (
     <div className="ww-wf__card ww-wf__summary">
@@ -165,7 +169,7 @@ export function Summary({ rows }: { rows: SummaryRow[] }) {
             key={i}
             className="ww-wf__kv"
             data-tone={row.tone}
-            data-total={(i > 0 && rows[i - 1] === "divider") || undefined}
+            data-total={row.total || undefined}
           >
             <span>{row.label}</span>
             <b>{row.value}</b>
