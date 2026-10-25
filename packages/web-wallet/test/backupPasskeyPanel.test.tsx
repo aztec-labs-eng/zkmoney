@@ -617,11 +617,20 @@ describe("BackupPasskeyPanel", () => {
 
   it("names the passkey that approves, in the line under the step and on the button", async () => {
     await mount(createdRecord(), {}, 0, "Security key")
-    expect(current()).toBe(
-      "2Approve with your current passkeyUse Security key (the one you signed in with). Only a passkey already on your account can add a new one.",
+    expect(container.querySelector(".ww-backup__detail")?.textContent).toBe(
+      "Use Security key (the one you signed in with). Only a passkey already on your account can add a new one.",
     )
     expect(container.querySelector('[aria-current="step"] b')?.textContent).toBe("Security key")
     expect(button("Approve with Security key")).toBeDefined()
+  })
+
+  it("keeps the generic line for an approval that fails for another reason", async () => {
+    const made = await mount(createdRecord(), {}, 0, "Security key")
+    made.deps.sign = vi.fn(async () => {
+      throw new Error("rpc")
+    })
+    await click("Approve with Security key")
+    expect(errorText()).toBe("Could not check, try again")
   })
 
   it("says to use the passkey signed in with where its name is not known", async () => {

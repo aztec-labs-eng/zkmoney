@@ -393,7 +393,7 @@ function BackupEntry({
   )
 }
 
-/** A key's name from the user, else its manager; the list falls back to its role. */
+/** A key's name from the user, else its manager. */
 const keyName = (row: Row, name?: string) => name || row.provider
 
 /**

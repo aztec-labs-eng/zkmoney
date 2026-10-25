@@ -97,12 +97,10 @@ function declined(error: unknown): boolean {
 }
 
 /**
- * What a failed approval says. A wrong passkey ends the prompt the way a closed one does, so both
- * name the passkey that can approve.
+ * An approval prompt that ended without an answer. A wrong passkey ends it the way a closed one
+ * does. Its line is built when shown, so it names the approver as it stands then.
  */
-function approveErrorLine(error: unknown, approver?: string): React.ReactNode {
-  return declined(error) ? <Named line={approveCopy.declined(approver)} /> : errorLine(error)
-}
+const approvalDeclined = Symbol("approval declined")
 
 function Named({ line: [before, name, after] }: { line: NamedLine }) {
   return (
@@ -245,7 +243,7 @@ export function BackupPasskeyPanel({
 }: {
   record: BackupRotationRecord
   deps: BackupFlowDeps
-  /** The passkey that approves the add, as the key list names it; unnamed where it is not known. */
+  /** The approving passkey's custom or manager name; unnamed where it has neither. */
   approver?: string
   /** The attempt was dropped; the caller shows the leftover-passkey line. */
   onCancelled: () => void
@@ -253,7 +251,7 @@ export function BackupPasskeyPanel({
   pollMs?: number
 }) {
   const [busy, setBusy] = useState(false)
-  const [stepError, setStepError] = useState<React.ReactNode>()
+  const [stepError, setStepError] = useState<string | typeof approvalDeclined>()
   const [resume, setResume] = useState<{ wait?: FlowWait; error?: string; again: boolean }>()
   const [resumeRun, setResumeRun] = useState(0)
   const latest = useRef(record)
@@ -262,7 +260,7 @@ export function BackupPasskeyPanel({
 
   const run = async (
     step: () => Promise<unknown>,
-    lineFor: (err: unknown) => React.ReactNode = errorLine,
+    lineFor: (err: unknown) => string | typeof approvalDeclined = errorLine,
   ) => {
     setBusy(true)
     setStepError(undefined)
@@ -331,7 +329,12 @@ export function BackupPasskeyPanel({
   }, [again, pollMs, resumeRun])
 
   const checking = resumable && resume === undefined
-  const error = stepError ?? resume?.error
+  const error =
+    stepError === approvalDeclined ? (
+      <Named line={approveCopy.declined(approver)} />
+    ) : (
+      stepError ?? resume?.error
+    )
   const checkAgain = () => {
     setStepError(undefined)
     setResumeRun((n) => n + 1)
@@ -361,7 +364,7 @@ export function BackupPasskeyPanel({
           onClick={() =>
             run(
               async () => signRotation(deps, record, await deps.prepare(record)),
-              (err) => approveErrorLine(err, approver),
+              (err) => (declined(err) ? approvalDeclined : errorLine(err)),
             )
           }
           testId="backup-approve"

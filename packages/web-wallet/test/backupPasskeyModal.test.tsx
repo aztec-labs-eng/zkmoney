@@ -558,6 +558,10 @@ describe("the Passkeys modal's add entry", () => {
     expect(container.querySelector('[aria-current="step"]')?.textContent).toContain(
       "Approve with your current passkey",
     )
+    expect(container.querySelector(".ww-backup__detail")?.textContent).toBe(
+      "Use the passkey you signed in with. Only a passkey already on your account can add a new one.",
+    )
+    expect(approveButton()?.textContent).toBe("Approve with your current passkey")
     expect((await getBackupRotationStore().get(OWNER))?.phase).toBe("created")
     expect(lastAddInput()).toMatchObject({ owner: OWNER, choice: "computer" })
   })
@@ -668,6 +672,13 @@ describe("the Passkeys modal's add entry", () => {
       "Use iCloud Keychain, the passkey you signed in with. The new backup can't approve itself.",
     )
     expect(text()).not.toContain("The passkey request was closed or timed out.")
+
+    await press("passkey-rename")
+    typeName("Work laptop")
+    await press("passkey-name-save")
+    expect(container.querySelector('[data-testid="backup-error"]')?.textContent).toBe(
+      "Use Work laptop, the passkey you signed in with. The new backup can't approve itself.",
+    )
   })
 
   it("shows a pending record even once the account lists two keys, with no new entry", async () => {
