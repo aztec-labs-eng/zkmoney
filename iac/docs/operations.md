@@ -263,9 +263,7 @@ tier's domain (`oxidestaging.eth` on staging). Migrations are idempotent.
 
 ## Apply Terraform by hand
 
-CI applies `iac/zkmoney-app` on merge to `next` (staging) and in every `Deploy zkMoney` run. Apply
-by hand only for bring-up or break-glass fixes, and tell the team first: a local apply races CI on
-the same state lock.
+CI applies `iac/zkmoney-app` when `CD — App Tier IAC` is dispatched with `staging_app` selected, or when `Deploy zkMoney` runs with `infra` selected. Apply by hand only for bring-up or break-glass fixes, and tell the team first: a local apply races CI on the same state lock.
 
 ```sh
 iac/scripts/tf.sh $ENV zkmoney-app init
