@@ -87,7 +87,7 @@ describe("an upgrade's sheet", () => {
       batch("remaining-0", "0xa1", "sent"),
       {
         ...arrival,
-        record: { ...arrival.record, phase: "pending", amount: "0", netAmount: undefined },
+        record: { ...arrival.record, phase: "broadcast", amount: "0", netAmount: undefined },
       },
     ])
     const onViewDeposit = vi.fn()
