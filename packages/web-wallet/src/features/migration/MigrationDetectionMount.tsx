@@ -217,6 +217,8 @@ export function MigrationDetectionMount() {
   const [scanned, setScanned] = useState(false)
   // The boot probe answered, with or without history.
   const [probed, setProbed] = useState(false)
+  // The boot probe could not read the manifest, so it reads it again with nothing shown.
+  const [manifestUnread, setManifestUnread] = useState(false)
   // A check of the old versions failed; `checks` runs them all again.
   const [checkFailed, setCheckFailed] = useState(false)
   const [checks, setChecks] = useState(0)
@@ -394,9 +396,10 @@ export function MigrationDetectionMount() {
         if (cancelled) return
         // A manifest that cannot be read is no failed check: the check runs again soon, and
         // nothing shows meanwhile.
-        if (error instanceof ManifestUnavailableError)
+        if (error instanceof ManifestUnavailableError) {
+          setManifestUnread(true)
           retry = setTimeout(() => setChecks((n) => n + 1), FREEZE_POLL_MS)
-        else setCheckFailed(true)
+        } else setCheckFailed(true)
       })
       .finally(() => {
         if (!cancelled) setRefreshing(false)
@@ -1821,21 +1824,26 @@ export function MigrationDetectionMount() {
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
   const funded = !registers || followers.length > 0
-  if (
-    metadataFlow &&
-    state === "offered" &&
-    (funded || requested || signOpen) &&
-    !withdrawing &&
-    !actionAsked
-  ) {
+  // While the check runs, 1 Choose stands in, its figures loading, once funds to move are likely:
+  // before the probe answers, what this device recorded on old versions; after, what it found.
+  const expected =
+    state === "checking" &&
+    !!obsidionAccount &&
+    lock.state === "pending" &&
+    (probed
+      ? metadataFlow && residuals.some((r) => movableState(r) !== false)
+      : !manifestUnread && oldHoldings.recordedMain + oldHoldings.recordedSavings > 0n)
+  const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
+  if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
       <UpgradeChoose
-        balance={balance}
+        balance={expected ? {} : balance}
         paylinks={paylinks}
         waiting={networkWait}
+        checking={expected}
         onUpgrade={() => setSignOpen(true)}
         onWithdraw={() => navigate("/withdraw")}
-        overlay={(signOpen || requested) && sign}
+        overlay={!expected && (signOpen || requested) && sign}
       />
     )
   }

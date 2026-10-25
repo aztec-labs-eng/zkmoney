@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react"
 import { GradientText, Icon, ProgressSpinner, TopNavIconButton } from "@obsidion/web-ds"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { Modal } from "../../ui/Modal"
+import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import "./cutover.css"
 
@@ -148,6 +149,15 @@ export function BigAmount({ value }: { value: string }) {
   )
 }
 
+/** One text line tall, so the card keeps its height when the figure lands. */
+function HalfSkeleton() {
+  return (
+    <span className="ww-cutover__half-loading">
+      <TextSkeleton width={72} />
+    </span>
+  )
+}
+
 /** The balance card: a total over its Spendable and Savings halves (Figma 375:29185). */
 export function BalanceCard({
   label,
@@ -158,9 +168,10 @@ export function BalanceCard({
   stamp,
 }: {
   label: string
-  total: string
-  spendable: string
-  savings: string
+  /** Each figure loads while undefined. */
+  total?: string
+  spendable?: string
+  savings?: string
   /** The info strip under the halves. */
   note?: string
   /** The rotated pill on the top-right corner. */
@@ -171,16 +182,16 @@ export function BalanceCard({
       {stamp && <span className="ww-cutover__stamp">{stamp}</span>}
       <div className="ww-cutover__balance-total">
         <span className="ww-cutover__caption">{label}</span>
-        <BigAmount value={total} />
+        {total === undefined ? <BalanceSkeleton height={39} /> : <BigAmount value={total} />}
       </div>
       <div className="ww-cutover__balance-split">
         <div>
           <span className="ww-cutover__caption">Spendable</span>
-          <b>{spendable}</b>
+          {spendable === undefined ? <HalfSkeleton /> : <b>{spendable}</b>}
         </div>
         <div>
           <span className="ww-cutover__caption">Savings</span>
-          <b>{savings}</b>
+          {savings === undefined ? <HalfSkeleton /> : <b>{savings}</b>}
         </div>
       </div>
       {note && (

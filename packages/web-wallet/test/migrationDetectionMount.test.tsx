@@ -92,6 +92,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   GradientSpinner: () => null,
   ProgressSpinner: () => null,
+  Shimmer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label} {value}
@@ -1696,8 +1697,8 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     probe({ balance: 10n ** 17n })
     await render()
     await act(async () => openMigrationDialog())
-    expect(listModal()?.textContent).toContain("Still checking")
-    expect(listModal()?.textContent).not.toContain("Nothing is left")
+    expect(document.querySelector('[data-testid="cutover-choose"]')).not.toBeNull()
+    expect(document.body.textContent).not.toContain("Nothing is left")
   })
 
   it("removes the row and offers Move funds once a waiting deposit can move", async () => {
@@ -3128,7 +3129,8 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       probe(source)
       await render()
       expect(upgradeStatus().state).toBe("checking")
-      expect(upgradeButton()).toBeUndefined()
+      expect(upgradeSheet()).toBeNull()
+      expect(button("Upgrade now")!.disabled).toBe(true)
     } finally {
       saved.mockRestore()
     }
@@ -3437,6 +3439,113 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     await renderWithHome()
 
     expect(pending()).toBe(false)
+  })
+
+  describe("1 Choose while the check runs", () => {
+    const choose = () => document.querySelector('[data-testid="cutover-choose"]')
+    const figures = () => document.querySelector('[data-testid="cutover-balance"]')!.textContent
+    const record = (amount: bigint) =>
+      BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(funded.tuple.portal, "0xabc"),
+        funded.tuple.l2Token,
+        amount,
+      )
+    const found = { current, historic: [funded.tuple], residuals: [funded], pendingWithdrawals: 0 }
+    afterEach(() => record(0n))
+
+    it("stands in for Home from boot on what this device recorded, loading until it offers", async () => {
+      withTokenService()
+      session()
+      await record(10n ** 18n)
+      let answer = (_: unknown) => {}
+      h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).not.toBeNull()
+      expect(figures()).not.toContain("$")
+      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Withdraw funds instead")!.disabled).toBe(true)
+
+      await act(async () => answer(found))
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(figures()).toContain("$1.00")
+      expect(button("Upgrade now")!.disabled).toBe(false)
+      expect(button("Withdraw funds instead")!.disabled).toBe(false)
+    })
+
+    it("stands in once the probe finds funds to move, while it reads what moves", async () => {
+      withTokenService()
+      session()
+      let quoted = () => {}
+      quote.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            quoted = () => resolve({ movable: 10n ** 18n, stranded: 0n, waiting: 0n })
+          }),
+      )
+      h.probe.mockResolvedValue(found)
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).not.toBeNull()
+      expect(button("Upgrade now")!.disabled).toBe(true)
+
+      await act(async () => quoted())
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(button("Upgrade now")!.disabled).toBe(false)
+    })
+
+    it("leaves Home up with nothing recorded before the probe answers", async () => {
+      await record(0n)
+      h.probe.mockReturnValue(new Promise(() => {}))
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("leaves Home up once an upgrade has started", async () => {
+      await record(10n ** 18n)
+      await acquireUpgradeLock("0xabc", 10n ** 18n)
+      h.probe.mockReturnValue(new Promise(() => {}))
+
+      try {
+        await render({ request: false })
+
+        expect(choose()).toBeNull()
+      } finally {
+        walletStorage.removeItem("webwallet.upgradeLock/0xabc")
+      }
+    })
+
+    it("leaves Home up while the manifest can't be read at boot", async () => {
+      await record(10n ** 18n)
+      h.probe.mockRejectedValue(new ManifestUnavailableError("down"))
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("leaves Home up when the probe finds nothing an upgrade moves", async () => {
+      withTokenService()
+      session()
+      await record(10n ** 18n)
+      const waiting = { ...funded, balance: 0n, waitingDeposits: 1, waitingAmount: 5n }
+      h.probe.mockResolvedValue({ ...found, residuals: [waiting] })
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).not.toBe("offered")
+      expect(choose()).toBeNull()
+    })
   })
 })
 
