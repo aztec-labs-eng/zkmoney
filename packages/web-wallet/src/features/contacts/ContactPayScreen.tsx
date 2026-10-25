@@ -2,6 +2,8 @@ import { floorToCents, parseAmount } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { parseUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ContactStorage,
   useAccountContext,
@@ -38,6 +40,7 @@ import { lookUpUnsavedContact } from "./unsavedContact"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking } from "./PayWorking"
+import { sendLimitError } from "../limits/withdrawalLimit"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
@@ -137,6 +140,11 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = isSend && assetsLoaded && parsed > (walletAsset?.balance ?? 0)
+  const decimals = walletAsset?.decimals ?? DEFAULT_DECIMALS
+  // A request over the limit is one its payer can't send.
+  const limitError = validAmount
+    ? sendLimitError(parseUnits(amount, decimals), decimals)
+    : undefined
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
   // A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
   // their chat keeps the history and says why.
@@ -357,6 +365,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
                   : undefined
               }
               overspent={overspent}
+              limitError={limitError}
               validAmount={validAmount}
               onAmount={setAmount}
               onNote={setNote}
@@ -373,6 +382,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               ready={ready}
               busy={busy}
               overspent={overspent}
+              limitError={limitError}
               isSend={isSend}
               payee={paying ? { tag: handle, savesContact: savesPayee } : undefined}
               onConfirm={submit}
