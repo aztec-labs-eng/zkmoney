@@ -70,6 +70,7 @@ const { useActivityEntries } = await import("../src/ui/screens/useActivityEntrie
 const { STUCK_SUBLINE } = await import("../src/ui/screens/activityView")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+const { upgradeRunTitle } = await import("../src/features/migration/upgradeCopy")
 
 const SIPA = `0x${"5a".repeat(20)}` as const
 const withdrawals = getWithdrawalStore()
@@ -253,7 +254,8 @@ describe("migration activity rows", () => {
 // A refund batch of an upgrade rides its own send, not a burn, to its own deposit address.
 // An upgrade is one row over its batches; each batch's deposit is one of its legs.
 describe("an upgrade's row", () => {
-  const RUN = "metadata-migration/0xnew/0xold/0xaccount"
+  const RUN = "metadata-migration/0xcurrent/0xold/0xaccount"
+  const TITLE = upgradeRunTitle.main
   const SECOND = `0x${"6b".repeat(20)}` as const
   const upgrades = UpgradeActivity.get(webStorage)
   const batch = async (id: string, patch: Record<string, unknown>) => {
@@ -289,19 +291,21 @@ describe("an upgrade's row", () => {
     await batch("remaining-1", { recipient: SECOND, broadcastTx: "0xb", sentAt: 1_600 })
     await arrival({ phase: "claimed", amount: "9.9", netAmount: (99n * 10n ** 17n).toString() })
     // The row names the run's least advanced step: the second batch is still being released.
-    expect(await rows()).toEqual(["Upgrade | 1 of 2 arrived | — | Releasing"])
+    expect(await rows()).toEqual([`${TITLE} | 1 of 2 arrived | — | Releasing`])
   })
 
   it("never reads a deposit recovered to Ethereum as arrived", async () => {
     await batch("remaining-0", { broadcastTx: "0xa", sentAt: 1_500, received: true })
     await arrival({ phase: "recovered", amount: "9.9" })
-    expect(await rows()).toEqual([expect.stringMatching(/^Upgrade \| 0 of 1 arrived/)])
+    expect(await rows()).toEqual([
+      expect.stringMatching(new RegExp(`^${TITLE} \\| 0 of 1 arrived`)),
+    ])
   })
 
   it("completes once every batch's deposit has arrived", async () => {
     await batch("remaining-0", { broadcastTx: "0xa", sentAt: 1_500, received: true })
     await arrival({ phase: "claimed", amount: "9.9", netAmount: (99n * 10n ** 17n).toString() })
-    expect(await rows()).toEqual(["Upgrade | 1 transfer | +$9.90"])
+    expect(await rows()).toEqual([`${TITLE} | 1 transfer | +$9.90`])
   })
 })
 
