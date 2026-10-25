@@ -716,7 +716,7 @@ export async function createLocalMetadataMigrationSource(
     destinationDeployment?: Pick<OxideDeployment, "features" | "bridges">
   } & Pick<
       ConstructorParameters<typeof FrozenMetadataMigrationSource>[0],
-      "directDepositClaimed" | "reservedCoordinates"
+      "directDepositClaimed" | "reservedCoordinates" | "approvalPass" | "approvalsOnly"
     >,
 ) {
   const client = options.client as unknown as ViemClient

@@ -38,7 +38,7 @@ const {
   MIGRATION_RESEND_AFTER_MS,
   MigrationSubsidyNotReadyError,
 } = await import("../../src/services/FrozenMetadataMigrationSource.js")
-const { ApprovalNeededError, MigrationHaltedError } = await import(
+const { ApprovalNeededError, ApprovalSavedError, MigrationHaltedError } = await import(
   "../../src/services/metadataMigration.js"
 )
 
@@ -142,7 +142,8 @@ function fixture(
       },
     },
   } as never
-  const make = () => new FrozenMetadataMigrationSource(options)
+  const make = (extra: object = {}) =>
+    new FrozenMetadataMigrationSource({ ...(options as object), ...extra } as never)
   /**
    * The first `times` sends of each batch drawn with a nonce in `nonces` save their hash, then fail
    * with `failed` as their receipt.
@@ -261,6 +262,76 @@ describe("proving every later batch up front", () => {
 
     expect(f.saved.get("remaining-1")).toMatchObject({ abandoned: true })
     expect([...f.saved.keys()]).toEqual(["remaining-0", "remaining-1", "remaining-2"])
+  })
+})
+
+describe("asking every approval before any proof", () => {
+  /** A signer that stops each build of an approval pass once it signed, as the host's does. */
+  function approvals(f: ReturnType<typeof fixture>, approvalsOnly = false) {
+    let passing = false
+    f.build.mockImplementation(async ({ ids }: { ids: string[] }) => {
+      if (passing) {
+        f.order.push(`approve ${ids.join(",")}`)
+        throw new ApprovalSavedError()
+      }
+      f.order.push(`prove ${ids.join(",")}`)
+      return {
+        amount: 20n * TIP,
+        operation: {
+          target: EthAddress.fromString(ROUTE.subsidy),
+          payoutToken: EthAddress.fromString(ROUTE.payoutToken),
+          calldata: Buffer.from("1234", "hex"),
+          condition: L1OperationCondition.immediate(),
+        },
+      }
+    })
+    return {
+      approvalPass: async <T>(step: () => Promise<T>) => {
+        passing = true
+        try {
+          return await step()
+        } finally {
+          passing = false
+        }
+      },
+      approvalsOnly: () => approvalsOnly,
+    }
+  }
+
+  it("approves every batch, then proves every batch", async () => {
+    const f = fixture()
+    const progress: [number, number][] = []
+
+    await f.make(approvals(f)).prepareRemaining({
+      onApproval: async (approved, total) => void progress.push([approved, total]),
+    })
+
+    expect(f.order).toEqual([
+      "approve a",
+      "approve b",
+      "approve c",
+      "prove a",
+      "prove b",
+      "prove c",
+    ])
+    expect(progress.slice(0, 4)).toEqual([
+      [0, 3],
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ])
+  })
+
+  it("an approvals-only pass proves nothing, and the next pass asks for nothing", async () => {
+    const f = fixture([deposit("a"), deposit("b"), link("l")])
+
+    await f.make(approvals(f, true)).prepareRemaining()
+    expect(f.order).toEqual(["approve a", "approve b"])
+    expect(f.saved.get("remaining-2")!.approved).toBeUndefined()
+
+    f.order.length = 0
+    await f.make(approvals(f)).prepareRemaining()
+    expect(f.order).toEqual(["prove a", "prove b", "prove l"])
   })
 })
 

@@ -26,7 +26,12 @@ import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.
 import type { TokenService } from "./TokenService.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
-import { ApprovalNeededError, MigrationHaltedError, StalePlanError } from "./metadataMigration.js"
+import {
+  ApprovalNeededError,
+  ApprovalSavedError,
+  MigrationHaltedError,
+  StalePlanError,
+} from "./metadataMigration.js"
 import {
   migrationDirectAnnouncementCalls,
   migrationDirectCommitment,
@@ -349,6 +354,13 @@ type Options = Pick<
    * deposit under the same commitment. It must read no chain.
    */
   reservedCoordinates?(): Promise<{ day: number; nonce: number }[]>
+  /**
+   * Runs `step` with a signer that throws {@link ApprovalSavedError} once it saved an approval, so
+   * every batch is approved before any is proven. Without it, each batch is approved as it is proven.
+   */
+  approvalPass?<T>(step: () => Promise<T>): Promise<T>
+  /** The current pass only saves approvals: it proves nothing. */
+  approvalsOnly?(): boolean
 }
 
 const TX_AMOUNT_CAP_ABI = parseAbi(["function TX_AMOUNT_CAP() view returns (uint256)"])
@@ -759,7 +771,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /**
    * Plan every batch and prove it. Each batch's selection, coordinates and commitment are saved
    * before its approval; the batches still to approve go first, so a refused prompt never waits
-   * behind proofs that ask nothing. Re-running it resumes: saved batches keep their ids, coordinates
+   * behind proofs that ask nothing. With an `approvalPass`, every approval comes before any proof. Re-running it resumes: saved batches keep their ids, coordinates
    * and commitments, and only funds no saved batch covers are planned anew. The minimum is the
    * subsidy's, read fresh. New coordinates avoid every saved batch of this run, `reserved`, and
    * the coordinates that the account's other runs saved (the `reservedCoordinates` option).
@@ -851,24 +863,50 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     ).length
     let total = open.filter(({ batch }) => asksApproval(batch.sourceKind)).length
     await opts.onApproval?.(approved, total)
-    for (const { id, batch } of order) {
+    // Its funds moved while it was prepared: the next plan covers what is left of them.
+    const abandon = async (entry: (typeof order)[number]) => {
+      entry.batch = { ...entry.batch, abandoned: true }
+      await o.batches.set(entry.id, entry.batch)
+      if (asksApproval(entry.batch.sourceKind)) {
+        if (entry.batch.approved) approved--
+        total--
+      }
+      await opts.onApproval?.(approved, total)
+    }
+    const { approvalPass } = o
+    if (approvalPass) {
+      for (const entry of order.filter(({ batch }) => toApprove(batch))) {
+        opts.signal?.throwIfAborted()
+        try {
+          await approvalPass(() => this.restore(entry.id, entry.batch.recipient as Address))
+        } catch (error) {
+          if (error instanceof StalePlanError) {
+            await abandon(entry)
+            continue
+          }
+          if (!(error instanceof ApprovalSavedError)) throw error
+        }
+        entry.batch = { ...entry.batch, approved: true }
+        await o.batches.set(entry.id, entry.batch)
+        approved++
+        await opts.onApproval?.(approved, total)
+      }
+    }
+    if (o.approvalsOnly?.()) return
+    for (const entry of order) {
+      if (entry.batch.abandoned) continue
       opts.signal?.throwIfAborted()
       try {
-        await this.restore(id, batch.recipient as Address)
+        await this.restore(entry.id, entry.batch.recipient as Address)
       } catch (error) {
         if (!(error instanceof StalePlanError)) throw error
-        // Its funds moved while it was proven: the next plan covers what is left of them.
-        await o.batches.set(id, { ...batch, abandoned: true })
-        if (asksApproval(batch.sourceKind)) {
-          if (batch.approved) approved--
-          total--
-        }
-        await opts.onApproval?.(approved, total)
+        await abandon(entry)
         continue
       }
-      if (!batch.approved) {
-        await o.batches.set(id, { ...batch, approved: true })
-        if (asksApproval(batch.sourceKind)) approved++
+      if (!entry.batch.approved) {
+        entry.batch = { ...entry.batch, approved: true }
+        await o.batches.set(entry.id, entry.batch)
+        if (asksApproval(entry.batch.sourceKind)) approved++
       }
       await opts.onApproval?.(approved, total)
     }
