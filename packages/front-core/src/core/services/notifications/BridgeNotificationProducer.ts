@@ -561,8 +561,14 @@ export class BridgeNotificationProducer implements NotificationProducer {
         runs,
       )
 
+    // The upgrade is complete only once no run is still to arrive or approved and unsent.
+    const upgrading =
+      runs.some((run) => !run.settled) ||
+      items.some(
+        (i) => i.kind === "upgrade.batch" && i.batch.state === "planned" && i.batch.approved,
+      )
     for (const run of runs) {
-      if (!run.complete) continue
+      if (!run.complete || upgrading) continue
       const value = this.upgradeValue(run)
       if (value === undefined) continue
       const input = upgradeRunInput(run, true, value)
