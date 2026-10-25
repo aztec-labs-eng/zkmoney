@@ -1,5 +1,5 @@
 /** The old-version Withdraw's full-screen frame and the Figma pieces its steps share. */
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { getAddress, type Address } from "viem"
 import { GradientInitialAvatar, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrandLockup } from "../../ui/BrandLockup"
@@ -38,6 +38,9 @@ export function WithdrawFrame(props: {
   onBack?: () => void
   layout?: "split" | "single"
   hero?: ReactNode
+  heroTone?: "warn" | "danger"
+  /** Above the title in place of the hero box, as Done's badge. */
+  art?: ReactNode
   eyebrow?: string
   title: string
   /** W2's smaller title, beside its options. */
@@ -51,7 +54,7 @@ export function WithdrawFrame(props: {
   overlay?: ReactNode
 }) {
   const identity = loadWalletIdentity()
-  const hero = props.hero !== undefined
+  const hero = props.hero !== undefined || props.art !== undefined
   return (
     <div className="ww-wf" data-layout={props.layout ?? "split"} data-testid="withdraw-flow">
       <div className="ww-wf__bg" aria-hidden>
@@ -86,8 +89,9 @@ export function WithdrawFrame(props: {
         <div className="ww-wf__body" data-hero={hero || undefined}>
           {props.before}
           <div className="ww-wf__intro" data-compact={props.compact || undefined}>
-            {hero && (
-              <div className="ww-wf__hero">
+            {props.art}
+            {props.hero !== undefined && (
+              <div className="ww-wf__hero" data-tone={props.heroTone}>
                 <div className="ww-wf__glyph">{props.hero}</div>
               </div>
             )}
@@ -158,7 +162,9 @@ export const Fact = ({ children }: { children: string }) => (
   </p>
 )
 
-export type SummaryRow = { label: string; value: string; tone?: "fee"; total?: boolean } | "divider"
+export type SummaryRow =
+  | { label: string; value: string; tone?: "fee" | "free"; total?: boolean; head?: boolean }
+  | "divider"
 
 /** Key and value rows. */
 export function Summary({ rows }: { rows: SummaryRow[] }) {
@@ -173,6 +179,7 @@ export function Summary({ rows }: { rows: SummaryRow[] }) {
             className="ww-wf__kv"
             data-tone={row.tone}
             data-total={row.total || undefined}
+            data-head={row.head || undefined}
           >
             <span>{row.label}</span>
             <b>{row.value}</b>
@@ -181,6 +188,88 @@ export function Summary({ rows }: { rows: SummaryRow[] }) {
       )}
     </div>
   )
+}
+
+/** The step before the browser's passkey prompt (W5, upgrade 2b and 3c). */
+export function PasskeySheet(props: {
+  eyebrow?: string
+  lead?: string
+  rows: SummaryRow[]
+  onSign: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div className="ww-wf__scrim" role="dialog" aria-modal aria-label="Confirm with your passkey">
+      <div className="ww-wf__sheet">
+        <span className="ww-wf__handle" aria-hidden />
+        <div className="ww-wf__intro" data-hero>
+          <div className="ww-wf__hero">
+            <div className="ww-wf__glyph">{glyphs.sign}</div>
+          </div>
+          <div className="ww-wf__header">
+            {props.eyebrow && <span className="ww-wf__eyebrow">{props.eyebrow}</span>}
+            <h2 className="ww-wf__title">Confirm with your passkey</h2>
+            <p className="ww-wf__lead">
+              {props.lead ?? "Your passkey approves this one action. It costs nothing."}
+            </p>
+          </div>
+        </div>
+        <Summary rows={props.rows} />
+        <div className="ww-wf__actions">
+          <Primary title="Use passkey" onClick={props.onSign} />
+          <Tertiary onClick={props.onCancel}>Cancel</Tertiary>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Shown on Back while leaving would restart the work (Figma 3b). */
+export function LeaveSheet(props: { body: string; onStay: () => void; onLeave: () => void }) {
+  return (
+    <div className="ww-wf__scrim" role="dialog" aria-modal aria-label="Leave now?">
+      <div className="ww-wf__sheet">
+        <span className="ww-wf__handle" aria-hidden />
+        <div className="ww-wf__intro" data-hero>
+          <div className="ww-wf__hero" data-tone="warn">
+            <div className="ww-wf__glyph">
+              <img src={triangleWarn} alt="" width={28} height={28} />
+            </div>
+          </div>
+          <div className="ww-wf__header">
+            <h2 className="ww-wf__title">Leave now?</h2>
+            <p className="ww-wf__lead">{props.body}</p>
+          </div>
+        </div>
+        <div className="ww-wf__actions">
+          <Primary title="Stay and finish" onClick={props.onStay} />
+          <Tertiary onClick={props.onLeave}>Leave anyway</Tertiary>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * While `active`, the browser's Back stays on this page and calls `onBack`. Closing the tab is
+ * the browser's own prompt's.
+ */
+export function useBackGuard(active: boolean, onBack: () => void): void {
+  const back = useRef(onBack)
+  back.current = onBack
+  useEffect(() => {
+    if (!active) return
+    history.pushState(history.state, "")
+    const onPop = () => {
+      history.pushState(history.state, "")
+      back.current()
+    }
+    window.addEventListener("popstate", onPop)
+    return () => {
+      window.removeEventListener("popstate", onPop)
+      history.back()
+    }
+  }, [active])
 }
 
 /** The address in groups of four, its first and last groups marked, for the user to check. */
@@ -239,7 +328,7 @@ export function ProgressRing({ value, caption }: { value: string; caption: strin
   )
 }
 
-export type StepState = "done" | "active" | "todo"
+export type StepState = "done" | "active" | "todo" | "failed"
 const STEP_ICON = { done: stepDone, active: stepActive, todo: stepPending }
 
 export function Steps(props: {
@@ -255,7 +344,13 @@ export function Steps(props: {
       {props.steps.map((s, i) => (
         <li key={s.label} className="ww-wf__step" data-state={s.state}>
           <span className="ww-wf__rail">
-            <img src={STEP_ICON[s.state]} alt="" width={24} height={24} />
+            {s.state === "failed" ? (
+              <span className="ww-wf__step-failed">
+                <img src={triangleDanger} alt="" width={14} height={14} />
+              </span>
+            ) : (
+              <img src={STEP_ICON[s.state]} alt="" width={24} height={24} />
+            )}
             {i < props.steps.length - 1 && <i />}
           </span>
           <span className="ww-wf__step-labels">

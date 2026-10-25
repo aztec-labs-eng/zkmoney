@@ -37,6 +37,10 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node", l1ChainId: 31337 }),
 }))
 vi.mock("../src/features/operations/TabLine", () => ({ TabLine: () => null }))
+const sources = vi.hoisted(() => ({ list: [] as { savings: boolean }[] }))
+vi.mock("../src/features/migration/oldVersionWithdraw", () => ({
+  useWithdrawableSources: () => sources.list,
+}))
 import { SavingsMoveDetailModal } from "../src/features/savings/SavingsMoveDetailModal"
 import { SavingsMoveRow } from "../src/features/savings/SavingsMoveRow"
 
@@ -68,9 +72,61 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  sources.list = []
 })
 
 describe("SavingsMoveDetailModal", () => {
+  it.each([
+    ["no old Savings source", [], undefined],
+    ["an escrow that never ran", [{ savings: true }], undefined],
+    [
+      "a Main source for a move into Savings",
+      [{ savings: false }],
+      { inboxIndex: "1", amount: "1", claimed: false },
+    ],
+  ])(
+    "says an old version closed before the move finished, without Withdraw for %s",
+    (_, list, deposit) => {
+      sources.list = list
+      act(() =>
+        root.render(
+          <SavingsMoveDetailModal
+            move={move({ retired: true, deposit })}
+            burn={burn("done")}
+            onWithdraw={() => {}}
+            onClose={() => {}}
+          />,
+        ),
+      )
+      expect(host.textContent).toContain("Didn't finish")
+      expect(host.textContent).toContain("This version can't return them yet.")
+      expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
+        "Withdraw",
+      )
+    },
+  )
+
+  it("offers Withdraw for a stranded move whose deposit reached an old Savings portal", () => {
+    sources.list = [{ savings: true }]
+    const onWithdraw = vi.fn()
+    const deposit = { inboxIndex: "1", amount: "1", claimed: false }
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={move({ retired: true, deposit })}
+          burn={burn("done")}
+          onWithdraw={onWithdraw}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    expect(host.textContent).toContain("Withdraw sends them to an Ethereum address.")
+    act(() =>
+      [...host.querySelectorAll("button")].find((b) => b.textContent === "Withdraw")!.click(),
+    )
+    expect(onWithdraw).toHaveBeenCalled()
+  })
+
   it("shows a recovered move as finished: where it went and the recovery tx, no wait and no check", () => {
     const onCheckAgain = vi.fn()
     act(() =>

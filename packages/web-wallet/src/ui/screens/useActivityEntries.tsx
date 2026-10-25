@@ -134,6 +134,10 @@ import {
   withdrawalSent,
 } from "../../features/withdraw/oldVersionWithdrawals"
 import { l1TxUrl } from "../detailRows"
+import {
+  oldVersionLeftovers,
+  type OldVersionLeftovers,
+} from "../../features/migration/oldVersionLeftovers"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
@@ -565,6 +569,8 @@ export interface ActivityEntriesState {
   savingsLedger: SavingsLedger | undefined
   /** Funds on their way into Main and Savings, which their balances show before they land. */
   arriving: ArrivingFunds
+  /** What old versions still hold that no balance here shows. */
+  oldVersionLeft: OldVersionLeftovers
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
   /** True once every source has served its last-known state from storage. */
@@ -1503,6 +1509,12 @@ export function useActivityEntries(): ActivityEntriesState {
     entries,
     savingsEntries,
     savingsHydrated,
+    oldVersionLeft: oldVersionLeftovers({
+      moves: savingsMoves,
+      burns: withdrawalRecords,
+      rows,
+      sharePrice: savingsSharePrice,
+    }),
     savingsLedger: ledger,
     arriving: arrivingFunds({
       // The store, not the feed: the feed hides a deposit behind the burn from this wallet that paid it.
@@ -1699,6 +1711,7 @@ export function useActivityEntries(): ActivityEntriesState {
             eta={savingsEtaFor(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
             onCheckAgain={savingsSource ? settleSavings : undefined}
             exit={savingsMoveExit(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
+            onWithdraw={() => navigate("/withdraw")}
             onClose={() => setSavingsDetailId(null)}
           />
         )}

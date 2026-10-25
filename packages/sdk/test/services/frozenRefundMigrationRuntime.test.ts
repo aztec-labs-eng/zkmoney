@@ -218,8 +218,8 @@ describe("FrozenRefundMigrationRuntime", () => {
       maxBatchAmount: 5_000n,
       waiting: 0n,
       candidates: [
-        { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit" },
-        { id: new Fr(54n).toString(), amount: "1004", kind: "unprocessed-deposit" },
+        { id: new Fr(51n).toString(), amount: "1001", kind: "frozen-deposit", leafIndex: "1" },
+        { id: new Fr(54n).toString(), amount: "1004", kind: "unprocessed-deposit", leafIndex: "4" },
       ],
     })
   })
@@ -278,12 +278,16 @@ describe("FrozenRefundMigrationRuntime", () => {
 
 describe("nextFrozenSelfRefund", () => {
   const recipient = "0x00000000000000000000000000000000000000aa"
-  const selfRuntime = (candidates: Array<{ id: string; amount: string }>, waiting = 0n) => ({
+  const selfRuntime = (
+    candidates: Array<{ id: string; amount: string; leafIndex?: string }>,
+    waiting = 0n,
+    kind: "note" | "frozen-deposit" = "note",
+  ) => ({
     candidates: vi.fn(async () => ({
       maxNotesPerBatch: 2,
       maxBatchAmount: 1000n,
       waiting,
-      candidates: candidates.map((c) => ({ ...c, kind: "note" as const })),
+      candidates: candidates.map((c) => ({ ...c, kind })),
     })),
     build: vi.fn(async (selection: { ids: string[] }) => ({
       amount: 5n,
@@ -316,11 +320,19 @@ describe("nextFrozenSelfRefund", () => {
       waiting: 7n,
       refund: {
         ids: rt.build.mock.calls[0]![0].ids,
+        deposits: [],
         amount: 5n,
         to: "0x00000000000000000000000000000000000000bb",
         data: "0x1234",
       },
     })
+  })
+
+  it("names the deposits a refund covers by their Inbox leaf index and amount", async () => {
+    const rt = selfRuntime([{ id: "d", amount: "4", leafIndex: "9" }], 0n, "frozen-deposit")
+    expect((await nextFrozenSelfRefund(rt as never, recipient)).refund?.deposits).toEqual([
+      { leafIndex: "9", amount: "4" },
+    ])
   })
 
   it("builds nothing once no refundable batch is left", async () => {

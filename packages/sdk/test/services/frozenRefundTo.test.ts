@@ -28,6 +28,7 @@ const deposit = (id: string, amount: bigint) => ({
   id,
   amount: String(amount),
   kind: "frozen-deposit" as const,
+  leafIndex: `${id}-leaf`,
 })
 
 function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async () => ({}))) {
@@ -99,8 +100,18 @@ describe("refunding a frozen source to an L1 address", () => {
     expect(onSent).toHaveBeenCalledTimes(2)
     expect(result).toEqual({
       sent: [
-        { ids: ["a"], amount: 20n * TIP, txHash: `0x${"1".padStart(64, "0")}` },
-        { ids: ["b"], amount: 10n * TIP, txHash: `0x${"2".padStart(64, "0")}` },
+        {
+          ids: ["a"],
+          deposits: [{ leafIndex: "a-leaf", amount: String(20n * TIP) }],
+          amount: 20n * TIP,
+          txHash: `0x${"1".padStart(64, "0")}`,
+        },
+        {
+          ids: ["b"],
+          deposits: [{ leafIndex: "b-leaf", amount: String(10n * TIP) }],
+          amount: 10n * TIP,
+          txHash: `0x${"2".padStart(64, "0")}`,
+        },
       ],
       // A refund no larger than its tip stays.
       stranded: TIP,

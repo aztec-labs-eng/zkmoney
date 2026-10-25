@@ -58,6 +58,36 @@ export function continueLabel(
   return "Continue upgrade"
 }
 
+/** A run that waits, recovers or arrives is carried on without the user. */
+const REOPEN_PHASES: ReadonlySet<string> = new Set([
+  "preparing",
+  "broadcasting",
+  "needsAttention",
+  "needsApproval",
+])
+
+/**
+ * The reopen screen for a stopped run (Figma S1 to S3): S2 once funds may have moved, S3 for a
+ * stop the user may not clear by starting again, S1 otherwise.
+ */
+export function reopenScreen(
+  record: MetadataMigrationRecord,
+): "left" | "finish" | "error" | undefined {
+  if (!REOPEN_PHASES.has(record.phase)) return undefined
+  if (record.fundsSent) return "finish"
+  if (record.halt || (record.phase === "needsAttention" && !record.refused && !record.stale))
+    return "error"
+  return "left"
+}
+
+/** S3's "What happened". */
+export function upgradeStopReason(record: MetadataMigrationRecord): string {
+  if (record.halt === "account") return "Your wallet setup changed"
+  if (record.halt === "reverted") return "A transaction failed"
+  if (record.halt === "recipient") return "A prepared address changed"
+  return "A step could not finish"
+}
+
 /** Something was sent: a stale plan is kept, not prepared again. */
 const published = (record: MetadataMigrationRecord) =>
   !!record.bootstrapTx || !!record.subscriptionTx

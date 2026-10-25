@@ -9,6 +9,8 @@ export interface OldVersionRefund {
   portal: string
   /** Its refund nullifiers: the portal's `WithdrawalOrRefund` log names one of them. */
   ids: string[]
+  /** The deposits it refunds, by Inbox leaf index and amount. */
+  deposits?: { leafIndex: string; amount: string }[]
   /** What it sends, net of the relayer's tip, in 18-decimal USD. */
   usd: string
   l2TxHash: string

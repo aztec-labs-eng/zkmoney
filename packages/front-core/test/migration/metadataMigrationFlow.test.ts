@@ -91,6 +91,21 @@ describe("shared metadata migration", () => {
     expect(stored().phase).toBe("done")
   })
 
+  it("records that funds may have left the source once a funds send starts", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    await drive()
+    expect(stored().fundsSent).toBeUndefined()
+    vi.mocked(steps.recoverRemaining).mockImplementationOnce(async (_plan, _signal, gate) => {
+      await gate!(async () => {
+        throw new Error("receipt lost")
+      }).catch(() => {})
+    })
+    await drive()
+    expect(stored().fundsSent).toBe(true)
+  })
+
   it("recovers funds that reach the source after the migration completed", async () => {
     const { drive, steps, observed, stored } = fixture()
     observed.metadataSettled = true
@@ -429,6 +444,42 @@ describe("shared metadata migration", () => {
     })
     await drive({ start: true })
     expect(stored().approvals).toEqual({ approved: 1, total: 3 })
+  })
+
+  it("waits on beforeApproval, after saving the count, while another approval is next", async () => {
+    const { drive, steps, stored } = fixture()
+    const seen: [number, number, unknown][] = []
+    steps.prepare = vi.fn(async (_draft, _save, _signal, onApproval) => {
+      await onApproval!(0, 2)
+      await onApproval!(1, 2)
+      await onApproval!(2, 2)
+      return "signed-plan"
+    })
+    await drive({
+      start: true,
+      beforeApproval: async (approved, total) => {
+        seen.push([approved, total, stored().approvals])
+      },
+    })
+    expect(seen).toEqual([
+      [0, 2, { approved: 0, total: 2 }],
+      [1, 2, { approved: 1, total: 2 }],
+    ])
+  })
+
+  it("asks for no approval once beforeApproval rejects", async () => {
+    const { drive, steps } = fixture()
+    const sign = vi.fn()
+    steps.prepare = vi.fn(async (_draft, _save, _signal, onApproval) => {
+      await onApproval!(0, 1)
+      sign()
+      return "signed-plan"
+    })
+    await drive({
+      start: true,
+      beforeApproval: () => Promise.reject(new Error("Cancelled")),
+    }).catch(() => {})
+    expect(sign).not.toHaveBeenCalled()
   })
 
   it("saves what a start was quoted, and keeps it through later passes", async () => {

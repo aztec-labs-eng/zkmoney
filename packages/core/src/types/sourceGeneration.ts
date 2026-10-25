@@ -49,6 +49,8 @@ export interface SourceRefundCandidates {
     kind: FrozenRefundKind
     /** The payment link escrow an `escrow-note` belongs to. */
     owner?: string
+    /** A deposit's Inbox leaf index. */
+    leafIndex?: string
   }[]
 }
 

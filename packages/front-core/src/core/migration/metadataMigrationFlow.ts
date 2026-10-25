@@ -54,6 +54,8 @@ export interface MetadataMigrationRecord {
   summary?: MetadataMigrationSummary
   /** While the run is `waiting`: why, in the user's terms. Absent while it waits for registration. */
   waitReason?: string
+  /** A funds send of this run started, so funds may have left the source. */
+  fundsSent?: boolean
 }
 
 /** A run's network fees, in the token's base units, and the approvals it asks for. */
@@ -195,6 +197,7 @@ export async function advanceMetadataMigration(
     prepareOnly = false,
     summary,
     exclusive = (step) => step(),
+    beforeApproval,
   }: {
     start?: boolean
     signal?: AbortSignal
@@ -205,6 +208,8 @@ export async function advanceMetadataMigration(
     prepareOnly?: boolean
     summary?: MetadataMigrationSummary
     exclusive?: MigrationSendGate
+    /** Awaited while another approval is next, so the user can start each prompt. */
+    beforeApproval?: (approved: number, total: number) => Promise<void>
   } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
@@ -222,7 +227,10 @@ export async function advanceMetadataMigration(
   const saved = (operationId: string | undefined, txHash: string) => {
     if (operationId) provingProgress.emitTxHashSaved(operationId, txHash)
   }
-  const progress = (approved: number, total: number) => save({ approvals: { approved, total } })
+  const progress = async (approved: number, total: number) => {
+    await save({ approvals: { approved, total } })
+    if (approved < total) await beforeApproval?.(approved, total)
+  }
   try {
     if ((await steps.binding()) !== record.binding) {
       throw new MigrationHaltedError(
@@ -278,8 +286,14 @@ export async function advanceMetadataMigration(
       if (!held) await save({ phase, error: undefined })
       signal?.throwIfAborted()
       // Each funds send waits its turn through `send`, one transaction at a time.
-      if (observeOnly) await steps.reconcileRemaining?.(plan, signal, send)
-      else await steps.recoverRemaining(plan, signal, send)
+      // Saved before the send: a send whose result is unknown may still move funds.
+      const sendFunds: MigrationSendGate = (step) =>
+        send(async (operationId) => {
+          if (!record.fundsSent) await save({ fundsSent: true })
+          return step(operationId)
+        })
+      if (observeOnly) await steps.reconcileRemaining?.(plan, signal, sendFunds)
+      else await steps.recoverRemaining(plan, signal, sendFunds)
       if (held) await save({ phase, error: undefined, waitReason: undefined })
     } else if (observeOnly) {
       return record

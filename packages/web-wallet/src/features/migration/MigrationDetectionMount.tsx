@@ -23,6 +23,7 @@ import { Modal } from "../../ui/Modal"
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "react-router-dom"
 import {
   AppNotificationStore,
   BalanceStorage,
@@ -39,8 +40,10 @@ import {
   readSavingsVault,
   runMetadataMigration,
   savingsValue,
+  type MetadataMigrationPhase,
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
+  paylinkRefundEligibility,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -91,6 +94,19 @@ import { upgradeVerdict } from "../actionGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "./UpgradeIntro"
+import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "./approvalGate"
+import {
+  UpgradeChoose,
+  UpgradeDone,
+  UpgradeError,
+  UpgradeFinish,
+  UpgradeLeft,
+  UpgradeMoving,
+  UpgradePreparing,
+  UpgradeSign,
+} from "./upgradeFlow"
+import { BugReportModal } from "../../ui/FeedbackModals"
+import { useBackGuard, type StepState } from "../withdraw/withdrawFlow"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -98,7 +114,9 @@ import {
   finishingCopy,
   followingLead,
   offerCopy,
+  reopenScreen,
   upgradePhaseText,
+  upgradeStopReason,
   upgradeStopText,
 } from "./upgradeCopy"
 import "./migration.css"
@@ -142,6 +160,12 @@ const LOCK_RETRY_MS = 12_000
 
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
+/** Set once 1 Choose has shown in this browser session. */
+const CHOOSE_SHOWN_KEY = "zkm:upgrade-choose-shown"
+/** Set once 4 has shown for a run carried on from a reload, in this browser session. */
+const MOVING_SHOWN_KEY = "zkm:upgrade-moving-shown"
+/** Set once a reopen screen (S1 to S3) has shown in this browser session. */
+const REOPEN_SHOWN_KEY = "zkm:upgrade-reopen-shown"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
 
 /** The upgrade stopped for the user: the dialog and the bell say why. */
@@ -163,6 +187,12 @@ function useProfileRepoint(): boolean {
 
 /** The new version signs this session in from its cached key, which only a persistent store keeps. */
 const reloadKeepsSession = () => walletStoreIsPersistent() && !!peekAuthService()?.keyCached()
+
+/** A frozen paylink the upgrade refunds: its escrow still holds funds. */
+function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean {
+  const { eligible, reason } = paylinkRefundEligibility(row, 0)
+  return eligible || reason === "within-window"
+}
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
   const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
@@ -232,6 +262,23 @@ export function MigrationDetectionMount() {
   const [handedOff, setHandedOff] = useState(false)
   // The run itself, not the scan that follows it.
   const [runActive, setRunActive] = useState(false)
+  // The full-screen upgrade (Figma 1 to 5): the step before a run, and a run the user started here.
+  const [flowStep, setFlowStep] = useState<"choose" | "sign" | "confirm">()
+  const choseFirst = useRef(false)
+  const [flowRun, setFlowRun] = useState(false)
+  const cancelled = useRef(false)
+  // "Leave anyway" on 3b: the run stops and the flow closes.
+  const abandoned = useRef(false)
+  const [leaving, setLeaving] = useState(false)
+  const [reopenShown, setReopenShown] = useState(false)
+  const [supportOpen, setSupportOpen] = useState(false)
+  const [celebrate, setCelebrate] = useState(false)
+  // 4 was closed: the run goes on in the background, and 5 does not interrupt.
+  const [movingClosed, setMovingClosed] = useState(false)
+  // 4 for a run the wallet carries on after a reload.
+  const [followShown, setFollowShown] = useState(false)
+  const navigate = useNavigate()
+  const ask = useApprovalAsk()
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
   useEffect(() => {
     if (!obsidionAccount) return
@@ -1173,6 +1220,77 @@ export function MigrationDetectionMount() {
     [state, runPhase, registration, keepOpen],
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
+  // 1 Choose, once a browser session, while an upgrade waits for the user.
+  useEffect(() => {
+    if (state !== "offered" || !metadataFlow || flowRun) return
+    try {
+      if (sessionStorage.getItem(CHOOSE_SHOWN_KEY)) return
+      sessionStorage.setItem(CHOOSE_SHOWN_KEY, "1")
+    } catch {
+      // Without storage it shows on each load.
+    }
+    choseFirst.current = true
+    setFlowStep("choose")
+  }, [state, metadataFlow, flowRun])
+  // S1 to S3, once a browser session, while a run waits for the user.
+  useEffect(() => {
+    if (state !== "stopped" || !metadataFlow || flowRun || !metadataRecord) return
+    try {
+      if (sessionStorage.getItem(REOPEN_SHOWN_KEY)) return
+      sessionStorage.setItem(REOPEN_SHOWN_KEY, "1")
+    } catch {
+      // Without storage it shows on each load.
+    }
+    setReopenShown(true)
+  }, [state, metadataFlow, flowRun, metadataRecord])
+  // A run the user started here ends: a cancel goes back to 2 Sign, a stop to the dialog, an
+  // upgraded account to 5 Done.
+  const runStopped =
+    metadataRecord?.phase === "needsAttention" || metadataRecord?.phase === "needsApproval"
+  useEffect(() => {
+    if (!flowRun || runActive) return
+    setLeaving(false)
+    if (abandoned.current) {
+      abandoned.current = false
+      setFlowRun(false)
+      setFlowStep(undefined)
+      setRequested(false)
+      setResidualsAsked(false)
+      setActionAsked(undefined)
+      setReopenShown(false)
+    } else if (cancelled.current) {
+      cancelled.current = false
+      setFlowRun(false)
+      // The action that asked for the upgrade is dropped with it.
+      setActionAsked(undefined)
+      setFlowStep("sign")
+    } else if (runStopped || state === "stopped" || state === "failed") {
+      setFlowRun(false)
+      setRequested(true)
+    } else if (metadataRecord?.phase === "done" || state === "none") {
+      setFlowRun(false)
+      setCelebrate(!movingClosed)
+    } else if (state === "offered") {
+      setFlowRun(false)
+      setFlowStep("sign")
+    }
+  }, [flowRun, runActive, state, runStopped, metadataRecord?.phase, movingClosed])
+  useEffect(() => {
+    if (state !== "running" || runActive || flowRun || !metadataFlow) return
+    try {
+      if (sessionStorage.getItem(MOVING_SHOWN_KEY)) return
+      sessionStorage.setItem(MOVING_SHOWN_KEY, "1")
+    } catch {
+      // Without storage it shows on each load.
+    }
+    setFollowShown(true)
+  }, [state, runActive, flowRun, metadataFlow])
+  // 3 shows while the run proves, and while a send still needs this tab.
+  const preparingShown =
+    flowRun &&
+    runActive &&
+    (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
+  useBackGuard(preparingShown, () => setLeaving(true))
   // Fully upgraded here: Home shows the live balance again.
   const [releaseRetries, setReleaseRetries] = useState(0)
   useEffect(() => {
@@ -1333,6 +1451,17 @@ export function MigrationDetectionMount() {
     }
     const run = new AbortController()
     migrationRun.current = run
+    // The click that started the run opens its first prompt.
+    resetApprovals()
+    grantApproval()
+    setFlowRun(metadataFlow)
+    // A run started here is the user's own: a leave or a stop after it opens no reopen screen.
+    try {
+      sessionStorage.setItem(REOPEN_SHOWN_KEY, "1")
+    } catch {
+      // Without storage a later stop in this session shows its screen.
+    }
+    setMovingClosed(false)
     setUpgradeCount(undefined)
     setMigrating(true)
     setRunActive(true)
@@ -1384,6 +1513,13 @@ export function MigrationDetectionMount() {
                   })
                 },
                 onArriving: (job) => followRun.current(job.tuple, false),
+                // Numbered over the whole queue: each run counts only its own approvals.
+                beforeApproval: () => {
+                  const { approved, total } = upgradeApprovals(
+                    jobs.map((job) => ({ record: job.controller.getSnapshot(), summary: job.summary })),
+                  )!
+                  return beforeApproval(approved, total, run.signal)
+                },
                 onEnd: (sent) => {
                   if (!sent)
                     throw new UpgradeStopped("Upgrade stopped before every source was sent")
@@ -1425,7 +1561,11 @@ export function MigrationDetectionMount() {
         try {
           await session.controller.load()
           setResumeSource(source)
-          const progress = { signal: run.signal, summary: quotedSummary }
+          const progress = {
+            signal: run.signal,
+            summary: quotedSummary,
+            beforeApproval: (approved: number, total: number) => beforeApproval(approved, total, run.signal),
+          }
           const sent = !handsOff
             ? await runUserFlow(() => runMetadataMigration(session.controller, progress))
             : await runListedOperation(
@@ -1459,6 +1599,7 @@ export function MigrationDetectionMount() {
                   // sponsorship. Thus it is not a user flow, and each send is a background step.
                   const record = await runMetadataMigration(session.controller, {
                     ...progress,
+                    beforeApproval: undefined,
                     retry: true,
                     prompts: false,
                     untilArriving: true,
@@ -1561,6 +1702,190 @@ export function MigrationDetectionMount() {
           </div>
         </div>
       </Modal>
+    )
+  }
+
+  // Savings the upgrade already moved count too: the old holdings no longer show them.
+  const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
+  const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
+  if (celebrate) {
+    return (
+      <UpgradeDone
+        balance={balance}
+        onClose={() => {
+          setCelebrate(false)
+          navigate("/")
+        }}
+      />
+    )
+  }
+  if (flowRun && !(!runActive && (runStopped || cancelled.current || abandoned.current))) {
+    const waitReason = metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined
+    const preparing = (
+      <UpgradePreparing
+        approvals={flowApprovals}
+        ask={ask}
+        waitReason={waitReason}
+        leaving={leaving}
+        sending={prepared}
+        onStay={() => setLeaving(false)}
+        onLeave={() => {
+          abandoned.current = true
+          setLeaving(false)
+          resetApprovals()
+          migrationRun.current?.abort()
+        }}
+        onSign={grantApproval}
+        onCancelSign={() => {
+          cancelled.current = true
+          resetApprovals()
+          migrationRun.current?.abort()
+        }}
+      />
+    )
+    if (runActive && !handedOff && sendsInBackground) {
+      return (
+        <OperationHandOff
+          until="prepared"
+          prepared={prepared}
+          onLeave={onLeave}
+          renderWorking={() => preparing}
+        />
+      )
+    }
+    if (preparingShown || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
+      return preparing
+    if (movingClosed && !requested) return null
+    return (
+      <UpgradeMoving
+        moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
+        steps={movingSteps(runPhase)}
+        waitReason={waitReason}
+        onClose={() => {
+          setMovingClosed(true)
+          setRequested(false)
+        }}
+      />
+    )
+  }
+  if (
+    metadataFlow &&
+    state === "running" &&
+    !runActive &&
+    !actionAsked &&
+    !residualsAsked &&
+    (followShown || requested)
+  ) {
+    return (
+      <UpgradeMoving
+        moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
+        steps={movingSteps(runPhase)}
+        waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
+        onClose={() => {
+          setFollowShown(false)
+          setRequested(false)
+        }}
+      />
+    )
+  }
+  const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
+  if (
+    metadataFlow &&
+    reopen &&
+    metadataRecord &&
+    !actionAsked &&
+    !flowStep &&
+    (reopenShown || requested)
+  ) {
+    const closeReopen = () => {
+      setReopenShown(false)
+      setRequested(false)
+      setResidualsAsked(false)
+    }
+    const resume = () => {
+      closeReopen()
+      void onMigrate()
+    }
+    const help = () => setSupportOpen(true)
+    return (
+      <>
+        {reopen === "finish" ? (
+          <UpgradeFinish
+            moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
+            onResume={resume}
+            onHelp={help}
+          />
+        ) : reopen === "error" ? (
+          <UpgradeError
+            reason={upgradeStopReason(metadataRecord)}
+            onRetry={resume}
+            onSupport={help}
+          />
+        ) : (
+          <UpgradeLeft balance={balance} onStart={() => setFlowStep("sign")} />
+        )}
+        {/* Closing the report also leaves the screen, which has no other way out. */}
+        {supportOpen && (
+          <BugReportModal
+            onClose={() => {
+              setSupportOpen(false)
+              closeReopen()
+            }}
+          />
+        )}
+      </>
+    )
+  }
+  // A stopped run reaches 2 Sign from S1 or from a cancel on 3c, for the approvals it has not saved.
+  if (
+    metadataFlow &&
+    (state === "offered" || state === "stopped") &&
+    !actionAsked &&
+    (flowStep || (requested && state === "offered"))
+  ) {
+    const closeFlow = () => {
+      choseFirst.current = false
+      setReopenShown(false)
+      setFlowStep(undefined)
+      setRequested(false)
+      setResidualsAsked(false)
+    }
+    if (flowStep === "choose") {
+      return (
+        <UpgradeChoose
+          balance={balance}
+          paylinks={residuals.some(
+            (r) =>
+              r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)) ||
+              r.frozenLinks.some(escrowed),
+          )}
+          onUpgrade={() => setFlowStep("sign")}
+          onWithdraw={() => {
+            closeFlow()
+            navigate("/withdraw")
+          }}
+        />
+      )
+    }
+    return (
+      <UpgradeSign
+        balance={balance}
+        approvals={
+          state === "stopped" && flowApprovals
+            ? flowApprovals
+            : { approved: 0, total: summary?.approvals ?? 1 }
+        }
+        disabled={busy || figurePending || sourceFollowed}
+        confirming={flowStep === "confirm"}
+        onConfirm={() => setFlowStep("confirm")}
+        onSign={() => {
+          setFlowStep(undefined)
+          setRequested(false)
+          void onMigrate()
+        }}
+        onCancelSign={() => setFlowStep("sign")}
+        onBack={() => (choseFirst.current ? setFlowStep("choose") : closeFlow())}
+      />
     )
   }
 
@@ -1766,6 +2091,23 @@ export function MigrationDetectionMount() {
       </div>
     </Modal>
   )
+}
+
+/** 4's checklist, from where the run stands. */
+function movingSteps(phase: MetadataMigrationPhase | undefined): [StepState, StepState, StepState] {
+  switch (phase) {
+    case "awaitingMessages":
+    case "subscribing":
+    case "recovering":
+    case "waiting":
+      return ["done", "active", "todo"]
+    case "arriving":
+      return ["done", "done", "active"]
+    case "done":
+      return ["done", "done", "done"]
+    default:
+      return ["active", "todo", "todo"]
+  }
 }
 
 /**

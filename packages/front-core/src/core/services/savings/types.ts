@@ -59,6 +59,8 @@ export interface SavingsMoveRecord extends SavingsMove {
   net?: string
   /** What the last settle pass found, for a row to show while the move is pending. */
   lastCheck?: { at: number; message: string }
+  /** Carried from a retired rollup's database, where the record ended. */
+  retired?: true
 }
 
 /** What a front composes over its deployments; `useSavings` reads it. */

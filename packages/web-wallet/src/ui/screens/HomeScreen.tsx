@@ -17,7 +17,6 @@ import {
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../HighGasNotice"
-import { MaintenanceNotice } from "../MaintenanceNotice"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
@@ -54,6 +53,7 @@ import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
+import { OldVersionLeftoversNotice } from "../../features/migration/OldVersionLeftoversNotice"
 import { useUpgradeLock } from "../../features/migration/upgradeLock"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import iosApp from "../../assets/home/ios-app.webp"
@@ -288,6 +288,7 @@ export function HomeScreen() {
     savingsHydrated,
     savingsLedger,
     arriving,
+    oldVersionLeft,
     upgradesLoaded,
     hydrated,
     requestsUnavailable,
@@ -565,6 +566,7 @@ export function HomeScreen() {
       ) : (
         <>
           {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
+          {hydrated && <OldVersionLeftoversNotice left={oldVersionLeft} />}
           {hydrated &&
             requestEntries.map((e) => (
               <div key={e.id} className="ww-home__request">
@@ -595,7 +597,6 @@ export function HomeScreen() {
 
   return (
     <>
-      <MaintenanceNotice />
       <HighL2FeeNotice />
       <HighGasNotice />
       <LostRegistrationNoticeCard />

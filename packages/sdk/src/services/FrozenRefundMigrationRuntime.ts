@@ -39,6 +39,7 @@ import {
   type FrozenRefundRecipient,
   type FrozenRefundSelection,
   type MetadataMigrationSourceOptions,
+  refundedDeposits,
   selectFrozenBatch,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
@@ -518,7 +519,12 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
           kind: "escrow-note" as const,
           owner: escrow.owner.address.toString(),
         })),
-        ...refundable.map(({ id, kind, descriptor }) => ({ id, amount: descriptor.amount, kind })),
+        ...refundable.map(({ id, kind, descriptor }) => ({
+          id,
+          amount: descriptor.amount,
+          kind,
+          leafIndex: descriptor.messageLeafIndex,
+        })),
       ],
     }
   }
@@ -782,6 +788,7 @@ export async function nextFrozenSelfRefund(
     waiting,
     refund: {
       ids: batch.ids,
+      deposits: refundedDeposits(candidates.candidates, batch.ids),
       amount,
       to: operation.target.toString() as Address,
       data: toHex(operation.calldata),
