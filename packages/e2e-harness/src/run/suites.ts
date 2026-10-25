@@ -55,6 +55,7 @@ export class SuiteRunner {
     mkdirSync(report, { recursive: true })
     console.log(`START ${suite.id} (${suite.phase}${lane === undefined ? "" : `, lane ${lane}`})`)
     let error: unknown
+    let deactivateFailed = false
     try {
       this.signal.throwIfAborted()
       const fixture = await this.coordinator.activate(suite.id)
@@ -76,6 +77,7 @@ export class SuiteRunner {
       try {
         if (!this.signal.aborted) await this.coordinator.deactivate(suite.id)
       } catch (cause) {
+        deactivateFailed = true
         error ??= cause
       }
     }
@@ -83,6 +85,7 @@ export class SuiteRunner {
     const log = resolve(this.config.resultsDir, `${suite.id}.log`)
     const tolerated =
       !!error &&
+      !deactivateFailed &&
       !this.signal.aborted &&
       existsSync(log) &&
       knownSqliteFlake(readFileSync(log, "utf8"))

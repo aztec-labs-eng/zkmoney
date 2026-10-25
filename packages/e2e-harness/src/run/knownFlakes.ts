@@ -7,6 +7,8 @@ export function knownSqliteFlake(log: string): boolean {
   const text = log.replace(/\u001b\[[0-9;]*m/g, "")
   return (
     /store open: .*SQLITE_(?:CORRUPT|CANTOPEN)/.test(text) &&
-    text.includes("waiting for getByTestId('sign-in-show-passkeys')")
+    /TimeoutError: locator\.click: Timeout \d+ms exceeded\.\s+Call log:\s+- waiting for getByTestId\('sign-in-show-passkeys'\)/.test(
+      text,
+    )
   )
 }

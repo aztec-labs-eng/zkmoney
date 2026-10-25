@@ -17,6 +17,11 @@ test("only a sign-in timeout after the store failed to open is the known flake",
   assert.equal(knownSqliteFlake(`\u001b[31m${cantOpen}\u001b[0m\n${signInTimeout}`), true)
   assert.equal(knownSqliteFlake(signInTimeout), false)
   assert.equal(knownSqliteFlake(`${corrupt}\nError: expect(received).toBe(expected)`), false)
+  const closed = signInTimeout.replace(
+    "TimeoutError: locator.click: Timeout 180000ms exceeded.",
+    "Error: locator.click: Target page, context or browser has been closed",
+  )
+  assert.equal(knownSqliteFlake(`${corrupt}\n${closed}`), false)
 })
 
 test("the wallet still pins @aztec-labs v6.0.0; delete knownFlakes.ts when it moves", () => {
