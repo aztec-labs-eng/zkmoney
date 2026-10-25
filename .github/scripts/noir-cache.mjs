@@ -239,8 +239,9 @@ function save(store, prune) {
       continue;
     }
     // Objects are immutable per key, so write via a temp name: a job cancelled
-    // mid-tar must not leave a truncated archive that later reads as a hit.
-    const tmp = `${obj}.partial`;
+    // mid-tar must not leave a truncated archive that later reads as a hit. The
+    // pid keeps concurrent writers to a shared store off each other's temp file.
+    const tmp = `${obj}.${process.pid}.partial`;
     execFileSync('tar', ['-czf', tmp, '-C', dir, '.']);
     execFileSync('mv', [tmp, obj]);
     wrote += 1;

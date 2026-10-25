@@ -84,7 +84,7 @@ else
   if ! grep -qx 'all-hit=true' <<<"$out"; then
     read -ra exclude <<<"$(sed -n 's/^exclude-args=//p' <<<"$out")"
     step "contract artifacts: compiling the misses"
-    pnpm build-contracts "${exclude[@]}"
+    pnpm build-contracts ${exclude[@]+"${exclude[@]}"}
     noir_cache save --no-prune
   fi
 fi
