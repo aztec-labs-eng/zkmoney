@@ -127,7 +127,7 @@ const ROW = {
   l2Token: TUPLE.l2Token,
   token: TOKEN,
   swapped: [],
-  intents: ["deposit", "registration", "metadata"],
+  intents: ["deposit", "registration"],
 } as SipaRow
 
 let storage: InMemoryStorageAdapter

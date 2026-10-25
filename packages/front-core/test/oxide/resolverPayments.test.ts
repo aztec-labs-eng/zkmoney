@@ -454,7 +454,7 @@ describe("ResolverPaymentWatcher", () => {
             l2Token: tuple.l2Token,
             token: DAI_TOKEN,
             swapped: [],
-            intents: ["deposit", "registration", "metadata"],
+            intents: ["deposit", "registration"],
           },
         ],
         l1ChainId: 11155111,

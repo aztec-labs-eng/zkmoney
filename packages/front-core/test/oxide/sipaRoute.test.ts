@@ -39,7 +39,6 @@ describe("sipaRoute", () => {
     expect(sipaRecordIntentOf(SipaIntent.Deposit)).toBeUndefined()
     expect(sipaRecordIntentOf(SipaIntent.Registration)).toBe("registration")
     expect(sipaRecordIntentOf(SipaIntent.UserOp)).toBe("user-op")
-    expect(sipaRecordIntentOf(SipaIntent.UpdateMetadata)).toBeNull()
     expect(sipaRecordIntentOf(SipaIntent.None)).toBeNull()
   })
 

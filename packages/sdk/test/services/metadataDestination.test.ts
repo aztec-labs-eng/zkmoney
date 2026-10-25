@@ -17,7 +17,6 @@ const tuple = {
   sipaFactory: addr(4),
   forwardingTable: addr(5),
   portal: addr(6),
-  updateMetadataSIPAImplementation: addr(7),
   namePortal: addr(8),
   token: addr(9),
   depositSubsidy: addr(10),
@@ -33,7 +32,6 @@ it("reads the settlement token from the portal's asset", async () => {
   const client = { readContract } as unknown as PublicClient
   const destination = await readMetadataDestination(client, tuple)
   expect(destination.token.toLowerCase()).toBe(susds.toLowerCase())
-  expect(destination.implementation).toBe(addr(7))
   expect(tuple.token).toBe(addr(9))
 })
 
@@ -46,18 +44,10 @@ it("does not use the manifest token when the portal asset read fails", async () 
   await expect(readMetadataDestination(client, tuple)).rejects.toThrow("RPC unavailable")
 })
 
-it("reads the bridge a rotation sweeps on without the metadata-update SIPA", async () => {
-  const { updateMetadataSIPAImplementation: _, ...bare } = tuple as unknown as Record<
-    string,
-    unknown
-  >
+it("reads the bridge a rotation sweeps on", async () => {
   const client = {
     readContract: async () => addr(20),
   } as unknown as PublicClient
-  const bridge = await readBridgeDestination(client, bare as unknown as OxideEnvTuple)
+  const bridge = await readBridgeDestination(client, tuple)
   expect(bridge.token.toLowerCase()).toBe(addr(20).toLowerCase())
-  expect("implementation" in bridge).toBe(false)
-  await expect(readMetadataDestination(client, bare as unknown as OxideEnvTuple)).rejects.toThrow(
-    "updateMetadataSIPAImplementation",
-  )
 })

@@ -42,7 +42,7 @@ const ROWS: SipaRow[] = [
     l2Token: "0xdai",
     token: token("0x00000000000000000000000000000000000000d1", "DAI"),
     swapped: [],
-    intents: ["deposit", "registration", "metadata"],
+    intents: ["deposit", "registration"],
   },
   {
     portal: SUSDS_PORTAL,
