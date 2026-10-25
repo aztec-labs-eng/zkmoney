@@ -1,10 +1,10 @@
 /**
  * The account's activity from the wallet databases this browser kept for retired rollups, carried into
- * the active rollup's stores: its transaction rows, and its deposit and withdrawal records that settled
- * there. A retired rollup's row can never progress here, so an unfinished one lands failed, and a
- * deposit or withdrawal still moving there stays, for the upgrade to report. Every record keeps, or
- * takes, its retired network's id, so the active network's reconcilers leave it alone; a deposit or
- * withdrawal whose network cannot be told stays too. Runs once per account: the writes run while no
+ * the active rollup's stores: its transaction rows, its deposit and withdrawal records that settled
+ * there, and those withdrawals' Savings moves. A retired rollup's row can never progress here, so an
+ * unfinished one lands failed, and a deposit or withdrawal still moving there stays, for the upgrade
+ * to report. Every record keeps, or takes, its retired network's id, so the active network's
+ * reconcilers leave it alone; a deposit or withdrawal whose network cannot be told stays too. Runs once per account: the writes run while no
  * account switch may commit, each must reach storage, and only then is the marker written, so a read
  * that could not see every other database, or a write that failed, leaves no marker and the next boot
  * tries again.
@@ -21,13 +21,15 @@ import {
 } from "../services/deposits/SIPADepositStore"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../services/bridge/types"
 import { KEY_WITHDRAWALS, type WithdrawalStorage } from "../services/bridge/WithdrawalStorage"
+import { KEY_SAVINGS_MOVES, type SavingsMoveStorage } from "../services/savings/SavingsMoveStorage"
+import type { SavingsMoveRecord } from "../services/savings/types"
 import {
   TRANSFER_SCAN_CURSOR_PREFIX,
   transferScanNetworkOf,
 } from "../services/transactions/TransferEventScanner"
 import { logger } from "src/utils/logger"
 
-export const HISTORIC_ACTIVITY_IMPORTED_KEY = "@obsidion/historic-activity/imported/v1"
+export const HISTORIC_ACTIVITY_IMPORTED_KEY = "@obsidion/historic-activity/imported/v2"
 
 const LOG_PREFIX = "[historicActivity]"
 
@@ -63,6 +65,7 @@ export interface HistoricActivityImportDeps {
   transactions: Pick<TransactionStorage, "importHistoricRows">
   sipaDeposits: Pick<SIPADepositStore, "load" | "get" | "create">
   withdrawals: Pick<WithdrawalStorage, "load" | "get" | "getByL2TxHash" | "create">
+  savingsMoves: Pick<SavingsMoveStorage, "load" | "get" | "put">
   /** Whether the account the import started for is still the active one; false stops it before a write. */
   ownsStorage?: () => boolean
   /** Runs the writes while no account switch may commit; absent, they run as they are. */
@@ -74,6 +77,7 @@ export interface HistoricActivityImported {
   transactions: number
   deposits: number
   withdrawals: number
+  savingsMoves: number
   /** Settled deposits and withdrawals left behind because nothing told their network. */
   unstamped: number
 }
@@ -85,6 +89,7 @@ interface Snapshot {
   rows: Transaction[]
   deposits: SIPADepositRecord[]
   withdrawals: WithdrawalRecord[]
+  savingsMoves: SavingsMoveRecord[]
 }
 
 /** Imports once per account; null when already done. */
@@ -105,10 +110,11 @@ export async function importHistoricActivity(
       transactions: 0,
       deposits: 0,
       withdrawals: 0,
+      savingsMoves: 0,
       unstamped: 0,
     }
     assertOwner()
-    await Promise.all([deps.sipaDeposits.load(), deps.withdrawals.load()])
+    await Promise.all([deps.sipaDeposits.load(), deps.withdrawals.load(), deps.savingsMoves.load()])
     for (const snapshot of snapshots) {
       assertOwner()
       result.transactions += await deps.transactions.importHistoricRows(
@@ -135,12 +141,23 @@ export async function importHistoricActivity(
           result.unstamped++
           continue
         }
-        if (deps.withdrawals.get(record.localId)) continue
         // Another source's copy of the same burn carries its own id.
-        if (record.l2TxHash && deps.withdrawals.getByL2TxHash(record.l2TxHash)) continue
+        const held =
+          deps.withdrawals.get(record.localId) ??
+          (record.l2TxHash ? deps.withdrawals.getByL2TxHash(record.l2TxHash) : null)
+        if (!held) {
+          assertOwner()
+          await deps.withdrawals.create({ ...record, networkId }, { strict: true })
+          result.withdrawals++
+        }
+        const withdrawalLocalId = held?.localId ?? record.localId
+        const move = snapshot.savingsMoves.find((m) => m.withdrawalLocalId === record.localId)
+        const current = deps.savingsMoves.get(withdrawalLocalId)
+        if (!move || current?.retired) continue
         assertOwner()
-        await deps.withdrawals.create({ ...record, networkId }, { strict: true })
-        result.withdrawals++
+        // The retired record's outcome wins over a move this rollup adopted from the burn alone.
+        await deps.savingsMoves.put({ ...current, ...move, withdrawalLocalId, retired: true })
+        result.savingsMoves++
       }
     }
     assertOwner()
@@ -153,7 +170,7 @@ export async function importHistoricActivity(
   const result = await (deps.holdSession ? deps.holdSession(writes) : writes())
   logger.info(
     `${LOG_PREFIX} ${result.databases} database(s): ${result.transactions} rows, ${result.deposits} deposits, ` +
-      `${result.withdrawals} withdrawals; ${result.unstamped} without a network`,
+      `${result.withdrawals} withdrawals, ${result.savingsMoves} Savings moves; ${result.unstamped} without a network`,
   )
   return result
 }
@@ -167,6 +184,9 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
   const withdrawals = parseRecords<WithdrawalRecord>(db.get(KEY_WITHDRAWALS), label).filter(
     (r) => typeof r.localId === "string" && typeof r.phase === "string",
   )
+  const savingsMoves = parseRecords<SavingsMoveRecord>(db.get(KEY_SAVINGS_MOVES), label).filter(
+    (r) => typeof r.withdrawalLocalId === "string",
+  )
   const networks = new Set<string>()
   for (const key of db.keys(TRANSFER_SCAN_CURSOR_PREFIX)) {
     const id = transferScanNetworkOf(key)
@@ -179,7 +199,7 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
     )
   }
   const [networkId] = networks.size === 1 ? networks : []
-  return { version: db.version, networkId, rows, deposits, withdrawals }
+  return { version: db.version, networkId, rows, deposits, withdrawals, savingsMoves }
 }
 
 /** The database's transaction list; a database no build split yet still holds it on the account blob. */

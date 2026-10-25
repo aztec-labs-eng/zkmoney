@@ -6,9 +6,11 @@ import {
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   HISTORIC_UNFINISHED_ERROR,
   importHistoricActivity,
+  KEY_SAVINGS_MOVES,
   KEY_SIPA_DEPOSITS,
   KEY_WITHDRAWALS,
   retiredDatabaseOf,
+  SavingsMoveStorage,
   setActiveNetworkId,
   SIPADepositStore,
   TRANSACTIONS_STORAGE_KEY,
@@ -17,6 +19,7 @@ import {
   transferScanNetworkOf,
   WithdrawalStorage,
   type RetiredDatabase,
+  type SavingsMoveRecord,
   type SIPADepositRecord,
   type WithdrawalRecord,
 } from "../../src/core"
@@ -84,6 +87,7 @@ function database(
     rows?: Transaction[]
     deposits?: SIPADepositRecord[]
     withdrawals?: WithdrawalRecord[]
+    savingsMoves?: SavingsMoveRecord[]
     scanned?: string[]
     extra?: Record<string, string>
   },
@@ -97,6 +101,10 @@ function database(
   if (o.withdrawals)
     entries[KEY_WITHDRAWALS] = JSON.stringify(
       Object.fromEntries(o.withdrawals.map((w) => [w.localId, w])),
+    )
+  if (o.savingsMoves)
+    entries[KEY_SAVINGS_MOVES] = JSON.stringify(
+      Object.fromEntries(o.savingsMoves.map((m) => [m.withdrawalLocalId, m])),
     )
   for (const id of o.scanned ?? []) entries[cursorKey(id)] = "42"
   return retired(version, entries)
@@ -117,15 +125,17 @@ function setup() {
   const transactions = TransactionStorage.get(storage)
   const sipaDeposits = SIPADepositStore.get(storage)
   const withdrawals = WithdrawalStorage.get(storage)
+  const savingsMoves = new SavingsMoveStorage(storage)
   const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,
     readOtherDatabases: readOf(dbs),
     transactions,
     sipaDeposits,
     withdrawals,
+    savingsMoves,
     ownsStorage,
   })
-  return { storage, transactions, sipaDeposits, withdrawals, deps }
+  return { storage, transactions, sipaDeposits, withdrawals, savingsMoves, deps }
 }
 
 beforeEach(() => setActiveNetworkId(ACTIVE))
@@ -156,6 +166,7 @@ describe("importHistoricActivity", () => {
       transactions: 3,
       deposits: 1,
       withdrawals: 1,
+      savingsMoves: 0,
       unstamped: 0,
     })
     const rows = await transactions.getTransactions()
@@ -213,6 +224,28 @@ describe("importHistoricActivity", () => {
     expect(sipaDeposits.get("0xsipa1")).toMatchObject({ amount: "1", networkId: ACTIVE })
   })
 
+  it("carries a settled withdrawal's Savings move as retired, over a move adopted from its burn", async () => {
+    const { savingsMoves, deps } = setup()
+    const move = (localId: string, extra: Partial<SavingsMoveRecord> = {}) =>
+      ({
+        withdrawalLocalId: localId,
+        direction: "in",
+        amount: "5",
+        startTime: 1,
+        ...extra,
+      } as SavingsMoveRecord)
+    await savingsMoves.put(move("w1"))
+    const claimed = { inboxIndex: "1", amount: "5", claimed: true }
+    const db = database("7", {
+      scanned: [OLD],
+      withdrawals: [withdrawal({}), withdrawal({ localId: "w2", phase: "submitting" })],
+      savingsMoves: [move("w1", { deposit: claimed }), move("w2")],
+    })
+
+    expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)
+    expect(savingsMoves.list()).toEqual([{ ...move("w1", { deposit: claimed }), retired: true }])
+  })
+
   it("dedups link rows by link when they carry no hash", async () => {
     const { transactions, deps } = setup()
     const link = {
@@ -251,6 +284,7 @@ describe("importHistoricActivity", () => {
       transactions: 2,
       deposits: 1,
       withdrawals: 0,
+      savingsMoves: 0,
       unstamped: 3,
     })
     const rows = await transactions.getTransactions()
@@ -310,6 +344,7 @@ describe("importHistoricActivity", () => {
       transactions: 0,
       deposits: 0,
       withdrawals: 0,
+      savingsMoves: 0,
       unstamped: 0,
     })
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
