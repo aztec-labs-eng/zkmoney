@@ -1212,24 +1212,27 @@ export function MigrationDetectionMount() {
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
   // A run the user started here ends: a stop asks for the user, an upgraded account shows 5 Done, and
-  // a declined prompt 2 Sign again.
+  // a declined prompt 2 Sign again. A run still arriving stays the user's until one of these.
   const runStopped =
     metadataRecord?.phase === "needsAttention" || metadataRecord?.phase === "needsApproval"
   useEffect(() => {
     if (!flowRun || runActive) return
     setLeaving(false)
-    setFlowRun(false)
     if (abandoned.current) {
       abandoned.current = false
+      setFlowRun(false)
       setSignOpen(false)
       setRequested(false)
       setResidualsAsked(false)
       setActionAsked(undefined)
     } else if (runStopped || state === "stopped" || state === "failed") {
+      setFlowRun(false)
       setRequested(true)
     } else if (metadataRecord?.phase === "done" || state === "none") {
+      setFlowRun(false)
       setCelebrate(true)
     } else if (state === "offered") {
+      setFlowRun(false)
       setSignOpen(true)
     }
   }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])

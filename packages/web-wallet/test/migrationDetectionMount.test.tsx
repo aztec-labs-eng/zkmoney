@@ -1553,11 +1553,11 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       await act(async () => vi.advanceTimersByTimeAsync(50))
 
       expect(upgradeStatus().state).toBe("running")
-      expect(detectedModal()?.textContent).not.toContain("You're on the new zk.money")
+      expect(detectedModal()?.textContent).not.toContain("Upgrade complete")
 
       await act(async () => land())
       await act(async () => vi.advanceTimersByTimeAsync(50))
-      expect(detectedModal()?.textContent).toContain("You're on the new zk.money")
+      expect(detectedModal()?.textContent).toContain("Upgrade complete")
     } finally {
       saved.mockRestore()
     }
