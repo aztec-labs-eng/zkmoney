@@ -271,6 +271,8 @@ export interface MoveRun {
   m: number
   /** `m` is an upper bound: deposits were planned over. */
   depositBound: boolean
+  /** The user closed the prompt for the next chunk; nothing is sent until they ask again. */
+  declined?: true
   chunks: MoveChunkRecord[]
 }
 
@@ -466,6 +468,7 @@ const isRun = (v: unknown): v is MoveRun =>
   isNum(v.plannedAt) &&
   isNum(v.m) &&
   isBool(v.depositBound) &&
+  optional(v.declined, (d) => d === true) &&
   arrayOf(v.chunks, isChunk)
 
 /** Whether a saved value is a record every reader can act on, stored under its own key. */
@@ -543,6 +546,10 @@ export function moveProgress(
   ).length
   return { included, total: run.m, depositBound: run.depositBound }
 }
+
+/** Whether the move waits for the user to ask again after they closed a chunk's prompt. */
+export const moveDeclined = (record: Pick<BackupRotationRecord, "phase" | "move">): boolean =>
+  (record.phase === "rerooted" || record.phase === "moved") && !!record.move?.runs.at(-1)?.declined
 
 /**
  * The record as `done` keeps it: the signature and the envelope gone, the salt too once no funding

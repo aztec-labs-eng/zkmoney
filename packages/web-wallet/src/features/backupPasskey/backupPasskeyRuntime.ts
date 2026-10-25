@@ -15,6 +15,7 @@ import {
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
+  isPasskeyCancelled,
   runBackupPasskeyCreation,
   type BackupAddChoice,
 } from "@obsidion/passkey-web"
@@ -619,6 +620,14 @@ export async function buildBackupFlowDeps(input: {
           contractService,
           fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
         })
+      },
+      declined: (err) => {
+        // An error whose fields throw when read is a failure, not a decline.
+        try {
+          return isPasskeyCancelled(err)
+        } catch {
+          return false
+        }
       },
     },
   }

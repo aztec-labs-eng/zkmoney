@@ -164,6 +164,7 @@ describe("BackupRotationStore", () => {
               plannedAt: 60,
               m: 2,
               depositBound: true,
+              declined: true,
               chunks: [
                 {
                   token: addr(50),
@@ -267,6 +268,10 @@ describe("BackupRotationStore", () => {
       blob(key, { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } }),
       blob(key, { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } }),
       blob(key, { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } }),
+      blob(key, {
+        ...saved,
+        move: { runs: [{ plannedAt: 1, m: 1, depositBound: false, declined: false, chunks: [] }] },
+      }),
       blob(key, {
         ...saved,
         move: {

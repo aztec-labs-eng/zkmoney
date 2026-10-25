@@ -10,6 +10,7 @@ import {
   type FundingRow,
   type SweepSeen,
 } from "@obsidion/front-core"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { vi } from "vitest"
@@ -289,6 +290,7 @@ export function makeFlowDeps(
         const left = world.shape.balance - amount
         world.shape = { notes: left > 0n ? [left] : [], depositTotal: 0n, balance: left }
       }),
+      declined: vi.fn(isPasskeyCancelled),
     },
   }
   return { deps, world, store, storage }

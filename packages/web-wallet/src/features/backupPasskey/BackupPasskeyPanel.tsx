@@ -6,6 +6,7 @@ import {
   cancellable,
   fundingLanding,
   fundRotation,
+  moveDeclined,
   resumeRotation,
   retryMove,
   RotationFlowError,
@@ -225,7 +226,8 @@ function SecondaryButton({
 /**
  * A pending rotation from its saved record: the step it is on, what the user can do there, and
  * the side states. The flow is resumed over the record whenever it changes and polled while a step
- * waits on the chain or a resume failed; the approval and the funding wait for the user.
+ * waits on the chain or a resume failed; the approval, the funding and a declined move prompt wait
+ * for the user.
  */
 export function BackupPasskeyPanel({
   record,
@@ -308,11 +310,12 @@ export function BackupPasskeyPanel({
   }, [deps, resumable, key, resumeRun])
 
   // A step waiting on the chain, a resume that failed, and a park the chain alone can lift are asked
-  // again after a while; the funding waits for the user.
+  // again after a while; the funding and a declined prompt wait for the user.
   const wait = resume?.wait
   const parked = record.attention === "route" || record.attention === "stranded"
+  const userWait = wait === "funding" || wait === "declined"
   const again =
-    resume !== undefined && (resume.again || (wait !== undefined && wait !== "funding") || parked)
+    resume !== undefined && (resume.again || (wait !== undefined && !userWait) || parked)
   useEffect(() => {
     if (!again) return
     const timer = setTimeout(() => setResumeRun((n) => n + 1), pollMs)
@@ -329,7 +332,8 @@ export function BackupPasskeyPanel({
     ) : (
       errorLine(stepError.error)
     ))
-  const error = stepLine ?? resume?.error
+  const declinedMove = moveDeclined(record)
+  const error = stepLine ?? resume?.error ?? (declinedMove ? panelCopy.declined : undefined)
   const checkAgain = () => {
     setStepError(undefined)
     setResumeRun((n) => n + 1)
@@ -339,7 +343,12 @@ export function BackupPasskeyPanel({
       await cancelRotation(deps, record)
       onCancelled()
     })
-  const retry = () => run(() => retryMove(deps, record))
+  const retry = () =>
+    run(async () => {
+      await retryMove(deps, record)
+      // The resume held is for the record before the retry.
+      setResumeRun((n) => n + 1)
+    })
   const finish = () =>
     run(async () => {
       await deps.store.remove(record.owner)
@@ -469,6 +478,17 @@ export function BackupPasskeyPanel({
           )}
         </div>
       </>
+    )
+  } else if (declinedMove) {
+    body = (
+      <div className="ww-backup__actions">
+        <PrimaryGradientButton
+          title={panelCopy.tryAgain}
+          isLoading={busy || checking}
+          onClick={retry}
+          testId="backup-move-retry"
+        />
+      </div>
     )
   } else if (error) {
     body = (

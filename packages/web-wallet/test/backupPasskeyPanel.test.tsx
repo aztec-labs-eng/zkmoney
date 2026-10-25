@@ -180,6 +180,7 @@ const errorText = () => container.querySelector('[data-testid="backup-error"]')?
 
 const FIRST_HASH = word(0x101)
 const DONE_LINE = "Your backup passkey is ready."
+const DECLINED = "The passkey request was closed or timed out."
 
 /** Finalizes every transaction the fake node holds, until the record is done or `cap` rounds pass. */
 async function settleMove(made: Made, cap = 40) {
@@ -490,6 +491,35 @@ describe("BackupPasskeyPanel", () => {
       attention: undefined,
       move: { runs: [{ chunks: [{ state: "submitted" }, { state: "planned" }] }] },
     })
+  })
+
+  it("waits for Try again after the move's prompt is closed, even reopened, then moves on", async () => {
+    const made = makeFlowDeps()
+    const send = made.deps.move.send as ReturnType<typeof vi.fn>
+    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await made.store.put(
+      signedRecord({
+        phase: "rerooted",
+        ...sent(5, { outcome: "swept" }),
+        sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
+      }),
+    )
+    await render(made, false)
+    await untilText(DECLINED)
+    await flush(5)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(errorText()).toBe(DECLINED)
+    await act(async () => root.unmount())
+    container.remove()
+    await render(made, false)
+    await flush(5)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(errorText()).toBe(DECLINED)
+    await click("Try again")
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(errorText()).toBe("")
+    await settleMove(made)
+    expect((await made.store.get(OWNER))?.phase).toBe("done")
   })
 
   it("starts over from a conflict by dropping the record", async () => {
