@@ -4935,6 +4935,38 @@ describe("a direct deposit's announcement", () => {
     ])
   })
 
+  it("records the deposit on the row of the token that announced it", async () => {
+    const SUSDS = {
+      address: "0x5875eee11cf8398102fdad704c9e96607675467a" as Address,
+      symbol: "sUSDS",
+      decimals: 18,
+    }
+    const SUSDS_L2 = "0x1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff001"
+    const { deps, store } = makeDeps()
+    const rows = [
+      row(DAI),
+      row(SUSDS, {
+        portal: "0x5b0d0000000000000000000000000000000005d5" as Address,
+        l2Token: SUSDS_L2,
+        intents: ["deposit"],
+      }),
+    ]
+    mocks.fetchSipaEvents.mockImplementation(
+      async (_wallet: unknown, token: { toString(): string }) =>
+        token.toString().toLowerCase() === SUSDS_L2.toLowerCase()
+          ? [sipaEvent(SECRET_A, `0x${marker(COMMITMENT).toString("hex")}`)]
+          : [],
+    )
+
+    await syncSipaDeposits({ ...deps, rows })
+
+    expect(store.records.get(KEY)).toMatchObject({
+      tokenAddress: SUSDS.address,
+      tokenSymbol: "sUSDS",
+      tokenDecimals: 18,
+    })
+  })
+
   it("keeps the sending browser's own record and writes no other", async () => {
     const store = makeStore()
     const own = {

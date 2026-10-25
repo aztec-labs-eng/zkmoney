@@ -70,6 +70,11 @@ export function sipaRowByPortal(rows: readonly SipaRow[], portal: string): SipaR
   return rows.find((row) => sameAddress(row.portal, portal))
 }
 
+/** The row of the bridge whose L2 token is `l2Token`. */
+export function sipaRowByL2Token(rows: readonly SipaRow[], l2Token: string): SipaRow | undefined {
+  return rows.find((row) => sameAddress(row.l2Token, l2Token))
+}
+
 /** The row a SIPA funded in `token` settles on: the row of `token`, or of the token it swaps into. */
 export function sipaRowByFunding(
   rows: readonly SipaRow[],

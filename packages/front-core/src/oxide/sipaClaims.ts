@@ -75,7 +75,13 @@ import {
   sipaRecordIntent,
   sipaRecordIntentOf,
 } from "./sipaRoute"
-import { sipaRowByFunding, sipaRowByPortal, sipaRowFundingTokens, type SipaRow } from "./sipaRows"
+import {
+  sipaRowByFunding,
+  sipaRowByL2Token,
+  sipaRowByPortal,
+  sipaRowFundingTokens,
+  type SipaRow,
+} from "./sipaRows"
 export { isAlreadyClaimedError }
 import {
   firstFunding,
@@ -661,10 +667,10 @@ export async function syncSipaDeposits(
  */
 async function recordDirectAnnouncements(
   deps: SipaDepositSyncDeps,
-  events: readonly SipaEvent[],
+  events: readonly RowEvent[],
 ): Promise<SipaEvent[]> {
   const rest: SipaEvent[] = []
-  for (const event of events) {
+  for (const { event, l2Token } of events) {
     const commitment = await directAnnouncementOf(event, deps.recipient)
     if (!commitment) {
       rest.push(event)
@@ -672,7 +678,8 @@ async function recordDirectAnnouncements(
     }
     const key = directDepositKey(commitment)
     if (deps.store.get(key)) continue
-    const row = defaultRow(deps, undefined)
+    // The destination asset's token announces the deposit, which lands on that token's row.
+    const row = sipaRowByL2Token(deps.rows, l2Token) ?? defaultRow(deps, undefined)
     // A failed write is tried again on the next pass, which reads the event again.
     await deps.store
       .upsert(
@@ -994,12 +1001,18 @@ export function passClient(client: PublicClient): PublicClient {
   }
 }
 
+/** A `SIPA` event and the row L2 token that emitted it. */
+interface RowEvent {
+  event: SipaEvent
+  l2Token: string
+}
+
 /**
  * The recipient's `SIPA` events on every row's L2 token, each SIPA once. The wallet's own broadcast
  * notifies the pinned bridge's token and the resolver's each portal's, so a fresh device finds a SIPA
  * either way.
  */
-async function readRowEvents(deps: SipaDepositSyncDeps): Promise<SipaEvent[]> {
+async function readRowEvents(deps: SipaDepositSyncDeps): Promise<RowEvent[]> {
   const l2Tokens = [...new Set(deps.rows.map((row) => row.l2Token.toLowerCase()))]
   const perToken = await Promise.all(
     l2Tokens.map((l2Token) =>
@@ -1007,7 +1020,10 @@ async function readRowEvents(deps: SipaDepositSyncDeps): Promise<SipaEvent[]> {
     ),
   )
   const seen = new Set<string>()
-  return perToken.flat().filter((event) => {
+  const tagged = perToken.flatMap((events, i) =>
+    events.map((event) => ({ event, l2Token: l2Tokens[i]! })),
+  )
+  return tagged.filter(({ event }) => {
     const key = `${event.sharedSecretSalt
       .toString()
       .toLowerCase()}:${event.intentHash.toLowerCase()}`
