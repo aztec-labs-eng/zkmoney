@@ -32,7 +32,6 @@ const destination: MetadataDestination = {
   factory: addr(4),
   forwardingTable: addr(20),
   portal: addr(5),
-  implementation: addr(6),
   namePortal: addr(7),
   token: addr(17),
   depositSubsidy: addr(18),

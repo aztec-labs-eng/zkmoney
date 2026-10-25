@@ -39,11 +39,6 @@ export interface MetadataDestination {
   /** Routes the SIPA's sweeps; its rows must name `portal`. */
   forwardingTable: Address
   portal: Address
-  /**
-   * The deployment's UpdateMetadata SIPA implementation. The upgrade sends nothing through it: it
-   * marks a deployment this flow serves, and saved runs are bound to it.
-   */
-  implementation: Address
   namePortal: Address
   /** The fee token: the portal's underlying, which the SIPA is funded and swept in. */
   token: Address
@@ -103,8 +98,8 @@ function address(value: string | undefined, field: string): Address {
   return value as Address
 }
 
-/** The fee token's bridge as every sweep on its row sees it; a metadata update adds its SIPA implementation. */
-export type BridgeDestination = Omit<MetadataDestination, "implementation">
+/** The fee token's bridge as every sweep on its row sees it. */
+export type BridgeDestination = MetadataDestination
 
 export function bridgeDestination(tuple: OxideEnvTuple): BridgeDestination {
   if (!tuple.chainId || !tuple.rollupVersion)
@@ -131,14 +126,19 @@ export function bridgeDestination(tuple: OxideEnvTuple): BridgeDestination {
   }
 }
 
-/** The destination of a metadata update: the fee token's bridge, whose row the update sweeps on. */
+/** The destination whose account writes the record and notifies the name portal. */
 export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
-  return {
-    ...bridgeDestination(tuple),
-    implementation: address(
-      tuple.updateMetadataSIPAImplementation,
-      "updateMetadataSIPAImplementation",
-    ),
+  return bridgeDestination(tuple)
+}
+
+/** Whether the manifest supplies the account and bridge contracts a record update needs. */
+export function supportsMetadataMigration(tuple: OxideEnvTuple): boolean {
+  try {
+    address(tuple.accountFactory, "accountFactory")
+    metadataDestination(tuple)
+    return true
+  } catch {
+    return false
   }
 }
 
