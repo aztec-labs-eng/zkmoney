@@ -160,9 +160,9 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    ```shell
    pnpm fund:sipa --tag <handle> --amount 10
    ```
-5. [A] Retire A, deploy B, point the wallet at B, and mark B as a deployment the upgrade serves:
+5. [A] Retire A, deploy B, and point the wallet at B:
    ```shell
-   OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
 6. [A] Freeze A once the funds are in a proven block (`--after-tx <L2 tx hash>` waits on one send):
    ```shell
@@ -220,7 +220,7 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
 4. [A] Roll onto rollup 2, about 90 s:
    ```shell
    AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881 \
-   OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
    B and the Obsidion contracts go on rollup 2, with B's own NamePortal. The profile keeps A's version, two relayers run (historic on :8080, current on :8081), and resolver-service and account-service restart onto rollup 2. It refuses to start while the deployer holds a pending bridge claim from rollup 1.
 5. [A] Deploy the migration feature for A on B. It deploys a `MigrationExecutor` from A into B and its `MigrationSubsidy`, funds the subsidy with 1000 DAI, and adds the feature to B's deployment in the served manifest. You can deploy it before or after the freeze (step 6): the subsidy pays only after A is frozen. Run it again to replace the entry; it uses the executor that the manifest lists for A unless you add `--redeploy`:

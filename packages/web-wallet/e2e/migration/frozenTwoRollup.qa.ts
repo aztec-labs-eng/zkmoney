@@ -166,14 +166,12 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await waitForNode(DESTINATION_NODE, 300_000)
     stamp("destination rollup up")
     run("roll-portal", "pnpm oxide:sandbox:roll-portal", {
-      OXIDE_SANDBOX_METADATA_MIGRATION: "1",
       AZTEC_NODE_URL: DESTINATION_NODE,
       AZTEC_NODE_ADMIN_URL: DESTINATION_ADMIN,
     })
     const manifest = await (await page.request.get(MANIFEST_URL)).json()
     const entryB = oxideManifestEntries(manifest).at(-1)!
     const portalB = entryB.portal as string
-    expect(entryB.updateMetadataSIPAImplementation).toBeTruthy()
     const profile = await (
       await page.request.get("http://localhost:8083/profiles/sandbox.json")
     ).json()
@@ -191,6 +189,10 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .portal as Address
     // Runbook §6c step 5: A's funds move only through B's migration feature for A.
     run("migration-feature", `pnpm oxide:sandbox:migration-feature --source-portal ${portalA}`, {})
+    // The wallet offers the upgrade only once B publishes a migration feature.
+    const featured = oxideManifestEntries(await (await page.request.get(MANIFEST_URL)).json()).at(-1)!
+    const features = (featured.features ?? {}) as Record<string, { project?: string }>
+    expect(Object.values(features).some((feature) => feature.project === "migration")).toBe(true)
     stamp(`deployed B's migration feature for ${portalA}`)
     run(
       "freeze-portal",
