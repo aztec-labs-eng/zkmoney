@@ -5,13 +5,18 @@
   --cutover-active: #b99cff;
   --cutover-gold: #ffe071;
   --cutover-column: 484px;
-  position: relative;
+  /* Over the routed page, which the mount renders beside. */
+  position: fixed;
+  inset: 0;
+  z-index: 40;
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
   color: var(--text-primary);
   background: var(--surface-dark);
-  overflow: clip;
+  overflow: hidden auto;
+}
+.ww-cutover > * {
+  flex-shrink: 0;
 }
 .ww-cutover::before {
   content: "";
