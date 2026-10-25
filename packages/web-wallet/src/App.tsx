@@ -38,6 +38,7 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
+import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import {
   buildWebDetectionDeps,
   runBootDetection,
@@ -348,7 +349,8 @@ function ClaimPendingGate() {
  * A route that starts `action`, gated by {@link actionVerdict} on the attempt, with the reason:
  * a nameless account is asked for a name, one whose registration has yet to reach the rollup waits
  * for it, and one that must upgrade goes to Home with the upgrade sheet titled for the action.
- * A registered account spends a few seconds checking on every cold load, so that reads as loading.
+ * A sponsored action waits while a backup passkey rotation moves the balance. A registered account
+ * spends a few seconds checking on every cold load, so that reads as loading.
  */
 export function ActionGate({ action }: { action: WalletAction }) {
   const verdict = useActionVerdict(action)
@@ -364,6 +366,8 @@ export function ActionGate({ action }: { action: WalletAction }) {
       return <OldVersionWithdrawScreen />
     case "home":
       return <Navigate to="/" replace />
+    case "moving":
+      return <BalanceMovingScreen />
     default:
       return <NameRequiredScreen pending={verdict === "registering"} />
   }
@@ -390,6 +394,7 @@ export function ContactRoute() {
   if (pay && (verdict === "registering" || verdict === "name")) {
     return <NameRequiredScreen pending={verdict === "registering"} />
   }
+  if (pay && verdict === "moving") return <BalanceMovingScreen />
   return (
     <>
       {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}

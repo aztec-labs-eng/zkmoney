@@ -545,6 +545,24 @@ export function moveProgress(
 }
 
 /**
+ * Whether the move may spend now: from the re-root's switch to the end of the move. Its chunks pay
+ * with the one-key account's subscription note, as every sponsored send of the account does. A
+ * move parked for the user sends nothing until it is retried.
+ */
+export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroot">): boolean {
+  switch (record.phase) {
+    case "swept":
+    case "installed":
+      return record.reroot?.switched === true
+    case "rerooted":
+    case "moved":
+      return true
+    default:
+      return false
+  }
+}
+
+/**
  * The record as `done` keeps it: the signature and the envelope gone, the salt too once no funding
  * can land unswept and nothing is held. A record whose funding resolves later is stripped again by
  * the same function.

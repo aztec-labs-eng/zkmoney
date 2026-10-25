@@ -188,3 +188,10 @@ export function attentionCopy(
 function unknownReason(reason: never): never {
   throw new Error(`backup add: unknown attention ${String(reason)}`)
 }
+
+/** Why sponsored spends wait while a rotation moves the balance: the move pays with the same note. */
+export const balanceMovingCopy = {
+  title: "Moving your balance",
+  message:
+    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
+}
