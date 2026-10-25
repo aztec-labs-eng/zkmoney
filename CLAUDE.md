@@ -126,6 +126,7 @@ cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a loc
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
 cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
+cd packages/web-wallet && node scripts/figma/fetch.ts --file KEY --node ID --node ID   # Figma frames to ~/.cache/figma/KEY: 2x render, layout/color/type spec, icon SVGs. Use it instead of the Figma MCP. Pass every frame you need in one call: a View seat allows only a few calls a month, and cached frames cost none
 cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
