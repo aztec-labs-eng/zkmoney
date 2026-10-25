@@ -25,6 +25,7 @@ export async function findHistoricTuple(tokenAddress: string): Promise<OxideEnvT
     ...config.oxideProfile,
     network: config.network,
     publicClient: l1PublicClient(config),
+    sourcePortals: new Set(config.sourceRollupNodes?.keys()),
   })
   return historic.find((t) => t.l2Token.toLowerCase() === tokenAddress.toLowerCase()) ?? null
 }

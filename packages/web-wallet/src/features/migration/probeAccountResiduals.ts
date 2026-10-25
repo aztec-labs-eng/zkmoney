@@ -150,7 +150,7 @@ export async function probeAccountResiduals(
     ...config.oxideProfile,
     network: config.network,
     publicClient,
-    reachable: new Set(config.sourceRollupNodes?.keys()),
+    sourcePortals: new Set(config.sourceRollupNodes?.keys()),
     otherSources,
     products: products.map((p) => p.tuple),
   })

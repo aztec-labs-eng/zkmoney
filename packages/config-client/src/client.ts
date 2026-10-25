@@ -225,13 +225,15 @@ export function resolveVersion(
 }
 
 /**
- * The node of every portal that left its rollup: each other supported version on another node, keyed by the
- * lowercase portals it names. A migration from such a portal reads its rollup through this node.
+ * Source nodes for portals explicitly named by other supported versions, including sources on the current rollup.
  */
 export function retiredRollupNodes(profile: ConfigProfile): Map<string, string> {
   const nodes = new Map<string, string>()
-  for (const version of retiredRollupVersions(profile))
-    for (const { portal } of version.pins) nodes.set(portal.toLowerCase(), version.nodeUrl)
+  for (const [id, version] of Object.entries(profile.versions)) {
+    if (id === profile.current || !isSupportedVersion(version)) continue
+    for (const { portal } of [version.oxide, ...(version.assets ?? [])])
+      nodes.set(portal.toLowerCase(), version.nodeUrl)
+  }
   return nodes
 }
 

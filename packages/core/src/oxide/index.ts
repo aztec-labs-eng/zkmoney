@@ -8,9 +8,8 @@
 //
 // The pinned entry carries the ATOMIC attestation triple `enclaveUrl` ↔ `portal` ↔ `pcr0`
 // (the enclave is verified against the on-chain portal binding), so consumers never mix that
-// triple across entries. Every other entry on the same rollup and underlying (migrationSources
-// plus the caller's `underlying` match) identifies a deployment a user may still hold funds on AND
-// supplies the enclave the migration burn is co-signed against.
+// triple across entries. Migration sources are selected by supported profile history; the caller
+// checks their underlying asset and uses each source's own enclave.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
 import type {
@@ -465,22 +464,23 @@ function isCurrentProtocol(entry: Record<string, unknown>): boolean {
 }
 
 /**
- * Every other current-protocol entry on the pinned deployment's rollup, plus each entry on another rollup whose
- * lowercase portal is in `reachable` (the caller has a node for it). An entry can hold another asset than the pin's;
- * the caller compares `underlying`. A malformed entry throws.
+ * Current-protocol sources explicitly selected by supported profile history. The caller compares underlying assets.
+ * An unselected deployment is not migration history and is never parsed.
  */
 export function migrationSources(
   manifest: unknown,
   pinned: OxideEnvTuple,
-  reachable: ReadonlySet<string> = new Set(),
+  sourcePortals: ReadonlySet<string> = new Set(),
 ): OxideEnvTuple[] {
   return oxideManifestEntries(manifest)
-    .filter((entry) => !samePortal(entry, pinned.portal) && isCurrentProtocol(entry))
-    .map((entry) => parseDeployment(entry).tuple)
     .filter(
-      (tuple) =>
-        tuple.rollupVersion === pinned.rollupVersion || reachable.has(tuple.portal.toLowerCase()),
+      (entry) =>
+        typeof entry.portal === "string" &&
+        sourcePortals.has(entry.portal.toLowerCase()) &&
+        !samePortal(entry, pinned.portal) &&
+        isCurrentProtocol(entry),
     )
+    .map((entry) => parseDeployment(entry).tuple)
 }
 
 /**
