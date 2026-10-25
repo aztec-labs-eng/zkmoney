@@ -54,7 +54,7 @@ export interface MetadataMigrationRecord {
   summary?: MetadataMigrationSummary
   /** While the run is `waiting`: why, in the user's terms. Absent while it waits for registration. */
   waitReason?: string
-  /** A funds send of this run returned, so funds left the source. */
+  /** A funds send of this run started, so funds may have left the source. */
   fundsSent?: boolean
 }
 
@@ -286,11 +286,12 @@ export async function advanceMetadataMigration(
       if (!held) await save({ phase, error: undefined })
       signal?.throwIfAborted()
       // Each funds send waits its turn through `send`, one transaction at a time.
-      const sendFunds: MigrationSendGate = async (step) => {
-        const result = await send(step)
-        if (!record.fundsSent) await save({ fundsSent: true })
-        return result
-      }
+      // Saved before the send: a send whose result is unknown may still move funds.
+      const sendFunds: MigrationSendGate = (step) =>
+        send(async (operationId) => {
+          if (!record.fundsSent) await save({ fundsSent: true })
+          return step(operationId)
+        })
       if (observeOnly) await steps.reconcileRemaining?.(plan, signal, sendFunds)
       else await steps.recoverRemaining(plan, signal, sendFunds)
       if (held) await save({ phase, error: undefined, waitReason: undefined })

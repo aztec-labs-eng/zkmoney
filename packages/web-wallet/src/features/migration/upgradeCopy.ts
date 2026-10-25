@@ -67,7 +67,7 @@ const REOPEN_PHASES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The reopen screen for a stopped run (Figma S1 to S3): S2 once funds left the old wallet, S3 for a
+ * The reopen screen for a stopped run (Figma S1 to S3): S2 once funds may have moved, S3 for a
  * stop the user may not clear by starting again, S1 otherwise.
  */
 export function reopenScreen(

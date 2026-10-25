@@ -527,7 +527,7 @@ export function UpgradeLeft(props: {
   )
 }
 
-/** S2: funds left the old wallet, and a later step stopped. */
+/** S2: the run started moving funds, and a later step stopped. */
 export function UpgradeFinish(props: {
   moving?: bigint
   onResume: () => void
@@ -539,7 +539,7 @@ export function UpgradeFinish(props: {
       hero={glyph(triangleWarn)}
       heroTone="warn"
       title="Finish your upgrade"
-      lead="Your funds left the old wallet but the last step did not complete. They are safe. Resume to finish."
+      lead="Your funds started moving but the upgrade did not complete. They are safe. Resume to finish."
       footer={
         <>
           <Primary title="Resume" onClick={props.onResume} />
@@ -551,7 +551,7 @@ export function UpgradeFinish(props: {
         <Steps
           head={["Moving", usd(props.moving)]}
           steps={[
-            { state: "done", label: "Withdraw from old wallet", detail: "Done" },
+            { state: "done", label: "Withdraw from old wallet", detail: "Started" },
             { state: "failed", label: "Deposit to new wallet", detail: "Did not complete" },
             { state: "todo", label: "Update your account" },
           ]}
