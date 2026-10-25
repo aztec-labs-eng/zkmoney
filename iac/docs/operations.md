@@ -191,7 +191,7 @@ running:
 .github/scripts/web-wallet-maintenance.sh $ENV off
 ```
 
-The v5 wallet also freezes itself at 2026-10-26 08:00 UTC, 30 minutes before the v6 payload, with or
+The v5 wallet also freezes itself at 2026-10-26 07:30 UTC, 30 minutes before the v6 payload, with or
 without this swap. Open tabs reload within 15 seconds, and every later load of a v5 build shows this
 maintenance page. The time is `FREEZE_AT` in `packages/web-wallet/src/upgradeFreeze.ts`. A release
 that changes it is the only way to move or lift the freeze.
