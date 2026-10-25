@@ -12,6 +12,7 @@
   },
   "files": [
     "dist",
+    "pin.json",
     "scripts/check.mjs",
     "scripts/check.d.mts"
   ],

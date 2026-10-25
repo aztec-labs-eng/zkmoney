@@ -394,7 +394,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     expect(sessions.every((params) => !params.recoveryOnly)).toBe(true)
   })
 
-  it("hands the record update to the bell once it is approved, and keeps its send", async () => {
+  it("closes Upgrading once the record update is approved, and keeps its send", async () => {
     withTokenService()
     h.metadataSession.mockResolvedValue({
       controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
@@ -411,7 +411,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     )
     await render()
     await startUpgrade()
-    expect(detectedModal()?.textContent).toContain("Upgrading...")
+    expect(detectedModal()).toBeNull()
     expect(signal?.aborted).toBe(false)
     h.runMetadata.mockReset()
   })
@@ -1561,13 +1561,16 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       await render()
       await startUpgrade()
       await act(async () => vi.advanceTimersByTimeAsync(50))
+      // Done shows over Upgrading, which the banner opens.
+      await act(async () => openMigrationDialog())
 
       expect(upgradeStatus().state).toBe("running")
-      expect(detectedModal()?.textContent).not.toContain("You're on the new zk.money")
+      expect(detectedModal()?.textContent).toContain("Upgrading...")
+      expect(detectedModal()?.textContent).not.toContain("Upgrade complete")
 
       await act(async () => land())
       await act(async () => vi.advanceTimersByTimeAsync(50))
-      expect(detectedModal()?.textContent).toContain("You're on the new zk.money")
+      expect(detectedModal()?.textContent).toContain("Upgrade complete")
     } finally {
       saved.mockRestore()
     }
@@ -2094,15 +2097,17 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
     expect(dialog()).toBeNull()
   })
 
-  it("shows Upgrading for the followed run on every launch", async () => {
+  it("leaves a followed run under Home, where the banner opens Upgrading and Go to wallet closes it", async () => {
     h.runMetadata.mockImplementation(() => new Promise(() => {}))
     await render({ request: false })
+    expect(upgradeStatus().state).toBe("running")
+    expect(detectedModal()).toBeNull()
+    await act(async () => openMigrationDialog())
     expect(detectedModal()?.textContent).toContain("Upgrading...")
     expect(detectedModal()?.textContent).toContain("Safe to close the app")
-    act(() => root.unmount())
-    root = createRoot(container)
-    await render({ request: false })
-    expect(detectedModal()?.textContent).toContain("Upgrading...")
+    await act(async () => button("Go to wallet")!.click())
+    expect(detectedModal()).toBeNull()
+    expect(upgradeStatus().state).toBe("running")
   })
 
   it("keeps a source followed while a replaced follower ends", async () => {
@@ -2273,7 +2278,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
-  it("keeps zk.money open at arriving, on 3 and every screen, until the run lets go", async () => {
+  it("keeps zk.money open at arriving, under Home and on Upgrading, until the run lets go", async () => {
     let finish!: (record: RunRecord) => void
     prepares()
     h.runMetadata.mockImplementationOnce(async (_c: unknown, o: { onPrepared?: () => void }) => {
@@ -2284,17 +2289,20 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     })
     runTo(null, false)
     await move()
-    await act(async () => openMigrationDialog())
+    expect(detectedModal()).toBeNull()
     expect(operation()?.state).toBe("local")
-    expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     const shell = document.createElement("div")
     const shellRoot = createRoot(shell)
     await act(async () => shellRoot.render(<UpgradeKeepOpenBanner />))
-    expect(detectedModal()?.textContent).toContain("Upgrading...")
     expect(shell.textContent).toContain("Keep zk.money open")
+    await act(async () => openMigrationDialog())
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
+    expect(detectedModal()?.textContent).toContain("Closing the app now pauses the upgrade.")
+    expect(detectedModal()?.textContent).not.toContain("Safe to close the app")
+    expect(detectedModal()?.textContent).not.toContain("Done")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
     expect(shell.textContent).toBe("")
-    expect(detectedModal()?.textContent).toContain("Moving your funds")
+    expect(detectedModal()?.textContent).toContain("Safe to close the app")
     await act(async () => shellRoot.unmount())
   })
 
@@ -2335,14 +2343,48 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).not.toContain("Upgrading...")
   })
 
-  it("keeps Upgrading up while the sends go on, with no Close", async () => {
+  it("lets the user close Upgrading while the run goes on", async () => {
     prepares()
     runTo({ phase: "arriving", plan: "p" })
     runTo(null, false)
     await move()
+    await act(async () => openMigrationDialog())
     expect(detectedModal()?.textContent).toContain("Safe to close the app")
-    expect(button("Close")).toBeUndefined()
+    await act(async () => button("Go to wallet")!.click())
+    expect(detectedModal()).toBeNull()
     expect(h.runMetadata.mock.calls.at(-1)![1].signal.aborted).toBe(false)
+  })
+
+  it("shows Upgrading for an action pressed during the run, then Done, and holds no action after", async () => {
+    let finish!: (record: RunRecord) => void
+    prepares()
+    runTo({ phase: "arriving", plan: "p" })
+    h.runMetadata.mockImplementationOnce(
+      () => new Promise<RunRecord>((resolve) => (finish = resolve)),
+    )
+    await move()
+    expect(detectedModal()).toBeNull()
+    await act(async () => openMigrationDialog({ action: "send" }))
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
+    await act(async () => {
+      snapshot = { phase: "done", plan: "p" }
+      publish()
+      finish(snapshot)
+    })
+    expect(detectedModal()?.textContent).toContain("Upgrade complete")
+    await act(async () => button("Go to wallet")!.click())
+    expect(document.body.textContent).not.toContain("Upgrade complete")
+    expect(dialog()).toBeNull()
+    expect(upgradeSheet()).toBeNull()
+  })
+
+  it("opens no Sign sheet over Home when the run ends with more to move", async () => {
+    prepares()
+    runTo({ phase: "arriving", plan: "p" })
+    h.runMetadata.mockImplementationOnce(async () => null)
+    await move()
+    expect(upgradeStatus().state).toBe("offered")
+    expect(upgradeSheet()).toBeNull()
   })
 
   it("asks before Back leaves 3, over a pending approval, and Stop upgrade stops the run", async () => {
@@ -2376,7 +2418,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(showReportableError).not.toHaveBeenCalled()
   })
 
-  it("hands the run to the bell once everything is approved, and keeps it running", async () => {
+  it("closes Upgrading once everything is approved, while the run keeps the tab", async () => {
     let signal!: AbortSignal
     h.runMetadata.mockImplementationOnce(
       (_c: unknown, o: { onPrepared(): void; signal: AbortSignal }) => {
@@ -2386,13 +2428,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       },
     )
     await move()
-    // The send still holds this tab, so 3 stays until it lets go.
-    expect(detectedModal()?.textContent).toContain("Upgrading...")
+    expect(detectedModal()).toBeNull()
+    expect(operation()).toMatchObject({ state: "local" })
     expect(operation()?.handedOffAt).toBeDefined()
     expect(signal.aborted).toBe(false)
-    // Funds may have moved, so Back does not say the upgrade starts over.
-    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
-    expect(detectedModal()?.textContent).toContain("Your upgrade will pause")
+    expect(upgradeStatus()).toMatchObject({ state: "running", keepOpen: true })
   })
 
   it("settles once every batch is sent, then follows the rest without a prompt or a send", async () => {
@@ -2580,7 +2620,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo(null)
     await render()
     await continueStopped()
-    expect(detectedModal()?.textContent).toContain("Upgrading...")
+    expect(detectedModal()).toBeNull()
     expect(operation()?.handedOffAt).toBeDefined()
   })
 
@@ -2613,9 +2653,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo({ phase: "arriving", plan: "p" })
     runTo({ phase: "done", plan: "p" }, false)
     await move()
-    expect(detectedModal()?.textContent).toContain("Upgrade complete")
-    await act(async () => button("Go to wallet")!.click())
-    expect(detectedModal()?.textContent).not.toContain("Upgrade complete")
+    // It finished under Home: no Done over the wallet.
+    expect(document.body.textContent).not.toContain("Upgrade complete")
     await act(async () => openMigrationDialog())
     expect(detectedModal()?.textContent).not.toContain("network fees")
     expect(detectedModal()?.textContent).toContain(passkeyTimes(3))
@@ -2715,7 +2754,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Did not complete")
     await act(async () => button("Resume")!.click())
     expect(h.runMetadata).toHaveBeenCalled()
-    expect(detectedModal()?.textContent).not.toContain("Finish your upgrade")
+    expect(document.body.textContent).not.toContain("Finish your upgrade")
   })
 
   it("opens a bug report from S3 for a run that sent no funds, and returns to S3 when it closes", async () => {
