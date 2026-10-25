@@ -87,6 +87,16 @@ else
     pnpm build-contracts ${exclude[@]+"${exclude[@]}"}
     noir_cache save --no-prune
   fi
+  # A hit skips build_contracts.sh's codegen and VK pinning, so redo both from the restored artifacts.
+  if ! grep -qx 'hit-count=0' <<<"$out"; then
+    step "contract artifacts: regenerating bindings and VK pins"
+    pnpm codegen
+    rm -f codegenCache.json
+    for c in golden_ticket eligibility; do
+      node packages/sdk/scripts/generate-vk.mjs --in "packages/contracts/src/artifacts/target/$c/$c.json" \
+        --out packages/core/src/constants/index.ts --circuit "$c"
+    done
+  fi
 fi
 
 FK=$(forge_key)
