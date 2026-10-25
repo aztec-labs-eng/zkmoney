@@ -409,6 +409,7 @@ export function ContactDetailScreen() {
       const decline = {
         label: "Decline",
         onClick: () => void declineRequestById(m.id).catch(console.warn),
+        secondary: true,
       }
       if (notUpgraded) return [decline]
       return [decline, { label: "Send", onClick: () => void payRequest(m).catch(console.warn) }]
