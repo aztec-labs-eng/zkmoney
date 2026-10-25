@@ -73,18 +73,24 @@ vi.mock("@obsidion/web-ds", () => ({
     title,
     isDisabled,
     onClick,
+    testId,
   }: {
     title: string
     isDisabled?: boolean
     onClick?: () => void
+    testId?: string
   }) => (
-    <button disabled={isDisabled} onClick={onClick}>
+    <button disabled={isDisabled} onClick={onClick} data-testid={testId}>
       {title}
     </button>
+  ),
+  DestructiveActionButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
+    <button onClick={onClick}>{title}</button>
   ),
   TopNavIconButton: () => null,
   Icon: () => null,
   GradientSpinner: () => null,
+  ProgressSpinner: () => null,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label} {value}
@@ -280,10 +286,27 @@ const withTokenService = () => {
 const button = (label: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === label)
 const retryButton = () => button("Try again")
+/** The dialog alone, without the upgrade's screens. */
+const dialog = () => document.querySelector('[data-testid="migration-detected-modal"]')
+/** The dialog, or the page holding the upgrade's screens and sheets. */
 const detectedModal = () =>
-  document.querySelector('[data-testid="migration-detected-modal"], [data-testid="withdraw-flow"]')
+  document.querySelector('[data-testid="migration-detected-modal"]') ??
+  (document.querySelector(".ww-cutover, .ww-cutover-sheet__body") ? document.body : null)
+const upgradeSheet = () => document.querySelector('[data-testid="cutover-move-funds"]')
+/** Closes the open sheet as Escape does. */
+async function closeSheet() {
+  await act(async () => {
+    document
+      .querySelector(".ww-cutover-sheet__body")!
+      .closest("dialog")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+  })
+}
 /** The offer's start: the dialog's, or 2 Sign's in the full-screen upgrade. */
-const upgradeButton = () => button("Upgrade now") ?? button("Confirm with passkey")
+const upgradeButton = () =>
+  document.querySelector<HTMLButtonElement>('[data-testid="cutover-confirm-upgrade"]') ??
+  button("Upgrade now") ??
+  button("Confirm with passkey")
 /** A stopped run's way on: a reopen screen's (S1 to S3), else the dialog's. */
 const continueButton = () =>
   button("Resume") ??
@@ -298,26 +321,18 @@ const continueButton = () =>
 async function continueStopped() {
   const start = !!button("Start again")
   await act(async () => continueButton()!.click())
-  if (start) {
-    await act(async () => button("Confirm with passkey")!.click())
-    await act(async () => button("Use passkey")!.click())
-  }
+  if (start) await act(async () => upgradeButton()!.click())
 }
 /** 2 Sign's first step, which counts the passkey approvals the upgrade asks for. */
 const passkeyTimes = (n: number) =>
-  n === 1
-    ? "Once with your passkey"
-    : n === 2
-    ? "Twice with your passkey"
-    : `${["Three", "Four", "Five", "Six"][n - 3]} times with your passkey`
-/** Starts the offered upgrade, through 2b's sheet in the full-screen upgrade. */
+  `Confirm with passkey ${
+    ["once", "twice", "three times", "four times", "five times", "six times"][n - 1]
+  }`
+/** Starts the upgrade from 1 Choose through 2 Sign, from an open 2 Sign, or from the dialog. */
 async function startUpgrade() {
-  if (button("Upgrade now")) {
-    await act(async () => button("Upgrade now")!.click())
-    return
-  }
-  await act(async () => button("Confirm with passkey")!.click())
-  await act(async () => button("Use passkey")!.click())
+  const choose = document.querySelector<HTMLButtonElement>('[data-testid="cutover-upgrade"]')
+  if (choose && !upgradeSheet()) await act(async () => choose.click())
+  await act(async () => upgradeButton()!.click())
 }
 
 describe("MigrationDetectionMount — the record update with nothing to move", () => {
@@ -342,10 +357,9 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     probed()
     await render()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Approve the move")
+    expect(text).toContain("Move your funds")
     expect(text).toContain(passkeyTimes(1))
     expect(text).not.toContain("Deposit")
-    expect(text).toContain("Network feeFree")
     expect(upgradeButton()).toBeDefined()
     expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
   })
@@ -391,7 +405,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     )
     await render()
     await startUpgrade()
-    expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
     expect(signal?.aborted).toBe(false)
     h.runMetadata.mockReset()
   })
@@ -767,7 +781,8 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       )
       await render()
       await continueStopped()
-      expect(detectedModal()?.textContent).toContain("Proof 1 of 3")
+      // One approval of three: the ring's share of the approvals.
+      expect(detectedModal()?.textContent).toContain("11%")
     })
 
     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
@@ -848,7 +863,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
     await render()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Approve the move")
+    expect(text).toContain("Move your funds")
     expect(text).not.toContain("network fees")
     expect(text).toContain(passkeyTimes(4))
     expect(text).toContain("Keep zk.money open")
@@ -1841,7 +1856,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     needsMigration.mockResolvedValue(false)
     probe(frozen({ balance: 85n * 10n ** 18n }))
     await render()
-    expect(detectedModal()?.textContent).toContain("Approve the move")
+    expect(detectedModal()?.textContent).toContain("Move your funds")
     h.metadataSession.mockClear()
     h.runMetadata.mockResolvedValueOnce({ plan: "signed-plan", phase: "broadcasting" })
     await startUpgrade()
@@ -1860,11 +1875,11 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(calls[1].exclusive).toEqual(expect.any(Function))
   })
 
-  it("reopens on request after Back", async () => {
+  it("reopens 2 Sign on request after a close", async () => {
     probe()
     await render()
-    await act(async () => button("Back")!.click())
-    expect(detectedModal()).toBeNull()
+    await closeSheet()
+    expect(upgradeSheet()).toBeNull()
     await act(async () => openMigrationDialog())
     expect(registrationPrompt()).toBe(true)
   })
@@ -1914,10 +1929,9 @@ describe("MigrationDetectionMount — metadata resume", () => {
     h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
     await render()
     expect(h.runMetadata).not.toHaveBeenCalled()
-    await act(async () => button("Confirm with passkey")!.click())
     await act(async () => {
-      button("Use passkey")!.click()
-      button("Use passkey")?.click()
+      upgradeButton()!.click()
+      upgradeButton()?.click()
     })
     expect(h.runMetadata).toHaveBeenCalledTimes(1)
     expect(h.runMetadata).toHaveBeenCalledWith(
@@ -2015,20 +2029,18 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
       expect.anything(),
       expect.objectContaining({ observeOnly: true }),
     )
-    expect(detectedModal()).toBeNull()
+    expect(dialog()).toBeNull()
   })
 
-  it("shows 4 for the followed run once a session on launch, and Close leaves it", async () => {
-    sessionStorage.removeItem("zkm:upgrade-moving-shown")
+  it("shows Upgrading for the followed run on every launch", async () => {
     h.runMetadata.mockImplementation(() => new Promise(() => {}))
     await render({ request: false })
-    expect(detectedModal()?.textContent).toContain("Moving your funds")
-    await act(async () => button("Close")!.click())
-    expect(detectedModal()).toBeNull()
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
+    expect(detectedModal()?.textContent).toContain("Safe to close the app")
     act(() => root.unmount())
     root = createRoot(container)
     await render({ request: false })
-    expect(detectedModal()).toBeNull()
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
   })
 
   it("keeps a source followed while a replaced follower ends", async () => {
@@ -2042,7 +2054,7 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
     await render({ request: false })
     await act(async () => endFirst({ ...record, phase: "arriving" }))
     expect(h.runMetadata.mock.calls.length).toBeGreaterThan(1)
-    expect(detectedModal()).toBeNull()
+    expect(dialog()).toBeNull()
   })
 
   it("lists what is left when the residuals row asks, while the run is followed", async () => {
@@ -2053,10 +2065,11 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
     expect(document.querySelector('[data-testid="migration-residuals-modal"]')).not.toBeNull()
   })
 
-  it("says on the banner, not in a dialog, when the followed run needs the user", async () => {
+  it("shows S1, not a dialog, when the followed run needs the user", async () => {
     h.runMetadata.mockResolvedValue({ ...record, phase: "needsApproval" })
     await render({ request: false })
-    expect(detectedModal()).toBeNull()
+    expect(dialog()).toBeNull()
+    expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
     expect(upgradeStatus()).toMatchObject({ state: "stopped", phase: "needsApproval" })
   })
 
@@ -2181,7 +2194,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await render()
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     await startUpgrade()
-    expect(detectedModal()?.textContent).toContain("Leaving now restarts the upgrade.")
+    expect(detectedModal()?.textContent).toContain("Leaving now stops the upgrade.")
     expect(h.runMetadata.mock.calls[0]![1]).toMatchObject({
       summary: { fees: (10n ** 18n).toString(), approvals: 3 },
     })
@@ -2215,7 +2228,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     const shell = document.createElement("div")
     const shellRoot = createRoot(shell)
     await act(async () => shellRoot.render(<UpgradeKeepOpenBanner />))
-    expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
     expect(shell.textContent).toContain("Keep zk.money open")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
     expect(shell.textContent).toBe("")
@@ -2231,7 +2244,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(h.runMetadata.mock.calls[0]![1].summary).toBeUndefined()
   })
 
-  it("holds the upgrade through every approval, and a cancel sends nothing and returns to 2", async () => {
+  it("holds the upgrade through every approval, and Cancel asks, then stops it sending nothing", async () => {
     let signal!: AbortSignal
     h.runMetadata.mockImplementationOnce(
       async (
@@ -2247,30 +2260,30 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       },
     )
     await move()
-    expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
-    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
+    expect(detectedModal()?.textContent).toContain("Approval 2 of 2")
     expect(operation()?.state).toBe("local")
     await act(async () => button("Cancel")!.click())
+    expect(detectedModal()?.textContent).toContain("Leave upgrade?")
+    expect(signal.aborted).toBe(false)
+    await act(async () => button("Stop upgrade")!.click())
     expect(signal.aborted).toBe(true)
     expect(operation()).toBeUndefined()
     expect(showReportableError).not.toHaveBeenCalled()
-    expect(detectedModal()?.textContent).toContain("You confirm once with your passkey")
+    expect(detectedModal()?.textContent).not.toContain("Upgrading...")
   })
 
-  it("lets the user close 4 while the run goes on, with no 5 over the wallet after", async () => {
+  it("keeps Upgrading up while the sends go on, with no Close", async () => {
     prepares()
     runTo({ phase: "arriving", plan: "p" })
     runTo(null, false)
     await move()
-    expect(detectedModal()?.textContent).toContain("Moving your funds")
-    await act(async () => button("Close")!.click())
-    expect(detectedModal()).toBeNull()
+    expect(detectedModal()?.textContent).toContain("Safe to close the app")
+    expect(button("Close")).toBeUndefined()
     expect(h.runMetadata.mock.calls.at(-1)![1].signal.aborted).toBe(false)
   })
 
-  it("asks before Back leaves 3, over a pending approval, and Leave anyway stops the run", async () => {
-    // A fresh session: the stopped run it leaves opens no S1.
-    sessionStorage.removeItem("zkm:upgrade-reopen-shown")
+  it("asks before Back leaves 3, over a pending approval, and Stop upgrade stops the run", async () => {
     let signal!: AbortSignal
     h.runMetadata.mockImplementationOnce(
       async (
@@ -2286,18 +2299,18 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       },
     )
     await move()
-    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    expect(detectedModal()?.textContent).toContain("Approval 2 of 2")
     await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
-    expect(detectedModal()?.textContent).toContain("Leave now?")
-    expect(detectedModal()?.textContent).not.toContain("APPROVAL 2 OF 2")
+    expect(detectedModal()?.textContent).toContain("Leave upgrade?")
+    expect(detectedModal()?.textContent).not.toContain("Approval 2 of 2")
     await act(async () => button("Stay and finish")!.click())
-    expect(detectedModal()?.textContent).not.toContain("Leave now?")
-    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    expect(detectedModal()?.textContent).not.toContain("Leave upgrade?")
+    expect(detectedModal()?.textContent).toContain("Approval 2 of 2")
     expect(signal.aborted).toBe(false)
     await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
-    await act(async () => button("Leave anyway")!.click())
+    await act(async () => button("Stop upgrade")!.click())
     expect(signal.aborted).toBe(true)
-    expect(detectedModal()).toBeNull()
+    expect(detectedModal()?.textContent).not.toContain("Leave upgrade?")
     expect(showReportableError).not.toHaveBeenCalled()
   })
 
@@ -2312,7 +2325,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     )
     await move()
     // The send still holds this tab, so 3 stays until it lets go.
-    expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
     expect(operation()?.handedOffAt).toBeDefined()
     expect(signal.aborted).toBe(false)
     // Funds may have moved, so Back does not say the upgrade starts over.
@@ -2505,7 +2518,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo(null)
     await render()
     await continueStopped()
-    expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
+    expect(detectedModal()?.textContent).toContain("Upgrading...")
     expect(operation()?.handedOffAt).toBeDefined()
   })
 
@@ -2538,9 +2551,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo({ phase: "arriving", plan: "p" })
     runTo({ phase: "done", plan: "p" }, false)
     await move()
-    expect(detectedModal()?.textContent).toContain("You're on the new zk.money")
+    expect(detectedModal()?.textContent).toContain("Upgrade complete")
     await act(async () => button("Go to wallet")!.click())
-    expect(detectedModal()).toBeNull()
+    expect(detectedModal()?.textContent).not.toContain("Upgrade complete")
     await act(async () => openMigrationDialog())
     expect(detectedModal()?.textContent).not.toContain("network fees")
     expect(detectedModal()?.textContent).toContain(passkeyTimes(3))
@@ -2598,21 +2611,19 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).not.toContain("fund the upgrade yourself")
   })
 
-  it("shows S1 on launch once a session, and Start again opens 2 Sign", async () => {
-    sessionStorage.removeItem("zkm:upgrade-reopen-shown")
+  it("shows S1 on every launch, and Start again opens 2 Sign", async () => {
     boot({ phase: "preparing", draft: "d" })
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
     await act(async () => button("Start again")!.click())
-    expect(detectedModal()?.textContent).toContain("Approve the move")
+    expect(detectedModal()?.textContent).toContain("Move your funds")
     act(() => root.unmount())
     root = createRoot(container)
     await render({ request: false })
-    expect(detectedModal()).toBeNull()
+    expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
   })
 
-  it("closes the flow on Leave anyway after S1 starts the run again", async () => {
-    sessionStorage.removeItem("zkm:upgrade-reopen-shown")
+  it("stops the run on Stop upgrade after S1 starts it again", async () => {
     boot({ phase: "preparing", draft: "d" })
     h.runMetadata.mockImplementationOnce(
       async (
@@ -2627,10 +2638,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await render({ request: false })
     expect(button("Withdraw funds instead")).toBeUndefined()
     await continueStopped()
-    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    expect(detectedModal()?.textContent).toContain("Approval 2 of 2")
     await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
-    await act(async () => button("Leave anyway")!.click())
-    expect(detectedModal()).toBeNull()
+    await act(async () => button("Stop upgrade")!.click())
+    expect(detectedModal()?.textContent).not.toContain("Leave upgrade?")
+    expect(detectedModal()?.textContent).not.toContain("Upgrading...")
   })
 
   it("shows S2 for a run that sent funds, and Resume continues it", async () => {
@@ -2644,7 +2656,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).not.toContain("Finish your upgrade")
   })
 
-  it("opens a bug report from S3 for a run that sent no funds, and leaves S3 when it closes", async () => {
+  it("opens a bug report from S3 for a run that sent no funds, and returns to S3 when it closes", async () => {
     // The record update moves no funds.
     boot({ phase: "needsAttention", plan: "p", error: "x", bootstrapTx: "0xb" } as RunRecord)
     await render()
@@ -2656,7 +2668,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
         .querySelector('dialog[aria-label="Report a bug"], dialog')!
         .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
-    expect(detectedModal()).toBeNull()
+    expect(document.body.textContent).not.toContain("Report a bug")
+    expect(detectedModal()?.textContent).toContain("Something went wrong")
   })
 
   it("says what stopped a run in the user's terms", async () => {
@@ -2725,17 +2738,17 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       pendingWithdrawals: 0,
     })
 
-  it("offers a movable source on the banner, and opens it only when asked", async () => {
+  it("shows 1 Choose for a movable source, and opens 2 Sign only when asked", async () => {
     probe(source)
     await render({ request: false })
-    expect(detectedModal()).toBeNull()
+    expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
+    expect(upgradeSheet()).toBeNull()
     expect(upgradeStatus()).toEqual({ state: "offered", registration: true })
     await act(async () => openMigrationDialog())
-    expect(upgradeButton()).toBeDefined()
+    expect(upgradeSheet()).not.toBeNull()
   })
 
-  it("shows 1 Choose on launch once a session, and Withdraw leaves it for Withdraw", async () => {
-    sessionStorage.removeItem("zkm:upgrade-choose-shown")
+  it("shows 1 Choose on every launch, and Withdraw leaves it for Withdraw", async () => {
     probe(source)
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
@@ -2744,16 +2757,16 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     act(() => root.unmount())
     root = createRoot(container)
     await render({ request: false })
-    expect(detectedModal()).toBeNull()
+    expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
   })
 
-  it("goes from 1 Choose to 2 Sign, and Back returns to 1", async () => {
-    sessionStorage.removeItem("zkm:upgrade-choose-shown")
+  it("goes from 1 Choose to 2 Sign, and a close returns to 1", async () => {
     probe(source)
     await render({ request: false })
     await act(async () => button("Upgrade now")!.click())
-    expect(detectedModal()?.textContent).toContain("Approve the move")
-    await act(async () => button("Back")!.click())
+    expect(detectedModal()?.textContent).toContain("Move your funds")
+    await closeSheet()
+    expect(upgradeSheet()).toBeNull()
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
   })
 
@@ -2765,10 +2778,10 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(upgradeButton()).toBeDefined()
     await act(async () => button("Maybe later")!.click())
     await act(async () => openMigrationDialog())
-    expect(detectedModal()?.textContent).toContain("Approve the move")
+    expect(detectedModal()?.textContent).toContain("Move your funds")
   })
 
-  it("returns to 2 Sign, not the action's sheet, after a cancel on 3c", async () => {
+  it("stops an action's upgrade from Cancel, without the action's sheet", async () => {
     probe(source)
     h.runMetadata.mockImplementationOnce(
       async (
@@ -2781,14 +2794,17 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       },
     )
     await render({ request: false })
-    await act(async () => openMigrationDialog({ action: "send", then: vi.fn() }))
+    const then = vi.fn()
+    await act(async () => openMigrationDialog({ action: "send", then }))
     await act(async () => upgradeButton()!.click())
-    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    expect(detectedModal()?.textContent).toContain("Approval 2 of 2")
     await act(async () => button("Cancel")!.click())
-    expect(detectedModal()?.textContent).toContain("Approve the move")
+    await act(async () => button("Stop upgrade")!.click())
+    expect(detectedModal()?.textContent).not.toContain("Upgrade to send")
+    expect(then).not.toHaveBeenCalled()
   })
 
-  it("closes an action's upgrade on Leave anyway, without the action's sheet", async () => {
+  it("stops an action's upgrade from Back, without the action's sheet", async () => {
     probe(source)
     h.runMetadata.mockImplementationOnce(
       async (
@@ -2804,10 +2820,10 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     await render({ request: false })
     await act(async () => openMigrationDialog({ action: "send", then }))
     await act(async () => upgradeButton()!.click())
-    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    expect(detectedModal()?.textContent).toContain("Approval 2 of 2")
     await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
-    await act(async () => button("Leave anyway")!.click())
-    expect(detectedModal()).toBeNull()
+    await act(async () => button("Stop upgrade")!.click())
+    expect(detectedModal()?.textContent).not.toContain("Upgrade to send")
     expect(then).not.toHaveBeenCalled()
   })
 
@@ -2903,7 +2919,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(upgradeStatus().state).toBe("offered")
   })
 
-  it("keeps a saved run that waits for the user on the banner and the bell, not in a dialog", async () => {
+  it("keeps a saved run that waits for the user on S1, the banner and the bell, not in a dialog", async () => {
     const read = webStorage.getItem.bind(webStorage)
     const saved = vi
       .spyOn(webStorage, "getItem")
@@ -2915,7 +2931,8 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     try {
       probe(source)
       await render({ request: false })
-      expect(detectedModal()).toBeNull()
+      expect(dialog()).toBeNull()
+      expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
       expect(upgradeStatus()).toEqual({
         state: "stopped",
         phase: "needsApproval",
