@@ -296,7 +296,6 @@ export function migrationDestination(
     factory: d.sipaFactory,
     forwardingTable: d.forwardingTable,
     portal: d.tokenPortal,
-    implementation: d.updateMetadataSIPAImplementation,
     namePortal: d.namePortal!,
     token: d.testToken,
     ...sweep,
@@ -421,7 +420,6 @@ export function sandboxDepositRail(
     accountMetadataRegistry: d.accountMetadataRegistry,
     depositSIPAImplementation: d.depositSIPAImplementation,
     registrationSIPAImplementation: d.registrationSIPAImplementation,
-    updateMetadataSIPAImplementation: d.updateMetadataSIPAImplementation,
     sipaRecoveryProtocol: "account",
   } as OxideEnvTuple
   const pass = () =>
@@ -446,7 +444,7 @@ export function sandboxDepositRail(
             decimals: sandbox.tokenDecimals,
           },
           swapped: [],
-          intents: ["deposit", "registration", "metadata"],
+          intents: ["deposit", "registration"],
         },
       ],
       l1ChainId: foundry.id,

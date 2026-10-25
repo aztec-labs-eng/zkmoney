@@ -489,7 +489,7 @@ async function pass(
         l2Token: TUPLE.l2Token,
         token: { address: DAI, symbol: "DAI", decimals: 18 },
         swapped: [],
-        intents: ["deposit", "registration", "metadata"],
+        intents: ["deposit", "registration"],
       },
     ],
     l1ChainId: 1,

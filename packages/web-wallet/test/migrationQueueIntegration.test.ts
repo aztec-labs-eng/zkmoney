@@ -39,7 +39,6 @@ const OWNER = "0x00000000000000000000000000000000000000a1"
 const REGISTRY = "0x00000000000000000000000000000000000000a2"
 const NAME_PORTAL = "0x00000000000000000000000000000000000000a3"
 const FPC = "0x00000000000000000000000000000000000000a4"
-const SIPA = "0x00000000000000000000000000000000000000a5"
 
 function fixture(options: Record<string, unknown>) {
   const fpc = { equals: () => true, toString: () => FPC }
@@ -57,7 +56,6 @@ function fixture(options: Record<string, unknown>) {
       rollupVersion: 7n,
       metadataRegistry: REGISTRY,
       namePortal: NAME_PORTAL,
-      implementation: SIPA,
     },
     bootstrap: { fpcAddress: fpc, user: fpc, railId: 0 },
     registered: { fpcAddress: fpc, user: fpc, railId: 1 },
@@ -176,7 +174,6 @@ function mixedFixture(route: "other-token" | "same-token") {
     chainId: 31337n,
     metadataRegistry: REGISTRY,
     namePortal: NAME_PORTAL,
-    implementation: SIPA,
   }
   const make = (id: string, recoveryOnly = false) => {
     const gate = new ApprovalGate()

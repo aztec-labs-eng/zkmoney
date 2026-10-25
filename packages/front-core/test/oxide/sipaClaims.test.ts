@@ -357,7 +357,7 @@ function row(token: SipaFundingToken, over: Partial<SipaRow> = {}): SipaRow {
     l2Token: TUPLE.l2Token,
     token,
     swapped: [],
-    intents: ["deposit", "registration", "metadata", "user-op"],
+    intents: ["deposit", "registration", "user-op"],
     ...over,
   }
 }
