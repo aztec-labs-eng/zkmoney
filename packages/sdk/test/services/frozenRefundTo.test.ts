@@ -102,13 +102,13 @@ describe("refunding a frozen source to an L1 address", () => {
       sent: [
         {
           ids: ["a"],
-          leafIndexes: ["a-leaf"],
+          deposits: [{ leafIndex: "a-leaf", amount: String(20n * TIP) }],
           amount: 20n * TIP,
           txHash: `0x${"1".padStart(64, "0")}`,
         },
         {
           ids: ["b"],
-          leafIndexes: ["b-leaf"],
+          deposits: [{ leafIndex: "b-leaf", amount: String(10n * TIP) }],
           amount: 10n * TIP,
           txHash: `0x${"2".padStart(64, "0")}`,
         },

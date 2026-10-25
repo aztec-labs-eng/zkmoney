@@ -107,20 +107,27 @@ export type FrozenRefundRecipient = Address | { recipientCommitment: Hex }
 /** A refund to an L1 address, sent in a sponsored broadcast. `txHash` is the L2 transaction. */
 export interface FrozenAddressRefund {
   ids: string[]
-  /** The Inbox leaf indexes of the deposits it refunds. */
-  leafIndexes: string[]
+  deposits: RefundedDeposit[]
   amount: bigint
   txHash: string
 }
 
-/** The Inbox leaf indexes of the deposits among `candidates` that `ids` select. */
-export function refundedLeafIndexes(
+/** A deposit a refund returns, by its Inbox leaf index and its amount. */
+export interface RefundedDeposit {
+  leafIndex: string
+  amount: string
+}
+
+/** The deposits among `candidates` that `ids` select. */
+export function refundedDeposits(
   candidates: readonly FrozenRefundCandidate[],
   ids: readonly string[],
-) {
+): RefundedDeposit[] {
   const picked = new Set(ids)
   return candidates.flatMap((c) =>
-    picked.has(c.id) && c.leafIndex !== undefined ? [c.leafIndex] : [],
+    picked.has(c.id) && c.leafIndex !== undefined
+      ? [{ leafIndex: c.leafIndex, amount: c.amount }]
+      : [],
   )
 }
 
@@ -591,7 +598,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
             batch.ids.forEach((id) => taken.add(id))
             const refund = {
               ids: batch.ids,
-              leafIndexes: refundedLeafIndexes(candidates, batch.ids),
+              deposits: refundedDeposits(candidates, batch.ids),
               amount,
               txHash,
             }

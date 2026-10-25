@@ -55,7 +55,7 @@ const record = {
     {
       portal: "0xold",
       ids: ["a"],
-      leafIndexes: ["7"],
+      deposits: [{ leafIndex: "7", amount: "1" }],
       usd: String(1965n * 10n ** 16n),
       l2TxHash: "0x01",
     },
@@ -79,7 +79,7 @@ describe("following a withdrawal of old-version funds", () => {
     })
     expect(m.upsert).not.toHaveBeenCalled()
     // The Savings moves whose deposits the refund returned end as recovered.
-    expect(m.noted).toHaveBeenCalledWith(["7"], TO, "0xaaa")
+    expect(m.noted).toHaveBeenCalledWith([{ leafIndex: "7", amount: "1" }], TO, "0xaaa")
 
     m.ran.set("0xbbb", "c")
     expect(await settleOldVersionWithdrawal("w1")).toMatchObject({

@@ -700,9 +700,24 @@ function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntim
     identity: runtime.identity,
     validate: (destinationAsset) => runtime.validate(destinationAsset as Address),
     candidates: async (opts) => {
-      const { waiting, maxBatchAmount, ...read } = await runtime.candidates(opts)
+      // The deposits the read classified, so each deposit candidate names its Inbox leaf.
+      const leaves = new Map<string, string>()
+      const view: FrozenRefundMigrationRuntime = Object.create(runtime, {
+        deposits: {
+          value: async (fresh?: boolean) => {
+            const read = await runtime["deposits"](fresh)
+            for (const { id, descriptor } of read) leaves.set(id, descriptor.messageLeafIndex)
+            return read
+          },
+        },
+      })
+      const { waiting, maxBatchAmount, ...read } = await runtime.candidates.call(view, opts)
       return {
         ...read,
+        candidates: read.candidates.map((c) => {
+          const leafIndex = leaves.get(c.id)
+          return leafIndex === undefined ? c : { ...c, leafIndex }
+        }),
         maxBatchAmount: maxBatchAmount.toString(),
         ...(waiting === undefined ? {} : { waiting: waiting.toString() }),
       }

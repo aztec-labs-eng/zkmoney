@@ -141,7 +141,7 @@ export function zkMoneyExit(): ZkMoneyExit {
             await openSource(ws)
           ).refundTo(to, WITHDRAW_RELAYER_TIP, {
             skip,
-            onSent: async ({ ids, leafIndexes, amount, txHash }) => {
+            onSent: async ({ ids, deposits, amount, txHash }) => {
               const add = (record: OldVersionWithdrawal): OldVersionWithdrawal => ({
                 ...record,
                 feeUsd: String(BigInt(record.feeUsd) + usd(ws, WITHDRAW_RELAYER_TIP)),
@@ -150,7 +150,7 @@ export function zkMoneyExit(): ZkMoneyExit {
                   {
                     portal: ws.source.portal,
                     ids,
-                    leafIndexes,
+                    deposits,
                     usd: String(usd(ws, amount - WITHDRAW_RELAYER_TIP)),
                     l2TxHash: txHash,
                   },

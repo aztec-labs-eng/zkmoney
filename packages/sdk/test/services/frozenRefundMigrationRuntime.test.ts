@@ -320,7 +320,7 @@ describe("nextFrozenSelfRefund", () => {
       waiting: 7n,
       refund: {
         ids: rt.build.mock.calls[0]![0].ids,
-        leafIndexes: [],
+        deposits: [],
         amount: 5n,
         to: "0x00000000000000000000000000000000000000bb",
         data: "0x1234",
@@ -328,9 +328,11 @@ describe("nextFrozenSelfRefund", () => {
     })
   })
 
-  it("names the deposits a refund covers by their Inbox leaf index", async () => {
+  it("names the deposits a refund covers by their Inbox leaf index and amount", async () => {
     const rt = selfRuntime([{ id: "d", amount: "4", leafIndex: "9" }], 0n, "frozen-deposit")
-    expect((await nextFrozenSelfRefund(rt as never, recipient)).refund?.leafIndexes).toEqual(["9"])
+    expect((await nextFrozenSelfRefund(rt as never, recipient)).refund?.deposits).toEqual([
+      { leafIndex: "9", amount: "4" },
+    ])
   })
 
   it("builds nothing once no refundable batch is left", async () => {

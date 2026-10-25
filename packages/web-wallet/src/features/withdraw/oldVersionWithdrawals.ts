@@ -116,7 +116,7 @@ export async function settleOldVersionWithdrawal(
       )
       if (l1TxHash) {
         checked.set(refund.l2TxHash, { l1TxHash })
-        await noteRefundedSavingsMoves(refund.leafIndexes ?? [], record.to as Address, l1TxHash)
+        await noteRefundedSavingsMoves(refund.deposits ?? [], record.to as Address, l1TxHash)
       } else if ((await l2State?.(refund.l2TxHash)) === "dropped")
         checked.set(refund.l2TxHash, { dropped: true })
     }),

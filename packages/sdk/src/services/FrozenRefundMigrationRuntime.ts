@@ -39,7 +39,7 @@ import {
   type FrozenRefundRecipient,
   type FrozenRefundSelection,
   type MetadataMigrationSourceOptions,
-  refundedLeafIndexes,
+  refundedDeposits,
   selectFrozenBatch,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
@@ -788,7 +788,7 @@ export async function nextFrozenSelfRefund(
     waiting,
     refund: {
       ids: batch.ids,
-      leafIndexes: refundedLeafIndexes(candidates.candidates, batch.ids),
+      deposits: refundedDeposits(candidates.candidates, batch.ids),
       amount,
       to: operation.target.toString() as Address,
       data: toHex(operation.calldata),
