@@ -2,12 +2,8 @@
  * Funds an old version still holds that no balance here shows: a Savings move that version closed
  * before it finished, and a payment link nobody claimed there.
  */
-import {
-  getActiveNetworkId,
-  type SavingsMoveRecord,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
-import { paylinkStatusIsUnspent } from "../paylink/creatorLinkActions"
+import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
+import { isOtherRollupLink, paylinkStatusIsUnspent } from "../paylink/creatorLinkActions"
 import {
   isStrandedSavingsMove,
   savingsMoveDestination,
@@ -34,7 +30,6 @@ export function oldVersionLeftovers(o: {
   rows: readonly ActivityRowView[]
   sharePrice?: bigint
 }): OldVersionLeftovers {
-  const network = getActiveNetworkId()?.toLowerCase()
   let savings = 0n
   const deposited = { main: false, savings: false }
   for (const move of o.moves) {
@@ -53,9 +48,8 @@ export function oldVersionLeftovers(o: {
       row.status === "success" &&
       !!row.paylinkStatus &&
       paylinkStatusIsUnspent(row.paylinkStatus) &&
-      !!network &&
-      !!row.paylinkRow?.networkId &&
-      row.paylinkRow.networkId.toLowerCase() !== network,
+      !!row.paylinkRow &&
+      isOtherRollupLink(row.paylinkRow),
   )
   const linkUsd = links.reduce((sum, row) => {
     const token = row.paylinkRow!.token
