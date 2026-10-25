@@ -21,7 +21,7 @@ import {
 export function migrationFlowOf(kind: FrozenRefundKind): MigrationFlow {
   switch (kind) {
     case "frozen-deposit":
-      return MigrationFlow.FrozenDepositRefund
+      return MigrationFlow.FrozenDepositsRefund
     case "unprocessed-deposit":
       return MigrationFlow.UnprocessedDepositRefund
     default:

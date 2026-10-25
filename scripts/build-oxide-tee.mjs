@@ -16,7 +16,7 @@
 //   4. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
 //      (emits src/abis/*.ts from the Foundry JSON).
 //   5. The three refund circuits under
-//      `vendor/oxide/noir-projects/{frozen_notes_refund,frozen_deposit_refund,unprocessed_deposit_refund}/target/`,
+//      `vendor/oxide/noir-projects/{frozen_notes_refund,frozen_deposits_refund,unprocessed_deposit_refund}/target/`,
 //      which @oxide/refund-proof JSON-imports. A plain build stubs missing ones;
 //      `OXIDE_REFUND_CIRCUITS=required` compiles them with the pinned Aztec toolchain.
 //   6. tsc-build each yarn-project/ package in topological order.
@@ -74,7 +74,7 @@ const SENTINELS = {
 const NOIR_PROJECTS = resolve(VENDOR_ROOT, "noir-projects")
 const REFUND_CIRCUITS = [
   "frozen_notes_refund",
-  "frozen_deposit_refund",
+  "frozen_deposits_refund",
   "unprocessed_deposit_refund",
 ]
 

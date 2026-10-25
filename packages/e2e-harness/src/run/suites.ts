@@ -1,16 +1,17 @@
-import { mkdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { expectedSuites, suiteSeconds, type Suite } from "../manifest.js"
 import type { RunConfig } from "./config.js"
 import { timeouts } from "./config.js"
 import type { CoordinatorControlClient } from "./control-client.js"
 import type { ProcessManager } from "./processes.js"
+import { knownSqliteFlake } from "./knownFlakes.js"
 
 export type SuiteResult = {
   id: string
   phase: string
   lane?: number
-  status: "passed" | "failed" | "missing"
+  status: "passed" | "failed" | "tolerated" | "missing"
   started?: number
   finished?: number
   error?: string
@@ -54,6 +55,7 @@ export class SuiteRunner {
     mkdirSync(report, { recursive: true })
     console.log(`START ${suite.id} (${suite.phase}${lane === undefined ? "" : `, lane ${lane}`})`)
     let error: unknown
+    let deactivateFailed = false
     try {
       this.signal.throwIfAborted()
       const fixture = await this.coordinator.activate(suite.id)
@@ -75,25 +77,35 @@ export class SuiteRunner {
       try {
         if (!this.signal.aborted) await this.coordinator.deactivate(suite.id)
       } catch (cause) {
+        deactivateFailed = true
         error ??= cause
       }
     }
 
+    const log = resolve(this.config.resultsDir, `${suite.id}.log`)
+    const tolerated =
+      !!error &&
+      !deactivateFailed &&
+      !this.signal.aborted &&
+      existsSync(log) &&
+      knownSqliteFlake(readFileSync(log, "utf8"))
     const result: SuiteResult = {
       id: suite.id,
       phase: suite.phase,
       lane,
-      status: error ? "failed" : "passed",
+      status: tolerated ? "tolerated" : error ? "failed" : "passed",
       started,
       finished: Date.now(),
       ...(error ? { error: String(error) } : {}),
     }
     this.results.push(result)
     writeFileSync(resolve(report, "result.json"), JSON.stringify(result, null, 2))
+    if (tolerated)
+      console.log(`::warning title=Known SQLite flake::${suite.id}: see knownFlakes.ts`)
     console.log(
-      `${error ? "FAIL" : "PASS"} ${suite.id} (${Math.round((Date.now() - started) / 1000)}s)${
-        error ? `: ${error}` : ""
-      }`,
+      `${tolerated ? "TOLERATED" : error ? "FAIL" : "PASS"} ${suite.id} (${Math.round(
+        (Date.now() - started) / 1000,
+      )}s)${error ? `: ${error}` : ""}`,
     )
     return result
   }

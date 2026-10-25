@@ -5741,11 +5741,34 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
-/* A check or failure line under the facts: aligned with them, wrapping anywhere a long error needs. */
+/* A check line under the facts: aligned with them, wrapping anywhere a long error needs. */
 .ww-sheet__note--check {
   width: 100%;
   text-align: left;
   overflow-wrap: anywhere;
+}
+/* A status with its reason beneath, right-aligned in a fact or detail row. */
+.ww-status-reason {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+  text-align: right;
+}
+.ww-status-reason > small {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.ww-sheet__fact:has(> .ww-status-reason) {
+  align-items: flex-start;
+}
+/* Unlike the fact's label span, the reason wraps. */
+.ww-sheet__fact > .ww-status-reason {
+  flex-shrink: 1;
 }
 
 .ww-fund {

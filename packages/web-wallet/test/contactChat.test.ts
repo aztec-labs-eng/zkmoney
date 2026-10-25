@@ -275,7 +275,7 @@ describe("bubbleViewOf", () => {
     expect(bubbleViewOf("request-declined").label).toBe("Declined")
     expect(bubbleViewOf("sent-pending").label).toBe("Pending")
     expect(bubbleViewOf("sent-failed").label).toBe("Failed")
-    expect(bubbleViewOf("received-failed").label).toBe("Not received")
+    expect(bubbleViewOf("received-failed").label).toBe("Failed")
   })
 
   it("sides outgoing right, tints declined red + struck", () => {

@@ -273,8 +273,6 @@ export function MigrationDetectionMount() {
   const [errorClosed, setErrorClosed] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
   const [celebrate, setCelebrate] = useState(false)
-  // Upgrading was closed to Home: the run goes on under it, and 5 Done does not interrupt.
-  const [movingClosed, setMovingClosed] = useState(false)
   const navigate = useNavigate()
   // The withdrawal opens from 1 Choose, so the upgrade's screens step aside for it.
   const withdrawing = useLocation().pathname.startsWith("/withdraw")
@@ -574,8 +572,8 @@ export function MigrationDetectionMount() {
     )
   }, [obsidionWallet, checkSpent, scanRevision])
 
-  // A destination with the metadata-update SIPA settles every source through it.
-  const metadataFlow = !!current?.updateMetadataSIPAImplementation
+  // A destination with a metadata registry settles every source through the record update.
+  const metadataFlow = !!current?.accountMetadataRegistry
   // Through the metadata flow a source moves what its batches afford, quoted from chain. A quote
   // belongs to the scan it was taken for; a newer scan's sources are unquoted until it lands.
   const [checked, setChecked] = useState<{
@@ -965,15 +963,10 @@ export function MigrationDetectionMount() {
     if (request === seenRequest.current) return
     seenRequest.current = request
     const reason = migrationDialogReason()
-    // During the user's run every request opens Upgrading; how the run ends decides what follows.
-    if (flowRun) {
-      setMovingClosed(false)
-      return
-    }
     setRequested(true)
     setResidualsAsked(reason === "residuals")
     setActionAsked(typeof reason === "object" ? reason : undefined)
-  }, [request, flowRun])
+  }, [request])
   // The source this run moves, and what it moves: the quote, or a live balance moved whole.
   const executing = residuals.find(
     (r) => !!source && r.tuple.portal.toLowerCase() === source.portal.toLowerCase(),
@@ -1245,25 +1238,22 @@ export function MigrationDetectionMount() {
       setRequested(true)
     } else if (metadataRecord?.phase === "done" || state === "none") {
       setFlowRun(false)
-      setCelebrate(!movingClosed)
+      setCelebrate(true)
     } else if (state === "offered") {
       setFlowRun(false)
-      // Over Home the offer waits on 1 Choose.
-      setSignOpen(!movingClosed)
+      setSignOpen(true)
     }
-  }, [flowRun, runActive, state, runStopped, metadataRecord?.phase, movingClosed])
+  }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])
   // Any finished upgrade, a followed run's too.
   useEffect(() => {
     if (state === "none" || metadataRecord?.phase === "done")
       notifyIfArmed(upgradeDoneCopy.title, upgradingCopy.doneNotice)
   }, [state, metadataRecord?.phase])
-  // 3 shows while the run asks or proves. A run that sends in the background sends under Home.
+  // 3 shows while the run proves, and while a send still needs this tab.
   const preparingShown =
     flowRun &&
     runActive &&
-    (sendsInBackground
-      ? !handedOff
-      : keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
+    (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
   useBackGuard(preparingShown, () => setLeaving(true))
   // Fully upgraded here: Home shows the live balance again.
   const [releaseRetries, setReleaseRetries] = useState(0)
@@ -1431,7 +1421,6 @@ export function MigrationDetectionMount() {
     setFlowRun(metadataFlow)
     setSignOpen(false)
     setErrorClosed(false)
-    setMovingClosed(false)
     setUpgradeCount(undefined)
     setQueueRecords(undefined)
     setMigrating(true)
@@ -1728,47 +1717,29 @@ export function MigrationDetectionMount() {
         <OperationHandOff
           until="prepared"
           prepared={prepared}
-          // Upgrading closes to the page under it. It does not navigate: the back guard's release
-          // pops one history entry. A held action can't run once its request is cleared.
-          onLeave={() => {
-            onLeave()
-            setMovingClosed(true)
-            setActionAsked(undefined)
-          }}
+          onLeave={onLeave}
           renderWorking={(beat) => preparing(beat === "signing")}
         />
       )
     }
     if (preparingShown || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
       return preparing()
-    if (movingClosed) return null
     return (
       <UpgradeMoving
         balance={balance}
         ring={ring}
-        steps={movingSteps(runPhase, keepOpen)}
+        steps={movingSteps(runPhase)}
         waitReason={waitReason}
-        sending={keepOpen}
-        onClose={() => setMovingClosed(true)}
       />
     )
   }
-  // A run the wallet follows shows under Home; its banner opens Upgrading.
-  if (
-    metadataFlow &&
-    state === "running" &&
-    !runActive &&
-    requested &&
-    !actionAsked &&
-    !residualsAsked
-  ) {
+  if (metadataFlow && state === "running" && !runActive && !actionAsked && !residualsAsked) {
     return (
       <UpgradeMoving
         balance={balance}
         ring={ring}
         steps={movingSteps(runPhase)}
         waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
-        onClose={() => setRequested(false)}
       />
     )
   }
@@ -2074,12 +2045,7 @@ export function MigrationDetectionMount() {
 }
 
 /** 4's checklist, from where the run stands. */
-function movingSteps(
-  phase: MetadataMigrationPhase | undefined,
-  sending = false,
-): [StepState, StepState, StepState] {
-  // Nothing is done while this tab still sends.
-  if (sending) return ["active", "todo", "todo"]
+function movingSteps(phase: MetadataMigrationPhase | undefined): [StepState, StepState, StepState] {
   switch (phase) {
     case "awaitingMessages":
     case "subscribing":

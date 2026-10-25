@@ -196,17 +196,13 @@ export function UpgradePreparing(props: {
   )
 }
 
-/** 4 Upgrading once proving is done: Home's banner opens it over the run. */
+/** 4 Upgrading once the sends no longer need this tab. */
 export function UpgradeMoving(props: {
   balance: UpgradeBalance
   ring: UpgradeRing
   steps: [StepState, StepState, StepState]
   /** Why the run waits, in the user's terms. */
   waitReason?: string
-  /** This tab still sends the batches. */
-  sending?: boolean
-  /** Back to Home; the run goes on. */
-  onClose: () => void
 }) {
   const { percent, caption } = props.ring
   const elapsed = useElapsed(true)
@@ -220,22 +216,12 @@ export function UpgradeMoving(props: {
       title={upgradingCopy.title}
       body={props.waitReason ?? (longer ? upgradingCopy.longerBody : upgradingCopy.body)}
       banner={
-        props.sending
-          ? { tone: "warn", ...upgradingCopy.sending }
-          : longer
-          ? { tone: "warn", ...upgradingCopy.longer }
-          : { tone: "ok", ...upgradingCopy.safe }
+        longer ? { tone: "warn", ...upgradingCopy.longer } : { tone: "ok", ...upgradingCopy.safe }
       }
       header={{ label: upgradingCopy.moving, value: figures(props.balance).total }}
       steps={runSteps(props.steps, props.waitReason)}
-      action={{
-        label: upgradingCopy.toWallet,
-        onClick: props.onClose,
-        testId: "cutover-upgrading-close",
-      }}
-      onBack={props.onClose}
-      footer={props.sending ? upgradingCopy.footer : upgradingCopy.homeFooter}
-      notify={!props.sending}
+      footer={upgradingCopy.sentFooter}
+      notify
     />
   )
 }

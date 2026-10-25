@@ -344,12 +344,16 @@ export function parseDeployment(entry: Record<string, unknown>): {
     proverSubsidy: optionalString(entry.proverSubsidy),
     plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
     l2Broadcaster: optionalString(entry.l2Broadcaster),
-    updateMetadataSIPAImplementation: optionalString(entry.updateMetadataSIPAImplementation),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
-    frozenDepositRefundVerifier: optionalString(entry.frozenDepositRefundVerifier),
+    // Oxide manifests name it `frozenDeposits…` from the batched circuit on.
+    frozenDepositRefundVerifier: optionalString(
+      entry.frozenDepositsRefundVerifier ?? entry.frozenDepositRefundVerifier,
+    ),
     unprocessedDepositRefundVerifier: optionalString(entry.unprocessedDepositRefundVerifier),
     frozenNotesRefundVkSha256: optionalString(entry.frozenNotesRefundVkSha256),
-    frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
+    frozenDepositRefundVkSha256: optionalString(
+      entry.frozenDepositsRefundVkSha256 ?? entry.frozenDepositRefundVkSha256,
+    ),
     swapEscrowFactoryV2: optionalString(entry.swapEscrowFactoryV2),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
     features: parseFeatures(entry.features),

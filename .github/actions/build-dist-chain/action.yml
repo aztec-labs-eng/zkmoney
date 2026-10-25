@@ -69,7 +69,7 @@ runs:
           vendor/oxide/yarn-project/experiments/dest
           vendor/oxide/yarn-project/migration-lib/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
-          vendor/oxide/noir-projects/frozen_deposit_refund/target
+          vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}

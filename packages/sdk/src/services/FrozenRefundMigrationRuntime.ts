@@ -14,14 +14,14 @@ import type {
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
-import { assertRefundOwner } from "@oxide/oxide-client/refund_signature.js"
+import { assertRefundOwner, signMigrationOf } from "@oxide/oxide-client/sign_migration.js"
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { buildMigrationExecutorCall } from "@oxide/oxide-lib/migration_executor.js"
 import { buildMigrationOperation } from "@oxide/oxide-client/migration_operation.js"
-import type { RefundOwner } from "@oxide/oxide-lib/refund_authorization.js"
+import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@obsidion/core/types"
@@ -123,10 +123,10 @@ export async function passkeyRefundOwner(
       initializationHash: instance.initializationHash,
       deployer: instance.deployer,
     },
-    authorizer: {
+    signer: {
       kind: "passkey",
       passkeySet: [...(await auth.getPasskeySet()).slots],
-      signer: {
+      passkeySigner: {
         publicKey: { x, y },
         sign: async (message) => {
           const signed = await signChallenge(message.toBuffer())
@@ -419,8 +419,8 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     const o = this.o
     const circuits = await Promise.all([
       import("@oxide/refund-proof/frozen_notes_refund/artifact.js").then((m) => m.RefundCircuit),
-      import("@oxide/refund-proof/frozen_deposit_refund/artifact.js").then(
-        (m) => m.FrozenDepositRefundCircuit,
+      import("@oxide/refund-proof/frozen_deposits_refund/artifact.js").then(
+        (m) => m.FrozenDepositsRefundCircuit,
       ),
       import("@oxide/refund-proof/unprocessed_deposit_refund/artifact.js").then(
         (m) => m.UnprocessedDepositRefundCircuit,
@@ -600,12 +600,14 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       if (relayerTip < 0n || amount <= relayerTip)
         throw new Error("Frozen refund cannot cover its relayer tip")
       await this.checkBeforeProof(kind, amount, direct)
+      const owner = escrow?.owner ?? o.owner
       const { buildRefundFrozenNotesCalldata } = await refundCalldata()
       calldata = await buildRefundFrozenNotesCalldata(ctx, {
         executorCall,
         notesToRefund: notes,
-        owner: escrow?.owner ?? o.owner,
+        owner,
         resolveSpendMetadata: escrow?.resolveSpendMetadata ?? o.resolveSpendMetadata,
+        migrationSignature: await signMigrationOf(owner, executorCall),
       })
     } else {
       const deposit =
@@ -619,21 +621,33 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       await this.checkBeforeProof(kind, amount, direct)
       const refund = {
         executorCall,
-        amount,
-        sharedSecretSalt: Fr.fromString(descriptor.sharedSecretSalt),
         l2Recipient: o.owner,
         l2RecipientMasterNullifierHidingKey: o.depositMetadata.masterNullifierHidingKey,
-        messageLeafIndex: BigInt(descriptor.messageLeafIndex),
+        migrationSignature: await signMigrationOf(o.owner, executorCall),
       }
-      const { buildRefundFrozenDepositCalldata, buildRefundUnprocessedDepositCalldata } =
+      const sharedSecretSalt = Fr.fromString(descriptor.sharedSecretSalt)
+      const messageLeafIndex = BigInt(descriptor.messageLeafIndex)
+      const { buildRefundFrozenDepositsCalldata, buildRefundUnprocessedDepositCalldata } =
         await refundCalldata()
       calldata =
         deposit.kind === "frozen-deposit"
-          ? await buildRefundFrozenDepositCalldata(ctx, {
+          ? await buildRefundFrozenDepositsCalldata(ctx, {
               ...refund,
-              messageKey: Fr.fromString(descriptor.messageKey),
+              deposits: [
+                {
+                  amount,
+                  sharedSecretSalt,
+                  messageKey: Fr.fromString(descriptor.messageKey),
+                  messageLeafIndex,
+                },
+              ],
             })
-          : await buildRefundUnprocessedDepositCalldata(ctx, refund)
+          : await buildRefundUnprocessedDepositCalldata(ctx, {
+              ...refund,
+              amount,
+              sharedSecretSalt,
+              messageLeafIndex,
+            })
     }
     const route = o.migration
     if (direct && route) {
@@ -820,7 +834,7 @@ export function planFrozenSelfRefunds(
 const REFUND_TX_GAS = {
   "note": "FROZEN_NOTES_REFUND_TX_GAS",
   "escrow-note": "FROZEN_NOTES_REFUND_TX_GAS",
-  "frozen-deposit": "FROZEN_DEPOSIT_REFUND_TX_GAS",
+  "frozen-deposit": "FROZEN_DEPOSITS_REFUND_TX_GAS",
   "unprocessed-deposit": "UNPROCESSED_DEPOSIT_REFUND_TX_GAS",
 } as const
 

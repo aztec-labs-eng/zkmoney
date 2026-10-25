@@ -34,10 +34,10 @@ const REQUIRED_ENTRY_FIELDS = [
   "enclaveUrl",
   "pcr0",
   "frozenNotesRefundVerifier",
-  "frozenDepositRefundVerifier",
+  "frozenDepositsRefundVerifier",
   "unprocessedDepositRefundVerifier",
   "frozenNotesRefundVkSha256",
-  "frozenDepositRefundVkSha256",
+  "frozenDepositsRefundVkSha256",
   "unprocessedDepositRefundVkSha256",
   "depositSubsidy",
   "withdrawalSubsidy",
@@ -156,7 +156,7 @@ describe("sandboxDeployment", () => {
 
   it("parses with the wallet reader", () => {
     const entry = sandboxDeployment(
-      { ...outputs("1"), swapEscrowFactoryV2: L1("5"), updateMetadataSIPAImplementation: L1("6") },
+      { ...outputs("1"), swapEscrowFactoryV2: L1("5") },
       { ...META, gitSha: "A".repeat(40) },
     )
     const { tuple } = extractPinnedOxideEnvTuple(sandboxManifest([entry]), { portal: L1("1") })
@@ -169,8 +169,6 @@ describe("sandboxDeployment", () => {
     expect(tuple.l2Broadcaster).toBe(L2("b"))
     expect(tuple.forwardingTable).toBe("0x" + "fb".repeat(20))
     expect(tuple.feeToken).toBe(L1("2"))
-    // The wallet routes a migration through the metadata flow only when the entry names it.
-    expect(tuple.updateMetadataSIPAImplementation).toBe(L1("6"))
   })
 })
 

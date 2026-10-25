@@ -4,7 +4,7 @@
  * portal's `TX_AMOUNT_CAP()`; a sheet passes undefined until it is read, and the gateway checks the
  * read cap before anything is signed.
  */
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   checkProtocolCeiling,
@@ -61,6 +61,15 @@ export function assertWithinWithdrawalLimit(
 ): void {
   const problem = withdrawalLimitProblem(debitAtomic, txAmountCap, decimals)
   if (problem) throw new Error(withdrawalLimitRefusal(problem, subject))
+}
+
+/** Why a send can't go, or undefined. */
+export function sendLimitError(
+  amountAtomic: bigint,
+  decimals = DEFAULT_DECIMALS,
+): string | undefined {
+  if (amountAtomic <= BigInt(PUBLIC_TX_LIMIT_USD) * 10n ** BigInt(decimals)) return undefined
+  return `Over the ${formatPublicLimit()} limit per send`
 }
 
 /**

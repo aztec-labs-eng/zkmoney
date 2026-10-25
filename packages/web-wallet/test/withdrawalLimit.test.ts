@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
   assertWithinWithdrawalLimit,
+  sendLimitError,
   sharesBurnLimitProblem,
   sharesBurnMax,
   withdrawalLimitProblem,
@@ -47,6 +48,15 @@ describe("assertWithinWithdrawalLimit", () => {
     for (const subject of ["withdrawal", "link"] as const) {
       expect(withdrawalLimitRefusal("protocol", subject)).not.toMatch(/\d/)
     }
+  })
+})
+
+describe("sendLimitError", () => {
+  it(`admits ${LIMIT_USD} and refuses one atomic unit more`, () => {
+    const over = `Over the ${LIMIT_USD} limit per send`
+    expect(sendLimitError(LIMIT_ATOMIC)).toBeUndefined()
+    expect(sendLimitError(LIMIT_ATOMIC + 1n)).toBe(over)
+    expect(sendLimitError(parseUnits(String(LIMIT), 6) + 1n, 6)).toBe(over)
   })
 })
 
