@@ -142,3 +142,4 @@ writeFileSync(
   )}\n`,
 )
 console.error(`v5 source generation built at ${dist}`)
+console.error(`manifest sha256: ${sha256(path.join(dist, "manifest.json"))}`)
