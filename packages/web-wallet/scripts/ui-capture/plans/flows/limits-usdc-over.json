@@ -51,7 +51,7 @@
     {
       "action": "press",
       "role": "button",
-      "name": "Use maximum ($2,499.75)",
+      "name": "Use maximum ($4,999.75)",
       "exact": true,
       "key": "Enter"
     },
