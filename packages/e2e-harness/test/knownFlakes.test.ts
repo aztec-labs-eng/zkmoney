@@ -22,6 +22,9 @@ test("only a sign-in timeout after the store failed to open is the known flake",
     "Error: locator.click: Target page, context or browser has been closed",
   )
   assert.equal(knownSqliteFlake(`${corrupt}\n${closed}`), false)
+  const earlierPass = "  ✓  1 [wallet] › e2e/onboarding/session.spec.ts:20:1 › signs in (9.8s)"
+  assert.equal(knownSqliteFlake(`${corrupt}\n${earlierPass}\n${signInTimeout}`), false)
+  assert.equal(knownSqliteFlake(`${earlierPass}\n${corrupt}\n${signInTimeout}`), true)
 })
 
 test("the wallet still pins @aztec-labs v6.0.0; delete knownFlakes.ts when it moves", () => {
