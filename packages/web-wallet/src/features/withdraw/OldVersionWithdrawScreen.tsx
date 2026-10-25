@@ -124,7 +124,6 @@ export function OldVersionWithdrawScreen() {
   const shareUsd = (shares: bigint) =>
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
   const fee = quote && quote.tips.main + shareUsd(quote.tips.savings)
-  // What the sponsored refunds move: a refund no larger than its tip stays behind.
   const moving = quote && quote.moving.main + shareUsd(quote.moving.savings)
   const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
     source.savings ? shareUsd(amount) : amount

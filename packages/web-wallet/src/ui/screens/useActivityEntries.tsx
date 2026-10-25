@@ -1219,7 +1219,6 @@ export function useActivityEntries(): ActivityEntriesState {
         ),
       }),
     ),
-    // Old-version funds sent to Ethereum from zk.money: pending until the old portals ran every refund.
     ...oldVersionWithdrawals.map((record): ActivityEntry => {
       const url = record.refunds.at(-1)?.l1TxHash && l1TxUrl(record.refunds.at(-1)!.l1TxHash!)
       return {
