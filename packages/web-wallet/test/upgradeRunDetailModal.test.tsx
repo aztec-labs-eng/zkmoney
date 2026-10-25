@@ -12,6 +12,7 @@ declare global {
 const { UpgradeRunDetailModal, legStatus } = await import("../src/ui/screens/UpgradeRunDetailModal")
 const { upgradeRowStatusLabel } = await import("../src/ui/screens/activityView")
 const { upgradeRunsOf } = await import("@obsidion/front-core")
+const { upgradeRunTitle } = await import("../src/features/migration/upgradeCopy")
 
 const batch = (
   id: string,
@@ -60,7 +61,7 @@ describe("an upgrade's sheet", () => {
       root.render(
         <UpgradeRunDetailModal
           run={run!}
-          title="Main Account upgrade"
+          title={upgradeRunTitle.main}
           pricing={{ mainToken: "0xDai" }}
           onViewDeposit={onViewDeposit}
           onViewBatch={() => {}}
@@ -71,7 +72,7 @@ describe("an upgrade's sheet", () => {
     const text = document.body.textContent ?? ""
     expect(text).not.toContain("+$19.90")
     expect(text).toContain("—")
-    expect(text).toContain("Main Account upgrade ·")
+    expect(text).toContain(`${upgradeRunTitle.main} ·`)
     expect(text).toContain("1 of 2 transfers arrived")
     const legs = [...document.querySelectorAll('[data-testid="upgrade-legs"] button')]
     expect(legs.map((leg) => leg.textContent)).toEqual([
@@ -101,7 +102,7 @@ describe("an upgrade's sheet", () => {
       root.render(
         <UpgradeRunDetailModal
           run={run!}
-          title="Main Account upgrade"
+          title={upgradeRunTitle.main}
           pricing={{ mainToken: "0xDai" }}
           onViewDeposit={onViewDeposit}
           onViewBatch={onViewBatch}
@@ -137,7 +138,7 @@ describe("an upgrade's sheet", () => {
       root.render(
         <UpgradeRunDetailModal
           run={run!}
-          title="Savings upgrade"
+          title={upgradeRunTitle.savings}
           pricing={{ mainToken: "0xDai", savingsToken: "0xSavings", sharePrice: 125n * 10n ** 16n }}
           onViewDeposit={() => {}}
           onViewBatch={() => {}}
