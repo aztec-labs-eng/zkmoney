@@ -751,6 +751,8 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [upgradeDetailId, setUpgradeDetailId] = useState<string | null>(null)
   const [upgradeRunId, setUpgradeRunId] = useState<string | null>(null)
+  // The transfer an upgrade's sheet opened, whose detail goes back to that sheet.
+  const [upgradeLeg, setUpgradeLeg] = useState<{ run: string; detail: string } | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
@@ -1051,6 +1053,14 @@ export function useActivityEntries(): ActivityEntriesState {
   const upgradeRuns = upgradeRunsOf(items)
   const upgradeArrivals = upgradeRecipients(items)
   const upgradeRunDetail = upgradeRuns.find((run) => run.run === upgradeRunId) ?? null
+  const upgradeLegBack = (detail: string | null, closeDetail: () => void) =>
+    upgradeLeg && detail === upgradeLeg.detail
+      ? () => {
+          closeDetail()
+          setUpgradeLeg(null)
+          setUpgradeRunId(upgradeLeg.run)
+        }
+      : undefined
   const openUpgradeRun = routerState?.openUpgradeRun
   useEffect(() => {
     if (!openUpgradeRun || !upgradeRuns.some((run) => run.run === openUpgradeRun)) return
@@ -1518,7 +1528,11 @@ export function useActivityEntries(): ActivityEntriesState {
           />
         )}
         {upgradeDetail && (
-          <UpgradeBatchDetailModal batch={upgradeDetail} onClose={() => setUpgradeDetailId(null)} />
+          <UpgradeBatchDetailModal
+            batch={upgradeDetail}
+            onBack={upgradeLegBack(upgradeDetailId, () => setUpgradeDetailId(null))}
+            onClose={() => setUpgradeDetailId(null)}
+          />
         )}
         {upgradeRunDetail && (
           <UpgradeRunDetailModal
@@ -1526,11 +1540,14 @@ export function useActivityEntries(): ActivityEntriesState {
             pricing={upgradePricing}
             onViewDeposit={(deposit) => {
               setUpgradeRunId(null)
+              setUpgradeLeg({ run: upgradeRunDetail.run, detail: deposit.sipaAddress })
               setDepositDetailId(deposit.sipaAddress)
             }}
             onViewBatch={(batch) => {
+              const detail = `${batch.run}/${batch.id}`
               setUpgradeRunId(null)
-              setUpgradeDetailId(`${batch.run}/${batch.id}`)
+              setUpgradeLeg({ run: upgradeRunDetail.run, detail })
+              setUpgradeDetailId(detail)
             }}
             onClose={() => setUpgradeRunId(null)}
           />
@@ -1568,6 +1585,7 @@ export function useActivityEntries(): ActivityEntriesState {
                 : undefined
             }
             notice={notice?.text}
+            onBack={upgradeLegBack(depositDetailId, () => setDepositDetailId(null))}
             onClose={() => setDepositDetailId(null)}
           />
         )}
