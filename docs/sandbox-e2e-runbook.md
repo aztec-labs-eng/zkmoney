@@ -160,7 +160,7 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    ```shell
    pnpm fund:sipa --tag <handle> --amount 10
    ```
-5. [A] Retire A, deploy B, point the wallet at B, and publish B's metadata-update SIPA:
+5. [A] Retire A, deploy B, point the wallet at B, and mark B as a deployment the upgrade serves:
    ```shell
    OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
@@ -183,6 +183,7 @@ A=$(jq -r '.deployments[0].bridges[0].portal' $M/sandbox.historic.json)
 FEE_BRIDGE='.deployments[-1] | .feeToken as $fee | .bridges[] | select(.token == $fee)'
 B=$(jq -r "$FEE_BRIDGE | .portal" $M/sandbox.json)
 DAI=$(jq -r "$FEE_BRIDGE | .token" $M/sandbox.json)
+EXECUTOR=$(jq -r '.deployments[-1].features[] | select(.project == "migration") | .contracts.migrationExecutor' $M/sandbox.json)
 
 cast logs --from-block 0 --address $A 'Frozen(uint256 indexed,uint256 indexed,bytes32,uint256)' --rpc-url $RPC
 cast logs --from-block 0 --address $A 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
@@ -190,15 +191,14 @@ cast logs --from-block 0 --address $A 'WithdrawalOrRefund(uint8 indexed,bytes32 
 cast logs --from-block 0 --address $B 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
 cast call $DAI 'balanceOf(address)(uint256)' $A --rpc-url $RPC
 ```
-`WithdrawalOrRefund`'s first topic is the flow (`1` = frozen-notes refund, `2` = frozen-deposit refund, `3` = unprocessed-deposit refund). A deposit's third `Deposit` field is its key; feed it to `node_getL1ToL2MessageCheckpoint` (below) — the checkpoint its message is assigned to, built or not. At or below the freeze checkpoint means a frozen deposit, above it unprocessed:
+`WithdrawalOrRefund`'s first topic is the flow (`1` = frozen-notes refund, `2` = frozen-deposit refund, `3` = unprocessed-deposit refund) and its third the recipient. A deposit's third `Deposit` field is its key; feed it to `node_getL1ToL2MessageCheckpoint` (below) — the checkpoint its message is assigned to, built or not. At or below the freeze checkpoint means a frozen deposit, above it unprocessed:
 ```shell
 curl -s localhost:8080 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
-`cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
-- Per refund batch, B's deposit = A's refund: the migration executor deposits the whole amount under the account's commitment.
+`cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Two relations must hold:
+- Per refund batch, A's refund goes to `$EXECUTOR`, and B's deposit in the same transaction = A's refund: the migration executor deposits the whole amount under the account's commitment.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
-- No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here. The upgrade uses no SIPA: the record update is a user operation, and the refunds deposit straight into B.
 
 Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
 
