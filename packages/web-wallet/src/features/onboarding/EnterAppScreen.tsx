@@ -159,6 +159,26 @@ function keyOptions(
   })
 }
 
+/**
+ * One row per wallet: records of one address list once, by the record naming the most keys and,
+ * on a tie, the sign-up key's, so the row offers every key this browser knows for it.
+ */
+function oneRowPerWallet(
+  rows: RememberedAccount[],
+  keyCount: (row: RememberedAccount) => number,
+): RememberedAccount[] {
+  const kept = new Map<string, { row: RememberedAccount; keys: number }>()
+  for (const row of rows) {
+    const address = row.l2Address.toLowerCase()
+    const keys = keyCount(row)
+    const held = kept.get(address)
+    if (!held || keys > held.keys || (keys === held.keys && held.row.backup && !row.backup)) {
+      kept.set(address, { row, keys })
+    }
+  }
+  return rows.filter((row) => kept.get(row.l2Address.toLowerCase())?.row === row)
+}
+
 /** A remembered row's keys as the screen holds them, each option with its sign-in. */
 type RowChoice = Omit<RowKeys, "credentialId" | "choices"> & {
   account: RememberedAccount
@@ -441,7 +461,11 @@ export function EnterAppScreen() {
   const candidates = useMemo(
     () => {
       const seen = new Set<string>()
-      return [...listUsertagCandidates(config.rpId), ...retired].filter(
+      const own = oneRowPerWallet(
+        listUsertagCandidates(config.rpId).filter((c) => c.credentialId !== avoid),
+        (c) => walletKeysFor(config.rpId, c.credentialId)?.length ?? 1,
+      )
+      return [...own, ...retired].filter(
         (c) => c.credentialId !== avoid && !seen.has(c.credentialId) && !!seen.add(c.credentialId),
       )
     },

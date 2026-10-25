@@ -291,7 +291,7 @@ export function ConfirmTagModal({
                       className="zkm-btn-reset zkm-pressable ww-account-row"
                       data-testid="sign-in-account"
                       aria-label={`Sign in as @${candidate.usertag}${
-                        candidate.backup ? " with the backup passkey" : ""
+                        candidate.backup && !keyed ? " with the backup passkey" : ""
                       }`}
                       aria-expanded={keyed ? open : undefined}
                       disabled={!prepared || busy}
@@ -300,7 +300,7 @@ export function ConfirmTagModal({
                       <span className="ww-account-row__tag">
                         @{candidate.usertag}
                         <span className="ww-account-row__domain">.zk.money</span>
-                        {candidate.backup && (
+                        {candidate.backup && !keyed && (
                           <span
                             className="ww-account-row__note"
                             data-testid="sign-in-account-backup"

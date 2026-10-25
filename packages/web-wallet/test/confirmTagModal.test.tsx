@@ -270,6 +270,11 @@ describe("the start role", () => {
     await click("sign-in-account-keys-again")
     expect(onRowKeysAgain).toHaveBeenCalledTimes(1)
 
+    // A row that opens its keys is the account, not one passkey: no backup note.
+    await renderStart({ candidates: [{ ...ROW, backup: true }], keyed })
+    expect(byTestId("sign-in-account-backup")).toBeNull()
+    expect(byTestId("sign-in-account")?.getAttribute("aria-label")).toBe("Sign in as @alice")
+
     // A one-key row has no expanded state to announce.
     await renderStart({ candidates: [ROW] })
     expect(byTestId("sign-in-account")?.hasAttribute("aria-expanded")).toBe(false)

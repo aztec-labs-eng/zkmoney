@@ -429,13 +429,13 @@ const nameless = () => ({
 
 const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
 /** This browser's root record for an account, with the tag it claimed. */
-function remember(credentialId: string, usertag: string, createdAt = 1) {
+function remember(credentialId: string, usertag: string, createdAt = 1, l2Address = L2) {
   const raw = walletStorage.getItem(MAP_KEY)
   const map = raw ? JSON.parse(raw) : { version: 1, entries: {} }
   map.entries[credentialId] = {
     credentialId,
     rpId: "localhost",
-    l2Address: L2,
+    l2Address,
     pubkey: `0x${"AB".repeat(64)}`,
     isMskRoot: true,
     createdAt,
@@ -913,9 +913,9 @@ describe("the remembered accounts", () => {
   })
 
   it("every remembered account is listed, newest first; ?avoid hides one", async () => {
-    remember("cred-a", "alice", 1)
-    remember("cred-b", "bob", 2)
-    remember("cred-c", "carol", 3)
+    remember("cred-a", "alice", 1, `0x${"a1".repeat(32)}`)
+    remember("cred-b", "bob", 2, `0x${"b2".repeat(32)}`)
+    remember("cred-c", "carol", 3, `0x${"c3".repeat(32)}`)
     await render("/enter?choose=1&avoid=cred-b")
     expect(
       Array.from(
@@ -1097,6 +1097,45 @@ describe("the key choice", () => {
     h.enterWithPasskey.mockResolvedValueOnce(named())
     await choose("row-key", "Backup passkey")
     expect(lastOptions().hints).toEqual({ ...TWO_FOUND, chosen: SPARE.credentialId })
+  })
+
+  it("a wallet this browser remembers under both keys is one row, offering both", async () => {
+    rememberWallet(true)
+    // A sign-in with the backup saved the tag on its record too.
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    map.entries[SPARE.credentialId].usertag = "alice"
+    map.entries[SPARE.credentialId].createdAt = 5
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    await arrive()
+    const rows = container.querySelectorAll<HTMLElement>('[data-testid="sign-in-account"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.dataset.keyed).toBe("true")
+    await click("sign-in-account")
+    expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
+  })
+
+  it("?avoid hides the failed key's record, and the wallet's other record still lists it", async () => {
+    rememberWallet(true)
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    map.entries[SPARE.credentialId].usertag = "alice"
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    await render("/enter?choose=1&avoid=cred-alice")
+    const rows = container.querySelectorAll<HTMLElement>('[data-testid="sign-in-account"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.dataset.tag).toBe("alice")
+  })
+
+  it("a remembered wallet's row is the record naming the most keys", async () => {
+    rememberWallet(true)
+    // The sign-up key's record predates the backup: its set is the key alone.
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    delete map.entries["cred-alice"].passkeySet
+    map.entries[SPARE.credentialId].usertag = "alice"
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    await arrive()
+    const rows = container.querySelectorAll<HTMLElement>('[data-testid="sign-in-account"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.dataset.keyed).toBe("true")
   })
 
   it("a row with one key still signs in on one click", async () => {
