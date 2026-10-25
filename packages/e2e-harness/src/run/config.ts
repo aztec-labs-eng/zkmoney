@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import type { RunMode } from "../manifest.js"
+import { findSuite, type RunMode } from "../manifest.js"
 
 export type { RunMode }
 
 export type RunConfig = {
   root: string
   mode: RunMode
+  /** Ordinary suites a canary run adds. */
+  suites: string[]
   lanes: number
   runKey: string
   resultsDir: string
@@ -36,7 +38,18 @@ export const healthFailuresBeforeAbort = 3
 
 export const requiredPorts = [8080, 8081, 8083, 8545, 5001, 5060, 5070, 5071, 5090, 5097, 5499]
 
-const usage = "Usage: run.mts [shared|ordinary|expiry|canary] [--lanes <1-32>]"
+const usage =
+  "Usage: run.mts [shared|ordinary|expiry|canary] [--lanes <1-32>]; E2E_SUITES adds ordinary suites to canary"
+
+function readSuites(mode: RunMode, env: NodeJS.ProcessEnv) {
+  const ids = (env.E2E_SUITES ?? "").split(/[\s,]+/).filter(Boolean)
+  if (ids.length > 0 && mode !== "canary")
+    throw new Error(`E2E_SUITES applies to canary mode, not ${mode}`)
+  for (const id of ids)
+    if (findSuite(id)?.phase !== "ordinary")
+      throw new Error(`E2E_SUITES names no ordinary suite: ${id}`)
+  return ids
+}
 
 function readLanes(args: string[], env: NodeJS.ProcessEnv) {
   const option = args.find((value) => value.startsWith("--lanes="))
@@ -82,6 +95,7 @@ export function loadRunConfig(args: string[], env: NodeJS.ProcessEnv): RunConfig
   return {
     root,
     mode,
+    suites: readSuites(mode, env),
     lanes: readLanes(args, env),
     runKey,
     resultsDir,

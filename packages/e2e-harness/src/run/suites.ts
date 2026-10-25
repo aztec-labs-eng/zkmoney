@@ -112,7 +112,9 @@ export class SuiteRunner {
 
   async runOrdinary() {
     const queue = longestFirst(
-      expectedSuites(this.config.mode).filter((suite) => suite.phase === "ordinary"),
+      expectedSuites(this.config.mode, this.config.suites).filter(
+        (suite) => suite.phase === "ordinary",
+      ),
       suiteSeconds,
     )
     if (queue.length === 0) {
@@ -137,7 +139,7 @@ export class SuiteRunner {
   }
 
   async runExpiry() {
-    const suites = expectedSuites(this.config.mode)
+    const suites = expectedSuites(this.config.mode, this.config.suites)
       .filter((suite) => suite.phase === "expiry")
       .sort((a, b) => a.order! - b.order!)
     if (suites.length === 0) {

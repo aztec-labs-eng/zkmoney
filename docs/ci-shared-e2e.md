@@ -14,7 +14,7 @@ After the checkout has its dependencies, compiled contract artifacts, package `d
 pnpm e2e:shared shared --lanes 4
 ```
 
-`shared` remains the complete local run. CI invokes `ordinary` and `expiry` separately so each group owns an isolated stack; `canary` remains the short manual probe.
+`shared` remains the complete local run. CI invokes `ordinary` and `expiry` separately so each group owns an isolated stack. `canary` runs the manifest entries marked `canary`, plus any ordinary suite IDs listed in `E2E_SUITES`.
 
 The command does not install the pinned Aztec/Foundry toolchain or build its static inputs. From an otherwise prepared checkout with the Oxide submodule initialized, generate those inputs first:
 
@@ -40,7 +40,7 @@ Depending on the selected mode, it has these phases:
 
 Suite failures are recorded without abandoning the queue, so the other lanes and the ordered expiry phase still finish. Infrastructure failure aborts the process group. Cleanup and reporting live in the command's `finally` path; GitHub retains one outer `always()` cleanup as a cancellation safety net.
 
-`ci.yml` selects the complete suite, which `ci-matrix.mjs` maps to concurrent `ordinary` and `expiry` jobs plus the isolated migration job. Manual `ci-sandbox.yml` dispatches may select `canary`, which runs the manifest entries marked `canary` and skips expiry suites.
+`ci.yml`'s full tier selects the complete suite, which `ci-matrix.mjs` maps to concurrent `ordinary` and `expiry` jobs plus the isolated migration job. Its PR tier selects `smoke`: one `canary` stack that adds every changed ordinary suite, plus the expiry or migration job only when the diff changes one of their specs. [CI test tiers](ci-test-tiers.md#tiers) defines when each tier runs and when `smoke` falls back to the complete suite. Manual `ci-sandbox.yml` dispatches may select `canary`, which also runs the migration job.
 
 GitHub is only an adapter: it provisions dependencies, invokes the command, appends `summary.md` to the job summary and uploads the report directory. The runner does not read `GITHUB_*` variables or use workflow commands. `E2E_LANES` or `--lanes` can select 4, 5, 8 or another value from 1–32 without changing workflow structure; CI runs 4 on its 8-vCPU runner, where eight lanes saturate the CPU and suites time out. On a larger machine more lanes also shorten each suite, because the coordinator's progress requests are satisfied by any suite's block.
 

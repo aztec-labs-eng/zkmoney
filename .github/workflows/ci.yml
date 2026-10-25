@@ -15,6 +15,14 @@ on:
   # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml). Label events are not a
   # trigger here: an unrelated label toggle would record a skipped `ci / gate` over the real result.
   workflow_dispatch:
+    inputs:
+      tier:
+        description: "Test tier (docs/ci-test-tiers.md)"
+        type: choice
+        options: [full, pr]
+        default: full
+  # Inert until a merge queue is enabled on a branch; a queued merge then runs the full tier.
+  merge_group:
 
 # Cancel superseded runs. For push events on protected branches this means a
 # force-push or rapid succession of merges only tests the latest SHA.
@@ -39,6 +47,7 @@ jobs:
       pull-requests: read
     outputs:
       json: ${{ steps.plan.outputs.plan }}
+      tier: ${{ steps.tier.outputs.tier }}
       package_tasks: ${{ steps.plan.outputs.package_tasks }}
       repo_checks: ${{ steps.plan.outputs.repo_checks }}
       requires_oxide: ${{ steps.plan.outputs.requires_oxide }}
@@ -61,6 +70,22 @@ jobs:
 
       - name: Install pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      # `pr` runs the smoke web E2E tier plus the suites the diff changes; `full` runs every suite.
+      - name: Choose test tier
+        id: tier
+        env:
+          EVENT: ${{ github.event_name }}
+          DISPATCHED: ${{ inputs.tier }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci-full') }}
+        run: |
+          case "$EVENT" in
+            pull_request) tier=$([ "$FULL_LABEL" = true ] && echo full || echo pr) ;;
+            workflow_dispatch) tier=${DISPATCHED:-full} ;;
+            *) tier=full ;;
+          esac
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "CI tier: \`$tier\` ([docs/ci-test-tiers.md](https://github.com/$GITHUB_REPOSITORY/blob/next/docs/ci-test-tiers.md))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compute package plan
         id: plan
@@ -109,7 +134,8 @@ jobs:
       run_fpc: ${{ needs.plan.outputs.sandbox_fpc == 'true' }}
       run_e2e: ${{ needs.plan.outputs.sandbox_e2e == 'true' }}
       run_front_core: ${{ needs.plan.outputs.sandbox_front_core == 'true' }}
-      e2e_mode: shared
+      e2e_mode: ${{ needs.plan.outputs.tier == 'full' && 'shared' || 'smoke' }}
+      plan: ${{ needs.plan.outputs.json }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 

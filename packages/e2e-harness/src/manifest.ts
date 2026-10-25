@@ -27,10 +27,14 @@ export const suiteSeconds: Record<string, number> = JSON.parse(
   readFileSync(new URL("../durations.json", import.meta.url), "utf8"),
 )
 
-/** The suites a mode is expected to produce a result for; anything missing fails the run. */
-export function expectedSuites(mode: RunMode): Suite[] {
+/**
+ * The suites a mode is expected to produce a result for; anything missing fails the run. `extra`
+ * names ordinary suites a canary run adds, such as the suites a pull request changes.
+ */
+export function expectedSuites(mode: RunMode, extra: readonly string[] = []): Suite[] {
   return manifest.filter((suite) => {
-    if (mode === "canary") return suite.phase === "ordinary" && suite.canary
+    if (mode === "canary")
+      return suite.phase === "ordinary" && (suite.canary || extra.includes(suite.id))
     if (mode === "ordinary" || mode === "expiry") return suite.phase === mode
     return suite.phase === "ordinary" || suite.phase === "expiry"
   })

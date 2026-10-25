@@ -34,7 +34,7 @@ export function writeReport(config: RunConfig, state: RunState) {
   mkdirSync(config.resultsDir, { recursive: true })
   rmSync(resolve(config.resultsDir, "state"), { recursive: true, force: true })
   const recorded = new Map(state.results.map((result) => [result.id, result]))
-  const suites: SuiteResult[] = expectedSuites(config.mode).map(
+  const suites: SuiteResult[] = expectedSuites(config.mode, config.suites).map(
     (suite) => recorded.get(suite.id) ?? { id: suite.id, phase: suite.phase, status: "missing" },
   )
   const finished = Date.now()
