@@ -2704,6 +2704,29 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()?.textContent).toContain("Approve the move")
   })
 
+  it("closes an action's upgrade on Leave anyway, without the action's sheet", async () => {
+    probe(source)
+    h.runMetadata.mockImplementationOnce(
+      async (
+        _c: unknown,
+        o: { signal: AbortSignal; beforeApproval?: (a: number, t: number) => Promise<void> },
+      ) => {
+        await o.beforeApproval?.(0, 2)
+        await o.beforeApproval?.(1, 2)
+        return null
+      },
+    )
+    const then = vi.fn()
+    await render({ request: false })
+    await act(async () => openMigrationDialog({ action: "send", then }))
+    await act(async () => upgradeButton()!.click())
+    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    await act(async () => button("Leave anyway")!.click())
+    expect(detectedModal()).toBeNull()
+    expect(then).not.toHaveBeenCalled()
+  })
+
   it("holds an action while the check runs, and starts it once nothing needs upgrading", async () => {
     h.railPending = false
     walletStorage.removeItem("webwallet.version/0xabc")

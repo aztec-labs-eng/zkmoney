@@ -1233,6 +1233,9 @@ export function MigrationDetectionMount() {
       abandoned.current = false
       setFlowRun(false)
       setFlowStep(undefined)
+      setRequested(false)
+      setResidualsAsked(false)
+      setActionAsked(undefined)
     } else if (cancelled.current) {
       cancelled.current = false
       setFlowRun(false)
