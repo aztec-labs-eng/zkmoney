@@ -246,7 +246,6 @@ export interface OxideEnvTuple {
   plainWithdrawalExecutor?: string
   /** L2 Broadcaster the wallet broadcasts L1 operations through. */
   l2Broadcaster?: string
-  updateMetadataSIPAImplementation?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string

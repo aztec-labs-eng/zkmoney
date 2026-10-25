@@ -345,7 +345,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
   })
   const probed = () =>
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [],
       residuals: [],
       pendingWithdrawals: 0,
@@ -463,7 +463,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     })
     h.runMetadata.mockImplementationOnce(async () => null)
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [dust.tuple],
       residuals: [dust],
       pendingWithdrawals: 0,
@@ -490,7 +490,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
   const current = {
     ...incomplete.tuple,
     portal: "0x" + "02".repeat(20),
-    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
   const registration = (over: Record<string, unknown> = {}) => ({
     phase: "awaitingMessages",
@@ -829,7 +829,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
   const current = {
     ...incomplete.tuple,
     portal: "0x" + "02".repeat(20),
-    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
   const frozen = (over: Partial<HistoricResidualSummary>): HistoricResidualSummary => ({
     ...incomplete,
@@ -1042,7 +1042,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
   it("names a frozen balance a destination without the metadata flow cannot take", async () => {
     withTokenService()
     h.probe.mockResolvedValue({
-      current: { ...current, updateMetadataSIPAImplementation: undefined },
+      current: { ...current, accountMetadataRegistry: undefined },
       historic: [incomplete.tuple],
       residuals: [frozen({ balance: 5n * 10n ** 17n })],
       pendingWithdrawals: 0,
@@ -1290,7 +1290,7 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
   const current = {
     ...incomplete.tuple,
     portal: "0x" + "02".repeat(20),
-    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
   const SUSDS_PORTAL = "0x" + "0b".repeat(20)
   const savings = { ...current, portal: "0x" + "03".repeat(20), l2Token: "0x" + "04".repeat(32) }
@@ -1623,7 +1623,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
   const current = {
     ...incomplete.tuple,
     portal: "0x" + "02".repeat(20),
-    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
   const movable = vi.fn(async () => false)
   beforeEach(() => {
@@ -1716,7 +1716,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
   const current = {
     ...incomplete.tuple,
     portal: "0x" + "02".repeat(20),
-    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
   const live = (over: Partial<HistoricResidualSummary>): HistoricResidualSummary => ({
     ...incomplete,
@@ -1986,7 +1986,7 @@ describe("MigrationDetectionMount — metadata resume", () => {
     )
     const current = {
       ...incomplete.tuple,
-      updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+      accountMetadataRegistry: "0x" + "56".repeat(20),
     }
     h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
     await render()
@@ -2034,7 +2034,7 @@ describe("MigrationDetectionMount — metadata resume", () => {
       h.runMetadata.mockResolvedValue(record)
       const current = {
         ...incomplete.tuple,
-        updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+        accountMetadataRegistry: "0x" + "56".repeat(20),
       }
       h.probe.mockResolvedValue({
         current,
@@ -2074,7 +2074,7 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
       },
     })
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [source],
       residuals: [
         { ...incomplete, tuple: source, frozen: true, incomplete: false, sweptDeposits: 2 },
@@ -2226,7 +2226,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       service: { quote, needsMigration: async () => false },
     })
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [source],
       residuals: [
         { ...incomplete, tuple: source, frozen: true, incomplete: false, sweptDeposits: 2 },
@@ -2464,7 +2464,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     boot({ phase: "needsAttention", plan: "p", error: "lists no migration route" })
     h.keyFor = (portal) => (portal === source.portal ? "migration-test" : "migration-none")
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [source],
       residuals: [
         {
@@ -2546,7 +2546,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await render()
     runTo({ phase: "needsAttention", plan: "p", error: "lists no migration route" }, false)
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [source],
       residuals: [
         {
@@ -2572,7 +2572,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   it("hands a resumed frozen run to the bell once its old version holds nothing more", async () => {
     boot({ phase: "recovering", plan: JSON.stringify({ sourceState: "frozen" }) })
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [source],
       residuals: [],
       pendingWithdrawals: 0,
@@ -2663,7 +2663,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   it("never asks a saved run to fund its own upgrade", async () => {
     boot({ phase: "needsAttention", plan: "p", error: "x" })
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [source],
       residuals: [],
       pendingWithdrawals: 0,
@@ -2751,7 +2751,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   it("resumes a run saved over a live source", async () => {
     boot({ phase: "needsAttention", plan: "p", error: "x" })
     h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
       historic: [source],
       residuals: [{ ...incomplete, tuple: source, incomplete: false, balance: 20n * 10n ** 18n }],
       pendingWithdrawals: 0,
@@ -2770,7 +2770,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
   const current = {
     ...incomplete.tuple,
     portal: "0x" + "02".repeat(20),
-    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
   const source: HistoricResidualSummary = {
     ...incomplete,
@@ -3206,7 +3206,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
   const current = {
     ...incomplete.tuple,
     portal: BOOTED_PORTAL,
-    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
   const funded: HistoricResidualSummary = {
     ...incomplete,
@@ -3855,7 +3855,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
   const current = {
     ...incomplete.tuple,
     portal: BOOTED_PORTAL,
-    updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    accountMetadataRegistry: "0x" + "56".repeat(20),
   }
   const source: HistoricResidualSummary = {
     ...incomplete,

@@ -140,7 +140,6 @@ export type OxideSandboxOutputs = {
    *  against these, never against a live factory read. */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
-  updateMetadataSIPAImplementation?: string
   depositSubsidy: string
   withdrawalSubsidy: string
   proverSubsidy: string
@@ -253,7 +252,6 @@ export function sandboxDeployment(
     withdrawalProtocol: "l1-operation",
     ...optional("depositSIPAImplementation", outputs.depositSIPAImplementation),
     ...optional("registrationSIPAImplementation", outputs.registrationSIPAImplementation),
-    ...optional("updateMetadataSIPAImplementation", outputs.updateMetadataSIPAImplementation),
     l2Broadcaster: outputs.l2Broadcaster,
     enclaveUrl: meta.enclaveUrl,
     pcr0: bareHex(meta.pcr0, 96),

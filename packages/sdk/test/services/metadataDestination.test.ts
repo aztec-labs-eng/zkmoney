@@ -1,10 +1,7 @@
 import { expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "@aztec/viem"
-import {
-  readBridgeDestination,
-  readMetadataDestination,
-} from "../../src/services/metadataMigration.js"
+import { readBridgeDestination } from "../../src/services/metadataMigration.js"
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 
@@ -17,7 +14,6 @@ const tuple = {
   sipaFactory: addr(4),
   forwardingTable: addr(5),
   portal: addr(6),
-  updateMetadataSIPAImplementation: addr(7),
   namePortal: addr(8),
   token: addr(9),
   depositSubsidy: addr(10),
@@ -31,9 +27,8 @@ it("reads the settlement token from the portal's asset", async () => {
     return 10n ** 24n
   })
   const client = { readContract } as unknown as PublicClient
-  const destination = await readMetadataDestination(client, tuple)
+  const destination = await readBridgeDestination(client, tuple)
   expect(destination.token.toLowerCase()).toBe(susds.toLowerCase())
-  expect(destination.implementation).toBe(addr(7))
   expect(tuple.token).toBe(addr(9))
 })
 
@@ -43,21 +38,5 @@ it("does not use the manifest token when the portal asset read fails", async () 
       throw new Error("RPC unavailable")
     },
   } as unknown as PublicClient
-  await expect(readMetadataDestination(client, tuple)).rejects.toThrow("RPC unavailable")
-})
-
-it("reads the bridge a rotation sweeps on without the metadata-update SIPA", async () => {
-  const { updateMetadataSIPAImplementation: _, ...bare } = tuple as unknown as Record<
-    string,
-    unknown
-  >
-  const client = {
-    readContract: async () => addr(20),
-  } as unknown as PublicClient
-  const bridge = await readBridgeDestination(client, bare as unknown as OxideEnvTuple)
-  expect(bridge.token.toLowerCase()).toBe(addr(20).toLowerCase())
-  expect("implementation" in bridge).toBe(false)
-  await expect(readMetadataDestination(client, bare as unknown as OxideEnvTuple)).rejects.toThrow(
-    "updateMetadataSIPAImplementation",
-  )
+  await expect(readBridgeDestination(client, tuple)).rejects.toThrow("RPC unavailable")
 })

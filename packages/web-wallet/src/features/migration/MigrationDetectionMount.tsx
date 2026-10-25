@@ -569,8 +569,8 @@ export function MigrationDetectionMount() {
     )
   }, [obsidionWallet, checkSpent, scanRevision])
 
-  // A destination with the metadata-update SIPA settles every source through it.
-  const metadataFlow = !!current?.updateMetadataSIPAImplementation
+  // A destination with a metadata registry settles every source through the record update.
+  const metadataFlow = !!current?.accountMetadataRegistry
   // Through the metadata flow a source moves what its batches afford, quoted from chain. A quote
   // belongs to the scan it was taken for; a newer scan's sources are unquoted until it lands.
   const [checked, setChecked] = useState<{

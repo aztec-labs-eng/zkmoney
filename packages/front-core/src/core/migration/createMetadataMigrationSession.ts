@@ -3,7 +3,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Network } from "@obsidion/core/constants"
 import {
   MetadataMigrationService,
-  readMetadataDestination,
+  readBridgeDestination,
   metadataMigrationContext,
   readNameClaimLog,
   SipaSelfResolver,
@@ -106,7 +106,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     "../../oxide/oxideRegistrationDeps"
   )
   const metadataCurrent = o.metadataCurrent ?? o.current
-  const destination = await readMetadataDestination(o.client, metadataCurrent)
+  const destination = await readBridgeDestination(o.client, metadataCurrent)
   const separateAsset = o.current.portal.toLowerCase() !== metadataCurrent.portal.toLowerCase()
   if (
     separateAsset &&
