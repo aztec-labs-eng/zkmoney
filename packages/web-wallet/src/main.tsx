@@ -74,3 +74,4 @@ if (FREEZES && isFrozen() && !KEEPS_EXITS) {
   if (FREEZES && !isFrozen()) reloadAtFreeze()
   startWallet()
 }
+// [throwaway] CI tier measurement: web-wallet-only diff
