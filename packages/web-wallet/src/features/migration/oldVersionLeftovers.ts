@@ -8,14 +8,19 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { paylinkStatusIsUnspent } from "../paylink/creatorLinkActions"
-import { isStrandedSavingsMove, savingsMoveFigure } from "../savings/SavingsMoveRow"
+import {
+  isStrandedSavingsMove,
+  savingsMoveDestination,
+  savingsMoveFigure,
+} from "../savings/SavingsMoveRow"
+import type { SavingsAccount } from "../savings/AccountSwitcher"
 import type { ActivityRowView } from "../../ui/screens/activityView"
 
 export interface OldVersionLeftovers {
   /** What stranded Savings moves left there, in 18-decimal USD. */
   savings: bigint
-  /** Some of those moves reached their old Savings portal, where Withdraw can refund them. */
-  savingsDeposited: boolean
+  /** Whether some of those moves reached their destination's old portal, where Withdraw can refund them. */
+  deposited: Record<SavingsAccount, boolean>
   /** What unclaimed payment links hold there, in 18-decimal USD. */
   links: bigint
   linkCount: number
@@ -31,12 +36,17 @@ export function oldVersionLeftovers(o: {
 }): OldVersionLeftovers {
   const network = getActiveNetworkId()?.toLowerCase()
   let savings = 0n
-  let savingsDeposited = false
+  const deposited = { main: false, savings: false }
   for (const move of o.moves) {
     const burn = o.burns.find((b) => b.localId === move.withdrawalLocalId)
     if (!isStrandedSavingsMove(move, burn)) continue
-    savings += savingsMoveFigure(move, "main", o.sharePrice, burn) ?? 0n
-    savingsDeposited ||= !!move.deposit
+    // What the destination holds, not what left the source with its fees.
+    const destination = savingsMoveDestination(move)
+    savings +=
+      savingsMoveFigure(move, destination, o.sharePrice, burn) ??
+      savingsMoveFigure(move, "main", o.sharePrice, burn) ??
+      0n
+    deposited[destination] ||= !!move.deposit
   }
   const links = o.rows.filter(
     (row) =>
@@ -51,5 +61,5 @@ export function oldVersionLeftovers(o: {
     const token = row.paylinkRow!.token
     return sum + BigInt(Math.round((token?.amount ?? 0) * (token?.price || 1) * 100)) * CENT
   }, 0n)
-  return { savings, savingsDeposited, links: linkUsd, linkCount: links.length }
+  return { savings, deposited, links: linkUsd, linkCount: links.length }
 }

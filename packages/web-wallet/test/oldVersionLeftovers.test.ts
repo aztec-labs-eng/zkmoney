@@ -60,7 +60,7 @@ describe("old-version leftovers", () => {
       }),
     ).toEqual({
       savings: (1322n * ONE) / 100n,
-      savingsDeposited: true,
+      deposited: { main: false, savings: true },
       links: 12n * ONE,
       linkCount: 2,
     })

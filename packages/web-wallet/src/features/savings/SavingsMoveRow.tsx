@@ -21,6 +21,10 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
 export const isStrandedSavingsMove = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
   !!move.retired && burn?.phase !== "failed" && !move.recovered && !move.deposit?.claimed
 
+/** The account a move's deposit lands in. */
+export const savingsMoveDestination = (move: SavingsMoveRecord): SavingsAccount =>
+  move.direction === "in" ? "savings" : "main"
+
 /** Whether the move has its outcome: claimed, recovered, a burn that failed, or stranded on an old version. */
 export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
   !!move.deposit?.claimed ||

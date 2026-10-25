@@ -79,6 +79,11 @@ describe("SavingsMoveDetailModal", () => {
   it.each([
     ["no old Savings source", [], undefined],
     ["an escrow that never ran", [{ savings: true }], undefined],
+    [
+      "a Main source for a move into Savings",
+      [{ savings: false }],
+      { inboxIndex: "1", amount: "1", claimed: false },
+    ],
   ])(
     "says an old version closed before the move finished, without Withdraw for %s",
     (_, list, deposit) => {

@@ -21,7 +21,12 @@ import { DepositHashFact } from "../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
 import { TabLine } from "../operations/TabLine"
 import { useWithdrawableSources } from "../migration/oldVersionWithdraw"
-import { recoveredTo, savingsMoveFigure, savingsMoveStatus } from "./SavingsMoveRow"
+import {
+  recoveredTo,
+  savingsMoveDestination,
+  savingsMoveFigure,
+  savingsMoveStatus,
+} from "./SavingsMoveRow"
 import { savingsEtaCopy } from "./savingsMoveTiming"
 
 /** The sheet's status: the row's one state, or the done state once the deposit is claimed. */
@@ -118,9 +123,11 @@ export function SavingsMoveDetailModal({
   // Once the burn is out, what remains is the settle pass: its last check and a way to run it now.
   const crediting = status.badge === "pending" && burn?.phase === "done"
   const stranded = savingsMoveStatus(move, burn) === "Needs recovery"
-  // Withdraw refunds a deposit on an old Savings portal this version reads, not an escrow that never ran.
-  const savingsWithdrawable = useWithdrawableSources().some((source) => source.savings)
-  const withdrawable = !!onWithdraw && !!move.deposit && savingsWithdrawable
+  // Withdraw refunds a deposit on an old portal this version reads, not an escrow that never ran.
+  const destinationWithdrawable = useWithdrawableSources().some(
+    (source) => source.savings === (savingsMoveDestination(move) === "savings"),
+  )
+  const withdrawable = !!onWithdraw && !!move.deposit && destinationWithdrawable
   return (
     <Modal
       variant="create"

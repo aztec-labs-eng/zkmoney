@@ -5,7 +5,9 @@ import { useWithdrawableSources } from "./oldVersionWithdraw"
 
 /** Names what an old version still holds that Home's balances leave out, and what can move it. */
 export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers }) {
-  const savingsWithdrawable = useWithdrawableSources().some((source) => source.savings)
+  const withdrawable = useWithdrawableSources().some(
+    (source) => left.deposited[source.savings ? "savings" : "main"],
+  )
   if (!left.savings && !left.links) return null
   const parts = [
     left.savings && `${usdAtomicFloor(left.savings)} from a Savings move that didn't finish`,
@@ -18,8 +20,8 @@ export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers 
     <p className="ww-requests-unavailable" role="status">
       <Icon name="information-line" size={16} />
       {`Still on the old version: ${parts.join(" and ")}. `}
-      {left.savingsDeposited && savingsWithdrawable
-        ? "Withdraw sends the Savings funds to an Ethereum address."
+      {withdrawable
+        ? "Withdraw sends the Savings move's funds to an Ethereum address."
         : "They are safe there, but this version can't move them yet."}
     </p>
   )
