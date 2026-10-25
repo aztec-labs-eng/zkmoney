@@ -57,6 +57,10 @@ export async function createWebMetadataMigration(params: {
   historic: OxideEnvTuple
   current: OxideEnvTuple
   recoveryOnly?: boolean
+  /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
+  withdrawal?: boolean
+  /** A withdrawal's L1 submitter, which takes the source's subsidy. */
+  tipRecipient?: Address
 }) {
   const config = getConfig()
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
@@ -128,7 +132,12 @@ export async function createWebMetadataMigration(params: {
   }
   const paylinkRows = () =>
     sourceLinkRows({ tuple: params.historic, current: params.current, storageId })
-  return createMetadataMigrationSession({
+  const lock = <T>(fn: () => Promise<T>) =>
+    navigator.locks.request(`${storageId}/${key}`, async () => {
+      checkSession()
+      return fn()
+    })
+  const session = await createMetadataMigrationSession({
     wallet: params.wallet,
     account: params.account,
     contracts: params.contractService,
@@ -182,11 +191,7 @@ export async function createWebMetadataMigration(params: {
     // the prover. A user flow that then asks for this lock would wait on that send, which waits on
     // the user flow. The mount prevents it: a followed source is never offered or queued. Keep it
     // so, or take the prover turn before the lock.
-    lock: (fn) =>
-      navigator.locks.request(`${storageId}/${key}`, async () => {
-        checkSession()
-        return fn()
-      }),
+    lock,
     passkey: {
       publicKey: pubkeyToR1KeyArg(keys.pubkeyHex),
       signChallenge: (digest, opts) => {
@@ -198,17 +203,18 @@ export async function createWebMetadataMigration(params: {
       if (chain?.kind === "generation") {
         // A frozen source moves only through its destination's migration executor. The probe
         // lists a source with no usable feature as waiting, so no run reaches here without one.
+        // A withdrawal to the user's own address needs none.
         const { route } = await usableRoute(
           context.destination.portal,
           context.destination.operationExecutor,
         )
-        if (!route)
+        if (!route && !params.withdrawal)
           throw new Error(
             `The new version lists no migration route for ${params.historic.portal} yet`,
           )
         const runtime = await chain.session.refundRuntime({
           tuple: params.historic,
-          tipRecipient: context.destination.operationExecutor,
+          tipRecipient: params.tipRecipient ?? context.destination.operationExecutor,
           depositDescriptors,
           paylinkRows,
         })
@@ -218,10 +224,11 @@ export async function createWebMetadataMigration(params: {
           client,
           wallet: params.wallet,
           batches,
-          runtime: frozenRuntimeFromSourceGeneration(runtime, beforeSourceApproval, {
-            route,
-            client,
-          }),
+          runtime: frozenRuntimeFromSourceGeneration(
+            runtime,
+            beforeSourceApproval,
+            route && { route, client },
+          ),
           destinationAsset: asset.toString() as Address,
         })
       }
@@ -247,6 +254,8 @@ export async function createWebMetadataMigration(params: {
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,
+        withdrawal: params.withdrawal,
+        tipRecipient: params.tipRecipient,
         escrows: async () =>
           sourceFrozenEscrows({
             chain:
@@ -258,6 +267,8 @@ export async function createWebMetadataMigration(params: {
       })
     },
   })
+  /** Held by an upgrade run, so a withdrawal never refunds the funds a run plans. */
+  return { ...session, lock }
 }
 
 /**

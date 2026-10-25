@@ -57,7 +57,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { formatUnits, parseUnits } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
@@ -102,6 +102,7 @@ import {
 } from "./upgradeCopy"
 import "./migration.css"
 import {
+  createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
 } from "./createWebMetadataMigration"
@@ -112,6 +113,7 @@ import {
   type MigrationDialogReason,
   type UpgradeState,
 } from "./migrationDialog"
+import { setWithdrawableSources, useOldVersionWithdrawals } from "./oldVersionWithdraw"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import {
   useSponsoredRailPending,
@@ -691,6 +693,67 @@ export function MigrationDetectionMount() {
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitingPortals, refresh])
+  // Withdraw refunds a frozen source to L1 instead, while no upgrade run holds its funds.
+  const withdrawable = useMemo(
+    () =>
+      metadataFlow &&
+      obsidionWallet &&
+      obsidionAccount &&
+      current &&
+      tokenService &&
+      contractService &&
+      recordChecked &&
+      !resumeSource &&
+      !migrating
+        ? residuals
+            .filter((r) => r.frozen && !r.incomplete && holdsFunds(r) && !followed(r))
+            .map((r) => ({
+              source: r.tuple,
+              savings: destinationOf(r.tuple) !== current,
+              open: async (tipRecipient?: Address) => {
+                const destination = destinationOf(r.tuple)!
+                return createWebMetadataMigration({
+                  wallet: obsidionWallet,
+                  account: obsidionAccount,
+                  contractService,
+                  toTokenService: await destinationTokenService(
+                    obsidionWallet,
+                    obsidionAccount,
+                    destination,
+                    current,
+                    tokenService,
+                  ),
+                  historic: r.tuple,
+                  current: destination,
+                  withdrawal: true,
+                  tipRecipient,
+                })
+              },
+            }))
+        : [],
+    // `following` is what `followed` reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      metadataFlow,
+      obsidionWallet,
+      obsidionAccount,
+      current,
+      tokenService,
+      contractService,
+      recordChecked,
+      resumeSource,
+      migrating,
+      residuals,
+      following,
+      destinationOf,
+    ],
+  )
+  useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
+  useEffect(() => () => setWithdrawableSources([]), [])
+  const withdrawn = useOldVersionWithdrawals()
+  useEffect(() => {
+    if (withdrawn) void refresh()
+  }, [withdrawn, refresh])
   // A frozen source waits for its destination's migration feature: each poll reads only the
   // manifest again, and probes again once a waiting source has a route, with no reload.
   useEffect(() => {

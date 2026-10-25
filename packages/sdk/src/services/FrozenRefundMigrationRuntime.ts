@@ -38,6 +38,7 @@ import {
   type FrozenRefundRecipient,
   type FrozenRefundSelection,
   type MetadataMigrationSourceOptions,
+  selectFrozenBatch,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
 import { sameAddress } from "../oxide/address.js"
@@ -696,6 +697,10 @@ export async function createLocalMetadataMigrationSource(
     /** The source account's payment link escrows, registered in the source chain's wallet. */
     escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
+    /** Takes the deployment's subsidy; the destination's executor unless the user submits. */
+    tipRecipient?: Address
+    /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
+    withdrawal?: boolean
     /**
      * The destination's deployment. A frozen source migrates only through the migration feature it
      * publishes for the source portal; see {@link migrationRouteFor}. Without one, a frozen source
@@ -717,8 +722,9 @@ export async function createLocalMetadataMigrationSource(
     options.destination.portal,
     options.destination.operationExecutor,
   )
-  // A frozen source moves funds only through the destination's migration executor.
-  if (!migration)
+  // A frozen source moves funds only through the destination's migration executor. A withdrawal to
+  // the user's own address needs none.
+  if (!migration && !options.withdrawal)
     throw new Error(
       "A frozen source moves funds only through the destination's migration executor, and the destination publishes no migration feature for it",
     )
@@ -746,8 +752,38 @@ export async function createLocalMetadataMigrationSource(
       executor: tuple.plainWithdrawalExecutor
         ? EthAddress.fromString(tuple.plainWithdrawalExecutor)
         : EthAddress.ZERO,
-      tipRecipient: EthAddress.fromString(options.destination.operationExecutor),
+      tipRecipient: EthAddress.fromString(
+        options.tipRecipient ?? options.destination.operationExecutor,
+      ),
       ...(migration ? { migration } : {}),
     }),
   })
+}
+
+/**
+ * The next refund of a frozen portal that `recipient` submits itself, paid to it in full: no relayer
+ * tip, so the runtime must name `recipient` as its tip recipient to take the deployment's subsidy.
+ * None once nothing refundable is left; `waiting` is what the portal cannot refund yet.
+ */
+export async function nextFrozenSelfRefund(
+  runtime: Pick<FrozenMigrationRuntime, "candidates" | "build">,
+  recipient: Address,
+  opts: { fresh?: boolean } = {},
+) {
+  const candidates = await runtime.candidates(opts)
+  const waiting = candidates.waiting ?? 0n
+  const remaining = candidates.candidates.reduce((sum, c) => sum + BigInt(c.amount), 0n)
+  const batch = selectFrozenBatch({ ...candidates, minimumAmount: 1n })
+  if (!batch) return { remaining, waiting }
+  const { amount, operation } = await runtime.build(batch, recipient, 0n)
+  return {
+    remaining,
+    waiting,
+    refund: {
+      ids: batch.ids,
+      amount,
+      to: operation.target.toString() as Address,
+      data: toHex(operation.calldata),
+    },
+  }
 }

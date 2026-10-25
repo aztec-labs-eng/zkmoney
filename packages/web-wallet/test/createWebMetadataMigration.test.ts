@@ -98,7 +98,7 @@ const context = {
   registered: {},
 } as never
 
-async function sourceFor(destination = current) {
+async function sourceFor(destination = current, withdrawal?: { tipRecipient?: `0x${string}` }) {
   await createWebMetadataMigration({
     wallet: {} as never,
     account,
@@ -106,6 +106,8 @@ async function sourceFor(destination = current) {
     toTokenService: {} as never,
     historic,
     current: destination,
+    withdrawal: !!withdrawal,
+    tipRecipient: withdrawal?.tipRecipient,
   })
   const { source } = h.session.mock.calls[0]![0]
   return source(context, "batches")
@@ -280,6 +282,14 @@ describe("an unusable migration feature", () => {
     })
   })
 
+  it("tells the sdk a withdrawal needs no route", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
+    h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
+    h.localSource.mockResolvedValue("local")
+    await sourceFor(current, {})
+    expect(h.localSource.mock.calls[0]![0]).toMatchObject({ withdrawal: true })
+  })
+
   it("hands a source this release reads no route, which the sdk refuses for a frozen one", async () => {
     h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
     h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
@@ -301,6 +311,17 @@ describe("an unusable migration feature", () => {
     await expect(sourceFor()).rejects.toThrow("lists no migration route")
     expect(refundRuntime).not.toHaveBeenCalled()
     expect(h.frozenSource).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["sends it", { tipRecipient: "0xuser" as const }, "0xuser"],
+    ["only reads it", {}, "0xexecutor"],
+  ])("still opens it for a withdrawal that %s", async (_name, withdrawal, tipRecipient) => {
+    const refundRuntime = vi.fn(async (_o: object) => ({ identity: "v5" }))
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime } })
+    await sourceFor(current, withdrawal)
+    expect(refundRuntime.mock.calls[0]![0]).toMatchObject({ tipRecipient })
+    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toBeUndefined()
   })
 })
 
@@ -330,7 +351,7 @@ describe("a manifest that can't be read", () => {
       h.feeBridge.mockRejectedValueOnce(new Error("fetch failed"))
       const made = createWebMetadataMigrationQuietly(params, new AbortController().signal, 1_000)
       await vi.advanceTimersByTimeAsync(1_000)
-      await expect(made).resolves.toBe("session")
+      await expect(made).resolves.toMatchObject({ lock: expect.any(Function) })
       expect(h.feeBridge).toHaveBeenCalledTimes(2)
 
       h.feeBridge.mockRejectedValue(new Error("fetch failed"))

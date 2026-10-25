@@ -505,6 +505,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return { movable, stranded, waiting, batches, approvals }
   }
 
+  /** The refund runtime, for a withdrawal the user submits on L1 in place of the upgrade. */
+  get runtime(): FrozenMigrationRuntime {
+    return this.o.runtime
+  }
+
   /** Keys a proof by what it commits to, so a batch stored under another id reuses it. */
   private proofKey(recipientCommitment: Hex, kind: FrozenRefundKind, selection: string[]) {
     return keccak256(
