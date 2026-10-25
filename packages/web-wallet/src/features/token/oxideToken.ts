@@ -43,10 +43,7 @@ async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-async function readTokenImmutables(
-  client: PublicClient,
-  portal: Address,
-): Promise<OxideTokenImmutables> {
+async function readTokenImmutables(client: PublicClient, portal: Address): Promise<OxideTokenImmutables> {
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge =

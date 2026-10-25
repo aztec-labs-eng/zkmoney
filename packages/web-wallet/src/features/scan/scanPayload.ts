@@ -71,7 +71,9 @@ export async function scanPayload(text: string, identity: ScanIdentity): Promise
     }
     if (identity.ownL2Address?.toLowerCase() === payload.toLowerCase())
       return error("This is your own address.")
-    const contact = contacts.find((entry) => entry.address.toLowerCase() === payload.toLowerCase())
+    const contact = contacts.find(
+      (entry) => entry.address.toLowerCase() === payload.toLowerCase(),
+    )
     return contact
       ? route(`/contacts/${encodeURIComponent(navigateIdFor(contact))}`)
       : error("This address is not a saved contact. Scan a wallet link or registered @tag instead.")

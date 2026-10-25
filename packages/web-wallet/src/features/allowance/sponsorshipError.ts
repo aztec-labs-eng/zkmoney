@@ -28,7 +28,8 @@ export function sponsorshipErrorCopy(
     if (/insufficient fee payer balance/i.test(text)) {
       return {
         title: "Sponsored transactions paused",
-        message: "This transaction was not sent. Please try again later.",
+        message:
+          "This transaction was not sent. Please try again later.",
       }
     }
     // `_assert_fee_within_max` in claim_fpc/src/main.nr.

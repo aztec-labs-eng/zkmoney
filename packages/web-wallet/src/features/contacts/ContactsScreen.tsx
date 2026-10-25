@@ -17,11 +17,7 @@ import emptyArt from "../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsEntry } from "../requests/NonContactRequestsScreen"
 
-function ContactGroup({
-  label,
-  contacts,
-  phone,
-}: {
+function ContactGroup({ label, contacts, phone }: {
   label: string
   contacts: DirectoryRow[]
   phone: boolean
@@ -39,9 +35,7 @@ function ContactGroup({
             isL1={c.addressKind === "ethereum-l1"}
             colors={avatarColors(c.tag)}
             avatarStyle={phone ? { fontSize: 28, fontWeight: 500 } : undefined}
-            trailing={
-              phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : undefined
-            }
+            trailing={phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : undefined}
             onClick={() => navigate(`/contacts/${encodeURIComponent(c.id)}`)}
           />
         ))}
@@ -65,12 +59,7 @@ export function ContactsScreen() {
     <div className="ww-panel ww-contacts">
       <div className="ww-panel__head ww-contacts__head">
         {phone ? (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-contacts__back"
-            aria-label="Back"
-            onClick={back}
-          >
+          <button type="button" className="zkm-btn-reset zkm-pressable ww-contacts__back" aria-label="Back" onClick={back}>
             <span className="zkm-glass-circle zkm-glass-circle--faint ww-contacts__back-disc">
               <PhoneIcon name="arrow-left" size={24} color="#fff" />
             </span>
@@ -98,12 +87,8 @@ export function ContactsScreen() {
         <div className="ww-contacts__search">
           <TagSearchBar />
           {scannerAvailable && (
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
-              aria-label="Scan QR code"
-              onClick={openScanner}
-            >
+            <button type="button" className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
+              aria-label="Scan QR code" onClick={openScanner}>
               <PhoneIcon name="scan" size={20.16} color="#fff" />
             </button>
           )}
@@ -124,9 +109,7 @@ export function ContactsScreen() {
       ) : (
         <div className="ww-panel__scroll">
           <NonContactRequestsEntry />
-          {phone && recent.length > 0 && (
-            <ContactGroup label="Recent contacts" contacts={recent} phone={phone} />
-          )}
+          {phone && recent.length > 0 && <ContactGroup label="Recent contacts" contacts={recent} phone={phone} />}
           <ContactGroup label="All contacts" contacts={contacts} phone={phone} />
         </div>
       )}

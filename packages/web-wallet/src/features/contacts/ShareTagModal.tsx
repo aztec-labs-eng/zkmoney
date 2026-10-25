@@ -24,21 +24,10 @@ function ShareAction({
   onClick: () => void
 }) {
   if (!phone) {
-    return (
-      <PrimaryGradientButton
-        title={title}
-        buttonStyle="dark"
-        leadingIcon={icon}
-        onClick={onClick}
-      />
-    )
+    return <PrimaryGradientButton title={title} buttonStyle="dark" leadingIcon={icon} onClick={onClick} />
   }
   return (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-share-tag__action"
-      onClick={onClick}
-    >
+    <button type="button" className="zkm-btn-reset zkm-pressable ww-share-tag__action" onClick={onClick}>
       {icon && <PhoneIcon name={icon} size={24} color="#fff" />}
       {title}
     </button>
@@ -141,14 +130,11 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
           <GradientText size={24} weight={700}>
             Share @tag
           </GradientText>
-          <span className="ww-share-tag__subtitle">
-            {phone ? "Let other users find you" : "Let your friends find you"}
-          </span>
+          <span className="ww-share-tag__subtitle">{phone ? "Let other users find you" : "Let your friends find you"}</span>
         </div>
         {inactive && handle && (
           <span className="ww-share-tag__pending" data-testid="share-tag-inactive">
-            @{handle} isn't active yet, so it can't receive payments. People can still connect with
-            you.
+            @{handle} isn't active yet, so it can't receive payments. People can still connect with you.
           </span>
         )}
 
@@ -191,11 +177,7 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
             <span>
               Searching someone? <strong>Scan instead</strong>
             </span>
-            {phone ? (
-              <PhoneIcon name="scan" size={20} color="#fff" />
-            ) : (
-              <Icon name="scan" size={20} />
-            )}
+            {phone ? <PhoneIcon name="scan" size={20} color="#fff" /> : <Icon name="scan" size={20} />}
           </button>
         )}
       </div>

@@ -38,8 +38,7 @@ export function ScannerModal(props: ScannerModalProps) {
 
   useLayoutEffect(() => {
     // A removed retry, torch or camera selector must not leave keyboard focus behind the dialog.
-    if (!leaving.current && document.activeElement === document.body)
-      closeButton.current?.focus({ preventScroll: true })
+    if (!leaving.current && document.activeElement === document.body) closeButton.current?.focus({ preventScroll: true })
   }, [camera.state, error, busy, departing])
 
   useEffect(() => {
@@ -102,42 +101,22 @@ export function ScannerModal(props: ScannerModalProps) {
   }
 
   const paused = camera.state.kind === "paused"
-  const controls =
-    camera.state.kind === "active" && !error && !busy && !departing ? camera.state : null
+  const controls = camera.state.kind === "active" && !error && !busy && !departing ? camera.state : null
   const recovery = error?.message ?? ("message" in camera.state ? camera.state.message : null)
-  const message =
-    recovery ??
-    (departing
-      ? "Opening your code…"
-      : busy
-      ? "Checking your code…"
-      : paused
-      ? "Camera paused while you were away."
-      : camera.state.kind === "requesting"
-      ? "Allow camera access to scan, or paste a code below."
+  const message = recovery ?? (departing ? "Opening your code…" : busy ? "Checking your code…" : paused
+    ? "Camera paused while you were away."
+    : camera.state.kind === "requesting" ? "Allow camera access to scan, or paste a code below."
       : "Point your camera at a wallet QR code.")
 
   return (
     <Modal variant="bare" className="ww-scan" label="Scan QR code" onClose={close}>
       <div className="ww-scan__toolbar">
-        <button
-          ref={closeButton}
-          type="button"
-          className="ww-scan__icon-button"
-          aria-label="Close scanner"
-          onClick={close}
-        >
+        <button ref={closeButton} type="button" className="ww-scan__icon-button" aria-label="Close scanner" onClick={close}>
           <PhoneIcon name="x" size={24} color="rgba(255, 255, 255, 0.6)" />
         </button>
         {controls?.torch && (
-          <button
-            type="button"
-            className="ww-scan__icon-button"
-            aria-label={controls.torchOn ? "Turn flashlight off" : "Turn flashlight on"}
-            aria-pressed={controls.torchOn}
-            disabled={torchBusy}
-            onClick={() => void toggleTorch()}
-          >
+          <button type="button" className="ww-scan__icon-button" aria-label={controls.torchOn ? "Turn flashlight off" : "Turn flashlight on"}
+            aria-pressed={controls.torchOn} disabled={torchBusy} onClick={() => void toggleTorch()}>
             <PhoneIcon name="flashlight" size={24} />
           </button>
         )}
@@ -145,25 +124,13 @@ export function ScannerModal(props: ScannerModalProps) {
 
       <div className="ww-scan__preview">
         {/* Keep the video attached beneath every state panel so retry always has a capture target. */}
-        <video
-          ref={camera.videoRef}
-          className="ww-scan__video"
-          autoPlay
-          muted
-          playsInline
-          aria-hidden="true"
-        />
+        <video ref={camera.videoRef} className="ww-scan__video" autoPlay muted playsInline aria-hidden="true" />
         <div className="ww-scan__frame" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-          <i />
+          <i /><i /><i /><i />
         </div>
         {(recovery || paused || busy || departing || camera.state.kind === "requesting") && (
           <div className="ww-scan__state">
-            <p id={messageId} role={recovery ? "alert" : "status"}>
-              {message}
-            </p>
+            <p id={messageId} role={recovery ? "alert" : "status"}>{message}</p>
             {(recovery || paused) && !busy && !departing && (
               <button type="button" className="ww-scan__retry" onClick={() => retry()}>
                 {paused ? "Resume camera" : "Try camera again"}
@@ -172,25 +139,13 @@ export function ScannerModal(props: ScannerModalProps) {
           </div>
         )}
       </div>
-      {controls && (
-        <p className="ww-scan__hint" role="status">
-          {message}
-        </p>
-      )}
+      {controls && <p className="ww-scan__hint" role="status">{message}</p>}
       {!!controls?.alternatives.length && (
         <label className="ww-scan__camera">
           Camera
-          <select
-            aria-label="Camera"
-            value={controls.deviceId ?? ""}
-            onChange={(event) => retry(event.target.value)}
-          >
+          <select aria-label="Camera" value={controls.deviceId ?? ""} onChange={(event) => retry(event.target.value)}>
             <option value={controls.deviceId ?? ""}>Current camera</option>
-            {controls.alternatives.map((device) => (
-              <option key={device.deviceId} value={device.deviceId}>
-                {device.label}
-              </option>
-            ))}
+            {controls.alternatives.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.label}</option>)}
           </select>
         </label>
       )}
@@ -199,12 +154,7 @@ export function ScannerModal(props: ScannerModalProps) {
         {props.onShare && (
           <div className="ww-scan__share">
             <span>Share @tag?</span>
-            <button
-              type="button"
-              className="ww-scan__share-button"
-              disabled={departing}
-              onClick={() => leave(() => callbacks.current.onShare?.())}
-            >
+            <button type="button" className="ww-scan__share-button" disabled={departing} onClick={() => leave(() => callbacks.current.onShare?.())}>
               Show my QR code <PhoneIcon name="qr-code" size={24} />
             </button>
           </div>
@@ -212,26 +162,10 @@ export function ScannerModal(props: ScannerModalProps) {
         <form className="ww-scan__paste" onSubmit={submit}>
           <label htmlFor={fieldId}>Paste a link or @tag</label>
           <div className="ww-scan__paste-row">
-            <input
-              id={fieldId}
-              type="text"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="Link or @tag"
-              aria-invalid={error?.source === "manual"}
-              aria-describedby={error?.source === "manual" ? messageId : undefined}
-              disabled={busy || departing}
-            />
-            <button
-              type="submit"
-              className="ww-scan__continue"
-              disabled={!text.trim() || busy || departing}
-            >
-              Continue
-            </button>
+            <input id={fieldId} type="text" value={text} onChange={(event) => setText(event.target.value)}
+              autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Link or @tag"
+              aria-invalid={error?.source === "manual"} aria-describedby={error?.source === "manual" ? messageId : undefined} disabled={busy || departing} />
+            <button type="submit" className="ww-scan__continue" disabled={!text.trim() || busy || departing}>Continue</button>
           </div>
         </form>
       </div>

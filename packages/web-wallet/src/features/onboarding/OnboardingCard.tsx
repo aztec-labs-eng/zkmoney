@@ -25,8 +25,7 @@ export function OnboardingCard({
 }) {
   const framed = useModalFrame()
   const cardClass = [narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")
-  const content = (
-    <>
+  const content = <>
       {banner && (
         <div className="ww-invite-banner" role="status">
           <Icon name="shield-check" size={24} color="var(--accent-green)" />
@@ -44,8 +43,7 @@ export function OnboardingCard({
         </div>
       )}
       {children}
-    </>
-  )
+  </>
   return framed ? (
     <div className={["ww-modal", cardClass].filter(Boolean).join(" ")} tabIndex={-1}>
       {content}
