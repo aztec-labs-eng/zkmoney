@@ -101,6 +101,9 @@ export const actionUpgradeTitle: Record<WalletAction, string> = {
   claim: "Upgrade to claim",
 }
 
+/** The claim prompt's line for an account that must upgrade before it claims. */
+export const claimUpgradeLead = "Upgrade your account to claim these funds"
+
 /** Under an action's title while the wallet checks whether the account must upgrade first. */
 export const checkingLead = "Checking whether your account needs to upgrade first."
 
