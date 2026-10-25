@@ -11,10 +11,11 @@ import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
 import { SIPAAbi, setResolverOperator } from "@oxide/l1-contracts"
-import { MigrationExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import { MigrationExecutorAbi, OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { readRecordUpdateResult } from "@oxide/oxide-client/record_update.js"
 import {
   createWalletClient,
+  decodeFunctionData,
   erc20Abi,
   getContractAddress,
   http,
@@ -24,7 +25,7 @@ import {
   toHex,
   type Hex,
 } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
   MetadataMigrationService,
@@ -34,6 +35,7 @@ import {
   createLocalMetadataMigrationSource,
   frozenSourceSummary,
   migrationRouteFor,
+  nextFrozenSelfRefund,
 } from "../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
 import {
   FrozenMetadataMigrationSource,
@@ -102,7 +104,9 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * funds: the destination deploys a migration executor for it, and after the record update a funds-only run refunds
  * the notes, each deposit, and the unprocessed one through the L1 Inbox, each straight into the destination portal as
  * a direct deposit with no tip. The deposit rail learns of each one from its L2 announcement and claims it.
- * `frozen-deposits` freezes a portal holding only deposits.
+ * `frozen-deposits` freezes a portal holding only deposits. In `withdrawn` the account keeps the record it registered
+ * itself and refunds the frozen portal to its own L1 wallet instead of upgrading. Its deposit address waits for the
+ * registration run, which moves nothing; then the wallet deposits the refund again.
  *
  * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
  * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`, or with
@@ -124,7 +128,7 @@ const MODES = SOURCE_NODE_URL
   : process.env.METADATA_V5_SOURCE === "1"
   ? (["v5-frozen"] as const)
   : process.env.METADATA_FROZEN_SOURCE === "1"
-  ? (["frozen-source", "frozen-deposits"] as const)
+  ? (["frozen-source", "frozen-deposits", "withdrawn"] as const)
   : (["compatible", "absent"] as const)
 /** Anvil account 3: the destination record's resolver operator. */
 const DESTINATION_RESOLVER_KEY =
@@ -188,8 +192,10 @@ describe("metadata migration through the real relayer", () => {
         other: new SoftwareWebauthnKey(),
       }
       const v5Keys = mode === "v5-frozen" ? keys : undefined
+      const frozenHere =
+        mode === "frozen-source" || mode === "frozen-deposits" || mode === "withdrawn"
       const [user, sourceUser] =
-        mode === "frozen-source" || mode === "frozen-deposits" || sourceChain || v5Keys
+        frozenHere || sourceChain || v5Keys
           ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox], keys)
           : [
               await wallet.createObsidionAccount(
@@ -219,6 +225,10 @@ describe("metadata migration through the real relayer", () => {
         rollupVersion: sandbox.rollupVersion,
         publicKey: deriveStealthKey(new Fr(777777n)).publicKey,
         resolverOperator: relayerWallet.account!.address,
+        // The account's own record from the old version: its address and key, under that version's operator.
+        ...(mode === "withdrawn"
+          ? { l2Address: user.getAddress().toString() as Hex, publicKey: resolver.userPublicKey }
+          : {}),
       }
       const { owner } = await registerMigrationIdentity(sandbox, {
         bootstrapKey,
@@ -308,7 +318,7 @@ describe("metadata migration through the real relayer", () => {
         setItem: async (key: string, value: string) => writeFile(file(key), value),
       }
       const frozenSource =
-        mode === "frozen-source" || mode === "frozen-deposits" || sourceChain
+        frozenHere || sourceChain
           ? await prepareFrozenMetadataSource(
               sandbox,
               sourceUser ?? user,
@@ -317,33 +327,35 @@ describe("metadata migration through the real relayer", () => {
             )
           : undefined
       if (v5Keys) v5Source = await prepareV5FrozenSource(sandbox, v5Keys)
-      const frozenFunds = frozenSource ?? v5Source
+      const frozenHeld = frozenSource ?? v5Source
+      // A withdrawn source has nothing left for the upgrade to move.
+      const frozenFunds = mode === "withdrawn" ? undefined : frozenHeld
       // A frozen source moves only through its destination's migration executor: the destination
       // deploys one for the frozen portal and lists it as a feature, as before the freeze.
       const feature =
-        frozenFunds &&
+        frozenHeld &&
         (await deployMigrationExecutorFeature(sandbox, {
-          sourcePortal: frozenFunds.tuple.portal as Hex,
+          sourcePortal: frozenHeld.tuple.portal as Hex,
           sweep,
           priceFeed: ETH_USD_FEED,
         }))
       const route =
-        frozenFunds &&
+        frozenHeld &&
         migrationRouteFor(
           feature!.deployment,
-          frozenFunds.tuple.portal as Hex,
+          frozenHeld.tuple.portal as Hex,
           d.tokenPortal as Hex,
           sweep.operationExecutor,
         )
-      if (frozenFunds) expect(route).toBeDefined()
+      if (frozenHeld) expect(route).toBeDefined()
       const sourceBalance = () =>
         publicClient.readContract({
           address: d.testToken,
           abi: erc20Abi,
           functionName: "balanceOf",
-          args: [frozenFunds!.tuple.portal as Hex],
+          args: [frozenHeld!.tuple.portal as Hex],
         })
-      const sourceBefore = frozenFunds && (await sourceBalance())
+      const sourceBefore = frozenHeld && (await sourceBalance())
       let sourceOptions: MetadataMigrationSourceOptions | undefined
       if (v5Source) {
         expect(await v5Source.portal.isFrozen()).toBe(true)
@@ -426,6 +438,99 @@ describe("metadata migration through the real relayer", () => {
         await restarted.load()
         return restarted
       }
+      // The account's deposit address, published through its registered rail as the wallet's own are.
+      const deposits = {
+        ...context,
+        node: wallet.node,
+        recipient: user.getAddress(),
+        recoveryAccount: owner,
+      }
+      const publishDeposit = async () => {
+        const resolved = await resolveMigrationDeposit(deposits, 2, 3)
+        const innerCalls = await migrationDepositCalls(deposits, resolved)
+        await wallet.sendTx(await buildClaimSponsorPayload({ ...registered, innerCalls }), {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [user.getAddress()],
+          fee: claimFpcSponsoredFee(registeredRail.policy, innerCalls),
+        })
+        return resolved.sipaAddress
+      }
+      // The user's own L1 wallet, which withdraws in place of the upgrade and pays its gas.
+      const ownWallet = createWalletClient({
+        chain: foundry,
+        transport: http(L1_URL),
+        account: privateKeyToAccount(generatePrivateKey()),
+      })
+      const tokenBalance = (address: Hex) =>
+        publicClient.readContract({
+          address: d.testToken,
+          abi: erc20Abi,
+          functionName: "balanceOf",
+          args: [address],
+        })
+      if (mode === "withdrawn") {
+        await publicClient.request({
+          method: "anvil_setBalance" as never,
+          params: [ownWallet.account.address, toHex(10n ** 18n)] as never,
+        })
+        const { runtime } = await createLocalMetadataMigrationSource({
+          ...sourceOptions!,
+          teeSigner: frozenSource!.signer,
+          depositDescriptors: async () => frozenSource!.descriptors,
+          // The source opens only beside the destination's migration feature, which a refund to an
+          // address does not use.
+          destinationDeployment: feature!.deployment,
+          withdrawal: true,
+          tipRecipient: ownWallet.account.address,
+        })
+        const ids: string[] = []
+        for (let fresh = true; ; fresh = false) {
+          const next = await nextFrozenSelfRefund(runtime, ownWallet.account.address, { fresh })
+          if (!next.refund) {
+            expect(next).toEqual({ remaining: 0n, waiting: 0n })
+            break
+          }
+          // The plain executor pays the deployment's subsidy to the relayer payload's address.
+          const { args } = decodeFunctionData({ abi: OxidePortalAbi, data: next.refund.data })
+          expect((args[0] as { relayerPayload: Hex }).relayerPayload).toBe(
+            ownWallet.account.address.toLowerCase(),
+          )
+          // Buffered as the wallet's L1 channel does: an estimate runs at gas price 0, where the
+          // subsidy skips its paid branch.
+          const estimate = await publicClient.estimateGas({
+            account: ownWallet.account,
+            to: next.refund.to,
+            data: next.refund.data,
+          })
+          const hash = await ownWallet.sendTransaction({
+            to: next.refund.to,
+            data: next.refund.data,
+            gas: (estimate * 120n + 99n) / 100n,
+          })
+          expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe("success")
+          ids.push(...next.refund.ids)
+        }
+        expect(await tokenBalance(ownWallet.account.address)).toBe(frozenSource!.total)
+        expect(sourceBefore! - (await sourceBalance())).toBe(frozenSource!.total)
+        for (const id of ids)
+          expect(await frozenSource!.portal.isRefundNullifierSpent(Fr.fromString(id))).toBe(true)
+        // The wallet's old-version scan finds nothing left, so it offers no upgrade or withdrawal of
+        // the refunded funds.
+        expect(
+          await frozenSourceSummary({
+            client: publicClient,
+            wallet: sourceChain?.wallet ?? wallet,
+            account: sourceUser ?? user,
+            tuple: frozenSource!.tuple,
+            depositDescriptors: async () => frozenSource!.descriptors,
+          }),
+        ).toEqual({ notes: 0n, links: 0n, deposits: 0, waiting: 0, waitingAmount: 0n })
+        // A deposit waits for the upgrade: the record still names the old version, and the account
+        // has no subscription on the destination ClaimFPC to publish its deposit address with.
+        expect(await service.needsMigration()).toBe(true)
+        await expect(publishDeposit()).rejects.toThrow("No active subscription for this rail")
+      }
       relayer = await MigrationRelayer.start({
         deployment: {
           label: "destination",
@@ -485,6 +590,7 @@ describe("metadata migration through the real relayer", () => {
       expect(controller.getSnapshot()).toMatchObject({ phase: "done", allowance: "registered" })
       // The registration run moved nothing and charged nothing.
       expect(await sandbox.tokenService.getBalance(user)).toBe(0n)
+      if (mode === "withdrawn") expect(await service.needsMigration()).toBe(false)
       if (frozenFunds) {
         // The frozen source moves after the registration, funds only: each batch is a refund the
         // migration executor deposits straight into the destination portal, with no tip and no SIPA.
@@ -644,23 +750,33 @@ describe("metadata migration through the real relayer", () => {
         }
       }
       // A further transaction through the registered rail proves the recurring allowance.
-      const deposits = {
-        ...context,
-        node: wallet.node,
-        recipient: user.getAddress(),
-        recoveryAccount: owner,
-      }
-      const innerCalls = await migrationDepositCalls(
-        deposits,
-        await resolveMigrationDeposit(deposits, 2, 3),
-      )
-      await wallet.sendTx(await buildClaimSponsorPayload({ ...registered, innerCalls }), {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [user.getAddress()],
-        fee: claimFpcSponsoredFee(registeredRail.policy, innerCalls),
-      })
+      const sipa = await publishDeposit()
       expect((await service.observe(controller.getSnapshot()!)).recurringSponsorship).toBe(true)
+      if (mode === "withdrawn") {
+        // The re-deposit: the user's L1 wallet sends what it withdrew to the account's deposit address.
+        const hash = await ownWallet.writeContract({
+          address: d.testToken,
+          abi: erc20Abi,
+          functionName: "transfer",
+          args: [sipa, frozenSource!.total],
+        })
+        expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe("success")
+        await until(async () => {
+          if (await context.received(sipa)) return true
+          // Blocks that take in the sweep's L1-to-L2 message.
+          await debug.warpL2TimeAtLeastBy(1).catch(() => {})
+          return undefined
+        }, 600_000)
+        const [, sweepTip, beneficiaryFee] = await publicClient.readContract({
+          address: sipa,
+          abi: SIPAAbi,
+          functionName: "route",
+          args: [d.testToken],
+        })
+        expect(await sandbox.tokenService.getBalance(user)).toBe(
+          frozenSource!.total - sweepTip - beneficiaryFee,
+        )
+      }
     },
   )
 })
