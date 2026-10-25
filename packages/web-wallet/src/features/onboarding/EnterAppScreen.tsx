@@ -456,15 +456,17 @@ export function EnterAppScreen() {
       cancelled = true
     }
   }, [config.rpId, start])
+  // This rollup's remembered rows, one per wallet; `avoid` hides the failed key's record first.
+  const ownRows = () =>
+    oneRowPerWallet(
+      listUsertagCandidates(config.rpId).filter((c) => c.credentialId !== avoid),
+      (c) => walletKeysFor(config.rpId, c.credentialId)?.length ?? 1,
+    )
   // The accounts this browser remembers, re-read whenever the screen shows.
   const candidates = useMemo(
     () => {
       const seen = new Set<string>()
-      const own = oneRowPerWallet(
-        listUsertagCandidates(config.rpId).filter((c) => c.credentialId !== avoid),
-        (c) => walletKeysFor(config.rpId, c.credentialId)?.length ?? 1,
-      )
-      return [...own, ...retired].filter(
+      return [...ownRows(), ...retired].filter(
         (c) => c.credentialId !== avoid && !seen.has(c.credentialId) && !!seen.add(c.credentialId),
       )
     },
@@ -1391,8 +1393,12 @@ export function EnterAppScreen() {
     if (!walletReady || mock) return
     if (chooser || pick) {
       activateStart(true)
-      const row = pick
+      // The picked record's wallet, as the row the screen shows for it.
+      const picked = pick
         ? listUsertagCandidates(config.rpId).find((c) => c.credentialId === pick)
+        : undefined
+      const row = picked
+        ? ownRows().find((c) => c.l2Address.toLowerCase() === picked.l2Address.toLowerCase())
         : undefined
       const keys = row ? walletKeysFor(config.rpId, row.credentialId) : undefined
       if (row && keys && keys.length > 1) openRowKeys(row, keys)

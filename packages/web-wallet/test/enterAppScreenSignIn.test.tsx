@@ -1197,6 +1197,32 @@ describe("the key choice", () => {
     expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
   })
 
+  it("?pick opens the wallet's shown row when the picked record is not the one the list keeps", async () => {
+    // A third key: the sign-up key's record names two, a later backup's names all three.
+    remember("cred-alice", "alice")
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    const third = "ef".repeat(64)
+    map.entries["cred-alice"].passkeySet = [KEYS[0]!.pubkeyHex, SPARE.pubkeyHex]
+    map.entries["cred-third"] = {
+      credentialId: "cred-third",
+      rpId: "localhost",
+      l2Address: L2,
+      pubkey: third,
+      isMskRoot: false,
+      backup: { account: ACCOUNT, envelope: `0x${"00".repeat(62)}` },
+      passkeySet: [KEYS[0]!.pubkeyHex, SPARE.pubkeyHex, third],
+      usertag: "alice",
+      createdAt: 3,
+    }
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    h.lookup.mockReturnValueOnce(new Promise(() => {}))
+    await render("/enter?pick=cred-alice")
+    expect(container.querySelectorAll('[data-testid="sign-in-account"]')).toHaveLength(1)
+    // The kept row is open; its unrecorded key is being read from the chain.
+    expect(byTestId("row-keys")?.dataset.reading).toBe("true")
+    expect(h.lookup).toHaveBeenCalledWith("alice", expect.anything())
+  })
+
   it("a ?pick entry that switched accounts reloads without pick, so the next document enters from the cache", async () => {
     const assign = vi.fn()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })

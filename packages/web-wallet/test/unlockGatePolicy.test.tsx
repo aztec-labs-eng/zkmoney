@@ -326,6 +326,27 @@ describe("UnlockGate", () => {
       expect(h.assign).toHaveBeenCalledWith("/enter?pick=cred")
     })
 
+    it("a wallet of three keys, one without a record here, offers another passkey by /enter", async () => {
+      const map = {
+        version: 1,
+        entries: {
+          cred: {
+            credentialId: "cred",
+            rpId: "localhost",
+            l2Address: "0xabc",
+            pubkey: ROOT,
+            isMskRoot: true,
+            passkeySet: [ROOT, SPARE, "cc".repeat(64)],
+          },
+        },
+      }
+      walletStorage.setItem("obsidion.obsidion_web_passkey_identity_map", JSON.stringify(map))
+      h.wallet = new FakeWallet()
+      await render()
+      expect(otherKey()?.textContent).toBe("Use another passkey")
+      expect(byTestId("unlock-keys")).toBeNull()
+    })
+
     it("a one-key wallet offers no other key", async () => {
       h.wallet = new FakeWallet()
       await render()

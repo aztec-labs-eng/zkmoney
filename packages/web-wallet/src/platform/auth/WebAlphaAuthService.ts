@@ -497,7 +497,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private async keyTransports(
     credentialId: string,
   ): Promise<{ transports: readonly string[]; inferred: boolean } | undefined> {
-    const record = await this.identityMap.get(credentialId)
+    return this.keyTransportsOf(credentialId, await this.identityMap.get(credentialId))
+  }
+
+  /** `keyTransports` over a record already read. */
+  private keyTransportsOf(
+    credentialId: string,
+    record: RecoveryMetadata | undefined,
+  ): { transports: readonly string[]; inferred: boolean } | undefined {
     if (record?.transports) {
       return isPhysicalOnly(record.transports)
         ? { transports: record.transports, inferred: false }
@@ -509,17 +516,24 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return transports ? { transports, inferred: true } : undefined
   }
 
-  /** Whether this browser knows the credential to be a hardware key; a synced passkey, and a
-   *  credential it never saw, are not. */
-  private async knownSecurityKey(credentialId: string): Promise<boolean> {
-    return (await this.keyTransports(credentialId)) !== undefined
-  }
-
-  /** What steers a chosen key's prompt: the transports this browser recorded or inferred for it. */
-  private async chosenKey(credentialId: string): Promise<{ transports?: readonly string[] }> {
+  /**
+   * What steers a prompt named to one credential, from one read of its record: its creation list,
+   * whether this browser knows it to be a hardware key (a synced passkey, and a credential it never
+   * saw, are not), and, when the user chose it, the transports recorded or inferred for it.
+   */
+  private async reachOf(credentialId: string): Promise<{
+    transports?: readonly string[]
+    securityKey: boolean
+    chosen: { transports?: readonly string[] }
+  }> {
     const record = await this.identityMap.get(credentialId)
-    const transports = record?.transports ?? (await this.keyTransports(credentialId))?.transports
-    return transports ? { transports } : {}
+    const key = this.keyTransportsOf(credentialId, record)
+    const chosen = record?.transports ?? key?.transports
+    return {
+      transports: record?.transports,
+      securityKey: key !== undefined,
+      chosen: chosen ? { transports: chosen } : {},
+    }
   }
 
   /** Steering for a signature: the sheet opens on the hardware key a credential is known to be. */
@@ -968,14 +982,34 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
     if (
       snapshot?.kind !== "webauthn" ||
-      snapshot.credentialId !== cache.credentialId ||
-      !sameHex(snapshot.pubkey, record.pubkey) ||
       !sameHex(derived, record.l2Address) ||
-      !sameHex(derived, snapshot.address)
+      !sameHex(derived, snapshot.address) ||
+      !(await this.signsForWallet(snapshot, cache.credentialId, record))
     ) {
       return { kind: "invalid" }
     }
     return { kind: "valid", msk, record }
+  }
+
+  /**
+   * Whether the stored account's signer is the cached credential, or another key of its wallet this
+   * browser holds an opening record for. An unlock with another key commits the session before it
+   * rewrites the stored signer, so a failed rewrite must not cost that session.
+   */
+  private async signsForWallet(
+    signer: { credentialId: string; pubkey: string },
+    credentialId: string,
+    record: RecoveryMetadata,
+  ): Promise<boolean> {
+    if (signer.credentialId === credentialId) return sameHex(signer.pubkey, record.pubkey)
+    const other = await this.identityMap.get(signer.credentialId)
+    return (
+      !!other &&
+      opensWallet(other) &&
+      sameHex(other.pubkey, signer.pubkey) &&
+      other.l2Address === record.l2Address &&
+      memberOf(setOf(record), other.pubkey)
+    )
   }
 
   async getDerivedKey(domain: string): Promise<Uint8Array> {
@@ -1422,8 +1456,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
         signal?.throwIfAborted()
         throw new SessionChangedError()
       }
-      // The next restore proves the cache against the stored signer, so it moves with the session.
-      // Already committed: a failed write costs the next reload its cache, never a wrong signer.
+      // The stored signer follows the session. Already committed: if this write fails, the restore
+      // still accepts the stored key as another of the wallet's.
       if (credentialId !== sessionId) {
         await withSessionLock(async () => {
           if (this.sessionHeld(committed)) await this.writeSigner?.(credentialId, record.pubkey)
@@ -1526,17 +1560,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
       : asked?.credentialId ?? (await this.identityMap.getOpeningRecord())?.credentialId
     // The record for that credential, when this browser holds one: what it says about reaching the
     // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
-    const known = rootId ? await this.identityMap.get(rootId) : undefined
+    const reach = rootId ? await this.reachOf(rootId) : undefined
     const assertion = await this.assertForRecovery(
       posture,
       randomChallenge(),
       rootId ? [rootId] : undefined,
-      known?.transports,
-      rootId ? await this.knownSecurityKey(rootId) : false,
+      reach?.transports,
+      reach?.securityKey ?? false,
       asked?.signal,
       asked?.own,
       asked?.phone,
-      rootId && asked?.chosen ? await this.chosenKey(rootId) : undefined,
+      asked?.chosen ? reach?.chosen : undefined,
     )
     // The sheet was held to the named credential; an answer from any other is not the session's.
     if (rootId && assertion.credentialId !== rootId) throw new Error(UNASKED_PASSKEY_MESSAGE)
@@ -1655,17 +1689,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const named = chosen !== undefined ? [chosen] : rawIds
     // Steering from this browser's record applies when exactly one credential is named.
     const pinned = named.length === 1 ? named[0] : undefined
-    const known = pinned ? await this.identityMap.get(pinned) : undefined
+    const reach = pinned ? await this.reachOf(pinned) : undefined
     const assertion = await this.assertForRecovery(
       posture,
       randomChallenge(),
       named.length > 0 ? named : undefined,
-      known?.transports,
-      pinned ? await this.knownSecurityKey(pinned) : false,
+      reach?.transports,
+      reach?.securityKey ?? false,
       hint.signal,
       hint.own,
       hint.phone,
-      chosen !== undefined ? await this.chosenKey(chosen) : undefined,
+      chosen !== undefined ? reach?.chosen : undefined,
     )
     if (chosen !== undefined && assertion.credentialId !== chosen) {
       throw new Error(UNASKED_PASSKEY_MESSAGE)

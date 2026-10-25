@@ -99,7 +99,7 @@ async function readStoredAccount(): Promise<StoredAccountSnapshot | null> {
 }
 
 /** Names `credentialId` as the stored account's signer, at the address it already holds. */
-async function writeStoredSigner(credentialId: string, pubkey: string): Promise<void> {
+export async function writeStoredSigner(credentialId: string, pubkey: string): Promise<void> {
   const accounts = AccountStorage.get()
   const account = await accounts.getAccount()
   if (account?.signKeyConfig.type !== AUTH_TYPE.WEB_AUTHN) return

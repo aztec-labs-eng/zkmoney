@@ -91,15 +91,15 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
   const { busy, run } = useAsyncAction()
-  const [refusal, setRefusal] = useState<RouteRefusal>()
+  // `asked`: the key the refused unlock asked for, when the user chose one; its retries ask it again.
+  const [refusal, setRefusal] = useState<RouteRefusal & { asked?: string }>()
   const [toEnter, setToEnter] = useState(false)
   // The key was recovered but front-core could not install the account; its reason is shown.
   const [installFailed, setInstallFailed] = useState(false)
   const attempt = useRef<AbortController | undefined>(undefined)
   const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
-  // Whether the last unlock was steered to the phone, and the key it asked for, so its retry is too.
+  // Whether the last unlock was steered to the phone, so its retry is too.
   const phoneRef = useRef(false)
-  const keyRef = useRef<string | undefined>(undefined)
 
   // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
   useEffect(
@@ -123,8 +123,8 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     // A phone attempt that ends with nothing offered goes back to the card it came from.
     const cameFrom = phone ? refusal : undefined
     phoneRef.current = phone
-    keyRef.current = key
     setRefusal(undefined)
+    const refuse = (card: RouteRefusal) => setRefusal({ ...card, ...(key ? { asked: key } : {}) })
     setInstallFailed(false)
     // A newer tap supersedes the attempt behind any open prompt: its abort tears that prompt down
     // and lets the service start a fresh flight rather than a second, competing one.
@@ -170,7 +170,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         if (verdict) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
           const mac = currentMacCopyMayBeWrong(observedOf(e))
-          setRefusal({
+          refuse({
             name: STORED_ADDRESS_MISMATCH,
             message: "",
             verdict,
@@ -182,14 +182,14 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         // A backup record's envelope did not open, or the policy refused: the card by name.
         if (isPasskeyPolicyError(e) || (e instanceof Error && e.name === BACKUP_ENVELOPE)) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
-          setRefusal({ name: e.name, message: e.message })
+          refuse({ name: e.name, message: e.message })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.
         const unusable = inAppBrowserRefusal(e)
         if (unusable) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
-          setRefusal({ ...unusable, cause: e })
+          refuse({ ...unusable, cause: e })
           return
         }
         throw e
@@ -227,8 +227,8 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     }, "identity:choose-passkey")
   }
 
-  // The credential the failed unlock asked for: the session's, or the key the user chose.
-  const failed = keyRef.current ?? credentialId ?? undefined
+  // The credential the refused unlock asked for: the key the user chose, else the session's.
+  const failed = refusal?.asked ?? credentialId ?? undefined
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
   const avoid = refusal?.macPhone ? failed : undefined
   const others = credentialId ? otherKeys(getConfig().rpId, credentialId) : []
@@ -274,14 +274,14 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         <PasskeyRefusal
           error={refusal}
           verdict={refusal.verdict}
-          onRetry={() => unlock(phoneRef.current, keyRef.current)}
+          onRetry={() => unlock(phoneRef.current, refusal.asked)}
           busy={busy}
           // The certain wrong key: this copy would answer again, so the way on is another device.
           primary={
             refusal.macPhone
               ? {
                   title: PHONE_STEPS_COPY.noPhone.back,
-                  onClick: () => unlock(true, keyRef.current),
+                  onClick: () => unlock(true, refusal.asked),
                   testId: "unlock-phone",
                 }
               : refusal.verdict === "wrong-key"

@@ -3413,6 +3413,113 @@ describe("WebAlphaAuthService a chosen key", () => {
     }
   })
 
+  /** A phone service holding a two-key wallet's records, its session committed under the sign-up key. */
+  async function twoKeySession() {
+    const made = phone()
+    const { service, ceremony } = made
+    const root = await service.createPasskey("@alice")
+    const backup = await service.createPasskey("@alice")
+    const passkeys = [root.pubkey, backup.pubkey]
+    const envelope = await sealFor(ceremony, backup, root.secretKey, "second")
+    await service.recordRecoveryMetadata({
+      credentialId: root.credentialId,
+      l2Address: ADDR,
+      pubkey: root.pubkey,
+      prfSlot: root.prfSlot,
+      isMskRoot: true,
+      passkeySet: passkeys,
+    })
+    await service.recordRecoveryMetadata({
+      credentialId: backup.credentialId,
+      l2Address: ADDR,
+      pubkey: backup.pubkey,
+      prfSlot: "second",
+      isMskRoot: false,
+      backup: { account: ACCOUNT, envelope: hex(envelope) },
+      passkeySet: passkeys,
+    })
+    await service.commitSecret({
+      secretKey: root.secretKey,
+      authProvider: service.providerFor({
+        credentialId: root.credentialId,
+        pubkeyHex: root.pubkey,
+        passkeys,
+      }),
+    })
+    const reload = (signer: { credentialId: string; pubkey: string }) => {
+      const fresh = new WebAlphaAuthService({
+        storage: made.storage,
+        rpId: "localhost",
+        ceremony,
+        posture: () => "phone",
+      })
+      fresh.setAddressDeriver(deriveFor(root, ADDR, passkeys))
+      fresh.setAccountReader(async () => ({ kind: "webauthn" as const, ...signer, address: ADDR }))
+      return fresh
+    }
+    return { ...made, root, backup, passkeys, reload }
+  }
+
+  it("a reload after a backup unlock whose signer rewrite never landed still restores from the cache", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony, root, backup, passkeys, reload } = await twoKeySession()
+      service.clear()
+      // No writer: the stored account still names the sign-up key.
+      await service.unlock(deriveFor(root, ADDR, passkeys), { credentialId: backup.credentialId })
+      expect(getActiveCredentialId()).toBe(backup.credentialId)
+      const asked = ceremony.assertRequests.length
+      const fresh = reload({ credentialId: root.credentialId, pubkey: root.pubkey })
+      expect((await fresh.getSecretKey())?.toString()).toBe(root.secretKey.toString())
+      expect(ceremony.assertRequests.length).toBe(asked)
+      expect(getActiveCredentialId()).toBe(backup.credentialId)
+    } finally {
+      restore()
+    }
+  })
+
+  it("a stored signer that is a recorded key of another wallet still fails the restore", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, reload } = await twoKeySession()
+      const bob = await service.createPasskey("@bob")
+      await record(service, bob, "0xbob")
+      // The sign-up key's record names a key the cache's record does not.
+      const stranger = reload({ credentialId: bob.credentialId, pubkey: bob.pubkey })
+      expect(await stranger.getSecretKey()).toBeUndefined()
+      expect(getActiveStorageId()).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it("a commit marks the key that opened the wallet; one that did not land marks nothing", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, storage } = phone()
+      const created = await service.createPasskey("@alice")
+      await record(service, created, ADDR)
+      const map = new WebPasskeyIdentityMap(storage, "localhost")
+      const usedAt = async () =>
+        ((await map.get(created.credentialId)) as { usedAt?: number }).usedAt
+      expect(
+        await service.commitSecret(
+          { secretKey: created.secretKey, authProvider: created.authProvider },
+          () => false,
+        ),
+      ).toBe(false)
+      await flush()
+      expect(await usedAt()).toBeUndefined()
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      await vi.waitFor(async () => expect(await usedAt()).toBeTypeOf("number"))
+    } finally {
+      restore()
+    }
+  })
+
   it("unlock refuses a key this browser holds no record of for the session's wallet, before any prompt", async () => {
     const restore = stubLocalStorage()
     try {
