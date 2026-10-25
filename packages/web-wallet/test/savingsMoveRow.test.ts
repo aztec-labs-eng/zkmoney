@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest"
-import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
+import { afterEach, describe, expect, it } from "vitest"
+import {
+  setActiveNetworkId,
+  type SavingsMoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import {
   isSavingsMoveSettled,
   recoveredTo,
@@ -79,6 +83,19 @@ describe("savingsEtaCopy", () => {
 })
 
 describe("savingsMoveStatus", () => {
+  afterEach(() => setActiveNetworkId(undefined))
+
+  it("ends a move an old version closed before it finished, as one that needs recovery", () => {
+    setActiveNetworkId("0xNEW")
+    const old = { ...burn("done"), networkId: "0xold" } as WithdrawalRecord
+    expect(savingsMoveStatus(move(), old)).toBe("Needs recovery")
+    expect(isSavingsMoveSettled(move(), old)).toBe(true)
+    // This version's own moves, and an old move that finished, keep their states.
+    expect(savingsMoveStatus(move(), { ...old, networkId: "0xnew" })).toBe("Moving to Savings")
+    const claimed = move({ deposit: { inboxIndex: "1", amount: "1", claimed: true } })
+    expect(savingsMoveStatus(claimed, old)).toBeUndefined()
+  })
+
   it("ends a move whose escrow's DAI was recovered, and says where it went", () => {
     const recovered = move({
       recovered: { to: "0x1234000000000000000000000000000000abcd", txHashes: ["0x01"] },

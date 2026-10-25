@@ -1,7 +1,11 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
+import {
+  setActiveNetworkId,
+  type SavingsMoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
@@ -37,6 +41,10 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node", l1ChainId: 31337 }),
 }))
 vi.mock("../src/features/operations/TabLine", () => ({ TabLine: () => null }))
+const sources = vi.hoisted(() => ({ list: [] as { savings: boolean }[] }))
+vi.mock("../src/features/migration/oldVersionWithdraw", () => ({
+  useWithdrawableSources: () => sources.list,
+}))
 import { SavingsMoveDetailModal } from "../src/features/savings/SavingsMoveDetailModal"
 import { SavingsMoveRow } from "../src/features/savings/SavingsMoveRow"
 
@@ -71,6 +79,37 @@ afterEach(() => {
 })
 
 describe("SavingsMoveDetailModal", () => {
+  it("says an old version closed before the move finished, and offers Withdraw only where it returns Savings", () => {
+    setActiveNetworkId("0xnew")
+    const onWithdraw = vi.fn()
+    const old = { ...burn("done"), networkId: "0xold" } as WithdrawalRecord
+    const render = () =>
+      act(() =>
+        root.render(
+          <SavingsMoveDetailModal
+            move={move()}
+            burn={old}
+            onWithdraw={onWithdraw}
+            onClose={() => {}}
+          />,
+        ),
+      )
+    render()
+    expect(host.textContent).toContain("Didn't finish")
+    expect(host.textContent).toContain("This version can't return them yet.")
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Withdraw")
+
+    sources.list = [{ savings: true }]
+    render()
+    expect(host.textContent).toContain("Withdraw sends them to an Ethereum address.")
+    act(() =>
+      [...host.querySelectorAll("button")].find((b) => b.textContent === "Withdraw")!.click(),
+    )
+    expect(onWithdraw).toHaveBeenCalled()
+    sources.list = []
+    setActiveNetworkId(undefined)
+  })
+
   it("shows a recovered move as finished: where it went and the recovery tx, no wait and no check", () => {
     const onCheckAgain = vi.fn()
     act(() =>

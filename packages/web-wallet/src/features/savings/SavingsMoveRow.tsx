@@ -1,5 +1,6 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
+  getActiveNetworkId,
   savingsMoveBasis,
   savingsMoveLabel,
   savingsValue,
@@ -17,9 +18,28 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
   savings: { in: "From Main Account", out: "To Main Account" },
 }
 
-/** Whether the move has its outcome: claimed, recovered from its escrow, or a burn that failed. */
+/**
+ * A move begun on an old version that had not finished when that version closed. It can't finish on
+ * this version: its funds stay on the old one.
+ */
+export function isStrandedSavingsMove(move: SavingsMoveRecord, burn?: WithdrawalRecord): boolean {
+  const network = getActiveNetworkId()
+  return (
+    !!burn?.networkId &&
+    !!network &&
+    burn.networkId.toLowerCase() !== network.toLowerCase() &&
+    burn.phase !== "failed" &&
+    !move.recovered &&
+    !move.deposit?.claimed
+  )
+}
+
+/** Whether the move has its outcome: claimed, recovered, a burn that failed, or stranded on an old version. */
 export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
-  !!move.deposit?.claimed || !!move.recovered || burn?.phase === "failed"
+  !!move.deposit?.claimed ||
+  !!move.recovered ||
+  burn?.phase === "failed" ||
+  isStrandedSavingsMove(move, burn)
 
 /**
  * One state from submit until the destination claims the deposit, like a deposit's row; nothing
@@ -32,6 +52,7 @@ export function savingsMoveStatus(
   if (burn?.phase === "failed") return "Failed"
   if (move.recovered) return "Recovered"
   if (move.deposit?.claimed) return undefined
+  if (isStrandedSavingsMove(move, burn)) return "Needs recovery"
   return savingsMoveLabel(move.direction)
 }
 

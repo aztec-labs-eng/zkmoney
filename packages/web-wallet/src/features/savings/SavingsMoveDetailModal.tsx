@@ -20,6 +20,7 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
 import { TabLine } from "../operations/TabLine"
+import { useWithdrawableSources } from "../migration/oldVersionWithdraw"
 import { recoveredTo, savingsMoveFigure, savingsMoveStatus } from "./SavingsMoveRow"
 import { savingsEtaCopy } from "./savingsMoveTiming"
 
@@ -31,6 +32,7 @@ function moveStatus(
   const status = savingsMoveStatus(move, burn)
   if (status === "Failed") return { label: "Failed", badge: "failed" }
   if (status === "Recovered") return { label: "Recovered", badge: "cancelled" }
+  if (status === "Needs recovery") return { label: "Didn't finish", badge: "failed" }
   if (status === undefined) return { label: "Credited", badge: "awaitingClaim" }
   return { label: savingsMoveLabel(move.direction), badge: "pending" }
 }
@@ -76,6 +78,7 @@ export function SavingsMoveDetailModal({
   eta,
   onCheckAgain,
   exit,
+  onWithdraw,
   onClose,
 }: {
   move: SavingsMoveRecord
@@ -88,6 +91,8 @@ export function SavingsMoveDetailModal({
   onCheckAgain?: () => void
   /** The withdrawal sheet's exit for a burn the relayer has not released: finalize it by hand. */
   exit?: { title: string; onStart: () => void }
+  /** Opens Withdraw, for a move an old version closed before it finished. */
+  onWithdraw?: () => void
   onClose: () => void
 }) {
   const config = getConfig()
@@ -112,6 +117,10 @@ export function SavingsMoveDetailModal({
   const escrowUrl = l1AddressUrl(move.escrow)
   // Once the burn is out, what remains is the settle pass: its last check and a way to run it now.
   const crediting = status.badge === "pending" && burn?.phase === "done"
+  const stranded = savingsMoveStatus(move, burn) === "Needs recovery"
+  // Withdraw returns old Savings only where this version reads that Savings deployment.
+  const savingsWithdrawable = useWithdrawableSources().some((source) => source.savings)
+  const withdrawable = !!onWithdraw && savingsWithdrawable
   return (
     <Modal
       variant="create"
@@ -194,6 +203,15 @@ export function SavingsMoveDetailModal({
         )}
       </div>
       {move.recovered && <p className="ww-sheet__note">{recoveredTo(move)}.</p>}
+      {stranded && (
+        <p className="ww-sheet__note ww-sheet__note--check">
+          The old version closed before this move finished, so it can&apos;t finish here. The funds
+          stay on the old version.{" "}
+          {withdrawable
+            ? "Withdraw sends them to an Ethereum address."
+            : "This version can't return them yet."}
+        </p>
+      )}
 
       {crediting && move.lastCheck && (
         <p className="ww-sheet__note ww-sheet__note--check">
@@ -210,6 +228,7 @@ export function SavingsMoveDetailModal({
         <PrimaryGradientButton title="Check again" onClick={onCheckAgain} />
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
+      {stranded && withdrawable && <PrimaryGradientButton title="Withdraw" onClick={onWithdraw} />}
     </Modal>
   )
 }
