@@ -19,12 +19,16 @@ import {
   type SummaryRow,
 } from "../withdraw/withdrawFlow"
 import badge from "../../assets/migration/upgrade-done-badge.webp"
+import arrowPath from "../../assets/migration/arrow-path-28.svg"
 import arrowUp14 from "../../assets/migration/arrow-up-14.svg"
 import arrowUp16 from "../../assets/migration/arrow-up-16.svg"
 import bolt14 from "../../assets/migration/bolt-14.svg"
 import bolt16 from "../../assets/migration/bolt-16.svg"
 import infoCircle from "../../assets/migration/info-circle-16.svg"
 import questionCircle from "../../assets/migration/question-circle-12.svg"
+import checkCircle from "../../assets/withdraw/check-circle-16.svg"
+import triangleDanger from "../../assets/withdraw/triangle-danger.svg"
+import triangleWarn from "../../assets/withdraw/triangle-warn.svg"
 import "./upgradeFlow.css"
 
 const step = (n: number) => `UPGRADE · STEP ${n} OF 3`
@@ -45,13 +49,18 @@ const usd = (amount: bigint | undefined) => (amount === undefined ? "…" : usdA
 const total = ({ main, savings }: UpgradeBalance) =>
   main === undefined ? undefined : main + (savings ?? 0n)
 
-function BalanceCard(props: { balance: UpgradeBalance; note?: string; tone?: "done" }) {
+function BalanceCard(props: {
+  balance: UpgradeBalance
+  label?: string
+  note?: string
+  tone?: "done"
+}) {
   const sum = total(props.balance)
   const [whole, cents] = sum === undefined ? ["…"] : usdAtomicFloor(sum).split(".")
   return (
     <div className="ww-up__balance" data-tone={props.tone}>
       <div className="ww-up__total">
-        <span>Your balance</span>
+        <span>{props.label ?? "Your balance"}</span>
         <b>
           {whole}
           {cents && <small>.{cents}</small>}
@@ -473,6 +482,107 @@ export function UpgradeDone(props: { balance: UpgradeBalance; onClose: () => voi
           <span>NOW UNLOCKED</span>
           <Pills small />
         </div>
+      </div>
+    </WithdrawFrame>
+  )
+}
+
+const glyph = (src: string) => <img src={src} alt="" width={28} height={28} />
+
+/** S1: the user left while the run proved, so nothing moved. */
+export function UpgradeLeft(props: {
+  balance: UpgradeBalance
+  onStart: () => void
+  onWithdraw: () => void
+}) {
+  return (
+    <WithdrawFrame
+      hero={glyph(arrowPath)}
+      heroTone="warn"
+      title="Your upgrade didn't finish"
+      lead="You left before it was ready, so nothing moved. Start again. It takes about 5 minutes."
+      footer={
+        <>
+          <Primary title="Start again" onClick={props.onStart} />
+          <Tertiary onClick={props.onWithdraw}>Withdraw funds instead</Tertiary>
+        </>
+      }
+    >
+      <div className="ww-up__done">
+        <BalanceCard balance={props.balance} label="Your balance, unchanged" tone="done" />
+        <ul className="ww-wf__card ww-up__facts">
+          {[
+            "Nothing left your wallet",
+            "Same balance, same tag",
+            "Keep zk.money open until step 3",
+          ].map((fact) => (
+            <li key={fact}>
+              <img src={checkCircle} alt="" width={18} height={18} />
+              {fact}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </WithdrawFrame>
+  )
+}
+
+/** S2: funds left the old wallet, and a later step stopped. */
+export function UpgradeFinish(props: {
+  moving?: bigint
+  onResume: () => void
+  onHelp: () => void
+}) {
+  return (
+    <WithdrawFrame
+      layout="single"
+      hero={glyph(triangleWarn)}
+      heroTone="warn"
+      title="Finish your upgrade"
+      lead="Your funds left the old wallet but the last step did not complete. They are safe. Resume to finish."
+      footer={
+        <>
+          <Primary title="Resume" onClick={props.onResume} />
+          <Tertiary onClick={props.onHelp}>Get help</Tertiary>
+        </>
+      }
+    >
+      <div className="ww-up__stopped">
+        <Steps
+          head={["Moving", usd(props.moving)]}
+          steps={[
+            { state: "done", label: "Withdraw from old wallet", detail: "Done" },
+            { state: "failed", label: "Deposit to new wallet", detail: "Did not complete" },
+            { state: "todo", label: "Update your account" },
+          ]}
+        />
+      </div>
+    </WithdrawFrame>
+  )
+}
+
+/** S3: the run stopped before anything moved, on a cause the user may not clear. */
+export function UpgradeError(props: {
+  reason: string
+  onRetry: () => void
+  onSupport: () => void
+}) {
+  return (
+    <WithdrawFrame
+      layout="single"
+      hero={glyph(triangleDanger)}
+      heroTone="danger"
+      title="Something went wrong"
+      lead="The upgrade did not complete. Nothing moved and your balance is safe."
+      footer={
+        <>
+          <Primary title="Retry" onClick={props.onRetry} />
+          <Tertiary onClick={props.onSupport}>Contact support</Tertiary>
+        </>
+      }
+    >
+      <div className="ww-up__stopped">
+        <Summary rows={[{ label: "What happened", value: props.reason }]} />
       </div>
     </WithdrawFrame>
   )

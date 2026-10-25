@@ -98,10 +98,14 @@ import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from ".
 import {
   UpgradeChoose,
   UpgradeDone,
+  UpgradeError,
+  UpgradeFinish,
+  UpgradeLeft,
   UpgradeMoving,
   UpgradePreparing,
   UpgradeSign,
 } from "./upgradeFlow"
+import { BugReportModal } from "../../ui/FeedbackModals"
 import { useBackGuard, type StepState } from "../withdraw/withdrawFlow"
 import {
   actionUpgradeTitle,
@@ -110,7 +114,9 @@ import {
   finishingCopy,
   followingLead,
   offerCopy,
+  reopenScreen,
   upgradePhaseText,
+  upgradeStopReason,
   upgradeStopText,
 } from "./upgradeCopy"
 import "./migration.css"
@@ -158,6 +164,8 @@ const RUN_NOTIFICATION_ID = "migration:run"
 const CHOOSE_SHOWN_KEY = "zkm:upgrade-choose-shown"
 /** Set once 4 has shown for a run carried on from a reload, in this browser session. */
 const MOVING_SHOWN_KEY = "zkm:upgrade-moving-shown"
+/** Set once a reopen screen (S1 to S3) has shown in this browser session. */
+const REOPEN_SHOWN_KEY = "zkm:upgrade-reopen-shown"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
 
 /** The upgrade stopped for the user: the dialog and the bell say why. */
@@ -262,6 +270,8 @@ export function MigrationDetectionMount() {
   // "Leave anyway" on 3b: the run stops and the flow closes.
   const abandoned = useRef(false)
   const [leaving, setLeaving] = useState(false)
+  const [reopenShown, setReopenShown] = useState(false)
+  const [supportOpen, setSupportOpen] = useState(false)
   const [celebrate, setCelebrate] = useState(false)
   // 4 was closed: the run goes on in the background, and 5 does not interrupt.
   const [movingClosed, setMovingClosed] = useState(false)
@@ -1222,6 +1232,17 @@ export function MigrationDetectionMount() {
     choseFirst.current = true
     setFlowStep("choose")
   }, [state, metadataFlow, flowRun])
+  // S1 to S3, once a browser session, while a run waits for the user.
+  useEffect(() => {
+    if (state !== "stopped" || !metadataFlow || flowRun || !metadataRecord) return
+    try {
+      if (sessionStorage.getItem(REOPEN_SHOWN_KEY)) return
+      sessionStorage.setItem(REOPEN_SHOWN_KEY, "1")
+    } catch {
+      // Without storage it shows on each load.
+    }
+    setReopenShown(true)
+  }, [state, metadataFlow, flowRun, metadataRecord])
   // A run the user started here ends: a cancel goes back to 2 Sign, a stop to the dialog, an
   // upgraded account to 5 Done.
   const runStopped =
@@ -1760,15 +1781,71 @@ export function MigrationDetectionMount() {
       />
     )
   }
-  // A run cancelled on 3c is stopped, and goes back to 2 Sign for the approvals it has not saved.
+  const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
   if (
     metadataFlow &&
-    (state === "offered" || (state === "stopped" && flowStep)) &&
+    reopen &&
+    metadataRecord &&
     !actionAsked &&
-    (flowStep || requested)
+    !flowStep &&
+    (reopenShown || requested)
+  ) {
+    const closeReopen = () => {
+      setReopenShown(false)
+      setRequested(false)
+      setResidualsAsked(false)
+    }
+    const resume = () => {
+      closeReopen()
+      void onMigrate()
+    }
+    const help = () => setSupportOpen(true)
+    return (
+      <>
+        {reopen === "finish" ? (
+          <UpgradeFinish
+            moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
+            onResume={resume}
+            onHelp={help}
+          />
+        ) : reopen === "error" ? (
+          <UpgradeError
+            reason={upgradeStopReason(metadataRecord)}
+            onRetry={resume}
+            onSupport={help}
+          />
+        ) : (
+          <UpgradeLeft
+            balance={balance}
+            onStart={() => setFlowStep("sign")}
+            onWithdraw={() => {
+              closeReopen()
+              navigate("/withdraw")
+            }}
+          />
+        )}
+        {/* Closing the report also leaves the screen, which has no other way out. */}
+        {supportOpen && (
+          <BugReportModal
+            onClose={() => {
+              setSupportOpen(false)
+              closeReopen()
+            }}
+          />
+        )}
+      </>
+    )
+  }
+  // A stopped run reaches 2 Sign from S1 or from a cancel on 3c, for the approvals it has not saved.
+  if (
+    metadataFlow &&
+    (state === "offered" || state === "stopped") &&
+    !actionAsked &&
+    (flowStep || (requested && state === "offered"))
   ) {
     const closeFlow = () => {
       choseFirst.current = false
+      setReopenShown(false)
       setFlowStep(undefined)
       setRequested(false)
       setResidualsAsked(false)

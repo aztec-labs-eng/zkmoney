@@ -38,6 +38,7 @@ export function WithdrawFrame(props: {
   onBack?: () => void
   layout?: "split" | "single"
   hero?: ReactNode
+  heroTone?: "warn" | "danger"
   /** Above the title in place of the hero box, as Done's badge. */
   art?: ReactNode
   eyebrow?: string
@@ -90,7 +91,7 @@ export function WithdrawFrame(props: {
           <div className="ww-wf__intro" data-compact={props.compact || undefined}>
             {props.art}
             {props.hero !== undefined && (
-              <div className="ww-wf__hero">
+              <div className="ww-wf__hero" data-tone={props.heroTone}>
                 <div className="ww-wf__glyph">{props.hero}</div>
               </div>
             )}
@@ -327,7 +328,7 @@ export function ProgressRing({ value, caption }: { value: string; caption: strin
   )
 }
 
-export type StepState = "done" | "active" | "todo"
+export type StepState = "done" | "active" | "todo" | "failed"
 const STEP_ICON = { done: stepDone, active: stepActive, todo: stepPending }
 
 export function Steps(props: {
@@ -343,7 +344,13 @@ export function Steps(props: {
       {props.steps.map((s, i) => (
         <li key={s.label} className="ww-wf__step" data-state={s.state}>
           <span className="ww-wf__rail">
-            <img src={STEP_ICON[s.state]} alt="" width={24} height={24} />
+            {s.state === "failed" ? (
+              <span className="ww-wf__step-failed">
+                <img src={triangleDanger} alt="" width={14} height={14} />
+              </span>
+            ) : (
+              <img src={STEP_ICON[s.state]} alt="" width={24} height={24} />
+            )}
             {i < props.steps.length - 1 && <i />}
           </span>
           <span className="ww-wf__step-labels">

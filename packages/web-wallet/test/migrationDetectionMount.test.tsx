@@ -219,6 +219,7 @@ beforeEach(() => {
   // 1 Choose shows once a session: these tests start from the offer.
   sessionStorage.setItem("zkm:upgrade-choose-shown", "1")
   sessionStorage.setItem("zkm:upgrade-moving-shown", "1")
+  sessionStorage.setItem("zkm:upgrade-reopen-shown", "1")
   // 0.1 tip, 0.3 arrival fee.
   h.fee.mockResolvedValue({
     relayerTip: (10n ** 17n).toString(),
@@ -283,6 +284,25 @@ const detectedModal = () =>
   document.querySelector('[data-testid="migration-detected-modal"], [data-testid="withdraw-flow"]')
 /** The offer's start: the dialog's, or 2 Sign's in the full-screen upgrade. */
 const upgradeButton = () => button("Upgrade now") ?? button("Confirm with passkey")
+/** A stopped run's way on: a reopen screen's (S1 to S3), else the dialog's. */
+const continueButton = () =>
+  button("Resume") ??
+  button("Retry") ??
+  button("Start again") ??
+  button("Continue upgrade") ??
+  button("Approve and continue") ??
+  [...document.querySelectorAll("button")].find((b) =>
+    b.textContent?.startsWith("Continue approving"),
+  )
+/** Continues a stopped run, through 2 Sign when S1 starts it again. */
+async function continueStopped() {
+  const start = !!button("Start again")
+  await act(async () => continueButton()!.click())
+  if (start) {
+    await act(async () => button("Confirm with passkey")!.click())
+    await act(async () => button("Use passkey")!.click())
+  }
+}
 /** 2 Sign's first step, which counts the passkey approvals the upgrade asks for. */
 const passkeyTimes = (n: number) =>
   n === 1
@@ -590,7 +610,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       publish()
       stop(stopped)
     })
-    expect(detectedModal()?.textContent).toContain("Your upgrade needs another approval")
+    expect(detectedModal()?.textContent).toContain("Finish your upgrade")
   })
 
   describe("beside an old version's saved run", () => {
@@ -658,7 +678,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       )
       await render()
       expect(upgradeStatus().state).toBe("stopped")
-      await act(async () => button("Approve and continue")!.click())
+      await continueStopped()
       expect(portals((opts) => !opts.observeOnly && !opts.promptless).slice(0, 2)).toEqual([
         current.portal,
         old.portal,
@@ -675,7 +695,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       await render()
       // The registration run is followed; the old version's run waits on the user.
       expect(portals((opts) => !!opts.promptless)).toEqual([current.portal])
-      await act(async () => button("Continue upgrade")!.click())
+      await continueStopped()
       const queued = portals((opts) => !opts.observeOnly && !opts.promptless)
       expect(queued).toContain(old.portal)
       expect(queued).not.toContain(current.portal)
@@ -691,7 +711,9 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       )
       h.runMetadata.mockImplementation(async (_c, opts: RunOptions) => untilAborted(opts.signal))
       await render()
-      expect(detectedModal()?.textContent).toContain("Approvals 2")
+      expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
+      await act(async () => button("Start again")!.click())
+      expect(detectedModal()?.textContent).toContain(passkeyTimes(2))
     })
 
     it("offers a reload's run mid-approvals counted with the registration run's, and Continue leads with it", async () => {
@@ -710,7 +732,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       )
       await render()
       // One count over the upgrade: the record update's approval, then the old version's five.
-      await act(async () => button("Continue approving (3 of 6)")!.click())
+      await continueStopped()
       expect(portals((opts) => !opts.observeOnly && !opts.promptless).slice(0, 2)).toEqual([
         current.portal,
         old.portal,
@@ -743,7 +765,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
           : asking[current.portal],
       )
       await render()
-      await act(async () => button("Approve and continue")!.click())
+      await continueStopped()
       expect(detectedModal()?.textContent).toContain("Proof 1 of 3")
     })
 
@@ -764,7 +786,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       )
       await render()
       await act(async () => release())
-      await act(async () => button("Approve and continue")!.click())
+      await continueStopped()
       expect(portals((opts) => !opts.observeOnly && !opts.promptless).slice(0, 2)).toEqual([
         current.portal,
         old.portal,
@@ -856,7 +878,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
       await render()
       text = detectedModal()?.textContent
       expect(text).not.toContain("network fees")
-      expect(text).toContain("Approvals 6")
+      expect(text).toContain("Something went wrong")
     } finally {
       saved.mockRestore()
     }
@@ -1200,8 +1222,8 @@ describe("MigrationDetectionMount — frozen sources", () => {
         pendingWithdrawals: 0,
       })
       await render()
-      expect(button("Continue upgrade")).toBeDefined()
-      await act(async () => button("Continue upgrade")!.click())
+      expect(continueButton()).toBeDefined()
+      await continueStopped()
       const ran = h.runMetadata.mock.calls
         .filter(([, options]) => !options.observeOnly)
         .map(([controller]) => (controller as { portal: string }).portal)
@@ -1216,8 +1238,8 @@ describe("MigrationDetectionMount — frozen sources", () => {
       // The run's first refund executes before it stops, and leaves dust no batch affords.
       stranded.b = 3n * 10n ** 17n
       h.runMetadata.mockResolvedValue({ ...record, phase: "needsAttention", error: "x" })
-      await act(async () => button("Continue upgrade")!.click())
-      expect(detectedModal()?.textContent).toContain("$0.30 too small to move")
+      await continueStopped()
+      expect(residualsRow()?.description).toContain("$0.30 too small to move")
     })
   })
 
@@ -1433,7 +1455,7 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     await startUpgrade()
 
     expect(upgradeStatus()).toMatchObject({ state: "stopped", phase: "needsApproval" })
-    expect(button("Approve and continue")).toBeDefined()
+    expect(continueButton()).toBeDefined()
     expect(notes.store.get("migration:run")).toMatchObject({
       description: "Your upgrade needs another approval. Open it to continue.",
     })
@@ -1904,13 +1926,9 @@ describe("MigrationDetectionMount — metadata resume", () => {
     // 3 stands in for 2 Sign until the run is prepared.
     expect(upgradeButton()).toBeUndefined()
     await act(async () => finish())
-    // The stop is the dialog's to explain.
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "Your upgrade couldn't finish a step. Continue to try again.",
-    )
-    const resume = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Continue upgrade",
-    )!
+    // S3 explains the stop.
+    expect(detectedModal()?.textContent).toContain("A step could not finish")
+    const resume = continueButton()!
     expect(resume.disabled).toBe(false)
     await act(async () => resume.click())
     expect(h.runMetadata).toHaveBeenCalledTimes(2)
@@ -1948,9 +1966,9 @@ describe("MigrationDetectionMount — metadata resume", () => {
         pendingWithdrawals: 0,
       })
       await render()
-      expect(button("Continue upgrade")).toBeDefined()
+      expect(continueButton()).toBeDefined()
       expect(h.runMetadata).not.toHaveBeenCalled()
-      await act(async () => button("Continue upgrade")!.click())
+      await continueStopped()
       expect(h.runMetadata).toHaveBeenCalledTimes(1)
     } finally {
       saved.mockRestore()
@@ -2056,7 +2074,7 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
   it("asks, once opened, to continue a run that needs the user", async () => {
     h.runMetadata.mockResolvedValue({ ...record, phase: "recovering" })
     await render()
-    expect(button("Continue upgrade")).toBeDefined()
+    expect(continueButton()).toBeDefined()
   })
 })
 
@@ -2208,7 +2226,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     boot({ phase: "needsAttention", plan: "p", error: "x" })
     runTo(null, false)
     await render()
-    await act(async () => button("Continue upgrade")!.click())
+    await continueStopped()
     expect(h.runMetadata.mock.calls[0]![1].summary).toBeUndefined()
   })
 
@@ -2322,7 +2340,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(showReportableError).not.toHaveBeenCalled()
     runTo(null, false)
     await act(async () => openMigrationDialog())
-    await act(async () => button("Continue upgrade")!.click())
+    await continueStopped()
     expect(runRow()).toBeNull()
   })
 
@@ -2358,7 +2376,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       expect.objectContaining({ historic: source, recoveryOnly: true }),
     )
     expect(upgradeStatus().state).toBe("running")
-    expect(button("Continue upgrade")).toBeUndefined()
+    expect(continueButton()).toBeUndefined()
     expect(runRow()).toBeNull()
   })
 
@@ -2382,7 +2400,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     })
     await render()
     expect(h.runMetadata).not.toHaveBeenCalled()
-    expect(button("Continue upgrade")).toBeUndefined()
+    expect(continueButton()).toBeUndefined()
     expect(button("Try again")).toBeDefined()
     expect(document.body.textContent).toContain(
       "$5.00 is on the old version and can upgrade once the new version is ready",
@@ -2402,19 +2420,19 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   it("continues a refused approval from where it stopped", async () => {
     boot({ phase: "needsAttention", draft: "d", approvals: { approved: 1, total: 6 } })
     await render()
-    expect(button("Continue approving (2 of 6)")).toBeDefined()
+    expect(continueButton()).toBeDefined()
   })
 
   it("asks for an approval the run is missing", async () => {
     boot({ phase: "needsApproval", plan: "p" })
     await render()
-    expect(button("Approve and continue")).toBeDefined()
+    expect(continueButton()).toBeDefined()
   })
 
   it("continues approvals a saved plan's refused prompt left", async () => {
     boot({ phase: "needsAttention", plan: "p", approvals: { approved: 1, total: 3 } })
     await render()
-    expect(button("Continue approving (2 of 3)")).toBeDefined()
+    expect(continueButton()).toBeDefined()
   })
 
   it("keeps a stop in the bell while the scan after it is still running", async () => {
@@ -2439,8 +2457,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await render()
     h.probe.mockImplementation(() => new Promise(() => {}))
     await startUpgrade()
-    expect(detectedModal()?.textContent).toContain("The passkey request was closed")
-    expect(button("Continue approving (2 of 6)")?.disabled).toBe(false)
+    expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
+    expect(continueButton()?.disabled).toBe(false)
   })
 
   it("stops offering a resumed run once a scan finds its source waiting for its migration feature", async () => {
@@ -2462,12 +2480,12 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       ],
       pendingWithdrawals: 0,
     })
-    await act(async () => button("Approve and continue")!.click())
+    await continueStopped()
     expect(document.body.textContent).toContain(
       "$5.00 is on the old version and can upgrade once the new version is ready",
     )
     expect(document.body.textContent).not.toContain("lists no migration route")
-    expect(button("Approve and continue")).toBeUndefined()
+    expect(continueButton()).toBeUndefined()
     expect(upgradeStatus().state).not.toBe("stopped")
   })
 
@@ -2481,7 +2499,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     })
     runTo(null)
     await render()
-    await act(async () => button("Continue upgrade")!.click())
+    await continueStopped()
     expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
     expect(operation()?.handedOffAt).toBeDefined()
   })
@@ -2494,7 +2512,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo({ phase: "needsAttention", plan: "p", error: "first" }, false)
     await startUpgrade()
     runTo({ phase: "needsAttention", plan: "p", error: "second" }, false)
-    await act(async () => button("Continue upgrade")!.click())
+    await continueStopped()
     const quotes = quote.mock.calls.length
     await act(async () => scans[0]!(inventory))
     expect(quote.mock.calls.length).toBe(quotes)
@@ -2571,8 +2589,46 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       pendingWithdrawals: 0,
     })
     await render()
-    expect(detectedModal()?.textContent).toContain("Upgrade to a faster zk.money")
+    expect(detectedModal()?.textContent).toContain("Something went wrong")
     expect(detectedModal()?.textContent).not.toContain("fund the upgrade yourself")
+  })
+
+  it("shows S1 on launch once a session, and Start again opens 2 Sign", async () => {
+    sessionStorage.removeItem("zkm:upgrade-reopen-shown")
+    boot({ phase: "preparing", draft: "d" })
+    await render({ request: false })
+    expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
+    await act(async () => button("Start again")!.click())
+    expect(detectedModal()?.textContent).toContain("Approve the move")
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render({ request: false })
+    expect(detectedModal()).toBeNull()
+  })
+
+  it("shows S2 for a run that sent something, and Resume continues it", async () => {
+    boot({ phase: "needsAttention", plan: "p", error: "x", bootstrapTx: "0xb" } as RunRecord)
+    runTo(null)
+    await render()
+    expect(detectedModal()?.textContent).toContain("Finish your upgrade")
+    expect(detectedModal()?.textContent).toContain("Did not complete")
+    await act(async () => button("Resume")!.click())
+    expect(h.runMetadata).toHaveBeenCalled()
+    expect(detectedModal()?.textContent).not.toContain("Finish your upgrade")
+  })
+
+  it("opens a bug report from S3, and leaves S3 when it closes", async () => {
+    boot({ phase: "needsAttention", plan: "p", error: "x" })
+    await render()
+    expect(detectedModal()?.textContent).toContain("Something went wrong")
+    await act(async () => button("Contact support")!.click())
+    expect(document.body.textContent).toContain("Report a bug")
+    await act(async () => {
+      document
+        .querySelector('dialog[aria-label="Report a bug"], dialog')!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
+    expect(detectedModal()).toBeNull()
   })
 
   it("says what stopped a run in the user's terms", async () => {
@@ -2582,9 +2638,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       error: "Metadata state changed; prepare migration again",
     })
     await render()
-    const alert = detectedModal()?.querySelector('[role="alert"]')?.textContent
-    expect(alert).toBeDefined()
-    expect(alert).not.toMatch(/migration|metadata/i)
+    const text = detectedModal()?.textContent
+    expect(text).toContain("What happenedA step could not finish")
+    expect(text).not.toMatch(/migration|metadata/i)
   })
 
   // A live source is offered no more, but a run saved over one still resumes, inside the dialog. No
@@ -2599,7 +2655,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     })
     runTo(null, false)
     await render()
-    await act(async () => button("Continue upgrade")!.click())
+    await continueStopped()
     expect(h.runMetadata).toHaveBeenCalledTimes(1)
     expect(detectedModal()).not.toBeNull()
     expect(operation()).toBeUndefined()

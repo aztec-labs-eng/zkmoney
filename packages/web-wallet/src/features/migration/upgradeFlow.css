@@ -255,6 +255,20 @@
   height: 136px;
   flex-shrink: 0;
 }
+.ww-wf .ww-up__facts {
+  gap: 12px;
+  margin: 0;
+  padding: 16px;
+  list-style: none;
+}
+.ww-wf .ww-up__facts li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18.9px;
+}
 .ww-wf .ww-up__glow {
   position: absolute;
   left: 16.8px;
@@ -291,7 +305,16 @@
   display: none;
 }
 
+.ww-wf .ww-up__stopped {
+  display: contents;
+}
+
 @media (max-width: 640px) {
+  /* S2 and S3 sit lower than the other hero steps. */
+  .ww-wf .ww-wf__body[data-hero]:has(.ww-up__stopped) {
+    gap: 20px;
+    padding-top: 28px;
+  }
   .ww-wf:has(.ww-up__choose) .ww-wf__top {
     margin: 80px 16px 0;
   }
