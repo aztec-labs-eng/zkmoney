@@ -377,10 +377,11 @@ describe("estimateFrozenSelfRefundCost", () => {
           : gas[functionName],
       ),
       getBlock: vi.fn(async () => ({ timestamp: 100n })),
-      // Sepolia's shape: no base fee, and most senders tip 1 gwei.
+      // The next block's base fee is the last one: 2 gwei. The median tip is 1 gwei, though the middle
+      // block's is 3, so skipping the sort, the wrong block or the base fee each prices differently.
       getFeeHistory: vi.fn(async () => ({
-        baseFeePerGas: [0n, 0n, 0n, 0n],
-        reward: [[150_000n], [10n ** 9n], [10n ** 9n]],
+        baseFeePerGas: [7n * 10n ** 9n, 3n * 10n ** 9n, 5n * 10n ** 9n, 2n * 10n ** 9n],
+        reward: [[10n ** 9n], [3n * 10n ** 9n], [150_000n]],
       })),
     }
     const cost = await estimateFrozenSelfRefundCost(
@@ -388,8 +389,8 @@ describe("estimateFrozenSelfRefundCost", () => {
       "0x00000000000000000000000000000000000000aa",
       ["note", "note", "frozen-deposit"],
     )
-    expect(cost.wei).toBe((2n * 2_350_000n + 2_245_000n) * 10n ** 9n)
-    // 0.006945 ETH at $2,000.
-    expect(cost.usd).toBe(1389n * 10n ** 16n)
+    expect(cost.wei).toBe((2n * 2_350_000n + 2_245_000n) * 3n * 10n ** 9n)
+    // 0.020835 ETH at $2,000.
+    expect(cost.usd).toBe(4167n * 10n ** 16n)
   })
 })
