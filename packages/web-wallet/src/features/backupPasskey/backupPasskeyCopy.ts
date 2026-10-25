@@ -12,7 +12,7 @@ const landing = (record: BackupRotationRecord) => record.fundings.some(fundingLa
 /** The five steps the panel lists, in order. */
 export const rotationSteps = [
   "Create backup",
-  "Approve the change",
+  "Approve with your current passkey",
   "Fund",
   "Waiting for the network",
   "Finishing",
@@ -69,6 +69,35 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
   }
 }
 
+/** A line split around the approving passkey's name, which the panel sets in bold. */
+export type NamedLine = readonly [before: string, name: string, after: string]
+
+/**
+ * The approval step. Only a key already on the account can sign the add, which in a session that
+ * started it is the one it signed in with; `name` is that key as the key list names it.
+ */
+export const approveCopy = {
+  ahead:
+    "You'll use two passkeys: first save the new backup, then approve it with the passkey you signed in with.",
+  button: (name?: string) => `Approve with ${name ?? "your current passkey"}`,
+  detail: (name?: string): NamedLine =>
+    name
+      ? [
+          "Use ",
+          name,
+          " (the one you signed in with). Only a passkey already on your account can add a new one.",
+        ]
+      : [
+          "Use the passkey you signed in with. Only a passkey already on your account can add a new one.",
+          "",
+          "",
+        ],
+  declined: (name?: string): NamedLine =>
+    name
+      ? ["Use ", name, ", the passkey you signed in with. The new backup can't approve itself."]
+      : ["Use the passkey you signed in with. The new backup can't approve itself.", "", ""],
+}
+
 export const entryCopy = {
   row: "Add a backup passkey",
   checking: "Checking…",
@@ -88,7 +117,6 @@ export const fundCopy = {
 }
 
 export const panelCopy = {
-  approve: "Continue",
   approving: "Approving…",
   cancel: "Cancel",
   checkAgain: "Check again",

@@ -141,18 +141,22 @@ export function TransferScannerMount(): null {
         const coordinator = new WalletSyncCoordinator({
           source: createWalletSyncSource({
             readBalances: async () => {
-              const balances: WalletBalances = {
-                [token.address]: await tokenService.readBalanceAssumingSynced(obsidionAccount),
+              const balances: WalletBalances = {}
+              const readAt: Record<string, number> = {}
+              const stamp = (address: string, balance: bigint) => {
+                balances[address] = balance
+                readAt[address] = Date.now()
               }
+              stamp(token.address, await tokenService.readBalanceAssumingSynced(obsidionAccount))
               // Another token's failed read leaves Main's balance standing; the next tick retries it.
               for (const [address, service] of alsoRead) {
                 try {
-                  balances[address] = await service.readBalanceAssumingSynced()
+                  stamp(address, await service.readBalanceAssumingSynced())
                 } catch (err) {
                   console.warn(`[TransferScannerMount] balance of ${address} unread`, err)
                 }
               }
-              return balances
+              return { balances, readAt }
             },
             prepareToken: async () => {
               await tokenService.getTokenContract()

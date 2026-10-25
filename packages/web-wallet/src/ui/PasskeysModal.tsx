@@ -41,7 +41,7 @@ import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
 import { BACKUP_ADD_ICONS, backupAddSheetOptions } from "../features/backupPasskey/backupAddOptions"
 import { startBackupAdd } from "../features/backupPasskey/backupPasskeyAdd"
-import { entryCopy, panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
+import { approveCopy, entryCopy, panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
 import {
   entryBlock,
   type EntryAction,
@@ -319,6 +319,11 @@ function BackupEntry({
           )}
         </>
       )}
+      {entry === "ready" && (
+        <p className="ww-sheet__note" data-testid="backup-add-ahead">
+          {approveCopy.ahead}
+        </p>
+      )}
       <div className="ww-contacts__group">
         <button
           type="button"
@@ -388,6 +393,9 @@ function BackupEntry({
   )
 }
 
+/** A key's name from the user, else its manager. */
+const keyName = (row: Row, name?: string) => name || row.provider
+
 /**
  * One installed passkey: named by the user, else by its manager, else by its role, which then
  * sits under the name. The pencil edits the name in place; Enter or the check saves it.
@@ -403,7 +411,7 @@ function KeyRow({
 }) {
   const [draft, setDraft] = useState<string>()
   const icon = row.label === "Backup" ? "shield-check" : "key"
-  const named = name || row.provider
+  const named = keyName(row, name)
   const description = named ? row.label : undefined
   if (draft !== undefined) {
     const save = () => {
@@ -575,6 +583,9 @@ export function PasskeysModal({
     depsReady && record && deps.current && sameOwner(deps.current.owner, record.owner)
       ? deps.current.flow
       : undefined
+  // The session's key signs the approval.
+  const signer = typeof keys === "object" ? keys.rows.find((row) => row.signsHere) : undefined
+  const approver = signer && keyName(signer, names[signer.pubkeyHex])
 
   return (
     <Modal variant="create" label="Passkeys" onClose={onClose} className="ww-feedback">
@@ -631,6 +642,7 @@ export function PasskeysModal({
           <BackupPasskeyPanel
             record={record}
             deps={panelDeps}
+            approver={approver}
             onCancelled={() => setCancelled(true)}
             onFinished={() => {
               setKeys(undefined)

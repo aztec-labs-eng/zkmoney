@@ -51,9 +51,17 @@ type EscrowVerifier =
 /** Private balances by token address, read at one PXE anchor. */
 export type WalletBalances = Record<string, bigint>
 
-export interface WalletSyncSnapshot {
-  events: ScannedTransferEvent[]
+/**
+ * `readAt` is when each token's read resolved. PXE runs jobs in order, so a read that resolved
+ * before a PXE write resolved does not hold it, and one that resolved after it does.
+ */
+export interface WalletBalanceRead {
   balances: WalletBalances
+  readAt?: Record<string, number>
+}
+
+export interface WalletSyncSnapshot extends WalletBalanceRead {
+  events: ScannedTransferEvent[]
   anchorBlock: number
 }
 
@@ -65,7 +73,7 @@ export interface WalletSyncSource extends TransferEventSource {
     opts?: { assumeSynced?: boolean },
   ): Promise<WalletSyncSnapshot>
   /** The balances alone, on one sync. */
-  readBalanceSnapshot(): Promise<{ balances: WalletBalances; anchorBlock: number }>
+  readBalanceSnapshot(): Promise<WalletBalanceRead & { anchorBlock: number }>
 }
 
 export interface TransferEventSource {
@@ -137,7 +145,7 @@ export function createWalletSyncSource(deps: {
   tokenAddress: string
   accountAddress: string
   contractService?: EscrowVerifier
-  readBalances: () => Promise<WalletBalances>
+  readBalances: () => Promise<WalletBalanceRead>
   /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
   prepareToken: () => Promise<void>
 }): WalletSyncSource {
@@ -147,7 +155,7 @@ export function createWalletSyncSource(deps: {
       await deps.prepareToken()
       const { events, projection, anchorBlock } = await deps.wallet.getPrivateEventsSnapshot<
         TransferEvent,
-        WalletBalances
+        WalletBalanceRead
       >(
         OxideTokenContract.events.Transfer,
         {
@@ -161,13 +169,13 @@ export function createWalletSyncSource(deps: {
       )
       return {
         events: await decodeEvents(events, deps.contractService),
-        balances: projection,
+        ...projection,
         anchorBlock,
       }
     },
     async readBalanceSnapshot() {
       const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances)
-      return { balances: value, anchorBlock }
+      return { ...value, anchorBlock }
     },
   }
 }

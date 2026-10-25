@@ -197,6 +197,23 @@ describe("upgrade dollar values", () => {
     ).toBeUndefined()
   })
 
+  it("values a batch at its amount in its run's token until its deposit is swept", () => {
+    const pending = upgradeRunsOf([
+      batch("remaining-0", "planned"),
+      batch("remaining-1", "sent"),
+      deposit("0xremaining-1", "broadcast", {
+        tokenAddress: "0xDai",
+        amount: "0",
+        netAmount: undefined,
+      }),
+    ])[0]!
+    expect(upgradeRunValue(pending, { ...pricing, runToken: () => mainToken })).toBe(20n * DAI)
+    expect(upgradeRunValue(pending, { ...pricing, runToken: () => savingsToken })).toBe(25n * DAI)
+    expect(upgradeRunValue(run(mainToken), { ...pricing, runToken: () => savingsToken })).toBe(
+      40n * DAI,
+    )
+  })
+
   it("values each leg before adding them and excludes a recovered deposit", () => {
     const mixed = upgradeRunsOf([
       batch("remaining-0", "received"),

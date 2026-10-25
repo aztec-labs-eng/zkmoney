@@ -43,6 +43,7 @@ import {
 } from "@obsidion/front-core"
 import {
   creatorLinkAction,
+  isOtherRollupLink,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { tokenAmount, usdFigure } from "../format"
@@ -343,6 +344,7 @@ export function buildActivityRows(
                 : null,
             refundStatus,
             refundStarting: isRefundInFlight((tx as PaylinkTransaction).payToEmailSecret ?? ""),
+            retired: isOtherRollupLink(tx as PaylinkTransaction),
             nowSec: clockSec,
           })
         : undefined

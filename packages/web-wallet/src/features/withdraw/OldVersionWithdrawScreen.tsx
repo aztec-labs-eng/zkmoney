@@ -5,7 +5,8 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { isAddress, type Address, type Hex } from "viem"
+import { formatUnits, isAddress, type Address, type Hex } from "viem"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
@@ -36,16 +37,11 @@ import {
   type FrozenSourceFunds,
 } from "./frozenExitParts"
 import { frozenExitSummary, runFrozenExit } from "./frozenExitRun"
-import {
-  WalletApprove,
-  WalletConnectStep,
-  WalletDone,
-  WalletPreparing,
-  WalletReviewStep,
-} from "./ownWalletSteps"
-import { Fact, glyphs, Option, Primary, Tertiary, WithdrawFrame } from "./withdrawFlow"
+import { reviewCopy, withdrawingCopy } from "../cutover/cutoverCopy"
+import { TextButton } from "../cutover/parts"
+import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
+import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "./withdrawScreens"
 import { zkMoneyExit, type ZkMoneyExitStage, type ZkMoneyQuote } from "./zkMoneyExit"
-import { ZkDestination, ZkDone, ZkProgress, ZkReview } from "./zkMoneyRoute"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
 const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({
@@ -108,16 +104,13 @@ export function OldVersionWithdrawScreen() {
   const [stage, setStage] = useState<L1ExitStage | "proving">()
   const [sent, setSent] = useState<FrozenExitSent>()
   const [done, setDone] = useState<FrozenExitDone>()
-  const [view, setView] = useState<"choose" | "connect" | "review" | "destination" | "zk-review">(
-    "choose",
-  )
+  const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
   const [zk] = useState(zkMoneyExit)
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
   const [quote, setQuote] = useState<ZkMoneyQuote>()
   const [feeFailed, setFeeFailed] = useState(false)
-  const [signing, setSigning] = useState(false)
   const [zkStage, setZkStage] = useState<ZkMoneyExitStage>()
   const [zkDone, setZkDone] = useState<{ sent: bigint; left: bigint; hash?: Hex; to: Address }>()
   const zkRoute = route === "zk-money"
@@ -196,17 +189,15 @@ export function OldVersionWithdrawScreen() {
 
   // The desktop helper page picks its account after the refund is proven, so the user names it and
   // the helper refuses any other payer.
-  const to = zkRoute
-    ? isAddress(typed)
-      ? (typed as Address)
-      : null
-    : bridgeMode
-    ? isAddress(destination)
-      ? (destination as Address)
-      : null
-    : l1.wrongChain
-    ? null
-    : l1.account
+  const typedAddress = (zkRoute ? typed : destination).trim()
+  const to =
+    zkRoute || bridgeMode
+      ? isAddress(typedAddress)
+        ? (typedAddress as Address)
+        : null
+      : l1.wrongChain
+      ? null
+      : l1.account
   const screening = useScreenedAddress(to, "withdraw")
   const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
   // A run must refund every source, so an unread Savings asks for another scan first.
@@ -217,7 +208,6 @@ export function OldVersionWithdrawScreen() {
 
   const submitZk = async () => {
     if (!to) return
-    setSigning(false)
     setZkStage("preparing")
     try {
       const result = await runOperation(
@@ -292,131 +282,185 @@ export function OldVersionWithdrawScreen() {
     }
   }
 
-  if (zkDone) return <ZkDone {...zkDone} fee={fee ?? 0n} onClose={home} />
-  if (zkStage && to)
+  if (zkDone)
     return (
-      <ZkProgress
-        stage={zkStage}
-        to={to}
-        receive={(moving ?? total) > (fee ?? 0n) ? (moving ?? total) - (fee ?? 0n) : 0n}
+      <WithdrawDone
+        amount={zkDone.sent}
+        left={zkDone.left}
+        wallet={null}
+        to={zkDone.to}
+        hashes={zkDone.hash ? [zkDone.hash] : []}
+        onClose={home}
       />
     )
-  if (done) return <WalletDone done={done} walletName={walletName} onClose={home} />
-  if (stage === "proving") return <WalletPreparing sent={sent} bridgeMode={bridgeMode} />
+  if (zkStage && to) return <ZkProgress stage={zkStage} to={to} total={moving ?? total} />
+  if (done)
+    return (
+      <WithdrawDone
+        amount={done.refunded}
+        left={done.left}
+        wallet={walletName}
+        to={done.to}
+        hashes={done.hashes}
+        onClose={home}
+      />
+    )
   if (stage)
     return (
-      <WalletApprove
-        stage={stage}
-        walletName={walletName}
+      <WalletProgress
+        stage={stage === "proving" ? undefined : stage}
+        approveIn={bridgeMode ? withdrawingCopy.browser : walletName ?? "your wallet"}
         total={total}
-        sent={sent}
-        bridgeMode={bridgeMode}
+        sent={sent?.refunded}
       />
     )
 
+  const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
   const status = funds ? undefined : failed ? "Couldn't find your funds" : "Finding your funds…"
-  if (view === "destination")
-    return (
-      <ZkDestination
-        destination={typed}
-        onDestination={(value) => {
-          setTyped(value)
-          setChecked(false)
-        }}
-        checked={checked}
-        onChecked={setChecked}
-        to={to}
-        screening={screening}
-        onContinue={() => setView("zk-review")}
-        onBack={() => setView("choose")}
-      />
-    )
-  if (view === "zk-review" && to)
-    return (
-      <ZkReview
-        to={to}
-        amount={moving ?? total}
-        fee={refundable && moving && priced ? fee : undefined}
-        status={status ?? (moving === 0n ? "Nothing to send yet" : undefined)}
-        failed={unread || feeFailed}
-        signing={signing}
-        onRetry={() => setScan((n) => n + 1)}
-        onWithdraw={() => setSigning(true)}
-        onSign={() => void submitZk()}
-        onCancelSign={() => setSigning(false)}
-        onBack={() => setView("destination")}
-      />
-    )
-  if (view === "connect")
-    return (
-      <WalletConnectStep
-        l1={l1}
-        chainName={config.l1Chain.name}
-        chainId={config.l1ChainId}
-        bridgeMode={bridgeMode}
-        destination={destination}
-        onDestination={setDestination}
-        onBack={() => setView("choose")}
-        onContinue={() => setView("review")}
-      />
-    )
-  if (view === "review")
-    return (
-      <WalletReviewStep
-        to={to}
-        walletName={walletName}
-        screening={screening}
-        funds={funds}
-        status={status}
-        gasUsd={gasUsd}
-        shareUsd={shareUsd}
-        savingsSymbol={scanned?.savingsSymbol ?? "sUSDS"}
-        sent={sent}
-        ready={ready}
-        failed={unread}
-        onRetry={() => setScan((n) => n + 1)}
-        onConfirm={() => void submit()}
-        onBack={() => setView("connect")}
-      />
-    )
-  return (
-    <WithdrawFrame
-      onBack={home}
-      hero={glyphs.withdraw}
-      eyebrow="WITHDRAW"
-      title="How do you want to withdraw?"
-      compact
-      lead="Both send everything to Ethereum: Spendable, Savings and refunded payment links."
-      footer={
-        <>
-          <Primary title="Continue" onClick={() => setView(zkRoute ? "destination" : "connect")} />
-          <Tertiary onClick={() => openMigrationDialog()}>Upgrade instead</Tertiary>
-        </>
+  const upgrade = () => {
+    navigate("/")
+    openMigrationDialog()
+  }
+  const destinationSheet = (
+    <DestinationSheet
+      address={zkRoute ? typed : destination}
+      onAddress={(value) => {
+        if (zkRoute) setTyped(value)
+        else setDestination(value)
+        setChecked(false)
+      }}
+      checked={checked}
+      onChecked={setChecked}
+      screening={screening}
+      onContinue={() => setView(zkRoute ? "zk-review" : "review")}
+      onClose={() => setView("choose")}
+    />
+  )
+  const zkAmount = moving ?? total
+  const zkFee =
+    !refundable || moving === undefined || !priced
+      ? undefined
+      : moving === 0n
+      ? // No refund covers its tip, so the route moves nothing: its fee takes the whole balance.
+        total > WITHDRAW_RELAYER_TIP
+        ? total
+        : WITHDRAW_RELAYER_TIP
+      : fee
+  const zkReview = to && (
+    <ReviewSheet
+      route="zk-money"
+      lead={<code style={{ overflowWrap: "anywhere" }}>{to}</code>}
+      figures={{
+        total: status ?? usd(zkAmount),
+        spendable: usd(quote?.moving.main),
+        savings: usd(quote && shareUsd(quote.moving.savings)),
+        fee: zkFee === undefined ? "…" : `-${usdAtomicFloor(zkFee)}`,
+        receive:
+          zkFee === undefined ? "…" : usdAtomicFloor(zkAmount > zkFee ? zkAmount - zkFee : 0n),
+      }}
+      failed={unread || feeFailed}
+      disabled={zkFee === undefined || moving === 0n}
+      onConfirm={() => void submitZk()}
+      onRetry={() => setScan((n) => n + 1)}
+      onUpgrade={upgrade}
+      onClose={() => setView("destination")}
+    />
+  )
+  const savingsFunds = funds?.savings
+  // Open links this browser recorded that the refund found no escrow notes for.
+  const missing =
+    funds && funds.openLinks > funds.main.links ? funds.openLinks - funds.main.links : 0n
+  const waiting = funds ? funds.main.waiting + shareUsd(savingsFunds?.waiting ?? 0n) : 0n
+  // Savings pays out its own token, so both tokens are named only when both pay out.
+  const receive = !savingsFunds?.refundable
+    ? usd(funds?.main.refundable)
+    : [
+        ...(funds?.main.refundable ? [`${usdAtomicFloor(funds.main.refundable)} in DAI`] : []),
+        `${shares(savingsFunds.refundable)} ${scanned?.savingsSymbol ?? "sUSDS"}`,
+      ].join(" + ")
+  const notes = [
+    ...(missing
+      ? [
+          "The refund couldn't find some of your payment links. Contact support before you clear this browser's data.",
+        ]
+      : []),
+    ...(funds?.savingsFailed ? ["Couldn't check Savings. Try again later."] : []),
+    ...(waiting ? [`${usdAtomicFloor(waiting)} is not withdrawable yet.`] : []),
+    ...(sent
+      ? [`${usdAtomicFloor(sent.refunded)} already sent. Withdraw again to send the rest.`]
+      : []),
+  ]
+  const walletReview = to && (
+    <ReviewSheet
+      route="wallet"
+      lead={reviewCopy.walletBody(walletName ?? "your wallet")}
+      wallet={bridgeMode ? withdrawingCopy.browser : walletName ?? undefined}
+      figures={{
+        total: status ?? usdAtomicFloor(total),
+        spendable: usd(funds?.main.refundable),
+        savings: usd(funds && shareUsd(savingsFunds?.refundable ?? 0n)),
+        fee: gasUsd === undefined ? "Gas in ETH" : `~${usdAtomicFloor(gasUsd)}`,
+        receive,
+      }}
+      notes={
+        <div className="ww-cutover__notes">
+          <p className="ww-cutover__lead">
+            {reviewCopy.to} <code style={{ overflowWrap: "anywhere" }}>{to}</code>
+          </p>
+          {!bridgeMode && (
+            <TextButton testId="cutover-other-wallet" onClick={() => void l1.connect()}>
+              {reviewCopy.otherWallet}
+            </TextButton>
+          )}
+          {notes.map((note) => (
+            <p key={note} className="ww-cutover__lead">
+              {note}
+            </p>
+          ))}
+        </div>
       }
-    >
-      <div className="ww-wf__options" role="radiogroup" aria-label="How to withdraw">
-        <Option
-          checked={zkRoute}
-          title="Withdraw to Ethereum"
-          body="The fee comes out of the amount. No ETH needed."
-          meta={
-            fee !== undefined
-              ? `Fee ~${usdAtomicFloor(fee)}`
-              : feeFailed
-              ? "Couldn't read the fee"
-              : "Fee …"
-          }
-          onSelect={() => setRoute("zk-money")}
-        />
-        <Option
-          checked={!zkRoute}
-          title="Withdraw with my own wallet"
-          body="Connect a wallet and pay the gas from it in ETH."
-          meta={gasUsd === undefined ? undefined : `Gas ~${usdAtomicFloor(gasUsd)} in ETH`}
-          onSelect={() => setRoute("wallet")}
-        />
-      </div>
-      <Fact>Upgrading keeps your tag and balance</Fact>
-    </WithdrawFrame>
+      screening={screening}
+      lowBalance={!!funds && gasUsd !== undefined && gasUsd > total}
+      failed={unread}
+      disabled={!ready}
+      onConfirm={() => void submit()}
+      onRetry={() => setScan((n) => n + 1)}
+      onUpgrade={upgrade}
+      onClose={() => setView("choose")}
+    />
+  )
+  const next = (shown: "zk-money" | "wallet") => {
+    setChecked(false)
+    setRoute(shown)
+    if (shown === "zk-money" || bridgeMode) return setView("destination")
+    if (!l1.account) void l1.connect()
+    else if (l1.wrongChain) void l1.switchNetwork()
+    setView("review")
+  }
+  return (
+    <WithdrawChoice
+      total={funds ? total : undefined}
+      zkMoneyFee={zkFee}
+      zkMoneyFeeFailed={feeFailed}
+      zkMoneyMoving={moving}
+      walletFee={gasUsd}
+      route={route}
+      onRoute={setRoute}
+      onBack={home}
+      onContinue={next}
+      onUpgrade={upgrade}
+      overlay={
+        view === "destination"
+          ? destinationSheet
+          : view === "zk-review"
+          ? zkReview
+          : view === "review"
+          ? walletReview
+          : undefined
+      }
+    />
   )
 }
+
+/** sUSDS share count, to two decimals. */
+const shares = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS)).toFixed(2)

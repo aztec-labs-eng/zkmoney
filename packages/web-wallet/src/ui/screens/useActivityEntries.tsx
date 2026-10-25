@@ -148,7 +148,7 @@ import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
-import { upgradeRunAccount } from "../../features/migration/upgradeRunAccount"
+import { upgradeRunAccount, upgradeRunToken } from "../../features/migration/upgradeRunAccount"
 import { upgradeRunTitle } from "../../features/migration/upgradeCopy"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
@@ -727,6 +727,11 @@ export function useActivityEntries(): ActivityEntriesState {
     mainToken: depositTokens?.settlement.address,
     savingsToken: savingsSource?.assetAddress,
     sharePrice: savingsSharePrice,
+    runToken: (run) =>
+      upgradeRunToken(run, {
+        main: depositTokens?.settlement.address,
+        savings: savingsSource?.assetAddress,
+      }),
   }
   const savingsTiming = useSavingsMoveTiming()
   const nowMs = useNowMs()

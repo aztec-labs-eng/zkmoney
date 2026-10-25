@@ -566,7 +566,10 @@ export function HomeScreen() {
       ) : (
         <>
           {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
-          {hydrated && <OldVersionLeftoversNotice left={oldVersionLeft} />}
+          {/* Until the account is upgraded, the upgrade still moves these funds. */}
+          {hydrated && lock.state === "released" && (
+            <OldVersionLeftoversNotice left={oldVersionLeft} />
+          )}
           {hydrated &&
             requestEntries.map((e) => (
               <div key={e.id} className="ww-home__request">

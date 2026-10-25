@@ -48,7 +48,7 @@ import type { TokenInTxService } from "../../../types/tokens"
 import type {
   ScannedTransferEvent,
   TransferEventSource,
-  WalletBalances,
+  WalletBalanceRead,
   WalletSyncSource,
 } from "@obsidion/sdk"
 import type {
@@ -149,7 +149,7 @@ export interface TransferEventScannerOptions {
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
   /** Publishes each chunk's validated snapshot before event attribution or persistence. */
-  onSynced?: (anchorBlock: number, balances?: WalletBalances) => Promise<void>
+  onSynced?: (anchorBlock: number, read?: Partial<WalletBalanceRead>) => Promise<void>
   /** Each pass that read every chunk up to head. */
   onCaughtUp?: () => void
   pollIntervalMs?: number
@@ -341,7 +341,7 @@ export class TransferEventScanner {
       anchor = snapshot.anchorBlock
       // Publish the balance before attribution or persistence can defer an event. The bounded
       // snapshot has no side effects: a late result after timeout/stop can never publish here.
-      const balanceComplete = await this.synced(ctx, anchor, snapshot.balances)
+      const balanceComplete = await this.synced(ctx, anchor, snapshot)
       const complete = await this.ingestEvents(ctx, snapshot.events)
       if (!this.running || this.context !== ctx) return true
       if (!complete || !balanceComplete) return false
@@ -359,11 +359,11 @@ export class TransferEventScanner {
   private async synced(
     ctx: TransferScanContext,
     anchor: number,
-    balances?: WalletBalances,
+    read: Partial<WalletBalanceRead>,
   ): Promise<boolean> {
     if (!this.opts.onSynced || !this.running || this.context !== ctx) return true
     try {
-      await this.bounded(this.opts.onSynced(anchor, balances), "onSynced")
+      await this.bounded(this.opts.onSynced(anchor, read), "onSynced")
       return true
     } catch (err) {
       logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
