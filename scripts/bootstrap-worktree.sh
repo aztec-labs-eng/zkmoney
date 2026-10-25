@@ -98,11 +98,15 @@ else
     step "contract artifacts: regenerating bindings and VK pins"
     pnpm codegen
     rm -f codegenCache.json
+    # The same 15-minute cap as build_contracts.sh: Barretenberg has hung here before.
+    to=$(command -v gtimeout || command -v timeout || true)
     for c in golden_ticket eligibility; do
-      node packages/sdk/scripts/generate-vk.mjs --in "packages/contracts/src/artifacts/target/$c/$c.json" \
-        --out packages/core/src/constants/index.ts --circuit "$c"
+      ${to:+"$to" 15m} node packages/sdk/scripts/generate-vk.mjs \
+        --in "packages/contracts/src/artifacts/target/$c/$c.json" --out packages/core/src/constants/index.ts --circuit "$c"
     done
   fi
+  # build_contracts.sh stamps only an unfiltered build; the desktop build rebuilds every contract without it.
+  noir_cache store-key > packages/contracts/src/artifacts/target/.noir-store-key
 fi
 
 for t in "${TARGETS[@]}"; do
