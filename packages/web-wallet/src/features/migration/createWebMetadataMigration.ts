@@ -57,6 +57,8 @@ export async function createWebMetadataMigration(params: {
   historic: OxideEnvTuple
   current: OxideEnvTuple
   recoveryOnly?: boolean
+  /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
+  withdrawal?: boolean
   /** A withdrawal's L1 submitter, which takes the source's subsidy. */
   tipRecipient?: Address
 }) {
@@ -206,7 +208,7 @@ export async function createWebMetadataMigration(params: {
           context.destination.portal,
           context.destination.operationExecutor,
         )
-        if (!route && !params.tipRecipient)
+        if (!route && !params.withdrawal)
           throw new Error(
             `The new version lists no migration route for ${params.historic.portal} yet`,
           )

@@ -725,6 +725,7 @@ export function MigrationDetectionMount() {
                   ),
                   historic: r.tuple,
                   current: destination,
+                  withdrawal: true,
                   tipRecipient,
                 })
               },
