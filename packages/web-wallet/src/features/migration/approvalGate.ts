@@ -36,16 +36,28 @@ export function resetApprovals(): void {
   pending?.reject(new Error("Cancelled"))
 }
 
-/** The run's `beforeApproval`. */
-export function beforeApproval(approved: number, total: number): Promise<void> {
+/** The run's `beforeApproval`. An abort of `signal` rejects the wait. */
+export function beforeApproval(approved: number, total: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason)
   if (grants > 0) {
     grants--
     return Promise.resolve()
   }
   waiter?.reject(new Error("Cancelled"))
   return new Promise((resolve, reject) => {
-    waiter = { resolve, reject }
+    const entry = { resolve, reject }
+    waiter = entry
     asked.set({ number: approved + 1, total })
+    signal?.addEventListener(
+      "abort",
+      () => {
+        if (waiter !== entry) return
+        waiter = undefined
+        asked.set(null)
+        reject(signal.reason)
+      },
+      { once: true },
+    )
   })
 }
 

@@ -28,4 +28,13 @@ describe("upgrade approval gate", () => {
     resetApprovals()
     await expect(asked).rejects.toThrow("Cancelled")
   })
+
+  it("rejects the asked prompt on abort, and asks no more after it", async () => {
+    const run = new AbortController()
+    const asked = beforeApproval(0, 2, run.signal)
+    run.abort(new Error("Left"))
+    await expect(asked).rejects.toThrow("Left")
+    grantApproval()
+    await expect(beforeApproval(1, 2, run.signal)).rejects.toThrow("Left")
+  })
 })
