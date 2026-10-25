@@ -18,7 +18,7 @@ export interface BalanceRecord {
   anchorBlock?: number
   /** Wall-clock ms of the write; lets a session tell a live read from a cache-hydrated row. */
   updatedAt?: number
-  /** Wall-clock ms the read began. A Savings claim stored after it may be missing from `balance`. */
+  /** Wall-clock ms the read resolved; a Savings claim stored after it is missing from `balance`. */
   readAt?: number
 }
 

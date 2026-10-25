@@ -134,7 +134,10 @@ describe("TransferScannerMount", () => {
     expect(h.rescan).not.toHaveBeenCalled()
     await vi.waitFor(() => expect(h.syncSource).toBeDefined())
     const { readBalances } = h.syncSource as { readBalances: () => Promise<unknown> }
-    expect(await readBalances()).toEqual({ "0xtoken": 0n, "0xsav": 7n })
+    expect(await readBalances()).toEqual({
+      balances: { "0xtoken": 0n, "0xsav": 7n },
+      readAt: { "0xtoken": expect.any(Number), "0xsav": expect.any(Number) },
+    })
     await act(async () => gates.get("withdrawalRescan")!())
     await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(1))
     expect(h.savingsToken).toHaveBeenCalledTimes(1)
@@ -155,7 +158,10 @@ describe("TransferScannerMount", () => {
     await vi.waitFor(() => expect(h.refreshBalance).toHaveBeenCalled())
     await vi.waitFor(() => expect(h.syncSource).toBeDefined())
     const { readBalances } = h.syncSource as { readBalances: () => Promise<unknown> }
-    expect(await readBalances()).toEqual({ "0xtoken": 0n })
+    expect(await readBalances()).toEqual({
+      balances: { "0xtoken": 0n },
+      readAt: { "0xtoken": expect.any(Number) },
+    })
     vi.mocked(console.warn).mockRestore()
   })
 
