@@ -254,7 +254,9 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(<SavingsMoveDetailModal move={move()} burn={reorged} onClose={() => {}} />),
     )
     expect(host.querySelector(".ww-status-reason b")?.textContent).toContain("Failed")
-    expect(reason()).toBe("Dropped by the network in a reorg.")
+    expect(reason()).toBe(
+      "Reverted by the network in a reorg. Your funds are still in Main Account.",
+    )
     expect(host.querySelectorAll(".ww-sheet__note")).toHaveLength(0)
     expect(host.textContent).not.toContain("Check again")
 

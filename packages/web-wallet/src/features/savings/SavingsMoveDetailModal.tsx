@@ -3,6 +3,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   claimCheckCopy,
   claimRefusalMessage,
+  REORGED_ERROR,
   savingsMoveLabel,
   shortHex,
   type SavingsDirection,
@@ -46,23 +47,23 @@ function moveStatus(
 const TAB_TAKEOVER = /not the active zk\.money tab/i
 
 /**
- * Why a failed burn failed, for the sheet's status: a reorg that dropped it, a burn that never got
- * sent (no L2 hash: the move didn't start, the funds never left `direction`'s source), else the
- * error's first line, or a plain drop by the network when it recorded none.
+ * Why a failed burn failed, for the sheet's status: a reorg that took it back or a burn that never
+ * got sent (no L2 hash: the move didn't start), both leaving the funds in `direction`'s source, else
+ * the error's first line, or a plain drop by the network when it recorded none.
  */
 function burnFailureReason(
   burn: WithdrawalRecord,
   direction: SavingsDirection,
 ): string | undefined {
   if (burn.phase !== "failed") return undefined
-  if (burn.droppedBurn) return "Dropped by the network in a reorg."
+  const kept = `Your funds are still in ${direction === "in" ? "Main Account" : "Savings"}.`
+  if (burn.droppedBurn) return `${REORGED_ERROR} ${kept}`
   const dropped = burn.burnDroppedAt !== undefined || /dropped/i.test(burn.error ?? "")
   if (!dropped && !burn.l2TxHash) {
-    const source = direction === "in" ? "Main Account" : "Savings"
     const why = TAB_TAKEOVER.test(burn.error ?? "")
       ? "Another zk.money tab took over before this move was sent, so nothing moved."
       : "This move didn't start, so nothing moved."
-    return `${why} Your funds are still in ${source}.`
+    return `${why} ${kept}`
   }
   if (burn.error) return shortHex(claimRefusalMessage(burn.error))
   return dropped ? "Dropped by the network." : undefined
