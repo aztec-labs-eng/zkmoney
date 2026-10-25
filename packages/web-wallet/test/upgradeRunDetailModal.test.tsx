@@ -60,6 +60,7 @@ describe("an upgrade's sheet", () => {
       root.render(
         <UpgradeRunDetailModal
           run={run!}
+          title="Main Account upgrade"
           pricing={{ mainToken: "0xDai" }}
           onViewDeposit={onViewDeposit}
           onViewBatch={() => {}}
@@ -70,6 +71,7 @@ describe("an upgrade's sheet", () => {
     const text = document.body.textContent ?? ""
     expect(text).not.toContain("+$19.90")
     expect(text).toContain("—")
+    expect(text).toContain("Main Account upgrade ·")
     expect(text).toContain("1 of 2 transfers arrived")
     const legs = [...document.querySelectorAll('[data-testid="upgrade-legs"] button')]
     expect(legs.map((leg) => leg.textContent)).toEqual([
@@ -134,6 +136,7 @@ describe("an upgrade's sheet", () => {
       root.render(
         <UpgradeRunDetailModal
           run={run!}
+          title="Savings upgrade"
           pricing={{ mainToken: "0xDai", savingsToken: "0xSavings", sharePrice: 125n * 10n ** 16n }}
           onViewDeposit={() => {}}
           onViewBatch={() => {}}

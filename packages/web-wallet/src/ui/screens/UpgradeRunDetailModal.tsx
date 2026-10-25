@@ -33,12 +33,15 @@ export function legStatus(leg: UpgradeLeg): { label: string; badge: StatusBadgeS
 
 export function UpgradeRunDetailModal({
   run,
+  title,
   pricing,
   onViewDeposit,
   onViewBatch,
   onClose,
 }: {
   run: UpgradeRun
+  /** Names the account the run pays into, since Main and Savings each have their own run. */
+  title: string
   pricing: UpgradePricing
   /** Open the leg's own detail sheet in place of this one: its deposit once that speaks for it. */
   onViewDeposit: (deposit: SIPADepositRecord) => void
@@ -62,7 +65,9 @@ export function UpgradeRunDetailModal({
         <GradientText size={32} weight={700}>
           {total === undefined ? "—" : `+${figure(total)}`}
         </GradientText>
-        <small>Upgrade · {whenLabel(run.time)}</small>
+        <small>
+          {title} · {whenLabel(run.time)}
+        </small>
       </div>
 
       <div className="ww-sheet__facts">

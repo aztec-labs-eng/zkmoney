@@ -1,5 +1,6 @@
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
 import type { WalletAction } from "../actionGate"
+import type { SavingsAccount } from "../savings/AccountSwitcher"
 import type { UpgradeStatus } from "./migrationDialog"
 
 /** Where a run stands, as the upgrade dialog says it. */
@@ -19,6 +20,12 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
 /** Where a run stands: a waiting run says why, when it knows. */
 export function upgradePhaseText(record: MetadataMigrationRecord): string {
   return (record.phase === "waiting" && record.waitReason) || upgradePhaseLabel[record.phase]
+}
+
+/** An upgrade run's name in activity, by the account it pays into. */
+export const upgradeRunTitle: Record<SavingsAccount, string> = {
+  main: "Main Account upgrade",
+  savings: "Savings upgrade",
 }
 
 /** What stopped a run and what the user can do, in their terms; the cause itself goes to the console. */

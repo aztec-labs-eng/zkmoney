@@ -139,6 +139,8 @@ import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
+import { upgradeRunAccount } from "../../features/migration/upgradeRunAccount"
+import { upgradeRunTitle } from "../../features/migration/upgradeCopy"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
@@ -307,11 +309,12 @@ function UpgradeRunRow({
   pricing: UpgradePricing
   onOpen: () => void
 }) {
+  const title = upgradeRunTitle[upgradeRunAccount(run.run)]
   const value = upgradeRunValue(run, pricing)
   const transfers = run.legs.length === 1 ? "1 transfer" : `${run.legs.length} transfers`
   return (
     <ActivityListRow
-      counterparty="Upgrade"
+      counterparty={title}
       counterpartyBadge={run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`}
       timestamp={rowTimestamp(run.time)}
       amount={value === undefined ? "—" : `+${usdFigure(formatUnits(value, DEFAULT_DECIMALS))}`}
@@ -1523,6 +1526,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {upgradeRunDetail && (
           <UpgradeRunDetailModal
             run={upgradeRunDetail}
+            title={upgradeRunTitle[upgradeRunAccount(upgradeRunDetail.run)]}
             pricing={upgradePricing}
             onViewDeposit={(deposit) => {
               setUpgradeRunId(null)
