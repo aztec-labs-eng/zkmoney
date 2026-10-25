@@ -1,6 +1,5 @@
 /** The upgrade's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI). */
 import type { ReactNode } from "react"
-import type { MetadataMigrationPhase } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { usdAtomicFloor } from "../../ui/format"
@@ -28,7 +27,7 @@ import { cutoverAccount } from "../cutover/account"
 import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
-import { upgradeProgress } from "../cutover/upgradeProgress"
+import type { UpgradeRing } from "../cutover/upgradeProgress"
 
 /** Where a run step stands. */
 export type StepState = "done" | "active" | "todo" | "failed"
@@ -150,9 +149,7 @@ export function UpgradeSign(props: {
 /** 3 Upgrading while the run proves on this device, with the working beat over it. */
 export function UpgradePreparing(props: {
   balance: UpgradeBalance
-  phase?: MetadataMigrationPhase
-  /** Approvals given so far, of how many. */
-  approvals?: { approved: number; total: number }
+  ring: UpgradeRing
   /** The run waits for this approval's tap. */
   ask?: { number: number; total: number } | null
   /** The browser's passkey prompt is open. */
@@ -168,7 +165,7 @@ export function UpgradePreparing(props: {
   onStay: () => void
   onLeave: () => void
 }) {
-  const { percent, caption } = upgradeProgress(props.phase, props.approvals)
+  const { percent, caption } = props.ring
   return (
     <ProgressScreen
       account={account()}
@@ -202,7 +199,7 @@ export function UpgradePreparing(props: {
 /** 4 Upgrading once proving is done: Home's banner opens it over the run. */
 export function UpgradeMoving(props: {
   balance: UpgradeBalance
-  phase?: MetadataMigrationPhase
+  ring: UpgradeRing
   steps: [StepState, StepState, StepState]
   /** Why the run waits, in the user's terms. */
   waitReason?: string
@@ -211,7 +208,7 @@ export function UpgradeMoving(props: {
   /** Back to Home; the run goes on. */
   onClose: () => void
 }) {
-  const { percent, caption } = upgradeProgress(props.phase)
+  const { percent, caption } = props.ring
   const elapsed = useElapsed(true)
   const longer = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   return (
