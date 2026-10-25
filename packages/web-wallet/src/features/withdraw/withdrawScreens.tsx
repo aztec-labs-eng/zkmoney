@@ -4,7 +4,7 @@ import type { Hex } from "viem"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { l1TxUrl } from "../../ui/detailRows"
-import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { gasFigure, shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { cutoverAccount } from "../cutover/account"
 import {
   upgradingCopy,
@@ -73,7 +73,7 @@ export function WithdrawChoice(props: {
   const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
   const balance = usd(props.total)
   const fee = usd(props.zkMoneyFee)
-  const walletFee = props.walletFee === undefined ? "gas" : `~${usd(props.walletFee)}`
+  const walletFee = props.walletFee === undefined ? "gas" : `~${gasFigure(props.walletFee)}`
   const low =
     props.total !== undefined && props.zkMoneyFee !== undefined && props.zkMoneyFee >= props.total
   const route = low ? "wallet" : props.route

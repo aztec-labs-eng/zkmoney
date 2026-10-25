@@ -68,6 +68,9 @@ export function usdFigure(display: string): string {
   return `$${n.toFixed(2)}`.replace(/\.00$/, "")
 }
 
+/** A gas estimate in 18-decimal USD. Testnet gas costs under a cent, which must not read as free. */
+export const gasFigure = (usd: bigint) => usdFigure(formatUnits(usd, DEFAULT_DECIMALS))
+
 /** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
 export function tokenFigure(display: string, symbol: string): string {
   return `${groupedCents(display) ?? display} ${symbol}`

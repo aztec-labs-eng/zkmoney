@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   source: { source: { portal: "0xold" }, savings: false, open: async () => ({}) },
   extra: [] as unknown[],
   l1: { connect: vi.fn() },
+  gasUsd: 165n * 10n ** 16n,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
@@ -36,7 +37,7 @@ vi.mock("../src/config/oxideTuple", () => ({
 }))
 vi.mock("@obsidion/sdk", () => ({
   planFrozenSelfRefunds: () => [{ kind: "note" }],
-  estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
+  estimateFrozenSelfRefundCost: async () => ({ usd: m.gasUsd }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
@@ -258,5 +259,13 @@ describe("withdrawing an old version's funds", () => {
     await act(async () => radio("Publicly").click())
     await press("Continue")
     expect(m.l1.connect).toHaveBeenCalledOnce()
+  })
+
+  it("never shows testnet gas under a cent as free", async () => {
+    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.gasUsd = 10n ** 12n
+    await render()
+    expect(radio("Publicly").textContent).toContain("Your wallet pays the ~<$0.01 fee")
+    m.gasUsd = 165n * 10n ** 16n
   })
 })

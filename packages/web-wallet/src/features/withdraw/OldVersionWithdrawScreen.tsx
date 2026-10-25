@@ -13,7 +13,7 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { usdAtomicFloor } from "../../ui/format"
+import { gasFigure, usdAtomicFloor } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import {
@@ -399,7 +399,7 @@ export function OldVersionWithdrawScreen() {
         total: status ?? usdAtomicFloor(total),
         spendable: usd(funds?.main.refundable),
         savings: usd(funds && shareUsd(savingsFunds?.refundable ?? 0n)),
-        fee: gasUsd === undefined ? "Gas in ETH" : `~${usdAtomicFloor(gasUsd)}`,
+        fee: gasUsd === undefined ? "Gas in ETH" : `~${gasFigure(gasUsd)}`,
         receive,
       }}
       notes={
