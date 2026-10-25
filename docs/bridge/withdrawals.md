@@ -153,7 +153,7 @@ It is one burn to one swap escrow. On the USDC, USDT and DAI routes the escrow c
 
 Everything is added on top of what the recipient should receive: the burn is the typed amount plus the gas share plus the route's floor (the withdrawal relayer tip, the swap relayer tip from the live simulation, and any prover tip; the direct route has no swap tip). The simulation runs the exact escrow, gas swap included, so the swap tip pays for both swaps and the quote names both outputs: the route's and the ETH for gas. The review shows the floor as the withdrawal fee, the gas share as "Arrives as gas" with its ETH estimate, and the sum as the sending total. MAX is the balance less the chip and the floor, within the per-withdrawal limit; it keeps following the chip, the asset and the fee until the amount is edited.
 
-The burn, gas share and floor included, is one withdrawal under the per-withdrawal limit of USD 2,500. The gateway checks it before it screens the address or asks for the signature. The Faster row works as on the balance withdrawal: its tip rides the one burn.
+The burn, gas share and floor included, is one withdrawal under the per-withdrawal limit of USD 5,000. The gateway checks it before it screens the address or asks for the signature. The Faster row works as on the balance withdrawal: its tip rides the one burn.
 
 After mining, the record follows the phase machine above and the exits of a swap-on-withdraw. It records `swapDaiForGas` and the quoted `swapEstimatedGasOut`, and the detail sheet shows the gas share beside the route's output.
 

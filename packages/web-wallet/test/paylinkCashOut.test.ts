@@ -8,6 +8,7 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { LIMIT, LIMIT_USD } from "./support/publicLimit"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -266,19 +267,19 @@ describe("cashOutLink", () => {
   })
 
   // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
-  it("cashes out a link of exactly $2,500 and refuses one atomic unit more before burning or writing", async () => {
-    const LIMIT = parseUnits("2500", 18)
+  it(`cashes out a link of exactly ${LIMIT_USD} and refuses one atomic unit more before burning or writing`, async () => {
+    const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)
     const note = (amount: bigint) => ({ amount, tokenAddress: { toString: () => SOURCE.l2Token } })
     try {
-      readPaylinkEscrowNote.mockResolvedValue(note(LIMIT))
+      readPaylinkEscrowNote.mockResolvedValue(note(LIMIT_ATOMIC))
       await cashOutLink(deps(), "fragment-at-limit", RECIPIENT)
       expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
       await vi.waitFor(() => expect(claimedEvents()).toHaveLength(1))
       await getWithdrawalStore().clearAll()
 
-      readPaylinkEscrowNote.mockResolvedValue(note(LIMIT + 1n))
+      readPaylinkEscrowNote.mockResolvedValue(note(LIMIT_ATOMIC + 1n))
       await expect(cashOutLink(deps(), "fragment-over-limit", RECIPIENT)).rejects.toThrow(
-        "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+        `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
       )
       expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
       expect(getWithdrawalStore().list()).toHaveLength(0)

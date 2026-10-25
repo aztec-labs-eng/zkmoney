@@ -13,14 +13,15 @@ import {
 import { aboutLimitsView } from "../src/features/limits/aboutLimitsView"
 import * as copy from "../src/features/limits/limitsCopy"
 import { CAPACITY_LOW } from "../src/features/deposit/fundingCapacity"
+import { LIMIT } from "./support/publicLimit"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 describe("productLimitFacts", () => {
   it("states the published maximum for each operation", () => {
     expect(productLimitFacts()).toEqual({
-      deposit: { maximumUsd: "2500" },
-      withdrawal: { maximumUsd: "2500" },
-      send: { maximumUsd: "2500" },
+      deposit: { maximumUsd: String(LIMIT) },
+      withdrawal: { maximumUsd: String(LIMIT) },
+      send: { maximumUsd: String(LIMIT) },
     })
   })
 })

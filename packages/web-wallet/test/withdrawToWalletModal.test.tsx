@@ -13,6 +13,7 @@ import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { fireEvent } from "../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
 import { asOperation, endSigningAndHandOff } from "./support/handOff"
+import { LIMIT, LIMIT_USD, grouped, typed } from "./support/publicLimit"
 
 const submit = vi.fn()
 // The direct route's fee: the withdrawal relayer tip.
@@ -460,40 +461,40 @@ describe("WithdrawToWalletModal", () => {
     expect(button("Review").disabled).toBe(true)
   })
 
-  it("MAX on a 5,000 balance is the $2,500 limit less the fee, not the balance", async () => {
-    balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
+  it("MAX on a balance twice the limit is the limit less the fee, not the balance", async () => {
+    balance.walletAsset = { balance: 2 * LIMIT, balanceAtomic: parseUnits(String(2 * LIMIT), 18) }
     await type("1")
     await click("MAX")
-    expect(input().value).toBe("2499.9")
+    expect(input().value).toBe(typed(LIMIT - 0.1))
     expect(button("Review").disabled).toBe(false)
   })
 
   it("shows the field, its maximum and the stated $1 basis before anything is typed", async () => {
     expect(container.textContent).toContain("Amount to send")
     const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
-    expect(limits).toBe("Min $1 · Max from balance: $2,500 incl. fees")
+    expect(limits).toBe(`Min $1 · Max from balance: ${LIMIT_USD} incl. fees`)
     expect(limits).not.toMatch(/daily|per day|balance limit/i)
   })
 
-  it("refuses a burn one cent over $2,500 and offers the maximum, without changing the amount itself", async () => {
-    balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
+  it(`refuses a burn one cent over ${LIMIT_USD} and offers the maximum, without changing the amount itself`, async () => {
+    balance.walletAsset = { balance: 2 * LIMIT, balanceAtomic: parseUnits(String(2 * LIMIT), 18) }
     // The fee is burned on top, so the typed amount can reach the limit less the fee.
-    await type("2499.9")
+    await type(typed(LIMIT - 0.1))
     expect(button("Review").disabled).toBe(false)
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
 
-    await type("2499.91")
+    await type(typed(LIMIT - 0.09))
     expect(button("Review").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!.textContent
-    expect(notice).toContain("Over the $2,500 limit")
+    expect(notice).toContain(`Over the ${LIMIT_USD} limit`)
     // Said once: the field keeps its figure instead of repeating the reason.
     expect(container.querySelector(".ww-fund__amount small")!.textContent).not.toMatch(
       /limit|maximum/i,
     )
-    expect(input().value).toBe("2499.91")
+    expect(input().value).toBe(typed(LIMIT - 0.09))
 
-    await click("Use maximum ($2,499.90)")
-    expect(input().value).toBe("2499.9")
+    await click(`Use maximum ($${grouped(LIMIT - 0.1, true)})`)
+    expect(input().value).toBe(typed(LIMIT - 0.1))
     expect(button("Review").disabled).toBe(false)
   })
 

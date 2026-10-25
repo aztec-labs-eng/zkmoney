@@ -20,6 +20,7 @@ import {
   passkeyTelemetryHarness,
 } from "./support/passkeyTelemetryHarness"
 import * as copy from "../src/features/limits/limitsCopy"
+import { LIMIT, LIMIT_USD } from "./support/publicLimit"
 
 const h = vi.hoisted(() => ({
   copied: [] as string[],
@@ -368,7 +369,7 @@ describe("RegistrationDepositDetailModal", () => {
     }
     render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
     const maximum = container.querySelector("[data-testid='deposit-terms-maximum']")
-    expect(maximum?.textContent).toBe("Deposit limit: $2,500 incl. fees")
+    expect(maximum?.textContent).toBe(`Deposit limit: ${LIMIT_USD} incl. fees`)
     expect(container.querySelector("[data-testid='registration-over-limit']")).toBeNull()
     // Its details open on the limit, with the basis the limit is counted on.
     act(() =>
@@ -386,7 +387,7 @@ describe("RegistrationDepositDetailModal", () => {
     const pay = {
       token: TOKEN,
       chainId: 11155111,
-      total: 2500n * 10n ** 18n + 1n,
+      total: BigInt(LIMIT) * 10n ** 18n + 1n,
       tokenSymbol: "DAI",
     }
     h.l1.account = "0x00000000000000000000000000000000000000aa"
@@ -404,7 +405,7 @@ describe("RegistrationDepositDetailModal", () => {
       expect(inline.getAttribute("title")).toBe(sipa)
       expect(
         container.querySelector("[data-testid='registration-over-limit']")?.textContent,
-      ).toContain("over the $2,500 limit")
+      ).toContain(`over the ${LIMIT_USD} limit`)
       const payButton = buttons().find((b) => b.textContent?.includes("from Rainbow"))!
       expect(payButton.disabled).toBe(true)
       await act(async () => payButton.click())
@@ -504,7 +505,7 @@ describe("RegistrationDepositDetailModal", () => {
       it("offers only the gated copy for a recovered deposit the sheet asks for again", async () => {
         // A refunded standard registration, back to awaiting its deposit, shows the pay block.
         await openFor({
-          total: 2500n * 10n ** 18n + 1n,
+          total: BigInt(LIMIT) * 10n ** 18n + 1n,
           recovered: true,
           recordFee: String(10n ** 18n),
         })

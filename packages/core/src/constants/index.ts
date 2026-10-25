@@ -484,7 +484,7 @@ export const WALLET_DISPLAY_CURRENCY = "USD"
  * withdrawal the amount taken from the balance, fees included in both. It is product policy, kept
  * apart from each portal's `TX_AMOUNT_CAP()`, which caps settlement-token units and sits above it.
  */
-export const PUBLIC_TX_LIMIT_USD = 2_500
+export const PUBLIC_TX_LIMIT_USD = 5_000
 
 /**
  * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.

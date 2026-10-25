@@ -8,6 +8,7 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { LIMIT, LIMIT_USD } from "./support/publicLimit"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -243,17 +244,17 @@ describe("claimLinkToL1", () => {
   })
 
   // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
-  it("claims a link of exactly $2,500 and refuses one atomic unit more before screening or recording", async () => {
-    escrowAmount = parseUnits("2500", 18)
+  it(`claims a link of exactly ${LIMIT_USD} and refuses one atomic unit more before screening or recording`, async () => {
+    escrowAmount = parseUnits(String(LIMIT), 18)
     await claimLinkToL1(deps(), "frag-at-limit", RECIPIENT, screener, vi.fn())
     expect(claimToL1).toHaveBeenCalledTimes(1)
     await getWithdrawalStore().clearAll()
 
-    escrowAmount = parseUnits("2500", 18) + 1n
+    escrowAmount = parseUnits(String(LIMIT), 18) + 1n
     const screen = vi.fn(async () => ({ compliant: true }))
     const run = claimLinkToL1(deps(), "frag-over-limit", RECIPIENT, { screen } as never, vi.fn())
     await expect(run).rejects.toThrow(
-      "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+      `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
     )
     expect(screen).not.toHaveBeenCalled()
     expect(claimToL1).toHaveBeenCalledTimes(1)
