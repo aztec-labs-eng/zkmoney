@@ -90,6 +90,7 @@ import {
   type BroadcastJob,
   type BroadcastKind,
   type SIPADepositRecord,
+  type SipaDepositSyncDeps,
   type SipaDepositSyncResult,
   isUnfundedSipaDeposit,
   readResolverDeployments,
@@ -568,6 +569,16 @@ export interface SipaDepositGateway {
   ): Promise<SipaDepositSyncResult | null>
   /** An observe-only pass: L1 reads and record writes, no PXE work. Returns null while locked. */
   observe(wallet: ObsidionWallet, recipient: string): Promise<SipaDepositSyncResult | null>
+  /**
+   * One full claims pass for `recipient`, another account of the session's MSK, queued after the
+   * passes already on the chain. It adopts no legacy cursor and stays out of the session's
+   * catch-up. `completed` is false while locked, on a throw, and when the pass fell short.
+   */
+  syncRecipient(
+    wallet: ObsidionWallet,
+    recipient: AztecAddress,
+    tokenServiceFor: NonNullable<SipaDepositSyncDeps["tokenServiceFor"]>,
+  ): Promise<{ completed: boolean; result?: SipaDepositSyncResult }>
   /**
    * Polls the addresses the resolver can hand out for this wallet's account and records a funded one
    * at once. `onFunded` runs after a tick recorded one.
@@ -1187,8 +1198,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Whether the address's broadcast mined: this wallet holds the `SIPA` event its salt names, from
-   * `sinceBlock` on when the address is being published again.
+   * Whether the address's broadcast mined: its record's recipient, else the session's account, holds
+   * the `SIPA` event its salt names, from `sinceBlock` on when the address is being published again.
    */
   private async broadcastLanded(
     wallet: ObsidionWallet,
@@ -1196,7 +1207,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     sinceBlock?: number,
   ): Promise<boolean> {
     await this.store.load()
-    const salt = this.store.get(getAddress(address))?.messageSecret
+    const record = this.store.get(getAddress(address))
+    const salt = record?.messageSecret
     const keys = await this.unlockedKeys(wallet)
     if (!salt || !keys) return false
     const tuple = await getOxideTuple(this.config)
@@ -1204,7 +1216,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const events = await fetchSipaEvents(
       wallet,
       AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
-      keys.account.getAddress(),
+      record?.recipientL2Address
+        ? AztecAddress.fromStringUnsafe(record.recipientL2Address)
+        : keys.account.getAddress(),
       sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
     )
     const wanted = salt.toLowerCase()
@@ -1796,6 +1810,33 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         )
     }
     return result
+  }
+
+  async syncRecipient(
+    wallet: ObsidionWallet,
+    recipient: AztecAddress,
+    tokenServiceFor: NonNullable<SipaDepositSyncDeps["tokenServiceFor"]>,
+  ): Promise<{ completed: boolean; result?: SipaDepositSyncResult }> {
+    try {
+      this.bind(wallet)
+      const keys = await this.unlockedKeys(wallet)
+      if (!keys) return { completed: false }
+      const tuple = await getOxideTuple(this.config)
+      await this.ensureDiscovery(wallet, tuple)
+      const rows = await this.syncRows(tuple)
+      const result = await this.serial(async () =>
+        syncSipaDeposits({
+          ...this.syncDeps(wallet, tuple, rows, keys.msk, recipient),
+          adoptLegacyCursor: false,
+          skipCatchUp: true,
+          tokenServiceFor,
+        }),
+      )
+      return { completed: result.complete, result }
+    } catch (err) {
+      console.warn(`[sipaGateway] claims pass for ${recipient} failed`, err)
+      return { completed: false }
+    }
   }
 
   resolverPayments(onFunded: () => void): ResolverPaymentWatcher {
