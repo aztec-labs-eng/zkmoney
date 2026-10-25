@@ -110,6 +110,7 @@ import { ErrorSheet } from "../cutover/sheets"
 import { upgradeDoneCopy, upgradingCopy } from "../cutover/cutoverCopy"
 import { useNetworkReady } from "../cutover/networkReady"
 import { notifyIfArmed } from "../cutover/notify"
+import { queueProgress, upgradeProgress } from "../cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { useBackGuard } from "./backGuard"
 import {
@@ -236,6 +237,8 @@ export function MigrationDetectionMount() {
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
   // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.
   const [upgradeCount, setUpgradeCount] = useState<{ approved: number; total: number }>()
+  // Every queued run's record while a queue runs; the ring is drawn over all of them.
+  const [queueRecords, setQueueRecords] = useState<(MetadataMigrationRecord | null)[]>()
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
   // What the registration check answered, for the inventory and session it was asked under, and the
@@ -1419,6 +1422,7 @@ export function MigrationDetectionMount() {
     setSignOpen(false)
     setErrorClosed(false)
     setUpgradeCount(undefined)
+    setQueueRecords(undefined)
     setMigrating(true)
     setRunActive(true)
     setPrepared(false)
@@ -1431,12 +1435,15 @@ export function MigrationDetectionMount() {
         const lead = registers ? undefined : await registrationLead(run.signal)
         if (upgradeSources.length > 1 || registers || lead) {
           const jobs = await queueJobs(lead, run.signal)
-          const count = () =>
+          const count = () => {
+            const records = jobs.map((job) => job.controller.getSnapshot())
+            setQueueRecords(records)
             setUpgradeCount(
               upgradeApprovals(
-                jobs.map((job) => ({ record: job.controller.getSnapshot(), summary: job.summary })),
+                jobs.map((job, i) => ({ record: records[i], summary: job.summary })),
               ),
             )
+          }
           try {
             // Only the prepare pass is a user flow; each send is its own background operation.
             let approved = false
@@ -1668,6 +1675,10 @@ export function MigrationDetectionMount() {
   // Savings the upgrade already moved count too: the old holdings no longer show them.
   const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
+  const ring =
+    runActive && queueRecords
+      ? queueProgress(queueRecords, flowApprovals)
+      : upgradeProgress(runPhase, flowApprovals)
   if (celebrate) {
     return (
       <UpgradeDone
@@ -1684,8 +1695,7 @@ export function MigrationDetectionMount() {
     const preparing = (signing = false) => (
       <UpgradePreparing
         balance={balance}
-        phase={runPhase}
-        approvals={flowApprovals}
+        ring={ring}
         ask={ask}
         signing={signing}
         waitReason={waitReason}
@@ -1717,7 +1727,7 @@ export function MigrationDetectionMount() {
     return (
       <UpgradeMoving
         balance={balance}
-        phase={runPhase}
+        ring={ring}
         steps={movingSteps(runPhase)}
         waitReason={waitReason}
       />
@@ -1727,7 +1737,7 @@ export function MigrationDetectionMount() {
     return (
       <UpgradeMoving
         balance={balance}
-        phase={runPhase}
+        ring={ring}
         steps={movingSteps(runPhase)}
         waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
       />
