@@ -696,7 +696,7 @@ async function recordDirectAnnouncements(
           tokenAddress: row.token.address,
           tokenDecimals: row.token.decimals,
           startTime: Date.now(),
-          direct: { recipientCommitment: commitment },
+          direct: { recipientCommitment: commitment, portal: row.portal },
           fee: "0",
         },
       )

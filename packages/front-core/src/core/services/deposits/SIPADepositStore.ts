@@ -140,9 +140,10 @@ export interface SIPADepositRecord {
    * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
    * `expected` is the batch's amount in raw units, when this device sent the batch. The commitment
    * is public, so another sender can deposit under it too: the rail observes the record until it
-   * has claimed `expected` in total, and observes a record with no `expected` always.
+   * has claimed `expected` in total, and observes a record with no `expected` always. `portal` is
+   * the destination portal, from the row of the token that announced the deposit.
    */
-  direct?: { recipientCommitment: Hex; executor?: Address; expected?: string }
+  direct?: { recipientCommitment: Hex; executor?: Address; expected?: string; portal?: Address }
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { ActivityItem } from "../../src/core/services/bridge/BridgeActivityFeed"
 import { chainUpgradeBatches, chainUpgradeRun } from "../../src/core/migration/chainUpgradeBatches"
@@ -8,8 +8,10 @@ import { upgradeRunsOf } from "../../src/core/migration/upgradeRuns"
 const DAI = 10n ** 18n
 const MAIN = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SAVINGS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
-const RUN = chainUpgradeRun(MAIN)
-const direct = { recipientCommitment: ("0x" + "ab".repeat(32)) as Hex }
+const MAIN_PORTAL = "0x1111111111111111111111111111111111111111" as Address
+const SAVINGS_PORTAL = "0x2222222222222222222222222222222222222222" as Address
+const RUN = chainUpgradeRun(MAIN_PORTAL)
+const direct = { recipientCommitment: ("0x" + "ab".repeat(32)) as Hex, portal: MAIN_PORTAL }
 
 const record = (key: string, over: Partial<SIPADepositRecord> = {}) =>
   ({
@@ -71,24 +73,32 @@ describe("chain upgrade batches", () => {
     expect(expected).toMatchObject({ state: "received", amount: (5n * DAI).toString() })
   })
 
-  it("keeps the deposits of each destination asset an upgrade of their own", () => {
+  it("keeps the deposits into each destination portal an upgrade of their own", () => {
+    const savings = { ...direct, portal: SAVINGS_PORTAL }
     const batches = chainUpgradeBatches(
       [
         record("0xMAIN0", { startTime: 1_000 }),
-        record("0xSAVINGS0", { startTime: 1_500, tokenAddress: SAVINGS, tokenSymbol: "sUSDS" }),
+        record("0xSAVINGS0", { startTime: 1_500, direct: savings, tokenAddress: SAVINGS }),
         record("0xMAIN1", { startTime: 2_000 }),
-        // A swapped deposit counts in the token it settles in.
-        record("0xSAVINGS1", { startTime: 2_500, tokenAddress: MAIN, rowToken: SAVINGS }),
+        // The portal its deposit landed in outranks the one its announcement named.
+        record("0xSAVINGS1", {
+          startTime: 2_500,
+          sweeps: [
+            { inboxIndex: "1", sweepTxHash: "0x01", netAmount: "1", portal: SAVINGS_PORTAL },
+          ],
+        }),
       ],
       new Set(),
     )
 
     expect(batches.map((b) => [b.run, b.id, b.recipient])).toEqual([
       [RUN, "remaining-0", "0xMAIN0"],
-      [chainUpgradeRun(SAVINGS), "remaining-0", "0xSAVINGS0"],
+      [chainUpgradeRun(SAVINGS_PORTAL), "remaining-0", "0xSAVINGS0"],
       [RUN, "remaining-1", "0xMAIN1"],
-      [chainUpgradeRun(SAVINGS), "remaining-1", "0xSAVINGS1"],
+      [chainUpgradeRun(SAVINGS_PORTAL), "remaining-1", "0xSAVINGS1"],
     ])
+    // A saved run's key names its destination portal second; so does an inferred one's.
+    expect(RUN.split("/")[1]).toBe(MAIN_PORTAL.toLowerCase())
     const runs = upgradeRunsOf(
       batches.map((batch) => ({
         kind: "upgrade.batch" as const,
@@ -97,8 +107,21 @@ describe("chain upgrade batches", () => {
     )
     expect(runs.map((r) => [r.run, r.legs.length])).toEqual([
       [RUN, 2],
-      [chainUpgradeRun(SAVINGS), 2],
+      [chainUpgradeRun(SAVINGS_PORTAL), 2],
     ])
+  })
+
+  it("groups a record that names no portal by its asset", () => {
+    const [batch] = chainUpgradeBatches(
+      [
+        record("0xA", {
+          direct: { recipientCommitment: direct.recipientCommitment },
+          rowToken: SAVINGS,
+        }),
+      ],
+      new Set(),
+    )
+    expect(batch!.run).toBe(chainUpgradeRun(SAVINGS))
   })
 
   it("leaves a deposit one of this device's own runs pays to that run", () => {
