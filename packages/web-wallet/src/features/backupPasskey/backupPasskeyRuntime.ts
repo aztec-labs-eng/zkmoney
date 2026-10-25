@@ -103,7 +103,7 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
 }
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
-async function sponsoredTokenService(
+export async function sponsoredTokenService(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   token: string,
