@@ -37,8 +37,11 @@ import {
   type FrozenSourceFunds,
 } from "./frozenExitParts"
 import { frozenExitSummary, runFrozenExit } from "./frozenExitRun"
-import { reviewCopy, withdrawingCopy } from "../cutover/cutoverCopy"
+import { reviewCopy, withdrawDoneCopy, withdrawingCopy } from "../cutover/cutoverCopy"
+import { useNetworkReady } from "../cutover/networkReady"
+import { notifyIfArmed } from "../cutover/notify"
 import { TextButton } from "../cutover/parts"
+import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
 import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "./withdrawScreens"
 import { zkMoneyExit, type ZkMoneyExitStage, type ZkMoneyQuote } from "./zkMoneyExit"
@@ -123,6 +126,7 @@ export function OldVersionWithdrawScreen() {
   const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
     source.savings ? shareUsd(amount) : amount
   const home = () => navigate("/")
+  const networkReady = useNetworkReady()
   const funds = scanned?.funds
 
   useEffect(() => {
@@ -214,6 +218,7 @@ export function OldVersionWithdrawScreen() {
         { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
         () => zk.run(opened.current, to, setZkStage, sourceUsd),
       )
+      notifyIfArmed(withdrawDoneCopy.title, withdrawDoneCopy.notice)
       if (mounted.current) setZkDone({ ...result, to })
       else noteOldVersionWithdrawn()
     } catch (e) {
@@ -270,6 +275,7 @@ export function OldVersionWithdrawScreen() {
           }
         },
       )
+      notifyIfArmed(withdrawDoneCopy.title, withdrawDoneCopy.notice)
       if (mounted.current) setDone({ ...progress, left, to })
       else noteOldVersionWithdrawn()
     } catch (e) {
@@ -443,6 +449,11 @@ export function OldVersionWithdrawScreen() {
       zkMoneyFee={zkFee}
       zkMoneyFeeFailed={feeFailed}
       zkMoneyMoving={moving}
+      waiting={
+        networkReady
+          ? undefined
+          : { until: `${new Date(WINDOW_ENDS).toISOString().slice(11, 16)} UTC` }
+      }
       walletFee={gasUsd}
       route={route}
       onRoute={setRoute}

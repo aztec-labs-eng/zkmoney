@@ -3624,7 +3624,10 @@ describe("syncSipaDeposits balance refresh", () => {
 
       const pass = syncSipaDeposits({ ...deps, refreshBalance })
       await vi.waitFor(() => expect(refreshBalance).toHaveBeenCalledTimes(1))
-      expect(store.records.get(SIPA_A)?.phase).toBe("pendingClaim")
+      expect(store.records.get(SIPA_A)).toMatchObject({
+        phase: "pendingClaim",
+        claimLanded: { inboxIndex: "7", at: expect.any(Number) },
+      })
 
       land()
 

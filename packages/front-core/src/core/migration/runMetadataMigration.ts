@@ -33,6 +33,8 @@ export async function runMetadataMigration(
     onPrepared?: () => void
     /** Collect and save approvals without sending any transaction. With `retry`, a failed pass is tried again. */
     prepareOnly?: boolean
+    /** Like `prepareOnly`, but returns once every approval is saved, before any proof. */
+    approvalsOnly?: boolean
     /** A prepared queue must stop if a new approval becomes necessary. */
     prompts?: boolean
     /** Return once every batch is sent: what is left needs no tab. */
@@ -59,6 +61,7 @@ export async function runMetadataMigration(
       observeOnly,
       promptless,
       prepareOnly: options.prepareOnly,
+      approvalsOnly: options.approvalsOnly,
       exclusive: options.exclusive,
       ...(start
         ? {
@@ -76,7 +79,7 @@ export async function runMetadataMigration(
     })
     const retry = retryableStop(record) && failures < retries
     // A prepare-only pass ends with what it prepared, once no retry is left to clear a stop.
-    if (options.prepareOnly && !retry) return record
+    if ((options.prepareOnly || options.approvalsOnly) && !retry) return record
     failures = retry ? failures + 1 : 0
     start = start && retry && !prepared
     if (!retry) {

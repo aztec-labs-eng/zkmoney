@@ -12,13 +12,13 @@ const jobs = [
 ] as unknown as MigrationQueueJob[]
 beforeEach(() => vi.resetAllMocks())
 describe("one upgrade for every asset", () => {
-  it("approves both assets before sending DAI, then sends Savings without another prompt", async () => {
+  it("approves both assets, then proves both, before sending DAI, then Savings without another prompt", async () => {
     const order: string[] = []
     h.run.mockImplementation(async (controller, options) => {
-      order.push(`${options.prepareOnly ? "approve" : "send"} ${controller.asset}`)
-      if (!options.prepareOnly)
-        expect(options).toMatchObject({ prompts: false, untilArriving: true })
-      return { phase: options.prepareOnly ? "broadcasting" : "arriving", plan: controller.asset }
+      const pass = options.approvalsOnly ? "approve" : options.prepareOnly ? "prove" : "send"
+      order.push(`${pass} ${controller.asset}`)
+      if (pass === "send") expect(options).toMatchObject({ prompts: false, untilArriving: true })
+      return { phase: pass === "send" ? "arriving" : "broadcasting", plan: controller.asset }
     })
     const prepared = vi.fn(() => order.push("prepared"))
     const unsubscribe = vi.fn()
@@ -33,18 +33,21 @@ describe("one upgrade for every asset", () => {
     expect(order).toEqual([
       "approve DAI",
       "approve Savings",
+      "prove DAI",
+      "prove Savings",
       "prepared",
       "send DAI",
       "send Savings",
     ])
-    expect(unsubscribe).toHaveBeenCalledTimes(4)
+    expect(unsubscribe).toHaveBeenCalledTimes(6)
   })
   it("runs only the prepare pass inside `prepare`, and gives the send pass `exclusive`", async () => {
     let inPrepare = false
     const seen: { prepare: boolean; inPrepare: boolean; exclusive: unknown }[] = []
     h.run.mockImplementation(async (_controller, options) => {
-      seen.push({ prepare: !!options.prepareOnly, inPrepare, exclusive: options.exclusive })
-      return { phase: options.prepareOnly ? "broadcasting" : "arriving", plan: "p" }
+      const prepare = !!(options.prepareOnly || options.approvalsOnly)
+      seen.push({ prepare, inPrepare, exclusive: options.exclusive })
+      return { phase: prepare ? "broadcasting" : "arriving", plan: "p" }
     })
     const exclusive = vi.fn()
     let prepares = 0
@@ -71,6 +74,8 @@ describe("one upgrade for every asset", () => {
     expect(seen).toEqual([
       { prepare: true, inPrepare: true, exclusive: undefined },
       { prepare: true, inPrepare: true, exclusive: undefined },
+      { prepare: true, inPrepare: true, exclusive: undefined },
+      { prepare: true, inPrepare: true, exclusive: undefined },
       { prepare: false, inPrepare: false, exclusive },
       { prepare: false, inPrepare: false, exclusive },
     ])
@@ -89,7 +94,7 @@ describe("one upgrade for every asset", () => {
       }),
     ).toBe(false)
     expect(h.run).toHaveBeenCalledTimes(2)
-    expect(h.run.mock.calls.every(([, options]) => options.prepareOnly)).toBe(true)
+    expect(h.run.mock.calls.every(([, options]) => options.approvalsOnly)).toBe(true)
     expect(onPrepared).not.toHaveBeenCalled()
   })
   it("does not send Savings if the registration run stops", async () => {

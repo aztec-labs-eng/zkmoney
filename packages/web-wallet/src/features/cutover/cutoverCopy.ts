@@ -9,7 +9,11 @@ const times = (n: number) => COUNT[n] ?? `${n} times`
 /** Figma 350:23847 / 409:33893. */
 export const chooseCopy = {
   title: "Upgrade to keep using zk.money",
+  /** Figma D1 425:2252: the network has no proven checkpoint yet. */
+  waitingTitle: (until: string) => `Upgrading until ${until}`,
   stamp: "About 5 min",
+  waitingStamp: "Waiting for network",
+  waitingNote: "Your balance is safe and will be waiting on v6.",
   balance: "Your balance",
   note: "Unclaimed paylinks have been refunded to your balance.",
   pills: ["Faster deposits", "Faster withdrawals", "Higher limits"],
@@ -63,6 +67,16 @@ export const upgradingCopy = {
   safe: { title: "Safe to close the app", body: "We will finish in the background." },
   footer: "When this finishes it is safe to close the app.",
   sentFooter: "Reopening the app shows this screen until it is done.",
+  longer: {
+    title: "Taking longer than expected",
+    body: "Your funds are safe and no action is needed. We keep trying.",
+  },
+  longerBody: "Ethereum is busy right now",
+  longerRing: "Longer than usual",
+  stillConfirming: (minutes: number) => `Still confirming · ${minutes} min so far`,
+  notify: "Notify me when ready",
+  notified: "We'll notify you",
+  doneNotice: "Your upgrade is complete.",
   done: "Done",
   inProgress: (minutes: number) => `In progress · about ${minutes} min`,
   left: (minutes: number) => `About ${minutes} min left`,
@@ -135,6 +149,9 @@ export const withdrawChoiceCopy = {
     lowBody: (fee: string) => `Not available: the ${fee} fee is more than your balance.`,
     low: (fee: string, balance: string) => `Fee ${fee} · balance ${balance}`,
     feeFailed: "Couldn't read the fee",
+    /** Figma E1 400:1940: the network has no proven checkpoint yet. */
+    waitingBody: (time: string) => `Opens once v6 is live, about ${time}.`,
+    waiting: "Waiting for network",
   },
   wallet: {
     title: "Publicly, pay with your wallet",
@@ -144,6 +161,7 @@ export const withdrawChoiceCopy = {
     value: (receive: string) => `You receive ${receive} · fee may change`,
   },
   why: "zk.money sends the transaction, so nothing on Ethereum ties the address to you. Your wallet signs its own, so it shows in that wallet's history.",
+  free: "Upgrade to new version is free",
   continue: "Continue",
   upgrade: "Upgrade now instead",
 }
@@ -229,4 +247,5 @@ export const withdrawDoneCopy = {
   view: "View transaction",
   viewEach: (n: number) => `View transaction ${n}`,
   back: "Back to zk.money",
+  notice: "Your withdrawal is complete.",
 }

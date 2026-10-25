@@ -12,8 +12,18 @@ import {
   withdrawDoneCopy as doneCopy,
   withdrawingCopy as copy,
 } from "../cutover/cutoverCopy"
+import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ProgressScreen } from "../cutover/ProgressScreen"
-import { Badge, CutoverPage, Eyebrow, Lead, TextButton, Title, type Step } from "../cutover/parts"
+import {
+  Badge,
+  CutoverPage,
+  Eyebrow,
+  Fact,
+  Lead,
+  TextButton,
+  Title,
+  type Step,
+} from "../cutover/parts"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import type { ZkMoneyExitStage } from "./zkMoneyExit"
 
@@ -65,7 +75,9 @@ export function WithdrawChoice(props: {
   route: WithdrawRoute
   onRoute: (route: WithdrawRoute) => void
   onBack: () => void
-  /** Called with the route shown, which a low balance makes the wallet's. */
+  /** The network has no proven checkpoint yet: the zk.money route opens about `until`. */
+  waiting?: { until: string }
+  /** Called with the route shown, which a low balance or a wait makes the wallet's. */
   onContinue: (route: WithdrawRoute) => void
   onUpgrade: () => void
   overlay?: ReactNode
@@ -76,7 +88,8 @@ export function WithdrawChoice(props: {
   const walletFee = props.walletFee === undefined ? "gas" : `~${gasFigure(props.walletFee)}`
   const low =
     props.total !== undefined && props.zkMoneyFee !== undefined && props.zkMoneyFee >= props.total
-  const route = low ? "wallet" : props.route
+  const { waiting } = props
+  const route = low || waiting ? "wallet" : props.route
   return (
     <>
       <CutoverPage
@@ -90,7 +103,11 @@ export function WithdrawChoice(props: {
               testId="cutover-continue"
               onClick={() => props.onContinue(route)}
             />
-            <TextButton testId="cutover-upgrade-instead" onClick={props.onUpgrade}>
+            <TextButton
+              disabled={!!waiting}
+              testId="cutover-upgrade-instead"
+              onClick={props.onUpgrade}
+            >
               {choiceCopy.upgrade}
             </TextButton>
           </div>
@@ -106,11 +123,19 @@ export function WithdrawChoice(props: {
           <Option
             testId="cutover-route-zk-money"
             selected={route === "zk-money"}
-            disabled={low}
+            disabled={low || !!waiting}
             title={choiceCopy.zkMoney.title}
-            body={low ? choiceCopy.zkMoney.lowBody(fee) : choiceCopy.zkMoney.body(fee)}
+            body={
+              waiting
+                ? choiceCopy.zkMoney.waitingBody(waiting.until)
+                : low
+                ? choiceCopy.zkMoney.lowBody(fee)
+                : choiceCopy.zkMoney.body(fee)
+            }
             value={
-              low
+              waiting
+                ? choiceCopy.zkMoney.waiting
+                : low
                 ? choiceCopy.zkMoney.low(fee, balance)
                 : props.zkMoneyFeeFailed
                 ? choiceCopy.zkMoney.feeFailed
@@ -133,15 +158,19 @@ export function WithdrawChoice(props: {
                 : choiceCopy.wallet.body(walletFee)
             }
             value={choiceCopy.wallet.value(balance)}
-            active={low}
+            active={low || !!waiting}
             onSelect={() => props.onRoute("wallet")}
           />
         </div>
-        {!low && (
-          <p className="ww-cutover__why">
-            <Icon name="info-circle" size={16} />
-            <span>{choiceCopy.why}</span>
-          </p>
+        {waiting ? (
+          <Fact>{choiceCopy.free}</Fact>
+        ) : (
+          !low && (
+            <p className="ww-cutover__why">
+              <Icon name="info-circle" size={16} />
+              <span>{choiceCopy.why}</span>
+            </p>
+          )
         )}
       </CutoverPage>
       {props.overlay}
@@ -153,6 +182,8 @@ export function WithdrawChoice(props: {
 export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: bigint }) {
   const to = shortL1Addr(props.to)
   const sending = props.stage === "sending"
+  const elapsed = useElapsed(sending)
+  const slow = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   const steps: Step[] = [
     {
       title: copy.proof,
@@ -162,7 +193,11 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: 
     {
       title: copy.sendTo(to),
       state: sending ? "active" : "pending",
-      status: sending ? upgradingCopy.inProgress(2) : undefined,
+      status: slow
+        ? upgradingCopy.stillConfirming(Math.round(elapsed / 60_000))
+        : sending
+        ? upgradingCopy.inProgress(2)
+        : undefined,
     },
     { title: copy.confirmed, state: "pending" },
   ]
@@ -171,13 +206,20 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: 
       account={cutoverAccount()}
       testId="cutover-withdrawing"
       percent={sending ? 38 : 1}
-      caption={sending ? upgradingCopy.left(2) : copy.withdrawing}
+      caption={slow ? upgradingCopy.longerRing : sending ? upgradingCopy.left(2) : copy.withdrawing}
       title={copy.title}
-      body={sending ? copy.onItsWay(to) : copy.body}
-      banner={sending ? { tone: "ok", ...upgradingCopy.safe } : { tone: "warn", ...copy.keepOpen }}
+      body={slow ? upgradingCopy.longerBody : sending ? copy.onItsWay(to) : copy.body}
+      banner={
+        slow
+          ? { tone: "warn", ...upgradingCopy.longer }
+          : sending
+          ? { tone: "ok", ...upgradingCopy.safe }
+          : { tone: "warn", ...copy.keepOpen }
+      }
       header={{ label: copy.withdrawing, value: usdAtomicFloor(props.total) }}
       steps={steps}
       footer={sending ? upgradingCopy.sentFooter : upgradingCopy.footer}
+      notify={sending}
     />
   )
 }

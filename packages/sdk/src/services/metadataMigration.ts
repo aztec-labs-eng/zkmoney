@@ -88,6 +88,14 @@ export class ApprovalNeededError extends Error {
   }
 }
 
+/** An approval pass stopped a build once its approval was saved, before its proof. */
+export class ApprovalSavedError extends Error {
+  constructor() {
+    super("The approval is saved; the proof is built later")
+    this.name = "ApprovalSavedError"
+  }
+}
+
 function address(value: string | undefined, field: string): Address {
   if (!value || !/^0x[0-9a-f]{40}$/i.test(value) || value.toLowerCase() === zeroAddress) {
     throw new Error(`Metadata migration requires ${field} in the destination manifest`)
