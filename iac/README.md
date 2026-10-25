@@ -14,7 +14,7 @@ For how the pieces fit together at runtime, read [System architecture](../docs/a
 | Campaign region | `eu-west-2` | `us-east-1` | `us-east-1` |
 | DNS zone | `dev.zk.money` | `staging.zk.money` | `zk.money` |
 | Aztec network | testnet | testnet | mainnet |
-| Deploys from | dispatch from any allowed branch | merge to `next`, or dispatch | `v<semver>` release tag, or code-only dispatch from `next` |
+| Deploys from | dispatch from any allowed branch | merge to `next`, or dispatch | `v<semver>` release tag (optional `-bootstrap` suffix), or code-only dispatch from `next` |
 
 CloudFront certificates and CloudFront WAFs always live in `us-east-1`, whatever the tier's region.
 
