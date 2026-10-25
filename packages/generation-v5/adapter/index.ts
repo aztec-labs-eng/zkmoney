@@ -125,6 +125,13 @@ export const accountAddress: SourceGenerationModule["accountAddress"] = async (o
 
 const hexBuffer = (hex: string) => Buffer.from(hex.replace(/^0x/, ""), "hex")
 
+/** The node reads v5's deposit sync makes: the spent-deposit lookup and the message readiness. */
+const DEPOSIT_NODE_READS: ReadonlySet<PropertyKey> = new Set([
+  "findLeavesIndexes",
+  "getL1ToL2MessageCheckpoint",
+  "getBlockData",
+])
+
 // v5's stores stamp each record with the bundle's one active network, so histories take turns.
 let historyTurn: Promise<unknown> = Promise.resolve()
 function takeTurn<T>(run: () => Promise<T>): Promise<T> {
@@ -355,10 +362,26 @@ function session(o: {
         }
 
         const depositToken = { ...token, address: tuple.token as Address }
+        // The sync logs a failed node read and moves on: a failed spent-deposit lookup leaves a
+        // claimed deposit unsettled here, so any one is a short read.
+        let nodeFailed = false
+        const depositNode = new Proxy(wallet.node, {
+          get(target, key, receiver) {
+            const value = Reflect.get(target, key, receiver)
+            if (!DEPOSIT_NODE_READS.has(key) || typeof value !== "function") return value
+            return (...args: unknown[]) =>
+              (value as (...a: unknown[]) => Promise<unknown>)
+                .apply(target, args)
+                .catch((error: unknown) => {
+                  nodeFailed = true
+                  throw error
+                })
+          },
+        })
         const syncDeposits = () =>
           syncSipaDeposits({
             publicClient: client,
-            node: wallet.node as never,
+            node: depositNode as never,
             wallet,
             store: deposits,
             tuple,
@@ -381,8 +404,8 @@ function session(o: {
         for (let pass = 0; ; pass++) {
           const known = deposits.list().length
           const synced = await syncDeposits()
-          if (synced.failed > 0)
-            throw new Error(`${synced.failed} source deposits could not be read`)
+          if (synced.failed > 0 || nodeFailed)
+            throw new Error("The source deposits could not all be read")
           if (deposits.list().length === known) break
           if (pass === 3) throw new Error("The source deposits kept growing")
         }
