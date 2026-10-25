@@ -319,8 +319,18 @@ export function ContactDetailScreen() {
 
   // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
   // immediately), then announce over XMTP in the background — delivery is best-effort.
+  // A person still on an older zk.money keeps their history here but can't be paid or asked. A
+  // request waits for the answer, and a form opened before it closes.
+  const upgraded = useRecipientUpgraded(
+    entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
+  )
+  const notUpgraded = upgraded === false
+  useEffect(() => {
+    if (notUpgraded) setRequestDraft(undefined)
+  }, [notUpgraded])
+
   const submitRequest = async () => {
-    if (!entry?.tag || !requestDraft || submitting) return
+    if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
     try {
       const config = getConfig()
@@ -380,9 +390,6 @@ export function ContactDetailScreen() {
   }
 
   const { remind, stateOf: remindStateOf } = useRemind(tokenService?.tokenAddress?.toString())
-  // A person still on an older zk.money keeps their history here but can't be paid or asked.
-  const notUpgraded =
-    useRecipientUpgraded(entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag) === false
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
@@ -715,7 +722,7 @@ export function ContactDetailScreen() {
               <PrimaryGradientButton
                 title={submitting ? "Requesting…" : "Request"}
                 style={{ flex: 1 }}
-                isDisabled={!validRequestAmount || submitting}
+                isDisabled={!validRequestAmount || submitting || upgraded !== true}
                 onClick={() => void submitRequest()}
               />
             </div>

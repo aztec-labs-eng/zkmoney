@@ -66,6 +66,8 @@ const published = (record: MetadataMigrationRecord) =>
 export const recipientNotUpgradedCopy = {
   title: (tag: string) => `@${tag} hasn't upgraded yet`,
   searchSubtitle: "See your history. Send funds once they upgrade.",
+  payHint: (tag: string) =>
+    `@${tag} hasn't upgraded yet. You can send or request funds once they upgrade.`,
   chatHint:
     "You can still see your history together. You can send or request funds once they upgrade.",
   requestHint: (tag: string) =>

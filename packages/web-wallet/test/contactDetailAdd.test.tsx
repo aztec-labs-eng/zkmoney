@@ -23,6 +23,8 @@ const m = vi.hoisted(() => ({
   upgrade: new Set<string>(),
   asked: [] as string[],
   notUpgraded: new Set<string>(),
+  /** Tags whose upgrade check is still reading. */
+  checking: new Set<string>(),
 }))
 vi.mock("../src/features/actionGate", () => ({
   useActionGuard: () => (action: string, run: () => void) => {
@@ -142,7 +144,8 @@ vi.mock("../src/features/contacts/unsavedContact", () => ({
 }))
 
 vi.mock("../src/features/contacts/useRecipientUpgraded", () => ({
-  useRecipientUpgraded: (tag?: string) => !tag || !m.notUpgraded.has(tag),
+  useRecipientUpgraded: (tag?: string) =>
+    tag && m.checking.has(tag) ? undefined : !tag || !m.notUpgraded.has(tag),
 }))
 
 import { ContactDetailScreen } from "../src/features/contacts/ContactDetailScreen"
@@ -190,6 +193,7 @@ beforeEach(async () => {
   m.upgrade = new Set()
   m.asked = []
   m.notUpgraded = new Set()
+  m.checking = new Set()
   vi.spyOn(console, "warn").mockImplementation(() => {})
   m.entries = [ADA]
   m.lookUp.mockImplementation(async (idOrTag: string) => unsaved.get(idOrTag) ?? null)
@@ -377,6 +381,23 @@ describe("Inline request card", () => {
       amountInput().dispatchEvent(new Event("input", { bubbles: true }))
     })
   }
+
+  it("waits for the upgrade check before a request can go", async () => {
+    m.checking = new Set(["ada"])
+    await goTo("ada")
+    await act(async () => requestButton()!.click())
+    await typeAmount("5")
+    expect(requestButton()!.disabled).toBe(true)
+  })
+
+  it("closes a form opened before the person turned out not to have upgraded", async () => {
+    await goTo("ada")
+    await act(async () => requestButton()!.click())
+    m.notUpgraded = new Set(["ada"])
+    await typeAmount("5")
+    expect(container.querySelector('input[aria-label="Request amount"]')).toBeNull()
+    expect(container.querySelector(".ww-chat__not-upgraded")).not.toBeNull()
+  })
 
   it("names a decimals mistake under the card and tints the card", async () => {
     await goTo("ada")
