@@ -1899,6 +1899,18 @@ async function scanOne(due: DueScan): Promise<void> {
 
     const markClaimed = async (row: SipaRow) => {
       claimedIndexes.add(indexKey)
+      // `claimed` waits for the pass's balance read, but any other read may already hold the claim.
+      const pending = deps.store.get(sipaAddress)
+      if (pending?.phase === "pendingClaim")
+        await deps.store
+          .upsert(sipaAddress, {
+            phase: pending.phase,
+            claimLanded: { inboxIndex: indexKey, at: Date.now() },
+            reorgEpoch: pending.reorgEpoch,
+          })
+          .catch((err: unknown) =>
+            logger.warn(`[sipaClaims] sweep ${indexKey}: stamping its claim failed:`, err),
+          )
       const fee = await rowFee(row)
       const entry = ledgerEntry(row, fee)
       const patch = credited(row)

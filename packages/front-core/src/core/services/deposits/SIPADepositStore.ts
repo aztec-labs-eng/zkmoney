@@ -183,6 +183,11 @@ export interface SIPADepositRecord {
   observedFrom?: string
   /** A block (decimal string) a failed pass left this SIPA to re-read from. */
   rescanFrom?: string
+  /**
+   * The sweep whose claim landed and when, ms epoch, written before the record reads `claimed`.
+   * The deposit is in any balance read after it.
+   */
+  claimLanded?: { inboxIndex: string; at: number }
   /** Sweeps seen and not yet claimed, in inbox order. */
   pendingSweeps?: SIPAPendingSweep[]
   /** ms epoch the rail last asked for this funded, overdue SIPA to be published again. */
