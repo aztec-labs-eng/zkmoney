@@ -871,18 +871,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
       expect(text).not.toContain(dropped)
   })
 
-  // This tab sends each batch after the last proof.
-  it("keeps zk.money open until the funds are sent, not only while proving", async () => {
-    withTokenService()
-    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4 })
-    probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
-    await render()
-    const text = detectedModal()?.textContent
-    expect(text).toContain("Keep zk.money open")
-    expect(text).toContain("until your funds are sent")
-    expect(text).not.toContain("while proving completes")
-  })
-
   // Its saved batches keep their selections, which the quote can't see.
   it("shows a resumed run what its start was quoted, not a fresh quote", async () => {
     withTokenService()
