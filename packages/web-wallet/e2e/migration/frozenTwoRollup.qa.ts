@@ -173,7 +173,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const manifest = await (await page.request.get(MANIFEST_URL)).json()
     const entryB = oxideManifestEntries(manifest).at(-1)!
     const portalB = entryB.portal as string
-    expect(entryB.updateMetadataSIPAImplementation).toBeTruthy()
+    expect(entryB.accountMetadataRegistry).toBeTruthy()
     const profile = await (
       await page.request.get("http://localhost:8083/profiles/sandbox.json")
     ).json()
