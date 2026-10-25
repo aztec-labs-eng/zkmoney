@@ -195,6 +195,7 @@ export async function advanceMetadataMigration(
     promptless = false,
     onPrepared,
     prepareOnly = false,
+    approvalsOnly = false,
     summary,
     exclusive = (step) => step(),
     beforeApproval,
@@ -206,6 +207,8 @@ export async function advanceMetadataMigration(
     onPrepared?: () => void
     /** Persist approvals and return before observing or sending. */
     prepareOnly?: boolean
+    /** The pass saves approvals and proves nothing, so it is not yet prepared. */
+    approvalsOnly?: boolean
     summary?: MetadataMigrationSummary
     exclusive?: MigrationSendGate
     /** Awaited while another approval is next, so the user can start each prompt. */
@@ -260,7 +263,7 @@ export async function advanceMetadataMigration(
         await save({ phase: "broadcasting", error: undefined, refused: undefined })
       }
     }
-    if (start && !observeOnly) onPrepared?.()
+    if (start && !observeOnly && !approvalsOnly) onPrepared?.()
     if (prepareOnly) return record
     const plan = record.plan!
     const observed = await steps.observe(record)

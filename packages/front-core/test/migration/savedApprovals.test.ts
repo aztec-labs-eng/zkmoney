@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { ApprovalNeededError } from "@obsidion/sdk"
+import { ApprovalNeededError, ApprovalSavedError } from "@obsidion/sdk"
 import {
   ApprovalGate,
   approvalsPrefix,
@@ -64,6 +64,18 @@ describe("saved approvals", () => {
     await savedChallengeSigner(sign, storage, approvalsPrefix("run", bob))("0xaa")
     await savedChallengeSigner(sign, storage, approvalsPrefix("run", alice))("0xaa")
     expect(sign).toHaveBeenCalledTimes(2)
+  })
+
+  it("stops an approval pass's build once the approval is saved, new or not", async () => {
+    const storage = memory()
+    const gate = new ApprovalGate()
+    const sign = vi.fn(async (_challenge: `0x${string}`) => ({ signature: "0x01" }))
+    const saved = savedChallengeSigner(sign, storage, "run", undefined, gate)
+
+    await expect(gate.approvalPass(() => saved("0xaa"))).rejects.toThrow(ApprovalSavedError)
+    await expect(gate.approvalPass(() => saved("0xaa"))).rejects.toThrow(ApprovalSavedError)
+    expect(await saved("0xaa")).toEqual({ signature: "0x01" })
+    expect(sign).toHaveBeenCalledOnce()
   })
 
   it("asks no one once its run is cancelled, but still returns a saved approval", async () => {

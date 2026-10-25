@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const h = vi.hoisted(() => ({
   versions: new Map<string, string>(),
   getNodeInfo: vi.fn(),
+  getSecretKey: vi.fn(async () => "0x01"),
 }))
 
 vi.mock("@obsidion/sdk", () => ({
@@ -19,11 +20,19 @@ vi.mock("../src/config/env", () => ({
     sourceRollupApiKey: "build-key",
   }),
 }))
-vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ getSecretKey: h.getSecretKey }),
+}))
 
-const { checkedModule, isOtherGeneration, loadSourceGeneration, nodeAztecMajor } = await import(
-  "../src/platform/sourceGeneration"
-)
+const { WebAuthnAlphaAuthProvider } = await import("@obsidion/sdk")
+const {
+  checkedModule,
+  isOtherGeneration,
+  loadSourceGeneration,
+  nodeAztecMajor,
+  sourceAccountKeys,
+  withSourceSigner,
+} = await import("../src/platform/sourceGeneration")
 
 beforeEach(() => {
   h.getNodeInfo.mockReset()
@@ -99,5 +108,31 @@ describe("checkedModule", () => {
     expect(() => checkedModule("5", bundle(SOURCE_GENERATION_PROTOCOL, "6.0.0"))).toThrow(
       /built for Aztec 6.0.0/,
     )
+  })
+})
+
+describe("withSourceSigner", () => {
+  it("gives each overlapping build its own signer, one build at a time", async () => {
+    const auth = Object.assign(Object.create(WebAuthnAlphaAuthProvider.prototype), {
+      getPubkeys: async () => [Buffer.from("01", "hex"), Buffer.from("02", "hex")],
+      signChallenge: async (challenge: Buffer) => `raw ${challenge.toString("hex")}`,
+    })
+    const keys = await sourceAccountKeys({ getAuthProvider: () => auth } as never)
+    const through = (run: string) =>
+      ((sign: (c: Uint8Array) => Promise<unknown>) => async (c: Uint8Array) =>
+        `${run}: ${await sign(c)}`) as never
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+
+    const a = withSourceSigner(through("a"), async () => {
+      await held
+      return keys.passkey.sign(new Uint8Array([0xaa]))
+    })
+    const b = withSourceSigner(through("b"), () => keys.passkey.sign(new Uint8Array([0xbb])))
+    release()
+
+    expect(await a).toBe("a: raw aa")
+    expect(await b).toBe("b: raw bb")
+    expect(await keys.passkey.sign(new Uint8Array([0xcc]))).toBe("raw cc")
   })
 })

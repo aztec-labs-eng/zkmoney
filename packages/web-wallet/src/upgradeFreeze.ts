@@ -2,6 +2,8 @@ import { dependencies } from "../package.json"
 
 // 30 minutes before the v6 payload.
 export const FREEZE_AT = Date.UTC(2026, 9, 26, 7, 30)
+/** When the web comes back on v6. */
+export const WINDOW_ENDS = Date.UTC(2026, 9, 26, 13)
 // A poll, not one long timer: timers fire late after sleep.
 const CHECK_MS = 15_000
 
