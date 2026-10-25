@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const m = vi.hoisted(() => ({
   records: new Map<string, unknown>(),
   upsert: vi.fn(),
+  noted: vi.fn(),
   /** The refund nullifier each L1 transaction ran. */
   ran: new Map<string, string>(),
 }))
@@ -35,6 +36,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/features/savings/savingsMoveStore", () => ({ noteRefundedSavingsMoves: m.noted }))
 
 const { settleOldVersionWithdrawal } = await import(
   "../src/features/withdraw/oldVersionWithdrawals"
@@ -50,7 +52,13 @@ const record = {
   allSent: true,
   phase: "sending",
   refunds: [
-    { portal: "0xold", ids: ["a"], usd: String(1965n * 10n ** 16n), l2TxHash: "0x01" },
+    {
+      portal: "0xold",
+      ids: ["a"],
+      deposits: [{ leafIndex: "7", amount: "1" }],
+      usd: String(1965n * 10n ** 16n),
+      l2TxHash: "0x01",
+    },
     { portal: "0xold", ids: ["b", "c"], usd: String(965n * 10n ** 16n), l2TxHash: "0x02" },
   ],
 }
@@ -59,6 +67,7 @@ beforeEach(() => {
   m.records = new Map([["w1", record]])
   m.ran = new Map()
   m.upsert.mockReset()
+  m.noted.mockReset()
 })
 
 describe("following a withdrawal of old-version funds", () => {
@@ -69,6 +78,8 @@ describe("following a withdrawal of old-version funds", () => {
       refunds: [{ l1TxHash: "0xaaa" }, { ids: ["b", "c"] }],
     })
     expect(m.upsert).not.toHaveBeenCalled()
+    // The Savings moves whose deposits the refund returned end as recovered.
+    expect(m.noted).toHaveBeenCalledWith([{ leafIndex: "7", amount: "1" }], TO, "0xaaa")
 
     m.ran.set("0xbbb", "c")
     expect(await settleOldVersionWithdrawal("w1")).toMatchObject({
