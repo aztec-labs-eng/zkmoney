@@ -38,7 +38,6 @@ import {
   getBroadcasterArtifact,
   L1WithdrawalFinalizationReader,
   loadTeeSigner,
-  Network,
   ObsidionAccountContractManager,
   ObsidionWallet,
   PaylinkService,
@@ -62,7 +61,6 @@ import {
   type PublicClient,
 } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
-import { sipaFundingTokens } from "../src/features/deposit/loadDepositFacts"
 import { createPxeStore } from "../src/platform/storage/createPxeStore"
 import {
   SOURCE_GENERATION_PROTOCOL,
@@ -371,8 +369,9 @@ function session(o: {
             },
             masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(o.masterSecret),
             recoveryAccount: scan.recoveryAccount as Address | undefined,
+            // ponytail: the deposit token alone; a sweep still settles a USDC or USDT deposit, only
+            // its funding attribution is unread.
             token: depositToken,
-            fundingTokens: sipaFundingTokens(o.network as Network, depositToken),
             l1ChainId: o.l1ChainId,
             historyStartBlock: async (head) =>
               (await deploymentScanRange(client, tuple, head)).fromBlock,
