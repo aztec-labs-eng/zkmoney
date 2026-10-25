@@ -67,14 +67,14 @@ const REOPEN_PHASES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The reopen screen for a stopped run (Figma S1 to S3): S2 once something was sent, S3 for a stop
- * the user may not clear by starting again, S1 otherwise.
+ * The reopen screen for a stopped run (Figma S1 to S3): S2 once funds left the old wallet, S3 for a
+ * stop the user may not clear by starting again, S1 otherwise.
  */
 export function reopenScreen(
   record: MetadataMigrationRecord,
 ): "left" | "finish" | "error" | undefined {
   if (!REOPEN_PHASES.has(record.phase)) return undefined
-  if (published(record)) return "finish"
+  if (record.fundsSent) return "finish"
   if (record.halt || (record.phase === "needsAttention" && !record.refused && !record.stale))
     return "error"
   return "left"

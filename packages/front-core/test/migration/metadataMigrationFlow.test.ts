@@ -91,6 +91,19 @@ describe("shared metadata migration", () => {
     expect(stored().phase).toBe("done")
   })
 
+  it("records that funds left the source once a funds send returns", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    await drive()
+    expect(stored().fundsSent).toBeUndefined()
+    vi.mocked(steps.recoverRemaining).mockImplementationOnce(async (_plan, _signal, gate) => {
+      await gate!(async () => {})
+    })
+    await drive()
+    expect(stored().fundsSent).toBe(true)
+  })
+
   it("recovers funds that reach the source after the migration completed", async () => {
     const { drive, steps, observed, stored } = fixture()
     observed.metadataSettled = true
