@@ -91,6 +91,8 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  Icon: () => <i />,
+  IconCircle: () => <i />,
 }))
 
 let container: HTMLDivElement
@@ -234,6 +236,11 @@ describe("UnlockGate", () => {
       return session
     }
     const otherKey = () => byTestId("unlock-other-key") as HTMLButtonElement | null
+    const card = (label: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `[data-testid="unlock-keys"] button[aria-label="${label}"]`,
+      )
+    const backupCard = () => card("Unlock with the backup passkey")
 
     it("offers the backup this browser recorded and unlocks with that key alone; a retry asks it again", async () => {
       const { PhoneRequiredError } = await import("@obsidion/passkey-web")
@@ -241,8 +248,19 @@ describe("UnlockGate", () => {
       h.wallet = new FakeWallet()
       h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
       await render()
-      expect(otherKey()?.textContent).toBe("Use your backup passkey")
-      await act(async () => otherKey()!.click())
+      // The wallet's keys as cards in place of the unlock button; the session's key was last used.
+      expect(unlockButton()).toBeUndefined()
+      expect(
+        Array.from(container.querySelectorAll('[data-testid="unlock-keys"] button'), (b) =>
+          b.getAttribute("aria-label"),
+        ),
+      ).toEqual([
+        "Unlock with the sign-up passkey, last used on this browser",
+        "Unlock with the backup passkey",
+      ])
+      expect(otherKey()).toBeNull()
+      expect(byTestId("unlock-choose-passkey")?.textContent).toBe("Use a different passkey")
+      await act(async () => backupCard()!.click())
       await flush()
       expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "spare" })
       // The refusal card keeps the route, and its retry asks the same key.
@@ -272,7 +290,7 @@ describe("UnlockGate", () => {
         h.wallet = new FakeWallet()
         h.unlock.mockRejectedValueOnce(wrongKey()).mockRejectedValueOnce(wrongKey())
         await render()
-        await act(async () => otherKey()!.click())
+        await act(async () => backupCard()!.click())
         await flush()
         await act(async () => byTestId("unlock-phone")!.click())
         await flush()
@@ -285,11 +303,14 @@ describe("UnlockGate", () => {
       }
     })
 
-    it("Unlock with passkey still asks for the session's own key", async () => {
+    it("the session key's card asks for that key as Unlock with passkey did", async () => {
       seedWallet(true)
       h.wallet = new FakeWallet()
       await render()
-      await tapUnlock()
+      await act(async () =>
+        card("Unlock with the sign-up passkey, last used on this browser")!.click(),
+      )
+      await flush()
       expect(h.unlock.mock.calls[0]![1]).not.toHaveProperty("credentialId")
     })
 

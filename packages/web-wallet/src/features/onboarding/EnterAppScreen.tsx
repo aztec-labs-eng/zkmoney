@@ -858,6 +858,8 @@ export function EnterAppScreen() {
     setFound(undefined)
     setNotice(undefined)
     dropResolve()
+    // Typing a tag leaves the selected row: one account's keys show at a time.
+    closeRowKeys()
     const tag = normalizeTag(value)
     if (!tag) return
     debounceRef.current = setTimeout(() => {
@@ -1283,8 +1285,9 @@ export function EnterAppScreen() {
     enter()
   }
   /**
-   * A remembered wallet's keys under its row. Records this browser holds name them at once; a key
-   * it holds none for is found by reading the row's tag, so its option pins the tag's account.
+   * A remembered wallet's keys, shown in place of Login once its row is selected. Records this
+   * browser holds name them at once; a key it holds none for is found by reading the row's tag, so
+   * its option pins the tag's account.
    */
   const openRowKeys = (account: RememberedAccount, keys: WalletKey[]) => {
     const gen = ++rowGen.current
@@ -1341,8 +1344,15 @@ export function EnterAppScreen() {
     dropResolve()
     const keys = walletKeysFor(config.rpId, account.credentialId)
     if (keys && keys.length > 1) {
-      if (rowChoice?.account.credentialId === account.credentialId) closeRowKeys()
-      else openRowKeys(account, keys)
+      if (rowChoice?.account.credentialId === account.credentialId) {
+        closeRowKeys()
+        return
+      }
+      // The selected row's keys take Login's place, so the tag field steps aside.
+      setTyped("")
+      setFound(undefined)
+      setNotice(undefined)
+      openRowKeys(account, keys)
       return
     }
     closeRowKeys()

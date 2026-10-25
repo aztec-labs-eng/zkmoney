@@ -12,6 +12,7 @@ import {
   inAppBrowserRefusal,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
+  type SignInKeyChoice,
   signInKeyChoices,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
@@ -28,6 +29,7 @@ import {
   isPasskeyNotOffered,
   type RouteRefusal,
 } from "./PasskeyRefusal"
+import { KeyCards } from "./KeyCards"
 import { signOut } from "./signOut"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */
@@ -63,13 +65,27 @@ function otherKeys(rpId: string, credentialId: string): OtherKey[] {
 }
 
 /**
+ * The session wallet's keys as cards, when this browser holds a record for each. The session's key
+ * opened the wallet last, so it carries the tag.
+ */
+function unlockCards(rpId: string, credentialId: string): SignInKeyChoice[] | undefined {
+  const keys = walletKeysFor(rpId, credentialId) ?? []
+  const recorded = keys.flatMap((k) => (k.record ? [k.record] : []))
+  if (keys.length < 2 || recorded.length < keys.length) return undefined
+  return signInKeyChoices(
+    recorded.map((r) => ({ credentialId: r.credentialId, backup: r.backup, aaguid: r.prfAaguid })),
+  )?.map((c) => (c.credentialId === credentialId ? { ...c, lastUsed: true as const } : c))
+}
+
+/**
  * Holds the wallet surface until the account is unlocked. A session whose cached key proves out
  * never lands here: the auth service restores it before front-core asks. The locked pane is the
  * no-cache case (a fresh browser, a sign-out, a cache that failed its checks): "Unlock with passkey"
  * opens the browser's own prompt, one assertion re-derives the key, verified against this browser's
  * record through the wallet's pure address derivation (`unlock`), then front-core's `retryUnlock`
  * installs the account. A device whose AccountStorage record is gone, or whose active passkey has no
- * record here, is routed to /enter. A wallet with a backup also offers its other key.
+ * record here, is routed to /enter. A wallet with a backup shows its keys as cards, each unlocking
+ * with that key alone.
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
@@ -216,6 +232,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
   const avoid = refusal?.macPhone ? failed : undefined
   const others = credentialId ? otherKeys(getConfig().rpId, credentialId) : []
+  const cards = credentialId ? unlockCards(getConfig().rpId, credentialId) : undefined
   const exits = (
     <>
       {others.map((other) => (
@@ -304,14 +321,43 @@ export function UnlockGate({ children }: { children: ReactNode }) {
               Your passkey worked, but the wallet could not load the account: {unlockError}
             </p>
           )}
-          <div style={{ marginTop: 24 }}>
-            <PrimaryGradientButton
-              title="Unlock with passkey"
-              isLoading={busy}
-              onClick={() => unlock()}
-            />
-          </div>
-          <div style={{ marginTop: 12 }}>{exits}</div>
+          {cards ? (
+            <>
+              <div style={{ marginTop: 24 }}>
+                <KeyCards
+                  caption="Unlock with"
+                  verb="Unlock"
+                  choices={cards}
+                  disabled={busy}
+                  onChoose={(key) => (key === credentialId ? unlock() : unlock(false, key))}
+                  testId="unlock-keys"
+                />
+              </div>
+              <p className="ww-invite-modal-foot">
+                Not your account?{" "}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-invite__link"
+                  data-testid="unlock-choose-passkey"
+                  disabled={busy}
+                  onClick={() => chooseAnotherPasskey(avoid)}
+                >
+                  Use a different passkey
+                </button>
+              </p>
+            </>
+          ) : (
+            <>
+              <div style={{ marginTop: 24 }}>
+                <PrimaryGradientButton
+                  title="Unlock with passkey"
+                  isLoading={busy}
+                  onClick={() => unlock()}
+                />
+              </div>
+              <div style={{ marginTop: 12 }}>{exits}</div>
+            </>
+          )}
         </div>
       )}
     </div>

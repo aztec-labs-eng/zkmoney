@@ -32,6 +32,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   Icon: () => <i />,
+  IconCircle: () => <i />,
 }))
 vi.mock("../src/features/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ onClose, children }: { onClose?: () => void; children?: React.ReactNode }) => (
@@ -195,24 +196,32 @@ describe("the start role", () => {
     expect((byTestId("sign-in-login") as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it("a resolved tag with more than one key lists them in place of Login; Enter signs in with none", async () => {
+  const cards = (testId: string) => [
+    ...container.querySelectorAll<HTMLButtonElement>(`[data-testid="${testId}"] button`),
+  ]
+
+  it("a resolved tag with more than one key shows its keys as cards in place of Login; Enter signs in with neither", async () => {
     const tagKeys = [
       { credentialId: "root", label: "Sign-up passkey" },
       { credentialId: "spare", label: "Backup passkey", provider: "YubiKey 5 NFC" },
     ]
     await renderStart({ value: "alice", submitReady: true, tagKeys })
     expect(byTestId("sign-in-login")).toBeNull()
-    const keys = [...container.querySelectorAll('[data-testid="sign-in-tag-keys"] button')]
+    expect(container.textContent).toContain("Log in with")
+    expect(container.textContent).toContain("Either passkey opens the same wallet.")
+    const keys = cards("sign-in-tag-keys")
     expect(keys.map((k) => k.getAttribute("aria-label"))).toEqual([
-      "Sign in with the sign-up passkey",
-      "Sign in with the backup passkey",
+      "Log in with the sign-up passkey",
+      "Log in with the backup passkey, YubiKey 5 NFC",
     ])
-    expect(keys[1]!.textContent).toContain("YubiKey 5 NFC")
+    // A known provider names the card; the role is its second line.
+    expect(keys[1]!.textContent).toBe("YubiKey 5 NFCBackup passkey")
+    expect(keys[0]!.textContent).toBe("Sign-up passkey")
     // Show passkeys stays.
     expect(byTestId("sign-in-show-passkeys")).not.toBeNull()
     await submit()
     expect(onConfirm).not.toHaveBeenCalled()
-    await act(async () => (keys[1] as HTMLButtonElement).click())
+    await act(async () => keys[1]!.click())
     expect(onTagKey).toHaveBeenCalledWith("spare")
 
     // Until the tag resolves, Login holds its place.
@@ -220,75 +229,79 @@ describe("the start role", () => {
     expect(byTestId("sign-in-tag-keys")).toBeNull()
     expect(byTestId("sign-in-login")).not.toBeNull()
 
-    // Keys wait for preparation and hold while busy, like the rows.
+    // Cards wait for preparation and hold while busy, like the rows.
     await renderStart({ value: "alice", submitReady: true, tagKeys, busy: true })
-    expect(
-      [...container.querySelectorAll<HTMLButtonElement>('[data-testid="sign-in-key"]')].every(
-        (k) => k.disabled,
-      ),
-    ).toBe(true)
+    expect(cards("sign-in-tag-keys").every((k) => k.disabled)).toBe(true)
+
+    // Three or more keys: the hint says any of them.
+    await renderStart({
+      value: "alice",
+      submitReady: true,
+      tagKeys: [...tagKeys, { credentialId: "spare-2", label: "Backup passkey 2" }],
+    })
+    expect(container.textContent).toContain("Any of them opens the same wallet.")
   })
 
-  it("marks the key this browser last used, in either list", async () => {
+  it("tags the key this browser last used, with nothing louder than a neutral tag", async () => {
     const tagKeys = [
       { credentialId: "root", label: "Sign-up passkey" },
       { credentialId: "spare", label: "Backup passkey", lastUsed: true as const },
     ]
     await renderStart({ value: "alice", submitReady: true, tagKeys })
-    const keys = [...container.querySelectorAll('[data-testid="sign-in-tag-keys"] button')]
+    const keys = cards("sign-in-tag-keys")
     expect(keys.map((k) => k.getAttribute("aria-label"))).toEqual([
-      "Sign in with the sign-up passkey",
-      "Sign in with the backup passkey, last used on this browser",
+      "Log in with the sign-up passkey",
+      "Log in with the backup passkey, last used on this browser",
     ])
     expect(keys[1]!.querySelector('[data-testid="sign-in-key-last-used"]')?.textContent).toBe(
       "Last used",
     )
     expect(keys[0]!.querySelector('[data-testid="sign-in-key-last-used"]')).toBeNull()
-
-    await renderStart({
-      candidates: [ROW],
-      keyed: new Set([ROW.credentialId]),
-      rowKeys: { credentialId: ROW.credentialId, choices: tagKeys },
-    })
-    expect(
-      container.querySelectorAll(
-        '[data-testid="sign-in-account-keys"] [data-testid="sign-in-key-last-used"]',
-      ),
-    ).toHaveLength(1)
   })
 
-  it("a row whose wallet has more than one key opens them under it; a one-key row stays a sign-in", async () => {
+  it("a row whose wallet has more than one key is selected, and its keys take Login's place", async () => {
     const keyed = new Set([ROW.credentialId])
     await renderStart({ candidates: [ROW], keyed })
-    expect(byTestId("sign-in-account")?.getAttribute("aria-expanded")).toBe("false")
+    expect(byTestId("sign-in-account")?.getAttribute("aria-pressed")).toBe("false")
     await click("sign-in-account")
     expect(onCandidate).toHaveBeenCalledWith(ROW)
 
     const choices = [
       { credentialId: "cred-alice", label: "Sign-up passkey", provider: "iCloud Keychain" },
-      { credentialId: "spare", label: "Backup passkey" },
+      { credentialId: "spare", label: "Backup passkey", lastUsed: true as const },
     ]
     await renderStart({
       candidates: [ROW],
       keyed,
       rowKeys: { credentialId: ROW.credentialId, choices },
     })
-    expect(byTestId("sign-in-account")?.getAttribute("aria-expanded")).toBe("true")
-    const keys = [...container.querySelectorAll('[data-testid="sign-in-account-keys"] button')]
-    expect(keys.map((k) => k.textContent)).toEqual([
-      "Sign-up passkeyiCloud Keychain›",
-      "Backup passkey›",
+    expect(byTestId("sign-in-account")?.getAttribute("aria-pressed")).toBe("true")
+    expect(byTestId("sign-in-account")?.className).toContain("ww-account-row--selected")
+    // The cards sit in Login's place, under the field, not inside the account list.
+    expect(byTestId("sign-in-login")).toBeNull()
+    expect(
+      byTestId("sign-in-accounts")?.querySelector('[data-testid="sign-in-account-keys"]'),
+    ).toBeNull()
+    expect(container.textContent).toContain("Log in as @alice with")
+    const keys = cards("sign-in-account-keys")
+    expect(keys.map((k) => k.getAttribute("aria-label"))).toEqual([
+      "Log in with the sign-up passkey, iCloud Keychain",
+      "Log in with the backup passkey, last used on this browser",
     ])
-    await act(async () => (keys[1] as HTMLButtonElement).click())
+    await act(async () => keys[1]!.click())
     expect(onRowKey).toHaveBeenCalledWith("spare")
+    // Enter signs in with neither.
+    await submit()
+    expect(onConfirm).not.toHaveBeenCalled()
 
-    // The read naming a key this browser has no record of.
+    // The read naming a key this browser has no record of, in the same place.
     await renderStart({
       candidates: [ROW],
       keyed,
       rowKeys: { credentialId: ROW.credentialId, choices: [], reading: true },
     })
-    expect(byTestId("sign-in-account-keys-reading")).not.toBeNull()
+    expect(byTestId("sign-in-account-keys-reading")?.getAttribute("role")).toBe("status")
+    expect(byTestId("sign-in-login")).toBeNull()
     await renderStart({
       candidates: [ROW],
       keyed,
@@ -298,14 +311,14 @@ describe("the start role", () => {
     await click("sign-in-account-keys-again")
     expect(onRowKeysAgain).toHaveBeenCalledTimes(1)
 
-    // A row that opens its keys is the account, not one passkey: no backup note.
+    // A row that shows its keys is the account, not one passkey: no backup note.
     await renderStart({ candidates: [{ ...ROW, backup: true }], keyed })
     expect(byTestId("sign-in-account-backup")).toBeNull()
     expect(byTestId("sign-in-account")?.getAttribute("aria-label")).toBe("Sign in as @alice")
 
-    // A one-key row has no expanded state to announce.
+    // A one-key row has no selected state to announce.
     await renderStart({ candidates: [ROW] })
-    expect(byTestId("sign-in-account")?.hasAttribute("aria-expanded")).toBe(false)
+    expect(byTestId("sign-in-account")?.hasAttribute("aria-pressed")).toBe(false)
   })
 
   it("no rows, no list box", async () => {

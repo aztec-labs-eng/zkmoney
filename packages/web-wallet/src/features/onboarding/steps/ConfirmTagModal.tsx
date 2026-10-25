@@ -3,6 +3,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import type { SignInKeyChoice } from "@obsidion/passkey-web"
 import type { RememberedAccount } from "../../../platform/auth/WebPasskeyIdentityMap"
+import { KeyCards } from "../../identity/KeyCards"
 import { OnboardingCard } from "../OnboardingCard"
 import { tagError } from "../tagError"
 
@@ -38,7 +39,7 @@ export function noticeText(notice: ByTagNotice): string {
   }
 }
 
-/** A remembered row's keys, shown under it: read from L1 when this browser lacks a record for one. */
+/** A selected row's keys, shown in place of Login: read from L1 when this browser lacks a record for one. */
 export type RowKeys = {
   credentialId: string
   choices: SignInKeyChoice[]
@@ -50,7 +51,7 @@ export type RowKeys = {
 export type SignInStart = {
   candidates: RememberedAccount[]
   onCandidate: (candidate: RememberedAccount) => void
-  /** The rows whose wallet has more than one key: a tap shows them instead of opening a prompt. */
+  /** The rows whose wallet has more than one key: a tap selects the row instead of opening a prompt. */
   keyed: ReadonlySet<string>
   rowKeys?: RowKeys
   onRowKey: (credentialId: string) => void
@@ -78,67 +79,16 @@ export type SignInStart = {
   onEndpoints?: () => void
 }
 
-/** An account's keys as buttons; each opens the prompt for that key alone. */
-function KeyList({
-  choices,
-  disabled,
-  onChoose,
-  testId,
-  nested,
-}: {
-  choices: SignInKeyChoice[]
-  disabled: boolean
-  onChoose: (credentialId: string) => void
-  testId: string
-  nested?: boolean
-}) {
-  return (
-    <ul
-      className={`ww-account-list${nested ? " ww-key-list--nested" : ""}`}
-      data-testid={testId}
-      aria-label="This account's passkeys"
-    >
-      {choices.map((choice) => (
-        <li key={choice.credentialId}>
-          <button
-            type="button"
-            className={`zkm-btn-reset zkm-pressable ww-account-row${
-              choice.lastUsed ? " ww-account-row--last-used" : ""
-            }`}
-            data-testid="sign-in-key"
-            aria-label={`Sign in with the ${choice.label.toLowerCase()}${
-              choice.lastUsed ? ", last used on this browser" : ""
-            }`}
-            disabled={disabled}
-            onClick={() => onChoose(choice.credentialId)}
-          >
-            <span className="ww-account-row__tag">
-              {choice.label}
-              {choice.provider && <span className="ww-account-row__note">{choice.provider}</span>}
-            </span>
-            {choice.lastUsed && (
-              <span className="ww-key-list__last-used" data-testid="sign-in-key-last-used">
-                Last used
-              </span>
-            )}
-            <span className="ww-account-row__go" aria-hidden="true">
-              ›
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/** A remembered row's keys, or the L1 read still naming them. */
-function RowKeyList({
+/** A selected row's keys in place of Login, or the L1 read still naming them. */
+function RowKeysAction({
   rowKeys,
+  caption,
   disabled,
   onChoose,
   onAgain,
 }: {
   rowKeys: RowKeys
+  caption: string
   disabled: boolean
   onChoose: (credentialId: string) => void
   onAgain: () => void
@@ -146,7 +96,8 @@ function RowKeyList({
   if (rowKeys.reading) {
     return (
       <p
-        className="ww-invite__checking ww-key-list__status"
+        className="ww-invite__checking ww-key-choice__status"
+        role="status"
         data-testid="sign-in-account-keys-reading"
       >
         Finding your passkeys…
@@ -155,11 +106,7 @@ function RowKeyList({
   }
   if (rowKeys.failed) {
     return (
-      <p
-        className="ww-invite-modal-error ww-key-list__status"
-        role="alert"
-        data-testid="sign-in-account-keys-failed"
-      >
+      <p className="ww-invite-modal-error" role="alert" data-testid="sign-in-account-keys-failed">
         Couldn't find this account's passkeys on the network.{" "}
         <button
           type="button"
@@ -173,12 +120,13 @@ function RowKeyList({
     )
   }
   return (
-    <KeyList
+    <KeyCards
+      caption={caption}
+      verb="Log in"
       choices={rowKeys.choices}
       disabled={disabled}
       onChoose={onChoose}
       testId="sign-in-account-keys"
-      nested
     />
   )
 }
@@ -189,7 +137,8 @@ function RowKeyList({
  * passkeys" for the browser's full chooser. As the confirm step (no `start`): the passkey resolved
  * an account whose claim is only known by hash — on the chain, or in a signup's reservation — so
  * the user names it, and "Show passkeys" re-opens the prompt for a different passkey. An account
- * with more than one key lists them, under its row or in place of Login, before any prompt.
+ * with more than one key shows its keys as cards in place of Login, before any prompt: a typed
+ * tag's, or a selected row's.
  */
 export function ConfirmTagModal({
   initialHandle = "",
@@ -218,10 +167,12 @@ export function ConfirmTagModal({
   const valid = normalised !== null
   const prepared = !start || start.prepared === "ready"
   const busy = start?.busy ?? false
-  // A resolved tag with more than one key is signed in from its list, never from Login.
-  const tagKeys = start?.submitReady ? start.tagKeys : undefined
+  // A selected row, or a resolved tag with more than one key, signs in from its cards, never Login.
+  const rowKeys = start?.rowKeys
+  const selected = rowKeys && start?.candidates.find((c) => c.credentialId === rowKeys.credentialId)
+  const tagKeys = !selected && start?.submitReady ? start.tagKeys : undefined
   // The confirm role submits any well-formed tag; the start role only the tag that resolved.
-  const canSubmit = start ? start.submitReady && !tagKeys && prepared && !busy : valid
+  const canSubmit = start ? start.submitReady && !tagKeys && !selected && prepared && !busy : valid
   const submit = () => canSubmit && onConfirm(typed)
   const endpointsFoot = start?.onEndpoints && (
     <p className="ww-invite-modal-foot">
@@ -292,17 +243,19 @@ export function ConfirmTagModal({
             >
               {start.candidates.map((candidate) => {
                 const keyed = start.keyed.has(candidate.credentialId)
-                const open = keyed && start.rowKeys?.credentialId === candidate.credentialId
+                const picked = keyed && selected === candidate
                 return (
                   <li key={candidate.credentialId}>
                     <button
                       type="button"
-                      className="zkm-btn-reset zkm-pressable ww-account-row"
+                      className={`zkm-btn-reset zkm-pressable ww-account-row${
+                        picked ? " ww-account-row--selected" : ""
+                      }`}
                       data-testid="sign-in-account"
                       aria-label={`Sign in as @${candidate.usertag}${
                         candidate.backup && !keyed ? " with the backup passkey" : ""
                       }`}
-                      aria-expanded={keyed ? open : undefined}
+                      aria-pressed={keyed ? picked : undefined}
                       disabled={!prepared || busy}
                       onClick={() => start.onCandidate(candidate)}
                     >
@@ -318,27 +271,16 @@ export function ConfirmTagModal({
                           </span>
                         )}
                       </span>
-                      <span
-                        className={`ww-account-row__go${
-                          keyed
-                            ? open
-                              ? " ww-account-row__go--up"
-                              : " ww-account-row__go--down"
-                            : ""
-                        }`}
-                        aria-hidden="true"
-                      >
-                        ›
-                      </span>
+                      {picked ? (
+                        <span className="ww-account-row__check" aria-hidden="true">
+                          <Icon name="check" size={12} color="#fff" strokeWidth={3} />
+                        </span>
+                      ) : (
+                        <span className="ww-account-row__go" aria-hidden="true">
+                          ›
+                        </span>
+                      )}
                     </button>
-                    {open && start.rowKeys && (
-                      <RowKeyList
-                        rowKeys={start.rowKeys}
-                        disabled={!prepared || busy}
-                        onChoose={start.onRowKey}
-                        onAgain={start.onRowKeysAgain}
-                      />
-                    )}
                   </li>
                 )
               })}
@@ -428,17 +370,28 @@ export function ConfirmTagModal({
             {error}
           </p>
         )}
-        {start && tagKeys ? (
+        {start && selected && rowKeys ? (
           <>
-            <div className="ww-invite-field">
-              <span className="ww-invite-field__label">Sign in with</span>
-              <KeyList
-                choices={tagKeys}
-                disabled={!prepared || busy}
-                onChoose={start.onTagKey}
-                testId="sign-in-tag-keys"
-              />
-            </div>
+            <RowKeysAction
+              rowKeys={rowKeys}
+              caption={`Log in as @${selected.usertag} with`}
+              disabled={!prepared || busy}
+              onChoose={start.onRowKey}
+              onAgain={start.onRowKeysAgain}
+            />
+            {foot}
+            {endpointsFoot}
+          </>
+        ) : start && tagKeys ? (
+          <>
+            <KeyCards
+              caption="Log in with"
+              verb="Log in"
+              choices={tagKeys}
+              disabled={!prepared || busy}
+              onChoose={start.onTagKey}
+              testId="sign-in-tag-keys"
+            />
             {foot}
             {endpointsFoot}
           </>

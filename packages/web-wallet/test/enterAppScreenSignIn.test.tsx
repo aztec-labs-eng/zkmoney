@@ -1168,6 +1168,18 @@ describe("the key choice", () => {
     ])
   })
 
+  it("shows one account's keys at a time: selecting a row clears the tag, typing a tag leaves the row", async () => {
+    rememberWallet(true)
+    await arrive()
+    await type("bob")
+    await click("sign-in-account")
+    expect(input().value).toBe("")
+    expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
+    await type("carol")
+    expect(byTestId("row-keys")).toBeNull()
+    expect(input().value).toBe("carol")
+  })
+
   it("a row with one key still signs in on one click", async () => {
     remember("cred-alice", "alice")
     await arrive()
