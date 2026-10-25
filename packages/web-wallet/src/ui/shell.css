@@ -3259,6 +3259,23 @@
   font-size: 20px;
   line-height: 1;
 }
+/* A row whose wallet has more than one key opens its list rather than a prompt. */
+.ww-account-row__go--down {
+  transform: rotate(90deg);
+}
+.ww-account-row__go--up {
+  transform: rotate(-90deg);
+}
+/* An account's keys under its remembered row. */
+.ww-account-list.ww-key-list--nested {
+  max-height: none;
+  margin: 0 8px 8px 20px;
+  overflow: visible;
+}
+.ww-key-list__status {
+  margin: 0 8px 12px 20px;
+  text-align: left;
+}
 
 /* Registration deposit reveal (Campaign: Reserve / Instant access / Free names) — inside the
    onboarding "pending" step, above its existing status/retry controls. */

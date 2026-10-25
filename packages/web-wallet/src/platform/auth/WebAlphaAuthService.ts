@@ -135,6 +135,8 @@ export type RecoverPasskeyRequest = {
   own?: PasskeyRequestScope
   /** Steer a laptop's prompt to the phone; see `assertForRecovery`. */
   phone?: boolean
+  /** The user chose `credentialId` among the account's keys; its hints follow its record. */
+  chosen?: boolean
 }
 
 /** Which device answered and its class, kept beside a recovery result the plain result drops. */
@@ -173,6 +175,8 @@ export type AccountPasskeys = {
   account: Address
   l2Address?: string
   keys: readonly InstalledPasskey[]
+  /** The credential the user chose among `keys`: the prompt names only it. */
+  chosen?: string
 }
 
 /**
@@ -510,6 +514,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return (await this.keyTransports(credentialId)) !== undefined
   }
 
+  /** What steers a chosen key's prompt: the transports this browser recorded or inferred for it. */
+  private async chosenKey(credentialId: string): Promise<{ transports?: readonly string[] }> {
+    const record = await this.identityMap.get(credentialId)
+    const transports = record?.transports ?? (await this.keyTransports(credentialId))?.transports
+    return transports ? { transports } : {}
+  }
+
   /** Steering for a signature: the sheet opens on the hardware key a credential is known to be. */
   private steeringFor(credentialId: string): SigningSteering {
     return {
@@ -564,6 +575,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * wrapper the page's lock kept aside included. `signal` can end it. `phone` steers the sheet to
    * another device, which no kept wrapper sees, and refuses this computer's answer only where the
    * browser's label for it can be believed: elsewhere a phone's answer may carry that label.
+   * `chosen` marks the one credential named as the key the user picked.
    */
   private async assertForRecovery(
     posture: DevicePosture,
@@ -574,6 +586,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     signal?: AbortSignal,
     own?: PasskeyRequestScope,
     phone = false,
+    chosen?: { transports?: readonly string[] },
   ): Promise<PasskeyAssertResult> {
     const localAllowed = posture === "laptop" && !(phone && this.labelTrusted())
     return runPasskeyAssertion(this.asking(own), {
@@ -587,6 +600,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       localAllowed,
       steerToPhone: phone,
       securityKey,
+      ...(chosen ? { chosen } : {}),
       ...(signal ? { signal } : {}),
       observe: async ({ result }) => {
         void this.learn(result, () => !signal?.aborted)
@@ -1307,11 +1321,18 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * /enter, never to whichever root is newest on the device. No-op when already unlocked, and a
    * cache that proves out now costs no ceremony. A session that changed while the prompt was open
    * (a commit or sign-out here, a logout or account switch elsewhere) keeps the result out:
-   * `SessionChangedError`, and whoever changed it owns the tab.
+   * `SessionChangedError`, and whoever changed it owns the tab. `credentialId` asks for another key
+   * of the session's set instead, the key the user chose; this browser must hold its record for the
+   * same wallet, and the session moves to it.
    */
   async unlock(
     deriveAddress: AddressDeriver,
-    options?: { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
+    options?: {
+      signal?: AbortSignal
+      own?: PasskeyRequestScope
+      phone?: boolean
+      credentialId?: string
+    },
   ): Promise<void> {
     await this.restoreFromCache()
     if (this.msk) return
@@ -1321,12 +1342,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // flight only while its owner's signal is still live; an owner that has gone away starts its own.
     // The shared ceremony is the flight owner's, so its attempt is the one the requests are
     // reported as.
-    const { signal, own, phone } = options ?? {}
+    const { signal, own, phone, credentialId } = options ?? {}
     const current = this.unlocking
     if (current && !current.signal?.aborted) return current.promise
     const flight: UnlockFlight = {
       signal,
-      promise: this.runUnlock(deriveAddress, signal, own, phone).finally(() => {
+      promise: this.runUnlock(deriveAddress, signal, own, phone, credentialId).finally(() => {
         if (this.unlocking === flight) this.unlocking = undefined
       }),
     }
@@ -1339,12 +1360,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
     signal?: AbortSignal,
     own?: PasskeyRequestScope,
     phone?: boolean,
+    asked?: string,
   ): Promise<void> {
     const storageId = getActiveStorageId()
-    const credentialId = getActiveCredentialId()
+    const sessionId = getActiveCredentialId()
     const epoch = this.epoch
-    const record = credentialId ? await this.identityMap.get(credentialId) : undefined
-    if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
+    const session = sessionId ? await this.identityMap.get(sessionId) : undefined
+    if (!storageId || !sessionId || !session?.l2Address) throw new NoPasskeySessionError()
+    const credentialId = asked ?? sessionId
+    const record =
+      credentialId === sessionId ? session : await this.sameWalletRecord(session, credentialId)
     const stillOwns = () => this.epoch === epoch && !signal?.aborted
     signal?.throwIfAborted()
     // A backup record's unlock is one backup sign-in event, whatever ends it: a failure to open is
@@ -1357,8 +1382,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
         signal,
         ...(own ? { own } : {}),
         ...(phone ? { phone } : {}),
+        ...(asked ? { chosen: true } : {}),
       })
-      // The sheet was held to the session's credential; only its own record's answer may unlock it.
+      // The sheet was held to the asked credential; only its own record's answer may unlock it.
       if (
         recovered.credentialId !== credentialId ||
         recovered.expectedAddress !== record.l2Address
@@ -1393,6 +1419,26 @@ export class WebAlphaAuthService implements AlphaAuthService {
       throw err
     }
     if (backupFacts) noteBackupSignIn("succeeded", recovered.backupFacts ?? backupFacts)
+  }
+
+  /**
+   * `credentialId`'s record when it opens the session's wallet: the same address, and a key in the
+   * session's set.
+   */
+  private async sameWalletRecord(
+    session: RecoveryMetadata,
+    credentialId: string,
+  ): Promise<RecoveryMetadata> {
+    const record = await this.identityMap.get(credentialId)
+    if (
+      !record ||
+      record.l2Address !== session.l2Address ||
+      !opensWallet(record) ||
+      !memberOf(setOf(session), record.pubkey)
+    ) {
+      throw new Error(UNASKED_PASSKEY_MESSAGE)
+    }
+    return record
   }
 
   /**
@@ -1470,6 +1516,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       asked?.signal,
       asked?.own,
       asked?.phone,
+      rootId && asked?.chosen ? await this.chosenKey(rootId) : undefined,
     )
     // The sheet was held to the named credential; an answer from any other is not the session's.
     if (rootId && assertion.credentialId !== rootId) throw new Error(UNASKED_PASSKEY_MESSAGE)
@@ -1575,27 +1622,34 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * name (a root's raw id, a backup's id behind its envelope), so a passkey the browser cannot
    * list still answers. A record this browser holds for the credential outranks the hint, and its
    * set outranks the chain's list when the record is strictly ahead of it; a record the list is
-   * strictly ahead of is stale.
+   * strictly ahead of is stale. A `chosen` credential is the only one named, and is still matched
+   * against every key.
    */
   async adoptAccountPasskey(
     hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
   ): Promise<WebRecoverResult> {
     const posture = this.posture()
-    const { account, keys } = hint
+    const { account, keys, chosen } = hint
     const rawIds = candidateCredentialIds(keys)
+    if (chosen !== undefined && !rawIds.includes(chosen)) throw new HintedKeyMismatchError()
+    const named = chosen !== undefined ? [chosen] : rawIds
     // Steering from this browser's record applies when exactly one credential is named.
-    const pinned = rawIds.length === 1 ? rawIds[0] : undefined
+    const pinned = named.length === 1 ? named[0] : undefined
     const known = pinned ? await this.identityMap.get(pinned) : undefined
     const assertion = await this.assertForRecovery(
       posture,
       randomChallenge(),
-      rawIds.length > 0 ? rawIds : undefined,
+      named.length > 0 ? named : undefined,
       known?.transports,
       pinned ? await this.knownSecurityKey(pinned) : false,
       hint.signal,
       hint.own,
       hint.phone,
+      chosen !== undefined ? await this.chosenKey(chosen) : undefined,
     )
+    if (chosen !== undefined && assertion.credentialId !== chosen) {
+      throw new Error(UNASKED_PASSKEY_MESSAGE)
+    }
     const record = await this.openingRecord(assertion.credentialId)
     const steered = hint.phone === true
     const answer = answeringKey(keys, assertion.credentialId)

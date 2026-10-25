@@ -12,11 +12,12 @@ import {
   inAppBrowserRefusal,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
+  signInKeyChoices,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { mismatchVerdictOf, observedOf } from "../../platform/auth/WebAlphaAuthService"
-import { hasRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import { hasRecordFor, walletKeysFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
@@ -29,6 +30,38 @@ import {
 } from "./PasskeyRefusal"
 import { signOut } from "./signOut"
 
+/** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */
+type OtherKey = { label: string; credentialId?: string }
+
+/**
+ * The session wallet's other keys, for the pane's "Use your backup passkey". A key with no record
+ * here is reached through /enter, which reads it from the chain.
+ */
+function otherKeys(rpId: string, credentialId: string): OtherKey[] {
+  const keys = walletKeysFor(rpId, credentialId) ?? []
+  if (keys.length < 2) return []
+  const recorded = keys.flatMap((k) => (k.record ? [k.record] : []))
+  if (recorded.length < keys.length) {
+    const ownBackup = recorded.find((r) => r.credentialId === credentialId)?.backup
+    const label =
+      keys.length > 2
+        ? "Use another passkey"
+        : ownBackup
+        ? "Use your sign-up passkey"
+        : "Use your backup passkey"
+    return [{ label }]
+  }
+  const choices = signInKeyChoices(
+    recorded.map((r) => ({ credentialId: r.credentialId, backup: r.backup, aaguid: r.prfAaguid })),
+  )
+  return (choices ?? [])
+    .filter((c) => c.credentialId !== credentialId)
+    .map((c) => ({
+      label: `Use your ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`,
+      credentialId: c.credentialId,
+    }))
+}
+
 /**
  * Holds the wallet surface until the account is unlocked. A session whose cached key proves out
  * never lands here: the auth service restores it before front-core asks. The locked pane is the
@@ -36,7 +69,7 @@ import { signOut } from "./signOut"
  * opens the browser's own prompt, one assertion re-derives the key, verified against this browser's
  * record through the wallet's pure address derivation (`unlock`), then front-core's `retryUnlock`
  * installs the account. A device whose AccountStorage record is gone, or whose active passkey has no
- * record here, is routed to /enter.
+ * record here, is routed to /enter. A wallet with a backup also offers its other key.
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
@@ -48,8 +81,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const [installFailed, setInstallFailed] = useState(false)
   const attempt = useRef<AbortController | undefined>(undefined)
   const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
-  // Whether the last unlock was steered to the phone, so its retry is too.
+  // Whether the last unlock was steered to the phone, and the key it asked for, so its retry is too.
   const phoneRef = useRef(false)
+  const keyRef = useRef<string | undefined>(undefined)
 
   // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
   useEffect(
@@ -69,10 +103,11 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   }
   if (!unlockError || !obsidionWallet) return <BootSplash inShell />
 
-  const unlock = (phone = false) => {
+  const unlock = (phone = false, key?: string) => {
     // A phone attempt that ends with nothing offered goes back to the card it came from.
     const cameFrom = phone ? refusal : undefined
     phoneRef.current = phone
+    keyRef.current = key
     setRefusal(undefined)
     setInstallFailed(false)
     // A newer tap supersedes the attempt behind any open prompt: its abort tears that prompt down
@@ -91,7 +126,12 @@ export function UnlockGate({ children }: { children: ReactNode }) {
               obsidionWallet
                 .deriveAccountAddress(msk, passkeys)
                 .then((address) => address.toString()),
-            { signal: controller.signal, own, ...(phone ? { phone } : {}) },
+            {
+              signal: controller.signal,
+              own,
+              ...(phone ? { phone } : {}),
+              ...(key ? { credentialId: key } : {}),
+            },
           ),
         )
       } catch (e) {
@@ -161,18 +201,43 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     }, "identity:choose-passkey")
   }
 
+  /** Sign out and open the sign-in screen on this wallet's keys, read from the chain there. */
+  const pickKey = () => {
+    attempt.current?.abort()
+    attemptRef.current?.userCancelled()
+    void run(async () => {
+      await signOut()
+      await leavePage(`/enter?pick=${encodeURIComponent(credentialId!)}`)
+    }, "identity:choose-passkey")
+  }
+
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
   const avoid = refusal?.macPhone ? credentialId ?? undefined : undefined
+  const others = credentialId ? otherKeys(getConfig().rpId, credentialId) : []
   const exits = (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-invite-pill"
-      data-testid="unlock-choose-passkey"
-      disabled={busy}
-      onClick={() => chooseAnotherPasskey(avoid)}
-    >
-      Use a different passkey
-    </button>
+    <>
+      {others.map((other) => (
+        <button
+          key={other.credentialId ?? "pick"}
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-invite-pill"
+          data-testid="unlock-other-key"
+          disabled={busy}
+          onClick={() => (other.credentialId ? unlock(false, other.credentialId) : pickKey())}
+        >
+          {other.label}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-invite-pill"
+        data-testid="unlock-choose-passkey"
+        disabled={busy}
+        onClick={() => chooseAnotherPasskey(avoid)}
+      >
+        Use a different passkey
+      </button>
+    </>
   )
 
   return (
@@ -190,7 +255,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         <PasskeyRefusal
           error={refusal}
           verdict={refusal.verdict}
-          onRetry={() => unlock(phoneRef.current)}
+          onRetry={() => unlock(phoneRef.current, keyRef.current)}
           busy={busy}
           // The certain wrong key: this copy would answer again, so the way on is another device.
           primary={

@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
+import type { SignInKeyChoice } from "@obsidion/passkey-web"
 import type { RememberedAccount } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { OnboardingCard } from "../OnboardingCard"
 import { tagError } from "../tagError"
@@ -37,10 +38,26 @@ export function noticeText(notice: ByTagNotice): string {
   }
 }
 
+/** A remembered row's keys, shown under it: read from L1 when this browser lacks a record for one. */
+export type RowKeys = {
+  credentialId: string
+  choices: SignInKeyChoice[]
+  reading?: boolean
+  failed?: boolean
+}
+
 /** The sign-in screen's own state: the field the parent resolves, the remembered accounts, and readiness. */
 export type SignInStart = {
   candidates: RememberedAccount[]
   onCandidate: (candidate: RememberedAccount) => void
+  /** The rows whose wallet has more than one key: a tap shows them instead of opening a prompt. */
+  keyed: ReadonlySet<string>
+  rowKeys?: RowKeys
+  onRowKey: (credentialId: string) => void
+  onRowKeysAgain: () => void
+  /** The resolved tag's keys, shown in place of Login; unset for a one-key account. */
+  tagKeys?: SignInKeyChoice[]
+  onTagKey: (credentialId: string) => void
   value: string
   onTagChange: (tag: string) => void
   onTagBlur: () => void
@@ -61,12 +78,109 @@ export type SignInStart = {
   onEndpoints?: () => void
 }
 
+/** An account's keys as buttons; each opens the prompt for that key alone. */
+function KeyList({
+  choices,
+  disabled,
+  onChoose,
+  testId,
+  nested,
+}: {
+  choices: SignInKeyChoice[]
+  disabled: boolean
+  onChoose: (credentialId: string) => void
+  testId: string
+  nested?: boolean
+}) {
+  return (
+    <ul
+      className={`ww-account-list${nested ? " ww-key-list--nested" : ""}`}
+      data-testid={testId}
+      aria-label="This account's passkeys"
+    >
+      {choices.map((choice) => (
+        <li key={choice.credentialId}>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-account-row"
+            data-testid="sign-in-key"
+            aria-label={`Sign in with the ${choice.label.toLowerCase()}`}
+            disabled={disabled}
+            onClick={() => onChoose(choice.credentialId)}
+          >
+            <span className="ww-account-row__tag">
+              {choice.label}
+              {choice.provider && <span className="ww-account-row__note">{choice.provider}</span>}
+            </span>
+            <span className="ww-account-row__go" aria-hidden="true">
+              ›
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** A remembered row's keys, or the L1 read still naming them. */
+function RowKeyList({
+  rowKeys,
+  disabled,
+  onChoose,
+  onAgain,
+}: {
+  rowKeys: RowKeys
+  disabled: boolean
+  onChoose: (credentialId: string) => void
+  onAgain: () => void
+}) {
+  if (rowKeys.reading) {
+    return (
+      <p
+        className="ww-invite__checking ww-key-list__status"
+        data-testid="sign-in-account-keys-reading"
+      >
+        Finding your passkeys…
+      </p>
+    )
+  }
+  if (rowKeys.failed) {
+    return (
+      <p
+        className="ww-invite-modal-error ww-key-list__status"
+        role="alert"
+        data-testid="sign-in-account-keys-failed"
+      >
+        Couldn't find this account's passkeys on the network.{" "}
+        <button
+          type="button"
+          className="zkm-btn-reset ww-invite__link"
+          data-testid="sign-in-account-keys-again"
+          onClick={onAgain}
+        >
+          Try again
+        </button>
+      </p>
+    )
+  }
+  return (
+    <KeyList
+      choices={rowKeys.choices}
+      disabled={disabled}
+      onChoose={onChoose}
+      testId="sign-in-account-keys"
+      nested
+    />
+  )
+}
+
 /**
  * The tag card in its two roles. As the sign-in screen (`start`): the remembered accounts this
  * browser holds, a field that resolves as it is typed, Login pinned to what resolved, and "Show
  * passkeys" for the browser's full chooser. As the confirm step (no `start`): the passkey resolved
  * an account whose claim is only known by hash — on the chain, or in a signup's reservation — so
- * the user names it, and "Show passkeys" re-opens the prompt for a different passkey.
+ * the user names it, and "Show passkeys" re-opens the prompt for a different passkey. An account
+ * with more than one key lists them, under its row or in place of Login, before any prompt.
  */
 export function ConfirmTagModal({
   initialHandle = "",
@@ -95,8 +209,10 @@ export function ConfirmTagModal({
   const valid = normalised !== null
   const prepared = !start || start.prepared === "ready"
   const busy = start?.busy ?? false
+  // A resolved tag with more than one key is signed in from its list, never from Login.
+  const tagKeys = start?.submitReady ? start.tagKeys : undefined
   // The confirm role submits any well-formed tag; the start role only the tag that resolved.
-  const canSubmit = start ? start.submitReady && prepared && !busy : valid
+  const canSubmit = start ? start.submitReady && !tagKeys && prepared && !busy : valid
   const submit = () => canSubmit && onConfirm(typed)
   const endpointsFoot = start?.onEndpoints && (
     <p className="ww-invite-modal-foot">
@@ -165,33 +281,58 @@ export function ConfirmTagModal({
               data-testid="sign-in-accounts"
               aria-label="Accounts on this browser"
             >
-              {start.candidates.map((candidate) => (
-                <li key={candidate.credentialId}>
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable ww-account-row"
-                    data-testid="sign-in-account"
-                    aria-label={`Sign in as @${candidate.usertag}${
-                      candidate.backup ? " with the backup passkey" : ""
-                    }`}
-                    disabled={!prepared || busy}
-                    onClick={() => start.onCandidate(candidate)}
-                  >
-                    <span className="ww-account-row__tag">
-                      @{candidate.usertag}
-                      <span className="ww-account-row__domain">.zk.money</span>
-                      {candidate.backup && (
-                        <span className="ww-account-row__note" data-testid="sign-in-account-backup">
-                          Backup passkey
-                        </span>
-                      )}
-                    </span>
-                    <span className="ww-account-row__go" aria-hidden="true">
-                      ›
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {start.candidates.map((candidate) => {
+                const keyed = start.keyed.has(candidate.credentialId)
+                const open = keyed && start.rowKeys?.credentialId === candidate.credentialId
+                return (
+                  <li key={candidate.credentialId}>
+                    <button
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable ww-account-row"
+                      data-testid="sign-in-account"
+                      aria-label={`Sign in as @${candidate.usertag}${
+                        candidate.backup ? " with the backup passkey" : ""
+                      }`}
+                      aria-expanded={keyed ? open : undefined}
+                      disabled={!prepared || busy}
+                      onClick={() => start.onCandidate(candidate)}
+                    >
+                      <span className="ww-account-row__tag">
+                        @{candidate.usertag}
+                        <span className="ww-account-row__domain">.zk.money</span>
+                        {candidate.backup && (
+                          <span
+                            className="ww-account-row__note"
+                            data-testid="sign-in-account-backup"
+                          >
+                            Backup passkey
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className={`ww-account-row__go${
+                          keyed
+                            ? open
+                              ? " ww-account-row__go--up"
+                              : " ww-account-row__go--down"
+                            : ""
+                        }`}
+                        aria-hidden="true"
+                      >
+                        ›
+                      </span>
+                    </button>
+                    {open && start.rowKeys && (
+                      <RowKeyList
+                        rowKeys={start.rowKeys}
+                        disabled={!prepared || busy}
+                        onChoose={start.onRowKey}
+                        onAgain={start.onRowKeysAgain}
+                      />
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           </div>
         )}
@@ -278,7 +419,21 @@ export function ConfirmTagModal({
             {error}
           </p>
         )}
-        {start?.chooserFirst ? (
+        {start && tagKeys ? (
+          <>
+            <div className="ww-invite-field">
+              <span className="ww-invite-field__label">Sign in with</span>
+              <KeyList
+                choices={tagKeys}
+                disabled={!prepared || busy}
+                onChoose={start.onTagKey}
+                testId="sign-in-tag-keys"
+              />
+            </div>
+            {foot}
+            {endpointsFoot}
+          </>
+        ) : start?.chooserFirst ? (
           <>
             <PrimaryGradientButton
               title="Show passkeys"

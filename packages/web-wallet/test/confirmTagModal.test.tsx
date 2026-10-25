@@ -73,6 +73,9 @@ const onTagChange = vi.fn()
 const onTagBlur = vi.fn()
 const onDifferentPasskey = vi.fn()
 const onPrepareAgain = vi.fn()
+const onRowKey = vi.fn()
+const onRowKeysAgain = vi.fn()
+const onTagKey = vi.fn()
 
 const ROW = {
   credentialId: "cred-alice",
@@ -85,6 +88,10 @@ const ROW = {
 const start = (over: Partial<SignInStart> = {}): SignInStart => ({
   candidates: [],
   onCandidate,
+  keyed: new Set(),
+  onRowKey,
+  onRowKeysAgain,
+  onTagKey,
   value: "",
   onTagChange,
   onTagBlur,
@@ -186,6 +193,86 @@ describe("the start role", () => {
     await renderStart({ candidates: [ROW], submitReady: true, value: "alice", busy: true })
     expect((byTestId("sign-in-account") as HTMLButtonElement).disabled).toBe(true)
     expect((byTestId("sign-in-login") as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("a resolved tag with more than one key lists them in place of Login; Enter signs in with none", async () => {
+    const tagKeys = [
+      { credentialId: "root", label: "Sign-up passkey" },
+      { credentialId: "spare", label: "Backup passkey", provider: "YubiKey 5 NFC" },
+    ]
+    await renderStart({ value: "alice", submitReady: true, tagKeys })
+    expect(byTestId("sign-in-login")).toBeNull()
+    const keys = [...container.querySelectorAll('[data-testid="sign-in-tag-keys"] button')]
+    expect(keys.map((k) => k.getAttribute("aria-label"))).toEqual([
+      "Sign in with the sign-up passkey",
+      "Sign in with the backup passkey",
+    ])
+    expect(keys[1]!.textContent).toContain("YubiKey 5 NFC")
+    // Show passkeys stays.
+    expect(byTestId("sign-in-show-passkeys")).not.toBeNull()
+    await submit()
+    expect(onConfirm).not.toHaveBeenCalled()
+    await act(async () => (keys[1] as HTMLButtonElement).click())
+    expect(onTagKey).toHaveBeenCalledWith("spare")
+
+    // Until the tag resolves, Login holds its place.
+    await renderStart({ value: "alice", submitReady: false, tagKeys })
+    expect(byTestId("sign-in-tag-keys")).toBeNull()
+    expect(byTestId("sign-in-login")).not.toBeNull()
+
+    // Keys wait for preparation and hold while busy, like the rows.
+    await renderStart({ value: "alice", submitReady: true, tagKeys, busy: true })
+    expect(
+      [...container.querySelectorAll<HTMLButtonElement>('[data-testid="sign-in-key"]')].every(
+        (k) => k.disabled,
+      ),
+    ).toBe(true)
+  })
+
+  it("a row whose wallet has more than one key opens them under it; a one-key row stays a sign-in", async () => {
+    const keyed = new Set([ROW.credentialId])
+    await renderStart({ candidates: [ROW], keyed })
+    expect(byTestId("sign-in-account")?.getAttribute("aria-expanded")).toBe("false")
+    await click("sign-in-account")
+    expect(onCandidate).toHaveBeenCalledWith(ROW)
+
+    const choices = [
+      { credentialId: "cred-alice", label: "Sign-up passkey", provider: "iCloud Keychain" },
+      { credentialId: "spare", label: "Backup passkey" },
+    ]
+    await renderStart({
+      candidates: [ROW],
+      keyed,
+      rowKeys: { credentialId: ROW.credentialId, choices },
+    })
+    expect(byTestId("sign-in-account")?.getAttribute("aria-expanded")).toBe("true")
+    const keys = [...container.querySelectorAll('[data-testid="sign-in-account-keys"] button')]
+    expect(keys.map((k) => k.textContent)).toEqual([
+      "Sign-up passkeyiCloud Keychain›",
+      "Backup passkey›",
+    ])
+    await act(async () => (keys[1] as HTMLButtonElement).click())
+    expect(onRowKey).toHaveBeenCalledWith("spare")
+
+    // The read naming a key this browser has no record of.
+    await renderStart({
+      candidates: [ROW],
+      keyed,
+      rowKeys: { credentialId: ROW.credentialId, choices: [], reading: true },
+    })
+    expect(byTestId("sign-in-account-keys-reading")).not.toBeNull()
+    await renderStart({
+      candidates: [ROW],
+      keyed,
+      rowKeys: { credentialId: ROW.credentialId, choices: [], failed: true },
+    })
+    expect(byTestId("sign-in-account-keys-failed")).not.toBeNull()
+    await click("sign-in-account-keys-again")
+    expect(onRowKeysAgain).toHaveBeenCalledTimes(1)
+
+    // A one-key row has no expanded state to announce.
+    await renderStart({ candidates: [ROW] })
+    expect(byTestId("sign-in-account")?.hasAttribute("aria-expanded")).toBe(false)
   })
 
   it("no rows, no list box", async () => {

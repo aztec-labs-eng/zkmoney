@@ -201,6 +201,85 @@ describe("UnlockGate", () => {
     expect(byTestId("unlock-choose-passkey")).not.toBeNull()
   })
 
+  describe("a wallet with a backup", () => {
+    const ROOT = "aa".repeat(64)
+    const SPARE = "bb".repeat(64)
+    /** The session's root record with both keys in its set, and, when `spare`, the backup's record. */
+    function seedWallet(spare: boolean, session = "cred") {
+      const entries: Record<string, unknown> = {
+        cred: {
+          credentialId: "cred",
+          rpId: "localhost",
+          l2Address: "0xabc",
+          pubkey: ROOT,
+          isMskRoot: true,
+          passkeySet: [ROOT, SPARE],
+        },
+      }
+      if (spare) {
+        entries.spare = {
+          credentialId: "spare",
+          rpId: "localhost",
+          l2Address: "0xabc",
+          pubkey: SPARE,
+          isMskRoot: false,
+          backup: { account: `0x${"11".repeat(20)}`, envelope: `0x${"00".repeat(62)}` },
+          passkeySet: [ROOT, SPARE],
+        }
+      }
+      walletStorage.setItem(
+        "obsidion.obsidion_web_passkey_identity_map",
+        JSON.stringify({ version: 1, entries }),
+      )
+      return session
+    }
+    const otherKey = () => byTestId("unlock-other-key") as HTMLButtonElement | null
+
+    it("offers the backup this browser recorded and unlocks with that key alone; a retry asks it again", async () => {
+      const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+      seedWallet(true)
+      h.wallet = new FakeWallet()
+      h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
+      await render()
+      expect(otherKey()?.textContent).toBe("Use your backup passkey")
+      await act(async () => otherKey()!.click())
+      await flush()
+      expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "spare" })
+      // The refusal card keeps the route, and its retry asks the same key.
+      expect(otherKey()?.textContent).toBe("Use your backup passkey")
+      await act(async () => byTestId("unlock-retry")!.click())
+      await flush()
+      expect(h.unlock.mock.calls[1]![1]).toMatchObject({ credentialId: "spare" })
+      expect(h.retryUnlock).toHaveBeenCalledTimes(1)
+    })
+
+    it("Unlock with passkey still asks for the session's own key", async () => {
+      seedWallet(true)
+      h.wallet = new FakeWallet()
+      await render()
+      await tapUnlock()
+      expect(h.unlock.mock.calls[0]![1]).not.toHaveProperty("credentialId")
+    })
+
+    it("a backup this browser holds no record of is found on /enter, from the row's keys", async () => {
+      seedWallet(false)
+      h.wallet = new FakeWallet()
+      await render()
+      expect(otherKey()?.textContent).toBe("Use your backup passkey")
+      await act(async () => otherKey()!.click())
+      await flush()
+      expect(h.unlock).not.toHaveBeenCalled()
+      expect(h.clear).toHaveBeenCalledTimes(1)
+      expect(h.assign).toHaveBeenCalledWith("/enter?pick=cred")
+    })
+
+    it("a one-key wallet offers no other key", async () => {
+      h.wallet = new FakeWallet()
+      await render()
+      expect(otherKey()).toBeNull()
+    })
+  })
+
   it("leaving the screen ends the attempt, and its late answer installs nothing", async () => {
     h.wallet = new FakeWallet()
     let finish!: () => void

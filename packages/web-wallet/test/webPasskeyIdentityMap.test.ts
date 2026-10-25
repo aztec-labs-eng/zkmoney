@@ -8,6 +8,7 @@ import {
   listUsertagCandidates,
   rememberUsertag,
   usertagFor,
+  walletKeysFor,
 } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
@@ -296,6 +297,57 @@ describe("the remembered accounts a sign-in screen lists", () => {
 
   it("an empty browser lists nothing", () => {
     expect(listUsertagCandidates(RP)).toEqual([])
+  })
+})
+
+describe("a remembered wallet's keys", () => {
+  beforeEach(() => localStorage.clear())
+  const ROOT = "aa".repeat(64)
+  const SPARE = "bb".repeat(64)
+  const ADDR = `0x${"cd".repeat(32)}`
+  const root = { credentialId: "root", l2Address: ADDR, pubkey: ROOT, isMskRoot: true }
+  const spare = {
+    credentialId: "spare",
+    l2Address: ADDR,
+    pubkey: SPARE,
+    isMskRoot: false,
+    backup: BACKUP,
+    prfAaguid: "ee882879-721c-4913-9775-3dfcce97072a",
+  }
+
+  it("lists the set in its order, each key with this browser's record for the same wallet", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert({ ...root, passkeySet: [ROOT, `0x${SPARE.toUpperCase()}`] })
+    await map.upsert({ ...spare, passkeySet: [ROOT, SPARE] })
+    const keys = [
+      { pubkeyHex: ROOT, record: { credentialId: "root", backup: false } },
+      {
+        pubkeyHex: SPARE,
+        record: { credentialId: "spare", backup: true, prfAaguid: spare.prfAaguid },
+      },
+    ]
+    expect(walletKeysFor(RP, "root")).toEqual(keys)
+    expect(walletKeysFor(RP, "spare")).toEqual(keys)
+  })
+
+  it("leaves a key without a record here bare, and a record for another wallet does not count", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert({ ...root, passkeySet: [ROOT, SPARE] })
+    await map.upsert({ ...spare, l2Address: "0xelsewhere" })
+    expect(walletKeysFor(RP, "root")).toEqual([
+      { pubkeyHex: ROOT, record: { credentialId: "root", backup: false } },
+      { pubkeyHex: SPARE },
+    ])
+  })
+
+  it("is one key for a record without a set, and nothing for a credential that opens no wallet here", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert(root)
+    await map.upsert({ ...entry("signer"), isMskRoot: false })
+    expect(walletKeysFor(RP, "root")).toHaveLength(1)
+    expect(walletKeysFor(RP, "signer")).toBeUndefined()
+    expect(walletKeysFor(RP, "missing")).toBeUndefined()
+    expect(walletKeysFor("other.rp", "root")).toBeUndefined()
   })
 })
 

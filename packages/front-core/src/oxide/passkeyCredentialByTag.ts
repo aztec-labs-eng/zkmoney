@@ -85,14 +85,29 @@ export function answeringKey(
  * entries cannot answer and are skipped.
  */
 export function candidateCredentialIds(keys: readonly InstalledPasskey[]): string[] {
-  const ids: string[] = []
+  return installedCredentials(keys).map((c) => c.credentialId)
+}
+
+/** {@link candidateCredentialIds} with each key, and whether it is a backup: an id behind an envelope. */
+export function installedCredentials(
+  keys: readonly InstalledPasskey[],
+): { credentialId: string; backup: boolean; key: InstalledPasskey }[] {
+  const out: { credentialId: string; backup: boolean; key: InstalledPasskey }[] = []
   for (const key of keys) {
     const { parsed } = key
     if (parsed.kind === "unknown") continue
-    if (parsed.kind === "credential-id") ids.push(parsed.credentialId)
-    else ids.push(parsed.credentialId ?? metadataToCredentialId(key.metadata))
+    if (parsed.kind === "credential-id") {
+      out.push({ credentialId: parsed.credentialId, backup: false, key })
+    } else {
+      const backup = parsed.credentialId !== undefined
+      out.push({
+        credentialId: parsed.credentialId ?? metadataToCredentialId(key.metadata),
+        backup,
+        key,
+      })
+    }
   }
-  return ids
+  return out
 }
 
 /**

@@ -127,6 +127,48 @@ export type RememberedAccount = {
   backup: boolean
 }
 
+/** A key of a wallet's set, with this browser's record that opens the wallet with it, when it holds one. */
+export type WalletKey = {
+  pubkeyHex: string
+  record?: { credentialId: string; backup: boolean; prfAaguid?: string }
+}
+
+/**
+ * The keys of the set `credentialId`'s record names, in its order. Undefined unless that record
+ * opens a wallet under `rpId`. Sync, for the screens that offer a choice among them.
+ */
+export function walletKeysFor(rpId: string, credentialId: string): WalletKey[] | undefined {
+  const map = readMap()?.entries ?? {}
+  const own = map[credentialId]
+  const entries = Object.values(map)
+  if (own?.rpId !== rpId || !opensWallet(own) || !own.l2Address || typeof own.pubkey !== "string") {
+    return undefined
+  }
+  const address = own.l2Address.toLowerCase()
+  const opening = entries.filter(
+    (e) =>
+      e?.rpId === rpId &&
+      opensWallet(e) &&
+      typeof e.credentialId === "string" &&
+      typeof e.pubkey === "string" &&
+      e.l2Address?.toLowerCase() === address,
+  )
+  const set = [...new Set((own.passkeySet ?? [own.pubkey]).map(normalKey))]
+  return set.map((pubkeyHex) => {
+    const e =
+      normalKey(own.pubkey) === pubkeyHex
+        ? own
+        : opening.find((r) => normalKey(r.pubkey) === pubkeyHex)
+    if (!e) return { pubkeyHex }
+    const record = {
+      credentialId: e.credentialId,
+      backup: e.backup !== undefined,
+      ...(e.prfAaguid ? { prfAaguid: e.prfAaguid } : {}),
+    }
+    return { pubkeyHex, record }
+  })
+}
+
 /**
  * Every record under `rpId` that opens a wallet and carries a claimed tag, newest first: the
  * sign-in screen's remembered-account rows. Sync, like the probes above, so the screen renders
