@@ -75,12 +75,15 @@ restore() {
 }
 store() {
   [ "$CACHE_ROOT" != off ] && [ -d "$3" ] && [ ! -d "$CACHE_ROOT/$1/$2/out" ] || return 0
-  rm -rf "${CACHE_ROOT:?}/$1/$2"
   mkdir -p "$CACHE_ROOT/$1"
-  local tmp
+  local tmp dest="${CACHE_ROOT:?}/$1/$2"
   tmp=$(mktemp -d "$CACHE_ROOT/$1/.tmp.XXXXXX")
   cp -r "$3" "$tmp/out"
-  mv "$tmp" "$CACHE_ROOT/$1/$2" 2>/dev/null || rm -rf "$tmp"
+  # Replace only an incomplete entry: another worktree may have published this key during the copy.
+  [ -d "$dest/out" ] || rm -rf "${dest:?}"
+  # mv into an entry that exists by now nests tmp inside it.
+  mv "$tmp" "$dest" 2>/dev/null || true
+  rm -rf "${tmp:?}" "${dest:?}/${tmp##*/}"
 }
 
 ARTIFACTS=packages/contracts/src/artifacts/target
