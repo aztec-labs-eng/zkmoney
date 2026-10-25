@@ -98,6 +98,20 @@ export const approveCopy = {
       : ["Use the passkey you signed in with. The new backup can't approve itself.", "", ""],
 }
 
+/** The move: each chunk's send waits for a tap, then asks the passkey the account was built over. */
+export const moveCopy = {
+  line: (moved?: { included: number; total: number }) =>
+    moved && moved.total > 1
+      ? `Approve moving part ${moved.included + 1} of ${
+          moved.total
+        } of your balance to your new account.`
+      : "Approve moving your balance to your new account.",
+  /** Home's line while the move waits for the user. */
+  home: "Your backup passkey is almost ready",
+  homeDetail: "Approve moving your balance to finish.",
+  resume: "Resume in Settings",
+}
+
 export const entryCopy = {
   row: "Add a backup passkey",
   checking: "Checking…",

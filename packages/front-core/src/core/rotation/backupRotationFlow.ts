@@ -205,6 +205,8 @@ export type FlowWait =
   | "chunk"
   | "uses"
   | "declined"
+  /** A planned chunk waits for the user to approve its send. */
+  | "approval"
 
 export interface FlowResult {
   record: BackupRotationRecord
@@ -212,6 +214,11 @@ export interface FlowResult {
 }
 
 export type FlowRefusal = "gone" | "phase" | "funding-open" | "not-cancellable"
+
+export interface RunOptions {
+  /** Whether a step may ask for the root passkey: set only for a run the user's tap started. */
+  prompt?: boolean
+}
 
 /** A step the record's state refuses. */
 export class RotationFlowError extends Error {
@@ -711,11 +718,13 @@ async function cut(deps: RotationFlowDeps, token: string, owed: bigint) {
  * `rerooted` → `moved` → `done`: the one-key account's balance forwarded in chunks, one sponsored
  * transfer per chunk, each re-cut from the live shape and sent only while no chunk of the run is
  * in flight and the user has not closed the run's last prompt. `moved` once every chunk is
- * included; `done` once every chunk is checkpointed and nothing is left to move.
+ * included; `done` once every chunk is checkpointed and nothing is left to move. With `prompt` off
+ * the next send waits at `approval`.
  */
 export async function moveRotation(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  { prompt = true }: RunOptions = {},
 ): Promise<FlowResult> {
   if (record.phase !== "rerooted" && record.phase !== "moved") {
     throw new RotationFlowError("phase", "not rerooted")
@@ -794,12 +803,13 @@ export async function moveRotation(
     runs = [...runs, run]
     current = await save(deps, current, write(current, { phase: "rerooted", move: { runs } }))
   }
-  return sendNextChunk(deps, current)
+  return sendNextChunk(deps, current, prompt)
 }
 
 async function sendNextChunk(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  prompt: boolean,
 ): Promise<FlowResult> {
   const runs = record.move!.runs
   const run = runs.at(-1)!
@@ -807,6 +817,7 @@ async function sendNextChunk(
   if (at < 0) return { record, wait: "chunk" }
   if (run.declined) return { record, wait: "declined" }
   if (!(await deps.move.usesLeft())) return { record, wait: "uses" }
+  if (!prompt) return { record, wait: "approval" }
   const chunk = run.chunks[at]!
   // The claim is the send's ownership: a second send of the same chunk finds it taken and stops here.
   const claim = { id: deps.mintAttemptId(), session: deps.session }
@@ -1021,15 +1032,16 @@ async function reconcileFundings(
 /**
  * Runs the next step for a saved record, in a fixed order: the structural check, then what the
  * chain and the other stores already show, then the step the phase calls for. A read that cannot
- * complete leaves the record as it is.
+ * complete leaves the record as it is. Without `prompt` a chunk's send stops at `approval`.
  */
 export async function resumeRotation(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  { prompt = false }: RunOptions = {},
 ): Promise<FlowResult> {
   let current = record
   for (let reads = 1; ; reads++) {
-    const result = await resumeOnce(deps, current)
+    const result = await resumeOnce(deps, current, { prompt })
     if (result !== MOVED) return result
     const fresh = await deps.store.get(record.owner)
     if (fresh?.attemptId !== record.attemptId)
@@ -1050,6 +1062,7 @@ const MOVED = Symbol("moved")
 async function resumeOnce(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  options: RunOptions,
 ): Promise<FlowResult | typeof MOVED> {
   let current = record
   const rotation = whole(current)
@@ -1141,9 +1154,9 @@ async function resumeOnce(
       return { record: await rerootRotation(deps, current) }
     case "rerooted":
     case "moved":
-      return moveRotation(deps, current)
+      return moveRotation(deps, current, options)
     case "attention":
-      return resumeAttention(deps, current)
+      return resumeAttention(deps, current, options)
     case "done":
     case "recovered":
       return lateFunding(deps, current)
@@ -1161,6 +1174,7 @@ async function resumeOnce(
 async function resumeAttention(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  options: RunOptions,
 ): Promise<FlowResult> {
   const suspended = record.suspended
   if (!suspended) return { record }
@@ -1173,6 +1187,7 @@ async function resumeAttention(
         await save(deps, record, (c) =>
           unmoved(c, record) ? { phase: suspended, ...CLEARED } : null,
         ),
+        options,
       )
     }
     case "stranded": {
@@ -1184,6 +1199,7 @@ async function resumeAttention(
           await save(deps, record, (c) =>
             unmoved(c, record) ? { phase: suspended, ...CLEARED } : null,
           ),
+          options,
         )
       }
       const watched = await watchRotation(deps, record)

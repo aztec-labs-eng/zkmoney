@@ -29,6 +29,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 import { BackupPasskeyPanel, errorLine } from "../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupFlowDeps } from "../src/features/backupPasskey/backupPasskeyRuntime"
+import { getRotationDriver } from "../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
   PLAN,
@@ -68,13 +69,11 @@ function Host({
   approver,
   onCancelled,
   onFinished,
-  pollMs,
 }: {
   deps: BackupFlowDeps
   approver?: string
   onCancelled: () => void
   onFinished: () => void
-  pollMs: number
 }) {
   const [state] = useState(() => recordState(deps.store))
   const record = useSyncExternalStore(state.subscribe, state.get, state.get)
@@ -85,7 +84,6 @@ function Host({
       approver={approver}
       onCancelled={onCancelled}
       onFinished={onFinished}
-      pollMs={pollMs}
     />
   ) : (
     <p data-testid="no-record" />
@@ -133,18 +131,23 @@ async function untilText(line: string, cap = 40) {
   }
 }
 
+/** The session's driver over the test's store, as the wallet's mount starts it. */
+function drive(made: Made, pollMs: number) {
+  getRotationDriver().start({
+    store: made.store,
+    deps: async () => made.deps,
+    owns: () => true,
+    pollMs,
+  })
+}
+
 async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
+  drive(made, pollMs)
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
   const host = (
-    <Host
-      deps={made.deps}
-      approver={approver}
-      onCancelled={onCancelled}
-      onFinished={onFinished}
-      pollMs={pollMs}
-    />
+    <Host deps={made.deps} approver={approver} onCancelled={onCancelled} onFinished={onFinished} />
   )
   await act(async () => {
     root.render(strict ? <StrictMode>{host}</StrictMode> : host)
@@ -190,10 +193,18 @@ const rerooted = () =>
     sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
   })
 
-/** Finalizes every transaction the fake node holds, until the record is done or `cap` rounds pass. */
+const approveMove = () =>
+  container.querySelector<HTMLButtonElement>('[data-testid="backup-move-approve"]')
+
+/**
+ * Finalizes every transaction the fake node holds and approves each chunk's send as it asks, until
+ * the record is done or `cap` rounds pass.
+ */
 async function settleMove(made: Made, cap = 40) {
   for (let i = 0; i < cap; i++) {
     if ((await made.store.get(OWNER))?.phase === "done") return
+    const approve = approveMove()
+    if (approve && !approve.disabled) await act(async () => approve.click())
     for (const hash of made.world.receipts.keys()) {
       made.world.receipts.set(hash, receipt(TxStatus.FINALIZED))
     }
@@ -217,6 +228,7 @@ async function swept(made: Made) {
 }
 
 afterEach(async () => {
+  getRotationDriver().stop()
   await act(async () => root.unmount())
   container.remove()
   vi.clearAllMocks()
@@ -263,9 +275,10 @@ describe("BackupPasskeyPanel", () => {
     await swept(made)
     await untilPhase(store, "rerooted")
     expect(deps.reroot).toHaveBeenCalledTimes(1)
-    await untilText("Moving your balance")
+    await untilText("Approve moving part 1 of 2 of your balance to your new account.")
     expect(steps()).toEqual(["done", "done", "done", "done", "current"])
     expect(button("Cancel")).toBeUndefined()
+    expect(deps.move.send).not.toHaveBeenCalled()
     await settleMove(made)
     expect(await store.get(OWNER)).toMatchObject({ phase: "done" })
     expect(deps.move.send).toHaveBeenCalledTimes(2)
@@ -766,6 +779,60 @@ describe("BackupPasskeyPanel", () => {
     await click("Done")
     expect(onFinished).toHaveBeenCalledTimes(1)
     expect(await store.get(OWNER)).toBeNull()
+  })
+
+  it("asks for the passkey to move the balance only on Approve, one chunk per tap", async () => {
+    const made = await mount(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
+    await untilText("Approve moving part 1 of 2 of your balance to your new account.")
+    await flush(5)
+    expect(made.deps.move.send).not.toHaveBeenCalled()
+    expect(approveMove()?.textContent).toBe("Approve with your current passkey")
+
+    await act(async () => approveMove()!.click())
+    await flush(3)
+    expect(made.deps.move.send).toHaveBeenCalledTimes(1)
+    for (const hash of made.world.receipts.keys())
+      made.world.receipts.set(hash, receipt(TxStatus.PROPOSED))
+    await untilText("Approve moving part 2 of 2 of your balance to your new account.")
+    await flush(5)
+    expect(made.deps.move.send).toHaveBeenCalledTimes(1)
+    await act(async () => approveMove()!.click())
+    await flush(3)
+    expect(made.deps.move.send).toHaveBeenCalledTimes(2)
+  })
+
+  it("says so when the move's prompt is closed, and never asks again on its own", async () => {
+    const made = makeFlowDeps()
+    const send = made.deps.move.send as ReturnType<typeof vi.fn>
+    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await made.store.put(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
+    await render(made, false)
+    await untilText("Approve moving")
+    await act(async () => approveMove()!.click())
+    await untilText("The passkey request was closed or timed out.")
+    await flush(10)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(approveMove()?.disabled).toBe(false)
+    expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
+  })
+
+  it("shows Checking… and reads nothing until the session's driver runs", async () => {
+    const made = makeFlowDeps()
+    await made.store.put(signedRecord({ phase: "published" }))
+    getRotationDriver().stop()
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<Host deps={made.deps} onCancelled={onCancelled} onFinished={onFinished} />)
+    })
+    await flush(5)
+    expect(text()).toContain("Checking…")
+    expect(text()).not.toContain("Could not check")
+    expect(made.deps.verify).not.toHaveBeenCalled()
+    drive(made, 0)
+    await flush(3)
+    expect(fundScreen()).not.toBeNull()
   })
 })
 

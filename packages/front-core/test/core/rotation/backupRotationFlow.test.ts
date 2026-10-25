@@ -335,8 +335,29 @@ describe("the happy path", () => {
     const swept = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(swept.record.phase).toBe("rerooted")
     expect(deps.reroot).toHaveBeenCalledTimes(1)
-    const moving = await resumeRotation(deps, swept.record)
+    const asking = await resumeRotation(deps, swept.record)
+    expect(asking.wait).toBe("approval")
+    expect(deps.move.send).not.toHaveBeenCalled()
+    const moving = await resumeRotation(deps, asking.record, { prompt: true })
     expect(moving.wait).toBe("chunk")
+    expect(deps.move.send).toHaveBeenCalledTimes(1)
+  })
+
+  it("a resume that lifts a route park stops before the move's send unless it may prompt", async () => {
+    const { deps, store } = harness()
+    await store.put(
+      signedRecord("attention", {
+        attention: "route",
+        suspended: "rerooted",
+        sweep: { index: "3", blockHash: word(0x60), credited: "1400" },
+      }),
+    )
+    const asking = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(asking).toMatchObject({ wait: "approval", record: { phase: "rerooted" } })
+    expect(deps.move.send).not.toHaveBeenCalled()
+    expect(asking.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(["planned", "planned"])
+    const sent = await resumeRotation(deps, asking.record, { prompt: true })
+    expect(sent.wait).toBe("chunk")
     expect(deps.move.send).toHaveBeenCalledTimes(1)
   })
 })
