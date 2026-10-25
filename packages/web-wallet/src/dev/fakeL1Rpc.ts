@@ -350,6 +350,8 @@ interface JsonRpcRequest {
  */
 export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
   const passthrough = globalThis.fetch.bind(globalThis)
+  // `new URL` adds the trailing slash a bare origin lacks, as the app's client does.
+  const target = new URL(rpcUrl).href
 
   const answer = async (request: JsonRpcRequest) => ({
     jsonrpc: "2.0",
@@ -360,7 +362,7 @@ export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url
-    if (url !== rpcUrl) return passthrough(input, init)
+    if (new URL(url, location.href).href !== target) return passthrough(input, init)
     const body = JSON.parse(String(init?.body ?? "{}")) as JsonRpcRequest | JsonRpcRequest[]
     // `l1Transport` batches, so a same-tick pair of reads arrives as one array.
     const payload = Array.isArray(body) ? await Promise.all(body.map(answer)) : await answer(body)
