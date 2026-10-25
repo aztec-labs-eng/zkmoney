@@ -297,6 +297,7 @@ export async function probeAccountResiduals(
                 })),
                 accountTag: loadWalletIdentity()?.handle ?? session.address,
                 linkBase: `${location.origin}/link#`,
+                deployments: historic.filter((t) => t.rollupVersion === tuple.rollupVersion),
               }),
             ),
         }).catch((error) =>

@@ -157,6 +157,8 @@ export interface SourceGenerationSession {
       accountTag: string
       /** A link row's share URL is this plus the link's inline form. */
       linkBase: string
+      /** The source rollup's deployments: a Savings move settles on the one its factory names. */
+      deployments?: OxideEnvTuple[]
     },
   ): Promise<Record<string, string>>
   /** Savings moves recovered from this account's withdrawals on the source token. */
