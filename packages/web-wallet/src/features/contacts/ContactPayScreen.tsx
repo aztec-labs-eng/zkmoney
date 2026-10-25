@@ -1,7 +1,7 @@
 import { floorToCents, parseAmount } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
   useAccountContext,
@@ -36,6 +36,7 @@ import {
 } from "./contactPay"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { useUserFlowActive } from "../provingGate"
+import { useActionVerdict } from "../actionGate"
 import { findContactEntry } from "./contactsView"
 import { lookUpUnsavedContact } from "./unsavedContact"
 import { PayAmountForm } from "./PayAmountForm"
@@ -64,11 +65,6 @@ interface PayScreenState {
   /** The person the page already loaded, so the flow opens without looking them up again. */
   contact?: Contact
   saved?: boolean
-}
-
-/** What the contact route hands its Send flow: whether the sponsored rail check has cleared. */
-export interface ContactPayOutlet {
-  railReady: boolean
 }
 
 type Phase = "amount" | "confirm" | "working" | "sent"
@@ -159,7 +155,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       current = false
     }
   }, [targetTag])
-  const railReady = useOutletContext<ContactPayOutlet | undefined>()?.railReady ?? true
+  const railReady = useActionVerdict("send") === "open"
   const ready = isSend
     ? railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
     : !!tokenService
