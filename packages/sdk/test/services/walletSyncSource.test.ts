@@ -18,7 +18,7 @@ describe("createWalletSyncSource", () => {
       wallet,
       tokenAddress: (await AztecAddress.random()).toString(),
       accountAddress: (await AztecAddress.random()).toString(),
-      readBalances: async () => ({ token: 5n }),
+      readBalances: async () => ({ balances: { token: 5n }, readAt: { token: 9 } }),
       prepareToken: async () => {
         calls.push("prepare")
       },
@@ -27,6 +27,7 @@ describe("createWalletSyncSource", () => {
     await expect(source.readSnapshot(1, 8)).resolves.toEqual({
       events: [],
       balances: { token: 5n },
+      readAt: { token: 9 },
       anchorBlock: 7,
     })
     expect(calls).toEqual(["prepare", "events"])
@@ -38,7 +39,7 @@ describe("createWalletSyncSource", () => {
       wallet,
       tokenAddress: (await AztecAddress.random()).toString(),
       accountAddress: (await AztecAddress.random()).toString(),
-      readBalances: async () => ({ token: 5n }),
+      readBalances: async () => ({ balances: { token: 5n }, readAt: { token: 9 } }),
       prepareToken: () => Promise.reject(new Error("portal unreachable")),
     })
 
