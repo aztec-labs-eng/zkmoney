@@ -68,7 +68,8 @@ restore() {
   cp -r "$CACHE_ROOT/$1/$2/out" "$3"
 }
 store() {
-  [ "$CACHE_ROOT" != off ] && [ -d "$3" ] && [ ! -d "$CACHE_ROOT/$1/$2" ] || return 0
+  [ "$CACHE_ROOT" != off ] && [ -d "$3" ] && [ ! -d "$CACHE_ROOT/$1/$2/out" ] || return 0
+  rm -rf "${CACHE_ROOT:?}/$1/$2"
   mkdir -p "$CACHE_ROOT/$1"
   local tmp
   tmp=$(mktemp -d "$CACHE_ROOT/$1/.tmp.XXXXXX")
@@ -96,5 +97,8 @@ for t in "${TARGETS[@]}"; do
   step "pnpm $t"
   pnpm "$t"
 done
-store oxide-forge "$FK" "$OXIDE_L1_DIST"
+# Only output built from the current pin; a target that skipped oxide-build can leave an older pin's output here.
+if [ "$(cat "$OXIDE_L1_DIST/.vendor-sha" 2>/dev/null)" = "$(git -C vendor/oxide rev-parse HEAD)" ]; then
+  store oxide-forge "$FK" "$OXIDE_L1_DIST"
+fi
 step "done"
