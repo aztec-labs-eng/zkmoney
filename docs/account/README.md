@@ -714,6 +714,21 @@ learns the set from the by-tag read ([Sign-in settles the key first](#sign-in-se
 and Settings › Passkeys lists it. The wallet creates one-member sets. Which credentials may join a
 set, and when, is not covered here.
 
+#### The previous account
+
+Adding a backup passkey moves the wallet and its balance to the two-key account. The one-key account
+it leaves can still be paid: through a deposit address shared before, by a private transfer to its
+raw address, by a refund of a paylink it made, or by a move chunk a reorg undid. Every device signed
+in to the two-key account derives that account from the MSK and the sign-up passkey, registers it,
+and watches it with its own claims pass and a balance read
+([`previousAccountWatcher.ts`](../../packages/web-wallet/src/features/backupPasskey/previousAccountWatcher.ts)).
+The watch closes once the account has read empty for a week after it last held something or was
+last moved from, checks it once a day for three more weeks, then stops. While it holds money, Home
+shows the amount with "Move them", which sends it to the session's account one sponsored transfer at
+a time, after the L1 user record confirms that account. Only the sign-up passkey signs for the one-key account, so a session
+opened with a backup passkey sees the amount without the action. A paylink refund shows only on the
+device that made the link, and private transfers and refunds to the account get no Activity row.
+
 #### The off-chain signature check
 
 Before the wallet funds a backup passkey rotation it checks the signed user operation with the rule the L1 account applies: the key index word, then WebAuthn verification with user verification required over the user-operation hash. No oxide package exports that check, so the sdk carries a copy of `OxideAccount._rawSignatureValidation` (`verifyWebAuthnUserOpSignature` in `packages/sdk/src/services/passkeyRotation.ts`). This is a recorded exception to the no-copy rule: the sdk's sandbox suite runs one set of signature vectors through the deployed account's `validateUserOp` and through the copy and fails when their verdicts differ; the backup passkey settings work (ZKM-1556) owns it; it goes when oxide exports a verifier and the pin moves ([ZKM-1576](https://linear.app/aztec-labs/issue/ZKM-1576)).
