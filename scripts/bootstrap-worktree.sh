@@ -50,8 +50,14 @@ contracts_key() {
 }
 # build-oxide-tee.mjs skips the forge compile when this directory holds the artifacts and its pin stamp.
 OXIDE_L1_DIST=vendor/oxide/dist/l1_contracts
+# Same inputs as CI's dist cache of this directory (build-dist-chain), plus the forge version.
 forge_key() {
-  { git -C vendor/oxide rev-parse HEAD; forge --version 2>/dev/null || echo "no-forge"; } | git hash-object --stdin | cut -c1-16
+  {
+    git -C vendor/oxide rev-parse HEAD
+    echo "$AZTEC_VERSION"
+    forge --version 2>/dev/null || echo "no-forge"
+    git hash-object scripts/build-oxide-tee.mjs packages/oxide-build/package.json pnpm-lock.yaml
+  } | git hash-object --stdin | cut -c1-16
 }
 
 # An uncommitted vendor/oxide edit is in neither key, so it must neither read nor fill the shared caches.
