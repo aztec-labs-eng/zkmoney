@@ -6,22 +6,23 @@ const m = vi.hoisted(() => ({
   zk: { fee: vi.fn(), run: vi.fn() },
   source: { source: { portal: "0xold" }, savings: false, open: async () => ({}) },
   extra: [] as unknown[],
+  l1: { connect: vi.fn() },
 }))
 vi.mock("@obsidion/web-ds", () => ({
-  GradientInitialAvatar: () => null,
+  GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
   Icon: () => null,
+  TopNavIconButton: () => null,
+  ProgressSpinner: () => null,
   PrimaryGradientButton: (p: { title: string; isDisabled?: boolean; onClick: () => void }) => (
     <button disabled={p.isDisabled} onClick={p.onClick}>
       {p.title}
     </button>
   ),
-  TextField: () => null,
+  TextField: (p: { value: string; onChange: (value: string) => void }) => (
+    <input value={p.value} onChange={(e) => p.onChange(e.target.value)} />
+  ),
 }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("wagmi", () => ({
-  useConnect: () => ({ connectAsync: vi.fn(), isPending: false }),
-  useConnectors: () => [],
-}))
 vi.mock("@obsidion/front-core", () => ({
   savingsValue: (shares: bigint) => shares,
   useSavingsPosition: () => ({}),
@@ -49,7 +50,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
-  useL1Wallet: () => ({}),
+  useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
 vi.mock("../src/features/deposit/sipaRecovery", () => ({}))
@@ -86,11 +87,13 @@ let root: Root
 let host: HTMLDivElement
 
 const radio = (name: string) =>
-  [...host.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((b) =>
+  [...document.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((b) =>
     b.textContent?.includes(name),
   )!
+/** The last match: a sheet's button over its page's. */
 const button = (title: string) =>
-  [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === title)!
+  [...document.querySelectorAll("button")].reverse().find((b) => b.textContent?.trim() === title)!
+const text = () => document.body.textContent
 const press = (title: string) => act(async () => button(title).click())
 
 async function render() {
@@ -99,12 +102,12 @@ async function render() {
 
 const type = (value: string) =>
   act(async () => {
-    const input = host.querySelector<HTMLInputElement>("#ww-wf-address")!
+    const input = document.querySelector<HTMLInputElement>(".ww-cutover__field input")!
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
 const tick = () =>
-  act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click())
+  act(async () => document.querySelector<HTMLInputElement>("input[type=checkbox]")!.click())
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -118,7 +121,7 @@ afterEach(() => {
 })
 
 describe("withdrawing an old version's funds", () => {
-  it("withdraws to Ethereum by default, to the address the user checked last", async () => {
+  it("withdraws privately by default, to the address the user checked last", async () => {
     let finish!: (result: { sent: bigint; left: bigint }) => void
     m.zk = {
       fee: vi.fn(async () => TIPS),
@@ -131,8 +134,9 @@ describe("withdrawing an old version's funds", () => {
       ),
     }
     await render()
-    expect(radio("Withdraw to Ethereum").getAttribute("aria-checked")).toBe("true")
-    expect(radio("Withdraw to Ethereum").textContent).toContain("Fee ~$0.35")
+    expect(radio("Privately").getAttribute("aria-checked")).toBe("true")
+    expect(radio("Privately").textContent).toContain("a $0.35 fee from the amount")
+    expect(radio("Privately").textContent).toContain("You receive $9.65")
     await press("Continue")
 
     await type(`0x${"34".repeat(20)}`)
@@ -144,20 +148,18 @@ describe("withdrawing an old version's funds", () => {
     await tick()
     await press("Continue")
 
-    expect(host.textContent).toContain("You receive$9.65")
-    await press("Withdraw")
-    expect(host.textContent).toContain("Confirm with your passkey")
-    await press("Use passkey")
-
+    expect(text()).toContain("You receive$9.65")
+    await press("Confirm with passkey")
     expect(m.zk.run).toHaveBeenCalledWith(
       [m.source],
       ADDRESS,
       expect.any(Function),
       expect.any(Function),
     )
-    expect(host.textContent).toContain("Sending your funds")
+    expect(text()).toContain("On its way to")
     await act(async () => finish({ sent: 965n * 10n ** 16n, left: 0n }))
-    expect(host.textContent).toContain("Funds sent to")
+    expect(text()).toContain("Withdrawal complete")
+    expect(text()).toContain("$9.65 is in")
   })
 
   it("offers to read the fee again when its quote fails", async () => {
@@ -166,14 +168,14 @@ describe("withdrawing an old version's funds", () => {
       run: vi.fn(),
     }
     await render()
-    expect(radio("Withdraw to Ethereum").textContent).toContain("Couldn't read the fee")
+    expect(radio("Privately").textContent).toContain("Couldn't read the fee")
     await press("Continue")
     await type(ADDRESS)
     await tick()
     await press("Continue")
     await press("Try again")
     expect(m.zk.fee).toHaveBeenCalledTimes(2)
-    expect(button("Withdraw").disabled).toBe(false)
+    expect(button("Confirm with passkey").disabled).toBe(false)
   })
 
   it("asks for another scan before it withdraws while Savings is unread", async () => {
@@ -185,24 +187,36 @@ describe("withdrawing an old version's funds", () => {
     await tick()
     await press("Continue")
     expect(button("Try again")).toBeDefined()
-    expect(button("Withdraw")).toBeUndefined()
+    expect(button("Confirm with passkey")).toBeUndefined()
     m.extra = []
+  })
+
+  it("closes the private route when its fee is more than the balance", async () => {
+    m.zk = {
+      fee: vi.fn(async () => ({ ...TIPS, tips: { main: 11n * 10n ** 18n, savings: 0n } })),
+      run: vi.fn(),
+    }
+    await render()
+    expect(radio("Privately").disabled).toBe(true)
+    expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
+    expect(text()).toContain("The $11.00 fee would use all of it.")
   })
 
   it("shows no gas figure when a source can't be read", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
     m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]
     await render()
-    expect(radio("Withdraw with my own wallet").textContent).not.toContain("Gas ~")
+    expect(radio("Publicly").textContent).not.toContain("~$")
     m.extra = []
   })
 
-  it("offers the own wallet route with its gas estimate", async () => {
+  it("offers the own wallet route with its gas estimate, and connects a wallet", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.l1 = { connect: vi.fn() }
     await render()
-    expect(radio("Withdraw with my own wallet").textContent).toContain("Gas ~$1.65 in ETH")
-    await act(async () => radio("Withdraw with my own wallet").click())
+    expect(radio("Publicly").textContent).toContain("Your wallet pays the ~$1.65 fee")
+    await act(async () => radio("Publicly").click())
     await press("Continue")
-    expect(host.textContent).toContain("Connect your wallet")
+    expect(m.l1.connect).toHaveBeenCalledOnce()
   })
 })

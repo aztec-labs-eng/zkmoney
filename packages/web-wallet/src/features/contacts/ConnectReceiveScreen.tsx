@@ -51,7 +51,9 @@ export function ConnectReceiveScreen() {
 
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+    }
   }, [])
 
   useEffect(() => {
@@ -95,7 +97,9 @@ export function ConnectReceiveScreen() {
     const sender = getXmtpSender()
     const result = await confirmConnect(preview, {
       addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
-      sendConnectBack: sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined,
+      sendConnectBack: sender
+        ? (peer, content) => sender.sendConnectBack(peer, content)
+        : undefined,
       queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
       connectBackVersion: CONNECT_BACK_VERSION,
       ownTag: loadWalletIdentity()?.handle,
@@ -148,7 +152,11 @@ export function ConnectReceiveScreen() {
           <Modal variant="create" label="Add contact" onClose={adding ? undefined : dismiss}>
             <div className="ww-create-modal__body">
               <div className="ww-create-modal__head">
-                <GradientInitialAvatar name={avatarKey} colors={avatarColors(avatarKey)} size={64} />
+                <GradientInitialAvatar
+                  name={avatarKey}
+                  colors={avatarColors(avatarKey)}
+                  size={64}
+                />
                 <div className="ww-share-modal__title">
                   <GradientText size={24} weight={700} className="ww-connect__identity">
                     {handle}

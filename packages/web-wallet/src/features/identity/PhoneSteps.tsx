@@ -126,7 +126,11 @@ export function KeyWarningLine({
 function SheetLine({ line }: { line: SignUpSheetLine }) {
   if (line.kind === "unfinished" || line.kind === "blocked") {
     return (
-      <p className="ww-phone-steps__unfinished" role="alert" data-testid={`phone-steps-${line.kind}`}>
+      <p
+        className="ww-phone-steps__unfinished"
+        role="alert"
+        data-testid={`phone-steps-${line.kind}`}
+      >
         {line.text}
       </p>
     )

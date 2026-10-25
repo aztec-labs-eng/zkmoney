@@ -128,7 +128,12 @@ export function ConfirmTagModal({
   ) : (
     <p className="ww-invite-modal-foot">
       Not your account?{" "}
-      <button type="button" className="zkm-btn-reset ww-invite__link" data-testid="confirm-back" onClick={onBack}>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-invite__link"
+        data-testid="confirm-back"
+        onClick={onBack}
+      >
         Go back
       </button>
     </p>

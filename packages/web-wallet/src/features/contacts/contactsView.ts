@@ -143,7 +143,9 @@ export function l2ContactLabel(entry: Pick<Contact, "name" | "tag">): string | u
 
 /** How Activity and other lists name a saved contact: its rename, else its @tag; an Ethereum
  *  wallet by its label. */
-export function contactDisplayName(contact: Pick<ContactRow, "name" | "tag" | "addressKind">): string {
+export function contactDisplayName(
+  contact: Pick<ContactRow, "name" | "tag" | "addressKind">,
+): string {
   if (contact.addressKind === "ethereum-l1") return contact.name
   return l2ContactLabel(contact) ?? `@${contact.tag}`
 }
@@ -152,5 +154,7 @@ export function contactDisplayName(contact: Pick<ContactRow, "name" | "tag" | "a
 export function l2ContactHeader(entry: Contact): { title: string; subtitle: string } {
   const handle = entry.tag ?? entry.name
   const label = l2ContactLabel(entry)
-  return label ? { title: label, subtitle: `@${handle}.zk.money` } : { title: `@${handle}`, subtitle: ".zk.money" }
+  return label
+    ? { title: label, subtitle: `@${handle}.zk.money` }
+    : { title: `@${handle}`, subtitle: ".zk.money" }
 }

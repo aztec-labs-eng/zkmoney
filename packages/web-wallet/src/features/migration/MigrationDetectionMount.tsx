@@ -103,10 +103,11 @@ import {
   UpgradeMoving,
   UpgradePreparing,
   UpgradeSign,
+  type StepState,
 } from "./upgradeFlow"
 import { BugReportModal } from "../../ui/FeedbackModals"
 import { ErrorSheet } from "../cutover/sheets"
-import { useBackGuard, type StepState } from "../withdraw/withdrawFlow"
+import { useBackGuard } from "./backGuard"
 import {
   actionUpgradeTitle,
   checkingLead,

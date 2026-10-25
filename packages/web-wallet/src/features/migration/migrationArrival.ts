@@ -24,14 +24,12 @@ export function publishMigrationArrival(
   parent: string,
 ): Promise<void> {
   const operationId = `migration-arrival_${crypto.randomUUID()}`
-  return runOperation(
-    { operationId, flow: "migration-arrival", summary, parent },
-    () =>
-      getSipaDepositGateway().broadcastResolvedSipa(
-        deps.wallet,
-        deps.contractService,
-        sipa,
-        operationId,
-      ),
+  return runOperation({ operationId, flow: "migration-arrival", summary, parent }, () =>
+    getSipaDepositGateway().broadcastResolvedSipa(
+      deps.wallet,
+      deps.contractService,
+      sipa,
+      operationId,
+    ),
   )
 }

@@ -1,4 +1,7 @@
-/** The upgrade's strings, verbatim from the Figma "Migration" page (LobEQ1bmcPDw0ahexKy1iI). */
+/**
+ * The upgrade and withdrawal strings, verbatim from the Figma "Migration" page
+ * (LobEQ1bmcPDw0ahexKy1iI). Live figures, such as fees, are arguments.
+ */
 
 const COUNT = ["", "once", "twice", "three times", "four times", "five times", "six times"]
 const times = (n: number) => COUNT[n] ?? `${n} times`
@@ -116,4 +119,111 @@ export const errorCopy = {
   reference: "Reference",
   retry: "Retry",
   support: "Contact support",
+}
+
+/** Figma W2 394:2165 / 426:1941, and E3 398:2009 / 426:2135 when the fee is more than the balance. */
+export const withdrawChoiceCopy = {
+  eyebrow: "WITHDRAW",
+  title: "How should your funds leave?",
+  body: "All your balance leaves zk.money: Spendable, Savings and refunded payment links.",
+  lowBody: (balance: string, fee: string) =>
+    `Your balance is ${balance}. The ${fee} fee would use all of it.`,
+  zkMoney: {
+    title: "Privately, pay with zk.money",
+    body: (fee: string) => `Paste an address, and a ${fee} fee from the amount.`,
+    value: (receive: string) => `You receive ${receive} · fixed fee`,
+    lowBody: (fee: string) => `Not available: the ${fee} fee is more than your balance.`,
+    low: (fee: string, balance: string) => `Fee ${fee} · balance ${balance}`,
+    feeFailed: "Couldn't read the fee",
+  },
+  wallet: {
+    title: "Publicly, pay with your wallet",
+    body: (fee: string) => `Your wallet pays the ${fee} fee and receives the funds, publicly.`,
+    lowBody: (fee: string, balance: string) =>
+      `Your wallet pays the ${fee} fee and receives the full ${balance}, publicly.`,
+    value: (receive: string) => `You receive ${receive} · fee may change`,
+  },
+  why: "zk.money sends the transaction, so nothing on Ethereum ties the address to you. Your wallet signs its own, so it shows in that wallet's history.",
+  continue: "Continue",
+  upgrade: "Upgrade now instead",
+}
+
+/** Figma W3 392:2145 / 424:1964. */
+export const destinationCopy = {
+  title: "Withdraw",
+  subtitle: "Funds from zk.money",
+  label: "Paste an Ethereum address you control",
+  valid: "Valid Ethereum address",
+  validBody: "Ethereum mainnet only. This withdrawal cannot be reversed.",
+  invalid: "That isn't a valid Ethereum address",
+  check: "I checked this address. Funds sent to a wrong address cannot be recovered.",
+  continue: "Continue",
+}
+
+/** Figma W4 392:2317 / 424:2108, F1 Review 392:3064 / 424:3137, E2 400:1998 / 425:2352. */
+export const reviewCopy = {
+  title: "Review your withdrawal",
+  walletBody: (wallet: string) =>
+    `Gas is paid in ETH from ${wallet}. Nothing is taken from the amount.`,
+  lowBody: "Your balance is smaller than the network fee. Upgrading is free and keeps it.",
+  withdrawing: "Withdrawing",
+  spendable: "Spendable",
+  savings: "Savings",
+  fee: "Network fee",
+  feeNote: "ETH from your wallet, may change",
+  receive: "You receive",
+  next: "What happens next?",
+  nextEyebrow: "WHAT HAPPENS NEXT",
+  zkMoneySteps: [
+    ["Confirm with passkey", "Once, for the whole withdrawal"],
+    ["Keep zk.money open", "About 3 min while proving completes"],
+    ["Funds arrive on Ethereum", "About 2 min. Safe to close the app"],
+  ] as const,
+  walletSteps: (wallet: string) =>
+    [
+      ["Confirm with passkey", "Once, for the whole withdrawal"],
+      ["Keep zk.money open", "About 3 min while proving completes"],
+      [`Approve in ${wallet}`, "Then about 2 min on Ethereum"],
+    ] as const,
+  lowBanner: {
+    title: "The fee is more than your balance",
+    body: (fee: string, balance: string) =>
+      `You pay ${fee} in ETH to receive ${balance}. Upgrading moves it for free.`,
+  },
+  button: "Confirm with passkey",
+  retry: "Try again",
+  upgradeInstead: "Upgrade for free instead",
+  withdrawAnyway: (balance: string) => `Withdraw ${balance}`,
+}
+
+/** Figma W6 392:2569, W7 392:2757, F1 Approve 392:3204. */
+export const withdrawingCopy = {
+  title: "Withdrawing...",
+  body: "Sending your funds to Ethereum",
+  onItsWay: (to: string) => `On its way to ${to}`,
+  approveBody: (wallet: string) => `Approve the transfer in ${wallet}`,
+  withdrawing: "Withdrawing",
+  proof: "Proof built on this device",
+  sendTo: (to: string) => `Send to ${to}`,
+  approveIn: (wallet: string) => `Approve in ${wallet}`,
+  confirmed: "Confirmed on Ethereum",
+  keepOpen: { title: "Keep zk.money open", body: "Leaving now stops the withdrawal." },
+  waiting: {
+    title: "Waiting for you",
+    body: (wallet: string) => `Open ${wallet} and approve the transfer.`,
+  },
+  waitingYou: "Waiting for you",
+  approveFooter: "You can close zk.money once the transfer is confirmed.",
+  browser: "your browser",
+  sentSoFar: (amount: string) => `${amount} sent so far.`,
+}
+
+/** Figma W8 409:37205 / 424:2891 and F1 Done 392:3292 / 424:3380. */
+export const withdrawDoneCopy = {
+  title: "Withdrawal complete",
+  body: (amount: string, where: string, tag?: string) =>
+    `${amount} is in ${where}.${tag ? ` Your tag ${tag} is kept.` : ""}`,
+  left: (amount: string) => `${amount} can't be withdrawn yet. Come back later to withdraw it.`,
+  view: "View transaction",
+  back: "Back to zk.money",
 }
