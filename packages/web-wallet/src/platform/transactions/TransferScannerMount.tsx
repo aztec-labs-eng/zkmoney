@@ -3,13 +3,14 @@
  * sync: the `WalletSyncCoordinator` that ingests incoming transfers and writes the balances on each
  * synced tick (Main's, and Savings' shares once Savings' deployment resolves), and the one-shot
  * rescan that rebuilds Main's withdrawal records this browser never had from the account's own
- * recovery events (`WebSavingsProvider` rebuilds Savings' with its moves). Independent of XMTP.
+ * recovery events (`WebSavingsProvider` rebuilds Savings' with its moves), and the one-shot import
+ * of the activity this browser kept for the account on retired rollups. Independent of XMTP.
  * Exactly one tab scans transfers at a time: the visible tab holds the `transfer-scan` Web Lock
  * while scanning, so two tabs can never interleave TransactionStorage's read-modify-write or
  * advance the shared cursor past each other's rows (browsers without Web Locks fall back to
  * scanning per-tab). Pauses while the tab is hidden; re-acquires on visibility return.
  *
- * The withdrawal rescan waits for its boot stage (see `bootPriority`).
+ * The withdrawal rescan and the historic import each wait for their boot stage (see `bootPriority`).
  *
  * Also owns the request-fulfillment reconciler: receive rows are inserted here, and the reconciler
  * listens to that in-process insert event (plus a store sweep for the receive-before-request
@@ -40,6 +41,7 @@ import {
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { importHistoricActivityOnce } from "../../features/migration/historicActivityImport"
 import { savingsRescanToken } from "../../features/savings/savingsGateway"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
@@ -92,6 +94,16 @@ export function TransferScannerMount(): null {
       lookup.catch(() => savingsLookup === lookup && (savingsLookup = undefined))
       return (savingsLookup = lookup)
     }
+
+    void bootPriority
+      .whenReady("historicActivity")
+      .then(() => (disposed ? undefined : importHistoricActivityOnce()))
+      .catch((err: unknown) =>
+        console.warn(
+          "[TransferScannerMount] historic activity import failed (retried next boot)",
+          err,
+        ),
+      )
 
     void bootPriority
       .whenReady("withdrawalRescan")

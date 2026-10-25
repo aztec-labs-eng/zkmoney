@@ -15,7 +15,14 @@ export type BroadcastKind = "registration" | "deposit" | "pool"
 /** What the executor rebuilds the broadcast from. Nothing secret: the keys re-derive the rest. */
 export type BroadcastSource =
   | { type: "registration"; account: string }
-  | { type: "slot"; cacheKey: string; day: number; nonce: number }
+  | {
+      type: "slot"
+      cacheKey: string
+      day: number
+      nonce: number
+      /** A pool fill's deployment (`sipaPoolDeployment`); a fill of a retired one is never broadcast. */
+      deployment?: string
+    }
   | { type: "rotation"; owner: string }
 
 /**

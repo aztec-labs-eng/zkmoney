@@ -24,6 +24,11 @@ export interface SipaSubject {
   fromBlock: bigint
   /** Whether to read what funded it. */
   inflows: boolean
+  /**
+   * A direct deposit's record, not a SIPA: `address` holds nothing on L1, and its commitment alone
+   * names its deposits.
+   */
+  direct?: boolean
 }
 
 /** A sweep of one SIPA, with its claim inputs. */
@@ -88,7 +93,7 @@ export async function observeSipas(
   const [settled, balances] = await Promise.all([
     Promise.allSettled(
       [...windows].map(async ([from, group]) => {
-        const addresses = group.map((s) => s.address)
+        const addresses = group.filter((s) => !s.direct).map((s) => s.address)
         const [deposits, outflows, inflows] = await Promise.all([
           readPortalDeposits(
             publicClient,
@@ -102,7 +107,7 @@ export async function observeSipas(
             publicClient,
             tokens,
             "to",
-            group.filter((s) => s.inflows).map((s) => s.address),
+            group.filter((s) => s.inflows && !s.direct).map((s) => s.address),
             from,
             head,
           ),
@@ -112,7 +117,7 @@ export async function observeSipas(
     ),
     readSipaBalancesMany(
       publicClient,
-      subjects.map((s) => s.address),
+      subjects.filter((s) => !s.direct).map((s) => s.address),
       tokens,
     ).catch((err: unknown) => {
       logger.warn("[sipaObservation] holdings read failed:", err)
@@ -133,7 +138,8 @@ export async function observeSipas(
       outflows: [],
       recoveries: [],
       ...(s.inflows ? { inflows: [] } : {}),
-      balances: balances?.get(key),
+      // A direct deposit's key holds nothing, so it is never read.
+      balances: s.direct ? new Map() : balances?.get(key),
     })
   }
   const deposits = new Map<string, PortalDeposit>()
@@ -201,12 +207,15 @@ export async function observeSipas(
  * The tracked SIPAs with the deposit's commitment that sent tokens in its transaction, as every
  * sweep does. Commitment alone is not enough: addresses that share a salt, such as one name's
  * registrations at two fees, share it.
+ * A direct deposit has no SIPA, and its commitment alone names its record.
  */
 function sendersOf(
   deposit: PortalDeposit,
   candidates: readonly SipaSubject[],
   observed: Map<string, SipaObserved>,
 ): string[] {
+  const direct = candidates.find((s) => s.direct)
+  if (direct) return [direct.address.toLowerCase()]
   const tx = deposit.txHash.toLowerCase()
   return candidates
     .map((s) => s.address.toLowerCase())

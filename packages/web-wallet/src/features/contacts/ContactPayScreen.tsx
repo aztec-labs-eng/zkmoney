@@ -1,7 +1,7 @@
 import { floorToCents, parseAmount } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
   useAccountContext,
@@ -28,8 +28,15 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { OperationHandOff } from "../operations/OperationHandOff"
-import { runContactPay, type PayStage } from "./contactPay"
+import {
+  RecipientNotUpgradedError,
+  recipientUpgraded,
+  runContactPay,
+  type PayStage,
+} from "./contactPay"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { useUserFlowActive } from "../provingGate"
+import { useActionVerdict } from "../actionGate"
 import { findContactEntry } from "./contactsView"
 import { lookUpUnsavedContact } from "./unsavedContact"
 import { PayAmountForm } from "./PayAmountForm"
@@ -58,11 +65,6 @@ interface PayScreenState {
   /** The person the page already loaded, so the flow opens without looking them up again. */
   contact?: Contact
   saved?: boolean
-}
-
-/** What the contact route hands its Send flow: whether the sponsored rail check has cleared. */
-export interface ContactPayOutlet {
-  railReady: boolean
 }
 
 type Phase = "amount" | "confirm" | "working" | "sent"
@@ -140,7 +142,20 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = isSend && assetsLoaded && parsed > (walletAsset?.balance ?? 0)
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
-  const railReady = useOutletContext<ContactPayOutlet | undefined>()?.railReady ?? true
+  // A recipient still on a retired rollup can't be paid or asked; checked before the amount is typed.
+  const [notUpgraded, setNotUpgraded] = useState(false)
+  useEffect(() => {
+    setNotUpgraded(false)
+    if (!targetTag) return
+    let current = true
+    void recipientUpgraded(targetTag).then((upgraded) => {
+      if (current) setNotUpgraded(!upgraded)
+    })
+    return () => {
+      current = false
+    }
+  }, [targetTag])
+  const railReady = useActionVerdict("send") === "open"
   const ready = isSend
     ? railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
     : !!tokenService
@@ -267,6 +282,12 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         return
       }
       outcome.finish()
+      // Nothing was sent and nothing failed: the page shows the hint.
+      if (e instanceof RecipientNotUpgradedError) {
+        setNotUpgraded(true)
+        setPhase("confirm")
+        return
+      }
       fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
         code: failureCode(e),
@@ -281,6 +302,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   if (entry === undefined && !request) return null
 
   const notFound = entry === null && !request
+  const blocked = notFound || notUpgraded
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
   // Paying a request or a pay page.
   const paying = isSend && !!request
@@ -324,8 +346,11 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           {!isSend && <MessagingBanner />}
 
           {notFound && <div className="ww-pay__handle">Contact not found.</div>}
+          {!notFound && notUpgraded && (
+            <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>
+          )}
 
-          {!notFound && phase === "amount" && (
+          {!blocked && phase === "amount" && (
             <PayAmountForm
               amount={amount}
               note={note}
@@ -345,7 +370,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             />
           )}
 
-          {!notFound && phase === "confirm" && (
+          {!blocked && phase === "confirm" && (
             <PayConfirmForm
               title={title}
               amount={parsed}
@@ -358,7 +383,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               onConfirm={submit}
             />
           )}
-          {!notFound && phase === "confirm" && request?.source === "link" && request.link && (
+          {!blocked && phase === "confirm" && request?.source === "link" && request.link && (
             <button
               type="button"
               className="zkm-btn-reset ww-claim-modal__alt"

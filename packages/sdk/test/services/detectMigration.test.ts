@@ -193,9 +193,10 @@ describe("IntraRollupMigrationService.detectMigration", () => {
 })
 
 describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
-  it("returns current plus the other same-rollup entries, empty when the pin stands alone", async () => {
+  it("returns explicitly selected same-rollup entries, empty when the pin stands alone", async () => {
     const bare = await IntraRollupMigrationService.detectHistoricDeployments({
       publicClient: sameUnderlying,
+      sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
       network: Network.SANDBOX,
@@ -206,6 +207,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
 
     const rolled = await IntraRollupMigrationService.detectHistoricDeployments({
       publicClient: sameUnderlying,
+      sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
       network: Network.SANDBOX,
@@ -217,9 +219,10 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     expect(rolled.historic[0]!.l2Token).toBe(L2_TOKEN_A)
   })
 
-  it("keeps every other deployment after two rolls (A → B → C)", async () => {
+  it("keeps every selected source after two rolls (A → B → C)", async () => {
     const twice = await IntraRollupMigrationService.detectHistoricDeployments({
       publicClient: sameUnderlying,
+      sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_C,
       network: Network.SANDBOX,
@@ -230,9 +233,10 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     expect(twice.historic.map((t) => t.portal)).toEqual([PORTAL_A, PORTAL_B])
   })
 
-  it("leaves a deployment on another rollup out", async () => {
+  it("leaves an unselected deployment on another rollup out", async () => {
     const found = await IntraRollupMigrationService.detectHistoricDeployments({
       publicClient: sameUnderlying,
+      sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
       network: Network.SANDBOX,
@@ -245,6 +249,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
   it("leaves an entry without a plain withdrawal executor out", async () => {
     const found = await IntraRollupMigrationService.detectHistoricDeployments({
       publicClient: sameUnderlying,
+      sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_C,
       network: Network.SANDBOX,
@@ -259,6 +264,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
   it("leaves out an entry whose portal escrows another underlying", async () => {
     const found = await IntraRollupMigrationService.detectHistoricDeployments({
       publicClient: underlyings({ [PORTAL_C]: SUSDS }),
+      sourcePortals: new Set([PORTAL_A, PORTAL_C]),
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
       network: Network.SANDBOX,
@@ -282,7 +288,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       portal: PORTAL_B,
       network: Network.SANDBOX,
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B)),
-      reachable: new Set([v5.portal, noExecutor.portal, PORTAL_A.toLowerCase()]),
+      sourcePortals: new Set([v5.portal, noExecutor.portal, PORTAL_A.toLowerCase()]),
       otherSources: [v5, unreachable, noExecutor, { ...v5 }],
     })
     expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A, v5.portal])
@@ -300,6 +306,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     const V5_DAI = "0x" + "c5".repeat(20)
     const V5_SUSDS = "0x" + "d5".repeat(20)
     const V5_OTHER = "0x" + "f5".repeat(20)
+
     const detect = async () => {
       const { current } = await IntraRollupMigrationService.detectHistoricDeployments({
         publicClient: sameUnderlying,
@@ -319,7 +326,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
         portal: PORTAL_B,
         network: Network.SANDBOX,
         fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B, savings)),
-        reachable: new Set([V5_DAI, V5_SUSDS, V5_OTHER]),
+        sourcePortals: new Set([PORTAL_A, V5_DAI, V5_SUSDS, V5_OTHER]),
         otherSources: [v5(V5_DAI), v5(V5_SUSDS), v5(V5_OTHER)],
         products: [product],
       })
@@ -341,7 +348,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     })
   })
 
-  it("reads no L1 state when the pin stands alone", async () => {
+  it("reads no historical L1 state without profile-selected sources", async () => {
     const noReads = {
       readContract: async () => {
         throw new Error("unexpected L1 read")
@@ -352,7 +359,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
       network: Network.SANDBOX,
-      fetchImpl: fetchReturning(manifest(TUPLE_B)),
+      fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B, TUPLE_C)),
     })
     expect(found.historic).toEqual([])
   })
@@ -366,6 +373,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     await expect(
       IntraRollupMigrationService.detectHistoricDeployments({
         publicClient: failing,
+        sourcePortals: new Set([PORTAL_A]),
         manifestUrl: MANIFEST_URL,
         portal: PORTAL_B,
         network: Network.SANDBOX,

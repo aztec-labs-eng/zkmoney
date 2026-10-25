@@ -25,6 +25,9 @@ const h = vi.hoisted(() => ({
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
   onSecretKey: () => {},
+  deployment: vi.fn(),
+  invalidate: vi.fn(),
+  route: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -53,13 +56,16 @@ vi.mock("@obsidion/sdk", () => ({
   resolverSelectionPolicy: () => ({ failOnAmbiguousMatch: true }),
   frozenSourceSummary: h.frozenSourceSummary,
   readSipaDepositsConsumed: h.readSipaDepositsConsumed,
+  migrationRouteFor: h.route,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
+  l1MulticallClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
   getOtherManifestSources: h.otherSources,
+  getOxideDeployment: h.deployment,
+  invalidateOxideDeployment: h.invalidate,
 }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: h.savingsTuple,
@@ -93,9 +99,10 @@ vi.mock("../src/features/migration/historicResiduals", async (original) => ({
   countPendingWithdrawals: () => 0,
 }))
 
-const { probeAccountResiduals, reconcilePendingPaylinks } = await import(
+const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks } = await import(
   "../src/features/migration/probeAccountResiduals"
 )
+const { ManifestUnavailableError } = await import("../src/features/migration/freezeWatch")
 
 const wallet = { node: {}, pxe: {} } as never
 const account = {
@@ -135,6 +142,8 @@ beforeEach(() => {
   h.isReadableSource.mockResolvedValue(true)
   h.otherSources.mockResolvedValue([])
   h.savingsTuple.mockResolvedValue(undefined)
+  h.deployment.mockResolvedValue({ deployment: { features: [], bridges: [] } })
+  h.route.mockReturnValue(undefined)
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
@@ -360,6 +369,57 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     ])
   })
 
+  describe("a frozen source of another generation", () => {
+    const frozen = { ...lockedSummary, frozen: true, balance: 5n, incomplete: false }
+    beforeEach(() => {
+      h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+      h.sourceChain.mockResolvedValue({ kind: "generation", session })
+      h.probe.mockResolvedValue([frozen])
+    })
+
+    it("waits for its destination's migration feature while the manifest lists none", async () => {
+      const found = await probeAccountResiduals(wallet, account)
+      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
+      expect(h.route).toHaveBeenCalledWith(
+        { features: [], bridges: [] },
+        tuple.portal,
+        current.portal,
+        undefined,
+      )
+    })
+
+    it("waits too when the feature it finds is unusable", async () => {
+      h.route.mockImplementation(() => {
+        throw new Error("More than one migration feature serves the portal")
+      })
+      const found = await probeAccountResiduals(wallet, account)
+      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
+    })
+
+    it("is ready once the manifest lists a usable feature", async () => {
+      h.route.mockReturnValue({ executor: "0xexec" })
+      const found = await probeAccountResiduals(wallet, account)
+      expect(found?.residuals[0]?.awaitingFeature).toBeUndefined()
+    })
+
+    it("waits on a frozen source read through this generation's PXE too", async () => {
+      h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
+      const found = await probeAccountResiduals(wallet, account)
+      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
+      h.route.mockReturnValue({ executor: "0xexec" })
+      const ready = await probeAccountResiduals(wallet, account)
+      expect(ready?.residuals[0]?.awaitingFeature).toBeUndefined()
+    })
+
+    it("fails, rather than reads a source as waiting, when the manifest can't be read", async () => {
+      h.deployment.mockRejectedValue(new Error("fetch failed"))
+      await expect(probeAccountResiduals(wallet, account)).rejects.toBeInstanceOf(
+        ManifestUnavailableError,
+      )
+      expect(h.recordPending).not.toHaveBeenCalled()
+    })
+  })
+
   it("reads a frozen source's refundable funds through the generation's session", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     session.frozenSummary.mockResolvedValue({
@@ -500,5 +560,31 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
     await probeAccountResiduals(wallet, account)
     await h.probe.mock.calls[0]![0].sipaDiscovery.sources({ ...tuple, fpcBeneficiary: fpc })
     expect(h.setupSipaDiscovery.mock.calls[0]![0].sponsorFpc.toString()).toBe(fpc)
+  })
+})
+
+describe("migrationFeatureListed", () => {
+  const source = { ...tuple, portal: "0xv5portal" } as never
+  const destination = { ...current, operationExecutor: "0xexec" } as never
+
+  it("reads the manifest again, and only it, for a route of a waiting source", async () => {
+    h.deployment.mockResolvedValue({ deployment: { features: [], bridges: [] } })
+    h.route.mockReturnValue(undefined)
+    expect(await migrationFeatureListed([{ source, destination }])).toBe(false)
+    expect(h.invalidate).toHaveBeenCalledTimes(1)
+    expect(h.route).toHaveBeenCalledWith(
+      { features: [], bridges: [] },
+      "0xv5portal",
+      "0xcurrent",
+      "0xexec",
+    )
+    h.route.mockReturnValue({ executor: "0xexec" })
+    expect(await migrationFeatureListed([{ source, destination }])).toBe(true)
+    expect(h.probe).not.toHaveBeenCalled()
+  })
+
+  it("throws when the manifest can't be read", async () => {
+    h.deployment.mockRejectedValue(new Error("fetch failed"))
+    await expect(migrationFeatureListed([{ source, destination }])).rejects.toThrow("fetch failed")
   })
 })

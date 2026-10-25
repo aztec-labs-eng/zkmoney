@@ -2,6 +2,7 @@ import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
   createArtifactCatalog,
+  retiredRollupNodes,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
   type RetiredRollupVersion,
@@ -82,8 +83,8 @@ export type WebWalletConfig = {
    */
   oxideProfile: OxideEnvProfile
   /**
-   * Node of each lowercase portal that a cutover moved off this rollup; absent means none. A saved
-   * old-network node replaces every one of them.
+   * Source node for each lowercase portal selected by supported profile history. A saved old-network
+   * node replaces the node of every rollup a cutover left.
    */
   sourceRollupNodes?: ReadonlyMap<string, string>
   /** The rollups a cutover left, each with its version's contracts. */
@@ -432,7 +433,7 @@ function mergeProfileConfig(
   const sourceRollups = sourceNodeUrl
     ? boot.sourceRollups.map((source) => ({ ...source, nodeUrl: sourceNodeUrl }))
     : boot.sourceRollups
-  const sourceRollupNodes = new Map<string, string>()
+  const sourceRollupNodes = retiredRollupNodes(boot.profile)
   for (const source of sourceRollups) {
     for (const { portal } of source.pins)
       sourceRollupNodes.set(portal.toLowerCase(), source.nodeUrl)

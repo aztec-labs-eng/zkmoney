@@ -10,6 +10,7 @@ import { getAddress } from "viem"
 import { l1AddressParts, shortL1Addr } from "../src/ui/format"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import * as copy from "../src/features/limits/limitsCopy"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
@@ -450,7 +451,7 @@ describe("DepositScreen with the address sheet", () => {
     capacity.readFails = true
     await render()
     await openCoin("USDC")
-    expect(byTestId("deposit-capacity-note")!.textContent).toBe("Capacity could not be checked.")
+    expect(byTestId("deposit-capacity-note")!.textContent).toBe(copy.CAPACITY_UNAVAILABLE)
     expect(copyButton()!.disabled).toBe(false)
 
     await closeSheet()
@@ -612,8 +613,11 @@ describe("DepositScreen with the address sheet", () => {
 
   it("shows the address's broadcast once funds wait on it", async () => {
     vi.useFakeTimers()
-    let land: (next: { address: string; name: string; publish?: () => Promise<void> }) => void =
-      () => {}
+    let land: (next: {
+      address: string
+      name: string
+      publish?: () => Promise<void>
+    }) => void = () => {}
     depositAddress.mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
     await render()
     await openCoin("DAI")

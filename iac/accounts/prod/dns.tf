@@ -184,6 +184,15 @@ locals {
 
 locals {
   ns_records = {
+    "plyg" = {
+      ttl = 300
+      records = [
+        "ns-1069.awsdns-05.org.",
+        "ns-1933.awsdns-49.co.uk.",
+        "ns-7.awsdns-00.com.",
+        "ns-902.awsdns-48.net.",
+      ]
+    }
     "staging" = {
       ttl = 300
       records = [

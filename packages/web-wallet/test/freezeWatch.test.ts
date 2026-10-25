@@ -4,7 +4,7 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: vi.fn() }))
 vi.mock("../src/features/token/oxideToken", () => ({ portalContract: vi.fn() }))
 
-const { watchForFreeze } = await import("../src/features/migration/freezeWatch")
+const { watchForFeature, watchForFreeze } = await import("../src/features/migration/freezeWatch")
 
 const tuple = (portal: string) => ({ portal } as never)
 
@@ -36,5 +36,43 @@ describe("watchForFreeze", () => {
     stop()
     await vi.advanceTimersByTimeAsync(5_000)
     expect(onFrozen).not.toHaveBeenCalled()
+  })
+})
+
+describe("watchForFeature", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("reads only the manifest on each poll, and probes again once a route appears", async () => {
+    vi.useFakeTimers()
+    const routed = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error("fetch failed"))
+      .mockResolvedValue(true)
+    const onRoute = vi.fn()
+    const stop = watchForFeature(routed, onRoute, 1_000)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(routed).toHaveBeenCalledTimes(2)
+    expect(onRoute).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(onRoute).toHaveBeenCalledTimes(1)
+    stop()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(routed).toHaveBeenCalledTimes(3)
+    expect(onRoute).toHaveBeenCalledTimes(1)
+  })
+
+  it("skips a poll while the last read is in flight", async () => {
+    vi.useFakeTimers()
+    let finish!: (found: boolean) => void
+    const routed = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)))
+    const onRoute = vi.fn()
+    const stop = watchForFeature(routed, onRoute, 1_000)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(routed).toHaveBeenCalledTimes(1)
+    finish(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onRoute).toHaveBeenCalledTimes(1)
+    stop()
   })
 })
