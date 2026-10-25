@@ -32,6 +32,9 @@ test("phone batch includes the short viewport and rejects ambiguous dimensions",
 test("each direct route gets its own screenshot name", () => {
   assert.equal(routeFile("/withdraw?cap=w-review"), "withdraw-cap-w-review")
   assert.equal(routeFile("/"), "root")
+  const long = routeFile(`/request#${"a".repeat(400)}`)
+  assert.equal(long.length, 80)
+  assert.notEqual(long, routeFile(`/request#${"a".repeat(399)}b`))
 })
 
 test("invalid source destinations create no directories, including through ancestor symlinks", async () => {
