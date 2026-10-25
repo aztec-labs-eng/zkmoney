@@ -35,6 +35,7 @@ export function ProgressScreen({
   steps,
   footer,
   action,
+  onBack,
   overlay,
   testId,
 }: {
@@ -51,6 +52,7 @@ export function ProgressScreen({
   footer?: string
   /** The primary action under the steps (S2's Resume). */
   action?: { label: string; onClick: () => void; testId?: string }
+  onBack?: () => void
   /** A sheet over the page. */
   overlay?: ReactNode
   testId?: string
@@ -59,6 +61,7 @@ export function ProgressScreen({
     <>
       <CutoverPage
         account={account}
+        onBack={onBack}
         testId={testId}
         center
         footer={footer ? <span className="ww-cutover__caption">{footer}</span> : undefined}

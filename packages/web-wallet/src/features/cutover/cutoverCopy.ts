@@ -64,6 +64,10 @@ export const upgradingCopy = {
   safe: { title: "Safe to close the app", body: "We will finish in the background." },
   footer: "When this finishes it is safe to close the app.",
   sentFooter: "Reopening the app shows this screen until it is done.",
+  // Not in the Figma: once proving is done the upgrade runs under Home, which opens this page.
+  sending: { title: "Keep zk.money open", body: "Closing the app now pauses the upgrade." },
+  homeFooter: "Home shows its progress until it is done.",
+  toWallet: "Go to wallet",
   done: "Done",
   inProgress: (minutes: number) => `In progress · about ${minutes} min`,
   left: (minutes: number) => `About ${minutes} min left`,
