@@ -1,5 +1,5 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { TxHash, TxExecutionResult } from "@aztec-labs/stdlib/tx"
+import { TxHash, TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
@@ -26,7 +26,12 @@ import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.
 import type { TokenService } from "./TokenService.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
-import { ApprovalNeededError, MigrationHaltedError, StalePlanError } from "./metadataMigration.js"
+import {
+  ApprovalNeededError,
+  ApprovalSavedError,
+  MigrationHaltedError,
+  StalePlanError,
+} from "./metadataMigration.js"
 import {
   migrationDirectAnnouncementCalls,
   migrationDirectCommitment,
@@ -349,6 +354,13 @@ type Options = Pick<
    * deposit under the same commitment. It must read no chain.
    */
   reservedCoordinates?(): Promise<{ day: number; nonce: number }[]>
+  /**
+   * Runs `step` with a signer that throws {@link ApprovalSavedError} once it saved an approval, so
+   * every batch is approved before any is proven. Without it, each batch is approved as it is proven.
+   */
+  approvalPass?<T>(step: () => Promise<T>): Promise<T>
+  /** The current pass only saves approvals: it proves nothing. */
+  approvalsOnly?(): boolean
 }
 
 const TX_AMOUNT_CAP_ABI = parseAbi(["function TX_AMOUNT_CAP() view returns (uint256)"])
@@ -364,6 +376,21 @@ export const MIGRATION_RESEND_AFTER_MS = 2 * 60 * 60 * 1000
 
 /** The most times a batch's broadcast is sent again. */
 export const MAX_MIGRATION_RESENDS = 3
+
+type CarrierState = "pending" | "failed" | "included"
+
+/**
+ * A carrier's state from its receipt. A dropped carrier never landed; a reverted one broadcast
+ * nothing.
+ */
+function carrierState(receipt: {
+  status?: TxStatus
+  executionResult?: TxExecutionResult
+}): CarrierState {
+  if (receipt.status === TxStatus.DROPPED || receipt.executionResult === TxExecutionResult.REVERTED)
+    return "failed"
+  return receipt.executionResult === undefined ? "pending" : "included"
+}
 
 /** `operation` in the form a batch record saves. */
 export function saveOperation(operation: BroadcastL1Operation): MigrationSavedOperation {
@@ -744,10 +771,11 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /**
    * Plan every batch and prove it. Each batch's selection, coordinates and commitment are saved
    * before its approval; the batches still to approve go first, so a refused prompt never waits
-   * behind proofs that ask nothing. Re-running it resumes: saved batches keep their ids, coordinates
-   * and commitments, and only funds no saved batch covers are planned anew. The minimum is the
-   * subsidy's, read fresh. New coordinates avoid every saved batch of this run, `reserved`, and
-   * the coordinates that the account's other runs saved (the `reservedCoordinates` option).
+   * behind proofs that ask nothing. With an `approvalPass`, every approval comes before any proof.
+   * Re-running it resumes: saved batches keep their ids, coordinates and commitments, and only
+   * funds no saved batch covers are planned anew. The minimum is the subsidy's, read fresh. New
+   * coordinates avoid every saved batch of this run, `reserved`, and the coordinates that the
+   * account's other runs saved (the `reservedCoordinates` option).
    */
   async prepareRemaining(
     opts: {
@@ -836,24 +864,50 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     ).length
     let total = open.filter(({ batch }) => asksApproval(batch.sourceKind)).length
     await opts.onApproval?.(approved, total)
-    for (const { id, batch } of order) {
+    // Its funds moved while it was prepared: the next plan covers what is left of them.
+    const abandon = async (entry: (typeof order)[number]) => {
+      entry.batch = { ...entry.batch, abandoned: true }
+      await o.batches.set(entry.id, entry.batch)
+      if (asksApproval(entry.batch.sourceKind)) {
+        if (entry.batch.approved) approved--
+        total--
+      }
+      await opts.onApproval?.(approved, total)
+    }
+    const { approvalPass } = o
+    if (approvalPass) {
+      for (const entry of order.filter(({ batch }) => toApprove(batch))) {
+        opts.signal?.throwIfAborted()
+        try {
+          await approvalPass(() => this.restore(entry.id, entry.batch.recipient as Address))
+        } catch (error) {
+          if (error instanceof StalePlanError) {
+            await abandon(entry)
+            continue
+          }
+          if (!(error instanceof ApprovalSavedError)) throw error
+        }
+        entry.batch = { ...entry.batch, approved: true }
+        await o.batches.set(entry.id, entry.batch)
+        approved++
+        await opts.onApproval?.(approved, total)
+      }
+    }
+    if (o.approvalsOnly?.()) return
+    for (const entry of order) {
+      if (entry.batch.abandoned) continue
       opts.signal?.throwIfAborted()
       try {
-        await this.restore(id, batch.recipient as Address)
+        await this.restore(entry.id, entry.batch.recipient as Address)
       } catch (error) {
         if (!(error instanceof StalePlanError)) throw error
-        // Its funds moved while it was proven: the next plan covers what is left of them.
-        await o.batches.set(id, { ...batch, abandoned: true })
-        if (asksApproval(batch.sourceKind)) {
-          if (batch.approved) approved--
-          total--
-        }
-        await opts.onApproval?.(approved, total)
+        await abandon(entry)
         continue
       }
-      if (!batch.approved) {
-        await o.batches.set(id, { ...batch, approved: true })
-        if (asksApproval(batch.sourceKind)) approved++
+      if (!entry.batch.approved) {
+        entry.batch = { ...entry.batch, approved: true }
+        await o.batches.set(entry.id, entry.batch)
+        if (asksApproval(entry.batch.sourceKind)) approved++
       }
       await opts.onApproval?.(approved, total)
     }
@@ -863,8 +917,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
    * Send every planned, unsent batch, one after another: each sponsored send waits for inclusion,
    * since the next spends the subscription note it re-inserts. A send never waits for a refund on
    * L1. Proofs come from memory or a rebuild from saved approvals; this never plans a batch. A sent
-   * batch whose refund has not executed in time is sent again; see {@link MIGRATION_RESEND_AFTER_MS}.
-   * Each send runs inside `gate`.
+   * batch whose carrier failed, or whose refund has not executed in time, is sent again; see
+   * {@link resendDue}. A failed carrier never holds up the batches after it. Each send runs inside
+   * `gate`.
    */
   async recoverRemaining(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void> {
     const o = this.o
@@ -874,15 +929,15 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     await this.assertNoNewFunds()
     for (const { id, batch } of await this.remaining()) {
       if (batch.broadcastTx) {
-        // A carrier not yet included may still spend the note the next send needs: wait for it.
-        if (batch.refunded || batch.received) continue
+        // A carrier not yet included may still spend the note the next send needs, even once its
+        // batch is refunded: wait for it.
         const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx))
-        if (receipt.executionResult === undefined) return
+        if (carrierState(receipt) === "pending") return
         continue
       }
       signal?.throwIfAborted()
       const carrier = await this.carrier(id, batch)
-      await this.send(
+      const { state } = await this.send(
         id,
         batch,
         carrier.calls,
@@ -890,76 +945,95 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         { sentAt: Date.now(), operation: carrier.operation },
         gate,
       )
+      if (state === "pending") return
     }
     await this.reconcileRemaining(signal, gate)
   }
 
   /**
-   * Whether a sent batch's broadcast is sent again: its refund has not executed
-   * {@link MIGRATION_RESEND_AFTER_MS} after its last send, and it was sent again fewer than
-   * {@link MAX_MIGRATION_RESENDS} times. A batch whose route changed is never sent again here.
+   * Whether a sent batch's broadcast is sent again: its carrier `failed`, or its refund has not
+   * executed {@link MIGRATION_RESEND_AFTER_MS} after its last send. Either way it is sent again
+   * fewer than {@link MAX_MIGRATION_RESENDS} times. A batch whose route changed is never sent again
+   * here.
    */
-  private resendDue(batch: MigrationFundingBatch): boolean {
+  private resendDue(batch: MigrationFundingBatch, failed: boolean): boolean {
     if (batch.refunded || batch.received || !batch.broadcastTx || !batch.direct) return false
     // TODO: A batch sent under a feature that the manifest has since replaced is never sent again
     // here, and `prepareRemaining` never plans its funds again. There is no plan to replace a
     // feature now. Handle this case if a migration feature is ever updated.
     if (!this.onRoute(batch)) return false
     if ((batch.resends ?? 0) >= MAX_MIGRATION_RESENDS) return false
+    if (failed) return true
     const last = batch.resentAt ?? batch.sentAt
     return last !== undefined && Date.now() - last >= MIGRATION_RESEND_AFTER_MS
   }
 
   /**
-   * Send again, in order, each sent batch that {@link resendDue} selects. Call it after the
-   * reconcile, which marks a batch whose refund nullifier is spent. It stops at a carrier that is
-   * not yet included, since a send now may spend the note that carrier needs. `rebuild` lets a
-   * batch sent before operations were saved prove its operation again; without it, such a batch is
-   * not sent again. Without `rebuild`, a subsidy that would not pay stops the pass with no error,
-   * and a later pass tries again.
+   * Send again, in order, each sent batch that {@link resendDue} selects, and a failed one again at
+   * once while it has sends left. Call it after the reconcile, which marks a batch whose refund
+   * nullifier is spent. It sends nothing while any carrier is not yet included, a refunded batch's
+   * too, since a send now may spend the note that carrier needs. `rebuild` lets a batch sent before
+   * operations were saved prove its operation again; without it, such a batch is not sent again.
+   * Without `rebuild`, or once a failed carrier has no send left, a subsidy that would not pay stops
+   * the pass with no error, and a later pass tries again. Returns whether a failed carrier, whose
+   * refund never ran, is never sent again.
    */
   private async resendDueBatches(
     signal: AbortSignal | undefined,
     rebuild: boolean,
     gate: MigrationSendGate | undefined,
-  ) {
+  ): Promise<boolean> {
     const o = this.o
-    const sent = (await this.remaining()).filter(
-      ({ batch }) => batch.broadcastTx && !batch.refunded && !batch.received,
-    )
-    if (!sent.some(({ batch }) => this.resendDue(batch))) return
-    for (const { id, batch } of sent) {
+    const sent = (await this.remaining()).filter(({ batch }) => batch.broadcastTx)
+    const exhausted = (batch: MigrationFundingBatch, state: CarrierState) =>
+      state === "failed" && !batch.refunded && !batch.received && !this.resendDue(batch, true)
+    const states: CarrierState[] = []
+    let stuck = false
+    for (const { batch } of sent) {
       const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx!))
-      if (receipt.executionResult === undefined) return
-      if (!this.resendDue(batch) || (!rebuild && !batch.operation)) continue
-      signal?.throwIfAborted()
-      let carrier
-      try {
-        carrier = await this.carrier(id, batch)
-      } catch (error) {
-        // Refunded or no longer refundable since the reconcile: nothing to send again.
-        if (error instanceof StalePlanError) continue
-        if (!rebuild && error instanceof MigrationSubsidyNotReadyError) return
-        throw error
-      }
-      await this.send(
-        id,
-        batch,
-        carrier.calls,
-        signal,
-        {
-          resends: (batch.resends ?? 0) + 1,
-          resentAt: Date.now(),
-          operation: carrier.operation,
-        },
-        gate,
-      )
+      const state = carrierState(receipt)
+      if (state === "pending") return false
+      states.push(state)
+      stuck ||= exhausted(batch, state)
     }
+    for (const [i, { id, batch: first }] of sent.entries()) {
+      let batch: MigrationFundingBatch = first
+      let state = states[i]!
+      while (this.resendDue(batch, state === "failed") && (rebuild || batch.operation)) {
+        signal?.throwIfAborted()
+        let carrier
+        try {
+          carrier = await this.carrier(id, batch)
+        } catch (error) {
+          // Refunded or no longer refundable since the reconcile: nothing to send again.
+          if (error instanceof StalePlanError) break
+          if ((!rebuild || stuck) && error instanceof MigrationSubsidyNotReadyError) return stuck
+          throw error
+        }
+        ;({ batch, state } = await this.send(
+          id,
+          batch,
+          carrier.calls,
+          signal,
+          {
+            resends: (batch.resends ?? 0) + 1,
+            resentAt: Date.now(),
+            operation: carrier.operation,
+          },
+          gate,
+        ))
+        if (state === "pending") return false
+      }
+      stuck ||= exhausted(batch, state)
+    }
+    return stuck
   }
 
   /**
    * Sends a batch's carrier under recurring sponsorship and saves its hash with `update`. The send
-   * and the save of its hash run inside `gate`, as the operation that `gate` names.
+   * and the save of its hash run inside `gate`, as the operation that `gate` names. Returns the
+   * saved batch and its carrier's state: a send that fails once its hash is saved is read from its
+   * receipt, not thrown.
    */
   private async send(
     id: string,
@@ -968,26 +1042,37 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     signal: AbortSignal | undefined,
     update: Partial<MigrationFundingBatch>,
     gate: MigrationSendGate = (step) => step(),
-  ) {
+  ): Promise<{ batch: MigrationFundingBatch; state: CarrierState }> {
     const o = this.o
     const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
-    await gate(async (operationId) => {
-      // A send cancelled while it waited its turn never starts.
-      signal?.throwIfAborted()
-      await o.wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: o.registered.user,
-        additionalScopes: [o.registered.user],
-        fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-        operationId,
-        onTxHash: async (hash) => {
-          signal?.throwIfAborted()
-          await o.batches.set(id, { ...batch, ...update, broadcastTx: hash })
-          // The batch holds the hash, so the operation is safe to reload over.
-          if (operationId) provingProgress.emitTxHashSaved(operationId, hash)
-        },
+    let saved = undefined as MigrationFundingBatch | undefined
+    try {
+      await gate(async (operationId) => {
+        // A send cancelled while it waited its turn never starts.
+        signal?.throwIfAborted()
+        await o.wallet.sendTx(payload, {
+          from: NO_FROM,
+          sendMessagesAs: o.registered.user,
+          additionalScopes: [o.registered.user],
+          fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
+          operationId,
+          onTxHash: async (hash) => {
+            signal?.throwIfAborted()
+            const next = { ...batch, ...update, broadcastTx: hash }
+            await o.batches.set(id, next)
+            saved = next
+            // The batch holds the hash, so the operation is safe to reload over.
+            if (operationId) provingProgress.emitTxHashSaved(operationId, hash)
+          },
+        })
       })
-    })
+    } catch (error) {
+      if (!saved || signal?.aborted) throw error
+      const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(saved.broadcastTx!))
+      signal?.throwIfAborted()
+      return { batch: saved, state: carrierState(receipt) }
+    }
+    return { batch: saved ?? batch, state: "included" }
   }
 
   /**
@@ -1019,14 +1104,18 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
 
   /**
    * Bring every sent batch up to date from chain evidence, then send again each broadcast that is
-   * due ({@link MIGRATION_RESEND_AFTER_MS}), byte for byte as first sent. A re-send asks no
-   * approval: a batch with no saved operation is not sent again here. Funds that reach the source
-   * once every batch settled wait for the user's approval. A cancelled `signal` stops it before a
-   * send records a new hash. Each send runs inside `gate`.
+   * due ({@link resendDue}), byte for byte as first sent. A re-send asks no approval: a batch with
+   * no saved operation is not sent again here. A failed carrier with no send left stops the run for
+   * the user. Funds that reach the source once every batch settled wait for the user's approval. A
+   * cancelled `signal` stops it before a send records a new hash. Each send runs inside `gate`.
    */
   async reconcileRemaining(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void> {
     await this.reconcileBatches()
-    await this.resendDueBatches(signal, false, gate)
+    if (await this.resendDueBatches(signal, false, gate))
+      throw new MigrationHaltedError(
+        "reverted",
+        "A remaining-funds broadcast failed on every send; its saved refund requires attention",
+      )
     await this.assertNoNewFunds()
   }
 
@@ -1041,19 +1130,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       if (!batch.broadcastTx || batch.received) continue
       if (await this.settled(batch)) {
         await o.batches.set(id, { ...batch, refunded: true, received: true })
-        continue
-      }
-      if (batch.refunded) continue
-      if (await o.runtime.refunded(batch.sourceSelection!)) {
+      } else if (!batch.refunded && (await o.runtime.refunded(batch.sourceSelection!))) {
         await o.batches.set(id, { ...batch, refunded: true })
-        continue
       }
-      const receipt = await o.wallet.node.getTxReceipt(TxHash.fromString(batch.broadcastTx))
-      if (receipt.executionResult === TxExecutionResult.REVERTED)
-        throw new MigrationHaltedError(
-          "reverted",
-          "Remaining-funds broadcast reverted; its saved refund requires attention",
-        )
     }
   }
 

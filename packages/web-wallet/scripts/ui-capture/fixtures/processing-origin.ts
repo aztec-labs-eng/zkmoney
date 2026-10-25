@@ -15,7 +15,10 @@ export const DEMO_ORIGIN: SipaOrigin = {
   recoveryAccount: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
   recoveryCommitment: "0x00c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
   accountFactory: "0xacc0acc0acc0acc0acc0acc0acc0acc0acc0acc0",
-  forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as Address,
+  // A getter: demoFixtures is still initializing when the deposit fixtures load this module.
+  get forwardingTable() {
+    return DEMO_OXIDE_TUPLE.forwardingTable as Address
+  },
 }
 
 /** With `?originFixture=other` or `failing`, the portal capture deposits were made to; not the active one. */

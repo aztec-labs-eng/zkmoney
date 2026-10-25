@@ -13,6 +13,7 @@ const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
 
 const h = vi.hoisted(() => ({
+  networkReady: true,
   probe: vi.fn(),
   reconcile: vi.fn(),
   live: vi.fn(),
@@ -103,6 +104,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   TokenService: { create: h.tokenCreate },
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/features/cutover/networkReady", () => ({ useNetworkReady: () => h.networkReady }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
@@ -212,6 +214,7 @@ let client: QueryClient
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
+  h.networkReady = true
   h.railPending = undefined
   h.railReadFailed = false
   h.registrations = []
@@ -378,7 +381,10 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     )
     await render()
     await startUpgrade()
-    const passes = h.runMetadata.mock.calls.map(([, opts]) => opts)
+    // runMigrationQueue.test covers the approvals pass that leads each queue.
+    const passes = h.runMetadata.mock.calls
+      .map(([, opts]) => opts)
+      .filter((opts) => !opts.approvalsOnly)
     expect(passes[0]).toMatchObject({ prepareOnly: true, summary: { fees: "0", approvals: 1 } })
     expect(passes[1]).toMatchObject({ prompts: false, untilArriving: true })
     // What follows only observes the run it finished.
@@ -1118,7 +1124,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     })
     expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBe(true)
     const steps = h.runMetadata.mock.calls
-      .filter(([, options]) => !options.observeOnly)
+      .filter(([, options]) => !options.observeOnly && !options.approvalsOnly)
       .map(([, options]) => ({ prepare: !!options.prepareOnly, prompts: options.prompts }))
     expect(steps).toEqual([
       { prepare: true, prompts: undefined },
@@ -1341,6 +1347,7 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
   type Options = {
     signal: AbortSignal
     prepareOnly?: boolean
+    approvalsOnly?: boolean
     prompts?: boolean
     promptless?: boolean
     observeOnly?: boolean
@@ -1358,10 +1365,10 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       }
       return { plan: "signed", phase: "arriving" }
     })
-  /** Every pass run on a source, except the follows of the runs it finished. */
+  /** Every pass run on a source, except the follows of the runs it finished and the approvals pass. */
   const passesOf = (portal: string) =>
     runsOf(portal)
-      .filter((o) => !o.observeOnly)
+      .filter((o) => !o.observeOnly && !o.approvalsOnly)
       .map((o) => ({ prepare: !!o.prepareOnly, prompts: o.prompts }))
   const runsOf = (portal: string) =>
     h.runMetadata.mock.calls
@@ -1475,8 +1482,11 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     expect(notes.store.get("migration:run")).toMatchObject({
       description: "Your upgrade needs another approval. Open it to continue.",
     })
-    // Nothing was sent: the stop came before the send pass.
-    expect(passesOf(current.portal)).toEqual([{ prepare: true, prompts: undefined }])
+    // The stop came in the approvals pass: nothing was proven or sent.
+    expect(passesOf(current.portal)).toEqual([])
+    expect(runsOf(current.portal).filter((o) => !o.observeOnly)).toEqual([
+      expect.objectContaining({ approvalsOnly: true }),
+    ])
   })
 
   it("sends a follower's funds only once the registration run is done", async () => {
@@ -2849,6 +2859,24 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     root = createRoot(container)
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
+  })
+
+  it("waits on 1 Choose until the network proves a checkpoint", async () => {
+    h.networkReady = false
+    probe(source)
+    await render({ request: false })
+    expect(detectedModal()?.textContent).toContain("Upgrading until 13:00 UTC")
+    expect(detectedModal()?.textContent).toContain("Waiting for network")
+    expect(button("Upgrade now")!.disabled).toBe(true)
+  })
+
+  it("waits on an action's upgrade too until the network proves a checkpoint", async () => {
+    h.networkReady = false
+    probe(source)
+    await render({ request: false })
+    await act(async () => openMigrationDialog({ action: "send" }))
+    expect(detectedModal()?.textContent).toContain("Upgrade to send")
+    expect(upgradeButton()!.disabled).toBe(true)
   })
 
   it("goes from 1 Choose to 2 Sign, and a close returns to 1", async () => {

@@ -75,6 +75,31 @@ export function checkedModule(major: string, module: SourceGenerationModule) {
   return module
 }
 
+type SourceSign = SourceAccountKeys["passkey"]["sign"]
+
+let signThrough: ((sign: SourceSign) => SourceSign) | undefined
+let signerTurn: Promise<unknown> = Promise.resolve()
+
+/**
+ * Runs `step` with every passkey prompt of a source generation going through `wrap`. Runs share
+ * one session's keys, so each step waits for the one before it.
+ */
+export function withSourceSigner<T>(
+  wrap: (sign: SourceSign) => SourceSign,
+  step: () => Promise<T>,
+): Promise<T> {
+  const run = signerTurn.then(async () => {
+    signThrough = wrap
+    try {
+      return await step()
+    } finally {
+      signThrough = undefined
+    }
+  })
+  signerTurn = run.catch(() => {})
+  return run
+}
+
 /** The unlocked account's keys, in the plain form a source generation takes. */
 export async function sourceAccountKeys(account: ObsidionAccount): Promise<SourceAccountKeys> {
   const secretKey = await getAuthService().getSecretKey()
@@ -83,11 +108,12 @@ export async function sourceAccountKeys(account: ObsidionAccount): Promise<Sourc
   if (!(auth instanceof WebAuthnAlphaAuthProvider))
     throw new Error("The old network is read with the account's passkey")
   const [x, y] = await auth.getPubkeys()
+  const sign: SourceSign = (challenge) => auth.signChallenge(Buffer.from(challenge))
   return {
     secretKey: secretKey.toString(),
     passkey: {
       publicKey: { x: `0x${x.toString("hex")}`, y: `0x${y.toString("hex")}` },
-      sign: (challenge) => auth.signChallenge(Buffer.from(challenge)),
+      sign: (challenge) => (signThrough?.(sign) ?? sign)(challenge),
     },
   }
 }

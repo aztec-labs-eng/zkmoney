@@ -107,6 +107,10 @@ import {
 } from "./upgradeFlow"
 import { BugReportModal } from "../../ui/FeedbackModals"
 import { ErrorSheet } from "../cutover/sheets"
+import { upgradeDoneCopy, upgradingCopy } from "../cutover/cutoverCopy"
+import { useNetworkReady } from "../cutover/networkReady"
+import { notifyIfArmed } from "../cutover/notify"
+import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { useBackGuard } from "./backGuard"
 import {
   actionUpgradeTitle,
@@ -271,6 +275,7 @@ export function MigrationDetectionMount() {
   const navigate = useNavigate()
   // The withdrawal opens from 1 Choose, so the upgrade's screens step aside for it.
   const withdrawing = useLocation().pathname.startsWith("/withdraw")
+  const networkReady = useNetworkReady()
   const ask = useApprovalAsk()
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
   useEffect(() => {
@@ -1244,6 +1249,11 @@ export function MigrationDetectionMount() {
       setSignOpen(!movingClosed)
     }
   }, [flowRun, runActive, state, runStopped, metadataRecord?.phase, movingClosed])
+  // Any finished upgrade, a followed run's too.
+  useEffect(() => {
+    if (state === "none" || metadataRecord?.phase === "done")
+      notifyIfArmed(upgradeDoneCopy.title, upgradingCopy.doneNotice)
+  }, [state, metadataRecord?.phase])
   // 3 shows while the run asks or proves. A run that sends in the background sends under Home.
   const preparingShown =
     flowRun &&
@@ -1399,7 +1409,7 @@ export function MigrationDetectionMount() {
   }
 
   const onMigrate = async () => {
-    if (migrationRun.current || sourceFollowed || figurePending) return
+    if (migrationRun.current || sourceFollowed || figurePending || !networkReady) return
     if (
       !source ||
       !current ||
@@ -1760,7 +1770,7 @@ export function MigrationDetectionMount() {
           ? flowApprovals
           : { approved: 0, total: summary?.approvals ?? 1 }
       }
-      disabled={busy || figurePending || sourceFollowed}
+      disabled={busy || figurePending || sourceFollowed || !networkReady}
       onSign={() => {
         setRequested(false)
         void onMigrate()
@@ -1777,6 +1787,10 @@ export function MigrationDetectionMount() {
       r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)) ||
       r.frozenLinks.some(escrowed),
   )
+  // Until the network proves a checkpoint, 1 Choose waits, as the Figma's D1 does.
+  const networkWait = networkReady
+    ? undefined
+    : { until: `${new Date(WINDOW_ENDS).toISOString().slice(11, 16)} UTC` }
   const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
@@ -1803,6 +1817,7 @@ export function MigrationDetectionMount() {
       <UpgradeChoose
         balance={balance}
         paylinks={paylinks}
+        waiting={networkWait}
         onUpgrade={() => setSignOpen(true)}
         overlay={
           signOpen
@@ -1836,6 +1851,7 @@ export function MigrationDetectionMount() {
       <UpgradeChoose
         balance={balance}
         paylinks={paylinks}
+        waiting={networkWait}
         onUpgrade={() => setSignOpen(true)}
         onWithdraw={() => navigate("/withdraw")}
         overlay={(signOpen || requested) && sign}
@@ -2025,7 +2041,7 @@ export function MigrationDetectionMount() {
                     ? continueLabel(metadataRecord, approvals)
                     : "Upgrade now"
                 }
-                isDisabled={busy || runActive || sourceFollowed || figurePending}
+                isDisabled={busy || runActive || sourceFollowed || figurePending || !networkReady}
                 onClick={() => void onMigrate()}
               />
             ) : (

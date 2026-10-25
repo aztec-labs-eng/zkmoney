@@ -29,6 +29,7 @@ import {
   l1MulticallClient,
 } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { withSourceSigner } from "../../platform/sourceGeneration"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
@@ -212,12 +213,24 @@ export async function createWebMetadataMigration(params: {
           throw new Error(
             `The new version lists no migration route for ${params.historic.portal} yet`,
           )
-        const runtime = await chain.session.refundRuntime({
+        const generation = await chain.session.refundRuntime({
           tuple: params.historic,
           tipRecipient: params.tipRecipient ?? context.destination.operationExecutor,
           depositDescriptors,
           paylinkRows,
         })
+        // Its passkey prompts go through the saved signer, as a local source's do.
+        const runtime = {
+          ...generation,
+          build: (...args: Parameters<typeof generation.build>) =>
+            withSourceSigner(
+              (sign) => {
+                const saved = savedRefundSigner((challenge) => sign(challenge))
+                return (challenge) => saved(Buffer.from(challenge))
+              },
+              () => generation.build(...args),
+            ),
+        }
         const asset = await portalContract(client, context.destination.portal).getUnderlying()
         return new FrozenMetadataMigrationSource({
           ...context,

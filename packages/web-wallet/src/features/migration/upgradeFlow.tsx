@@ -25,6 +25,7 @@ import {
   type Step,
 } from "../cutover/parts"
 import { cutoverAccount } from "../cutover/account"
+import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
 import { upgradeProgress } from "../cutover/upgradeProgress"
@@ -84,9 +85,12 @@ export function UpgradeChoose(props: {
   onUpgrade: () => void
   /** Absent while a stopped run holds the funds. */
   onWithdraw?: () => void
+  /** The network has no proven checkpoint yet, so the upgrade waits until about `until`. */
+  waiting?: { until: string }
   overlay?: ReactNode
 }) {
   const shown = figures(props.balance)
+  const { waiting } = props
   return (
     <>
       <CutoverPage
@@ -96,6 +100,7 @@ export function UpgradeChoose(props: {
           <div className="ww-cutover__actions">
             <PrimaryGradientButton
               title={chooseCopy.upgrade}
+              isDisabled={!!waiting}
               testId="cutover-upgrade"
               onClick={props.onUpgrade}
             />
@@ -107,12 +112,12 @@ export function UpgradeChoose(props: {
           </div>
         }
       >
-        <Title>{chooseCopy.title}</Title>
+        <Title>{waiting ? chooseCopy.waitingTitle(waiting.until) : chooseCopy.title}</Title>
         <BalanceCard
           label={chooseCopy.balance}
           {...shown}
-          note={props.paylinks ? chooseCopy.note : undefined}
-          stamp={chooseCopy.stamp}
+          note={waiting ? chooseCopy.waitingNote : props.paylinks ? chooseCopy.note : undefined}
+          stamp={waiting ? chooseCopy.waitingStamp : chooseCopy.stamp}
         />
         <Pills items={PILLS} />
       </CutoverPage>
@@ -207,17 +212,21 @@ export function UpgradeMoving(props: {
   onClose: () => void
 }) {
   const { percent, caption } = upgradeProgress(props.phase)
+  const elapsed = useElapsed(true)
+  const longer = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   return (
     <ProgressScreen
       account={account()}
       testId="cutover-upgrading"
       percent={percent}
-      caption={caption}
+      caption={longer ? upgradingCopy.longerRing : caption}
       title={upgradingCopy.title}
-      body={upgradingCopy.body}
+      body={props.waitReason ?? (longer ? upgradingCopy.longerBody : upgradingCopy.body)}
       banner={
         props.sending
           ? { tone: "warn", ...upgradingCopy.sending }
+          : longer
+          ? { tone: "warn", ...upgradingCopy.longer }
           : { tone: "ok", ...upgradingCopy.safe }
       }
       header={{ label: upgradingCopy.moving, value: figures(props.balance).total }}
@@ -229,6 +238,7 @@ export function UpgradeMoving(props: {
       }}
       onBack={props.onClose}
       footer={props.sending ? upgradingCopy.footer : upgradingCopy.homeFooter}
+      notify={!props.sending}
     />
   )
 }

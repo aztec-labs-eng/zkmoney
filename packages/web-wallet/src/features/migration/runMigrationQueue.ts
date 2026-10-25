@@ -63,7 +63,10 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
   return sendMigrationQueue(jobs, options)
 }
 
-/** The prepare pass: collect and save the approvals of every source, in order. It sends nothing. */
+/**
+ * The prepare pass: collect and save the approvals of every source, in order, then prove them. It
+ * sends nothing.
+ */
 async function prepareMigrationQueue<T extends MigrationQueueJob>(
   jobs: T[],
   options: {
@@ -73,25 +76,28 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
     beforeApproval?: (approved: number, total: number) => Promise<void>
   },
 ): Promise<boolean> {
-  for (const job of jobs) {
-    const unsubscribe = options.onActive(job)
-    try {
-      const record = await runMetadataMigration(job.controller, {
-        signal: options.signal,
-        prepareOnly: true,
-        summary: job.summary,
-        beforeApproval: options.beforeApproval,
-      })
-      options.onRecord?.(job, record)
-      if (
-        !record ||
-        record.phase === "needsAttention" ||
-        record.phase === "needsApproval" ||
-        options.signal.aborted
-      )
-        return false
-    } finally {
-      unsubscribe()
+  for (const approvalsOnly of [true, false]) {
+    for (const job of jobs) {
+      const unsubscribe = options.onActive(job)
+      try {
+        const record = await runMetadataMigration(job.controller, {
+          signal: options.signal,
+          prepareOnly: true,
+          approvalsOnly,
+          summary: job.summary,
+          beforeApproval: options.beforeApproval,
+        })
+        options.onRecord?.(job, record)
+        if (
+          !record ||
+          record.phase === "needsAttention" ||
+          record.phase === "needsApproval" ||
+          options.signal.aborted
+        )
+          return false
+      } finally {
+        unsubscribe()
+      }
     }
   }
   return true
