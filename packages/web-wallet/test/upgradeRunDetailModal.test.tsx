@@ -101,6 +101,7 @@ describe("an upgrade's sheet", () => {
       root.render(
         <UpgradeRunDetailModal
           run={run!}
+          title="Main Account upgrade"
           pricing={{ mainToken: "0xDai" }}
           onViewDeposit={onViewDeposit}
           onViewBatch={onViewBatch}
