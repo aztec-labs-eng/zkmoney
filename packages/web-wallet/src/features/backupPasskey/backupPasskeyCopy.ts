@@ -188,3 +188,55 @@ export function attentionCopy(
 function unknownReason(reason: never): never {
   throw new Error(`backup add: unknown attention ${String(reason)}`)
 }
+
+/**
+ * Where Home's line about the previous account stands: `unchecked` while this device's rotations
+ * cannot be read, `refused` after a spend refusal, `stuck` once its retries ran out, `failed` after
+ * any other failed move.
+ */
+export type PreviousAccountView =
+  | "moving"
+  | "move"
+  | "resume"
+  | "unchecked"
+  | "backupSession"
+  | "refused"
+  | "stuck"
+  | "failed"
+
+export const previousAccountActions = {
+  move: "Move them",
+  resume: "Resume in Settings",
+  retry: panelCopy.tryAgain,
+}
+
+/** What Home's line says about money at the previous account, `amount` as shown, and its action. */
+export function previousAccountCopy(
+  view: PreviousAccountView,
+  amount: string,
+): { line: string; detail?: string; action?: keyof typeof previousAccountActions } {
+  const arrived = `${amount} arrived at your previous account`
+  const left = `${amount} is still on your previous account`
+  switch (view) {
+    case "moving":
+      return { line: "Moving your previous account's balance…" }
+    case "move":
+      return { line: arrived, action: "move" }
+    case "resume":
+      return {
+        line: arrived,
+        detail: "Your backup passkey is still being set up.",
+        action: "resume",
+      }
+    case "unchecked":
+      return { line: arrived }
+    case "backupSession":
+      return { line: arrived, detail: "Sign in with your first passkey to move them." }
+    case "refused":
+      return { line: left, detail: "It could not be moved in one go.", action: "retry" }
+    case "stuck":
+      return { line: left, detail: "It can't be moved from the wallet yet." }
+    case "failed":
+      return { line: arrived, detail: "Could not move them.", action: "retry" }
+  }
+}
