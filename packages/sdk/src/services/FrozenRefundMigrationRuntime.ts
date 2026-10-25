@@ -817,6 +817,8 @@ export function planFrozenSelfRefunds(
   }
 }
 
+const FEE_HISTORY_BLOCKS = 10
+
 const REFUND_TX_GAS = {
   "note": "FROZEN_NOTES_REFUND_TX_GAS",
   "escrow-note": "FROZEN_NOTES_REFUND_TX_GAS",
@@ -826,8 +828,9 @@ const REFUND_TX_GAS = {
 
 /**
  * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD: the gas the withdrawal
- * subsidy models for each refund, at the current gas price and the subsidy's ETH/USD feed. A model, not a
- * simulation, since a refund's calldata needs its proof.
+ * subsidy models for each refund, at the next base fee plus the median tip recent blocks paid (a node's own tip
+ * suggestion can sit far below it), and the subsidy's ETH/USD feed. A model, not a simulation, since a refund's
+ * calldata needs its proof.
  */
 export async function estimateFrozenSelfRefundCost(
   client: PublicClient,
@@ -837,11 +840,15 @@ export async function estimateFrozenSelfRefundCost(
   const names = [...new Set(kinds.map((kind) => REFUND_TX_GAS[kind]))]
   const read = <F extends (typeof names)[number] | "PRICE_FEED">(functionName: F) =>
     client.readContract({ address: subsidy, abi: PlainWithdrawalSubsidyAbi, functionName })
-  const [gas, feed, gasPrice] = await Promise.all([
+  const [gas, feed, history] = await Promise.all([
     Promise.all(names.map((name) => read(name) as Promise<bigint>)),
     read("PRICE_FEED") as Promise<Address>,
-    client.getGasPrice(),
+    client.getFeeHistory({ blockCount: FEE_HISTORY_BLOCKS, rewardPercentiles: [50] }),
   ])
+  const tips = (history.reward ?? [])
+    .map(([tip]) => tip ?? 0n)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  const gasPrice = (history.baseFeePerGas.at(-1) ?? 0n) + (tips[tips.length >> 1] ?? 0n)
   const gasOf = new Map(names.map((name, i) => [name, gas[i]!]))
   const wei = kinds.reduce((sum, kind) => sum + gasOf.get(REFUND_TX_GAS[kind])! * gasPrice, 0n)
   return { wei, usd: weiToUSD(wei, await readUsdPerEth(client, EthAddress.fromString(feed))) }

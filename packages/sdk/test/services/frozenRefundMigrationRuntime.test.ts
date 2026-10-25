@@ -363,7 +363,7 @@ describe("planFrozenSelfRefunds", () => {
 })
 
 describe("estimateFrozenSelfRefundCost", () => {
-  it("prices each refund at the subsidy's modeled gas, the gas price and its feed", async () => {
+  it("prices each refund at the subsidy's modeled gas, the median tip recent blocks paid and its feed", async () => {
     const gas: Record<string, bigint> = {
       FROZEN_NOTES_REFUND_TX_GAS: 2_350_000n,
       FROZEN_DEPOSIT_REFUND_TX_GAS: 2_245_000n,
@@ -377,7 +377,11 @@ describe("estimateFrozenSelfRefundCost", () => {
           : gas[functionName],
       ),
       getBlock: vi.fn(async () => ({ timestamp: 100n })),
-      getGasPrice: vi.fn(async () => 10n ** 9n),
+      // Sepolia's shape: no base fee, and most senders tip 1 gwei.
+      getFeeHistory: vi.fn(async () => ({
+        baseFeePerGas: [0n, 0n, 0n, 0n],
+        reward: [[150_000n], [10n ** 9n], [10n ** 9n]],
+      })),
     }
     const cost = await estimateFrozenSelfRefundCost(
       client as never,
