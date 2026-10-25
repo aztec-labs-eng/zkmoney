@@ -20,6 +20,7 @@ import type { SipaProcessingState } from "../deposits/sipaProcessing"
 import type { WithdrawalRecord } from "./types"
 import type { WithdrawalStorage } from "./WithdrawalStorage"
 import type { UpgradeActivity, UpgradeBatchItem } from "../../migration/upgradeActivity"
+import { chainUpgradeBatches } from "../../migration/chainUpgradeBatches"
 import { logger } from "src/utils/logger"
 
 export type BridgeActivityItem =
@@ -68,6 +69,7 @@ export class ActivityFeed {
   private unsubProcessing: (() => void) | null = null
   private upgrades: UpgradeActivity | null = null
   private unsubUpgrades: (() => void) | null = null
+  private upgradeFunders: ReadonlyMap<string, string> = new Map()
   /** Fires when a deposit hidden behind its own withdrawal has sat long enough to need the user. */
   private wake: ReturnType<typeof setTimeout> | null = null
 
@@ -118,13 +120,22 @@ export class ActivityFeed {
           }),
         ),
       ...withdrawals.map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })),
-      ...(this.upgrades?.items() ?? []).map<ActivityItem>((batch) => ({
-        kind: "upgrade.batch",
-        batch,
-      })),
+      ...[...(this.upgrades?.items() ?? []), ...this.chainUpgrades()].map<ActivityItem>(
+        (batch) => ({ kind: "upgrade.batch", batch }),
+      ),
     ]
     items.sort((a, b) => itemStartTime(b) - itemStartTime(a))
     return items
+  }
+
+  /** Deposits no run of this device covers, once its runs are read, so none is listed twice. */
+  private chainUpgrades(): UpgradeBatchItem[] {
+    if (this.upgradeFunders.size === 0 || (this.upgrades && !this.upgrades.loaded())) return []
+    return chainUpgradeBatches(
+      this.sipaDeposits.list(),
+      this.upgradeFunders,
+      this.upgrades?.recipients() ?? new Set(),
+    )
   }
 
   /**
@@ -161,6 +172,12 @@ export class ActivityFeed {
     this.unsubUpgrades = null
     this.upgrades = source
     if (this.changedListeners.size > 0) this.ensureSubscribed()
+    this.emit()
+  }
+
+  /** Attach the retired executors whose payouts list as upgrade batches (`upgradeFunders`). */
+  setUpgradeFunders(funders: ReadonlyMap<string, string>): void {
+    this.upgradeFunders = funders
     this.emit()
   }
 

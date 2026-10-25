@@ -12,7 +12,10 @@ import {
   type SipaCapacityKey,
   type SipaProcessingState,
   UpgradeActivity,
+  upgradeFunders,
 } from "@obsidion/front-core"
+import { getConfig } from "../../config/env"
+import { getRetiredRollupSources } from "../../config/oxideTuple"
 import { onActiveStorageIdChange } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -22,6 +25,7 @@ export { sipaProcessingObserver }
 
 let attached = false
 let upgradesAttached = false
+let fundersAttached = false
 
 /** The page's one activity feed, with pending deposits annotated by the observer and the account's upgrade batches. */
 export function bridgeActivityFeed(): ActivityFeed {
@@ -41,6 +45,17 @@ export function bridgeActivityFeed(): ActivityFeed {
         .catch((error) => console.warn("[upgrade] activity load failed:", error))
     load()
     onActiveStorageIdChange(load)
+  }
+  if (!fundersAttached) {
+    fundersAttached = true
+    // A device without the run's records still groups the deposits it brings.
+    Promise.resolve()
+      .then(() => getRetiredRollupSources(getConfig()))
+      .then((retired) => feed.setUpgradeFunders(upgradeFunders(retired)))
+      .catch((error) => {
+        fundersAttached = false
+        console.warn("[upgrade] retired deployments failed to load:", error)
+      })
   }
   return feed
 }

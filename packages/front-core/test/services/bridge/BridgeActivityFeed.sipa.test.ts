@@ -245,4 +245,50 @@ describe("ActivityFeed across rows", () => {
     )
     expect(ActivityFeed.get(sipaDeposits).list()).toHaveLength(1)
   })
+
+  describe("with retired upgrade funders", () => {
+    const EXECUTOR = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Address
+    const SIPA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
+    const funders = new Map([[EXECUTOR, "chain-upgrade/0xportal"]])
+
+    async function fundedFeed() {
+      const sipaDeposits = makeStore()
+      await sipaDeposits.upsert(
+        SIPA,
+        { phase: "claimed", fundingFromAddress: EXECUTOR },
+        sipaFallback(300),
+      )
+      return ActivityFeed.get(sipaDeposits)
+    }
+
+    const upgrades = (loaded: boolean, recipients: string[] = []) =>
+      ({
+        items: () => [],
+        recipients: () => new Set(recipients),
+        loaded: () => loaded,
+        onChanged: () => () => {},
+      } as never)
+
+    const batches = (feed: ActivityFeed) =>
+      feed.list().flatMap((item) => (item.kind === "upgrade.batch" ? [item.batch] : []))
+
+    it("lists a deposit a retired executor funded as an upgrade batch", async () => {
+      const feed = await fundedFeed()
+      feed.setUpgradeFunders(funders)
+      expect(batches(feed).map((b) => [b.run, b.recipient])).toEqual([
+        ["chain-upgrade/0xportal", SIPA],
+      ])
+    })
+
+    it("waits for this device's runs, and leaves them the deposits they pay", async () => {
+      const feed = await fundedFeed()
+      feed.setUpgradeFunders(funders)
+      feed.setUpgradeSource(upgrades(false))
+      expect(batches(feed)).toEqual([])
+      feed.setUpgradeSource(upgrades(true, [SIPA]))
+      expect(batches(feed)).toEqual([])
+      feed.setUpgradeSource(upgrades(true))
+      expect(batches(feed)).toHaveLength(1)
+    })
+  })
 })
