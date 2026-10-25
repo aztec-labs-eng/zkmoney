@@ -245,4 +245,48 @@ describe("ActivityFeed across rows", () => {
     )
     expect(ActivityFeed.get(sipaDeposits).list()).toHaveLength(1)
   })
+
+  describe("with direct migration deposits", () => {
+    const KEY = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
+    const SIPA = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Address
+
+    async function directFeed() {
+      const sipaDeposits = makeStore()
+      await sipaDeposits.upsert(
+        KEY,
+        { phase: "claimed", direct: { recipientCommitment: `0x${"ab".repeat(32)}` } },
+        sipaFallback(300),
+      )
+      await sipaDeposits.upsert(SIPA, { phase: "claimed" }, sipaFallback(200))
+      return ActivityFeed.get(sipaDeposits)
+    }
+
+    const upgrades = (loaded: boolean, recipients: string[] = []) =>
+      ({
+        items: () => [],
+        recipients: () => new Set(recipients),
+        loaded: () => loaded,
+        onChanged: () => () => {},
+      } as never)
+
+    const batches = (feed: ActivityFeed) =>
+      feed.list().flatMap((item) => (item.kind === "upgrade.batch" ? [item.batch] : []))
+
+    it("lists a direct deposit as an upgrade batch, and a SIPA deposit as itself", async () => {
+      const feed = await directFeed()
+      expect(batches(feed).map((b) => [b.run, b.recipient, b.inferred])).toEqual([
+        ["chain-upgrade", KEY, true],
+      ])
+    })
+
+    it("waits for this device's runs, and leaves them the deposits they pay", async () => {
+      const feed = await directFeed()
+      feed.setUpgradeSource(upgrades(false))
+      expect(batches(feed)).toEqual([])
+      feed.setUpgradeSource(upgrades(true, [KEY.toLowerCase()]))
+      expect(batches(feed)).toEqual([])
+      feed.setUpgradeSource(upgrades(true))
+      expect(batches(feed)).toHaveLength(1)
+    })
+  })
 })

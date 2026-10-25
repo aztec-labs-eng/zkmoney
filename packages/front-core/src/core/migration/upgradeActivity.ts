@@ -30,6 +30,8 @@ export interface UpgradeBatchItem {
   approved: boolean
   tx?: string
   startTime: number
+  /** Read off chain by a device that holds none of the run's records (`chainUpgradeBatches`). */
+  inferred?: boolean
 }
 
 /** A batch has arrived once its deposit is credited; a recovery to Ethereum or a failure is not. */

@@ -28,6 +28,8 @@ export interface UpgradeRun {
   /** What reaches the balance (`upgradeRunTotal`). */
   total: bigint
   time: number
+  /** Read off chain: discovery may still add legs to it. */
+  inferred: boolean
 }
 
 /** The batches in the order they were planned (`remaining-N`). */
@@ -67,6 +69,7 @@ export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
         complete: arrived === legs.length,
         settled: legs.every(legSettled),
         total: upgradeRunTotal(legs),
+        inferred: legs.every((leg) => leg.batch.inferred),
         time: Math.max(
           ...legs.map((leg) => Math.max(leg.batch.startTime, leg.arrival?.endTime ?? 0)),
         ),

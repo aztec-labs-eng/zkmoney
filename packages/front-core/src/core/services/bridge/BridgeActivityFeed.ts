@@ -20,6 +20,7 @@ import type { SipaProcessingState } from "../deposits/sipaProcessing"
 import type { WithdrawalRecord } from "./types"
 import type { WithdrawalStorage } from "./WithdrawalStorage"
 import type { UpgradeActivity, UpgradeBatchItem } from "../../migration/upgradeActivity"
+import { chainUpgradeBatches } from "../../migration/chainUpgradeBatches"
 import { logger } from "src/utils/logger"
 
 export type BridgeActivityItem =
@@ -118,13 +119,18 @@ export class ActivityFeed {
           }),
         ),
       ...withdrawals.map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })),
-      ...(this.upgrades?.items() ?? []).map<ActivityItem>((batch) => ({
-        kind: "upgrade.batch",
-        batch,
-      })),
+      ...[...(this.upgrades?.items() ?? []), ...this.chainUpgrades()].map<ActivityItem>(
+        (batch) => ({ kind: "upgrade.batch", batch }),
+      ),
     ]
     items.sort((a, b) => itemStartTime(b) - itemStartTime(a))
     return items
+  }
+
+  /** Deposits no run of this device covers, once its runs are read, so none is listed twice. */
+  private chainUpgrades(): UpgradeBatchItem[] {
+    if (this.upgrades && !this.upgrades.loaded()) return []
+    return chainUpgradeBatches(this.sipaDeposits.list(), this.upgrades?.recipients() ?? new Set())
   }
 
   /**
