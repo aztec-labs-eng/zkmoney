@@ -107,6 +107,10 @@ import {
 } from "./upgradeFlow"
 import { BugReportModal } from "../../ui/FeedbackModals"
 import { ErrorSheet } from "../cutover/sheets"
+import { upgradeDoneCopy, upgradingCopy } from "../cutover/cutoverCopy"
+import { useNetworkReady } from "../cutover/networkReady"
+import { notifyIfArmed } from "../cutover/notify"
+import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { useBackGuard } from "./backGuard"
 import {
   actionUpgradeTitle,
@@ -269,6 +273,7 @@ export function MigrationDetectionMount() {
   const navigate = useNavigate()
   // The withdrawal opens from 1 Choose, so the upgrade's screens step aside for it.
   const withdrawing = useLocation().pathname.startsWith("/withdraw")
+  const networkReady = useNetworkReady()
   const ask = useApprovalAsk()
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
   useEffect(() => {
@@ -1229,6 +1234,7 @@ export function MigrationDetectionMount() {
       setRequested(true)
     } else if (metadataRecord?.phase === "done" || state === "none") {
       setCelebrate(true)
+      notifyIfArmed(upgradeDoneCopy.title, upgradingCopy.doneNotice)
     } else if (state === "offered") {
       setSignOpen(true)
     }
@@ -1728,7 +1734,7 @@ export function MigrationDetectionMount() {
           ? flowApprovals
           : { approved: 0, total: summary?.approvals ?? 1 }
       }
-      disabled={busy || figurePending || sourceFollowed}
+      disabled={busy || figurePending || sourceFollowed || !networkReady}
       onSign={() => {
         setRequested(false)
         void onMigrate()
@@ -1745,6 +1751,10 @@ export function MigrationDetectionMount() {
       r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)) ||
       r.frozenLinks.some(escrowed),
   )
+  // Until the network proves a checkpoint, 1 Choose waits, as the Figma's D1 does.
+  const networkWait = networkReady
+    ? undefined
+    : { until: `${new Date(WINDOW_ENDS).toISOString().slice(11, 16)} UTC` }
   const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
@@ -1771,6 +1781,7 @@ export function MigrationDetectionMount() {
       <UpgradeChoose
         balance={balance}
         paylinks={paylinks}
+        waiting={networkWait}
         onUpgrade={() => setSignOpen(true)}
         overlay={
           signOpen
@@ -1804,6 +1815,7 @@ export function MigrationDetectionMount() {
       <UpgradeChoose
         balance={balance}
         paylinks={paylinks}
+        waiting={networkWait}
         onUpgrade={() => setSignOpen(true)}
         onWithdraw={() => navigate("/withdraw")}
         overlay={(signOpen || requested) && sign}

@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   source: { source: { portal: "0xold" }, savings: false, open: async () => ({}) },
   extra: [] as unknown[],
   l1: { connect: vi.fn() },
+  networkReady: true,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
@@ -73,6 +74,7 @@ vi.mock("../src/features/withdraw/frozenExitRun", () => ({
   runFrozenExit: vi.fn(),
 }))
 vi.mock("../src/features/withdraw/zkMoneyExit", () => ({ zkMoneyExit: () => m.zk }))
+vi.mock("../src/features/cutover/networkReady", () => ({ useNetworkReady: () => m.networkReady }))
 
 const { OldVersionWithdrawScreen } = await import(
   "../src/features/withdraw/OldVersionWithdrawScreen"
@@ -240,6 +242,17 @@ describe("withdrawing an old version's funds", () => {
     await press("Use another wallet")
     expect(m.l1.connect).toHaveBeenCalledOnce()
     m.l1 = { connect: vi.fn() }
+  })
+
+  it("waits on the private route until the network proves a checkpoint", async () => {
+    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.networkReady = false
+    await render()
+    expect(radio("Privately").disabled).toBe(true)
+    expect(radio("Privately").textContent).toContain("Opens once v6 is live, about 13:00 UTC.")
+    expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
+    expect(button("Upgrade now instead").disabled).toBe(true)
+    m.networkReady = true
   })
 
   it("shows no gas figure when a source can't be read", async () => {

@@ -84,9 +84,12 @@ export function UpgradeChoose(props: {
   onUpgrade: () => void
   /** Absent while a stopped run holds the funds. */
   onWithdraw?: () => void
+  /** The network has no proven checkpoint yet, so the upgrade waits until about `until`. */
+  waiting?: { until: string }
   overlay?: ReactNode
 }) {
   const shown = figures(props.balance)
+  const { waiting } = props
   return (
     <>
       <CutoverPage
@@ -96,6 +99,7 @@ export function UpgradeChoose(props: {
           <div className="ww-cutover__actions">
             <PrimaryGradientButton
               title={chooseCopy.upgrade}
+              isDisabled={!!waiting}
               testId="cutover-upgrade"
               onClick={props.onUpgrade}
             />
@@ -107,12 +111,12 @@ export function UpgradeChoose(props: {
           </div>
         }
       >
-        <Title>{chooseCopy.title}</Title>
+        <Title>{waiting ? chooseCopy.waitingTitle(waiting.until) : chooseCopy.title}</Title>
         <BalanceCard
           label={chooseCopy.balance}
           {...shown}
-          note={props.paylinks ? chooseCopy.note : undefined}
-          stamp={chooseCopy.stamp}
+          note={waiting ? chooseCopy.waitingNote : props.paylinks ? chooseCopy.note : undefined}
+          stamp={waiting ? chooseCopy.waitingStamp : chooseCopy.stamp}
         />
         <Pills items={PILLS} />
       </CutoverPage>
@@ -203,18 +207,23 @@ export function UpgradeMoving(props: {
   waitReason?: string
 }) {
   const { percent, caption } = upgradeProgress(props.phase)
+  // A waiting run takes longer than the Figma's minutes (423:2188).
+  const longer = props.phase === "waiting"
   return (
     <ProgressScreen
       account={account()}
       testId="cutover-upgrading"
       percent={percent}
-      caption={caption}
+      caption={longer ? upgradingCopy.longerRing : caption}
       title={upgradingCopy.title}
-      body={upgradingCopy.body}
-      banner={{ tone: "ok", ...upgradingCopy.safe }}
+      body={longer ? props.waitReason ?? upgradingCopy.longerBody : upgradingCopy.body}
+      banner={
+        longer ? { tone: "warn", ...upgradingCopy.longer } : { tone: "ok", ...upgradingCopy.safe }
+      }
       header={{ label: upgradingCopy.moving, value: figures(props.balance).total }}
       steps={runSteps(props.steps, props.waitReason)}
       footer={upgradingCopy.sentFooter}
+      notify
     />
   )
 }
