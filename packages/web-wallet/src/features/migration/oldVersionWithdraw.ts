@@ -22,6 +22,8 @@ export interface WithdrawableSource {
   savings: boolean
   /** The source's migration session, which holds its refund runtime. */
   open(tipRecipient?: Address): ReturnType<typeof createWebMetadataMigration>
+  /** This version's registration run, which claims the account's name here. */
+  registration(): ReturnType<typeof createWebMetadataMigration>
 }
 
 const withdrawable = createExternalState<readonly WithdrawableSource[]>([])

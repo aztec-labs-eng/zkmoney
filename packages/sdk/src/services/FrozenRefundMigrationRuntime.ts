@@ -789,13 +789,20 @@ export async function nextFrozenSelfRefund(
   }
 }
 
-/** Every refund a self refund of `o.candidates` sends, in the order {@link nextFrozenSelfRefund} sends them. */
+/**
+ * Every refund a self refund of `o.candidates` sends, in the order {@link nextFrozenSelfRefund} sends them.
+ * `minimumAmount` (default 1) is the least a batch moves, such as more than its relayer tip.
+ */
 export function planFrozenSelfRefunds(
-  o: Omit<Parameters<typeof selectFrozenBatch>[0], "minimumAmount">,
+  o: Omit<Parameters<typeof selectFrozenBatch>[0], "minimumAmount"> & { minimumAmount?: bigint },
 ) {
   const batches: NonNullable<ReturnType<typeof selectFrozenBatch>>[] = []
   for (let left = o.candidates; ; ) {
-    const batch = selectFrozenBatch({ ...o, candidates: left, minimumAmount: 1n })
+    const batch = selectFrozenBatch({
+      ...o,
+      candidates: left,
+      minimumAmount: o.minimumAmount ?? 1n,
+    })
     if (!batch) return batches
     batches.push(batch)
     const sent = new Set(batch.ids)
