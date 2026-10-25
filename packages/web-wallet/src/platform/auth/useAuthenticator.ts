@@ -98,6 +98,18 @@ async function readStoredAccount(): Promise<StoredAccountSnapshot | null> {
   }
 }
 
+/** Names `credentialId` as the stored account's signer, at the address it already holds. */
+async function writeStoredSigner(credentialId: string, pubkey: string): Promise<void> {
+  const accounts = AccountStorage.get()
+  const account = await accounts.getAccount()
+  if (account?.signKeyConfig.type !== AUTH_TYPE.WEB_AUTHN) return
+  await accounts.addWebauthnAccount(account.name, account.completeAddress, {
+    credentialId,
+    pubkey,
+    authenticatorType: "platform",
+  })
+}
+
 /**
  * `UseAuthenticator` for front-core's `AccountProvider`/`useAccount`. Web has
  * no biometric unlock modal — a locked MSK surfaces through `useAccount`'s
@@ -114,6 +126,7 @@ export const useAuthenticator: UseAuthenticator = () => {
       (await obsidionWallet.deriveAccountAddress(msk, passkeys)).toString(),
     )
     service.setAccountReader(readStoredAccount)
+    service.setSignerWriter(writeStoredSigner)
   }
   return { showUnlockModal: false, authService: service }
 }

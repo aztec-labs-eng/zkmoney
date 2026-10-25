@@ -211,8 +211,10 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     }, "identity:choose-passkey")
   }
 
+  // The credential the failed unlock asked for: the session's, or the key the user chose.
+  const failed = keyRef.current ?? credentialId ?? undefined
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
-  const avoid = refusal?.macPhone ? credentialId ?? undefined : undefined
+  const avoid = refusal?.macPhone ? failed : undefined
   const others = credentialId ? otherKeys(getConfig().rpId, credentialId) : []
   const exits = (
     <>
@@ -262,13 +264,13 @@ export function UnlockGate({ children }: { children: ReactNode }) {
             refusal.macPhone
               ? {
                   title: PHONE_STEPS_COPY.noPhone.back,
-                  onClick: () => unlock(true),
+                  onClick: () => unlock(true, keyRef.current),
                   testId: "unlock-phone",
                 }
               : refusal.verdict === "wrong-key"
               ? {
                   title: "Show passkeys",
-                  onClick: () => chooseAnotherPasskey(credentialId ?? undefined),
+                  onClick: () => chooseAnotherPasskey(failed),
                   testId: "unlock-show-passkeys",
                 }
               : undefined

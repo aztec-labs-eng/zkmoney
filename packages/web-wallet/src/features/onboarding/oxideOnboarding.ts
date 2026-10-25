@@ -689,8 +689,10 @@ async function keysFor(
   }
 }
 
-/** What a sign-in is pinned to: a tag's account and its keys, or a credential this browser remembers. */
-/** `chosen`: the user picked this credential among its account's keys. */
+/**
+ * What a sign-in is pinned to: a tag's account and its keys, or a credential this browser remembers.
+ * `chosen`: the user picked this credential among its account's keys.
+ */
 export type SignInHints = AccountPasskeys | { credentialId: string; chosen?: boolean }
 
 const isAccountHints = (hints: SignInHints): hints is AccountPasskeys => "keys" in hints

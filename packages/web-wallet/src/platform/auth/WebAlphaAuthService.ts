@@ -349,6 +349,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private staleRecords = false
   private deriveAddress?: AddressDeriver
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
+  private writeSigner?: (credentialId: string, pubkey: string) => Promise<void>
   private readonly derivedKeys = new Map<string, Uint8Array>()
 
   constructor(options: WebAlphaAuthServiceOptions) {
@@ -543,6 +544,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /** The stored account's signer and address; a cache restore checks the key against it. */
   setAccountReader(read: () => Promise<StoredAccountSnapshot | null>): void {
     this.readAccount = read
+  }
+
+  /** Rewrites the stored account's signer when an unlock moves the session to another key. */
+  setSignerWriter(write: (credentialId: string, pubkey: string) => Promise<void>): void {
+    this.writeSigner = write
   }
 
   /**
@@ -1408,6 +1414,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
         // A cancel that landed inside the commit is the cancel, not a lost session.
         signal?.throwIfAborted()
         throw new SessionChangedError()
+      }
+      // The next restore proves the cache against the stored signer, so it moves with the session.
+      // Already committed: a failed write costs the next reload its cache, never a wrong signer.
+      if (credentialId !== sessionId) {
+        await withSessionLock(async () => {
+          if (this.sessionHeld(committed)) await this.writeSigner?.(credentialId, record.pubkey)
+        }).catch((err) => console.warn("stored signer not moved", err))
       }
     } catch (err) {
       if (backupFacts && !(err instanceof PasskeyEnvelopeError)) {

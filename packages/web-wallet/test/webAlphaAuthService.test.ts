@@ -3335,6 +3335,73 @@ describe("WebAlphaAuthService a chosen key", () => {
     }
   })
 
+  it("unlock with another key moves the stored signer too, so the next reload restores from the cache", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony, storage } = phone()
+      const root = await service.createPasskey("@alice")
+      const backup = await service.createPasskey("@alice")
+      const passkeys = [root.pubkey, backup.pubkey]
+      const envelope = await sealFor(ceremony, backup, root.secretKey, "second")
+      await service.recordRecoveryMetadata({
+        credentialId: root.credentialId,
+        l2Address: ADDR,
+        pubkey: root.pubkey,
+        prfSlot: root.prfSlot,
+        isMskRoot: true,
+        passkeySet: passkeys,
+      })
+      await service.recordRecoveryMetadata({
+        credentialId: backup.credentialId,
+        l2Address: ADDR,
+        pubkey: backup.pubkey,
+        prfSlot: "second",
+        isMskRoot: false,
+        backup: { account: ACCOUNT, envelope: hex(envelope) },
+        passkeySet: passkeys,
+      })
+      await service.commitSecret({
+        secretKey: root.secretKey,
+        authProvider: service.providerFor({
+          credentialId: root.credentialId,
+          pubkeyHex: root.pubkey,
+          passkeys,
+        }),
+      })
+      let stored = {
+        kind: "webauthn" as const,
+        credentialId: root.credentialId,
+        pubkey: root.pubkey,
+        address: ADDR,
+      }
+      const write = vi.fn(async (credentialId: string, pubkey: string) => {
+        stored = { ...stored, credentialId, pubkey }
+      })
+      service.setSignerWriter(write)
+      service.clear()
+      await service.unlock(deriveFor(root, ADDR, passkeys), {})
+      expect(write).not.toHaveBeenCalled()
+      service.clear()
+      await service.unlock(deriveFor(root, ADDR, passkeys), { credentialId: backup.credentialId })
+      expect(write).toHaveBeenCalledWith(backup.credentialId, backup.pubkey)
+
+      const reloaded = new WebAlphaAuthService({
+        storage,
+        rpId: "localhost",
+        ceremony,
+        posture: () => "phone",
+      })
+      reloaded.setAddressDeriver(deriveFor(root, ADDR, passkeys))
+      reloaded.setAccountReader(async () => stored)
+      const asked = ceremony.assertRequests.length
+      expect((await reloaded.getSecretKey())?.toString()).toBe(root.secretKey.toString())
+      expect(ceremony.assertRequests.length).toBe(asked)
+      expect(getActiveCredentialId()).toBe(backup.credentialId)
+    } finally {
+      restore()
+    }
+  })
+
   it("unlock refuses a key this browser holds no record of for the session's wallet, before any prompt", async () => {
     const restore = stubLocalStorage()
     try {

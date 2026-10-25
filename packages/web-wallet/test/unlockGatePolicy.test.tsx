@@ -253,6 +253,38 @@ describe("UnlockGate", () => {
       expect(h.retryUnlock).toHaveBeenCalledTimes(1)
     })
 
+    it("a chosen key's wrong-key card keeps that key: the phone asks for it, and the exit hides it", async () => {
+      const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+      const wrongKey = () =>
+        Object.assign(new StoredAddressMismatchError(), {
+          verdict: "wrong-key",
+          observed: { credentialId: "spare", attachment: "platform" },
+        })
+      const ua = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
+      Object.defineProperty(navigator, "userAgent", {
+        value:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+          "Chrome/155.0.0.0 Safari/537.36",
+        configurable: true,
+      })
+      try {
+        seedWallet(true)
+        h.wallet = new FakeWallet()
+        h.unlock.mockRejectedValueOnce(wrongKey()).mockRejectedValueOnce(wrongKey())
+        await render()
+        await act(async () => otherKey()!.click())
+        await flush()
+        await act(async () => byTestId("unlock-phone")!.click())
+        await flush()
+        expect(h.unlock.mock.calls[1]![1]).toMatchObject({ phone: true, credentialId: "spare" })
+        await act(async () => byTestId("unlock-choose-passkey")!.click())
+        await flush()
+        expect(h.assign).toHaveBeenCalledWith("/enter?choose=1&avoid=spare")
+      } finally {
+        Object.defineProperty(navigator, "userAgent", ua)
+      }
+    })
+
     it("Unlock with passkey still asks for the session's own key", async () => {
       seedWallet(true)
       h.wallet = new FakeWallet()

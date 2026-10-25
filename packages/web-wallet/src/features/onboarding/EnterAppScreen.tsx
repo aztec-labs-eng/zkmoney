@@ -531,14 +531,15 @@ export function EnterAppScreen() {
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the
-   * destination come along, and `strict=1` when only that tag may name the claim; the chooser flag
-   * does not, so the reloaded document opens from the cached key instead of asking for another
-   * passkey.
+   * destination come along, and `strict=1` when only that tag may name the claim; the chooser and
+   * `pick` flags do not, so the reloaded document opens from the cached key instead of asking for
+   * another passkey.
    */
   const enterAgain = (entry: { tag: string; strict: boolean; named?: string }) => {
     const carried = new URLSearchParams(params)
     carried.delete("choose")
     carried.delete("avoid")
+    carried.delete("pick")
     carried.delete("next")
     if (entry.tag) carried.set("handle", entry.tag)
     else carried.delete("handle")

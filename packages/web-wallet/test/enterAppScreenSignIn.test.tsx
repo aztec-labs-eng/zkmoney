@@ -1115,6 +1115,20 @@ describe("the key choice", () => {
     expect(h.enterWithPasskey).not.toHaveBeenCalled()
     expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
   })
+
+  it("a ?pick entry that switched accounts reloads without pick, so the next document enters from the cache", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
+    await walletStorage.commitItem("webwallet.storageId", "storage-a")
+    rememberWallet(true)
+    await render("/enter?pick=cred-alice")
+    h.enterWithPasskey.mockImplementationOnce(async () => {
+      await walletStorage.commitItem("webwallet.storageId", "storage-b")
+      return named()
+    })
+    await choose("row-key", "Backup passkey")
+    expect(assign).toHaveBeenCalledWith("/enter?handle=alice&strict=1")
+  })
 })
 
 describe("the accounts from earlier rollups", () => {
