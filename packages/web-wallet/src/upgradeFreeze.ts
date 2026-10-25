@@ -1,7 +1,7 @@
 import { dependencies } from "../package.json"
 
 // 30 minutes before the v6 payload.
-export const FREEZE_AT = Date.UTC(2026, 9, 26, 8)
+export const FREEZE_AT = Date.UTC(2026, 9, 26, 7, 30)
 // A poll, not one long timer: timers fire late after sleep.
 const CHECK_MS = 15_000
 
