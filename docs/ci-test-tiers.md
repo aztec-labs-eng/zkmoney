@@ -43,6 +43,10 @@ Only web E2E changes between tiers. Package tasks, Postgres, SDK sandbox, FPC, m
 
 The canaries are the manifest entries marked `canary`: `onboarding-claim` and `bridge-deposit`. Together with the stack bring-up and preflight they exercise account creation, the backend services, the L1 bridge and the relayers.
 
+![A PR without ci-full runs the canaries plus its changed suites unless its diff reaches every suite; other events run all 30](ci-test-tiers/tiers.png)
+
+[Edit the diagram](ci-test-tiers/tiers.excalidraw).
+
 ### Diff-scoped suites
 
 `packages/e2e-harness/src/ci-matrix.mjs` maps a changed file to a suite by identity: a changed spec selects its own suite. A changed ordinary spec joins the smoke stack. A changed expiry spec selects the whole ordered expiry group, because those suites share chain time. A changed migration spec selects the migration job. This is not domain routing. No product source file maps to a suite.
