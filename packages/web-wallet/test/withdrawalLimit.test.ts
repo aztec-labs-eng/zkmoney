@@ -52,10 +52,11 @@ describe("assertWithinWithdrawalLimit", () => {
 })
 
 describe("sendLimitError", () => {
-  it("admits $5,000 and refuses one atomic unit more", () => {
-    expect(sendLimitError(LIMIT)).toBeUndefined()
-    expect(sendLimitError(LIMIT + 1n)).toBe("Over the $5,000 limit per send")
-    expect(sendLimitError(parseUnits("5000", 6) + 1n, 6)).toBe("Over the $5,000 limit per send")
+  it(`admits ${LIMIT_USD} and refuses one atomic unit more`, () => {
+    const over = `Over the ${LIMIT_USD} limit per send`
+    expect(sendLimitError(LIMIT_ATOMIC)).toBeUndefined()
+    expect(sendLimitError(LIMIT_ATOMIC + 1n)).toBe(over)
+    expect(sendLimitError(parseUnits(String(LIMIT), 6) + 1n, 6)).toBe(over)
   })
 })
 
