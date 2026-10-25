@@ -222,7 +222,7 @@ account "Claim to an external wallet" beside signup whenever the escrow still ho
 source `paylink` and the opaque link identity, so the tracker walks it to `done` and
 reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
 
-A claim to Ethereum spends the whole escrow, so both L1 routes count the escrow amount against the per-withdrawal limit of USD 2,500, fees included: the account holder's `claimLinkToL1` and the visitor's `cashOutLink`. A link above the limit cannot be claimed to Ethereum, because the amount is fixed and the wallet does not split it. `ClaimToL1Modal` shows the reason and keeps Claim, email verification and Confirm disabled. Both gateways refuse the link again before they record or burn anything. Claiming the link into a zk.money account has no such limit, and creating a link has none either.
+A claim to Ethereum spends the whole escrow, so both L1 routes count the escrow amount against the per-withdrawal limit of USD 5,000, fees included: the account holder's `claimLinkToL1` and the visitor's `cashOutLink`. A link above the limit cannot be claimed to Ethereum, because the amount is fixed and the wallet does not split it. `ClaimToL1Modal` shows the reason and keeps Claim, email verification and Confirm disabled. Both gateways refuse the link again before they record or burn anything. Claiming the link into a zk.money account has no such limit, and creating a link has none either.
 
 Email refunds similarly take `(sender, authwit_nonce)` under
 `#[authorize_once("sender", "authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the

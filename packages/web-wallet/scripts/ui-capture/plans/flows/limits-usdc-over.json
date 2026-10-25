@@ -33,7 +33,7 @@
     {
       "action": "fill",
       "selector": ".ww-fund__amount input",
-      "value": "2499.76"
+      "value": "4999.76"
     },
     {
       "action": "waitFor",
@@ -57,7 +57,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-fund__amount input[value=\"2499.75\"]"
+      "selector": ".ww-fund__amount input[value=\"4999.75\"]"
     },
     {
       "action": "waitFor",

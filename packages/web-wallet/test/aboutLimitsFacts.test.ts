@@ -18,9 +18,9 @@ const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 describe("productLimitFacts", () => {
   it("states the published maximum for each operation", () => {
     expect(productLimitFacts()).toEqual({
-      deposit: { maximumUsd: "2500" },
-      withdrawal: { maximumUsd: "2500" },
-      send: { maximumUsd: "2500" },
+      deposit: { maximumUsd: "5000" },
+      withdrawal: { maximumUsd: "5000" },
+      send: { maximumUsd: "5000" },
     })
   })
 })

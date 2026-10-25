@@ -12,7 +12,7 @@ export function usdFigureGrouped(display: string): string {
   return grouped.startsWith("<") ? `<$${grouped.slice(1)}` : `$${grouped}`
 }
 
-/** `$2,500`: the published per-operation limit. */
+/** `$5,000`: the published per-operation limit. */
 export function formatPublicLimit(): string {
   return usdFigureGrouped(String(PUBLIC_TX_LIMIT_USD))
 }

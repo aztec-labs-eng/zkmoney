@@ -326,7 +326,7 @@ describe("the sheet's per-deposit limit", () => {
   it("states the limit on one line, with its details a tap away", async () => {
     await render({})
     const line = container.querySelector('[data-testid="deposit-terms-maximum"]')!
-    expect(line.textContent).toBe("Deposit limit: $2,500 incl. fees")
+    expect(line.textContent).toBe("Deposit limit: $5,000 incl. fees")
     const info = line.querySelector('[data-testid="about-limits-link"]')!
     expect(info.getAttribute("aria-label")).toBe("About the deposit limit")
   })
@@ -344,7 +344,7 @@ describe("the sheet's per-deposit limit", () => {
   it("states the limit before the address exists, and explains it without an account", async () => {
     await render({ address: undefined, token: undefined, chainId: undefined })
     expect(container.querySelector('[data-testid="deposit-terms-maximum"]')?.textContent).toBe(
-      "Deposit limit: $2,500 incl. fees",
+      "Deposit limit: $5,000 incl. fees",
     )
     await openLimit()
     // No claim yet: no account to read an allowance for, and the address will come from the active
@@ -359,18 +359,18 @@ describe("the sheet's per-deposit limit", () => {
     expect(sheet()?.dataset.capacity).not.toBe("active")
   })
 
-  it("offers an ask of exactly $2,500", async () => {
-    await render({ total: dai(2500) })
+  it("offers an ask of exactly $5,000", async () => {
+    await render({ total: dai(5000) })
     expect(overLimit("address-row")).toBe("")
     expect(overLimit("pay-block")).toBe("")
   })
 
-  it("holds copy and payment for an ask over $2,500, the whole ask counted", async () => {
+  it("holds copy and payment for an ask over $5,000, the whole ask counted", async () => {
     // Part has arrived, so the pay block asks only the rest; the limit still counts the whole ask.
-    await render({ total: dai(2500) + 1n, floor: dai(2500), received: dai(1000) })
+    await render({ total: dai(5000) + 1n, floor: dai(5000), received: dai(1000) })
     expect(overLimit("address-row")).toBe("public")
     expect(overLimit("pay-block")).toBe("public")
-    expect(payBlock()?.getAttribute("data-total")).toBe(String(dai(1500) + 1n))
+    expect(payBlock()?.getAttribute("data-total")).toBe(String(dai(4000) + 1n))
   })
 })
 

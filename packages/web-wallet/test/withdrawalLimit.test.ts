@@ -10,19 +10,19 @@ import {
   withdrawalMaxAtomic,
 } from "../src/features/limits/withdrawalLimit"
 
-const LIMIT = parseUnits("2500", 18)
+const LIMIT = parseUnits("5000", 18)
 /** The source portal's `TX_AMOUNT_CAP()`, as the oxide deployments set it. */
 const CAP = parseUnits("5166", 18)
 
 describe("withdrawalLimitProblem", () => {
-  it("admits a burn of exactly $2,500 and refuses one atomic unit more", () => {
+  it("admits a burn of exactly $5,000 and refuses one atomic unit more", () => {
     expect(withdrawalLimitProblem(LIMIT, CAP)).toBeUndefined()
     expect(withdrawalLimitProblem(LIMIT + 1n, CAP)).toBe("public")
   })
 
   it("counts in the token's own units", () => {
-    expect(withdrawalLimitProblem(parseUnits("2500", 6), CAP, 6)).toBeUndefined()
-    expect(withdrawalLimitProblem(parseUnits("2500", 6) + 1n, CAP, 6)).toBe("public")
+    expect(withdrawalLimitProblem(parseUnits("5000", 6), CAP, 6)).toBeUndefined()
+    expect(withdrawalLimitProblem(parseUnits("5000", 6) + 1n, CAP, 6)).toBe("public")
   })
 
   it("refuses a burn over a portal cap below the published limit as the network's", () => {
@@ -35,10 +35,10 @@ describe("assertWithinWithdrawalLimit", () => {
   it("throws the refusal for the subject over the limit, and nothing within it", () => {
     expect(() => assertWithinWithdrawalLimit(LIMIT, CAP)).not.toThrow()
     expect(() => assertWithinWithdrawalLimit(LIMIT + 1n, CAP)).toThrow(
-      "This withdrawal is over the $2,500 limit, fees included.",
+      "This withdrawal is over the $5,000 limit, fees included.",
     )
     expect(() => assertWithinWithdrawalLimit(LIMIT + 1n, CAP, "link")).toThrow(
-      "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+      "This link holds more than the $5,000 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
     )
   })
 

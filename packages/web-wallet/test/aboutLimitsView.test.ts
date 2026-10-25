@@ -15,9 +15,9 @@ const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}` }
 
 const product: ProductLimitFacts = {
-  deposit: { maximumUsd: "2500" },
-  withdrawal: { maximumUsd: "2500" },
-  send: { maximumUsd: "2500" },
+  deposit: { maximumUsd: "5000" },
+  withdrawal: { maximumUsd: "5000" },
+  send: { maximumUsd: "5000" },
 }
 
 const dai: CapacityObservation = {
@@ -86,9 +86,9 @@ describe("aboutLimitsView per-transaction maximum", () => {
   it("states each supplied maximum, the fees inside it and the nominal valuation", () => {
     const { operation } = view({})
     expect(operation.state).toBe("known")
-    expect(row(operation, copy.LIMIT_ROW.send)).toBe("$2,500")
-    expect(row(operation, copy.LIMIT_ROW.deposit)).toBe("$2,500")
-    expect(row(operation, copy.LIMIT_ROW.withdrawal)).toBe("$2,500")
+    expect(row(operation, copy.LIMIT_ROW.send)).toBe("$5,000")
+    expect(row(operation, copy.LIMIT_ROW.deposit)).toBe("$5,000")
+    expect(row(operation, copy.LIMIT_ROW.withdrawal)).toBe("$5,000")
     expect(operation.notes).toContain(copy.LIMIT_NOTE)
   })
 
@@ -99,7 +99,7 @@ describe("aboutLimitsView per-transaction maximum", () => {
     expect(partial.notes).toContain(copy.LIMIT_NOTE)
 
     const malformed = view({
-      product: { deposit: { maximumUsd: "2,500" } },
+      product: { deposit: { maximumUsd: "5,000" } },
     })
     expect(malformed.operation.state).toBe("unknown")
     expect(row(malformed.operation, copy.LIMIT_ROW.deposit)).toBe(copy.UNAVAILABLE)

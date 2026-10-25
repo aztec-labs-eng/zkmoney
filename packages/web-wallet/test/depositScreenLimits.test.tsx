@@ -247,19 +247,19 @@ describe("DepositScreen limits in the address sheet", () => {
     await render()
     await openSheet()
 
-    expect(limits()?.textContent).toBe("Limits and feesUp to $2,500 right now")
+    expect(limits()?.textContent).toBe("Limits and feesUp to $5,000 right now")
     // The address comes first, then its limit.
     const address = byTestId("deposit-address")!
     expect(
       address.compareDocumentPosition(limits()!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     await openDrawer()
-    expect(limitNow()).toBe("$2,500 incl. fees")
+    expect(limitNow()).toBe("$5,000 incl. fees")
     const details = await openLimit()
     expect(details.textContent).toContain(copy.LIMIT_NOTE)
-    expect(maxSend(details)).toBe("2,500 TEST")
+    expect(maxSend(details)).toBe("5,000 TEST")
     // Net of the current 0.25 sweep fee.
-    expect(maxCredit(details)).toBe("2,499.75 TEST")
+    expect(maxCredit(details)).toBe("4,999.75 TEST")
   })
 
   it("puts the limits right under the QR code, and hands focus back to the drawer", async () => {
@@ -276,7 +276,7 @@ describe("DepositScreen limits in the address sheet", () => {
     const info = limits()!.querySelector<HTMLButtonElement>("[data-testid='about-limits-link']")!
     info.focus()
     const details = await openLimit()
-    expect(maxSend(details)).toBe("2,500 TEST")
+    expect(maxSend(details)).toBe("5,000 TEST")
     await closeLimit()
     expect(aboutLimits()).toBeNull()
     expect(document.activeElement).toBe(info)
@@ -297,7 +297,7 @@ describe("DepositScreen limits in the address sheet", () => {
     await render()
     await openSheet()
 
-    expect(limits()?.textContent).toContain("$2,500")
+    expect(limits()?.textContent).toContain("$5,000")
     expect(copyButton()?.disabled).toBe(true)
     expect(document.querySelector("[aria-label='Deposit address QR code']")).toBeNull()
     await openDrawer()
@@ -318,7 +318,7 @@ describe("DepositScreen limits in the address sheet", () => {
     )
     expect(byTestId("deposit-fee")?.textContent).toContain("0.25 DAI")
     const details = await openLimit()
-    expect(maxSend(details)).toBe("2,500 USDC")
+    expect(maxSend(details)).toBe("5,000 USDC")
     // The swap sets the DAI credited, so no credit is stated.
     expect(maxCredit(details)).toBe(copy.UNAVAILABLE)
     expect(details.textContent).toContain(copy.swapCreditNote("USDC", "DAI"))
@@ -331,7 +331,7 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet()
       await openDrawer()
       expect(capacityNote()).toBeNull()
-      expect(limitNow()).toBe("$2,500 incl. fees")
+      expect(limitNow()).toBe("$5,000 incl. fees")
       await act(async () => byTestId("about-capacity-link")!.click())
       for (let i = 0; i < 3; i++) await act(async () => {})
       const capacitySection = aboutLimits()!.querySelector<HTMLElement>(
@@ -419,7 +419,7 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet("USDC")
       await openDrawer()
       // No figure fits a swap; the reason is in the capacity details, not on the sheet.
-      expect(limitNow()).toBe("$2,500 incl. fees")
+      expect(limitNow()).toBe("$5,000 incl. fees")
       await act(async () => byTestId("about-capacity-link")!.click())
       for (let i = 0; i < 3; i++) await act(async () => {})
       expect(
@@ -433,7 +433,7 @@ describe("DepositScreen limits in the address sheet", () => {
       fee: "0.1",
       token: ROW_USDC,
       sweepFeeAtomic: 100_000n,
-      txAmountCap: 2_583n * 10n ** 6n,
+      txAmountCap: 5_166n * 10n ** 6n,
     }
     const sheet = () => document.querySelector("dialog[aria-label='Deposit address']")!
 
@@ -453,7 +453,7 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(byTestId("deposit-swap-note")).toBeNull()
       expect(sheet().textContent).not.toContain("DAI")
       const details = await openLimit()
-      expect(maxCredit(details)).toBe("2,499.9 USDC")
+      expect(maxCredit(details)).toBe("4,999.9 USDC")
       // Nothing says a USDC deposit is converted.
       expect(details.textContent).toContain(copy.LIMIT_NOTE)
       expect(details.textContent).not.toContain("converted")

@@ -17,7 +17,7 @@ export const FAKE_ACTIVE_KEY: PortalCapacityKey = {
 
 export interface FakeCapacity {
   availableAtomic: bigint
-  /** The bucket's ceiling; 50,000 tokens unless a test sets it. */
+  /** The bucket's ceiling; 100,000 tokens unless a test sets it. */
   globalLimitAtomic?: bigint
   readFails?: boolean
   keyFails?: boolean
@@ -55,7 +55,7 @@ export function fakeCapacityStore(capacity: FakeCapacity) {
               blockNumber: block,
               blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
               rateAtomicPerSecond: 10n ** 18n,
-              globalLimitAtomic: capacity.globalLimitAtomic ?? 50_000n * 10n ** 18n,
+              globalLimitAtomic: capacity.globalLimitAtomic ?? 100_000n * 10n ** 18n,
               availableAtomic: capacity.availableAtomic,
               txAmountCapAtomic: 5166n * 10n ** 18n,
             }

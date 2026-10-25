@@ -581,7 +581,7 @@ describe("unsweepableCopy", () => {
       const text = copy({ amount: "8400", fee: ONE_DAI, tokenSymbol })
       expect(text).not.toMatch(/5[,.]?166/)
       expect(text).not.toMatch(/\b(minute|hour|refill|later)\b/i)
-      expect(text).toContain("Each deposit is limited to $2,500 sent, including fees.")
+      expect(text).toContain("Each deposit is limited to $5,000 sent, including fees.")
       expect(text).toContain(`The limit counts 1 ${tokenSymbol} as $1.`)
     }
   })

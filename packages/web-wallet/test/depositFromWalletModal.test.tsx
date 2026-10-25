@@ -378,7 +378,7 @@ describe("DepositFromWalletModal", () => {
   it("opens a capacity reason's details on capacity", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     capacity.availableAtomic = 500n * DAI
-    balance.current = holds("5000")
+    balance.current = holds("10000")
     await render("0.5")
     await type("2000")
     const panel = byTestId("funding-capacity-panel")!
@@ -414,10 +414,10 @@ describe("DepositFromWalletModal", () => {
   })
 
   it("caps MAX at the published limit", async () => {
-    balance.current = holds("5000")
+    balance.current = holds("10000")
     await render("0.5")
     await act(async () => button("MAX").click())
-    expect(container.querySelector("input")!.value).toBe("2499.5")
+    expect(container.querySelector("input")!.value).toBe("4999.5")
   })
 
   it("offers no MAX when the balance does not cover the fee", async () => {
@@ -472,26 +472,26 @@ describe("DepositFromWalletModal", () => {
     await render("0.5")
     const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
     // The typed amount is what lands; the limit names the send it is checked on.
-    expect(limits).toBe("Min $1 · Max sent: $2,500 incl. fees")
+    expect(limits).toBe("Min $1 · Max sent: $5,000 incl. fees")
     expect(container.textContent).toContain("Amount to receive")
     for (const label of ["You send", "Fee", "You receive"]) {
       expect(container.textContent).toContain(label)
     }
   })
 
-  it("counts the gross send, fee included, against the $2,500 limit and offers the largest amount that fits", async () => {
-    balance.current = holds("5000")
+  it("counts the gross send, fee included, against the $5,000 limit and offers the largest amount that fits", async () => {
+    balance.current = holds("10000")
     await render("0.5")
-    await type("2499.5")
+    await type("4999.5")
     expect(button("Deposit funds").disabled).toBe(false)
-    expect(container.textContent).toContain("You send2,500 DAI")
+    expect(container.textContent).toContain("You send5,000 DAI")
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
 
-    await type("2499.51")
+    await type("4999.51")
     expect(button("Deposit funds").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
     expect(notice.getAttribute("role")).toBe("alert")
-    expect(notice.textContent).toContain("Over the $2,500 limit")
+    expect(notice.textContent).toContain("Over the $5,000 limit")
     // Said once: the field keeps its figure instead of repeating the reason.
     expect(container.querySelector(".ww-fund__amount small")!.textContent).not.toMatch(
       /limit|maximum/i,
@@ -501,14 +501,14 @@ describe("DepositFromWalletModal", () => {
     expect(container.textContent).toContain("You receive--")
 
     // The correction is the user's choice, never applied on its own.
-    expect(container.querySelector("input")!.value).toBe("2499.51")
-    await act(async () => button("Use maximum ($2,499.50)").click())
-    expect(container.querySelector("input")!.value).toBe("2499.5")
+    expect(container.querySelector("input")!.value).toBe("4999.51")
+    await act(async () => button("Use maximum ($4,999.50)").click())
+    expect(container.querySelector("input")!.value).toBe("4999.5")
     expect(button("Deposit funds").disabled).toBe(false)
   })
 
   it("never shows the internal settlement ceiling as a deposit limit", async () => {
-    balance.current = holds("5000")
+    balance.current = holds("10000")
     await render("0.5")
     await type(formatUnits(TX_AMOUNT_CAP + 10n ** 18n, 18))
     expect(button("Deposit funds").disabled).toBe(true)
@@ -535,7 +535,7 @@ describe("DepositFromWalletModal", () => {
   it("refuses to send a token it cannot value against the limit", async () => {
     await render("0.5", token, null)
     expect(container.querySelector('[data-testid="limit-notice"]')!.textContent).toContain(
-      "can't be checked against the $2,500 limit",
+      "can't be checked against the $5,000 limit",
     )
     await type("5")
     expect(button("Deposit funds").disabled).toBe(true)
@@ -545,12 +545,12 @@ describe("DepositFromWalletModal", () => {
     const usdcToken = tokenOption("USDC", MAINNET_USDC, 6, MAINNET_DAI)
     balance.current = undefined
     await render("0.5", usdcToken)
-    await type("2499.5")
+    await type("4999.5")
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
     expect(container.textContent).toContain("USDC is swapped to DAI at the market rate")
     // The row takes its fee in DAI, as the deposit screen states it.
     expect(byTestId("fund-fee")?.textContent).toBe("0.50 DAI")
-    await type("2499.51")
+    await type("4999.51")
     expect(container.querySelector('[data-testid="limit-notice"]')).not.toBeNull()
   })
 
@@ -630,7 +630,7 @@ describe("DepositFromWalletModal", () => {
 
 describe("DepositFromWalletModal shared capacity", () => {
   beforeEach(() => {
-    balance.current = holds("5000")
+    balance.current = holds("10000")
   })
 
   it("blocks 2,000 against 500 of capacity: the reason sits by the action and nothing is requested", async () => {
@@ -918,7 +918,7 @@ describe.each([
     /can't be checked|could not be checked|Checking capacity|Fits the current capacity/
 
   beforeEach(() => {
-    balance.current = holdsStable("5000")
+    balance.current = holdsStable("10000")
   })
 
   async function reviewAndConfirm(feeDisplay = "0.5") {
@@ -1040,12 +1040,12 @@ describe.each([
     expect(onFeeChanged).toHaveBeenCalledOnce()
   })
 
-  it("keeps the $2,500 limit, the balance and screening", async () => {
+  it("keeps the $5,000 limit, the balance and screening", async () => {
     await render("0.5", pick)
-    await type("2499.51")
+    await type("4999.51")
     expect(button("Deposit funds").disabled).toBe(true)
-    expect(byTestId("limit-notice")!.textContent).toContain("Over the $2,500 limit")
-    await type("2499.5")
+    expect(byTestId("limit-notice")!.textContent).toContain("Over the $5,000 limit")
+    await type("4999.5")
     expect(button("Deposit funds").disabled).toBe(false)
 
     balance.current = holdsStable("2")
@@ -1054,7 +1054,7 @@ describe.each([
     expect(button("Deposit funds").disabled).toBe(true)
     expect(container.textContent).toContain("Not enough funds")
 
-    balance.current = holdsStable("5000")
+    balance.current = holdsStable("10000")
     screening.cleared = false
     await render("0.5", pick)
     await type("2")

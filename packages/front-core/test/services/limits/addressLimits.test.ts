@@ -21,7 +21,7 @@ import {
 
 const dai = (v: string) => parseUnits(v, 18)
 const usdc = (v: string) => parseUnits(v, 6)
-/** Four tokens to the dollar: the published limit (10,000 tokens) then sits above the ceiling. */
+/** Four tokens to the dollar: the published limit (20,000 tokens) then sits above the ceiling. */
 const QUARTER_USD: UsdValuation = {
   source: "test",
   usdPerToken: { numerator: 1n, denominator: 4n },
@@ -97,7 +97,7 @@ describe("amount basis per route", () => {
 describe("maximum send amount", () => {
   it("is the published limit for the settlement token at the nominal rate", () => {
     const route = { kind: "deposit", decimals: 18, swap: false, feeAtomic: FEE, ...cap } as const
-    expect(maximumSendAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("2500"))
+    expect(maximumSendAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("5000"))
   })
 
   it("cannot be established for the settlement token before the portal's cap is read", () => {
@@ -107,7 +107,7 @@ describe("maximum send amount", () => {
 
   it("is the published limit for a 6-decimal swapped token", () => {
     const route = { kind: "deposit", decimals: 6, swap: true } as const
-    expect(maximumSendAtomic(route, NOMINAL_USD_VALUATION)).toBe(usdc("2500"))
+    expect(maximumSendAtomic(route, NOMINAL_USD_VALUATION)).toBe(usdc("5000"))
   })
 
   it("cannot be established without a valuation", () => {
@@ -134,19 +134,19 @@ describe("maximum send amount", () => {
 
   it("applies only the published limit to a swapped token", () => {
     const route = { kind: "deposit", decimals: 6, swap: true } as const
-    expect(maximumSendAtomic(route, QUARTER_USD)).toBe(usdc("10000"))
+    expect(maximumSendAtomic(route, QUARTER_USD)).toBe(usdc("20000"))
   })
 })
 
 describe("maximum credit", () => {
   it("is the maximum send less the current deposit fee on the settlement token", () => {
     const route = { kind: "deposit", decimals: 18, swap: false, feeAtomic: FEE, ...cap } as const
-    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("2499.65"))
+    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("4999.65"))
   })
 
   it("is the maximum send less the fee on an open request", () => {
     const route = { kind: "open-request", decimals: 18, feeAtomic: FEE, ...cap } as const
-    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("2499.65"))
+    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("4999.65"))
   })
 
   it("nets a registration's schedule fee", () => {
@@ -156,7 +156,7 @@ describe("maximum credit", () => {
       scheduleFeeAtomic: dai("5"),
       ...cap,
     } as const
-    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("2495"))
+    expect(maximumCreditAtomic(route, NOMINAL_USD_VALUATION)).toBe(dai("4995"))
   })
 
   it("is unknown for a swapped token, whose credit the swap sets", () => {
@@ -179,24 +179,24 @@ describe("fixed amount limits", () => {
   const request = (requested: bigint, decimals = 18, feeAtomic = FEE) =>
     ({ kind: "fixed-request", decimals, requestedAtomic: requested, feeAtomic, ...cap } as const)
 
-  it("accepts a request whose send, fee included, is exactly $2,500", () => {
-    const limits = fixedAmountLimits(request(dai("2499.65")), NOMINAL_USD_VALUATION)
+  it("accepts a request whose send, fee included, is exactly $5,000", () => {
+    const limits = fixedAmountLimits(request(dai("4999.65")), NOMINAL_USD_VALUATION)
     expect(limits).toEqual({ publicLimit: "within", protocolCeiling: "within" })
   })
 
   it("refuses one base unit more", () => {
-    const limits = fixedAmountLimits(request(dai("2499.65") + 1n), NOMINAL_USD_VALUATION)
+    const limits = fixedAmountLimits(request(dai("4999.65") + 1n), NOMINAL_USD_VALUATION)
     expect(limits?.publicLimit).toBe("over")
     expect(limits?.over).toBe("public")
   })
 
   it("draws the same line for a 6-decimal token", () => {
     const fee = usdc("0.35")
-    expect(fixedAmountLimits(request(usdc("2499.65"), 6, fee), NOMINAL_USD_VALUATION)?.over).toBe(
+    expect(fixedAmountLimits(request(usdc("4999.65"), 6, fee), NOMINAL_USD_VALUATION)?.over).toBe(
       undefined,
     )
     expect(
-      fixedAmountLimits(request(usdc("2499.65") + 1n, 6, fee), NOMINAL_USD_VALUATION)?.over,
+      fixedAmountLimits(request(usdc("4999.65") + 1n, 6, fee), NOMINAL_USD_VALUATION)?.over,
     ).toBe("public")
   })
 
@@ -242,10 +242,10 @@ describe("fixed amount limits", () => {
         scheduleFeeAtomic: dai("5"),
         ...cap,
       } as const)
-    expect(fixedAmountLimits(registration(dai("2500")), NOMINAL_USD_VALUATION)?.over).toBe(
+    expect(fixedAmountLimits(registration(dai("5000")), NOMINAL_USD_VALUATION)?.over).toBe(
       undefined,
     )
-    expect(fixedAmountLimits(registration(dai("2500") + 1n), NOMINAL_USD_VALUATION)?.over).toBe(
+    expect(fixedAmountLimits(registration(dai("5000") + 1n), NOMINAL_USD_VALUATION)?.over).toBe(
       "public",
     )
   })
@@ -267,7 +267,7 @@ describe("maximum send for current capacity", () => {
   })
 
   it("never exceeds the per-deposit maximum", () => {
-    expect(maximumSendForCapacity(deposit, dai("50000"), NOMINAL_USD_VALUATION)).toBe(dai("2500"))
+    expect(maximumSendForCapacity(deposit, dai("100000"), NOMINAL_USD_VALUATION)).toBe(dai("5000"))
   })
 
   it("adds a registration's schedule fee", () => {
@@ -304,7 +304,7 @@ describe("address share decision", () => {
       blockNumber: 1n,
       blockTimestamp: 1n,
       rateAtomicPerSecond: 0n,
-      globalLimitAtomic: dai("50000"),
+      globalLimitAtomic: dai("100000"),
       availableAtomic: 0n,
       txAmountCapAtomic: TX_AMOUNT_CAP,
     },

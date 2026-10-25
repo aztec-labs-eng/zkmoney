@@ -555,9 +555,9 @@ describe("WithdrawFreshModal", () => {
   })
 
   describe("the per-withdrawal limit", () => {
-    // The burn, gas share and floor included, is one withdrawal of at most $2,500.
+    // The burn, gas share and floor included, is one withdrawal of at most $5,000.
     const notice = () => container.querySelector('[data-testid="limit-notice"]')?.textContent
-    const OVER = "Over the $2,500 limit"
+    const OVER = "Over the $5,000 limit"
     const rerender = async () => {
       await click("$10")
       await click("$5")
@@ -573,21 +573,21 @@ describe("WithdrawFreshModal", () => {
 
     it("names the limit per withdrawal beside the amount, with its explanation", async () => {
       const line = container.querySelector('[data-testid="operation-limits"]')!
-      expect(line.textContent).toBe("Min $1 · Max per withdrawal: $2,500 incl. fees")
+      expect(line.textContent).toBe("Min $1 · Max per withdrawal: $5,000 incl. fees")
       const info = line.querySelector('[data-testid="about-limits-link"]')!
       expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
     })
 
     it.each([
-      ["DAI", "DAI_GAS", "2494.6"],
-      ["USDC", "USDC", "2494.65"],
+      ["DAI", "DAI_GAS", "4994.6"],
+      ["USDC", "USDC", "4994.65"],
     ] as const)(
-      "MAX on a large balance stops the %s burn, gas share and floor included, at $2,500",
+      "MAX on a large balance stops the %s burn, gas share and floor included, at $5,000",
       async (asset, route, max) => {
         await pick(asset)
         await click("MAX")
         expect(input().value).toBe(max)
-        expect(amountsOf(route).at(-1)).toBe(parseUnits("2500", 18))
+        expect(amountsOf(route).at(-1)).toBe(parseUnits("5000", 18))
         expect(notice()).toBeUndefined()
         await click("Review")
         await click("Withdraw privately")
@@ -595,40 +595,40 @@ describe("WithdrawFreshModal", () => {
       },
     )
 
-    it("takes a burn of exactly $2,500 and refuses one cent more, offering the maximum", async () => {
-      await type("2494.6")
+    it("takes a burn of exactly $5,000 and refuses one cent more, offering the maximum", async () => {
+      await type("4994.6")
       expect(notice()).toBeUndefined()
       expect(button("Review").disabled).toBe(false)
 
-      await type("2494.61")
+      await type("4994.61")
       expect(notice()).toContain(OVER)
       expect(button("Review").disabled).toBe(true)
-      await click("Use maximum ($2,494.60)")
-      expect(input().value).toBe("2494.6")
+      await click("Use maximum ($4,994.60)")
+      expect(input().value).toBe("4994.6")
       expect(button("Review").disabled).toBe(false)
     })
 
     it("keeps MAX within the limit as the floor moves, and flags a typed amount it pushes over", async () => {
       await pick("USDC")
       await click("MAX")
-      expect(input().value).toBe("2494.65")
+      expect(input().value).toBe("4994.65")
       routes.USDC.floor = parseUnits("0.5", 18)
       await rerender()
-      expect(input().value).toBe("2494.5")
+      expect(input().value).toBe("4994.5")
       expect(notice()).toBeUndefined()
 
       // A typed amount, not MAX: the field must change for the edit to register.
-      await type("2494")
-      await type("2494.5")
+      await type("4994")
+      await type("4994.5")
       routes.USDC.floor = parseUnits("0.6", 18)
       await rerender()
-      expect(input().value).toBe("2494.5")
+      expect(input().value).toBe("4994.5")
       expect(notice()).toContain(OVER)
       expect(button("Review").disabled).toBe(true)
     })
 
     it("says a moved fee put the reviewed burn over the limit, and holds Confirm", async () => {
-      await type("2494.6")
+      await type("4994.6")
       await click("Review")
       routes.DAI_GAS.floor = parseUnits("0.5", 18)
       // The same sheet renders again, as it does when its quotes refresh.
@@ -639,7 +639,7 @@ describe("WithdrawFreshModal", () => {
           </ScreeningProvider>,
         ),
       )
-      expect(row("Send")).toBe("$2494.60")
+      expect(row("Send")).toBe("$4994.60")
       expect(notice()).toContain(OVER)
       expect(button("Withdraw privately").disabled).toBe(true)
     })
@@ -661,7 +661,7 @@ describe("WithdrawFreshModal", () => {
       }
 
       it("is blocked when its tip would put a typed amount's burn over the limit", async () => {
-        await type("2494.6")
+        await type("4994.6")
         await click("Review")
         const [, fasterOption] = await openSpeeds()
         expect(fasterOption!.disabled).toBe(true)
@@ -673,12 +673,12 @@ describe("WithdrawFreshModal", () => {
 
       it("keeps a maxed amount and refuses the tip that would put it over the limit", async () => {
         await click("MAX")
-        expect(input().value).toBe("2494.6")
+        expect(input().value).toBe("4994.6")
         await click("Review")
         const [, fasterOption] = await openSpeeds()
         expect(fasterOption!.disabled).toBe(true)
         expect(fasterOption!.textContent).toBe(`Faster${speedCopy.LIMIT_TIP_BLOCKED_COPY}`)
-        expect(row("Send")).toBe("$2494.60")
+        expect(row("Send")).toBe("$4994.60")
       })
     })
 
@@ -698,7 +698,7 @@ describe("WithdrawFreshModal", () => {
         }),
       }
       await mount(blocked)
-      await type("2494.6")
+      await type("4994.6")
       expect(container.textContent).toContain("Sanctioned address")
       expect(button("Review").disabled).toBe(true)
     })

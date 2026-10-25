@@ -266,8 +266,8 @@ describe("cashOutLink", () => {
   })
 
   // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
-  it("cashes out a link of exactly $2,500 and refuses one atomic unit more before burning or writing", async () => {
-    const LIMIT = parseUnits("2500", 18)
+  it("cashes out a link of exactly $5,000 and refuses one atomic unit more before burning or writing", async () => {
+    const LIMIT = parseUnits("5000", 18)
     const note = (amount: bigint) => ({ amount, tokenAddress: { toString: () => SOURCE.l2Token } })
     try {
       readPaylinkEscrowNote.mockResolvedValue(note(LIMIT))
@@ -278,7 +278,7 @@ describe("cashOutLink", () => {
 
       readPaylinkEscrowNote.mockResolvedValue(note(LIMIT + 1n))
       await expect(cashOutLink(deps(), "fragment-over-limit", RECIPIENT)).rejects.toThrow(
-        "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+        "This link holds more than the $5,000 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
       )
       expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
       expect(getWithdrawalStore().list()).toHaveLength(0)

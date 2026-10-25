@@ -71,8 +71,8 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
     decimals: 18,
     blockNumber: BigInt(Math.floor(Date.now() / 12_000)),
     blockTimestamp: BigInt(Math.floor(Date.now() / 1000) - skew),
-    rateAtomicPerSecond: (50_000n * DAI) / 86_400n,
-    globalLimitAtomic: 50_000n * DAI,
+    rateAtomicPerSecond: (100_000n * DAI) / 86_400n,
+    globalLimitAtomic: 100_000n * DAI,
     // A deposit's original portal (`?originFixture=`) reports its own amount, so it never looks like the active one.
     availableAtomic:
       key.portal.toLowerCase() === ORIGIN_PORTAL

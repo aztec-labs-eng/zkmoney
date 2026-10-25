@@ -120,9 +120,9 @@ afterEach(async () => {
 
 const facts: AboutLimitsFacts = {
   product: {
-    deposit: { maximumUsd: "2500" },
-    withdrawal: { maximumUsd: "2500" },
-    send: { maximumUsd: "2500" },
+    deposit: { maximumUsd: "5000" },
+    withdrawal: { maximumUsd: "5000" },
+    send: { maximumUsd: "5000" },
   },
   sponsorship: { state: "loading" },
 }
