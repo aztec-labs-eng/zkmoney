@@ -3259,8 +3259,11 @@
   font-size: 20px;
   line-height: 1;
 }
-/* A remembered account with more than one key: selected, its keys take Login's place. */
-.zkm-btn-reset.ww-account-row--selected {
+/* A remembered account with more than one key: selected, its keys take Login's place. Rounded like
+   the list, which clips it, and above the row separator and hover. */
+.ww-account-list .zkm-btn-reset.ww-account-row--selected,
+.ww-account-list .zkm-btn-reset.ww-account-row--selected:not(:disabled):hover {
+  border-radius: 12px;
   background: rgba(160, 0, 255, 0.1);
   box-shadow: inset 0 0 0 1.5px rgba(173, 51, 255, 0.75);
 }
