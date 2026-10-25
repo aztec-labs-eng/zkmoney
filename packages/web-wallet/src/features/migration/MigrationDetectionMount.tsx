@@ -43,6 +43,7 @@ import {
   type MetadataMigrationPhase,
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
+  paylinkRefundEligibility,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -178,6 +179,12 @@ function useProfileRepoint(): boolean {
 
 /** The new version signs this session in from its cached key, which only a persistent store keeps. */
 const reloadKeepsSession = () => walletStoreIsPersistent() && !!peekAuthService()?.keyCached()
+
+/** A frozen paylink the upgrade refunds: its escrow still holds funds. */
+function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean {
+  const { eligible, reason } = paylinkRefundEligibility(row, 0)
+  return eligible || reason === "within-window"
+}
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
   const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
@@ -1459,7 +1466,13 @@ export function MigrationDetectionMount() {
                   })
                 },
                 onArriving: (job) => followRun.current(job.tuple, false),
-                beforeApproval,
+                // Numbered over the whole queue: each run counts only its own approvals.
+                beforeApproval: () => {
+                  const { approved, total } = upgradeApprovals(
+                    jobs.map((job) => ({ record: job.controller.getSnapshot(), summary: job.summary })),
+                  )!
+                  return beforeApproval(approved, total, run.signal)
+                },
                 onEnd: (sent) => {
                   if (!sent)
                     throw new UpgradeStopped("Upgrade stopped before every source was sent")
@@ -1501,7 +1514,11 @@ export function MigrationDetectionMount() {
         try {
           await session.controller.load()
           setResumeSource(source)
-          const progress = { signal: run.signal, summary: quotedSummary, beforeApproval }
+          const progress = {
+            signal: run.signal,
+            summary: quotedSummary,
+            beforeApproval: (approved: number, total: number) => beforeApproval(approved, total, run.signal),
+          }
           const sent = !handsOff
             ? await runUserFlow(() => runMetadataMigration(session.controller, progress))
             : await runListedOperation(
@@ -1641,7 +1658,8 @@ export function MigrationDetectionMount() {
     )
   }
 
-  const balance = { main: heldMain, savings: heldSavings }
+  // Savings the upgrade already moved count too: the old holdings no longer show them.
+  const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   if (celebrate) {
     return (
@@ -1682,7 +1700,7 @@ export function MigrationDetectionMount() {
     // 3 until leaving is safe: the proofs, and any send that still needs this tab.
     if (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
       return preparing
-    if (movingClosed) return null
+    if (movingClosed && !requested) return null
     return (
       <UpgradeMoving
         moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
@@ -1707,6 +1725,7 @@ export function MigrationDetectionMount() {
       <UpgradeMoving
         moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
         steps={movingSteps(runPhase)}
+        waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
         onClose={() => {
           setFollowShown(false)
           setRequested(false)
@@ -1714,7 +1733,13 @@ export function MigrationDetectionMount() {
       />
     )
   }
-  if (metadataFlow && state === "offered" && !actionAsked && (flowStep || requested)) {
+  // A run cancelled on 3c is stopped, and goes back to 2 Sign for the approvals it has not saved.
+  if (
+    metadataFlow &&
+    (state === "offered" || (state === "stopped" && flowStep)) &&
+    !actionAsked &&
+    (flowStep || requested)
+  ) {
     const closeFlow = () => {
       choseFirst.current = false
       setFlowStep(undefined)
@@ -1725,8 +1750,10 @@ export function MigrationDetectionMount() {
       return (
         <UpgradeChoose
           balance={balance}
-          paylinks={residuals.some((r) =>
-            r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)),
+          paylinks={residuals.some(
+            (r) =>
+              r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)) ||
+              r.frozenLinks.some(escrowed),
           )}
           onUpgrade={() => setFlowStep("sign")}
           onWithdraw={() => {
@@ -1739,7 +1766,11 @@ export function MigrationDetectionMount() {
     return (
       <UpgradeSign
         balance={balance}
-        approvals={summary?.approvals ?? 1}
+        approvals={
+          state === "stopped" && flowApprovals
+            ? flowApprovals
+            : { approved: 0, total: summary?.approvals ?? 1 }
+        }
         disabled={busy || figurePending || sourceFollowed}
         confirming={flowStep === "confirm"}
         onConfirm={() => setFlowStep("confirm")}

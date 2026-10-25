@@ -178,8 +178,8 @@ function ApprovalSheet(props: {
 /** 2 and 2b. */
 export function UpgradeSign(props: {
   balance: UpgradeBalance
-  /** Passkey approvals the upgrade asks for. */
-  approvals: number
+  /** Passkey approvals the upgrade asks for, and how many a stopped run saved. */
+  approvals: { approved: number; total: number }
   /** 2b: the sheet before the first prompt. */
   confirming: boolean
   /** The figures are not read yet, or another flow runs. */
@@ -190,13 +190,18 @@ export function UpgradeSign(props: {
   onBack: () => void
 }) {
   const { balance, approvals } = props
-  const confirms = times(Math.max(approvals, 1))
+  const left = approvals.total - approvals.approved
+  const confirms = times(left)
   const next: [string, string, string][] = [
-    [
-      "Confirm",
-      `${capital(confirms)} with your passkey${approvals > 1 ? ", once per transaction" : ""}`,
-      "violet",
-    ],
+    ...(left > 0
+      ? [
+          [
+            "Confirm",
+            `${capital(confirms)} with your passkey${left > 1 ? ", once per transaction" : ""}`,
+            "violet",
+          ] as [string, string, string],
+        ]
+      : []),
     ["Prepare", "About 3 min. Keep zk.money open", "amber"],
     ["Move", "About 2 min. Safe to close the app", "green"],
   ]
@@ -206,13 +211,17 @@ export function UpgradeSign(props: {
       hero={glyphs.sign}
       eyebrow={step(1)}
       title="Approve the move"
-      lead={`Approve moving your funds to the new zk.money. You confirm ${confirms} with your passkey, then we do the rest.`}
+      lead={
+        left > 0
+          ? `Approve moving your funds to the new zk.money. You confirm ${confirms} with your passkey, then we do the rest.`
+          : "Approve moving your funds to the new zk.money. We do the rest."
+      }
       footer={
         <>
           <Primary
-            title="Confirm with passkey"
+            title={left > 0 ? "Confirm with passkey" : "Upgrade now"}
             disabled={props.disabled}
-            onClick={props.onConfirm}
+            onClick={left > 0 ? props.onConfirm : props.onSign}
           />
           <Tertiary onClick={props.onBack}>Back</Tertiary>
         </>
@@ -220,8 +229,8 @@ export function UpgradeSign(props: {
       overlay={
         props.confirming && (
           <ApprovalSheet
-            number={1}
-            total={Math.max(approvals, 1)}
+            number={approvals.approved + 1}
+            total={approvals.total}
             onSign={props.onSign}
             onCancel={props.onCancelSign}
           />

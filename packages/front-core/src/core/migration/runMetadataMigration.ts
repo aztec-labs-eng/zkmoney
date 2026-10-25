@@ -44,7 +44,6 @@ export async function runMetadataMigration(
     retry?: boolean
     /** What the user's start was quoted, saved with the run. */
     summary?: MetadataMigrationSummary
-    /** Awaited while another approval is next. */
     beforeApproval?: (approved: number, total: number) => Promise<void>
   },
 ) {

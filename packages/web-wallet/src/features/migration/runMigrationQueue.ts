@@ -53,7 +53,6 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
     exclusive?: MigrationQueueSend
     /** How long a pass waits before it observes again. */
     pollMs?: number
-    /** Awaited while another approval is next. */
     beforeApproval?: (approved: number, total: number) => Promise<void>
   },
 ) {

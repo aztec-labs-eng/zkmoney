@@ -2212,7 +2212,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(h.runMetadata.mock.calls[0]![1].summary).toBeUndefined()
   })
 
-  it("holds the upgrade through every approval, and a cancel sends nothing", async () => {
+  it("holds the upgrade through every approval, and a cancel sends nothing and returns to 2", async () => {
     let signal!: AbortSignal
     h.runMetadata.mockImplementationOnce(
       async (
@@ -2221,6 +2221,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       ) => {
         signal = o.signal
         await o.beforeApproval?.(0, 2)
+        snapshot = { phase: "preparing", draft: "d", approvals: { approved: 1, total: 2 } }
+        publish()
         await o.beforeApproval?.(1, 2)
         return untilAborted(o.signal)
       },
@@ -2233,6 +2235,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(signal.aborted).toBe(true)
     expect(operation()).toBeUndefined()
     expect(showReportableError).not.toHaveBeenCalled()
+    expect(detectedModal()?.textContent).toContain("You confirm once with your passkey")
   })
 
   it("lets the user close 4 while the run goes on, with no 5 over the wallet after", async () => {
