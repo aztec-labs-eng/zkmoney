@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 7
+export const SOURCE_GENERATION_PROTOCOL = 8
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -175,6 +175,11 @@ export interface SourceGenerationSession {
       }
     | undefined
   >
+  /**
+   * The funding tx hashes of the open links among `paylinkRows` that a frozen refund paid out on L1.
+   * Empty while the portal is live.
+   */
+  refundedLinks(o: { tuple: OxideEnvTuple; paylinkRows: SourcePaylinkRows }): Promise<string[]>
   refundRuntime(o: {
     tuple: OxideEnvTuple
     /** Paid the relayer tip: the destination's operation executor. */

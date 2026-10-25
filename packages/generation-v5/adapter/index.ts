@@ -6,12 +6,13 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import { InboxContract } from "@aztec/ethereum/contracts"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
 import {
   creatorLinksFromRows,
   deploymentScanRange,
   deriveRefundableSipaSources,
+  markPaylinkMigrated,
   rebuildPaylinks,
   rebuildWithdrawals,
   savingsRoute,
@@ -23,6 +24,7 @@ import {
   WithdrawalStorage,
   WithdrawalTrackingService,
   type IStorageAdapter,
+  type PaylinkTransaction,
   type Transaction,
 } from "@obsidion/front-core"
 import {
@@ -52,6 +54,7 @@ import {
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
+import { TxHash } from "@aztec/stdlib/tx"
 import {
   createPublicClient,
   http,
@@ -243,6 +246,64 @@ function session(o: {
       hints: await creatorLinksFromRows((await paylinkRows()) as Transaction[]),
     })
   }
+  /**
+   * The open links among `rows` that a frozen refund paid out on L1. Such a refund leaves the link's L2
+   * note unspent, so the rescan reads it as open. A link funded inside the freeze archive keeps a
+   * refundable note until L1 refunds it, so one with none left was refunded.
+   */
+  const refundedLinks = async (tuple: OxideEnvTuple, rows: Transaction[]): Promise<string[]> => {
+    const open = (rows as PaylinkTransaction[]).filter(
+      (link) =>
+        link.action === PaylinkActionEnum.PAY &&
+        !!link.txHash &&
+        !link.isClaimed &&
+        !link.isRefunded &&
+        !link.isMigrated,
+    )
+    const portal = portalOf(tuple)
+    if (!open.length || !(await portal.isFrozen())) return []
+    await syncSourcePxe({
+      node: wallet.node,
+      pxe: wallet.pxe,
+      rollupVersion: await portal.getRollupVersion(),
+    })
+    const freezeEnd = await wallet.node.getBlockData({ archive: await portal.getFreezeArchive() })
+    if (!freezeEnd) throw new Error("The source freeze archive has no block")
+    const lastFrozenBlock = freezeEnd.header.globalVariables.blockNumber
+    const tokenService = await TokenService.create(
+      wallet,
+      account,
+      AztecAddress.fromStringUnsafe(tuple.l2Token),
+    )
+    const token = await tokenService.getTokenContract()
+    const contractService = ContractService.getInstance()
+    const paylinkService = new PaylinkService(wallet, account, tokenService, contractService)
+    const refunded: string[] = []
+    for (const link of open) {
+      const funded =
+        link.blockNumber ??
+        (await wallet.node.getTxReceipt(TxHash.fromString(link.txHash!))).blockNumber
+      if (funded === undefined || funded > lastFrozenBlock) continue
+      // The link's own material only: one escrow, or none when it does not rebuild.
+      const escrows = await discoverFrozenEscrows({
+        paylinkService,
+        escrows: { wallet, contractService },
+        events: { headBlock: async () => 0, listIncoming: async () => [] },
+        account: account.getAddress(),
+        masterSecret: o.masterSecret,
+        hints: await creatorLinksFromRows([link]),
+      })
+      if (escrows.length !== 1) continue
+      const refundable = await readRefundableEscrowNotes({
+        portal,
+        token,
+        node: wallet.node,
+        escrows,
+      })
+      if (!refundable.length) refunded.push(link.txHash!)
+    }
+    return refunded
+  }
   return {
     address: account.getAddress().toString(),
     rollupAddress: o.rollupAddress,
@@ -324,6 +385,8 @@ function session(o: {
           token,
         })
         if (deferredLink) throw new Error("A source payment link could not be read")
+        for (const txHash of await refundedLinks(tuple, await transactions.getTransactions()))
+          await markPaylinkMigrated(txHash, transactions)
 
         await rebuildWithdrawals({
           source: createWithdrawEventSource({
@@ -535,6 +598,9 @@ function session(o: {
         waitingAmount: waitingAmount.toString(),
       }
     },
+
+    refundedLinks: async ({ tuple, paylinkRows }) =>
+      refundedLinks(tuple, (await paylinkRows()) as Transaction[]),
 
     async refundRuntime({ tuple, tipRecipient, depositDescriptors, paylinkRows }) {
       if (!tuple.plainWithdrawalExecutor)
