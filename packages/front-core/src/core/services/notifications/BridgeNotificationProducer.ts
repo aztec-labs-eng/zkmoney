@@ -208,8 +208,10 @@ function upgradeRunInput(
   value: bigint | undefined,
 ): CreateAppNotificationInput {
   const figure = value === undefined ? "—" : dollars(Number(formatUnits(value, DEFAULT_DECIMALS)))
-  // Funds that reach the old version later join the run: its larger whole reports anew.
-  const id = `migration-run:${run.run}${done ? `:done:${run.legs.length}` : ""}`
+  // Funds that reach the old version later join the run: its larger whole reports anew. An
+  // inferred run's legs join as discovery finds them, so it keeps one report.
+  const count = run.inferred ? "" : `:${run.legs.length}`
+  const id = `migration-run:${run.run}${done ? `:done${count}` : ""}`
   const n = run.legs.length
   return {
     id,
@@ -565,9 +567,13 @@ export class BridgeNotificationProducer implements NotificationProducer {
       if (value === undefined) continue
       const input = upgradeRunInput(run, true, value)
       // A deposit claimed from a replayed sweep takes the sweep's time: a run seen pending reports.
-      if (input.timestampMs < baseline && !this.notifications.get(`migration-run:${run.run}`))
-        continue
-      await this.notifications.createIfAbsent(input).catch((err) => {
+      // An inferred run reads as pending while discovery claims its history, so only time counts.
+      const seenPending = !run.inferred && !!this.notifications.get(`migration-run:${run.run}`)
+      if (input.timestampMs < baseline && !seenPending) continue
+      const report: Promise<unknown> = run.inferred
+        ? this.notifications.upsert(input)
+        : this.notifications.createIfAbsent(input)
+      await report.catch((err) => {
         logger.warn("[BridgeNotificationProducer] failed to report an upgrade:", err)
       })
     }

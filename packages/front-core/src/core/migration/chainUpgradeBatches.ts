@@ -59,6 +59,7 @@ export function chainUpgradeBatches(
         state: "received",
         approved: true,
         startTime: record.startTime,
+        inferred: true,
       }
     })
   })
