@@ -5,6 +5,7 @@ import type { AllowanceSnapshot, PortalCapacityKey } from "@obsidion/front-core"
 import type { DepositTokenOption, DepositTokens } from "../src/features/deposit/loadDepositFacts"
 import type { AboutLimitsFacts } from "../src/features/limits/aboutLimitsView"
 import * as copy from "../src/features/limits/limitsCopy"
+import { LIMIT } from "./support/publicLimit"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
@@ -120,9 +121,9 @@ afterEach(async () => {
 
 const facts: AboutLimitsFacts = {
   product: {
-    deposit: { maximumUsd: "5000" },
-    withdrawal: { maximumUsd: "5000" },
-    send: { maximumUsd: "5000" },
+    deposit: { maximumUsd: String(LIMIT) },
+    withdrawal: { maximumUsd: String(LIMIT) },
+    send: { maximumUsd: String(LIMIT) },
   },
   sponsorship: { state: "loading" },
 }

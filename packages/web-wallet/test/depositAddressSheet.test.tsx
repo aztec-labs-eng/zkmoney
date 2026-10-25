@@ -11,6 +11,7 @@ import { l1AddressParts, shortL1Addr } from "../src/ui/format"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import * as copy from "../src/features/limits/limitsCopy"
+import { LIMIT, LIMIT_USD, grouped } from "./support/publicLimit"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
@@ -238,7 +239,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(qr()?.innerHTML).toContain(
       `ethereum:${USDC}@${getConfig().l1ChainId}/transfer?address=${ADDRESS}`,
     )
-    expect(byTestId("address-limits")!.textContent).toContain("Up to $5,000 right now")
+    expect(byTestId("address-limits")!.textContent).toContain(`Up to ${LIMIT_USD} right now`)
     expect(copyButton()!.disabled).toBe(false)
   })
 
@@ -277,7 +278,7 @@ describe("DepositScreen with the address sheet", () => {
     const drawer = byTestId("address-limits")!
     for (const row of [
       "Minimum deposit$1",
-      "Limit right now$5,000 incl. feesCheck again",
+      `Limit right now${LIMIT_USD} incl. feesCheck again`,
       "Fee0.25 DAI",
       "Deposit arrival time~5 minutes",
     ]) {
@@ -546,13 +547,15 @@ describe("DepositScreen with the address sheet", () => {
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    held.mockResolvedValue(5_100n * 10n ** 18n)
+    held.mockResolvedValue(BigInt(LIMIT + 100) * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
-    expect(sheet()!.textContent).toContain("5,100 DAI spotted")
-    expect(sheet()!.textContent).toContain("This deposit is over the $5,000 limit")
+    expect(sheet()!.textContent).toContain(`${grouped(LIMIT + 100)} DAI spotted`)
+    expect(sheet()!.textContent).toContain(`This deposit is over the ${LIMIT_USD} limit`)
     expect(sheet()!.textContent).toContain("Over the limit")
-    expect(byTestId("deposit-arriving")!.textContent).toBe("5,100 DAI sent · recovery needed")
+    expect(byTestId("deposit-arriving")!.textContent).toBe(
+      `${grouped(LIMIT + 100)} DAI sent · recovery needed`,
+    )
     expect(sheet()!.textContent).not.toContain("arriving")
     expect(sheet()!.querySelector(".ww-deposit-sheet__status .zkm-spinner-icon")).toBeNull()
     expect(sheet()!.textContent).toContain("Recovery sends the whole amount")

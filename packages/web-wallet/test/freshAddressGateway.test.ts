@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
+import { LIMIT, LIMIT_USD } from "./support/publicLimit"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -226,24 +227,26 @@ describe("submitFreshAddressWithdrawal", () => {
 })
 
 describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
-  const LIMIT = parseUnits("5000", 18)
+  const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)
   // What the recipient should receive so that the burn is `burn`, the gas share and floor on top.
   const funds = (burn: bigint) => formatUnits(burn - GAS - QUOTE.floorAtomic, 18)
 
-  it("sends a burn of exactly $5,000, gas share and fees included", async () => {
+  it(`sends a burn of exactly ${LIMIT_USD}, gas share and fees included`, async () => {
     const d = deps()
-    await submitFreshAddressWithdrawal(d, { ...INPUT, fundsDisplay: funds(LIMIT) }, vi.fn())
-    expect(exitCalls(d).map(([, amount]) => amount)).toEqual([LIMIT.toString()])
+    await submitFreshAddressWithdrawal(d, { ...INPUT, fundsDisplay: funds(LIMIT_ATOMIC) }, vi.fn())
+    expect(exitCalls(d).map(([, amount]) => amount)).toEqual([LIMIT_ATOMIC.toString()])
   })
 
   it("refuses one atomic unit more before screening, signing or recording", async () => {
     const d = deps()
     const run = submitFreshAddressWithdrawal(
       d,
-      { ...INPUT, fundsDisplay: funds(LIMIT + 1n) },
+      { ...INPUT, fundsDisplay: funds(LIMIT_ATOMIC + 1n) },
       vi.fn(),
     )
-    await expect(run).rejects.toThrow("This withdrawal is over the $5,000 limit, fees included.")
+    await expect(run).rejects.toThrow(
+      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
+    )
     expect(d.screener.screen).not.toHaveBeenCalled()
     expect(exitCalls(d)).toHaveLength(0)
     expect(getWithdrawalStore().list()).toHaveLength(0)

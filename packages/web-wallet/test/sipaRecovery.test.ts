@@ -14,6 +14,7 @@ import {
   type Hex,
 } from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
+import { LIMIT_USD } from "./support/publicLimit"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
 const TUPLE_TOKEN = `0x${"22".repeat(20)}` as Address
@@ -581,7 +582,7 @@ describe("unsweepableCopy", () => {
       const text = copy({ amount: "8400", fee: ONE_DAI, tokenSymbol })
       expect(text).not.toMatch(/5[,.]?166/)
       expect(text).not.toMatch(/\b(minute|hour|refill|later)\b/i)
-      expect(text).toContain("Each deposit is limited to $5,000 sent, including fees.")
+      expect(text).toContain(`Each deposit is limited to ${LIMIT_USD} sent, including fees.`)
       expect(text).toContain(`The limit counts 1 ${tokenSymbol} as $1.`)
     }
   })

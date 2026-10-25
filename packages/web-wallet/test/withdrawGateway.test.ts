@@ -14,6 +14,7 @@ import {
   withdrawalAmounts,
 } from "@obsidion/front-core"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import { LIMIT, LIMIT_USD } from "./support/publicLimit"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -298,17 +299,19 @@ describe("submitSponsoredWithdrawal", () => {
   })
 
   // A stale sheet or a direct caller reaches the gateway with whatever amount it holds.
-  it("burns exactly $5,000 and refuses one atomic unit more before screening, recording or burning", async () => {
+  it(`burns exactly ${LIMIT_USD} and refuses one atomic unit more before screening, recording or burning`, async () => {
     const exact = deps()
-    await submitSponsoredWithdrawal(exact, RECIPIENT, "5000", vi.fn())
+    await submitSponsoredWithdrawal(exact, RECIPIENT, String(LIMIT), vi.fn())
     const exit = exact.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>
-    expect(exit.mock.calls[0]![1]).toBe(parseUnits("5000", 18).toString())
+    expect(exit.mock.calls[0]![1]).toBe(parseUnits(String(LIMIT), 18).toString())
     await getWithdrawalStore().clearAll()
 
     const over = deps()
     const screen = vi.spyOn(over.screener, "screen")
-    const run = submitSponsoredWithdrawal(over, RECIPIENT, "5000.000000000000000001", vi.fn())
-    await expect(run).rejects.toThrow("This withdrawal is over the $5,000 limit, fees included.")
+    const run = submitSponsoredWithdrawal(over, RECIPIENT, `${LIMIT}.000000000000000001`, vi.fn())
+    await expect(run).rejects.toThrow(
+      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
+    )
     expect(screen).not.toHaveBeenCalled()
     expect(over.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
     expect(getWithdrawalStore().list()).toHaveLength(0)

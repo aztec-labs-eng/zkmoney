@@ -20,6 +20,7 @@ import {
   twoRowTokens,
 } from "./support/depositTokens"
 import * as copy from "../src/features/limits/limitsCopy"
+import { LIMIT, LIMIT_USD, grouped, typed } from "./support/publicLimit"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -275,12 +276,12 @@ describe("ExternalWalletPayModal limits", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     await render(packet("100"))
     expect(document.querySelector("[data-testid='address-limits']")?.textContent).toBe(
-      "Deposit limit: $5,000 incl. fees",
+      `Deposit limit: ${LIMIT_USD} incl. fees`,
     )
     const details = await openLimit()
-    expect(maxSend(details)).toBe("5,000 TEST")
+    expect(maxSend(details)).toBe(`${grouped(LIMIT)} TEST`)
     // The credit at the maximum send, net of the current deposit fee.
-    expect(maxCredit(details)).toBe("4,999.75 TEST")
+    expect(maxCredit(details)).toBe(`${grouped(LIMIT - 0.25)} TEST`)
     expect(details.textContent).toContain(copy.LIMIT_NOTE)
     await act(async () => {
       details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
@@ -290,45 +291,49 @@ describe("ExternalWalletPayModal limits", () => {
     await click(gotIt())
     const qr = document.querySelector("dialog[aria-label='Payment address']")!
     expect(qr.querySelector("[data-testid='address-limits']")?.textContent).toBe(
-      "Deposit limit: $5,000 incl. fees",
+      `Deposit limit: ${LIMIT_USD} incl. fees`,
     )
-    expect(maxSend(await openLimit(qr))).toBe("5,000 TEST")
+    expect(maxSend(await openLimit(qr))).toBe(`${grouped(LIMIT)} TEST`)
     vi.restoreAllMocks()
   })
 
-  it("offers a request whose send is exactly $5,000, fee included", async () => {
-    await render(packet("4999.75"))
+  it(`offers a request whose send is exactly ${LIMIT_USD}, fee included`, async () => {
+    await render(packet(typed(LIMIT - 0.25)))
     expect(addressButton()?.disabled).toBe(false)
     expect(buttonNamed("Show")?.disabled).toBe(false)
     expect(buttonNamed("Copy")?.disabled).toBe(false)
     expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
-    expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe("$5,000.00")
+    expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe(
+      `$${grouped(LIMIT, true)}`,
+    )
     expect(document.querySelector("[data-testid='request-fee']")?.textContent).toBe(
       "Includes a 0.25 TEST deposit fee",
     )
   })
 
   it("holds copy and scan for a request over the limit, and keeps its address and amount", async () => {
-    await render(packet("5000"))
+    await render(packet(String(LIMIT)))
     expect(addressButton()?.disabled).toBe(true)
     expect(addressButton()?.textContent).toContain(shortL1Addr(SIPA))
     expect(buttonNamed("Show")?.disabled).toBe(true)
     expect(buttonNamed("Copy")?.disabled).toBe(true)
     const notice = document.querySelector("[data-testid='request-over-limit']")?.textContent ?? ""
-    expect(notice).toContain("Over the $5,000 limit")
+    expect(notice).toContain(`Over the ${LIMIT_USD} limit`)
     expect(notice).toContain("Ask the requester for a new request")
     expect(notice).not.toMatch(
       /send (it )?again|separate|another transfer|one transfer|split|more than one/i,
     )
     // The amount is shown as asked plus the fee, never reduced to fit.
-    expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe("$5,000.25")
+    expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe(
+      `$${grouped(LIMIT + 0.25, true)}`,
+    )
   })
 
   it("shows the limits for an open request and leaves sharing to the payer", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     await render(packet("0"))
     expect(document.body.textContent).toContain("Any amount")
-    expect(maxSend(await openLimit())).toBe("5,000 TEST")
+    expect(maxSend(await openLimit())).toBe(`${grouped(LIMIT)} TEST`)
     await act(async () => {
       aboutLimits()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
@@ -415,7 +420,7 @@ describe("ExternalWalletPayModal limits", () => {
 
     it("is held with Copy and Show when the request is over the limit", async () => {
       l1.account = `0x${"ee".repeat(20)}`
-      await render(packet("5000"))
+      await render(packet(String(LIMIT)))
       expect(buttonNamed("Pay with wallet")?.disabled).toBe(true)
       await click(buttonNamed("Pay with wallet")!)
       expect(sendOpen()).toBeNull()
