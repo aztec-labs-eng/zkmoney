@@ -136,3 +136,4 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   await navigateTo(page, "Home")
   await pollBalance(page).toBeLessThanOrEqual(recoveredBefore - SEND_AMOUNT)
 })
+// [throwaway] CI tier measurement: changed ordinary spec
