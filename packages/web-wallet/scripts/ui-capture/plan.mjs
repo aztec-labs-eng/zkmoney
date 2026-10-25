@@ -6,11 +6,16 @@ export const FIXTURE_TIME = "2026-09-01T12:00:00.000Z"
 
 export function selectedViewports(preset, viewport) {
   if (preset && viewport) throw new Error("Choose --preset or --viewport, not both")
-  if (viewport) return [viewportFrom(viewport)]
+  if (viewport) return String(viewport).split(",").map(viewportFrom)
   if (preset === "all") return PHONE_PRESETS.map(viewportFrom)
   const selected = preset ?? PHONE_PRESETS[0]
   if (!PHONE_PRESETS.includes(selected)) throw new Error(`Unknown phone preset: ${selected}`)
   return [viewportFrom(selected)]
+}
+
+/** The screenshot name for a direct route: `/withdraw?cap=w-review` -> `withdraw-cap-w-review`. */
+export function routeFile(target) {
+  return target.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "root"
 }
 
 export function locatorFor(page, step) {
