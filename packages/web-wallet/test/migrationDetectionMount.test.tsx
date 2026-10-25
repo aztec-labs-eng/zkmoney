@@ -13,6 +13,7 @@ const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
 
 const h = vi.hoisted(() => ({
+  networkReady: true,
   probe: vi.fn(),
   reconcile: vi.fn(),
   live: vi.fn(),
@@ -103,6 +104,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   TokenService: { create: h.tokenCreate },
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/features/cutover/networkReady", () => ({ useNetworkReady: () => h.networkReady }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
@@ -212,6 +214,7 @@ let client: QueryClient
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
+  h.networkReady = true
   h.railPending = undefined
   h.railReadFailed = false
   h.registrations = []
@@ -2817,6 +2820,24 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     root = createRoot(container)
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
+  })
+
+  it("waits on 1 Choose until the network proves a checkpoint", async () => {
+    h.networkReady = false
+    probe(source)
+    await render({ request: false })
+    expect(detectedModal()?.textContent).toContain("Upgrading until 13:00 UTC")
+    expect(detectedModal()?.textContent).toContain("Waiting for network")
+    expect(button("Upgrade now")!.disabled).toBe(true)
+  })
+
+  it("waits on an action's upgrade too until the network proves a checkpoint", async () => {
+    h.networkReady = false
+    probe(source)
+    await render({ request: false })
+    await act(async () => openMigrationDialog({ action: "send" }))
+    expect(detectedModal()?.textContent).toContain("Upgrade to send")
+    expect(upgradeButton()!.disabled).toBe(true)
   })
 
   it("goes from 1 Choose to 2 Sign, and a close returns to 1", async () => {

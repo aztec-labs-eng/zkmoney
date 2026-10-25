@@ -5,6 +5,9 @@
  */
 import type { ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
+import { upgradingCopy } from "./cutoverCopy"
+import { armNotify, notifySupported, useNotifyArmed } from "./notify"
 import {
   Badge,
   Banner,
@@ -12,6 +15,7 @@ import {
   Lead,
   ProgressRing,
   Stepper,
+  TextButton,
   Title,
   type CutoverAccount,
   type DetailRow,
@@ -35,6 +39,7 @@ export function ProgressScreen({
   steps,
   footer,
   action,
+  notify: notifyAsked,
   overlay,
   testId,
 }: {
@@ -51,17 +56,39 @@ export function ProgressScreen({
   footer?: string
   /** The primary action under the steps (S2's Resume). */
   action?: { label: string; onClick: () => void; testId?: string }
+  /** Offers "Notify me when ready": a button on phones, a quiet line on desktop. */
+  notify?: boolean
   /** A sheet over the page. */
   overlay?: ReactNode
   testId?: string
 }) {
+  const phone = usePhoneLayout()
+  const notify = notifyAsked && notifySupported()
+  const armed = useNotifyArmed()
+  const label = armed ? upgradingCopy.notified : upgradingCopy.notify
   return (
     <>
       <CutoverPage
         account={account}
         testId={testId}
         center
-        footer={footer ? <span className="ww-cutover__caption">{footer}</span> : undefined}
+        footer={
+          notify && phone ? (
+            <PrimaryGradientButton
+              title={label}
+              leadingIcon="bell"
+              isDisabled={armed}
+              testId="cutover-notify"
+              onClick={armNotify}
+            />
+          ) : notify ? (
+            <TextButton disabled={armed} testId="cutover-notify" onClick={armNotify}>
+              {label}
+            </TextButton>
+          ) : footer ? (
+            <span className="ww-cutover__caption">{footer}</span>
+          ) : undefined
+        }
       >
         {percent === undefined ? (
           <Badge icon="alert-triangle" tone="warn" />
