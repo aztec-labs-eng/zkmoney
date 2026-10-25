@@ -446,29 +446,35 @@ function session(o: {
           },
         })
         const moves = fresh(SavingsMoveStorage, storage)
-        await settleSavingsMoves(
-          moves,
-          {
-            publicClient: client,
-            masterSecret: o.masterSecret,
-            recipient: account.getAddress(),
-            // ponytail: every rebuilt move names its factory, so `destinationFor` decides.
-            main: destination(tuple),
-            savings: destination(tuple),
-            destinationFor: async (move) => {
-              const portals = await readSkyFactoryPortals(client, move.factory)
-              const portal = move.direction === "in" ? portals.sUsdsPortal : portals.daiPortal
-              const target = byPortal.get(portal.toLowerCase())
-              if (!target) throw new Error(`No source deployment at the move's portal ${portal}`)
-              return destination(target)
-            },
+        const settleDeps = {
+          publicClient: client,
+          masterSecret: o.masterSecret,
+          recipient: account.getAddress(),
+          // ponytail: every rebuilt move names its factory, so `destinationFor` decides.
+          main: destination(tuple),
+          savings: destination(tuple),
+          destinationFor: async (move: { direction: "in" | "out"; factory: Address }) => {
+            const portals = await readSkyFactoryPortals(client, move.factory)
+            const portal = move.direction === "in" ? portals.sUsdsPortal : portals.daiPortal
+            const target = byPortal.get(portal.toLowerCase())
+            if (!target) throw new Error(`No source deployment at the move's portal ${portal}`)
+            return destination(target)
           },
-          withdrawals.list(),
-        )
-        // The pass logs a failed search and moves on; a refused claim leaves the move unclaimed.
-        for (const move of moves.list())
-          if (move.lastCheck?.message.startsWith("search failed"))
-            throw new Error(`The source Savings move ${move.escrow} could not be read`)
+        }
+        // A pass searches a bounded window for each deposit; one that moved a cursor has more to read.
+        let cursors: string | undefined
+        for (;;) {
+          await settleSavingsMoves(moves, settleDeps, withdrawals.list())
+          // The pass logs a failed search and moves on; a refused claim leaves the move unclaimed.
+          for (const move of moves.list())
+            if (move.lastCheck?.message.startsWith("search failed"))
+              throw new Error(`The source Savings move ${move.escrow} could not be read`)
+          const next = JSON.stringify(
+            moves.list().flatMap((move) => (move.deposit ? [] : [move.depositScanFrom])),
+          )
+          if (next === cursors) break
+          cursors = next
+        }
 
         const depositToken = { ...token, address: tuple.token as Address }
         // The sync logs a failed node read and moves on: a failed spent-deposit lookup leaves a
