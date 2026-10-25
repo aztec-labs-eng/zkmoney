@@ -23,6 +23,7 @@ export type WalletAction =
   | "deposit"
   | "withdraw"
   | "link"
+  | "requests"
   | "savings"
   | "claim"
 
@@ -70,6 +71,7 @@ const NEEDS: Record<WalletAction, { name?: true; claim?: true; rail?: true }> = 
   link: { name: true, claim: true, rail: true },
   deposit: { name: true, claim: true },
   receive: { claim: true },
+  requests: { claim: true },
   savings: {},
   claim: {},
 }

@@ -95,6 +95,7 @@ export const actionUpgradeTitle: Record<WalletAction, string> = {
   deposit: "Upgrade to deposit",
   withdraw: "Upgrade to withdraw",
   link: "Upgrade to create a link",
+  requests: "Upgrade to use Requests",
   savings: "Upgrade to use Savings",
   claim: "Upgrade to claim",
 }

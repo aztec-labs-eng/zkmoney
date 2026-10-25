@@ -551,17 +551,19 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                           {/* A picker: each way out is gated on its own. */}
                                           <Route path="send" element={<SendScreen />} />
                                           <Route path="contacts" element={<ContactsScreen />} />
-                                          <Route
-                                            path={REQUESTS_PATH}
-                                            element={<RequestsScreen />}
-                                          />
+                                          <Route element={<ActionGate action="requests" />}>
+                                            <Route
+                                              path={REQUESTS_PATH}
+                                              element={<RequestsScreen />}
+                                            />
+                                            <Route
+                                              path={NON_CONTACT_REQUESTS_PATH}
+                                              element={<NonContactRequestsScreen />}
+                                            />
+                                          </Route>
                                           <Route
                                             path="connect"
                                             element={<ConnectReceiveScreen />}
-                                          />
-                                          <Route
-                                            path={NON_CONTACT_REQUESTS_PATH}
-                                            element={<NonContactRequestsScreen />}
                                           />
                                           <Route
                                             path="contacts/:idOrTag"
