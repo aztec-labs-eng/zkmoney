@@ -6,7 +6,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { TextField } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
-import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { usdAtomicFloor } from "../../ui/format"
 import { ScreeningNotice, type useScreenedAddress } from "../../ui/screening"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import { isWalletRejection, type useL1Wallet } from "../deposit/l1Wallet"
@@ -21,6 +21,7 @@ import {
   KeepOpen,
   Primary,
   ProgressRing,
+  shortAddr,
   Steps,
   Summary,
   Tertiary,
@@ -118,7 +119,7 @@ export function WalletConnectStep(props: {
           {l1.account ? (
             <WalletRow
               icon={detected.find((c) => c.name === l1.walletName)?.icon ?? connectIcon}
-              name={`${l1.walletName ?? "Wallet"} · ${shortL1Addr(l1.account)}`}
+              name={`${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`}
               tag="Connected"
               checked
               onSelect={() => void l1.connect()}
@@ -210,7 +211,7 @@ export function WalletReviewStep(props: {
       ? [
           {
             label: "To",
-            value: props.walletName ? `${props.walletName} · ${shortL1Addr(to)}` : shortL1Addr(to),
+            value: props.walletName ? `${props.walletName} · ${shortAddr(to)}` : shortAddr(to),
           },
         ]
       : []),
@@ -366,8 +367,8 @@ export function WalletDone(props: {
   const { done } = props
   const url = done.hashes.length === 1 ? l1TxUrl(done.hashes[0]) : undefined
   const where = props.walletName
-    ? `${props.walletName} (${shortL1Addr(done.to)})`
-    : shortL1Addr(done.to)
+    ? `${props.walletName} (${shortAddr(done.to)})`
+    : shortAddr(done.to)
   return (
     <WithdrawFrame
       hero={glyphs.done}

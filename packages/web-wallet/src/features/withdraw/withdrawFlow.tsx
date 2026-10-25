@@ -21,6 +21,9 @@ import triangleDanger from "../../assets/withdraw/triangle-danger.svg"
 import triangleWarn from "../../assets/withdraw/triangle-warn.svg"
 import "./withdrawFlow.css"
 
+/** The Figma's short form: `0x12f4…39ab`. */
+export const shortAddr = (address: Address) => `${address.slice(0, 6)}…${address.slice(-4)}`
+
 export const glyphs = {
   withdraw: <img src={arrowRightUp} alt="" width={28} height={28} />,
   sign: <img src={quillPen} alt="" width={28} height={28} />,
