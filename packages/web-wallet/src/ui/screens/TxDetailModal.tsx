@@ -53,6 +53,7 @@ import { useTabLine } from "../../features/operations/operations"
 import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
 import { linkFragmentOf, type ActivityRowView } from "./activityView"
+import { StatusWithReason } from "./DepositStatusValue"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
 const PAYLINK_BADGE_STYLE: Record<PaylinkRowStatusLabel, StatusBadgeStyle> = {
@@ -222,7 +223,7 @@ export function TxDetailModal({
       "--"
     )
 
-  const status = linkStatus ? (
+  const badge = linkStatus ? (
     <StatusBadge label={statusLabel} badgeStyle={paylinkBadgeStyle} />
   ) : pending ? (
     <StatusBadge label="Pending" badgeStyle="pending" />
@@ -231,6 +232,7 @@ export function TxDetailModal({
   ) : (
     <StatusBadge label="Completed" badgeStyle="paid" />
   )
+  const status = <StatusWithReason status={badge} reason={row.error} />
 
   return (
     <Modal
@@ -299,7 +301,6 @@ export function TxDetailModal({
           <hr className="ww-divider" />
           <ConfirmationSheetDetailRow label="Amount" value={amountFace} />
           <ConfirmationSheetDetailRow label="Status" value={status} />
-          {row.error && <ConfirmationSheetDetailRow label="Reason" value={row.error} />}
           {row.status !== "failed" && (
             <ConfirmationSheetDetailRow
               label="Link expiry"
@@ -318,7 +319,6 @@ export function TxDetailModal({
           )}
           <hr className="ww-divider" />
           <ConfirmationSheetDetailRow label="Status" value={status} />
-          {row.error && <ConfirmationSheetDetailRow label="Reason" value={row.error} />}
         </div>
       )}
 

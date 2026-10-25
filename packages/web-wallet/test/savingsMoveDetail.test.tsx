@@ -241,39 +241,52 @@ describe("SavingsMoveDetailModal", () => {
 })
 
 describe("SavingsMoveDetailModal, failed", () => {
-  it("says why the burn failed: a drop by the network, or a local error, and when", () => {
-    const dropped = {
+  const reason = () => host.querySelector(".ww-status-reason > small")?.textContent
+
+  it("says why the burn failed under Failed: a reorg, another drop by the network, or a local error", () => {
+    const reorged = {
       ...burn("failed"),
       droppedBurn: true,
-      burnDroppedAt: 1_700_000_200_000,
       endTime: 1_700_000_260_000,
+      error: "Withdrawal transaction dropped in a reorg",
+    } as WithdrawalRecord
+    act(() =>
+      root.render(<SavingsMoveDetailModal move={move()} burn={reorged} onClose={() => {}} />),
+    )
+    expect(host.querySelector(".ww-status-reason b")?.textContent).toContain("Failed")
+    expect(reason()).toBe("Dropped by the network in a reorg.")
+    expect(host.querySelectorAll(".ww-sheet__note")).toHaveLength(0)
+    expect(host.textContent).not.toContain("Check again")
+
+    const dropped = {
+      ...burn("failed"),
+      burnDroppedAt: 1_700_000_200_000,
       error: `Tx dropped by P2P node: 0x${"17".repeat(32)}\n    at sendTx (…)`,
     } as WithdrawalRecord
     act(() =>
       root.render(<SavingsMoveDetailModal move={move()} burn={dropped} onClose={() => {}} />),
     )
-    const note = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
-    expect(
-      note.some((n) =>
-        /^Dropped by the network .*: Tx dropped by P2P node: 0x1717…1717$/.test(n ?? ""),
+    expect(reason()).toBe("Tx dropped by P2P node: 0x1717…1717")
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={move()}
+          burn={{ ...dropped, error: undefined } as WithdrawalRecord}
+          onClose={() => {}}
+        />,
       ),
-    ).toBe(true)
-    expect(host.textContent).toContain("Failed")
-    expect(host.textContent).not.toContain("Check again")
+    )
+    expect(reason()).toBe("Dropped by the network.")
 
     const local = {
       ...burn("failed"),
       error: "Balance not enough",
     } as WithdrawalRecord
     act(() => root.render(<SavingsMoveDetailModal move={move()} burn={local} onClose={() => {}} />))
-    const notes = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
-    expect(notes.some((n) => /^Failed .*: Balance not enough$/.test(n ?? ""))).toBe(true)
-    expect(host.textContent).not.toContain("Dropped")
+    expect(reason()).toBe("Balance not enough")
   })
 
   it("says nothing moved when the burn was never sent, naming the account the funds stayed in", () => {
-    const note = () =>
-      [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent).join("\n")
     const neverSent = {
       ...burn("failed"),
       l2TxHash: undefined,
@@ -284,8 +297,8 @@ describe("SavingsMoveDetailModal, failed", () => {
     act(() =>
       root.render(<SavingsMoveDetailModal move={move()} burn={neverSent} onClose={() => {}} />),
     )
-    expect(note()).toMatch(
-      /^Failed .*: This move didn't start, so nothing moved\. Your funds are still in Main Account\.$/m,
+    expect(reason()).toBe(
+      "This move didn't start, so nothing moved. Your funds are still in Main Account.",
     )
     expect(host.textContent).not.toContain("withdrawal")
     act(() =>
@@ -297,8 +310,8 @@ describe("SavingsMoveDetailModal, failed", () => {
         />,
       ),
     )
-    expect(note()).toMatch(
-      /^Failed .*: This move didn't start, so nothing moved\. Your funds are still in Savings\.$/m,
+    expect(reason()).toBe(
+      "This move didn't start, so nothing moved. Your funds are still in Savings.",
     )
 
     const takenOver = {
@@ -308,8 +321,8 @@ describe("SavingsMoveDetailModal, failed", () => {
     act(() =>
       root.render(<SavingsMoveDetailModal move={move()} burn={takenOver} onClose={() => {}} />),
     )
-    expect(note()).toMatch(
-      /^Failed .*: Another zk\.money tab took over before this move was sent, so nothing moved\. Your funds are still in Main Account\.$/m,
+    expect(reason()).toBe(
+      "Another zk.money tab took over before this move was sent, so nothing moved. Your funds are still in Main Account.",
     )
     act(() =>
       root.render(
@@ -320,8 +333,8 @@ describe("SavingsMoveDetailModal, failed", () => {
         />,
       ),
     )
-    expect(note()).toMatch(
-      /^Failed .*: Another zk\.money tab took over before this move was sent, so nothing moved\. Your funds are still in Savings\.$/m,
+    expect(reason()).toBe(
+      "Another zk.money tab took over before this move was sent, so nothing moved. Your funds are still in Savings.",
     )
     expect(host.textContent).not.toContain("revoked")
     // A burn without a hash but with no error at all reads the same: it never started.
@@ -334,7 +347,9 @@ describe("SavingsMoveDetailModal, failed", () => {
         />,
       ),
     )
-    expect(note()).toMatch(/^Failed .*: This move didn't start, so nothing moved\./m)
+    expect(reason()).toBe(
+      "This move didn't start, so nothing moved. Your funds are still in Main Account.",
+    )
   })
 })
 
