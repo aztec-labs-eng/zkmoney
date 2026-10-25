@@ -37,7 +37,7 @@ Two facts follow. First, every web-wallet change pays about 25 minutes for 32 su
 | Tier | When | Web E2E |
 | --- | --- | --- |
 | `pr` | `pull_request`, and `ci-draft` dispatches | The canary suites, plus every suite whose spec file the diff changes. |
-| `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. |
+| `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, the nightly run, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. |
 
 Only web E2E changes between tiers. Package tasks, Postgres, SDK sandbox, FPC, metadata migration and front-core anvil keep their existing graph selection in both tiers. They already run only when the diff reaches their `@obsidion/ci-*` owner.
 
@@ -67,9 +67,13 @@ The `E2E Suite Map` job writes the selected and deferred suites to its job summa
 
 ## Missed regressions
 
-A regression the PR tier misses appears in the next `full` run on the target branch. Every push to `next` and `v6` runs the full tier, as today, and its `gate` names the failed jobs.
+A regression the PR tier misses appears in the next `full` run on the target branch:
 
-Ownership: the authors of the commits merged since the last green full run own the triage. Proposed recovery target: fix or revert within one working day.
+1. Every push to `next` and `v6` runs the full tier, as today.
+2. `ci-nightly.yml` dispatches the full tier on `next` and `v6` at 03:17 UTC. It sets `cold`, so both contract producers compile every Noir contract without the prefix-restored package store, and a stale cached artifact cannot hide. A cold run has its own concurrency group, so it and a push to the same branch do not cancel each other.
+3. When a full push or dispatch run on `next` or `v6` finishes red, `report-full` in `ci.yml` opens one issue per branch labeled `ci-full-red`, or comments on the open one. The comment names the failed jobs, the run, and the commits since the last green full run, and mentions their authors. The next green full run closes the issue.
+
+Ownership: the authors that the issue comment mentions own the triage. Proposed recovery target: fix or revert within one working day.
 
 ## Decisions for David
 
@@ -78,7 +82,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | Decision | Recommendation | Reason |
 | --- | --- | --- |
 | Does the full tier gate merge? | Not yet. Run it after merge and track failures in the `ci-full-red` issue. | Today the full inventory is green on 14 of 62 PR runs. Gating merge on it blocks every merge on failures the author does not own. |
-| Merge queue | Add the `merge_group` trigger now. Enable the queue on `next` once the full tier is green on most runs on `next` for two weeks. | The trigger is inert until the queue exists. Then the queue makes the full tier a merge gate without another CI change. |
+| Merge queue | Add the `merge_group` trigger now. Enable the queue on `next` once the full tier is green on most nightly runs for two weeks. | The trigger is inert until the queue exists. Then the queue makes the full tier a merge gate without another CI change. |
 | Canary set | Keep `onboarding-claim` and `bridge-deposit`. | They are the manifest's existing canaries and cover onboarding and the bridge. |
 | Auto-full paths | Whole-graph plans, E2E infrastructure, the Oxide pin. | Each one changes what every suite runs on. |
 | Recovery target | One working day. | Short enough that a red `next` does not mask a second regression. |

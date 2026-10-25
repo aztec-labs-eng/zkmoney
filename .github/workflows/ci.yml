@@ -21,13 +21,18 @@ on:
         type: choice
         options: [full, pr]
         default: full
+      cold:
+        description: "Compile every Noir contract without the package store (the nightly run)"
+        type: boolean
+        default: false
   # Inert until a merge queue is enabled on a branch; a queued merge then runs the full tier.
   merge_group:
 
 # Cancel superseded runs. For push events on protected branches this means a
 # force-push or rapid succession of merges only tests the latest SHA.
+# A cold run keeps its own group so the nightly run and a push to the same branch do not cancel each other.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ inputs.cold && '-cold' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -109,6 +114,7 @@ jobs:
       run_repo_checks: ${{ needs.plan.outputs.repo_checks == 'true' }}
       requires_oxide: ${{ needs.plan.outputs.requires_oxide == 'true' }}
       requires_contract_artifacts: ${{ needs.plan.outputs.requires_contract_artifacts == 'true' }}
+      cold: ${{ inputs.cold == true }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -136,6 +142,7 @@ jobs:
       run_front_core: ${{ needs.plan.outputs.sandbox_front_core == 'true' }}
       e2e_mode: ${{ needs.plan.outputs.tier == 'full' && 'shared' || 'smoke' }}
       plan: ${{ needs.plan.outputs.json }}
+      cold: ${{ inputs.cold == true }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -223,3 +230,34 @@ jobs:
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"
+
+  # A full run on a long-lived branch is where a regression the PR tier misses shows up. Track a red
+  # result as one open `ci-full-red` issue per branch, and close it on the next green full run.
+  report-full:
+    name: Report full run
+    needs: [plan, gate]
+    if: >-
+      always() && needs.plan.outputs.tier == 'full' &&
+      contains(fromJSON('["push", "workflow_dispatch"]'), github.event_name) &&
+      contains(fromJSON('["next", "v6"]'), github.ref_name) &&
+      contains(fromJSON('["success", "failure"]'), needs.gate.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          GATE: ${{ needs.gate.result }}
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-full-red.mjs`;
+            const { report } = await import(pathToFileURL(mod).href);
+            await report({ github, context, core, conclusion: process.env.GATE });

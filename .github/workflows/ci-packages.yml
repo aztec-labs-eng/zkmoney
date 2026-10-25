@@ -18,12 +18,15 @@ on:
       run_repo_checks:
         type: boolean
         required: true
+      cold:
+        type: boolean
+        default: false
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
 
 concurrency:
-  group: ci-packages-${{ github.ref }}
+  group: ci-packages-${{ github.ref }}${{ inputs.cold && '-cold' || '' }}
   cancel-in-progress: true
 
 env:
@@ -73,8 +76,9 @@ jobs:
         id: store-key
         run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
 
+      # A cold run skips the prefix-restored store and compiles every contract from source.
       - name: Cache Noir package store
-        if: inputs.requires_contract_artifacts
+        if: inputs.requires_contract_artifacts && !inputs.cold
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .noir-store
@@ -82,7 +86,7 @@ jobs:
           restore-keys: noir-store-v2-
 
       - name: Restore compiled contract packages
-        if: inputs.requires_contract_artifacts
+        if: inputs.requires_contract_artifacts && !inputs.cold
         id: noir
         run: node .github/scripts/noir-cache.mjs restore
 
@@ -155,6 +159,9 @@ jobs:
 
       - name: Dist-cache key tests
         run: node --test .github/scripts/dist-cache-keys.test.mjs
+
+      - name: Full-run issue tests
+        run: node --test .github/scripts/ci-full-red.test.mjs
 
       - name: App-tier edge and proxy tests
         run: node --test "iac/modules/app-tier/**/*.test.mjs"

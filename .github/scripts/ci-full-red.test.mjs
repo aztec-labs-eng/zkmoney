@@ -1,0 +1,98 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { failureComment, report, title } from "./ci-full-red.mjs"
+
+const context = {
+  repo: { owner: "o", repo: "r" },
+  ref: "refs/heads/next",
+  serverUrl: "https://github.com",
+  runId: 7,
+  sha: "c".repeat(40),
+}
+
+function fakeGithub({ openIssue, jobs = [], greenRuns = [], commits = [] }) {
+  const calls = []
+  const record =
+    (name, result = {}) =>
+    async (args) => {
+      calls.push([name, args])
+      return { data: typeof result === "function" ? result(args) : result }
+    }
+  const github = {
+    calls,
+    paginate: async (fn, args) => (await fn(args)).data,
+    rest: {
+      issues: {
+        listForRepo: record("listForRepo", openIssue ? [openIssue] : []),
+        createComment: record("createComment"),
+        update: record("update"),
+        getLabel: record("getLabel"),
+        createLabel: record("createLabel"),
+        create: record("create", { number: 9 }),
+      },
+      actions: {
+        listJobsForWorkflowRun: record("listJobs", jobs),
+        getWorkflowRun: record("getWorkflowRun", { created_at: "2026-10-25T03:00:00Z" }),
+        listWorkflowRuns: record("listWorkflowRuns", { workflow_runs: greenRuns }),
+      },
+      repos: { compareCommitsWithBasehead: record("compare", { commits }) },
+    },
+  }
+  return github
+}
+const core = { info() {} }
+
+test("a red run opens one issue naming failed jobs and the commit authors", async () => {
+  const github = fakeGithub({
+    jobs: [
+      { name: "Sandbox Tests / Web Wallet E2E (expiry)", conclusion: "failure" },
+      { name: "gate", conclusion: "failure" },
+      { name: "Plan package tasks", conclusion: "success" },
+    ],
+    greenRuns: [
+      { event: "pull_request", head_sha: "p".repeat(40), created_at: "2026-10-24T00:00:00Z" },
+      { event: "push", head_sha: "a".repeat(40), created_at: "2026-10-24T00:00:00Z" },
+    ],
+    commits: [
+      { sha: "b".repeat(40), commit: { message: "feat: x\n\nbody" }, author: { login: "dev" } },
+    ],
+  })
+  await report({ github, context, core, conclusion: "failure" })
+  const [, created] = github.calls.find(([name]) => name === "create")
+  assert.equal(created.title, title("next"))
+  assert.match(created.body, /`Sandbox Tests \/ Web Wallet E2E \(expiry\)`\./)
+  assert.doesNotMatch(created.body, /`gate`/)
+  assert.match(created.body, /since the last green full run \(aaaaaaaaaa\)/)
+  assert.match(created.body, /Triage owners: @dev\./)
+  assert.ok(
+    github.calls.some(([name, args]) => name === "compare" && args.basehead.startsWith("a")),
+  )
+})
+
+test("a second red run comments on the open issue", async () => {
+  const github = fakeGithub({ openIssue: { number: 3, title: title("next") } })
+  await report({ github, context, core, conclusion: "failure" })
+  assert.ok(
+    github.calls.some(([name, args]) => name === "createComment" && args.issue_number === 3),
+  )
+  assert.ok(!github.calls.some(([name]) => name === "create"))
+})
+
+test("a green run closes the open issue and is silent otherwise", async () => {
+  const open = fakeGithub({ openIssue: { number: 3, title: title("next") } })
+  await report({ github: open, context, core, conclusion: "success" })
+  assert.ok(open.calls.some(([name, args]) => name === "update" && args.state === "closed"))
+
+  const none = fakeGithub({ openIssue: { number: 4, title: title("v6") } })
+  await report({ github: none, context, core, conclusion: "success" })
+  assert.deepEqual(
+    none.calls.map(([name]) => name),
+    ["listForRepo"],
+  )
+})
+
+test("an unknown range still names the run", () => {
+  const body = failureComment({ runUrl: "u", sha: "d".repeat(40), failedJobs: [], commits: [] })
+  assert.match(body, /range is unknown/)
+  assert.match(body, /none recorded/)
+})
