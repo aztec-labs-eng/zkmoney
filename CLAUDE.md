@@ -102,7 +102,7 @@ pnpm build                 # Build backend (alias for build:backend)
 pnpm graph:check           # Verify declared edges, cycles, local task boundaries, and Oxide adapter reachability
 pnpm build:sdk             # Build the SDK dependency closure in topological order
 pnpm build:front-core      # Build the front-core dependency closure in topological order
-pnpm build:web-deps        # Build the shared browser dependencies without building the web-wallet bundle
+pnpm build:web-deps        # Build the shared browser dependencies without building the web-wallet bundle (includes the front-core closure; do not also run build:front-core)
 pnpm build:backend         # Build every backend workspace package and its dependency closure
 pnpm build:tooling         # Build the L2 deployer and sandbox tooling with their dependencies
 pnpm build:packages        # Build every workspace package
@@ -125,6 +125,7 @@ cd packages/front-core && pnpm test            # Front-core tests (Vitest)
 cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a local anvil (needs Foundry)
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
+cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
 cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
