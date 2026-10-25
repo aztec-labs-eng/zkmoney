@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   onDecode: () => {},
   reads: 0,
   decodes: 0,
+  marked: [] as string[],
+  locked: 0,
 }))
 
 vi.mock("@obsidion/sdk", () => ({
@@ -35,6 +37,10 @@ vi.mock("@obsidion/front-core", () => ({
       },
     }),
   },
+  markPaylinkMigrated: async (txHash: string) => {
+    h.marked.push(txHash)
+    return true
+  },
   creatorLinksFromRows: async (rows: Array<{ link: unknown }>) => {
     h.decodes++
     h.onDecode()
@@ -49,10 +55,16 @@ vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
     },
   },
 }))
-vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => h.storageId }))
+vi.mock("../src/platform/storage/activeStorage", () => ({
+  getActiveStorageId: () => h.storageId,
+  withSessionLock: async <T>(fn: () => Promise<T>) => {
+    h.locked++
+    return fn()
+  },
+}))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 31337 }) }))
 
-const { sourceFrozenEscrows, sourceLinkRows } = await import(
+const { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } = await import(
   "../src/features/migration/sourceFrozenEscrows"
 )
 
@@ -138,5 +150,54 @@ describe("sourceFrozenEscrows", () => {
       "a",
       "b",
     ])
+  })
+})
+
+describe("markRefundedSourceLinks", () => {
+  const refundedLinks = vi.fn()
+  const mark = () =>
+    markRefundedSourceLinks({
+      session: { refundedLinks } as never,
+      tuple,
+      current,
+      storageId: "acct-a",
+    })
+
+  beforeEach(() => {
+    h.storageId = "acct-a"
+    h.onOtherRead = () => {}
+    h.onDecode = () => {}
+    h.otherRows = []
+    h.marked = []
+    h.locked = 0
+    refundedLinks.mockReset()
+  })
+
+  it("asks the session about the source's rows on this rollup and marks the refunded ones under the session lock", async () => {
+    h.rows = [row("legacy")]
+    h.otherRows = [row("earlier rollup", { tokenAddress: SOURCE_TOKEN })]
+    refundedLinks.mockResolvedValue(["0xa", "0xb"])
+    await mark()
+    expect(refundedLinks).toHaveBeenCalledWith({ tuple, paylinkRows: expect.any(Function) })
+    expect(names((await refundedLinks.mock.calls[0]![0].paylinkRows()) as never)).toEqual([
+      "legacy",
+    ])
+    expect(h.marked).toEqual(["0xa", "0xb"])
+    expect(h.locked).toBe(1)
+  })
+
+  it("writes nothing when no link was refunded", async () => {
+    refundedLinks.mockResolvedValue([])
+    await mark()
+    expect(h.locked).toBe(0)
+  })
+
+  it("writes nothing once the account has changed", async () => {
+    refundedLinks.mockImplementation(async () => {
+      h.storageId = "acct-b"
+      return ["0xa"]
+    })
+    await expect(mark()).rejects.toBeInstanceOf(SessionChangedError)
+    expect(h.marked).toEqual([])
   })
 })

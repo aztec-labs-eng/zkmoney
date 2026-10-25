@@ -9,6 +9,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
   AppNotificationStore,
+  bootPriority,
   type CheckSpent,
   deploymentScanRange,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
@@ -40,7 +41,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
-import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
+import { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
@@ -273,13 +274,14 @@ export async function probeAccountResiduals(
   })
   // The account's history on a frozen wallet-token source of another generation: that generation's
   // own sync rebuilds it, and it is imported as a retired database. A Savings source holds none.
+  // Once that and this browser's retired rows are in, the links the upgrade refunded are marked.
   for (const tuple of historic) {
     if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
     void chainFor(tuple)
       .then(async (chain) => {
         if (chain.kind !== "generation") return
         const { session } = chain
-        await importHistoricActivityOnce({
+        const replay = importHistoricActivityOnce({
           key: `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
             session.rollupAddress
           }/${tuple.l2Token.toLowerCase()}`,
@@ -297,10 +299,16 @@ export async function probeAccountResiduals(
                 linkBase: `${location.origin}/link#`,
               }),
             ),
-        })
+        }).catch((error) =>
+          console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
+        )
+        await bootPriority.whenReady("refundedLinks")
+        // Its boot stage reports a failed import of this browser's databases.
+        await Promise.allSettled([replay, importHistoricActivityOnce()])
+        await markRefundedSourceLinks({ session, tuple, current, storageId })
       })
       .catch((error) =>
-        console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
+        console.warn(`[migration] refunded link check failed for ${tuple.portal}:`, error),
       )
   }
   const awaitingFreeze = await Promise.all(

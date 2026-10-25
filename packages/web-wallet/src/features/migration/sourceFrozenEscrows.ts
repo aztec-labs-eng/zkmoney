@@ -5,9 +5,10 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import {
   creatorLinksFromRows,
+  markPaylinkMigrated,
   TRANSACTIONS_STORAGE_KEY,
   TransactionStorage,
   type PaylinkTransaction,
@@ -25,7 +26,7 @@ import {
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { getActiveStorageId, withSessionLock } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
@@ -56,6 +57,33 @@ export async function sourceFrozenEscrows(o: {
 }
 
 /**
+ * Marks migrated the source's links a frozen refund paid out on L1, which leaves their L2 notes
+ * unspent. Run on every probe, so a refund sent after the rows were imported is caught too. Only this
+ * rollup's rows are read: the import carries every other database's into it.
+ */
+export async function markRefundedSourceLinks(o: {
+  session: SourceGenerationSession
+  tuple: OxideEnvTuple
+  current: OxideEnvTuple
+  storageId: string
+}): Promise<void> {
+  const refunded = await o.session.refundedLinks({
+    tuple: o.tuple,
+    paylinkRows: () =>
+      sourceLinkRows({
+        ...o,
+        rows: async () => (await TransactionStorage.get(webStorage).getTransactions()) ?? [],
+      }),
+  })
+  if (!refunded.length) return
+  await withSessionLock(async () => {
+    if (getActiveStorageId() !== o.storageId) throw new SessionChangedError()
+    const transactions = TransactionStorage.get(webStorage)
+    for (const txHash of refunded) await markPaylinkMigrated(txHash, transactions)
+  })
+}
+
+/**
  * The source's links among this browser's rows of the account `storageId` names. A legacy row's link
  * from another chain is not the source's. An account switch during the read fails it, so one
  * account's link secrets never reach another's refund.
@@ -65,13 +93,15 @@ export async function sourceLinkRows(o: {
   /** The current deployment, whose creation dates a legacy row with no token address. */
   current: OxideEnvTuple
   storageId: string
+  /** The rows to pick from; by default every database's. */
+  rows?: () => Promise<Transaction[]>
 }): Promise<Transaction[]> {
   const checkSession = () => {
     if (getActiveStorageId() !== o.storageId) throw new SessionChangedError()
   }
   checkSession()
   const since = Date.parse(o.current.timestamp)
-  const rows = (await browserRows()).filter((row) =>
+  const rows = (await (o.rows ?? browserRows)()).filter((row) =>
     isHistoricPaylinkRow(row as PaylinkTransaction, o.tuple, since),
   )
   checkSession()

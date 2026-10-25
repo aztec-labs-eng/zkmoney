@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   ]),
   sourceFrozenEscrows: vi.fn(),
   sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
+  markRefundedSourceLinks: vi.fn(async () => {}),
+  importOnce: vi.fn(async () => null),
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
   onSecretKey: () => {},
@@ -41,6 +43,8 @@ vi.mock("@obsidion/front-core", () => ({
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
   AppNotificationStore: { get: () => ({}) },
+  bootPriority: { whenReady: async () => {} },
+  HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
@@ -92,6 +96,10 @@ vi.mock("../src/features/token/oxideToken", () => ({ portalDomain: async () => (
 vi.mock("../src/features/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.sourceFrozenEscrows,
   sourceLinkRows: h.sourceLinkRows,
+  markRefundedSourceLinks: h.markRefundedSourceLinks,
+}))
+vi.mock("../src/features/migration/historicActivityImport", () => ({
+  importHistoricActivityOnce: h.importOnce,
 }))
 vi.mock("../src/features/migration/historicResiduals", async (original) => ({
   ...(await original<typeof import("../src/features/migration/historicResiduals")>()),
@@ -445,6 +453,37 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     ])
     expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, storageId: "acct" })
     expect(h.frozenSourceSummary).not.toHaveBeenCalled()
+  })
+
+  it("checks a frozen source's links for L1 refunds once both imports are in", async () => {
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+    const order: string[] = []
+    h.importOnce.mockImplementation(async (from?: unknown) => {
+      order.push(from ? "replay" : "browser")
+      return null
+    })
+    h.markRefundedSourceLinks.mockImplementation(async () => {
+      order.push("mark")
+    })
+    await probeAccountResiduals(wallet, account)
+    await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
+    expect(h.markRefundedSourceLinks).toHaveBeenCalledWith({
+      session,
+      tuple,
+      current,
+      storageId: "acct",
+    })
+    expect(order).toEqual(["replay", "browser", "mark"])
+  })
+
+  it("still checks the links when the history replay fails", async () => {
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+    h.importOnce.mockImplementation(async (from?: unknown) => {
+      if (from) throw new Error("short read")
+      return null
+    })
+    await probeAccountResiduals(wallet, account)
+    await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
   })
 
   it("takes the source's SIPAs from the generation, which derives them by its own rules", async () => {

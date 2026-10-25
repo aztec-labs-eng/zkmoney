@@ -54,6 +54,7 @@ import {
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
+import { TxHash } from "@aztec/stdlib/tx"
 import {
   createPublicClient,
   http,
@@ -246,13 +247,21 @@ function session(o: {
     })
   }
   /**
-   * A frozen refund pays a link's escrow out on L1 and leaves its L2 note unspent, so the rescan reads
-   * it as open. An open link funded inside the freeze archive keeps a refundable note until L1
-   * refunds it, so one with none left was refunded.
+   * The open links among `rows` that a frozen refund paid out on L1. Such a refund leaves the link's L2
+   * note unspent, so the rescan reads it as open. A link funded inside the freeze archive keeps a
+   * refundable note until L1 refunds it, so one with none left was refunded.
    */
-  const markRefundedLinks = async (tuple: OxideEnvTuple, transactions: TransactionStorage) => {
+  const refundedLinks = async (tuple: OxideEnvTuple, rows: Transaction[]): Promise<string[]> => {
+    const open = (rows as PaylinkTransaction[]).filter(
+      (link) =>
+        link.action === PaylinkActionEnum.PAY &&
+        !!link.txHash &&
+        !link.isClaimed &&
+        !link.isRefunded &&
+        !link.isMigrated,
+    )
     const portal = portalOf(tuple)
-    if (!(await portal.isFrozen())) return
+    if (!open.length || !(await portal.isFrozen())) return []
     await syncSourcePxe({
       node: wallet.node,
       pxe: wallet.pxe,
@@ -269,11 +278,12 @@ function session(o: {
     const token = await tokenService.getTokenContract()
     const contractService = ContractService.getInstance()
     const paylinkService = new PaylinkService(wallet, account, tokenService, contractService)
-    for (const row of await transactions.getTransactions()) {
-      const link = row as PaylinkTransaction
-      if (link.action !== PaylinkActionEnum.PAY || link.isClaimed || link.isRefunded) continue
-      if (link.isMigrated || !link.txHash || link.blockNumber === undefined) continue
-      if (link.blockNumber > lastFrozenBlock) continue
+    const refunded: string[] = []
+    for (const link of open) {
+      const funded =
+        link.blockNumber ??
+        (await wallet.node.getTxReceipt(TxHash.fromString(link.txHash!))).blockNumber
+      if (funded === undefined || funded > lastFrozenBlock) continue
       // The link's own material only: one escrow, or none when it does not rebuild.
       const escrows = await discoverFrozenEscrows({
         paylinkService,
@@ -290,8 +300,9 @@ function session(o: {
         node: wallet.node,
         escrows,
       })
-      if (!refundable.length) await markPaylinkMigrated(link.txHash, transactions)
+      if (!refundable.length) refunded.push(link.txHash!)
     }
+    return refunded
   }
   return {
     address: account.getAddress().toString(),
@@ -374,7 +385,8 @@ function session(o: {
           token,
         })
         if (deferredLink) throw new Error("A source payment link could not be read")
-        await markRefundedLinks(tuple, transactions)
+        for (const txHash of await refundedLinks(tuple, await transactions.getTransactions()))
+          await markPaylinkMigrated(txHash, transactions)
 
         await rebuildWithdrawals({
           source: createWithdrawEventSource({
@@ -586,6 +598,9 @@ function session(o: {
         waitingAmount: waitingAmount.toString(),
       }
     },
+
+    refundedLinks: async ({ tuple, paylinkRows }) =>
+      refundedLinks(tuple, (await paylinkRows()) as Transaction[]),
 
     async refundRuntime({ tuple, tipRecipient, depositDescriptors, paylinkRows }) {
       if (!tuple.plainWithdrawalExecutor)
