@@ -164,7 +164,7 @@ const FAILED_ERRORS: Partial<Record<string, string>> = {
 }
 
 /** The opening of the reason a transaction or a move a reorg took back shows. */
-export const REORGED_ERROR = "Reverted by the network in a reorg."
+export const REORGED_ERROR = "Reverted by the network."
 
 /** Why a row a reorg took back failed, by its action; `REORGED_ERROR` for any other. */
 const REORGED_ERRORS: Partial<Record<string, string>> = {

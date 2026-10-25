@@ -201,7 +201,7 @@ describe("TxDetailModal", () => {
   })
 
   it("reverted receive: titled by the action, Failed with the reorg beneath", async () => {
-    const error = "Reverted by the network in a reorg. It isn't in your balance."
+    const error = "Reverted by the network. It isn't in your balance."
     await show(
       <TxDetailModal
         row={{ ...plain, status: "failed", statusLabel: "Failed", error }}
