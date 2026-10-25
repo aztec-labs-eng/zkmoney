@@ -1,6 +1,6 @@
 /** The "Withdraw to Ethereum" route's steps (Figma W3 to W8, flow 2). */
-import { getAddress, isAddress, type Address, type Hex } from "viem"
-import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { isAddress, type Address, type Hex } from "viem"
+import { usdAtomicFloor } from "../../ui/format"
 import { ScreeningNotice, type useScreenedAddress } from "../../ui/screening"
 import { l1TxUrl } from "../../ui/detailRows"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -17,6 +17,7 @@ import {
   KeepOpen,
   Primary,
   ProgressRing,
+  shortAddr,
   Steps,
   Summary,
   Tertiary,
@@ -161,7 +162,7 @@ export function ZkReview(props: {
             rows={[
               {
                 label: "Message",
-                value: `Withdraw ${usdAtomicFloor(receive(amount, fee))} to ${shortL1Addr(to)}`,
+                value: `Withdraw ${usdAtomicFloor(receive(amount, fee))} to ${shortAddr(to)}`,
               },
               ...(handle ? [{ label: "From", value: `${handle}.zk.money` }] : []),
               "divider",
@@ -261,7 +262,7 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: Address; receiv
         head={["Sending", usdAtomicFloor(props.receive)]}
         steps={[
           { state: "done", label: "Withdraw from zk.money", detail: "Done" },
-          { state: "active", label: `Send to ${shortL1Addr(props.to)}`, detail: "In progress" },
+          { state: "active", label: `Send to ${shortAddr(props.to)}`, detail: "In progress" },
           { state: "todo", label: "Confirmed on Ethereum" },
         ]}
       />
@@ -282,7 +283,7 @@ export function ZkDone(props: {
   return (
     <WithdrawFrame
       hero={glyphs.done}
-      title={`Funds sent to ${shortL1Addr(getAddress(props.to))}`}
+      title={`Funds sent to ${shortAddr(props.to)}`}
       lead={`Your withdrawal is confirmed on Ethereum.${
         props.left > 0n
           ? ` ${usdAtomicFloor(props.left)} can't be withdrawn yet. Come back later to withdraw it.`
