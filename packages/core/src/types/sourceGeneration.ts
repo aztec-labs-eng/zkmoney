@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 6
+export const SOURCE_GENERATION_PROTOCOL = 7
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -112,25 +112,30 @@ export interface SourceSavingsMove {
   recipientCommitment: string
 }
 
+/** The SIPAs of one source deployment: what finding them, and their deposits, needs. */
+export interface SourceSipaScan {
+  tuple: OxideEnvTuple
+  /** Historical resolver senders selected for this deployment. */
+  resolverL2Addresses: string[]
+  /** The account's stealth public key, decimal coordinates. */
+  stealthPublicKey: { x: string; y: string }
+  /** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
+  recoveryAccount?: string
+}
+
 /** The account on one source rollup, read through a PXE of the source release. */
 export interface SourceGenerationSession {
   /** The account's L2 address on the source rollup. */
   readonly address: string
+  /** The source rollup's L1 address: the network id its records carry. */
+  readonly rollupAddress: string
   /** The account's private balance on a live source deployment's token, decimal. */
   balance(o: { tuple: OxideEnvTuple }): Promise<string>
   /**
    * The SIPAs the source deployment sent this account, with their addresses. Only the source
    * generation knows how its SIPA addresses are formed.
    */
-  sipaSources(o: {
-    tuple: OxideEnvTuple
-    /** Historical resolver senders selected for this deployment. */
-    resolverL2Addresses: string[]
-    /** The account's stealth public key, decimal coordinates. */
-    stealthPublicKey: { x: string; y: string }
-    /** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
-    recoveryAccount?: string
-  }): Promise<
+  sipaSources(o: SourceSipaScan): Promise<
     {
       sipaAddress: string
       recipientL2Address: string
@@ -139,6 +144,19 @@ export interface SourceGenerationSession {
       recipientCommitment: string
     }[]
   >
+  /**
+   * The account's history on the source deployment, as the source wallet's own sync files it into
+   * a store of its own: the entries a source browser's database holds for the account. A sync that
+   * reads short rejects.
+   */
+  history(
+    o: SourceSipaScan & {
+      /** The account's display tag, which its own rows name it by. */
+      accountTag: string
+      /** A link row's share URL is this plus the link's inline form. */
+      linkBase: string
+    },
+  ): Promise<Record<string, string>>
   /** Savings moves recovered from this account's withdrawals on the source token. */
   savingsMoves(o: { tuple: OxideEnvTuple }): Promise<SourceSavingsMove[]>
   /** What a frozen portal can still refund, or `undefined` while it is live. Amounts decimal. */

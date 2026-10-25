@@ -40,14 +40,29 @@ export interface RetiredDatabase {
   keys(prefix: string): string[]
 }
 
+/** A database held as plain entries, as a source generation's `history` hands one over. */
+export function retiredDatabaseOf(
+  version: string,
+  entries: Readonly<Record<string, string>>,
+): RetiredDatabase {
+  const items = new Map(Object.entries(entries))
+  return {
+    version,
+    get: (key) => items.get(key),
+    keys: (prefix) => [...items.keys()].filter((key) => key.startsWith(prefix)),
+  }
+}
+
 export interface HistoricActivityImportDeps {
   /** The account's storage on the active rollup, where the marker lives. */
   storage: IStorageAdapter
+  /** The marker; {@link HISTORIC_ACTIVITY_IMPORTED_KEY} for this browser's databases. */
+  key?: string
   /** `read` over each retired rollup's database; rejects when one could not be read. */
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
   transactions: Pick<TransactionStorage, "importHistoricRows">
   sipaDeposits: Pick<SIPADepositStore, "load" | "get" | "create">
-  withdrawals: Pick<WithdrawalStorage, "load" | "get" | "create">
+  withdrawals: Pick<WithdrawalStorage, "load" | "get" | "getByL2TxHash" | "create">
   /** Whether the account the import started for is still the active one; false stops it before a write. */
   ownsStorage?: () => boolean
   /** Runs the writes while no account switch may commit; absent, they run as they are. */
@@ -76,7 +91,8 @@ interface Snapshot {
 export async function importHistoricActivity(
   deps: HistoricActivityImportDeps,
 ): Promise<HistoricActivityImported | null> {
-  if ((await deps.storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)) !== null) return null
+  const key = deps.key ?? HISTORIC_ACTIVITY_IMPORTED_KEY
+  if ((await deps.storage.getItem(key)) !== null) return null
   const snapshots = await deps.readOtherDatabases(snapshotOf)
   const assertOwner = () => {
     if (deps.ownsStorage && !deps.ownsStorage()) {
@@ -120,6 +136,8 @@ export async function importHistoricActivity(
           continue
         }
         if (deps.withdrawals.get(record.localId)) continue
+        // Another source's copy of the same burn carries its own id.
+        if (record.l2TxHash && deps.withdrawals.getByL2TxHash(record.l2TxHash)) continue
         assertOwner()
         await deps.withdrawals.create({ ...record, networkId }, { strict: true })
         result.withdrawals++
@@ -127,7 +145,7 @@ export async function importHistoricActivity(
     }
     assertOwner()
     await deps.storage.setItem(
-      HISTORIC_ACTIVITY_IMPORTED_KEY,
+      key,
       JSON.stringify({ at: Date.now(), databases: snapshots.map((s) => s.version) }),
     )
     return result

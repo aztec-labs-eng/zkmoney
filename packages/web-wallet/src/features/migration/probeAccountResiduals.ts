@@ -11,8 +11,10 @@ import {
   AppNotificationStore,
   type CheckSpent,
   deploymentScanRange,
+  HISTORIC_ACTIVITY_IMPORTED_KEY,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
+  retiredDatabaseOf,
   TransactionStorage,
   WithdrawalStorage,
 } from "@obsidion/front-core"
@@ -34,12 +36,14 @@ import {
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
-import { sourceSipaSources } from "./sourceSipaSources"
+import { importHistoricActivityOnce } from "./historicActivityImport"
+import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
 import {
   awaitingFreezeResidual,
@@ -267,6 +271,38 @@ export async function probeAccountResiduals(
       },
     },
   })
+  // The account's history on a frozen wallet-token source of another generation: that generation's
+  // own sync rebuilds it, and it is imported as a retired database. A Savings source holds none.
+  for (const tuple of historic) {
+    if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
+    void chainFor(tuple)
+      .then(async (chain) => {
+        if (chain.kind !== "generation") return
+        const { session } = chain
+        await importHistoricActivityOnce({
+          key: `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
+            session.rollupAddress
+          }/${tuple.l2Token.toLowerCase()}`,
+          read: async () =>
+            retiredDatabaseOf(
+              tuple.rollupVersion,
+              await session.history({
+                ...(await sourceSipaScanParams({
+                  tuple,
+                  publicClient,
+                  masterSecret: msk,
+                  scanHead,
+                })),
+                accountTag: loadWalletIdentity()?.handle ?? session.address,
+                linkBase: `${location.origin}/link#`,
+              }),
+            ),
+        })
+      })
+      .catch((error) =>
+        console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
+      )
+  }
   const awaitingFreeze = await Promise.all(
     awaiting.map(async (tuple) => {
       try {

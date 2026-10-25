@@ -584,5 +584,6 @@ export type {
   SourcePaylinkRows,
   SourceRefundCandidates,
   SourceRefundRuntime,
+  SourceSipaScan,
 } from "./sourceGeneration.js"
 export { SOURCE_GENERATION_PROTOCOL } from "./sourceGeneration.js"
