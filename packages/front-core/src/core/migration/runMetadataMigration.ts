@@ -44,6 +44,7 @@ export async function runMetadataMigration(
     retry?: boolean
     /** What the user's start was quoted, saved with the run. */
     summary?: MetadataMigrationSummary
+    beforeApproval?: (approved: number, total: number) => Promise<void>
   },
 ) {
   const observeOnly = options.observeOnly ?? false
@@ -69,6 +70,7 @@ export async function runMetadataMigration(
               options.onPrepared?.()
             },
             summary: options.summary,
+            beforeApproval: options.beforeApproval,
           }
         : {}),
     })

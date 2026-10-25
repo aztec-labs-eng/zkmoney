@@ -15,6 +15,7 @@ import {
   FooterNote,
   glyphs,
   KeepOpen,
+  PasskeySheet,
   Primary,
   ProgressRing,
   shortAddr,
@@ -193,35 +194,6 @@ export function ZkReview(props: {
       <AddressChunks label="To" address={to} />
       <CannotUndo />
     </WithdrawFrame>
-  )
-}
-
-/** The step before the browser's passkey prompt (W5). */
-function PasskeySheet(props: {
-  rows: Parameters<typeof Summary>[0]["rows"]
-  onSign: () => void
-  onCancel: () => void
-}) {
-  return (
-    <div className="ww-wf__scrim" role="dialog" aria-modal aria-label="Confirm with your passkey">
-      <div className="ww-wf__sheet">
-        <span className="ww-wf__handle" aria-hidden />
-        <div className="ww-wf__intro" data-hero>
-          <div className="ww-wf__hero">
-            <div className="ww-wf__glyph">{glyphs.sign}</div>
-          </div>
-          <div className="ww-wf__header">
-            <h2 className="ww-wf__title">Confirm with your passkey</h2>
-            <p className="ww-wf__lead">Your passkey approves this one action. It costs nothing.</p>
-          </div>
-        </div>
-        <Summary rows={props.rows} />
-        <div className="ww-wf__actions">
-          <Primary title="Use passkey" onClick={props.onSign} />
-          <Tertiary onClick={props.onCancel}>Cancel</Tertiary>
-        </div>
-      </div>
-    </div>
   )
 }
 

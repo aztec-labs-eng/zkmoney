@@ -195,6 +195,7 @@ export async function advanceMetadataMigration(
     prepareOnly = false,
     summary,
     exclusive = (step) => step(),
+    beforeApproval,
   }: {
     start?: boolean
     signal?: AbortSignal
@@ -205,6 +206,8 @@ export async function advanceMetadataMigration(
     prepareOnly?: boolean
     summary?: MetadataMigrationSummary
     exclusive?: MigrationSendGate
+    /** Awaited while another approval is next, so the user can start each prompt. */
+    beforeApproval?: (approved: number, total: number) => Promise<void>
   } = {},
 ): Promise<MetadataMigrationRecord> {
   let record = { ...initial }
@@ -222,7 +225,10 @@ export async function advanceMetadataMigration(
   const saved = (operationId: string | undefined, txHash: string) => {
     if (operationId) provingProgress.emitTxHashSaved(operationId, txHash)
   }
-  const progress = (approved: number, total: number) => save({ approvals: { approved, total } })
+  const progress = async (approved: number, total: number) => {
+    await save({ approvals: { approved, total } })
+    if (approved < total) await beforeApproval?.(approved, total)
+  }
   try {
     if ((await steps.binding()) !== record.binding) {
       throw new MigrationHaltedError(
