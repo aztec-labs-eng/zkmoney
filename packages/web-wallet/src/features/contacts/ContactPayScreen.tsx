@@ -28,13 +28,8 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { OperationHandOff } from "../operations/OperationHandOff"
-import {
-  RecipientNotUpgradedError,
-  recipientUpgraded,
-  runContactPay,
-  type PayStage,
-} from "./contactPay"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { RecipientNotUpgradedError, runContactPay, type PayStage } from "./contactPay"
+import { useRecipientUpgraded } from "./useRecipientUpgraded"
 import { useUserFlowActive } from "../provingGate"
 import { useActionVerdict } from "../actionGate"
 import { findContactEntry } from "./contactsView"
@@ -142,19 +137,17 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = isSend && assetsLoaded && parsed > (walletAsset?.balance ?? 0)
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
-  // A recipient still on a retired rollup can't be paid or asked; checked before the amount is typed.
-  const [notUpgraded, setNotUpgraded] = useState(false)
+  // A recipient still on a retired rollup can't be paid or asked, checked before the amount is
+  // typed and again at send time. Their chat keeps the history and says why.
+  const upgraded = useRecipientUpgraded(targetTag)
+  const [refused, setRefused] = useState(false)
+  const notUpgraded = upgraded === false || refused
   useEffect(() => {
-    setNotUpgraded(false)
-    if (!targetTag) return
-    let current = true
-    void recipientUpgraded(targetTag).then((upgraded) => {
-      if (current) setNotUpgraded(!upgraded)
-    })
-    return () => {
-      current = false
-    }
-  }, [targetTag])
+    if (!notUpgraded) return
+    if (routerState?.from === "detail") navigate(-1)
+    else navigate(`/contacts/${idOrTag}`, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- leaves once, on the answer
+  }, [notUpgraded])
   const railReady = useActionVerdict("send") === "open"
   const ready = isSend
     ? railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
@@ -282,10 +275,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         return
       }
       outcome.finish()
-      // Nothing was sent and nothing failed: the page shows the hint.
+      // Nothing was sent and nothing failed: the chat says why.
       if (e instanceof RecipientNotUpgradedError) {
-        setNotUpgraded(true)
-        setPhase("confirm")
+        if (!left.current) setRefused(true)
         return
       }
       fireEvent("action_failed", {
@@ -299,10 +291,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     }
   }
 
-  if (entry === undefined && !request) return null
+  if ((entry === undefined && !request) || upgraded === undefined || notUpgraded) return null
 
   const notFound = entry === null && !request
-  const blocked = notFound || notUpgraded
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
   // Paying a request or a pay page.
   const paying = isSend && !!request
@@ -346,11 +337,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           {!isSend && <MessagingBanner />}
 
           {notFound && <div className="ww-pay__handle">Contact not found.</div>}
-          {!notFound && notUpgraded && (
-            <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>
-          )}
 
-          {!blocked && phase === "amount" && (
+          {!notFound && phase === "amount" && (
             <PayAmountForm
               amount={amount}
               note={note}
@@ -370,7 +358,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             />
           )}
 
-          {!blocked && phase === "confirm" && (
+          {!notFound && phase === "confirm" && (
             <PayConfirmForm
               title={title}
               amount={parsed}
@@ -383,7 +371,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               onConfirm={submit}
             />
           )}
-          {!blocked && phase === "confirm" && request?.source === "link" && request.link && (
+          {!notFound && phase === "confirm" && request?.source === "link" && request.link && (
             <button
               type="button"
               className="zkm-btn-reset ww-claim-modal__alt"

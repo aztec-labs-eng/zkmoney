@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   /** Actions that must wait for the upgrade, and every action a press asked for. */
   upgrade: new Set<string>(),
   asked: [] as string[],
+  notUpgraded: new Set<string>(),
 }))
 vi.mock("../src/features/actionGate", () => ({
   useActionGuard: () => (action: string, run: () => void) => {
@@ -140,6 +141,10 @@ vi.mock("../src/features/contacts/unsavedContact", () => ({
   saveUnsavedContact: m.save,
 }))
 
+vi.mock("../src/features/contacts/useRecipientUpgraded", () => ({
+  useRecipientUpgraded: (tag?: string) => !tag || !m.notUpgraded.has(tag),
+}))
+
 import { ContactDetailScreen } from "../src/features/contacts/ContactDetailScreen"
 
 type SaveResult = "added" | "changed"
@@ -184,6 +189,7 @@ beforeEach(async () => {
   m.phone = false
   m.upgrade = new Set()
   m.asked = []
+  m.notUpgraded = new Set()
   vi.spyOn(console, "warn").mockImplementation(() => {})
   m.entries = [ADA]
   m.lookUp.mockImplementation(async (idOrTag: string) => unsaved.get(idOrTag) ?? null)
@@ -338,6 +344,24 @@ describe("a person's actions wait for the upgrade", () => {
     expect(m.asked).toEqual(["receive", "send"])
     expect(container.querySelector('input[aria-label="Request amount"]')).toBeNull()
     expect(title()).toBe("@ada")
+  })
+})
+
+describe("a person still on an older zk.money", () => {
+  it("keeps their page open with a notice, and offers no way to pay, ask or save them", async () => {
+    m.notUpgraded = new Set(["ada", "bob"])
+    await goTo("ada")
+    expect(title()).toBe("@ada")
+    expect(container.querySelector(".ww-chat__not-upgraded")?.textContent).toContain(
+      "@ada hasn't upgraded yet",
+    )
+    const labels = [...container.querySelectorAll("button")].map((b) => b.textContent)
+    expect(labels).not.toContain("Send")
+    expect(labels).not.toContain("Request")
+
+    await goTo("bob")
+    expect(unsavedStrip()).not.toBeNull()
+    expect(addButton()).toBeUndefined()
   })
 })
 

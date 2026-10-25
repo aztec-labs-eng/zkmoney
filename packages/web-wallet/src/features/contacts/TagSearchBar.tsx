@@ -195,12 +195,19 @@ export function TagSearchBar({
             />
           )}
           {panel.kind === "not-upgraded" && (
-            <ListRow
-              className="ww-search__row ww-search__row--static"
-              title={recipientNotUpgradedCopy.title(panel.tag)}
-              subtitle={recipientNotUpgradedCopy.searchSubtitle}
-              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
-            />
+            <button
+              type="button"
+              className="zkm-btn-reset ww-search__row"
+              aria-label={`Open @${panel.tag}`}
+              onClick={() => go(panel.tag)}
+            >
+              <ListRow
+                title={recipientNotUpgradedCopy.title(panel.tag)}
+                subtitle={recipientNotUpgradedCopy.searchSubtitle}
+                leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+                trailing={phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : <RowChevron />}
+              />
+            </button>
           )}
           {location.pathname !== "/contacts" && (
             <button

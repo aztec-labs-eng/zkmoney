@@ -83,6 +83,7 @@ const renderPay = (request: object = { id: "request", tag: "alice", amount: 25 }
         <Routes>
           <Route path="/contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
           <Route path="/activity" element={<div>Activity</div>} />
+          <Route path="/contacts/:idOrTag" element={<div>Chat</div>} />
         </Routes>
       </MemoryRouter>,
     ),
@@ -241,20 +242,18 @@ describe("a recipient who hasn't upgraded", () => {
     await renderPay()
   }
 
-  it("says so before an amount is entered, and offers no Send", async () => {
+  it("opens their chat before an amount is entered", async () => {
     m.upgraded.mockResolvedValue(false)
     await remount()
     expect(m.upgraded).toHaveBeenCalledWith("alice")
-    expect(container.textContent).toContain("@alice hasn't upgraded yet")
-    expect(container.querySelector("button")).toBeNull()
+    expect(container.textContent).toBe("Chat")
   })
 
-  it("says so when the send-time check finds it, as a hint rather than a failure", async () => {
+  it("opens their chat when the send-time check finds it, rather than reporting a failure", async () => {
     const { RecipientNotUpgradedError } = await import("../src/features/contacts/contactPay")
     m.pay.mockRejectedValue(new RecipientNotUpgradedError("alice"))
     await click("Send")
-    expect(container.textContent).toContain("@alice hasn't upgraded yet")
-    expect(container.querySelector("button")).toBeNull()
+    expect(container.textContent).toBe("Chat")
     expect(m.reportError).not.toHaveBeenCalled()
     expect(m.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
