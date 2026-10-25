@@ -3,6 +3,7 @@ import {
   compAddrToAztecAddrStr,
   useAztecContext,
   type UseAuthenticator,
+  type WebAuthnData,
 } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
 import {
@@ -98,16 +99,12 @@ async function readStoredAccount(): Promise<StoredAccountSnapshot | null> {
   }
 }
 
-/** Names `credentialId` as the stored account's signer, at the address it already holds. */
-export async function writeStoredSigner(credentialId: string, pubkey: string): Promise<void> {
+/** Names `signer` as the stored account's signer, at the address it already holds. */
+export async function writeStoredSigner(signer: WebAuthnData): Promise<void> {
   const accounts = AccountStorage.get()
   const account = await accounts.getAccount()
   if (account?.signKeyConfig.type !== AUTH_TYPE.WEB_AUTHN) return
-  await accounts.addWebauthnAccount(account.name, account.completeAddress, {
-    credentialId,
-    pubkey,
-    authenticatorType: "platform",
-  })
+  await accounts.addWebauthnAccount(account.name, account.completeAddress, signer)
 }
 
 /**

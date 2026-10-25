@@ -347,6 +347,52 @@ describe("UnlockGate", () => {
       expect(byTestId("unlock-keys")).toBeNull()
     })
 
+    it("a wallet of three keys, all recorded here, offers each as a card and unlocks with the one tapped", async () => {
+      const THIRD = "cc".repeat(64)
+      const passkeySet = [ROOT, SPARE, THIRD]
+      const backup = (credentialId: string, pubkey: string) => ({
+        credentialId,
+        rpId: "localhost",
+        l2Address: "0xabc",
+        pubkey,
+        isMskRoot: false,
+        backup: { account: `0x${"11".repeat(20)}`, envelope: `0x${"00".repeat(62)}` },
+        passkeySet,
+      })
+      const entries = {
+        cred: {
+          credentialId: "cred",
+          rpId: "localhost",
+          l2Address: "0xabc",
+          pubkey: ROOT,
+          isMskRoot: true,
+          passkeySet,
+        },
+        spare: backup("spare", SPARE),
+        third: backup("third", THIRD),
+      }
+      walletStorage.setItem(
+        "obsidion.obsidion_web_passkey_identity_map",
+        JSON.stringify({ version: 1, entries }),
+      )
+      h.wallet = new FakeWallet()
+      await render()
+      expect(
+        Array.from(container.querySelectorAll('[data-testid="unlock-keys"] button'), (b) =>
+          b.getAttribute("aria-label"),
+        ),
+      ).toEqual([
+        "Unlock with the sign-up passkey, last used on this browser",
+        "Unlock with the backup passkey 1",
+        "Unlock with the backup passkey 2",
+      ])
+      expect(container.textContent).toContain("Any of them opens the same wallet.")
+      expect(otherKey()).toBeNull()
+      await act(async () => card("Unlock with the backup passkey 2")!.click())
+      await flush()
+      expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "third" })
+    })
+
     it("a one-key wallet offers no other key", async () => {
       h.wallet = new FakeWallet()
       await render()

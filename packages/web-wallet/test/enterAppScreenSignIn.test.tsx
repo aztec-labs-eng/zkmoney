@@ -1053,6 +1053,43 @@ describe("the key choice", () => {
     expect(lastOptions().hints).toEqual({ ...TWO_FOUND, chosen: CANDIDATE.credentialId })
   })
 
+  it("a tag with two backups numbers them, and the second's option names it alone", async () => {
+    const THIRD = "cred-third"
+    const THREE_KEYS = [
+      ...TWO_KEYS,
+      {
+        pubkeyHex: "ef".repeat(64),
+        metadata: `0x01${"0a".repeat(100)}`,
+        parsed: {
+          kind: "envelope-prefixed" as const,
+          credentialIdHash: `0x${"0a".repeat(32)}`,
+          envelope: new Uint8Array(62),
+          credentialId: THIRD,
+        },
+      },
+    ]
+    await arrive()
+    h.lookup.mockResolvedValueOnce({
+      kind: "resolved",
+      tag: "alice",
+      account: ACCOUNT,
+      l2Address: L2,
+      keys: THREE_KEYS,
+      moreKeys: true,
+    })
+    await type("alice")
+    await blur()
+    expect(labels("tag-key")).toEqual(["Sign-up passkey", "Backup passkey 1", "Backup passkey 2"])
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await choose("tag-key", "Backup passkey 2")
+    expect(lastOptions().hints).toEqual({
+      account: ACCOUNT,
+      l2Address: L2,
+      keys: THREE_KEYS,
+      chosen: THIRD,
+    })
+  })
+
   it("a one-key tag offers no choice: Login pins the account's keys as before", async () => {
     await reachFound()
     expect(byTestId("tag-key")).toBeNull()

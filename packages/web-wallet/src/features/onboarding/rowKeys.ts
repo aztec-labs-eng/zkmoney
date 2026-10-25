@@ -32,12 +32,9 @@ export type AccountFound = Found & { hints: AccountPasskeys }
 
 /** A sign-in pinned to a credential this browser holds an opening record for. */
 const recordTarget = (
-  account: { tag: string; l2Address: string },
+  { tag, l2Address }: Pick<Found, "tag" | "l2Address">,
   credentialId: string,
-): Found => ({
-  ...account,
-  hints: { credentialId, chosen: true },
-})
+): Found => ({ tag, l2Address, hints: { credentialId, chosen: true } })
 
 /**
  * The choice among the keys a tag's read lists; none for a one-key account. Each option names only

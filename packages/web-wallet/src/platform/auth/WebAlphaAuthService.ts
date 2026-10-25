@@ -13,6 +13,7 @@ import {
   selectRecoveredMsk,
   type IStorageAdapter,
   type RecoveredCandidates,
+  type WebAuthnData,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -368,7 +369,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private staleRecords = false
   private deriveAddress?: AddressDeriver
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
-  private writeSigner?: (credentialId: string, pubkey: string) => Promise<void>
+  private writeSigner?: (signer: WebAuthnData) => Promise<void>
   private readonly derivedKeys = new Map<string, Uint8Array>()
 
   constructor(options: WebAlphaAuthServiceOptions) {
@@ -538,7 +539,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /**
    * What steers a prompt named to one credential, from one read of its record: its creation list,
    * whether this browser knows it to be a hardware key (a synced passkey, and a credential it never
-   * saw, are not), and, when the user `chosen` it, the transports recorded or inferred for it.
+   * saw, are not), and, when the user chose it, the transports recorded or inferred for it.
    */
   private async reachOf(
     credentialId: string,
@@ -579,7 +580,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** Rewrites the stored account's signer when an unlock moves the session to another key. */
-  setSignerWriter(write: (credentialId: string, pubkey: string) => Promise<void>): void {
+  setSignerWriter(write: (signer: WebAuthnData) => Promise<void>): void {
     this.writeSigner = write
   }
 
@@ -1028,7 +1029,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       !!other &&
       opensWallet(other) &&
       sameHex(other.pubkey, signer.pubkey) &&
-      other.l2Address === record.l2Address &&
+      sameHex(other.l2Address, record.l2Address) &&
       memberOf(setOf(record), other.pubkey)
     )
   }
@@ -1467,7 +1468,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
       // still accepts the stored key as another of the wallet's.
       if (credentialId !== sessionId) {
         await withSessionLock(async () => {
-          if (this.sessionHeld(committed)) await this.writeSigner?.(credentialId, record.pubkey)
+          if (!this.sessionHeld(committed)) return
+          await this.writeSigner?.({
+            credentialId,
+            pubkey: record.pubkey,
+            authenticatorType: record.authenticatorType ?? "platform",
+          })
         }).catch((err) => console.warn("stored signer not moved", err))
       }
     } catch (err) {
@@ -1483,8 +1489,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * `credentialId`'s record when it opens the session's wallet: the same address, and a key in the
-   * session's set.
+   * `credentialId`'s record when it opens the session's wallet: the same address, and a key in both
+   * its own set and the session's.
    */
   private async sameWalletRecord(
     session: RecoveryMetadata,
@@ -1493,8 +1499,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const record = await this.identityMap.get(credentialId)
     if (
       !record ||
-      record.l2Address !== session.l2Address ||
+      !sameHex(record.l2Address, session.l2Address) ||
       !opensWallet(record) ||
+      !memberOf(setOf(record), record.pubkey) ||
       !memberOf(setOf(session), record.pubkey)
     ) {
       throw new Error(UNASKED_PASSKEY_MESSAGE)

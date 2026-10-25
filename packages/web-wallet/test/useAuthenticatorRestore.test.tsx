@@ -166,12 +166,13 @@ describe("the stored signer", () => {
         webauthnData: { credentialId: CRED, pubkey: PUBKEY },
       },
     })
-    await writeStoredSigner("cred-2", "cd".repeat(64))
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith("Account 1", `${ADDR}:complete`, {
+    const signer = {
       credentialId: "cred-2",
       pubkey: "cd".repeat(64),
-      authenticatorType: "platform",
-    })
+      authenticatorType: "security-key" as const,
+    }
+    await writeStoredSigner(signer)
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith("Account 1", `${ADDR}:complete`, signer)
   })
 
   it("leaves an account that no passkey signs for, or no account, alone", async () => {
@@ -181,9 +182,10 @@ describe("the stored signer", () => {
       completeAddress: ADDR,
       signKeyConfig: { type: "OTHER" },
     })
-    await writeStoredSigner("cred-2", "cd".repeat(64))
+    const signer = { credentialId: "cred-2", pubkey: "cd".repeat(64) }
+    await writeStoredSigner(signer)
     h.getAccount.mockResolvedValueOnce(undefined)
-    await writeStoredSigner("cred-2", "cd".repeat(64))
+    await writeStoredSigner(signer)
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 })

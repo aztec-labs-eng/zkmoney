@@ -88,11 +88,12 @@ export function candidateCredentialIds(keys: readonly InstalledPasskey[]): strin
   return installedCredentials(keys).map((c) => c.credentialId)
 }
 
-/** {@link candidateCredentialIds} with each key, and whether it is a backup: an id behind an envelope. */
-export function installedCredentials(
-  keys: readonly InstalledPasskey[],
-): { credentialId: string; backup: boolean; key: InstalledPasskey }[] {
-  const out: { credentialId: string; backup: boolean; key: InstalledPasskey }[] = []
+/** An installed key's credential id, and whether it is a backup: an id behind an envelope. */
+export type InstalledCredential = { credentialId: string; backup: boolean; key: InstalledPasskey }
+
+/** {@link candidateCredentialIds} with each key. */
+export function installedCredentials(keys: readonly InstalledPasskey[]): InstalledCredential[] {
+  const out: InstalledCredential[] = []
   for (const key of keys) {
     const { parsed } = key
     if (parsed.kind === "unknown") continue

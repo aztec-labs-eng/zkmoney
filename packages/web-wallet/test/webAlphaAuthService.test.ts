@@ -3370,6 +3370,7 @@ describe("WebAlphaAuthService a chosen key", () => {
         isMskRoot: false,
         backup: { account: ACCOUNT, envelope: hex(envelope) },
         passkeySet: passkeys,
+        authenticatorType: "security-key",
       })
       await service.commitSecret({
         secretKey: root.secretKey,
@@ -3385,16 +3386,22 @@ describe("WebAlphaAuthService a chosen key", () => {
         pubkey: root.pubkey,
         address: ADDR,
       }
-      const write = vi.fn(async (credentialId: string, pubkey: string) => {
-        stored = { ...stored, credentialId, pubkey }
-      })
+      const write = vi.fn(
+        async ({ credentialId, pubkey }: { credentialId: string; pubkey: string }) => {
+          stored = { ...stored, credentialId, pubkey }
+        },
+      )
       service.setSignerWriter(write)
       service.clear()
       await service.unlock(deriveFor(root, ADDR, passkeys), {})
       expect(write).not.toHaveBeenCalled()
       service.clear()
       await service.unlock(deriveFor(root, ADDR, passkeys), { credentialId: backup.credentialId })
-      expect(write).toHaveBeenCalledWith(backup.credentialId, backup.pubkey)
+      expect(write).toHaveBeenCalledWith({
+        credentialId: backup.credentialId,
+        pubkey: backup.pubkey,
+        authenticatorType: "security-key",
+      })
 
       const reloaded = new WebAlphaAuthService({
         storage,
@@ -3414,7 +3421,7 @@ describe("WebAlphaAuthService a chosen key", () => {
   })
 
   /** A phone service holding a two-key wallet's records, its session committed under the sign-up key. */
-  async function twoKeySession() {
+  async function twoKeySession(backupAddress = ADDR) {
     const made = phone()
     const { service, ceremony } = made
     const root = await service.createPasskey("@alice")
@@ -3431,7 +3438,7 @@ describe("WebAlphaAuthService a chosen key", () => {
     })
     await service.recordRecoveryMetadata({
       credentialId: backup.credentialId,
-      l2Address: ADDR,
+      l2Address: backupAddress,
       pubkey: backup.pubkey,
       prfSlot: "second",
       isMskRoot: false,
@@ -3459,6 +3466,22 @@ describe("WebAlphaAuthService a chosen key", () => {
     }
     return { ...made, root, backup, passkeys, reload }
   }
+
+  it("a key recorded under the wallet's address in another case still unlocks and restores", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, root, backup, passkeys, reload } = await twoKeySession(
+        `0x${"AA".repeat(32)}`,
+      )
+      service.clear()
+      await service.unlock(deriveFor(root, ADDR, passkeys), { credentialId: backup.credentialId })
+      expect(getActiveCredentialId()).toBe(backup.credentialId)
+      const fresh = reload({ credentialId: root.credentialId, pubkey: root.pubkey })
+      expect((await fresh.getSecretKey())?.toString()).toBe(root.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
 
   it("a reload after a backup unlock whose signer rewrite never landed still restores from the cache", async () => {
     const restore = stubLocalStorage()
