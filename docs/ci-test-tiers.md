@@ -34,12 +34,14 @@ Two facts follow. First, every web-wallet change pays about 25 minutes for 32 su
 
 ## Tiers
 
-| Tier | When | Web E2E |
-| --- | --- | --- |
-| `pr` | `pull_request`, and `ci-draft` dispatches | The canary suites, plus every suite whose spec file the diff changes. |
-| `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, the nightly run, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. |
+| Tier | When | Web E2E | Metadata migration |
+| --- | --- | --- | --- |
+| `pr` | `pull_request`, and `ci-draft` dispatches | The canary suites, plus every suite whose spec file the diff changes. | `bootstrap` and `settlement` |
+| `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, the nightly run, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. | All five modes, adding `live-source`, `frozen-source` and `two-rollup-frozen` |
 
-Only web E2E changes between tiers. Package tasks, Postgres, SDK sandbox, FPC, metadata migration and front-core anvil keep their existing graph selection in both tiers. They already run only when the diff reaches their `@obsidion/ci-*` owner.
+Only these two suites change between tiers. Package tasks, Postgres, SDK sandbox, FPC and front-core anvil keep their existing graph selection in both tiers. Every environment suite, metadata migration included, still runs only when the diff reaches its `@obsidion/ci-*` owner.
+
+Metadata migration is in the PR tier's scope because the web E2E change alone moves the critical path onto it. A replay of last week's front-core PRs ends on a metadata-migration job in 55 of 67 runs. `frozen-source`, the slowest mode, runs a median 12.9 minutes after a median 3.6-minute queue.
 
 The canaries are the manifest entries marked `canary`: `onboarding-claim` and `bridge-deposit`. Together with the stack bring-up and preflight they exercise account creation, the backend services, the L1 bridge and the relayers.
 
@@ -53,7 +55,7 @@ The canaries are the manifest entries marked `canary`: `onboarding-claim` and `b
 
 ### Automatic full tier on a PR
 
-A PR gets the full web E2E inventory without a label when:
+`ci.yml`'s tier step asks `ci-matrix.mjs full-reason` about the plan. A PR gets the full tier, for both suites, without a label when:
 
 - the plan selects the whole graph: a workspace-global input, an unknown input that fails open, or an unestablished diff;
 - the diff changes E2E infrastructure: the harness package, the sandbox bring-up scripts under `scripts/dev-env/`, the fixture coordinator under `packages/sdk/test/shared-stack/`, the SDK test helpers under `packages/sdk/test/utils/` that the relayer suites import, or a file under `packages/web-wallet/e2e/` that is not a scheduled spec;
@@ -89,6 +91,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | Merge queue | Add the `merge_group` trigger now. Enable the queue on `next` once the full tier is green on most nightly runs for two weeks. | The trigger is inert until the queue exists. Then the queue makes the full tier a merge gate without another CI change. |
 | Canary set | Keep `onboarding-claim` and `bridge-deposit`. | They are the manifest's existing canaries and cover onboarding and the bridge. |
 | Auto-full paths | Whole-graph plans, E2E infrastructure, the Oxide pin. | Each one changes what every suite runs on. |
+| Metadata modes on PRs | `bootstrap` and `settlement`. The source variants run after merge. | `frozen-source` alone adds about four minutes to most front-core PRs. A PR that changes the migration path can use `ci-full`. |
 | Recovery target | One working day. | Short enough that a red `next` does not mask a second regression. |
 
 ## Stack
@@ -97,6 +100,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | --- | --- | --- |
 | 1 | Add the `pr`/`full` tier, smoke matrix, changed-suite selection, `ci-full` label, `merge_group` trigger and this document. | Push and dispatch runs keep the complete inventory. |
 | 2 | Add the nightly full run on `next` and `v6` without the Noir package store, and the `ci-full-red` issue. | It adds coverage and reporting. It removes nothing. |
+| 3 | Run two metadata-migration modes on the PR tier, and apply the full-tier fallback to the whole tier. | Push, nightly and dispatch runs keep all five modes. |
 
 Throwaway PRs on top of the stack measure each diff class against the baseline above. The [results](#measured-impact) section records them.
 
@@ -108,4 +112,4 @@ Pending the throwaway runs.
 
 - Sharding, result reuse (#1907) and compile concurrency. These shorten the full tier and are ranked in the friction review.
 - Fixing the red migration suite. The `ci-full-red` issue makes it visible and owned.
-- Smoke subsets for metadata migration and SDK sandbox shards. They finish before the smoke E2E job, so they do not set PR wall time.
+- A PR-tier subset of the SDK sandbox shards. After this stack they set the critical path for most sdk PRs, but every shard covers distinct tests, so a subset needs its own selection rule.

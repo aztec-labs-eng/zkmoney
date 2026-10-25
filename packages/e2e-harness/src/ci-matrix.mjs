@@ -117,6 +117,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     if (planIndex >= 0) plan = JSON.parse(readFileSync(rest[planIndex + 1], "utf8"))
   } catch {}
+  // `full-reason` prints why a pull request needs the full tier, or nothing.
+  if (mode === "full-reason") {
+    console.log(fullReason(plan) ?? "")
+    process.exit(0)
+  }
   const matrix = ciMatrix(mode, plan)
   if (summaryIndex >= 0) appendFileSync(rest[summaryIndex + 1], describeMatrix(matrix, mode, plan))
   console.log(JSON.stringify(matrix))

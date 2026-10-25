@@ -43,6 +43,10 @@ on:
       plan:
         type: string
         default: ""
+      # `pr` runs the settlement metadata-migration mode; `full` runs every mode.
+      tier:
+        type: string
+        default: full
       # Compile every Noir contract without the prefix-restored package store.
       cold:
         type: boolean
@@ -240,18 +244,17 @@ jobs:
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     timeout-minutes: ${{ matrix.v5 == '1' && 120 || 30 }}
     if: inputs.run_front_core
+    # The PR tier runs settlement only. The source variants run on every full run (docs/ci-test-tiers.md#tiers).
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - mode: settlement
-            frozen: "0"
-          - mode: two-rollup-frozen
-            frozen: "1"
-            rollups: "2"
-          - mode: v5-frozen
-            frozen: "0"
-            v5: "1"
+        include: ${{ fromJSON(inputs.tier == 'pr' && '[
+          {"mode":"settlement","frozen":"0"}
+          ]' || '[
+          {"mode":"settlement","frozen":"0"},
+          {"mode":"two-rollup-frozen","frozen":"1","rollups":"2"},
+          {"mode":"v5-frozen","frozen":"0","v5":"1"}
+          ]') }}
 
     steps:
       - uses: actions/checkout@v4
