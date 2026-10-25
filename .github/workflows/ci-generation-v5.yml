@@ -61,6 +61,10 @@ jobs:
           oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
+      # TEMPORARY: print the built manifest to compare with the published bundle's.
+      - if: always()
+        run: cat packages/generation-v5/dist/manifest.json
+
       - name: Pack the bundle
         if: github.event_name == 'push'
         id: pack
