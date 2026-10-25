@@ -33,16 +33,27 @@ pnpm install --frozen-lockfile
 
 ARTIFACTS=packages/contracts/src/artifacts/target
 CACHE_ROOT=${OBSIDION_CONTRACTS_CACHE:-$HOME/.cache/obsidion-wallet/contracts}
+# Inputs of build_contracts.sh, plus the tracked files it regenerates (TS wrappers, pinned VKs). `git hash-object`
+# keeps this portable to macOS.
 key() {
+  local files
+  files=$(git ls-files -co --exclude-standard -- packages/contracts/contracts packages/contracts/circuits \
+    packages/contracts/src/artifacts packages/core/src/constants/index.ts \
+    scripts/build_contracts.sh scripts/codegen.sh scripts/transform-artifact.js | grep -v '/target/' | sort)
   {
     aztec --version 2>/dev/null || echo "no-aztec"
     # build_contracts.sh also compiles Noir packages from vendor/oxide.
     git -C vendor/oxide rev-parse HEAD
-    git ls-files -co --exclude-standard -- packages/contracts/contracts packages/contracts/circuits \
-      scripts/build_contracts.sh scripts/codegen.sh scripts/transform-artifact.js |
-      grep -v '/target/' | sort | xargs -d '\n' sha256sum
-  } | sha256sum | cut -c1-16
+    echo "$files"
+    echo "$files" | git hash-object --stdin-paths
+  } | git hash-object --stdin | cut -c1-16
 }
+
+# An uncommitted vendor/oxide edit is not in the key, so it must neither read nor fill the shared cache.
+if [ -n "$(git -C vendor/oxide status --porcelain --untracked-files=no)" ]; then
+  step "vendor/oxide has local changes: contract cache off"
+  CACHE_ROOT=off
+fi
 
 if [ "$CACHE_ROOT" = off ]; then
   step "contract artifacts: cache off, compiling"
@@ -58,10 +69,13 @@ else
   else
     step "contract artifacts: cache miss $K, compiling"
     pnpm build-contracts
-    mkdir -p "$CACHE_ROOT"
-    tmp=$(mktemp -d "$CACHE_ROOT/.tmp.XXXXXX")
-    cp -r "$ARTIFACTS" "$tmp/target"
-    mv -T "$tmp" "$C" 2>/dev/null || rm -rf "$tmp"
+    # A compile that rewrote tracked generated files means this checkout's inputs disagree; do not share its output.
+    if [ "$(key)" = "$K" ] && [ ! -e "$C" ]; then
+      mkdir -p "$CACHE_ROOT"
+      tmp=$(mktemp -d "$CACHE_ROOT/.tmp.XXXXXX")
+      cp -r "$ARTIFACTS" "$tmp/target"
+      mv "$tmp" "$C" 2>/dev/null || rm -rf "$tmp"
+    fi
   fi
 fi
 
