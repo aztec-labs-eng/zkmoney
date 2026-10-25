@@ -65,9 +65,11 @@ const published = (record: MetadataMigrationRecord) =>
 /** A recipient still on an old version, who can't be paid or asked until they upgrade. */
 export const recipientNotUpgradedCopy = {
   title: (tag: string) => `@${tag} hasn't upgraded yet`,
-  searchSubtitle: "They can receive funds once they upgrade",
+  searchSubtitle: "See your history. Send funds once they upgrade.",
   payHint: (tag: string) =>
     `@${tag} hasn't upgraded yet. You can send or request funds once they upgrade.`,
+  chatHint:
+    "You can still see your history together. You can send or request funds once they upgrade.",
   requestHint: (tag: string) =>
     `@${tag} hasn't upgraded yet. You can request funds once they upgrade.`,
   payPageHint: "They haven't upgraded yet. You can pay them once they upgrade.",

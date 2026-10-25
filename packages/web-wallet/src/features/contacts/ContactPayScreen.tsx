@@ -28,12 +28,8 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { OperationHandOff } from "../operations/OperationHandOff"
-import {
-  RecipientNotUpgradedError,
-  recipientUpgraded,
-  runContactPay,
-  type PayStage,
-} from "./contactPay"
+import { RecipientNotUpgradedError, runContactPay, type PayStage } from "./contactPay"
+import { useRecipientUpgraded } from "./useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { useUserFlowActive } from "../provingGate"
 import { useActionVerdict } from "../actionGate"
@@ -142,19 +138,18 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = isSend && assetsLoaded && parsed > (walletAsset?.balance ?? 0)
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
-  // A recipient still on a retired rollup can't be paid or asked; checked before the amount is typed.
-  const [notUpgraded, setNotUpgraded] = useState(false)
+  // A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
+  // their chat keeps the history and says why.
+  const upgraded = useRecipientUpgraded(targetTag)
   useEffect(() => {
-    setNotUpgraded(false)
-    if (!targetTag) return
-    let current = true
-    void recipientUpgraded(targetTag).then((upgraded) => {
-      if (current) setNotUpgraded(!upgraded)
-    })
-    return () => {
-      current = false
-    }
-  }, [targetTag])
+    if (upgraded !== false) return
+    if (routerState?.from === "detail") navigate(-1)
+    else navigate(`/contacts/${idOrTag}`, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- leaves once, on the answer
+  }, [upgraded])
+  // Found at send time, from a fresh manifest the chat's cached read may not agree with: the sheet
+  // says why itself.
+  const [refused, setRefused] = useState(false)
   const railReady = useActionVerdict("send") === "open"
   const ready = isSend
     ? railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
@@ -282,9 +277,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         return
       }
       outcome.finish()
-      // Nothing was sent and nothing failed: the page shows the hint.
+      // Nothing was sent and nothing failed: the sheet shows the hint.
       if (e instanceof RecipientNotUpgradedError) {
-        setNotUpgraded(true)
+        setRefused(true)
         setPhase("confirm")
         return
       }
@@ -299,10 +294,11 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     }
   }
 
-  if (entry === undefined && !request) return null
+  if ((entry === undefined && !request) || upgraded === false) return null
 
   const notFound = entry === null && !request
-  const blocked = notFound || notUpgraded
+  const checking = upgraded === undefined
+  const blocked = notFound || checking || refused
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
   // Paying a request or a pay page.
   const paying = isSend && !!request
@@ -346,9 +342,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           {!isSend && <MessagingBanner />}
 
           {notFound && <div className="ww-pay__handle">Contact not found.</div>}
-          {!notFound && notUpgraded && (
-            <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>
-          )}
+          {checking && <div className="ww-pay__handle">Checking @{handle}…</div>}
+          {refused && <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>}
 
           {!blocked && phase === "amount" && (
             <PayAmountForm
