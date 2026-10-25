@@ -964,10 +964,15 @@ export function MigrationDetectionMount() {
     if (request === seenRequest.current) return
     seenRequest.current = request
     const reason = migrationDialogReason()
+    // During the user's run every request shows 4; how the run ends decides what follows.
+    if (flowRun) {
+      setMovingClosed(false)
+      return
+    }
     setRequested(true)
     setResidualsAsked(reason === "residuals")
     setActionAsked(typeof reason === "object" ? reason : undefined)
-  }, [request])
+  }, [request, flowRun])
   // The source this run moves, and what it moves: the quote, or a live balance moved whole.
   const executing = residuals.find(
     (r) => !!source && r.tuple.portal.toLowerCase() === source.portal.toLowerCase(),
@@ -1266,13 +1271,15 @@ export function MigrationDetectionMount() {
       setFlowStep("sign")
     } else if (runStopped || state === "stopped" || state === "failed") {
       setFlowRun(false)
-      setRequested(true)
+      // Over a closed flow the stop waits in the bell and on the banner.
+      setRequested(!movingClosed)
     } else if (metadataRecord?.phase === "done" || state === "none") {
       setFlowRun(false)
       setCelebrate(!movingClosed)
     } else if (state === "offered") {
       setFlowRun(false)
-      setFlowStep("sign")
+      // Over a closed flow the offer waits on the banner.
+      setFlowStep(movingClosed ? undefined : "sign")
     }
   }, [flowRun, runActive, state, runStopped, metadataRecord?.phase, movingClosed])
   useEffect(() => {
@@ -1285,11 +1292,13 @@ export function MigrationDetectionMount() {
     }
     setFollowShown(true)
   }, [state, runActive, flowRun, metadataFlow])
-  // 3 shows while the run proves, and while a send still needs this tab.
+  // 3 shows while the run asks or proves. A run that sends in the background sends with 3 closed.
   const preparingShown =
     flowRun &&
     runActive &&
-    (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
+    (sendsInBackground
+      ? !handedOff
+      : keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
   useBackGuard(preparingShown, () => setLeaving(true))
   // Fully upgraded here: Home shows the live balance again.
   const [releaseRetries, setReleaseRetries] = useState(0)
@@ -1455,11 +1464,17 @@ export function MigrationDetectionMount() {
     resetApprovals()
     grantApproval()
     setFlowRun(metadataFlow)
-    // A run started here is the user's own: a leave or a stop after it opens no reopen screen.
+    // A run started here is the user's own: however it ends, no launch screen (1, 4, S1 to S3)
+    // opens over the wallet after it, nor a step left from before it, such as 1 behind an action's
+    // sheet.
+    setFlowStep(undefined)
+    setReopenShown(false)
+    setFollowShown(false)
     try {
-      sessionStorage.setItem(REOPEN_SHOWN_KEY, "1")
+      for (const key of [REOPEN_SHOWN_KEY, CHOOSE_SHOWN_KEY, MOVING_SHOWN_KEY])
+        sessionStorage.setItem(key, "1")
     } catch {
-      // Without storage a later stop in this session shows its screen.
+      // Without storage a later stop or offer in this session shows its screen.
     }
     setMovingClosed(false)
     setUpgradeCount(undefined)
@@ -1748,7 +1763,13 @@ export function MigrationDetectionMount() {
         <OperationHandOff
           until="prepared"
           prepared={prepared}
-          onLeave={onLeave}
+          // The flow closes to the page under it. It does not navigate: the back guard's release
+          // pops one history entry. A held action can't run once its request is cleared.
+          onLeave={() => {
+            onLeave()
+            setMovingClosed(true)
+            setActionAsked(undefined)
+          }}
           renderWorking={() => preparing}
         />
       )
@@ -1759,8 +1780,9 @@ export function MigrationDetectionMount() {
     return (
       <UpgradeMoving
         moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
-        steps={movingSteps(runPhase)}
+        steps={movingSteps(runPhase, keepOpen)}
         waitReason={waitReason}
+        sending={keepOpen}
         onClose={() => {
           setMovingClosed(true)
           setRequested(false)
@@ -2093,8 +2115,12 @@ export function MigrationDetectionMount() {
   )
 }
 
-/** 4's checklist, from where the run stands. */
-function movingSteps(phase: MetadataMigrationPhase | undefined): [StepState, StepState, StepState] {
+/** 4's checklist, from where the run stands. Nothing is done while this tab still sends. */
+function movingSteps(
+  phase: MetadataMigrationPhase | undefined,
+  sending = false,
+): [StepState, StepState, StepState] {
+  if (sending) return ["active", "todo", "todo"]
   switch (phase) {
     case "awaitingMessages":
     case "subscribing":

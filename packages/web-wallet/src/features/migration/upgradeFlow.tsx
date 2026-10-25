@@ -1,6 +1,7 @@
 /** The upgrade's full-screen steps (Figma 13261:899 mobile, 13261:2710 desktop: 1 to 5). */
 import type { ReactNode } from "react"
 import { usdAtomicFloor } from "../../ui/format"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useElapsed } from "../withdraw/ownWalletSteps"
 import {
@@ -29,6 +30,7 @@ import questionCircle from "../../assets/migration/question-circle-12.svg"
 import checkCircle from "../../assets/withdraw/check-circle-16.svg"
 import triangleDanger from "../../assets/withdraw/triangle-danger.svg"
 import triangleWarn from "../../assets/withdraw/triangle-warn.svg"
+import { keepOpenCopy } from "./upgradeCopy"
 import "./upgradeFlow.css"
 
 const step = (n: number) => `UPGRADE · STEP ${n} OF 3`
@@ -213,7 +215,7 @@ export function UpgradeSign(props: {
         ]
       : []),
     ["Prepare", "About 3 min. Keep zk.money open", "amber"],
-    ["Move", "About 2 min. Safe to close the app", "green"],
+    ["Move", "About 2 min. Keep zk.money open", "amber"],
   ]
   return (
     <WithdrawFrame
@@ -320,7 +322,7 @@ export function UpgradePreparing(props: {
           ? "One more approval, then we build the second proof."
           : props.waitReason ?? "We are building your proof on this device. Nothing has moved yet."
       }
-      footer={<FooterNote>When this finishes it is safe to close the app.</FooterNote>}
+      footer={<FooterNote>Keep zk.money open until your funds are sent.</FooterNote>}
       overlay={
         // Back asks first. "Stay and finish" shows the pending approval again.
         props.leaving ? (
@@ -348,15 +350,18 @@ export function UpgradePreparing(props: {
   )
 }
 
-/** 4: the relayers send what the user approved. */
+/** 4: what the user approved is sent, then the relayers move it. */
 export function UpgradeMoving(props: {
   moving?: bigint
   steps: [StepState, StepState, StepState]
   /** Why the run waits, in the user's terms. */
   waitReason?: string
-  /** Leaving is safe here, so the step does not hold the user. */
+  /** This tab still sends the funds, so it must stay open. */
+  sending?: boolean
+  /** Closing the step leaves the run going. */
   onClose: () => void
 }) {
+  const phone = usePhoneLayout()
   const [withdraw, deposit, account] = props.steps
   const detail = (state: StepState, active: string) =>
     state === "done" ? "Done" : state === "active" ? active : undefined
@@ -364,19 +369,33 @@ export function UpgradeMoving(props: {
     <WithdrawFrame
       layout="single"
       before={
-        <Banner
-          tone="ok"
-          title="Safe to close the app"
-          body="We will finish in the background. Come back any time."
-        />
+        props.sending ? (
+          <Banner
+            tone="warn"
+            title={keepOpenCopy.title}
+            body={phone ? keepOpenCopy.phone : keepOpenCopy.desktop}
+          />
+        ) : (
+          <Banner
+            tone="ok"
+            title="Safe to close the app"
+            body="We will finish in the background. Come back any time."
+          />
+        )
       }
       eyebrow={step(3)}
       title="Moving your funds"
-      lead="Your signature is in. Relayers are sending two transactions for you."
+      lead={
+        props.sending
+          ? "Your approvals are in. zk.money is sending your funds from this device."
+          : "Your signature is in. Relayers are sending two transactions for you."
+      }
       footer={
         <>
           <Tertiary onClick={props.onClose}>Close</Tertiary>
-          <FooterNote>Reopening the app shows this screen until it is done.</FooterNote>
+          {!props.sending && (
+            <FooterNote>Reopening the app shows this screen until it is done.</FooterNote>
+          )}
         </>
       }
     >
@@ -386,7 +405,7 @@ export function UpgradeMoving(props: {
           {
             state: withdraw,
             label: "Withdraw from old wallet",
-            detail: detail(withdraw, "In progress"),
+            detail: detail(withdraw, props.waitReason ?? "In progress"),
           },
           {
             state: deposit,
@@ -508,7 +527,7 @@ export function UpgradeLeft(props: { balance: UpgradeBalance; onStart: () => voi
           {[
             "Nothing left your wallet",
             "Same balance, same tag",
-            "Keep zk.money open until step 3",
+            "Keep zk.money open until your funds are sent",
           ].map((fact) => (
             <li key={fact}>
               <img src={checkCircle} alt="" width={18} height={18} />
