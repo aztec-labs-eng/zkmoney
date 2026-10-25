@@ -74,6 +74,23 @@ describe("arrivingFunds", () => {
     expect(at({ phase: "recoverable" })).toBe(0n)
   })
 
+  it("stops counting a deposit once Main is read after its claim landed, before it records claimed", () => {
+    const net = (75n * E18) / 100n
+    const landed = deposit({
+      phase: "pendingClaim",
+      inboxIndex: "26",
+      netAmount: net.toString(),
+      claimLanded: { inboxIndex: "26", at: 500 },
+    })
+    const at = (record: SIPADepositRecord, main?: number) =>
+      arrivingFunds({ ...none, deposits: [record], balanceReadAt: { main } }).main
+    expect(at(landed)).toBe(net)
+    expect(at(landed, 499)).toBe(net)
+    expect(at(landed, 500)).toBe(0n)
+    // A later sweep on the same address is still on its way.
+    expect(at({ ...landed, inboxIndex: "28" }, 500)).toBe(net)
+  })
+
   it("counts a migration from its burn, then from its deposit's own net, never both", () => {
     const net = (846n * E18) / 10n
     const at = (burn: WithdrawalRecord, arrival?: Partial<SIPADepositRecord>) =>

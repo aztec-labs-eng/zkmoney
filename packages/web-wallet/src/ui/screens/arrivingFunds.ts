@@ -44,7 +44,7 @@ export function arrivingFunds({
   /** Prices a move's landed shares; without it the quote stands. */
   sharePrice?: bigint
   transactions: readonly Transaction[]
-  /** When each balance was last written, ms. */
+  /** When each stored balance's read resolved, ms. */
   balanceReadAt?: { main?: number; savings?: number }
   /** Every deposit address an upgrade's batches pay. */
   upgradeRecipients?: ReadonlySet<string>
@@ -63,8 +63,14 @@ export function arrivingFunds({
   const upgradeDeposit = (record: SIPADepositRecord) =>
     isAccountMoveSipa(record) || upgradeRecipients.has(record.sipaAddress.toLowerCase())
 
+  // A read resolved after a claim landed holds it, though the record still awaits `claimed`.
+  const held = ({ claimLanded, inboxIndex }: SIPADepositRecord) =>
+    !!claimLanded &&
+    claimLanded.inboxIndex === inboxIndex &&
+    (balanceReadAt.main ?? 0) >= claimLanded.at
+
   for (const record of deposits)
-    if (swept(record) && !upgradeDeposit(record)) main += BigInt(record.netAmount!)
+    if (swept(record) && !held(record) && !upgradeDeposit(record)) main += BigInt(record.netAmount!)
 
   main += oldVersions.main
   savings += oldVersions.savings

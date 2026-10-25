@@ -100,6 +100,10 @@ export interface ProgressSpinnerProps {
   color?: string
   /** Fills the done arc with the brand gradient; `color` then paints the track only. */
   gradient?: boolean
+  /** Ring width. Default 12% of `size`. */
+  thickness?: number
+  /** Ends of the done arc. Default round. */
+  cap?: "round" | "butt"
 }
 
 /** `Spinner`'s stroke as a determinate ring: a faint track filled clockwise from the top. */
@@ -108,9 +112,11 @@ export function ProgressSpinner({
   size = 10,
   color = "var(--text-secondary)",
   gradient = false,
+  thickness,
+  cap = "round",
 }: ProgressSpinnerProps) {
   const gradId = `zkm-progress-grad-${useId().replace(/:/g, "")}`
-  const strokeWidth = Math.max(1.5, size * 0.12)
+  const strokeWidth = thickness ?? Math.max(1.5, size * 0.12)
   const r = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * r
   const done = Math.min(1, Math.max(0, progress))
@@ -147,7 +153,7 @@ export function ProgressSpinner({
         r={r}
         stroke={gradient ? `url(#${gradId})` : color}
         strokeWidth={strokeWidth}
-        strokeLinecap="round"
+        strokeLinecap={cap}
         strokeDasharray={`${circumference * done} ${circumference}`}
         transform={`rotate(-90 ${size / 2} ${size / 2})`}
         style={{ transition: "stroke-dasharray 300ms ease-out" }}
