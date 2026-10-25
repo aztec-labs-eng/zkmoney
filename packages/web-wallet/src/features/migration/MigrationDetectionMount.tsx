@@ -1257,6 +1257,7 @@ export function MigrationDetectionMount() {
       setRequested(false)
       setResidualsAsked(false)
       setActionAsked(undefined)
+      setReopenShown(false)
     } else if (cancelled.current) {
       cancelled.current = false
       setFlowRun(false)
@@ -1821,14 +1822,7 @@ export function MigrationDetectionMount() {
             onSupport={help}
           />
         ) : (
-          <UpgradeLeft
-            balance={balance}
-            onStart={() => setFlowStep("sign")}
-            onWithdraw={() => {
-              closeReopen()
-              navigate("/withdraw")
-            }}
-          />
+          <UpgradeLeft balance={balance} onStart={() => setFlowStep("sign")} />
         )}
         {/* Closing the report also leaves the screen, which has no other way out. */}
         {supportOpen && (

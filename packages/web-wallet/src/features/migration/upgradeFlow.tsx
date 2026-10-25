@@ -489,24 +489,18 @@ export function UpgradeDone(props: { balance: UpgradeBalance; onClose: () => voi
 
 const glyph = (src: string) => <img src={src} alt="" width={28} height={28} />
 
-/** S1: the user left while the run proved, so nothing moved. */
-export function UpgradeLeft(props: {
-  balance: UpgradeBalance
-  onStart: () => void
-  onWithdraw: () => void
-}) {
+/**
+ * S1: the user left while the run proved, so nothing moved. Without the Figma's "Withdraw funds
+ * instead": the stopped run holds its source, so withdrawal cannot open.
+ */
+export function UpgradeLeft(props: { balance: UpgradeBalance; onStart: () => void }) {
   return (
     <WithdrawFrame
       hero={glyph(arrowPath)}
       heroTone="warn"
       title="Your upgrade didn't finish"
       lead="You left before it was ready, so nothing moved. Start again. It takes about 5 minutes."
-      footer={
-        <>
-          <Primary title="Start again" onClick={props.onStart} />
-          <Tertiary onClick={props.onWithdraw}>Withdraw funds instead</Tertiary>
-        </>
-      }
+      footer={<Primary title="Start again" onClick={props.onStart} />}
     >
       <div className="ww-up__done">
         <BalanceCard balance={props.balance} label="Your balance, unchanged" tone="done" />

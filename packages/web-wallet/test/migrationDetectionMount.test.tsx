@@ -2611,6 +2611,28 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()).toBeNull()
   })
 
+  it("closes the flow on Leave anyway after S1 starts the run again", async () => {
+    sessionStorage.removeItem("zkm:upgrade-reopen-shown")
+    boot({ phase: "preparing", draft: "d" })
+    h.runMetadata.mockImplementationOnce(
+      async (
+        _c: unknown,
+        o: { signal: AbortSignal; beforeApproval?: (a: number, t: number) => Promise<void> },
+      ) => {
+        await o.beforeApproval?.(0, 2)
+        await o.beforeApproval?.(1, 2)
+        return null
+      },
+    )
+    await render({ request: false })
+    expect(button("Withdraw funds instead")).toBeUndefined()
+    await continueStopped()
+    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    await act(async () => button("Leave anyway")!.click())
+    expect(detectedModal()).toBeNull()
+  })
+
   it("shows S2 for a run that sent funds, and Resume continues it", async () => {
     boot({ phase: "needsAttention", plan: "p", error: "x", fundsSent: true } as RunRecord)
     runTo(null)
