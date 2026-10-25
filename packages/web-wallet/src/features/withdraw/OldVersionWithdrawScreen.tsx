@@ -1,5 +1,5 @@
 /**
- * Withdraw while old versions hold the account's funds: one press refunds all of them to the user's
+ * Withdraw while old versions hold the account's funds: one run refunds all of them to the user's
  * Ethereum wallet, which sends each refund and pays its gas. Funds on this version stay.
  */
 import { useEffect, useRef, useState } from "react"
