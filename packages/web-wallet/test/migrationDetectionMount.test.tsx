@@ -610,7 +610,8 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       publish()
       stop(stopped)
     })
-    expect(detectedModal()?.textContent).toContain("Finish your upgrade")
+    // The record update moves no funds.
+    expect(detectedModal()?.textContent).toContain("Your upgrade didn't finish")
   })
 
   describe("beside an old version's saved run", () => {
@@ -2268,6 +2269,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   it("asks before Back leaves 3, over a pending approval, and Leave anyway stops the run", async () => {
+    // A fresh session: the stopped run it leaves opens no S1.
+    sessionStorage.removeItem("zkm:upgrade-reopen-shown")
     let signal!: AbortSignal
     h.runMetadata.mockImplementationOnce(
       async (
@@ -2276,6 +2279,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       ) => {
         signal = o.signal
         await o.beforeApproval?.(0, 2)
+        snapshot = { phase: "preparing", draft: "d", approvals: { approved: 1, total: 2 } }
+        publish()
         await o.beforeApproval?.(1, 2)
         return untilAborted(o.signal)
       },
@@ -2606,8 +2611,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()).toBeNull()
   })
 
-  it("shows S2 for a run that sent something, and Resume continues it", async () => {
-    boot({ phase: "needsAttention", plan: "p", error: "x", bootstrapTx: "0xb" } as RunRecord)
+  it("shows S2 for a run that sent funds, and Resume continues it", async () => {
+    boot({ phase: "needsAttention", plan: "p", error: "x", fundsSent: true } as RunRecord)
     runTo(null)
     await render()
     expect(detectedModal()?.textContent).toContain("Finish your upgrade")
@@ -2617,8 +2622,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).not.toContain("Finish your upgrade")
   })
 
-  it("opens a bug report from S3, and leaves S3 when it closes", async () => {
-    boot({ phase: "needsAttention", plan: "p", error: "x" })
+  it("opens a bug report from S3 for a run that sent no funds, and leaves S3 when it closes", async () => {
+    // The record update moves no funds.
+    boot({ phase: "needsAttention", plan: "p", error: "x", bootstrapTx: "0xb" } as RunRecord)
     await render()
     expect(detectedModal()?.textContent).toContain("Something went wrong")
     await act(async () => button("Contact support")!.click())

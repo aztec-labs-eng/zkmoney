@@ -1454,6 +1454,12 @@ export function MigrationDetectionMount() {
     resetApprovals()
     grantApproval()
     setFlowRun(metadataFlow)
+    // A run started here is the user's own: a leave or a stop after it opens no reopen screen.
+    try {
+      sessionStorage.setItem(REOPEN_SHOWN_KEY, "1")
+    } catch {
+      // Without storage a later stop in this session shows its screen.
+    }
     setMovingClosed(false)
     setUpgradeCount(undefined)
     setMigrating(true)
