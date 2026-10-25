@@ -33,21 +33,6 @@ step "pnpm install"
 pnpm install --frozen-lockfile
 
 CACHE_ROOT=${OBSIDION_BUILD_CACHE:-$HOME/.cache/obsidion-wallet}
-# Inputs of build_contracts.sh, plus the tracked files it regenerates (TS wrappers, pinned VKs). `git hash-object`
-# keeps this portable to macOS.
-contracts_key() {
-  local files
-  files=$(git ls-files -co --exclude-standard -- packages/contracts/contracts packages/contracts/circuits \
-    packages/contracts/src/artifacts packages/core/src/constants/index.ts \
-    scripts/build_contracts.sh scripts/codegen.sh scripts/transform-artifact.js | grep -v '/target/' | sort)
-  {
-    aztec --version 2>/dev/null || echo "no-aztec"
-    # build_contracts.sh also compiles Noir packages from vendor/oxide.
-    git -C vendor/oxide rev-parse HEAD
-    echo "$files"
-    echo "$files" | git hash-object --stdin-paths
-  } | git hash-object --stdin | cut -c1-16
-}
 # build-oxide-tee.mjs skips the forge compile when this directory holds the artifacts and its pin stamp.
 OXIDE_L1_DIST=vendor/oxide/dist/l1_contracts
 # Same inputs as CI's dist cache of this directory (build-dist-chain), plus the forge version.
@@ -60,7 +45,7 @@ forge_key() {
   } | git hash-object --stdin | cut -c1-16
 }
 
-# An uncommitted vendor/oxide edit is in neither key, so it must neither read nor fill the shared caches.
+# An uncommitted vendor/oxide edit is not in the forge key, so it must neither read nor fill the shared caches.
 if [ -n "$(git -C vendor/oxide status --porcelain --untracked-files=no)" ]; then
   step "vendor/oxide has local changes: caches off"
   CACHE_ROOT=off
@@ -86,20 +71,42 @@ store() {
   rm -rf "${tmp:?}" "${dest:?}/${tmp##*/}"
 }
 
-ARTIFACTS=packages/contracts/src/artifacts/target
-CK=$(contracts_key)
-if restore contracts "$CK" "$ARTIFACTS"; then
-  step "contract artifacts: cache hit $CK"
-else
-  step "contract artifacts: cache miss $CK, compiling"
-  pnpm build-contracts
-  # A compile that rewrote tracked generated files means this checkout's inputs disagree; do not share its output.
-  [ "$(contracts_key)" = "$CK" ] && store contracts "$CK" "$ARTIFACTS"
-fi
-
+# Before the contracts: build_contracts.sh ends by building oxide-build, which runs forge.
 FK=$(forge_key)
 if [ ! -f "$OXIDE_L1_DIST/.vendor-sha" ] && restore oxide-forge "$FK" "$OXIDE_L1_DIST"; then
   step "oxide forge artifacts: cache hit $FK"
+fi
+
+# Compiled Noir packages, cached per package under CI's keys, so only changed packages compile.
+if [ "$CACHE_ROOT" = off ]; then
+  step "contract artifacts: compiling"
+  pnpm build-contracts
+else
+  NOIR_STORE=$CACHE_ROOT/noir
+  noir_cache() { env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY AZTEC_VERSION="$AZTEC_VERSION" \
+    node .github/scripts/noir-cache.mjs "$@" --store "$NOIR_STORE"; }
+  out=$(noir_cache restore)
+  grep -v '=' <<<"$out" || true
+  if ! grep -qx 'all-hit=true' <<<"$out"; then
+    read -ra exclude <<<"$(sed -n 's/^exclude-args=//p' <<<"$out")"
+    step "contract artifacts: compiling the misses"
+    pnpm build-contracts ${exclude[@]+"${exclude[@]}"}
+    noir_cache save --no-prune
+  fi
+  # A hit skips build_contracts.sh's codegen and VK pinning, so redo both from the restored artifacts.
+  if ! grep -qx 'hit-count=0' <<<"$out"; then
+    step "contract artifacts: regenerating bindings and VK pins"
+    pnpm codegen
+    rm -f codegenCache.json
+    # The same 15-minute cap as build_contracts.sh: Barretenberg has hung here before.
+    to=$(command -v gtimeout || command -v timeout || true)
+    for c in golden_ticket eligibility; do
+      ${to:+"$to" 15m} node packages/sdk/scripts/generate-vk.mjs \
+        --in "packages/contracts/src/artifacts/target/$c/$c.json" --out packages/core/src/constants/index.ts --circuit "$c"
+    done
+  fi
+  # build_contracts.sh stamps only an unfiltered build; the desktop build rebuilds every contract without it.
+  noir_cache store-key > packages/contracts/src/artifacts/target/.noir-store-key
 fi
 
 for t in "${TARGETS[@]}"; do
