@@ -1389,7 +1389,9 @@ export async function enterWithPasskey(
   const { msk, slot } = requireResolved(resolved)
   const cancel = attemptFrom(attempt)
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
-  const remembered = strict ? undefined : usertagFor(config.rpId, recovered.credentialId)
+  const remembered = strict
+    ? undefined
+    : usertagFor(config.rpId, recovered.credentialId) ?? recovered.usertag
 
   const derived = await deriver.derive(msk)
   let identity: ReturnType<typeof requireVerifiedIdentity>

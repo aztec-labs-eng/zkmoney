@@ -75,6 +75,7 @@ import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
+import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
@@ -282,7 +283,8 @@ function AssetGate({
  * Wallet routes require an entered identity (a name is NOT required — nameless accounts are
  * prompted to register from Home). It is a storage read, so this sits above BootHold: a visitor
  * without one is routed without waiting on the PXE. A tag drawn for this tab's signup lets the
- * visitor in to Home, which hosts the signup until the passkey exists.
+ * visitor in to Home, which hosts the signup until the passkey exists. A visitor a retired
+ * rollup's session names goes to /enter, which signs it in from that session's key.
  */
 export function WalletEntryGate() {
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
@@ -290,7 +292,7 @@ export function WalletEntryGate() {
   if (!loadOnboardedIdentity() && !draft)
     return (
       <>
-        <Navigate to="/claim" replace />
+        <Navigate to={retiredSession() ? "/enter" : "/claim"} replace />
         {/* The redirect is no first screen: the boot screen holds until /claim's own wait. */}
         {!ready && <BootSplash />}
       </>

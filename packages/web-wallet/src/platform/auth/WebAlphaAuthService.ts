@@ -89,6 +89,7 @@ import {
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
 import { countingLocalRefusals } from "./localRefusals"
+import { type RetiredSession, retiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
@@ -159,6 +160,8 @@ export type WebRecoverResult = RecoverPasskeyResult & {
    * chain's, the entry derives under it, and the record is rewritten to it.
    */
   staleSet?: readonly string[]
+  /** The tag a retired rollup's record names for the credential: a hint, never trusted. */
+  usertag?: string
 }
 
 /**
@@ -1629,7 +1632,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * under the passkey it is bound to, when that passkey has a record here. One candidate, the
    * record's address as its anchor; nothing when locked or unbound. `restore: false` consults only
    * the key already in memory: a caller answering a tap must not start the cache proof, which reads
-   * the account and derives its address, on the way to the prompt.
+   * the account and derives its address, on the way to the prompt. With no session on this rollup,
+   * the key a retired rollup's session cached answers instead.
    */
   async recoverFromCache(options?: { restore?: boolean }): Promise<WebRecoverResult | undefined> {
     if (!this.msk && options?.restore !== false) await this.restoreFromCache()
@@ -1637,6 +1641,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // moved, or is still moving, during the read is read again.
     const { msk, authProvider, epoch } = this
     const credentialId = getActiveCredentialId()
+    if (!msk && options?.restore !== false && !this.restoreSuppressed) {
+      const retired = retiredSession()
+      if (retired && this.sessionWritesInFlight === 0) return this.retiredRecovery(retired)
+    }
     if (!msk || !authProvider || !credentialId) return undefined
     const record = await this.openingRecord(credentialId)
     if (this.sessionMoved(epoch, credentialId)) {
@@ -1657,6 +1665,27 @@ export class WebAlphaAuthService implements AlphaAuthService {
       expectedAddress: record.l2Address,
       authenticatorType: record.authenticatorType ?? "platform",
       ...(record.backup ? { backup: record.backup } : {}),
+    }
+  }
+
+  /**
+   * The retired session's key as a recovery result. No `expectedAddress`: the address it recorded
+   * is the retired rollup's, so the sign-in's anchors on this rollup name the account.
+   */
+  private retiredRecovery({ credentialId, msk, record }: RetiredSession): WebRecoverResult {
+    const slot = record.prfSlot ?? "first"
+    return {
+      authProvider: this.buildProvider(hexBytes(record.pubkey), credentialId, setOf(record)),
+      credentialId,
+      pubkey: record.pubkey,
+      passkeys: setOf(record),
+      candidates: { [slot]: msk },
+      preferredSlot: slot,
+      hasPersistedSlot: false,
+      candidateSource: "webauthn",
+      authenticatorType: record.authenticatorType ?? "platform",
+      ...(record.backup ? { backup: record.backup } : {}),
+      ...(record.usertag ? { usertag: record.usertag } : {}),
     }
   }
 

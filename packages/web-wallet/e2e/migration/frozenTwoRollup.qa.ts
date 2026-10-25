@@ -30,7 +30,6 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   readAccountStorage,
-  signInPrompt,
   unlockIfLocked,
   walletEntries,
 } from "../support/browser"
@@ -91,6 +90,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
   const children: ChildProcess[] = []
   const contexts: BrowserContext[] = []
   const stops: Array<() => void> = []
+  const analyticsPrompts: Page[] = []
   try {
     // Runbook §6b steps 2–3: onboard, fund, and spend through a $20 link so the change is a note.
     const address = await onboard(page, handle, 2_400_000)
@@ -207,29 +207,24 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       }),
     )
 
-    // The user comes back to the wallet, which now boots rollup 2 with no session there. Its wallet
-    // database asks about analytics again once the account signs in.
-    stops.push(declineAnalytics(page))
+    // The user comes back to the wallet, which now boots rollup 2 with no session there. OX-2165: it
+    // signs in from the session rollup 1's database kept, with no prompt, and the analytics answer
+    // carries over.
+    stops.push(watchAnalyticsPrompt(page, analyticsPrompts))
     await page.addInitScript(approvalGate, {
       refuseNth: process.env.QA_REFUSE_SECOND === "1" ? 2 : 0,
       // Closes the dialog as the last approval is given, while its proof is still building.
       closeAfterNth: process.env.QA_CLOSE_PREPARING === "1" ? 6 : 0,
       holdAfterNth: process.env.QA_RELOAD_PREPARING === "1" ? 2 : 0,
     })
+    const before = await assertionCount(authenticator)
     await page.goto("/")
     const modal = page.getByTestId("migration-detected-modal")
     const banner = page.getByTestId("upgrade-banner")
-    const logIn = page.getByRole("button", { name: "Log in" })
-    await expect(signInPrompt(page).or(logIn).or(banner).first()).toBeVisible({ timeout: 600_000 })
-    stamp(`landed signed out at ${new URL(page.url()).pathname}`)
-    await page.screenshot({ path: logPath("signed-out.png") })
-    if (await logIn.isVisible()) await logIn.click()
-    const before = await assertionCount(authenticator)
-    // OX-1999: rollup 2's database is empty, and the screen lists the account rollup 1's kept.
-    await signInAsListed(page, handle)
-    await approveAgainIfAsked(page, banner, stamp)
     // OX-2160: Home offers the upgrade on its banner; nothing opens by itself.
     await expect(banner).toContainText("Upgrade to keep using zk.money", { timeout: 600_000 })
+    expect(await assertionCount(authenticator)).toBe(before)
+    stamp("stayed signed in across the cutover with no passkey prompt")
     await expect(modal).toHaveCount(0)
     // OX-2170: every action asks to upgrade first, titled for it (Figma 12709:37036).
     await navigateTo(page, "Send")
@@ -545,19 +540,12 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .toEqual({ description: tinyLine, dismissed: false })
     stamp("the tiny deposit's row opens the list and survives a reload")
 
-    // OX-2061: the empty account signs in on rollup 2 and sees the funded sheet. Its upgrade is the
-    // record update alone: one approval and no deposit.
-    stops.push(declineAnalytics(emptyPage))
+    // OX-2061: the empty account lands on rollup 2 still signed in and sees the funded sheet. Its upgrade
+    // is the record update alone: one approval and no deposit.
+    stops.push(watchAnalyticsPrompt(emptyPage, analyticsPrompts))
     await emptyPage.goto("/")
     const emptyModal = emptyPage.getByTestId("migration-detected-modal")
     const emptyBanner = emptyPage.getByTestId("upgrade-banner")
-    const emptyLogIn = emptyPage.getByRole("button", { name: "Log in" })
-    await expect(signInPrompt(emptyPage).or(emptyLogIn).or(emptyBanner).first()).toBeVisible({
-      timeout: 600_000,
-    })
-    if (await emptyLogIn.isVisible()) await emptyLogIn.click()
-    await signInAsListed(emptyPage, emptyHandle)
-    await approveAgainIfAsked(emptyPage, emptyBanner, stamp)
     await expect(emptyBanner).toContainText("Upgrade to keep using zk.money", { timeout: 600_000 })
     await openUpgrade(emptyPage)
     await expect(emptyModal).toContainText("Upgrade to a faster zk.money", { timeout: 600_000 })
@@ -591,6 +579,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .poll(() => recordedBalance(emptyPage, entryB.l2Token as string), { timeout: 300_000 })
       .toBe(0n)
     stamp("the empty account's tag upgraded with one approval and no deposit")
+    expect(analyticsPrompts, "rollup 2 asked about analytics again").toHaveLength(0)
 
     if (process.env.QA_PAUSE) await page.pause()
   } finally {
@@ -638,26 +627,21 @@ async function createPaylink(page: Page, amount: string): Promise<void> {
 }
 
 /**
- * Rollup 2's wallet database asks about analytics again once an account signs in there, possibly
- * under the migration dialog. Declines it whenever it shows, until the returned stop is called.
+ * Rollup 2 carries the analytics answer from rollup 1's database. If the prompt shows there anyway,
+ * possibly under the migration dialog, records `page` in `seen` and declines it so the run goes on,
+ * until the returned stop is called.
  */
-function declineAnalytics(page: Page): () => void {
+function watchAnalyticsPrompt(page: Page, seen: Page[]): () => void {
   const heading = page.getByRole("heading", { name: "Help improve zk.money" })
   const decline = page.getByRole("button", { name: "No thanks" })
   const timer = setInterval(() => {
     void (async () => {
-      if (await heading.isVisible().catch(() => false))
-        await decline.dispatchEvent("click", undefined, { timeout: 1_000 }).catch(() => {})
+      if (!(await heading.isVisible().catch(() => false))) return
+      if (!seen.includes(page)) seen.push(page)
+      await decline.dispatchEvent("click", undefined, { timeout: 1_000 }).catch(() => {})
     })()
   }, 1_000)
   return () => clearInterval(timer)
-}
-
-/** Signs in from the sign-in screen's row for `handle`, which this browser kept on rollup 1. */
-async function signInAsListed(page: Page, handle: string): Promise<void> {
-  const row = page.getByRole("button", { name: `Sign in as @${handle}` })
-  await expect(row).toBeEnabled({ timeout: 180_000 })
-  await row.click()
 }
 
 /** The "Funds on an old version" notification, as the store keeps it. */
@@ -794,20 +778,6 @@ async function waitForSweep(
 async function openUpgrade(page: Page) {
   await page.getByTestId("upgrade-banner").click({ timeout: 600_000 })
   await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 60_000 })
-}
-
-/** A sign-in that could not read the passkey's key from L1 asks for it again; a user taps on. */
-async function approveAgainIfAsked(
-  page: Page,
-  landed: ReturnType<Page["getByTestId"]>,
-  stamp: (msg: string) => void,
-) {
-  const again = page.getByTestId("approve-again")
-  await expect(landed.or(again).first()).toBeVisible({ timeout: 600_000 })
-  if (await again.isVisible()) {
-    stamp("sign-in asked for the passkey a second time")
-    await page.getByTestId("approve-again-continue").click()
-  }
 }
 
 function run(name: string, command: string, env: Record<string, string>): void {
