@@ -15,6 +15,9 @@ const h = vi.hoisted(() => ({
   savingsValue: vi.fn(),
   escrows: vi.fn(),
   linkRows: vi.fn(async () => ["row"]),
+  routeFor: vi.fn((..._args: unknown[]): unknown => undefined),
+  feeBridge: vi.fn(),
+  deployment: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -36,14 +39,16 @@ vi.mock("@obsidion/sdk", () => ({
     }
   },
   frozenRuntimeFromSourceGeneration: h.fromGeneration,
+  migrationRouteFor: (...args: unknown[]) => h.routeFor(...args),
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", oxideProfile: { portal: "0xcurrent" } }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ getBlockNumber: async () => 9n }),
+  l1MulticallClient: () => ({ getBlockNumber: async () => 9n }),
   getRetiredRollupSources: async () => [historic],
-  getFeeTokenBridgeTuple: async () => current,
+  getFeeTokenBridgeTuple: () => h.feeBridge(),
+  getOxideDeployment: () => h.deployment(),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 vi.mock("../src/platform/storage/activeStorage", () => ({
@@ -78,11 +83,14 @@ vi.mock("../src/features/migration/oldVersionBalance", () => ({
   oldVersionScope: () => "old-scope",
 }))
 
-const { createWebMetadataMigration } = await import(
+const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
   "../src/features/migration/createWebMetadataMigration"
 )
+const { ManifestUnavailableError } = await import("../src/features/migration/freezeWatch")
 
 const account = { getAddress: () => "0xacct" } as never
+const destinationDeployment = { features: [], bridges: [] }
+const route = { executor: "0xroute", subsidy: "0xsubsidy" }
 const current = { portal: "0xcurrent", rollupVersion: "7" } as never
 const historic = { portal: "0xv5portal", rollupVersion: "5", l2Token: "0xsource-token" } as never
 const context = {
@@ -90,7 +98,7 @@ const context = {
   registered: {},
 } as never
 
-async function sourceFor(destination = current) {
+async function sourceFor(destination = current, withdrawal?: { tipRecipient?: `0x${string}` }) {
   await createWebMetadataMigration({
     wallet: {} as never,
     account,
@@ -98,6 +106,8 @@ async function sourceFor(destination = current) {
     toTokenService: {} as never,
     historic,
     current: destination,
+    withdrawal: !!withdrawal,
+    tipRecipient: withdrawal?.tipRecipient,
   })
   const { source } = h.session.mock.calls[0]![0]
   return source(context, "batches")
@@ -105,6 +115,10 @@ async function sourceFor(destination = current) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.feeBridge.mockResolvedValue(current)
+  h.deployment.mockResolvedValue({ deployment: destinationDeployment })
+  h.routeFor.mockReset()
+  h.routeFor.mockReturnValue(route)
   h.session.mockResolvedValue("session")
 })
 
@@ -152,7 +166,28 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
       destinationAsset: "0xdai",
       runtime: { converted: runtime },
     })
+    // A frozen source refunds only through its destination's migration executor.
+    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toMatchObject({ route })
   })
+})
+
+it("hands the frozen source the rail's answer for a direct deposit", async () => {
+  h.sourceChain.mockResolvedValue({
+    kind: "generation",
+    session: { refundRuntime: async () => ({ identity: "v5" }) },
+  })
+  const directDepositClaimed = vi.fn(async () => 0n)
+  await createWebMetadataMigration({
+    wallet: {} as never,
+    account,
+    contractService: {} as never,
+    toTokenService: {} as never,
+    historic,
+    current,
+  })
+  const { source } = h.session.mock.calls[0]![0]
+  await source({ ...(context as object), directDepositClaimed }, "batches")
+  expect(h.frozenSource.mock.calls[0]![0].directDepositClaimed).toBe(directDepositClaimed)
 })
 
 describe("createWebMetadataMigration — a source this release reads", () => {
@@ -167,6 +202,7 @@ describe("createWebMetadataMigration — a source this release reads", () => {
       teeSigner: "tee",
       source: { tuple: historic, tokenService: "ts" },
       sourceChain: chain,
+      destinationDeployment,
     })
     expect(h.frozenSource).not.toHaveBeenCalled()
     await h.localSource.mock.calls[0]![0].escrows()
@@ -237,4 +273,103 @@ it("passes an ordinary-recovery queue role through to the shared session", async
     recoveryOnly: true,
   })
   expect(h.session.mock.calls[0]![0]).toMatchObject({ recoveryOnly: true })
+})
+
+describe("an unusable migration feature", () => {
+  beforeEach(() => {
+    h.routeFor.mockImplementation(() => {
+      throw new Error("More than one migration feature serves the portal")
+    })
+  })
+
+  it("tells the sdk a withdrawal needs no route", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
+    h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
+    h.localSource.mockResolvedValue("local")
+    await sourceFor(current, {})
+    expect(h.localSource.mock.calls[0]![0]).toMatchObject({ withdrawal: true })
+  })
+
+  it("hands a source this release reads no route, which the sdk refuses for a frozen one", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
+    h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
+    h.localSource.mockResolvedValue("local")
+    await expect(sourceFor()).resolves.toBe("local")
+    expect(h.localSource.mock.calls[0]![0].destinationDeployment).toBeUndefined()
+    // The subsidy pays only the destination's own operation executor.
+    expect(h.routeFor).toHaveBeenCalledWith(
+      destinationDeployment,
+      "0xv5portal",
+      "0xdestportal",
+      "0xexecutor",
+    )
+  })
+
+  it("refuses a source of another generation before it reads the source", async () => {
+    const refundRuntime = vi.fn(async () => ({ identity: "v5" }))
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime } })
+    await expect(sourceFor()).rejects.toThrow("lists no migration route")
+    expect(refundRuntime).not.toHaveBeenCalled()
+    expect(h.frozenSource).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["sends it", { tipRecipient: "0xuser" as const }, "0xuser"],
+    ["only reads it", {}, "0xexecutor"],
+  ])("still opens it for a withdrawal that %s", async (_name, withdrawal, tipRecipient) => {
+    const refundRuntime = vi.fn(async (_o: object) => ({ identity: "v5" }))
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime } })
+    await sourceFor(current, withdrawal)
+    expect(refundRuntime.mock.calls[0]![0]).toMatchObject({ tipRecipient })
+    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toBeUndefined()
+  })
+})
+
+describe("a manifest that can't be read", () => {
+  const params = {
+    wallet: {} as never,
+    account,
+    contractService: {} as never,
+    toTokenService: {} as never,
+    historic,
+    current,
+  }
+
+  it("fails as a manifest read, never as a reportable error, for the route and the fee bridge", async () => {
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime: vi.fn() } })
+    h.deployment.mockRejectedValue(new Error("fetch failed"))
+    await expect(sourceFor()).rejects.toBeInstanceOf(ManifestUnavailableError)
+    h.feeBridge.mockRejectedValue(new Error("fetch failed"))
+    await expect(createWebMetadataMigration(params)).rejects.toBeInstanceOf(
+      ManifestUnavailableError,
+    )
+  })
+
+  it("tries again quietly until it can be read, and stops on abort", async () => {
+    vi.useFakeTimers()
+    try {
+      h.feeBridge.mockRejectedValueOnce(new Error("fetch failed"))
+      const made = createWebMetadataMigrationQuietly(params, new AbortController().signal, 1_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+      await expect(made).resolves.toMatchObject({ lock: expect.any(Function) })
+      expect(h.feeBridge).toHaveBeenCalledTimes(2)
+
+      h.feeBridge.mockRejectedValue(new Error("fetch failed"))
+      const stop = new AbortController()
+      const stopped = createWebMetadataMigrationQuietly(params, stop.signal, 1_000)
+      const settled = expect(stopped).rejects.toBeDefined()
+      await vi.advanceTimersByTimeAsync(0)
+      stop.abort()
+      await settled
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("lets any other error through at once", async () => {
+    h.session.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(
+      createWebMetadataMigrationQuietly(params, new AbortController().signal, 1_000),
+    ).rejects.toThrow("rpc down")
+  })
 })

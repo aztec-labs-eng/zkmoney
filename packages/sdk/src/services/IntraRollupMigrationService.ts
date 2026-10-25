@@ -219,20 +219,15 @@ export class IntraRollupMigrationService {
   constructor(private readonly deps: IntraRollupMigrationDeps) {}
 
   /**
-   * Fetch the oxide env manifest and return the pinned deployment alongside the other deployments
-   * on its rollup whose portal escrows the same underlying. Every historic portal may still hold
-   * user funds — the historic tuples are the residual probe's inputs, and `historic.length === 0`
-   * is the steady state that costs nothing. An entry on the pinned rollup whose portal holds another
-   * asset (the Sky sUSDS portal) is a separate product, not an older generation. A deployment on
-   * another rollup whose portal escrows a product's asset migrates into that product. No cache:
-   * unlike {@link detectMigration}, presence of other deployments is a manifest fact, not a diff.
+   * Resolve explicitly selected profile history into sources whose underlying matches Main or another product.
+   * Products on the pinned rollup are destinations, not history. No selected sources means no historical L1 reads.
    */
   static async detectHistoricDeployments(
     args: PinnedManifestArgs & {
       publicClient: PublicClient
-      /** Lowercase portals on other rollups that the caller has a node for. */
-      reachable?: ReadonlySet<string>
-      /** Deployments another generation's manifest publishes; kept when reachable. */
+      /** Lowercase source portals selected by supported profile history. */
+      sourcePortals?: ReadonlySet<string>
+      /** Sources another generation's manifest publishes; kept only when explicitly selected. */
       otherSources?: readonly OxideEnvTuple[]
       /** Other live entries on the pinned rollup, such as the Sky sUSDS one. */
       products?: readonly OxideEnvTuple[]
@@ -258,11 +253,14 @@ export class IntraRollupMigrationService {
         p.portal.toLowerCase() !== current.portal.toLowerCase(),
     )
     const byPortal = new Map(
-      migrationSources(manifest, current, args.reachable).map((t) => [t.portal.toLowerCase(), t]),
+      migrationSources(manifest, current, args.sourcePortals).map((t) => [
+        t.portal.toLowerCase(),
+        t,
+      ]),
     )
     for (const tuple of args.otherSources ?? []) {
       const portal = tuple.portal.toLowerCase()
-      if (tuple.plainWithdrawalExecutor && args.reachable?.has(portal) && !byPortal.has(portal))
+      if (tuple.plainWithdrawalExecutor && args.sourcePortals?.has(portal) && !byPortal.has(portal))
         byPortal.set(portal, tuple)
     }
     for (const product of products) byPortal.delete(product.portal.toLowerCase())

@@ -195,7 +195,6 @@ const DEPOSIT_KINDS: Record<
 > = {
   "deposit": [{}, {}, "Deposit"],
   "registration": [{}, { intent: "registration" }, "Name registration"],
-  "metadata": [{}, { intent: "metadata" }, "Upgrade in"],
   "user-op": [{}, { intent: "user-op" }, "Backup passkey added"],
   "request": [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
   "migration": [
@@ -221,10 +220,8 @@ const upgradeBatch = (state: string): ActivityItem => ({
   batch: {
     run: "run",
     id: "remaining-0",
-    first: false,
     recipient: SIPA,
     amount: (10n * 10n ** 18n).toString(),
-    exitFee: (10n ** 17n).toString(),
     state: state as "sent",
     tx: "0xcarrier",
     startTime: 1,
@@ -318,17 +315,15 @@ describe("upgrade batches", () => {
     expect(!!only({ items: [upgradeBatch(state)] })).toBe(exported)
   })
 
-  it("leaves the old version as a migration, the tip its fee, and arrives as one", () => {
+  it("leaves the old version as a migration with no fee, and arrives as one", () => {
     const rows = buildActivityCsvRows({
       ...EMPTY,
       items: [upgradeBatch("received"), deposit({ sipaAddress: SIPA })],
     })
     expect(rows.map((r) => r.type).sort()).toEqual(["Upgrade in", "Upgrade out"])
-    expect(rows.find((r) => r.type === "Upgrade out")).toMatchObject({
-      sent: { amount: "9.9", currency: "DAI" },
-      fee: { amount: "0.1", currency: "DAI" },
-      aztecTxHash: "0xcarrier",
-    })
+    const out = rows.find((r) => r.type === "Upgrade out")
+    expect(out).toMatchObject({ sent: { amount: "10", currency: "DAI" }, aztecTxHash: "0xcarrier" })
+    expect(out?.fee).toBeUndefined()
   })
 })
 

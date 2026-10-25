@@ -70,6 +70,11 @@ export interface HistoricResidualSummary {
   hasResiduals: boolean
   /** On another Aztec generation's live portal: only a freeze lets this build move it. */
   awaitingFreeze: boolean
+  /**
+   * On a frozen portal whose destination publishes no usable migration feature yet: the upgrade
+   * does not offer it until the manifest lists one. Absent reads as false.
+   */
+  awaitingFeature?: boolean
 }
 
 /** A live deployment of another generation: its balance, which moves once its portal freezes. */

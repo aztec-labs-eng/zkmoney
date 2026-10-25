@@ -79,6 +79,24 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   )
 })
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+// A test's own target stands in for the registration's, so the screen's handling of a target is
+// tested apart from how a registration makes one.
+const targeted = vi.hoisted(() => ({
+  target: undefined as import("../src/features/deposit/depositTarget").DepositTarget | undefined,
+}))
+vi.mock("../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
+  const real = await importOriginal<
+    typeof import("../src/features/onboarding/registrationDepositTarget")
+  >()
+  return {
+    useRegistrationDepositTarget: (
+      ...args: Parameters<typeof real.useRegistrationDepositTarget>
+    ) => {
+      const made = real.useRegistrationDepositTarget(...args)
+      return targeted.target ?? made
+    },
+  }
+})
 // No WagmiProvider in the test tree; the gate under test never touches the L1 wallet. `connect`
 // raises the picker the way RainbowKit's does, in the same render as the click.
 const l1 = vi.hoisted(() => ({
@@ -727,22 +745,21 @@ describe("DepositScreen — claiming gate", () => {
 })
 
 /**
- * A target the caller passes, such as an upgrade's, takes the place of a fresh deposit address: it
- * names the fee and the least to send, makes the address itself, and hears when funds land.
+ * A registration's target takes the place of a fresh deposit address: it names the fee and the least
+ * to send, and hears when funds land.
  */
-describe("DepositScreen — an explicit target", () => {
+describe("DepositScreen — a target", () => {
   beforeAll(seedBootConfig)
 
   let container: HTMLDivElement
   let root: Root
-  const create = vi.fn()
   const onFunded = vi.fn()
   const fee = 5n * 10n ** 17n
   const target = (
     over: Partial<import("../src/features/deposit/depositTarget").DepositTarget> = {},
   ): import("../src/features/deposit/depositTarget").DepositTarget => ({
-    kind: "upgrade",
-    create,
+    kind: "registration",
+    address: { address: "0xfeedbeef", name: "alice" },
     fee,
     floor: fee + 1n,
     ask: 10n ** 18n,
@@ -750,15 +767,17 @@ describe("DepositScreen — an explicit target", () => {
     onShown: () => {},
     ...over,
   })
-  const screen = (shown: ReturnType<typeof target>) => (
-    <MemoryRouter initialEntries={["/"]}>
-      <ScreeningProvider screener={passThroughScreener}>
-        <DepositScreen onClose={() => {}} target={shown} title="Deposit to upgrade" />
-      </ScreeningProvider>
-    </MemoryRouter>
-  )
-  const render = (shown: ReturnType<typeof target>) => act(async () => root.render(screen(shown)))
-  const text = () => document.body.textContent ?? ""
+  const render = (shown: ReturnType<typeof target>) =>
+    act(async () => {
+      targeted.target = shown
+      root.render(
+        <MemoryRouter initialEntries={["/"]}>
+          <ScreeningProvider screener={passThroughScreener}>
+            <DepositScreen onClose={() => {}} />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
   const row = (id: string) => document.querySelector(`[data-testid='${id}']`)?.textContent ?? ""
   const press = (title: string) =>
     act(async () =>
@@ -778,50 +797,24 @@ describe("DepositScreen — an explicit target", () => {
 
   afterEach(async () => {
     await act(async () => root.unmount())
+    targeted.target = undefined
     container.remove()
   })
 
-  it("prices the deposit from the target, derives nothing, and has the target make the address", async () => {
-    // As an upgrade's run does, the target reads as creating from the press that starts it.
-    create.mockImplementation(() => root.render(screen(target({ creating: true }))))
+  it("prices the deposit from the target and shows its address, deriving none", async () => {
     await render(target())
-    expect(text()).toContain("Deposit to upgrade")
     expect(row("deposit-fee")).toContain("0.50 TEST")
     expect(row("deposit-minimum")).toContain("$1")
     await press("Continue")
-    expect(create).toHaveBeenCalledOnce()
-    expect(text()).toContain(CREATING)
-    await render(target({ address: { address: "0xfeedbeef", name: "alice", publishing: true } }))
     expect(document.body.innerHTML).toContain("0xfeedbeef")
     expect(depositAddress).not.toHaveBeenCalled()
-  })
-
-  it("shows the target's line while its address is made", async () => {
-    const note = "Just a moment, we're making your address private."
-    create.mockImplementation(() =>
-      root.render(screen(target({ creating: true, creatingNote: note }))),
-    )
-    await render(target({ creatingNote: note }))
-    await press("Continue")
-    expect(text()).toContain(CREATING)
-    expect(text()).toContain(note)
-  })
-
-  it("keeps the usual line for a target that names none", async () => {
-    create.mockImplementation(() =>
-      root.render(screen(target({ kind: "registration", creating: true }))),
-    )
-    await render(target({ kind: "registration" }))
-    await press("Continue")
-    expect(text()).toContain(CREATING)
-    expect(text()).toContain("You'll copy it into your exchange or wallet next.")
   })
 
   it("rounds the floor up in a coin with fewer decimals, so a fee-only balance still waits", async () => {
     extraCoins.push(tokenOption("USDC", MAINNET_USDC, 6, MANIFEST_TOKEN))
     vi.useFakeTimers()
     try {
-      await render(target({ address: { address: "0xfeedbeef", name: "alice" } }))
+      await render(target())
       await act(async () =>
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
       )
@@ -840,7 +833,7 @@ describe("DepositScreen — an explicit target", () => {
   })
 
   it("quotes the target's fee in the address sheet's limits too", async () => {
-    await render(target({ address: { address: "0xfeedbeef", name: "alice" } }))
+    await render(target())
     await press("Continue")
     await act(async () =>
       document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
@@ -851,7 +844,7 @@ describe("DepositScreen — an explicit target", () => {
   it("spots funds only at the target's floor, and tells the target", async () => {
     vi.useFakeTimers()
     try {
-      await render(target({ address: { address: "0xfeedbeef", name: "alice" } }))
+      await render(target())
       await press("Continue")
       held.mockResolvedValue(fee)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
@@ -862,6 +855,7 @@ describe("DepositScreen — an explicit target", () => {
       expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
         funding: "external",
         amount_bucket: expect.anything(),
+        registration: true,
       })
     } finally {
       held.mockResolvedValue(0n)

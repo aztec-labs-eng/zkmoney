@@ -1,7 +1,9 @@
 /**
  * Freezes a retired sandbox portal for frozen-source migration QA. `freeze()` snapshots the rollup's proven
  * checkpoint, so the script first waits until the user's funds are in a proven block: the L2 tip at start, or the
- * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node.
+ * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node. A portal freezes only once its rollup is not
+ * its registry's canonical one, so the script first makes a stand-in rollup canonical. The deployment's other bridges
+ * freeze with it, also when it is already frozen.
  *
  * `--unprocessed-after <L1 tx>` leaves the portal deposit of that L1 transaction (a SIPA sweep, say) unprocessed:
  * it freezes before a checkpoint absorbs the deposit, then mines L1 past the deposit's finality, which the refund
@@ -19,13 +21,18 @@ import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
+import { makeRollupNonCanonical } from "@obsidion/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { isAbsorbedAtFrozenTip } from "@oxide/oxide-client/deposit_refund_eligibility.js"
 import { foundry } from "viem/chains"
 import type { Hex } from "viem"
 import { readSandboxManifest } from "./sandboxManifest.js"
-import { MOCK_TEE_ENV_PATH, SANDBOX_HISTORIC_MANIFEST_PATH } from "./sandboxPaths.js"
+import {
+  MOCK_TEE_ENV_PATH,
+  SANDBOX_HISTORIC_MANIFEST_PATH,
+  SANDBOX_MANIFEST_PATH,
+} from "./sandboxPaths.js"
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
@@ -73,7 +80,7 @@ export async function freezeSandboxPortal(options: {
     console.log(
       `Portal ${portalAddress} is already frozen at archive ${await portal.getFreezeArchive()}`,
     )
-    return
+    return freezeSiblings(l1Client, portalAddress)
   }
 
   const nodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
@@ -97,16 +104,12 @@ export async function freezeSandboxPortal(options: {
   console.log(`Waiting until L2 block ${target} is proven...`)
   await waitForProvenBlock(node, nodeDebug(nodeUrl), target)
 
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await portal.freeze({ waitForReceipt: true })
-      break
-    } catch (error) {
-      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
-      await new Promise((done) => setTimeout(done, 1_000))
-    }
-  }
+  await racingRelayer(() =>
+    makeRollupNonCanonical(l1Client, portal, env("L1_RPC_URL", DEFAULT_L1_RPC_URL)),
+  )
+  await racingRelayer(() => portal.freeze({ waitForReceipt: true }))
   console.log(`Froze portal ${portalAddress} at archive ${await portal.getFreezeArchive()}`)
+  await freezeSiblings(l1Client, portalAddress)
   if (unprocessed) {
     await l1Client.request({
       method: "anvil_mine",
@@ -120,6 +123,42 @@ export async function freezeSandboxPortal(options: {
           : "unprocessed"
       } at the freeze archive`,
     )
+  }
+}
+
+/**
+ * Freezes the other bridges of `portal`'s deployment. A live bridge of a deployment on a retired rollup fails the
+ * wallet's old-funds check. The mock enclave refunds none of their funds.
+ */
+async function freezeSiblings(
+  l1Client: ReturnType<typeof createExtendedL1Client>,
+  portal: string,
+): Promise<void> {
+  const { deployments } = readSandboxManifest(SANDBOX_MANIFEST_PATH)
+  const own = (address: string) => address.toLowerCase() === portal.toLowerCase()
+  const label = deployments.find((entry) => own(entry.portal))?.label
+  if (label === undefined)
+    throw new Error(`${SANDBOX_MANIFEST_PATH} has no bridge for portal ${portal}`)
+  for (const entry of deployments) {
+    if (entry.label !== label || own(entry.portal)) continue
+    const sibling = new OxidePortalContract(l1Client, entry.portal as Hex)
+    if (await sibling.isFrozen()) continue
+    await racingRelayer(() => sibling.freeze({ waitForReceipt: true }))
+    console.log(
+      `Froze portal ${entry.portal} of the same deployment; the mock TEE refunds none of its funds`,
+    )
+  }
+}
+
+/** Retries a send from the relayer's key that lost the nonce race. */
+async function racingRelayer<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send()
+    } catch (error) {
+      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
+      await new Promise((done) => setTimeout(done, 1_000))
+    }
   }
 }
 

@@ -13,6 +13,7 @@ import {
   sandboxPortal,
   sandboxTuple,
   upsertDeployment,
+  withDeploymentFeature,
   type OxideSandboxOutputs,
 } from "../scripts/sandboxManifest.js"
 
@@ -179,9 +180,11 @@ describe("upsertDeployment", () => {
     const b = sandboxDeployment(outputs("2"), { ...META, label: "sandbox-1" })
     const doc = upsertDeployment(sandboxManifest([a]), b)
     expect(doc.deployments.map((d) => d.portal)).toEqual([a.portal, b.portal])
-    expect(migrationSources(doc, sandboxTuple(doc, b.portal)).map((t) => t.portal)).toEqual([
-      a.portal,
-    ])
+    expect(
+      migrationSources(doc, sandboxTuple(doc, b.portal), new Set([a.portal.toLowerCase()])).map(
+        (t) => t.portal,
+      ),
+    ).toEqual([a.portal])
   })
 
   it("leaves every existing entry byte-identical across a roll", () => {
@@ -397,9 +400,12 @@ describe("a deployment with two bridges", () => {
         project: "sky",
         bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
         contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
+        variables: {},
       },
     ])
-    expect(migrationSources(doc, dai).map((t) => t.portal)).toEqual([A("51")])
+    expect(
+      migrationSources(doc, dai, new Set([A("51").toLowerCase()])).map((t) => t.portal),
+    ).toEqual([A("51")])
   })
 
   it("reads its own edit document as the document it serves", () => {
@@ -464,5 +470,57 @@ describe("a deployment with two bridges", () => {
         sandboxDeployment({ ...outputs("3"), forwardingTable: A("fc") }, META),
       ),
     ).toThrow(/takes label sandbox/)
+  })
+
+  it("publishes feature variables and sets a feature on every bridge of its deployment", () => {
+    const rows = twoRows()
+    rows.features!.sky!.variables = { mode: "stake" }
+    const live = sandboxManifest(sandboxBridges(rows, META))
+    expect(sandboxManifestDocument(live).deployments[0]!.features).toMatchObject({
+      "fea-sky-sandbox": { variables: { mode: "stake" } },
+    })
+    const migration = (source: string) => ({
+      project: "migration",
+      bridges: { destination: "brg-dai-sandbox" },
+      contracts: { migrationExecutor: A("71"), migrationExecutorSubsidy: A("72") },
+      variables: { sourcePortal: source, payoutToken: L1("2"), operationExecutorCodeHash: L2("c") },
+    })
+    const sameSource = (_: string, f: { variables?: Record<string, string> }) =>
+      f.variables?.sourcePortal === A("51")
+    const first = withDeploymentFeature(
+      live,
+      "sandbox",
+      "fea-migration-a-sandbox",
+      migration(A("51")),
+    )
+    const moved = withDeploymentFeature(
+      first,
+      "sandbox",
+      "fea-migration-b-sandbox",
+      migration(A("51")),
+      sameSource,
+    )
+    const [deployment] = sandboxManifestDocument(moved).deployments
+    expect(Object.keys(deployment!.features as object)).toEqual([
+      "fea-sky-sandbox",
+      "fea-migration-b-sandbox",
+    ])
+    expect(moved.deployments.map((d) => Object.keys(d.features as object).length)).toEqual([2, 2])
+    const tuple = extractPinnedOxideEnvTuple(sandboxManifestDocument(moved), {
+      portal: L1("1"),
+    }).tuple
+    expect(tuple.features?.find((f) => f.project === "migration")).toMatchObject({
+      id: "fea-migration-b-sandbox",
+      variables: { sourcePortal: A("51") },
+    })
+    expect(() =>
+      withDeploymentFeature(live, "sandbox", "x", {
+        ...migration(A("51")),
+        bridges: { destination: "brg-usdc" },
+      }),
+    ).toThrow(/binds brg-usdc/)
+    expect(() => withDeploymentFeature(live, "sandbox-9", "x", migration(A("51")))).toThrow(
+      /no deployment sandbox-9/,
+    )
   })
 })

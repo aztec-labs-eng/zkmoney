@@ -147,21 +147,24 @@ export function DepositDetailModal({
             <b>{registrationTag}.zk.money</b>
           </DepositFact>
         )}
-        <DepositFact label="From">
-          <b>
-            {title}
-            {title && address && " · "}
-            {address &&
-              (funderUrl ? (
-                <a href={funderUrl} target="_blank" rel="noreferrer">
+        {/* A direct migration deposit has no funder: the upgrade made it. */}
+        {!record.direct && (
+          <DepositFact label="From">
+            <b>
+              {title}
+              {title && address && " · "}
+              {address &&
+                (funderUrl ? (
+                  <a href={funderUrl} target="_blank" rel="noreferrer">
+                    <L1AddressLabel address={address} />
+                  </a>
+                ) : (
                   <L1AddressLabel address={address} />
-                </a>
-              ) : (
-                <L1AddressLabel address={address} />
-              ))}
-            {!title && !address && "--"}
-          </b>
-        </DepositFact>
+                ))}
+              {!title && !address && "--"}
+            </b>
+          </DepositFact>
+        )}
         {fundingTxHash ? (
           <DepositHashFact label="Tx hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
         ) : (
@@ -191,8 +194,11 @@ export function DepositDetailModal({
             </b>
           </DepositFact>
         )}
-        <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
-        {record.sweepTxHash && (
+        {/* A direct migration deposit has no deposit address: its key holds nothing on L1. */}
+        {!record.direct && (
+          <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
+        )}
+        {record.sweepTxHash && !record.direct && (
           <DepositHashFact
             label="Sweep tx"
             hash={record.sweepTxHash}

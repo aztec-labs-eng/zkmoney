@@ -33,6 +33,7 @@ const ready: State = {
   locked: false,
   lockChecked: true,
   demo: false,
+  oldWithdrawable: false,
 }
 const ACTIONS: Action[] = ["send", "receive", "deposit", "withdraw", "link", "savings", "claim"]
 
@@ -81,6 +82,21 @@ describe("whether an action may start", () => {
     for (const action of ["send", "withdraw", "link", "deposit"] as const)
       expect(actionVerdict(action, nameless)).toBe("name")
     expect(actionVerdict("receive", nameless)).toBe("upgrade")
+  })
+
+  it("refunds an old version's funds on withdraw, ahead of the name, claim, upgrade and rail", () => {
+    const blocked = {
+      ...ready,
+      oldWithdrawable: true,
+      named: false,
+      claimPending: true,
+      upgrade: "offered" as const,
+      railPending: true,
+    }
+    expect(actionVerdict("withdraw", blocked)).toBe("refund")
+    expect(actionVerdict("send", { ...ready, oldWithdrawable: true, upgrade: "offered" })).toBe(
+      "upgrade",
+    )
   })
 
   it("sends a pending tag claim home, except a deposit the registration owes", () => {

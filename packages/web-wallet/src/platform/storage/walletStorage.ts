@@ -436,6 +436,31 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
 }
 
 /**
+ * Removes every key `match` selects from every other rollup's database. A database another document
+ * holds, or one that fails, is skipped and left whole; a later call finishes it.
+ */
+export function removeMatchingFromOtherDatabases(match: (key: string) => boolean): Promise<void> {
+  return onOtherDatabases(async () => {
+    if (!walletStoreIsPersistent()) return
+    const others = (await store.backend.list()).filter((version) => version !== store.version)
+    for (const version of others) {
+      let db: WalletDb | undefined
+      try {
+        db = await store.backend.open(version, true)
+        const { state } = await db.load()
+        const ops = [...state.keys()].filter(match).map((key): WalletOp => [key, null])
+        if (ops.length) await db.apply(ops)
+      } catch (error) {
+        if (!isWalletOpenElsewhere(error))
+          console.warn(`[wallet-store] could not edit wallet_${version}:`, error)
+      } finally {
+        await db?.close().catch(() => {})
+      }
+    }
+  })
+}
+
+/**
  * Reads `key` from every other rollup's database: what this browser kept before the wallet moved to
  * another rollup. A database another document holds, one that fails to read, or one without the key
  * is skipped; with `strict`, the first two fail the read, so a caller that needs every copy never
@@ -499,6 +524,42 @@ async function readKeysFromOthers(
     }
   }
   return found
+}
+
+/** One other rollup's database, loaded whole. */
+export interface OtherDatabase {
+  version: string
+  state: ReadonlyMap<string, string>
+}
+
+/**
+ * Reads every other rollup's database whole, handing each to `read` while it is open. A database
+ * another document holds or one that fails to read is skipped, or with `strict` fails the read, as
+ * `readFromOtherDatabases`. Reads run one at a time with the other work on those databases.
+ */
+export function loadFromOtherDatabases<T>(
+  read: (db: OtherDatabase) => T,
+  opts: { strict?: boolean } = {},
+): Promise<T[]> {
+  return onOtherDatabases(async () => {
+    if (!walletStoreIsPersistent()) return []
+    const others = (await store.backend.list()).filter((version) => version !== store.version)
+    const results: T[] = []
+    for (const version of others) {
+      let db: WalletDb | undefined
+      try {
+        db = await store.backend.open(version, true)
+        results.push(read({ version, state: (await db.load()).state }))
+      } catch (error) {
+        if (opts.strict) throw error
+        if (!isWalletOpenElsewhere(error))
+          console.warn(`[wallet-store] could not read wallet_${version}:`, error)
+      } finally {
+        await db?.close().catch(() => {})
+      }
+    }
+    return results
+  })
 }
 
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */

@@ -265,6 +265,52 @@ test("a deployment lists its features and each feature's bridges by role", () =>
   assert.equal(featureBridge(deployment, feature, "eur"), undefined)
 })
 
+test("a feature keeps its variables, and an older feature without them lists none", () => {
+  const manifest = withFeature()
+  const SOURCE = "0x00000000000000000000000000000000000000ab"
+  manifest.deployments[0].features["fea-migration-v6"] = {
+    project: "migration",
+    bridges: { destination: "brg-dai-v6" },
+    contracts: { migrationExecutor: EXECUTOR, migrationExecutorSubsidy: FACTORY },
+    variables: {
+      sourcePortal: SOURCE,
+      payoutToken: DAI,
+      gasCeiling: 300000,
+      enabled: true,
+      bad: { x: 1 },
+    },
+  }
+
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+  const byId = Object.fromEntries(deployment.features.map((f) => [f.id, f]))
+
+  assert.deepEqual(byId["fea-swap-v6"].variables, {})
+  assert.deepEqual(byId["fea-migration-v6"].variables, {
+    sourcePortal: SOURCE,
+    payoutToken: DAI,
+    gasCeiling: 300000,
+    enabled: true,
+  })
+  assert.ok(Object.isFrozen(byId["fea-migration-v6"].variables))
+})
+
+test("a feature whose variables are not a record is left out", () => {
+  const manifest = withFeature()
+  manifest.deployments[0].features["fea-bad-v6"] = {
+    project: "migration",
+    bridges: { destination: "brg-dai-v6" },
+    contracts: {},
+    variables: ["0xab"],
+  }
+
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+
+  assert.deepEqual(
+    deployment.features.map((f) => f.id),
+    ["fea-swap-v6"],
+  )
+})
+
 test("a deployment without features lists none", () => {
   const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
 
@@ -307,6 +353,25 @@ test("loadOxideDeployment keeps the features through the mainnet overlay", async
   })
 
   assert.equal(featureBridge(deployment, deployment.features[0], "usdc")?.portal, USDC_PORTAL)
+})
+
+test("loadOxideDeployment revalidates with the host only when asked", async () => {
+  const inits = []
+  const fetchImpl = async (_url, init) => {
+    inits.push(init)
+    return { ok: true, status: 200, json: async () => withFeature() }
+  }
+  const opts = {
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: USDC_PORTAL,
+    network: Network.MAINNET,
+    expectedGitSha: GIT_SHA,
+    fetchImpl,
+  }
+  await loadOxideDeployment(opts)
+  await loadOxideDeployment({ ...opts, cache: "no-cache" })
+
+  assert.deepEqual(inits, [undefined, { cache: "no-cache" }])
 })
 
 test("the manifest's deployments skip one with a malformed entry", () => {

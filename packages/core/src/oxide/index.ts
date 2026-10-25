@@ -8,9 +8,8 @@
 //
 // The pinned entry carries the ATOMIC attestation triple `enclaveUrl` ↔ `portal` ↔ `pcr0`
 // (the enclave is verified against the on-chain portal binding), so consumers never mix that
-// triple across entries. Every other entry on the same rollup and underlying (migrationSources
-// plus the caller's `underlying` match) identifies a deployment a user may still hold funds on AND
-// supplies the enclave the migration burn is co-signed against.
+// triple across entries. Migration sources are selected by supported profile history; the caller
+// checks their underlying asset and uses each source's own enclave.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
 import type {
@@ -406,6 +405,22 @@ function parseTokenImmutables(
 const isStringRecord = (value: unknown): value is Record<string, string> =>
   isRecord(value) && Object.values(value).every((v) => typeof v === "string")
 
+type FeatureVariable = string | number | boolean
+
+const isFeatureVariable = (value: unknown): value is FeatureVariable =>
+  typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+
+/** A feature's `variables`: absent on older manifests, so read as none. A value of another type is left out. */
+function featureVariables(value: unknown): Readonly<Record<string, FeatureVariable>> | undefined {
+  if (value === undefined) return Object.freeze({})
+  if (!isRecord(value)) return undefined
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(value).filter((e): e is [string, FeatureVariable] => isFeatureVariable(e[1])),
+    ),
+  )
+}
+
 /**
  * The deployment's `features`, by ID. A feature serves only its own bridges, so a malformed one is left out rather
  * than failing the deployment; its contracts and roles are checked where they are used.
@@ -418,13 +433,15 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
       typeof feature.project === "string" &&
       /\S/.test(feature.project) &&
       isStringRecord(feature.bridges) &&
-      isStringRecord(feature.contracts)
+      isStringRecord(feature.contracts) &&
+      featureVariables(feature.variables)
         ? [
             Object.freeze({
               id,
               project: feature.project,
               bridges: Object.freeze({ ...feature.bridges }),
               contracts: Object.freeze({ ...feature.contracts }),
+              variables: featureVariables(feature.variables)!,
             }),
           ]
         : [],
@@ -447,22 +464,23 @@ function isCurrentProtocol(entry: Record<string, unknown>): boolean {
 }
 
 /**
- * Every other current-protocol entry on the pinned deployment's rollup, plus each entry on another rollup whose
- * lowercase portal is in `reachable` (the caller has a node for it). An entry can hold another asset than the pin's;
- * the caller compares `underlying`. A malformed entry throws.
+ * Current-protocol sources explicitly selected by supported profile history. The caller compares underlying assets.
+ * An unselected deployment is not migration history and is never parsed.
  */
 export function migrationSources(
   manifest: unknown,
   pinned: OxideEnvTuple,
-  reachable: ReadonlySet<string> = new Set(),
+  sourcePortals: ReadonlySet<string> = new Set(),
 ): OxideEnvTuple[] {
   return oxideManifestEntries(manifest)
-    .filter((entry) => !samePortal(entry, pinned.portal) && isCurrentProtocol(entry))
-    .map((entry) => parseDeployment(entry).tuple)
     .filter(
-      (tuple) =>
-        tuple.rollupVersion === pinned.rollupVersion || reachable.has(tuple.portal.toLowerCase()),
+      (entry) =>
+        typeof entry.portal === "string" &&
+        sourcePortals.has(entry.portal.toLowerCase()) &&
+        !samePortal(entry, pinned.portal) &&
+        isCurrentProtocol(entry),
     )
+    .map((entry) => parseDeployment(entry).tuple)
 }
 
 /**
@@ -610,6 +628,8 @@ export interface LoadOxideManifestOpts {
   expectedGitSha?: string
   /** Injectable fetch implementation; defaults to global fetch. */
   fetchImpl?: typeof fetch
+  /** `no-cache` makes a deployment read revalidate with the host, so a host `max-age` cannot delay a change. */
+  cache?: "no-cache"
 }
 
 /** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
@@ -633,7 +653,10 @@ export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promi
 export async function loadOxideDeployment(
   opts: LoadOxideManifestOpts,
 ): Promise<PinnedOxideDeployment> {
-  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
+  const load = opts.fetchImpl ?? fetch
+  const response = await (opts.cache
+    ? load(opts.manifestUrl, { cache: opts.cache })
+    : load(opts.manifestUrl))
   if (!response.ok) {
     throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
   }
