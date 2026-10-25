@@ -24,6 +24,7 @@ import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/
 import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
 import { originWasFresh } from "./platform/storage/freshOrigin"
+import { carryRetiredConfig } from "./platform/storage/retiredConfig"
 import { activeRollup, removeOldWalletKeys } from "./platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -118,6 +119,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
       if (payPage && !bootWaitsForDemand()) warmPxe()
       try {
+        await carryRetiredConfig()
         await bindStoredConsent()
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
         // database is named after the profile's rollup, which the check holds to L1's.
