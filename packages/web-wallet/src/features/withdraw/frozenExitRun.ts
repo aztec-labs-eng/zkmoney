@@ -6,6 +6,7 @@
 import { nextFrozenSelfRefund, type FrozenMigrationRuntime } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import type { L1ExitChannel } from "../deposit/sipaRecovery"
+import { noteRefundedSavingsMoves } from "../savings/savingsMoveStore"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 
@@ -77,6 +78,7 @@ async function refundAll(
     const ok = await channel.waitForReceipt(hash)
     pending = undefined
     if (!ok) throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
+    await noteRefundedSavingsMoves(next.refund.leafIndexes, channel.target, hash)
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount
     progress.hashes.push(hash)

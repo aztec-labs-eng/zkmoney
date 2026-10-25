@@ -59,6 +59,8 @@ export interface FrozenRefundCandidate {
   kind: FrozenRefundKind
   /** The escrow an `escrow-note` belongs to. */
   owner?: string
+  /** A deposit's Inbox leaf index, which names it on L1. */
+  leafIndex?: string
 }
 
 export interface FrozenRefundSelection {
@@ -105,8 +107,21 @@ export type FrozenRefundRecipient = Address | { recipientCommitment: Hex }
 /** A refund to an L1 address, sent in a sponsored broadcast. `txHash` is the L2 transaction. */
 export interface FrozenAddressRefund {
   ids: string[]
+  /** The Inbox leaf indexes of the deposits it refunds. */
+  leafIndexes: string[]
   amount: bigint
   txHash: string
+}
+
+/** The Inbox leaf indexes of the deposits among `candidates` that `ids` select. */
+export function refundedLeafIndexes(
+  candidates: readonly FrozenRefundCandidate[],
+  ids: readonly string[],
+) {
+  const picked = new Set(ids)
+  return candidates.flatMap((c) =>
+    picked.has(c.id) && c.leafIndex !== undefined ? [c.leafIndex] : [],
+  )
 }
 
 /** A short user-facing message for one of oxide's `canMigrate` reasons. It names no amounts. */
@@ -574,7 +589,12 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
           operationId,
           onTxHash: async (txHash) => {
             batch.ids.forEach((id) => taken.add(id))
-            const refund = { ids: batch.ids, amount, txHash }
+            const refund = {
+              ids: batch.ids,
+              leafIndexes: refundedLeafIndexes(candidates, batch.ids),
+              amount,
+              txHash,
+            }
             sent.push(refund)
             await onSent?.(refund)
             if (operationId) provingProgress.emitTxHashSaved(operationId, txHash)

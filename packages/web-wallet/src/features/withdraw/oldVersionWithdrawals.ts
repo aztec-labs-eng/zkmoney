@@ -19,6 +19,7 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { noteRefundedSavingsMoves } from "../savings/savingsMoveStore"
 
 let store: OldVersionWithdrawalStorage | undefined
 
@@ -113,8 +114,10 @@ export async function settleOldVersionWithdrawal(
         refund.ids,
         BigInt(record.fromBlock),
       )
-      if (l1TxHash) checked.set(refund.l2TxHash, { l1TxHash })
-      else if ((await l2State?.(refund.l2TxHash)) === "dropped")
+      if (l1TxHash) {
+        checked.set(refund.l2TxHash, { l1TxHash })
+        await noteRefundedSavingsMoves(refund.leafIndexes ?? [], record.to as Address, l1TxHash)
+      } else if ((await l2State?.(refund.l2TxHash)) === "dropped")
         checked.set(refund.l2TxHash, { dropped: true })
     }),
   )

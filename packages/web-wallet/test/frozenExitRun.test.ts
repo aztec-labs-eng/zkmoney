@@ -2,13 +2,16 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 
+import type { SavingsMoveRecord } from "@obsidion/front-core"
+import { getSavingsMoveStore } from "../src/features/savings/savingsMoveStore"
+
 const { frozenExitSummary, runFrozenExit } = await import("../src/features/withdraw/frozenExitRun")
 
 const USER = `0x${"44".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}`
 
 /** A frozen portal holding `notes`, which refunds whatever a confirmed transaction named. */
-function frozenPortal(notes: Record<string, bigint>) {
+function frozenPortal(notes: Record<string, bigint>, kind: "note" | "frozen-deposit" = "note") {
   const left = new Map(Object.entries(notes))
   let pending: string[] = []
   const runtime = {
@@ -19,8 +22,9 @@ function frozenPortal(notes: Record<string, bigint>) {
       candidates: [...left].map(([id, amount]) => ({
         id,
         amount: String(amount),
-        kind: "note" as const,
-      })),
+        kind,
+        ...(kind === "frozen-deposit" ? { leafIndex: `${id}-leaf` } : {}),
+      })) as Array<{ id: string; amount: string; kind: typeof kind; leafIndex?: string }>,
     })),
     build: vi.fn(async ({ ids }: { ids: string[] }, recipient: Address, tip: bigint) => {
       expect([recipient, tip]).toEqual([USER, 0n])
@@ -57,6 +61,25 @@ describe("the frozen-portal exit", () => {
       { fresh: false },
       { fresh: false },
     ])
+  })
+
+  it("marks an old version's Savings move recovered once a refund returns its deposit", async () => {
+    const moves = getSavingsMoveStore()
+    const move = (id: string) =>
+      ({
+        withdrawalLocalId: id,
+        direction: "in",
+        amount: "1",
+        startTime: 1,
+        retired: true,
+        deposit: { inboxIndex: `${id}-leaf`, amount: "1", claimed: false },
+      } as SavingsMoveRecord)
+    await moves.put(move("a"))
+    await moves.put(move("kept"))
+    const { runtime, channel } = frozenPortal({ a: 1n }, "frozen-deposit")
+    const { hashes } = await runFrozenExit(runtime as never, channel)
+    expect(moves.get("a")?.recovered).toEqual({ to: USER, txHashes: hashes })
+    expect(moves.get("kept")?.recovered).toBeUndefined()
   })
 
   it("counts a note above the portal's cap as not yet withdrawable", async () => {
