@@ -5766,6 +5766,10 @@
 .ww-sheet__fact:has(> .ww-status-reason) {
   align-items: flex-start;
 }
+/* Unlike the fact's label span, the reason wraps. */
+.ww-sheet__fact > .ww-status-reason {
+  flex-shrink: 1;
+}
 
 .ww-fund {
   gap: 24px;
