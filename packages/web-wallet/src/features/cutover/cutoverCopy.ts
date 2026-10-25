@@ -169,6 +169,7 @@ export const withdrawChoiceCopy = {
   free: "Upgrade to new version is free",
   continue: "Continue",
   upgrade: "Upgrade now instead",
+  back: "Back",
 }
 
 /** Figma W3 392:2145 / 424:1964. */

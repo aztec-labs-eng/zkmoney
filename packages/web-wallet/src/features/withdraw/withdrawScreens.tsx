@@ -5,6 +5,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { l1TxUrl } from "../../ui/detailRows"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { cutoverAccount } from "../cutover/account"
 import {
   upgradingCopy,
@@ -90,6 +91,7 @@ export function WithdrawChoice(props: {
     props.total !== undefined && props.zkMoneyFee !== undefined && props.zkMoneyFee >= props.total
   const { waiting } = props
   const route = low || waiting ? "wallet" : props.route
+  const phone = usePhoneLayout()
   return (
     <>
       <CutoverPage
@@ -110,6 +112,12 @@ export function WithdrawChoice(props: {
             >
               {choiceCopy.upgrade}
             </TextButton>
+            {/* Phones have the bar's Back. */}
+            {!phone && (
+              <TextButton testId="cutover-back" onClick={props.onBack}>
+                {choiceCopy.back}
+              </TextButton>
+            )}
           </div>
         }
       >
