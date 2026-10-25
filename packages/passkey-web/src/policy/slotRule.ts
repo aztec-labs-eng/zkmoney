@@ -337,23 +337,16 @@ export type SignInKeyChoice = {
  * opens the same wallet, so the guide is the one this browser last used, not the role.
  */
 export function signInKeyChoices(keys: readonly AccountKey[]): SignInKeyChoice[] | undefined {
-  const unique = keys.filter(
-    (key, i) => keys.findIndex((k) => k.credentialId === key.credentialId) === i,
-  )
+  // L1 may list a key twice; its first entry stands.
+  const byId = new Map<string, AccountKey>()
+  for (const key of keys) if (!byId.has(key.credentialId)) byId.set(key.credentialId, key)
+  const unique = [...byId.values()]
   if (unique.length < 2) return undefined
-  const ordered = [...unique.filter((k) => !k.backup), ...unique.filter((k) => k.backup)]
-  const backups = unique.filter((k) => k.backup).length
   const lastUsed = unique.reduce<AccountKey | undefined>(
     (latest, k) => (k.usedAt !== undefined && k.usedAt > (latest?.usedAt ?? -1) ? k : latest),
     undefined,
   )
-  let backup = 0
-  return ordered.map((key) => {
-    const label = !key.backup
-      ? "Sign-up passkey"
-      : backups > 1
-      ? `Backup passkey ${++backup}`
-      : "Backup passkey"
+  const choice = (key: AccountKey, label: string): SignInKeyChoice => {
     const provider = providerNameFor(key.aaguid)
     return {
       credentialId: key.credentialId,
@@ -361,5 +354,12 @@ export function signInKeyChoices(keys: readonly AccountKey[]): SignInKeyChoice[]
       ...(provider ? { provider } : {}),
       ...(key === lastUsed ? { lastUsed: true as const } : {}),
     }
-  })
+  }
+  const backups = unique.filter((k) => k.backup)
+  return [
+    ...unique.filter((k) => !k.backup).map((k) => choice(k, "Sign-up passkey")),
+    ...backups.map((k, i) =>
+      choice(k, backups.length > 1 ? `Backup passkey ${i + 1}` : "Backup passkey"),
+    ),
+  ]
 }

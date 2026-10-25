@@ -71,6 +71,63 @@ function sessionKeys(
 }
 
 /**
+ * The locked pane's action. A wallet whose every key this browser holds a record for shows its keys
+ * as cards, with "Use a different passkey" as a foot link; otherwise Unlock with passkey and `exits`.
+ */
+function UnlockChoice({
+  cards,
+  busy,
+  onKey,
+  onUnlock,
+  onDifferentPasskey,
+  exits,
+}: {
+  cards?: SignInKeyChoice[]
+  busy: boolean
+  onKey: (credentialId: string) => void
+  onUnlock: () => void
+  onDifferentPasskey: () => void
+  exits: ReactNode
+}) {
+  if (!cards) {
+    return (
+      <>
+        <div style={{ marginTop: 24 }}>
+          <PrimaryGradientButton title="Unlock with passkey" isLoading={busy} onClick={onUnlock} />
+        </div>
+        <div style={{ marginTop: 12 }}>{exits}</div>
+      </>
+    )
+  }
+  return (
+    <>
+      <div style={{ marginTop: 24 }}>
+        <KeyCards
+          caption="Unlock with"
+          verb="Unlock"
+          choices={cards}
+          disabled={busy}
+          onChoose={onKey}
+          testId="unlock-keys"
+        />
+      </div>
+      <p className="ww-invite-modal-foot">
+        Not your account?{" "}
+        <button
+          type="button"
+          className="zkm-btn-reset ww-invite__link"
+          data-testid="unlock-choose-passkey"
+          disabled={busy}
+          onClick={onDifferentPasskey}
+        >
+          Use a different passkey
+        </button>
+      </p>
+    </>
+  )
+}
+
+/**
  * Holds the wallet surface until the account is unlocked. A session whose cached key proves out
  * never lands here: the auth service restores it before front-core asks. The locked pane is the
  * no-cache case (a fresh browser, a sign-out, a cache that failed its checks): "Unlock with passkey"
@@ -315,43 +372,14 @@ export function UnlockGate({ children }: { children: ReactNode }) {
               Your passkey worked, but the wallet could not load the account: {unlockError}
             </p>
           )}
-          {cards ? (
-            <>
-              <div style={{ marginTop: 24 }}>
-                <KeyCards
-                  caption="Unlock with"
-                  verb="Unlock"
-                  choices={cards}
-                  disabled={busy}
-                  onChoose={(key) => (key === credentialId ? unlock() : unlock(false, key))}
-                  testId="unlock-keys"
-                />
-              </div>
-              <p className="ww-invite-modal-foot">
-                Not your account?{" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-invite__link"
-                  data-testid="unlock-choose-passkey"
-                  disabled={busy}
-                  onClick={() => chooseAnotherPasskey(avoid)}
-                >
-                  Use a different passkey
-                </button>
-              </p>
-            </>
-          ) : (
-            <>
-              <div style={{ marginTop: 24 }}>
-                <PrimaryGradientButton
-                  title="Unlock with passkey"
-                  isLoading={busy}
-                  onClick={() => unlock()}
-                />
-              </div>
-              <div style={{ marginTop: 12 }}>{exits}</div>
-            </>
-          )}
+          <UnlockChoice
+            cards={cards}
+            busy={busy}
+            onKey={(key) => (key === credentialId ? unlock() : unlock(false, key))}
+            onUnlock={() => unlock()}
+            onDifferentPasskey={() => chooseAnotherPasskey(avoid)}
+            exits={exits}
+          />
         </div>
       )}
     </div>

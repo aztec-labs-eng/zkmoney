@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import type { SignInKeyChoice } from "@obsidion/passkey-web"
@@ -132,6 +132,159 @@ function RowKeysAction({
 }
 
 /**
+ * A remembered account. A one-key row signs in on a tap; a row whose wallet has more than one key
+ * (`keyed`) is selected instead, and its keys take Login's place.
+ */
+function AccountRow({
+  candidate,
+  keyed,
+  picked,
+  disabled,
+  onPick,
+}: {
+  candidate: RememberedAccount
+  keyed: boolean
+  picked: boolean
+  disabled: boolean
+  onPick: (candidate: RememberedAccount) => void
+}) {
+  const backupNote = candidate.backup && !keyed
+  return (
+    <li>
+      <button
+        type="button"
+        className={`zkm-btn-reset zkm-pressable ww-account-row${
+          picked ? " ww-account-row--selected" : ""
+        }`}
+        data-testid="sign-in-account"
+        aria-label={`Sign in as @${candidate.usertag}${
+          backupNote ? " with the backup passkey" : ""
+        }`}
+        aria-pressed={keyed ? picked : undefined}
+        disabled={disabled}
+        onClick={() => onPick(candidate)}
+      >
+        <span className="ww-account-row__tag">
+          @{candidate.usertag}
+          <span className="ww-account-row__domain">.zk.money</span>
+          {backupNote && (
+            <span className="ww-account-row__note" data-testid="sign-in-account-backup">
+              Backup passkey
+            </span>
+          )}
+        </span>
+        {picked ? (
+          <span className="ww-account-row__check" aria-hidden="true">
+            <Icon name="check" size={12} color="#fff" strokeWidth={3} />
+          </span>
+        ) : (
+          <span className="ww-account-row__go" aria-hidden="true">
+            ›
+          </span>
+        )}
+      </button>
+    </li>
+  )
+}
+
+/**
+ * The card's action: a selected row's key cards, a typed tag's, else Login, after Show passkeys
+ * when the user asked for a different passkey. `foot` follows every action but the chooser, which
+ * is Show passkeys itself; `endpoints` follows them all.
+ */
+function SignInAction({
+  start,
+  selected,
+  tagKeys,
+  disabled,
+  canSubmit,
+  submit,
+  submitTitle,
+  onShowPasskeys,
+  foot,
+  endpoints,
+}: {
+  start?: SignInStart
+  selected?: RememberedAccount
+  tagKeys?: SignInKeyChoice[]
+  disabled: boolean
+  canSubmit: boolean
+  submit: () => void
+  submitTitle: string
+  onShowPasskeys?: () => void
+  foot: ReactNode
+  endpoints: ReactNode
+}) {
+  if (start && selected && start.rowKeys) {
+    return (
+      <>
+        <RowKeysAction
+          rowKeys={start.rowKeys}
+          caption={`Log in as @${selected.usertag} with`}
+          disabled={disabled}
+          onChoose={start.onRowKey}
+          onAgain={start.onRowKeysAgain}
+        />
+        {foot}
+        {endpoints}
+      </>
+    )
+  }
+  if (start && tagKeys) {
+    return (
+      <>
+        <KeyCards
+          caption="Log in with"
+          verb="Log in"
+          choices={tagKeys}
+          disabled={disabled}
+          onChoose={start.onTagKey}
+          testId="sign-in-tag-keys"
+        />
+        {foot}
+        {endpoints}
+      </>
+    )
+  }
+  if (start?.chooserFirst) {
+    return (
+      <>
+        <PrimaryGradientButton
+          title="Show passkeys"
+          testId="sign-in-show-passkeys"
+          isDisabled={start.prepared !== "ready"}
+          isLoading={start.busy}
+          onClick={onShowPasskeys}
+        />
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-invite-pill ww-sign-in__alt"
+          data-testid="sign-in-login"
+          disabled={!canSubmit}
+          onClick={submit}
+        >
+          {submitTitle}
+        </button>
+        {endpoints}
+      </>
+    )
+  }
+  return (
+    <>
+      <PrimaryGradientButton
+        title={submitTitle}
+        testId={start ? "sign-in-login" : undefined}
+        isDisabled={!canSubmit}
+        isLoading={start?.busy ?? false}
+        onClick={submit}
+      />
+      {foot}
+      {endpoints}
+    </>
+  )
+}
+
+/**
  * The tag card in its two roles. As the sign-in screen (`start`): the remembered accounts this
  * browser holds, a field that resolves as it is typed, Login pinned to what resolved, and "Show
  * passkeys" for the browser's full chooser. As the confirm step (no `start`): the passkey resolved
@@ -243,45 +396,15 @@ export function ConfirmTagModal({
             >
               {start.candidates.map((candidate) => {
                 const keyed = start.keyed.has(candidate.credentialId)
-                const picked = keyed && selected === candidate
                 return (
-                  <li key={candidate.credentialId}>
-                    <button
-                      type="button"
-                      className={`zkm-btn-reset zkm-pressable ww-account-row${
-                        picked ? " ww-account-row--selected" : ""
-                      }`}
-                      data-testid="sign-in-account"
-                      aria-label={`Sign in as @${candidate.usertag}${
-                        candidate.backup && !keyed ? " with the backup passkey" : ""
-                      }`}
-                      aria-pressed={keyed ? picked : undefined}
-                      disabled={!prepared || busy}
-                      onClick={() => start.onCandidate(candidate)}
-                    >
-                      <span className="ww-account-row__tag">
-                        @{candidate.usertag}
-                        <span className="ww-account-row__domain">.zk.money</span>
-                        {candidate.backup && !keyed && (
-                          <span
-                            className="ww-account-row__note"
-                            data-testid="sign-in-account-backup"
-                          >
-                            Backup passkey
-                          </span>
-                        )}
-                      </span>
-                      {picked ? (
-                        <span className="ww-account-row__check" aria-hidden="true">
-                          <Icon name="check" size={12} color="#fff" strokeWidth={3} />
-                        </span>
-                      ) : (
-                        <span className="ww-account-row__go" aria-hidden="true">
-                          ›
-                        </span>
-                      )}
-                    </button>
-                  </li>
+                  <AccountRow
+                    key={candidate.credentialId}
+                    candidate={candidate}
+                    keyed={keyed}
+                    picked={keyed && selected === candidate}
+                    disabled={!prepared || busy}
+                    onPick={start.onCandidate}
+                  />
                 )
               })}
             </ul>
@@ -370,64 +493,18 @@ export function ConfirmTagModal({
             {error}
           </p>
         )}
-        {start && selected && rowKeys ? (
-          <>
-            <RowKeysAction
-              rowKeys={rowKeys}
-              caption={`Log in as @${selected.usertag} with`}
-              disabled={!prepared || busy}
-              onChoose={start.onRowKey}
-              onAgain={start.onRowKeysAgain}
-            />
-            {foot}
-            {endpointsFoot}
-          </>
-        ) : start && tagKeys ? (
-          <>
-            <KeyCards
-              caption="Log in with"
-              verb="Log in"
-              choices={tagKeys}
-              disabled={!prepared || busy}
-              onChoose={start.onTagKey}
-              testId="sign-in-tag-keys"
-            />
-            {foot}
-            {endpointsFoot}
-          </>
-        ) : start?.chooserFirst ? (
-          <>
-            <PrimaryGradientButton
-              title="Show passkeys"
-              testId="sign-in-show-passkeys"
-              isDisabled={!prepared}
-              isLoading={busy}
-              onClick={onShowPasskeys}
-            />
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-invite-pill ww-sign-in__alt"
-              data-testid="sign-in-login"
-              disabled={!canSubmit}
-              onClick={submit}
-            >
-              {submitTitle}
-            </button>
-            {endpointsFoot}
-          </>
-        ) : (
-          <>
-            <PrimaryGradientButton
-              title={submitTitle}
-              testId={start ? "sign-in-login" : undefined}
-              isDisabled={!canSubmit}
-              isLoading={busy}
-              onClick={submit}
-            />
-            {foot}
-            {endpointsFoot}
-          </>
-        )}
+        <SignInAction
+          start={start}
+          selected={selected}
+          tagKeys={tagKeys}
+          disabled={!prepared || busy}
+          canSubmit={canSubmit}
+          submit={submit}
+          submitTitle={submitTitle}
+          onShowPasskeys={onShowPasskeys}
+          foot={foot}
+          endpoints={endpointsFoot}
+        />
       </form>
     </OnboardingCard>
   )

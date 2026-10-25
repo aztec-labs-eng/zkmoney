@@ -143,18 +143,11 @@ export type WalletKey = { pubkeyHex: string; record?: AccountKey }
 export function walletKeysFor(rpId: string, credentialId: string): WalletKey[] | undefined {
   const map = readMap()?.entries ?? {}
   const own = map[credentialId]
-  const entries = Object.values(map)
-  if (own?.rpId !== rpId || !opensWallet(own) || !own.l2Address || typeof own.pubkey !== "string") {
-    return undefined
-  }
+  if (!wellFormedUnder(own, rpId) || !opensWallet(own)) return undefined
   const address = own.l2Address.toLowerCase()
-  const opening = entries.filter(
-    (e) =>
-      e?.rpId === rpId &&
-      opensWallet(e) &&
-      typeof e.credentialId === "string" &&
-      typeof e.pubkey === "string" &&
-      e.l2Address?.toLowerCase() === address,
+  const opening = Object.values(map).filter(
+    (e): e is WellFormedEntry =>
+      wellFormedUnder(e, rpId) && opensWallet(e) && e.l2Address.toLowerCase() === address,
   )
   const set = [...new Set((own.passkeySet ?? [own.pubkey]).map(normalKey))]
   return set.map((pubkeyHex) => {
@@ -162,16 +155,26 @@ export function walletKeysFor(rpId: string, credentialId: string): WalletKey[] |
       normalKey(own.pubkey) === pubkeyHex
         ? own
         : opening.find((r) => normalKey(r.pubkey) === pubkeyHex)
-    if (!e) return { pubkeyHex }
-    const record = {
-      credentialId: e.credentialId,
-      backup: e.backup !== undefined,
-      ...(e.prfAaguid ? { aaguid: e.prfAaguid } : {}),
-      ...(typeof e.usedAt === "number" ? { usedAt: e.usedAt } : {}),
-    }
-    return { pubkeyHex, record }
+    return e ? { pubkeyHex, record: accountKeyOf(e) } : { pubkeyHex }
   })
 }
+
+/** An entry with the fields a sign-in reads: its credential, its signing key and its address. */
+type WellFormedEntry = StoredEntry & { credentialId: string; pubkey: string; l2Address: string }
+
+const wellFormedUnder = (e: StoredEntry | undefined, rpId: string): e is WellFormedEntry =>
+  e?.rpId === rpId &&
+  typeof e.credentialId === "string" &&
+  typeof e.pubkey === "string" &&
+  typeof e.l2Address === "string" &&
+  Boolean(e.l2Address)
+
+const accountKeyOf = (e: WellFormedEntry): AccountKey => ({
+  credentialId: e.credentialId,
+  backup: e.backup !== undefined,
+  ...(e.prfAaguid ? { aaguid: e.prfAaguid } : {}),
+  ...(typeof e.usedAt === "number" ? { usedAt: e.usedAt } : {}),
+})
 
 /**
  * Every record under `rpId` that opens a wallet and carries a claimed tag, newest first: the
@@ -222,15 +225,11 @@ function candidatesIn(
 ): RememberedAccount[] {
   return Object.values(map?.entries ?? {})
     .filter(
-      (e): e is StoredEntry & { usertag: string; l2Address: string } =>
-        e?.rpId === rpId &&
+      (e): e is WellFormedEntry & { usertag: string } =>
+        wellFormedUnder(e, rpId) &&
         admits(e) &&
-        typeof e.credentialId === "string" &&
         typeof e.usertag === "string" &&
-        Boolean(e.usertag) &&
-        typeof e.l2Address === "string" &&
-        Boolean(e.l2Address) &&
-        typeof e.pubkey === "string",
+        Boolean(e.usertag),
     )
     .sort((a, b) => createdAt(b) - createdAt(a))
     .map((e) => ({
