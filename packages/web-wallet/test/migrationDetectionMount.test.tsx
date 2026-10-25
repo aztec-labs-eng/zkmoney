@@ -218,6 +218,7 @@ beforeEach(() => {
   h.probe.mockResolvedValue(null)
   // 1 Choose shows once a session: these tests start from the offer.
   sessionStorage.setItem("zkm:upgrade-choose-shown", "1")
+  sessionStorage.setItem("zkm:upgrade-moving-shown", "1")
   // 0.1 tip, 0.3 arrival fee.
   h.fee.mockResolvedValue({
     relayerTip: (10n ** 17n).toString(),
@@ -1998,6 +1999,19 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
     expect(detectedModal()).toBeNull()
   })
 
+  it("shows 4 for the followed run once a session on launch, and Close leaves it", async () => {
+    sessionStorage.removeItem("zkm:upgrade-moving-shown")
+    h.runMetadata.mockImplementation(() => new Promise(() => {}))
+    await render({ request: false })
+    expect(detectedModal()?.textContent).toContain("Moving your funds")
+    await act(async () => button("Close")!.click())
+    expect(detectedModal()).toBeNull()
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render({ request: false })
+    expect(detectedModal()).toBeNull()
+  })
+
   it("keeps a source followed while a replaced follower ends", async () => {
     let endFirst!: (record: unknown) => void
     h.runMetadata
@@ -2219,6 +2233,17 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(signal.aborted).toBe(true)
     expect(operation()).toBeUndefined()
     expect(showReportableError).not.toHaveBeenCalled()
+  })
+
+  it("lets the user close 4 while the run goes on, with no 5 over the wallet after", async () => {
+    prepares()
+    runTo({ phase: "arriving", plan: "p" })
+    runTo(null, false)
+    await move()
+    expect(detectedModal()?.textContent).toContain("Moving your funds")
+    await act(async () => button("Close")!.click())
+    expect(detectedModal()).toBeNull()
+    expect(h.runMetadata.mock.calls.at(-1)![1].signal.aborted).toBe(false)
   })
 
   it("hands the run to the bell once everything is approved, and keeps it running", async () => {

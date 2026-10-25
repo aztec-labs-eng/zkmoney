@@ -155,6 +155,8 @@ const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
 /** Set once 1 Choose has shown in this browser session. */
 const CHOOSE_SHOWN_KEY = "zkm:upgrade-choose-shown"
+/** Set once 4 has shown for a run carried on from a reload, in this browser session. */
+const MOVING_SHOWN_KEY = "zkm:upgrade-moving-shown"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
 
 /** The upgrade stopped for the user: the dialog and the bell say why. */
@@ -251,6 +253,10 @@ export function MigrationDetectionMount() {
   const [flowRun, setFlowRun] = useState(false)
   const cancelled = useRef(false)
   const [celebrate, setCelebrate] = useState(false)
+  // 4 was closed: the run goes on in the background, and 5 does not interrupt.
+  const [movingClosed, setMovingClosed] = useState(false)
+  // 4 for a run the wallet carries on after a reload.
+  const [followShown, setFollowShown] = useState(false)
   const navigate = useNavigate()
   const ask = useApprovalAsk()
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
@@ -1221,12 +1227,22 @@ export function MigrationDetectionMount() {
       setRequested(true)
     } else if (metadataRecord?.phase === "done" || state === "none") {
       setFlowRun(false)
-      setCelebrate(true)
+      setCelebrate(!movingClosed)
     } else if (state === "offered") {
       setFlowRun(false)
       setFlowStep("sign")
     }
-  }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])
+  }, [flowRun, runActive, state, runStopped, metadataRecord?.phase, movingClosed])
+  useEffect(() => {
+    if (state !== "running" || runActive || flowRun || !metadataFlow) return
+    try {
+      if (sessionStorage.getItem(MOVING_SHOWN_KEY)) return
+      sessionStorage.setItem(MOVING_SHOWN_KEY, "1")
+    } catch {
+      // Without storage it shows on each load.
+    }
+    setFollowShown(true)
+  }, [state, runActive, flowRun, metadataFlow])
   // Fully upgraded here: Home shows the live balance again.
   const [releaseRetries, setReleaseRetries] = useState(0)
   useEffect(() => {
@@ -1391,6 +1407,7 @@ export function MigrationDetectionMount() {
     resetApprovals()
     grantApproval()
     setFlowRun(metadataFlow)
+    setMovingClosed(false)
     setUpgradeCount(undefined)
     setMigrating(true)
     setRunActive(true)
@@ -1665,11 +1682,35 @@ export function MigrationDetectionMount() {
     // 3 until leaving is safe: the proofs, and any send that still needs this tab.
     if (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
       return preparing
+    if (movingClosed) return null
     return (
       <UpgradeMoving
         moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
         steps={movingSteps(runPhase)}
         waitReason={waitReason}
+        onClose={() => {
+          setMovingClosed(true)
+          setRequested(false)
+        }}
+      />
+    )
+  }
+  if (
+    metadataFlow &&
+    state === "running" &&
+    !runActive &&
+    !actionAsked &&
+    !residualsAsked &&
+    (followShown || requested)
+  ) {
+    return (
+      <UpgradeMoving
+        moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
+        steps={movingSteps(runPhase)}
+        onClose={() => {
+          setFollowShown(false)
+          setRequested(false)
+        }}
       />
     )
   }

@@ -30,6 +30,8 @@ const step = (n: number) => `UPGRADE · STEP ${n} OF 3`
 const FREE: SummaryRow = { label: "Network fee", value: "Free", tone: "free" }
 const COUNT = ["", "one", "two", "three", "four", "five", "six"]
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+const times = (n: number) =>
+  n === 1 ? "once" : n === 2 ? "twice" : `${COUNT[n] ?? String(n)} times`
 const ORDINAL = ["", "first", "second", "third", "fourth", "fifth", "sixth"]
 
 /** Spendable and Savings, in base units; undefined while not read. */
@@ -188,14 +190,11 @@ export function UpgradeSign(props: {
   onBack: () => void
 }) {
   const { balance, approvals } = props
+  const confirms = times(Math.max(approvals, 1))
   const next: [string, string, string][] = [
     [
       "Confirm",
-      approvals > 1
-        ? `${
-            approvals === 2 ? "Twice" : `${capital(COUNT[approvals] ?? String(approvals))} times`
-          } with your passkey, once per transaction`
-        : "Once with your passkey",
+      `${capital(confirms)} with your passkey${approvals > 1 ? ", once per transaction" : ""}`,
       "violet",
     ],
     ["Prepare", "About 3 min. Keep zk.money open", "amber"],
@@ -207,7 +206,7 @@ export function UpgradeSign(props: {
       hero={glyphs.sign}
       eyebrow={step(1)}
       title="Approve the move"
-      lead="Approve moving your funds to the new zk.money. You confirm once with your passkey, then we do the rest."
+      lead={`Approve moving your funds to the new zk.money. You confirm ${confirms} with your passkey, then we do the rest.`}
       footer={
         <>
           <Primary
@@ -317,6 +316,8 @@ export function UpgradeMoving(props: {
   steps: [StepState, StepState, StepState]
   /** Why the run waits, in the user's terms. */
   waitReason?: string
+  /** Leaving is safe here, so the step does not hold the user. */
+  onClose: () => void
 }) {
   const [withdraw, deposit, account] = props.steps
   const detail = (state: StepState, active: string) =>
@@ -334,7 +335,12 @@ export function UpgradeMoving(props: {
       eyebrow={step(3)}
       title="Moving your funds"
       lead="Your signature is in. Relayers are sending two transactions for you."
-      footer={<FooterNote>Reopening the app shows this screen until it is done.</FooterNote>}
+      footer={
+        <>
+          <Tertiary onClick={props.onClose}>Close</Tertiary>
+          <FooterNote>Reopening the app shows this screen until it is done.</FooterNote>
+        </>
+      }
     >
       <Steps
         head={["Moving", usd(props.moving)]}
