@@ -266,7 +266,14 @@ export function Banner({
 export function ProgressRing({ percent, caption }: { percent: number; caption?: string }) {
   return (
     <div className="ww-cutover__ring" data-testid="cutover-progress">
-      <ProgressSpinner progress={percent / 100} size={130} gradient color="rgba(255,255,255,0.6)" />
+      <ProgressSpinner
+        progress={percent / 100}
+        size={180}
+        thickness={9}
+        cap="butt"
+        gradient
+        color="rgba(255,255,255,0.32)"
+      />
       <span className="ww-cutover__ring-label">
         <b>{Math.round(percent)}%</b>
         {caption && <small>{caption}</small>}
