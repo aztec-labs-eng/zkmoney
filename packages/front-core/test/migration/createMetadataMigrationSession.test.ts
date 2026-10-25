@@ -1,20 +1,20 @@
 /**
  * The shared migration session keeps a run's approvals under the passkey that signs them, for the
- * consent prompt and the source's refund prompts alike: another passkey on the same run is asked
+ * record update and the source's refund prompts alike: another passkey on the same run is asked
  * again, and the first passkey's saved approvals answer when it returns.
  */
 import { describe, expect, it, vi } from "vitest"
 
 type Hex = `0x${string}`
-type ConsentSigner = (digest: Hex) => Promise<unknown>
+type RecordSigner = (userOpHash: Hex, expectedStateHash: Hex) => Promise<unknown>
 
 const h = vi.hoisted(() => ({
-  services: [] as Array<{ signConsent: (digest: `0x${string}`) => Promise<unknown> }>,
+  services: [] as Array<{ signRecordUpdate: RecordSigner }>,
 }))
 
 vi.mock("@obsidion/sdk", () => ({
   MetadataMigrationService: class {
-    constructor(o: { signConsent: (digest: `0x${string}`) => Promise<unknown> }) {
+    constructor(o: { signRecordUpdate: RecordSigner }) {
       h.services.push(o)
     }
   },
@@ -33,14 +33,10 @@ vi.mock("@obsidion/sdk", () => ({
   resolverSelectionPolicy: () => ({}),
   selectManifestResolverOperator: () => ({ owner: "0xop" }),
 }))
-vi.mock("../../src/oxide/oxideAccountKeys", () => ({
+vi.mock("../../src/oxide/oxideAccountKeys", async (original) => ({
+  ...(await original<typeof import("../../src/oxide/oxideAccountKeys")>()),
   deriveBootstrapKey: () => ({ address: "0xboot" }),
   selfSipaResolverKeys: () => ({}),
-}))
-vi.mock("../../src/oxide/metadataConsent", () => ({
-  metadataConsentPrompts: async () => true,
-  signMetadataConsent: async (deps: { passkey: { signChallenge: ConsentSigner } }, digest: Hex) =>
-    deps.passkey.signChallenge(digest),
 }))
 vi.mock("../../src/oxide/metadataMigrationBinding", () => ({ metadataMigrationBinding: vi.fn() }))
 vi.mock("../../src/oxide/deploymentScanRange", () => ({ deploymentScanRange: async () => ({}) }))
@@ -73,7 +69,10 @@ const assertion = () => ({
 
 const passkey = (qx: string, qy: string) => ({
   key: { qx, qy },
-  consent: vi.fn(async () => ({ signature: qx })),
+  record: vi.fn(async () => ({
+    signature: `0x${"11".repeat(64)}`,
+    webauthn: { authenticatorData: "0x22", clientDataJSON: "{}", challengeIndex: 0, typeIndex: 0 },
+  })),
   refund: vi.fn(async () => assertion()),
 })
 
@@ -91,36 +90,51 @@ async function compose(storage: ReturnType<typeof memory>, who: ReturnType<typeo
     storage,
     lock: (fn) => fn(),
     key: "run",
-    passkey: { publicKey: who.key as never, signChallenge: who.consent as never },
+    passkey: { publicKey: who.key as never, signChallenge: who.record as never },
     source: async (_context, _batches, savedRefundSigner) => {
       wrapped = savedRefundSigner(who.refund as never) as unknown as RefundSigner
       return {} as never
     },
   })
-  return { refund: wrapped!, consent: h.services.at(-1)!.signConsent }
+  return { refund: wrapped!, record: h.services.at(-1)!.signRecordUpdate }
 }
 
 describe("the migration session's approvals", () => {
-  it("are the signing passkey's own, for consent and the source's refunds alike", async () => {
+  const userOpHash = `0x${"bb".repeat(32)}` as const
+  const state = `0x${"cc".repeat(32)}` as const
+
+  it("are the signing passkey's own, for the record update and the source's refunds alike", async () => {
     const storage = memory()
     const challenge = Buffer.from("aa".repeat(32), "hex")
-    const digest = `0x${"bb".repeat(32)}` as const
     const alice = passkey("0x01", "0x02")
     const bob = passkey("0x03", "0x04")
 
     const first = await compose(storage, alice)
     await first.refund(challenge)
-    await first.consent(digest)
+    await first.record(userOpHash, state)
     const second = await compose(storage, bob)
     await second.refund(challenge)
-    await second.consent(digest)
+    await second.record(userOpHash, state)
     expect(bob.refund).toHaveBeenCalledOnce()
-    expect(bob.consent).toHaveBeenCalledOnce()
+    expect(bob.record).toHaveBeenCalledOnce()
 
     const again = await compose(storage, alice)
     await again.refund(challenge)
-    await again.consent(digest)
+    await again.record(userOpHash, state)
     expect(alice.refund).toHaveBeenCalledOnce()
-    expect(alice.consent).toHaveBeenCalledOnce()
+    expect(alice.record).toHaveBeenCalledOnce()
+  })
+
+  it("hold a record update's approval only over the record state it was given for", async () => {
+    const storage = memory()
+    const alice = passkey("0x01", "0x02")
+
+    await (await compose(storage, alice)).record(userOpHash, state)
+    await (await compose(storage, alice)).record(userOpHash, state)
+    expect(alice.record).toHaveBeenCalledOnce()
+
+    // The record moved and the nonce did not: the same user operation hash asks again.
+    await (await compose(storage, alice)).record(userOpHash, `0x${"dd".repeat(32)}`)
+    expect(alice.record).toHaveBeenCalledTimes(2)
   })
 })

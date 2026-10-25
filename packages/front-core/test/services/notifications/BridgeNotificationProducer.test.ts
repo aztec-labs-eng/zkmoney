@@ -616,15 +616,6 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       })
     })
 
-    it("reports an upgrade's first refund, which has no exit record, as a move", async () => {
-      producer.start()
-      feed.emit([sipaDeposit({ phase: "claimed", intent: "metadata", endTime: 1_200 })])
-      await producer.flush()
-      const titles = notifications.list().map((e) => e.title)
-      expect(titles).toContain("Upgrade complete")
-      expect(titles).not.toContain("Deposit complete")
-    })
-
     it("reports nothing for a backup passkey rotation's funding, which its settings panel follows", async () => {
       producer.start()
       feed.emit([

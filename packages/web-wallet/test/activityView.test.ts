@@ -92,7 +92,6 @@ describe("sipaDepositIntentRow", () => {
   it("files a SIPA the account pays itself as a migration arrival, and a plain one as a deposit", () => {
     expect(sipaDepositIntentRow(record(), undefined).intent).toBe("deposit")
     expect(sipaDepositIntentRow(record(), undefined, true).intent).toBe("migration")
-    expect(sipaDepositIntentRow(record("metadata"), undefined).intent).toBe("migration")
     expect(sipaDepositIntentRow(record("user-op"), undefined).intent).toBe("migration")
     expect(sipaDepositIntentRow(record("user-op"), "alice")).toMatchObject({
       intent: "registration",

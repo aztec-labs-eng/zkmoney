@@ -47,16 +47,20 @@ export function deploymentSipaRoute(
 /** A recorded SIPA's forwarding-table row, less the token: the deployment's settlement token keys every one. */
 export type SipaRecordRoute = Omit<SipaRoute, "token">
 
-/** The record intent of a factory intent; a deposit's is the record's default. */
-export function sipaRecordIntentOf(intent: SipaIntent): SIPADepositRecord["intent"] {
-  const name = sipaIntentName(intent)
-  return name === "deposit" ? undefined : name
+/**
+ * The record intent of a factory intent; a deposit's is the record's default. Null for an intent the
+ * wallet never records.
+ */
+export function sipaRecordIntentOf(intent: SipaIntent): SIPADepositRecord["intent"] | null {
+  if (intent === SipaIntent.Deposit) return undefined
+  if (intent === SipaIntent.Registration) return "registration"
+  if (intent === SipaIntent.UserOp) return "user-op"
+  return null
 }
 
 /** The factory intent a recorded SIPA commits to. */
 export function sipaRecordIntent(intent: SIPADepositRecord["intent"]): SipaIntent {
   if (intent === "registration") return SipaIntent.Registration
-  if (intent === "metadata") return SipaIntent.UpdateMetadata
   if (intent === "user-op") return SipaIntent.UserOp
   return SipaIntent.Deposit
 }

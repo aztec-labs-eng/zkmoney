@@ -3911,249 +3911,7 @@ describe("syncSipaDeposits second payment left without an exit", () => {
   })
 })
 
-describe("syncSipaDeposits upgrade SIPAs", () => {
-  const UPGRADE_IMPLEMENTATION = "0x6b1e0c2f3b4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f" as Address
-  const UPGRADE_HASH = `0x${"77".repeat(32)}`
-  const SIPA_UPGRADE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Address
-
-  /** Each implementation derives its own address: deposit → A, registration → C, upgrade → E. */
-  function deriveByImplementation() {
-    mocks.computeSIPAAddress.mockImplementation(
-      (inputs: { implementation: { toString(): string } }) => {
-        const implementation = inputs.implementation.toString()
-        const address =
-          implementation === REGISTRATION_IMPLEMENTATION
-            ? SIPA_C
-            : implementation === UPGRADE_IMPLEMENTATION
-            ? SIPA_UPGRADE
-            : SIPA_A
-        return { toString: () => address }
-      },
-    )
-  }
-
-  /** `deployed` hold code; `swept` also emitted a `Sweep`, as a settled upgrade's SIPA does. */
-  function upgradeDeps(deployed: Address[], store = makeStore(), swept: Address[] = deployed) {
-    const made = makeDeps(store)
-    mocks.readSweepEvents.mockImplementation(async (_pc: unknown, sipa: string) =>
-      swept.some((s) => s.toLowerCase() === sipa.toLowerCase())
-        ? [{ index: 4n, amount: 975_000n, blockNumber: 1n, txHash: TX_HASH }]
-        : [],
-    )
-    const getCode = vi.fn(async ({ address }: { address: string }) =>
-      deployed.some((d) => d.toLowerCase() === address.toLowerCase()) ? "0x6080" : undefined,
-    )
-    const deps = {
-      ...made.deps,
-      tuple: {
-        ...TUPLE,
-        updateMetadataSIPAImplementation: UPGRADE_IMPLEMENTATION,
-      } as OxideEnvTuple,
-      publicClient: { ...(made.deps.publicClient as object), getCode } as never,
-    }
-    return { ...made, deps, getCode }
-  }
-
-  beforeEach(() => {
-    deriveByImplementation()
-    mocks.readSweepEvents.mockResolvedValue([])
-    mocks.readSipaFundingStatus.mockResolvedValue({
-      balance: 0n,
-      scaledBalance: 0n,
-      fee: 100n,
-      sweepable: false,
-    })
-  })
-
-  it("stores a swept upgrade SIPA at its update-metadata address and prices it there", async () => {
-    const { deps, store } = upgradeDeps([SIPA_UPGRADE])
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata" })
-    expect(store.records.get(SIPA_C)).toBeUndefined()
-    expect(mocks.readDepositFee).toHaveBeenCalledWith(
-      expect.objectContaining({ getBlockNumber: deps.publicClient.getBlockNumber }),
-      route(SipaIntent.UpdateMetadata),
-    )
-  })
-
-  it("claims a swept upgrade SIPA, so a migration reads its metadata deposit as received", async () => {
-    const { deps, store } = upgradeDeps([SIPA_UPGRADE])
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-    mocks.isL1ToL2MessageReady.mockResolvedValue(true)
-
-    await syncSipaDeposits(deps)
-
-    expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata", phase: "claimed" })
-    expect(sipaSweepsReceived(store.records.get(SIPA_UPGRADE) as never)).toBe(true)
-  })
-
-  it("reads a non-deposit event as a registration until its upgrade address is swept", async () => {
-    const { deps, store } = upgradeDeps([])
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration", replayed: true })
-    expect(store.records.get(SIPA_UPGRADE)).toBeUndefined()
-  })
-
-  it("never reads code without an update-metadata implementation", async () => {
-    const { deps, store } = makeDeps()
-    const getCode = vi.fn()
-    Object.assign(deps.publicClient as object, { getCode })
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(getCode).not.toHaveBeenCalled()
-    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration" })
-  })
-
-  it.each([
-    ["upgrade first", [UPGRADE_HASH, undefined]],
-    ["deposit first", [undefined, UPGRADE_HASH]],
-  ])(
-    "keeps an upgrade SIPA and the DepositSIPA sharing its salt apart, %s, across runs",
-    async (_order, hashes) => {
-      const { deps, store } = upgradeDeps([SIPA_UPGRADE])
-      mocks.fetchSipaEvents.mockResolvedValue(hashes.map((hash) => sipaEvent(SECRET_A, hash)))
-
-      await syncSipaDeposits(deps)
-      await syncSipaDeposits(deps)
-
-      expect([...store.records.keys()].sort()).toEqual([SIPA_A, SIPA_UPGRADE].sort())
-      expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata" })
-      expect(store.records.get(SIPA_A)?.intent).toBeUndefined()
-    },
-  )
-
-  it("moves a misfiled upgrade from its registration address once its SIPA has code", async () => {
-    const store = makeStore()
-    store.records.set(SIPA_C, {
-      phase: "broadcast",
-      replayed: true,
-      intent: "registration",
-      amount: "0",
-      messageSecret: SECRET_A.toString(),
-      recipientL2Address: RECIPIENT_HEX,
-    })
-    const { deps } = upgradeDeps([SIPA_UPGRADE], store)
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(store.records.get(SIPA_C)).toBeUndefined()
-    expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata" })
-  })
-
-  it("reads a predeployed, never-swept upgrade address as a registration", async () => {
-    const { deps, store } = upgradeDeps([SIPA_UPGRADE], makeStore(), [])
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration" })
-    expect(store.records.get(SIPA_UPGRADE)).toBeUndefined()
-  })
-
-  it("resolves a swept upgrade even when its registration address was deployed too", async () => {
-    const { deps, store } = upgradeDeps([SIPA_C, SIPA_UPGRADE], makeStore(), [SIPA_UPGRADE])
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata" })
-    expect(store.records.get(SIPA_C)).toBeUndefined()
-  })
-
-  it("keeps a misfiled-shaped registration whose upgrade address was only predeployed", async () => {
-    const store = makeStore()
-    store.records.set(SIPA_C, {
-      phase: "broadcast",
-      replayed: true,
-      intent: "registration",
-      amount: "0",
-      messageSecret: SECRET_A.toString(),
-      recipientL2Address: RECIPIENT_HEX,
-    })
-    const { deps } = upgradeDeps([SIPA_UPGRADE], store, [])
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration" })
-    expect(store.records.get(SIPA_UPGRADE)).toBeUndefined()
-  })
-
-  it("keeps tracking stray funds at a misfiled address and gives the upgrade its own record", async () => {
-    const store = makeStore()
-    store.records.set(SIPA_C, {
-      phase: "recoverable",
-      replayed: true,
-      intent: "registration",
-      amount: "0.000001",
-      messageSecret: SECRET_A.toString(),
-      recipientL2Address: RECIPIENT_HEX,
-    })
-    const { deps } = upgradeDeps([SIPA_UPGRADE], store)
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-    await syncSipaDeposits(deps)
-
-    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration", amount: "0.000001" })
-    expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata" })
-  })
-
-  it("rechecks a misfiled-shaped record on every pass, reading no code", async () => {
-    const store = makeStore()
-    store.records.set(SIPA_C, {
-      phase: "broadcast",
-      replayed: true,
-      intent: "registration",
-      amount: "0",
-      messageSecret: SECRET_A.toString(),
-      recipientL2Address: RECIPIENT_HEX,
-      observedFrom: (HEAD - 1_000n).toString(),
-    })
-    store.cursor = HEAD - 1n
-    const { deps, getCode } = upgradeDeps([SIPA_UPGRADE], store)
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(getCode).not.toHaveBeenCalled()
-    expect(store.records.get(SIPA_C)).toBeUndefined()
-    expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata" })
-  })
-
-  it("leaves a funded registration alone and reads no code for it", async () => {
-    const store = makeStore()
-    store.records.set(SIPA_C, {
-      phase: "claimed",
-      intent: "registration",
-      amount: "5",
-      inboxIndex: "1",
-      messageSecret: SECRET_A.toString(),
-      recipientL2Address: RECIPIENT_HEX,
-    })
-    const { deps, getCode } = upgradeDeps([SIPA_UPGRADE], store)
-    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, UPGRADE_HASH)])
-
-    await syncSipaDeposits(deps)
-
-    expect(getCode).not.toHaveBeenCalled()
-    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration", phase: "claimed" })
-    expect(store.records.get(SIPA_UPGRADE)).toBeUndefined()
-  })
-})
-
 describe("syncSipaDeposits user-op SIPAs", () => {
-  const UPGRADE_IMPLEMENTATION = "0x6b1e0c2f3b4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f" as Address
-  const SIPA_UPGRADE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Address
   /** The factory's current user-op implementation, and the one it blessed before it. */
   const USER_OP_IMPLEMENTATION = "0x7c2f1d3e4a5b6c7d8e9f0a1b2c3d4e5f60718293" as Address
   const EARLIER_USER_OP_IMPLEMENTATION = "0x8d3a2e4f5b6c7d8e9f0a1b2c3d4e5f6071829304" as Address
@@ -4165,7 +3923,6 @@ describe("syncSipaDeposits user-op SIPAs", () => {
   /** Each implementation derives its own address; the deposit implementation's is A. */
   const ADDRESS_BY_IMPLEMENTATION: Record<string, Address> = {
     [REGISTRATION_IMPLEMENTATION]: SIPA_C,
-    [UPGRADE_IMPLEMENTATION]: SIPA_UPGRADE,
     [USER_OP_IMPLEMENTATION]: SIPA_USER_OP,
     [EARLIER_USER_OP_IMPLEMENTATION]: SIPA_EARLIER_USER_OP,
   }
@@ -4183,14 +3940,7 @@ describe("syncSipaDeposits user-op SIPAs", () => {
         ? [{ index: 5n, amount: 975_000n, blockNumber: 1n, txHash: TX_HASH }]
         : [],
     )
-    const deps = {
-      ...made.deps,
-      tuple: {
-        ...TUPLE,
-        updateMetadataSIPAImplementation: UPGRADE_IMPLEMENTATION,
-      } as OxideEnvTuple,
-    }
-    return { ...made, deps }
+    return made
   }
 
   /** The addresses the last pass observed. */
@@ -4222,7 +3972,7 @@ describe("syncSipaDeposits user-op SIPAs", () => {
     const result = await syncSipaDeposits(deps)
 
     expect(result).toMatchObject({ claimed: 1, failed: 0 })
-    expect(observedAddresses()).toEqual([SIPA_C, SIPA_UPGRADE, SIPA_USER_OP])
+    expect(observedAddresses()).toEqual([SIPA_C, SIPA_USER_OP])
     expect(store.records.get(SIPA_C)).toBeUndefined()
     expect(store.records.get(SIPA_USER_OP)).toMatchObject({
       intent: "user-op",
@@ -4379,7 +4129,7 @@ describe("syncSipaDeposits user-op SIPAs", () => {
 
     await syncSipaDeposits(deps)
 
-    expect(observedAddresses()).toEqual([SIPA_C, SIPA_UPGRADE, SIPA_USER_OP, SIPA_EARLIER_USER_OP])
+    expect(observedAddresses()).toEqual([SIPA_C, SIPA_USER_OP, SIPA_EARLIER_USER_OP])
     expect(store.records.get(SIPA_EARLIER_USER_OP)).toMatchObject({
       intent: "user-op",
       phase: "claimed",
@@ -4524,15 +4274,42 @@ describe("syncSipaDeposits user-op SIPAs", () => {
     expect(store.records.get(SIPA_EARLIER_USER_OP)).toBeUndefined()
   })
 
-  it("still resolves a swept upgrade as metadata beside the user-op candidate", async () => {
-    const { deps, store } = userOpDeps([SIPA_UPGRADE])
+  it.each([
+    ["user operation first", [USER_OP_HASH, undefined]],
+    ["deposit first", [undefined, USER_OP_HASH]],
+  ])(
+    "keeps a user-op SIPA and a DepositSIPA sharing its salt apart, %s, across runs",
+    async (_order, hashes) => {
+      const { deps, store } = userOpDeps([SIPA_USER_OP])
+      mocks.fetchSipaEvents.mockResolvedValue(hashes.map((hash) => sipaEvent(SECRET_A, hash)))
+
+      await syncSipaDeposits(deps)
+      await syncSipaDeposits(deps)
+
+      expect([...store.records.keys()].sort()).toEqual([SIPA_A, SIPA_USER_OP].sort())
+      expect(store.records.get(SIPA_USER_OP)).toMatchObject({ intent: "user-op" })
+      expect(store.records.get(SIPA_A)?.intent).toBeUndefined()
+    },
+  )
+
+  it("leaves a funded registration alone and reads no blessed list for it", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_C, {
+      phase: "claimed",
+      intent: "registration",
+      amount: "5",
+      inboxIndex: "1",
+      messageSecret: SECRET_A.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+    })
+    const { deps } = userOpDeps([SIPA_USER_OP], store)
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A, USER_OP_HASH)])
 
     await syncSipaDeposits(deps)
 
-    expect(store.records.get(SIPA_UPGRADE)).toMatchObject({ intent: "metadata" })
+    expect(mocks.readBlessedImplementations).not.toHaveBeenCalled()
+    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration", phase: "claimed" })
     expect(store.records.get(SIPA_USER_OP)).toBeUndefined()
-    expect(store.records.get(SIPA_C)).toBeUndefined()
   })
 
   it("keeps stray funds at a misfiled address and gives the user operation its own record", async () => {

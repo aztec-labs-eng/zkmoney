@@ -169,7 +169,6 @@ describe("deriveRefundableSipaSources", () => {
   describe("a SIPA announced with another intent", () => {
     const recoveryAccount = EthAddress.fromString("0x" + "cd".repeat(20))
     const registration = EthAddress.fromString("0x" + "33".repeat(20))
-    const metadataUpdate = EthAddress.fromString("0x" + "44".repeat(20))
     const secret = new Fr(7)
     const intentHash = "0x" + "e1".repeat(32)
     const derive = (events: object[], over: Record<string, unknown> = {}) =>
@@ -180,7 +179,6 @@ describe("deriveRefundableSipaSources", () => {
         tuple: tuple({
           sipaRecoveryProtocol: "account",
           registrationSIPAImplementation: registration.toString(),
-          updateMetadataSIPAImplementation: metadataUpdate.toString(),
           ...over,
         }) as never,
         recoveryAccount: recoveryAccount.toString(),
@@ -196,15 +194,12 @@ describe("deriveRefundableSipaSources", () => {
         forwardingTable: FORWARDING_TABLE,
       }).toString()
 
-    it("derives a registration or metadata-update SIPA from the carried intent hash", async () => {
+    it("derives a registration SIPA from the carried intent hash", async () => {
       const sources = await derive([
         { messageSecret: secret.toString(), resweepable: false, intentHash },
       ])
       const carried = Buffer.from(intentHash.slice(2), "hex")
-      expect(sources.map((s) => s.sipaAddress)).toEqual([
-        address(registration, carried),
-        address(metadataUpdate, carried),
-      ])
+      expect(sources.map((s) => s.sipaAddress)).toEqual([address(registration, carried)])
     })
 
     it("reads a zero intent hash as a deposit", async () => {
@@ -216,24 +211,20 @@ describe("deriveRefundableSipaSources", () => {
     })
 
     it("keeps one salt's SIPAs apart when their intent or resweepability differs", async () => {
-      const sources = await derive(
-        [
-          { messageSecret: secret.toString(), resweepable: false },
-          { messageSecret: secret.toString(), resweepable: true },
-          { messageSecret: secret.toString(), resweepable: false, intentHash },
-        ],
-        { updateMetadataSIPAImplementation: undefined },
-      )
+      const sources = await derive([
+        { messageSecret: secret.toString(), resweepable: false },
+        { messageSecret: secret.toString(), resweepable: true },
+        { messageSecret: secret.toString(), resweepable: false, intentHash },
+      ])
       expect(new Set(sources.map((s) => s.sipaAddress)).size).toBe(3)
     })
 
     it("fails closed when the tuple cannot derive that intent", async () => {
       await expect(
         derive([{ messageSecret: secret.toString(), resweepable: false, intentHash }], {
-          registrationSIPAImplementation: undefined,
-          updateMetadataSIPAImplementation: "0x" + "00".repeat(20),
+          registrationSIPAImplementation: "0x" + "00".repeat(20),
         }),
-      ).rejects.toThrow(/no registration or metadata-update/)
+      ).rejects.toThrow(/no registration SIPA/)
     })
   })
 })
