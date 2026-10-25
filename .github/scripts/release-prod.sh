@@ -11,6 +11,14 @@ if [[ ! "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 V_TAG="v${VERSION}"
+case "${BOOTSTRAP:-false}" in
+  true) V_TAG+="-bootstrap" ;;
+  false) ;;
+  *)
+    echo "::error::BOOTSTRAP must be true or false"
+    exit 1
+    ;;
+esac
 
 # A commit, not a ref: "release this branch" is ambiguous once the branch moves.
 if [ -n "${COMMIT:-}" ] && [[ ! "${COMMIT}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then

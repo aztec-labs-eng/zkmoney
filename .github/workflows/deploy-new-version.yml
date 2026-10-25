@@ -11,10 +11,10 @@
 # finalize are skipped and the store is untouched.
 # The composed profile and its artifact-release bundle travel between jobs as one workflow artifact,
 # so a failed layer still cannot leave a torn document in the store. Called by the v-tag production
-# release and dispatchable directly for dev and staging. Every credentialed job sits behind the tier's GH
-# environment (prod additionally behind required reviewers — expect up to five approval waves: prepare, the
-# build/contracts fan-out, publish-profile, roll/publish, finalize), and a credential-free guard
-# refuses production unless the caller is running from a release tag.
+# release and dispatchable directly for dev, staging, or a production code-only deploy from next.
+# Every credentialed job sits behind the tier's GH environment (prod additionally behind required
+# reviewers — expect up to five approval waves on a full release), and a credential-free guard
+# limits manual production runs to backend and web wallet layers.
 # `pnpm deployctl all deploy --promote` remains the workstation-parity path; each job here drives
 # the same layer scripts it does.
 #
@@ -82,16 +82,16 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Deployment target (production runs only from release tags)"
+        description: "Deployment target (manual prod from next permits backend and web wallet only)"
         required: true
         type: string
       infra:
-        description: "Infra — terraform apply + infra profile slice"
+        description: "Infra — terraform apply + infra profile slice (uncheck for manual prod)"
         required: false
         type: boolean
         default: true
       contracts:
-        description: "Contracts — deploy the graph + contracts profile slice"
+        description: "Contracts — deploy the graph + contracts profile slice (uncheck for manual prod)"
         required: false
         type: boolean
         default: true
@@ -163,7 +163,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           TARGET: ${{ inputs.target }}
+          DEPLOY_INFRA: ${{ inputs.infra }}
+          DEPLOY_CONTRACTS: ${{ inputs.contracts }}
+          DEPLOY_BACKEND: ${{ inputs.backend }}
+          DEPLOY_WEB: ${{ inputs.web_wallet }}
           BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
           PLYG_MANIFEST: ${{ inputs.oxide_manifest_url }}
           PLYG_PORTAL: ${{ inputs.oxide_portal }}
           PLYG_GENERATION: ${{ inputs.manifest_aztec_version }}
@@ -185,11 +190,21 @@ jobs:
               ;;
             staging) ;;
             prod)
-              # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
-              # admit a scratch tag like v2-spike.
-              if [ "$EVENT_NAME" != push ] ||
-                 [[ ! "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                echo "::error::prod only runs from a protected v<semver> tag push, got $EVENT_NAME $REF"
+              if [ "$EVENT_NAME" = push ] &&
+                 [[ "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-bootstrap)?$ ]]; then
+                if [[ "$REF" == *-bootstrap ]] &&
+                   { [ "$BOOTSTRAP_GENERATION" != true ] || [ "$DEPLOY_WEB" != false ]; }; then
+                  echo "::error::-bootstrap tags require bootstrap_generation without the web wallet"
+                  exit 1
+                fi
+              elif [ "$EVENT_NAME" = workflow_dispatch ] && [ "$REF" = refs/heads/next ]; then
+                if [ "$DEPLOY_INFRA" != false ] || [ "$DEPLOY_CONTRACTS" != false ] ||
+                   [ "${DEPLOY_BACKEND}${DEPLOY_WEB}" = falsefalse ]; then
+                  echo "::error::manual prod from next permits backend and web wallet only; select at least one"
+                  exit 1
+                fi
+              else
+                echo "::error::prod requires a protected v<semver> or v<semver>-bootstrap tag push or a code-only dispatch from next, got $EVENT_NAME $REF"
                 exit 1
               fi
               ;;
