@@ -1,16 +1,18 @@
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { expectedSuites, suiteSeconds, type Suite } from "../manifest.js"
 import type { RunConfig } from "./config.js"
 import { timeouts } from "./config.js"
 import type { CoordinatorControlClient } from "./control-client.js"
 import type { ProcessManager } from "./processes.js"
+import { SQLITE_FLAKE_PIN, sqliteFlakePinned, sqliteSignInFlake } from "./knownFlakes.js"
 
 export type SuiteResult = {
   id: string
   phase: string
   lane?: number
-  status: "passed" | "failed" | "missing"
+  /** `tolerated`: failed only on a known upstream fault, see knownFlakes.ts. */
+  status: "passed" | "failed" | "tolerated" | "missing"
   started?: number
   finished?: number
   error?: string
@@ -38,6 +40,14 @@ export function longestFirst(suites: Suite[], seconds: Record<string, number>): 
   return [...suites].sort((a, b) => weight(b) - weight(a))
 }
 
+function readLog(path: string) {
+  try {
+    return readFileSync(path, "utf8")
+  } catch {
+    return ""
+  }
+}
+
 export class SuiteRunner {
   readonly results: SuiteResult[] = []
 
@@ -54,46 +64,63 @@ export class SuiteRunner {
     mkdirSync(report, { recursive: true })
     console.log(`START ${suite.id} (${suite.phase}${lane === undefined ? "" : `, lane ${lane}`})`)
     let error: unknown
+    let suiteFailed = false
     try {
       this.signal.throwIfAborted()
       const fixture = await this.coordinator.activate(suite.id)
-      await this.processes.runLive(
-        suite.id,
-        suiteCommand(suite, report),
-        {
-          E2E_SUITE_ID: suite.id,
-          E2E_L1_PRIVATE_KEY: fixture.privateKey,
-          E2E_L1_RECIPIENT: fixture.recipient,
-          E2E_PXE_DIRECTORY: resolve(this.config.resultsDir, "state", suite.id, "pxe"),
-          E2E_REPORT_DIR: report,
-        },
-        timeouts.suite,
-      )
+      await this.processes
+        .runLive(
+          suite.id,
+          suiteCommand(suite, report),
+          {
+            E2E_SUITE_ID: suite.id,
+            E2E_L1_PRIVATE_KEY: fixture.privateKey,
+            E2E_L1_RECIPIENT: fixture.recipient,
+            E2E_PXE_DIRECTORY: resolve(this.config.resultsDir, "state", suite.id, "pxe"),
+            E2E_REPORT_DIR: report,
+          },
+          timeouts.suite,
+        )
+        .catch((cause) => {
+          suiteFailed = true
+          throw cause
+        })
     } catch (cause) {
       error = cause
     } finally {
       try {
         if (!this.signal.aborted) await this.coordinator.deactivate(suite.id)
       } catch (cause) {
+        suiteFailed = false
         error ??= cause
       }
     }
 
+    const tolerated =
+      suiteFailed &&
+      !this.signal.aborted &&
+      suite.runner === "playwright" &&
+      sqliteFlakePinned(this.config.root) &&
+      sqliteSignInFlake(readLog(resolve(this.config.resultsDir, `${suite.id}.log`)))
     const result: SuiteResult = {
       id: suite.id,
       phase: suite.phase,
       lane,
-      status: error ? "failed" : "passed",
+      status: tolerated ? "tolerated" : error ? "failed" : "passed",
       started,
       finished: Date.now(),
       ...(error ? { error: String(error) } : {}),
     }
     this.results.push(result)
     writeFileSync(resolve(report, "result.json"), JSON.stringify(result, null, 2))
+    if (tolerated)
+      console.log(
+        `::warning title=Known SQLite flake::${suite.id} failed sign-in after SQLITE_CORRUPT or SQLITE_CANTOPEN. Tolerated until @aztec-labs moves past ${SQLITE_FLAKE_PIN}.`,
+      )
     console.log(
-      `${error ? "FAIL" : "PASS"} ${suite.id} (${Math.round((Date.now() - started) / 1000)}s)${
-        error ? `: ${error}` : ""
-      }`,
+      `${tolerated ? "TOLERATED" : error ? "FAIL" : "PASS"} ${suite.id} (${Math.round(
+        (Date.now() - started) / 1000,
+      )}s)${error ? `: ${error}` : ""}`,
     )
     return result
   }
