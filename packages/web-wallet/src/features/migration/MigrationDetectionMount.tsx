@@ -1696,6 +1696,7 @@ export function MigrationDetectionMount() {
         ask={ask}
         waitReason={waitReason}
         leaving={leaving}
+        sending={prepared}
         onStay={() => setLeaving(false)}
         onLeave={() => {
           abandoned.current = true

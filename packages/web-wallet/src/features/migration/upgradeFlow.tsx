@@ -283,6 +283,8 @@ export function UpgradePreparing(props: {
   onCancelSign: () => void
   /** 3b: the user pressed Back. */
   leaving?: boolean
+  /** Every proof is done, so the run may have sent funds. */
+  sending?: boolean
   onStay?: () => void
   onLeave?: () => void
 }) {
@@ -314,7 +316,11 @@ export function UpgradePreparing(props: {
         // Back asks first. "Stay and finish" shows the pending approval again.
         props.leaving ? (
           <LeaveSheet
-            body="Your upgrade will start over. Nothing has moved and your balance is safe. Starting again takes about 5 minutes."
+            body={
+              props.sending
+                ? "Your upgrade will pause. Your funds are safe. Open zk.money again to finish it."
+                : "Your upgrade will start over. Nothing has moved and your balance is safe. Starting again takes about 5 minutes."
+            }
             onStay={props.onStay!}
             onLeave={props.onLeave!}
           />

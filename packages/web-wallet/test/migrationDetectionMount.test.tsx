@@ -2292,6 +2292,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
     expect(operation()?.handedOffAt).toBeDefined()
     expect(signal.aborted).toBe(false)
+    // Funds may have moved, so Back does not say the upgrade starts over.
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    expect(detectedModal()?.textContent).toContain("Your upgrade will pause")
   })
 
   it("settles once every batch is sent, then follows the rest without a prompt or a send", async () => {
