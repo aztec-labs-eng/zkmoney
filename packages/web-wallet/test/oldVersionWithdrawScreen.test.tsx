@@ -183,6 +183,14 @@ describe("withdrawing an old version's funds", () => {
     m.extra = []
   })
 
+  it("shows no gas figure when a source can't be read", async () => {
+    m.zk = undefined
+    m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]
+    await render()
+    expect(radio("Withdraw with my own wallet").textContent).not.toContain("Gas ~")
+    m.extra = []
+  })
+
   it("keeps Withdraw to Ethereum closed until the upgrade opens it", async () => {
     m.zk = undefined
     await render()

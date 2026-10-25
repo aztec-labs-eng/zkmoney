@@ -79,13 +79,14 @@ async function refundGasUsd(sources: readonly WithdrawableSource[]) {
   const config = getConfig()
   const subsidy = (await getOxideTuple(config)).withdrawalSubsidy
   if (!subsidy) return undefined
-  const plans = await Promise.allSettled(
+  // One unread source would make a total that leaves out its refunds, so any failure drops the figure.
+  const plans = await Promise.all(
     sources.map(async (ws) => {
       const { runtime } = await openOldVersionExit(ws)
       return planFrozenSelfRefunds(await runtime.candidates({})).map((batch) => batch.kind)
     }),
   )
-  const kinds = plans.flatMap((p) => (p.status === "fulfilled" ? p.value : []))
+  const kinds = plans.flat()
   if (!kinds.length) return undefined
   return (await estimateFrozenSelfRefundCost(l1PublicClient(config), subsidy as Address, kinds)).usd
 }
