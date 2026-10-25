@@ -8,6 +8,7 @@ import {
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { paylinkStatusIsUnspent } from "../paylink/creatorLinkActions"
 import { isStrandedSavingsMove, savingsMoveFigure } from "../savings/SavingsMoveRow"
 import type { ActivityRowView } from "../../ui/screens/activityView"
 
@@ -40,7 +41,9 @@ export function oldVersionLeftovers(o: {
   }
   const links = o.rows.filter(
     (row) =>
-      row.paylinkStatus === "awaitingClaim" &&
+      row.status === "success" &&
+      !!row.paylinkStatus &&
+      paylinkStatusIsUnspent(row.paylinkStatus) &&
       !!network &&
       !!row.paylinkRow?.networkId &&
       row.paylinkRow.networkId.toLowerCase() !== network,

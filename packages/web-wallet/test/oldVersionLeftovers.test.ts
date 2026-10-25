@@ -22,8 +22,14 @@ const savingsBurn = (localId: string, networkId: string, cents: bigint) =>
     },
   } as unknown as WithdrawalRecord)
 
-const link = (networkId: string, amount: number, paylinkStatus = "awaitingClaim") =>
+const link = (
+  networkId: string,
+  amount: number,
+  paylinkStatus = "awaitingClaim",
+  status = "success",
+) =>
   ({
+    status,
     paylinkStatus,
     paylinkRow: { networkId, token: { amount, price: 1 } },
   } as unknown as ActivityRowView)
@@ -37,8 +43,14 @@ describe("old-version leftovers", () => {
       oldVersionLeftovers({
         moves: [],
         burns: [savingsBurn("old", "0xold", 1022n), savingsBurn("new", "0xnew", 500n)],
-        rows: [link("0xold", 10), link("0xnew", 3), link("0xold", 4, "claimed")],
+        rows: [
+          link("0xold", 10),
+          link("0xold", 2, "expired"),
+          link("0xnew", 3),
+          link("0xold", 4, "claimed"),
+          link("0xold", 5, "awaitingClaim", "failed"),
+        ],
       }),
-    ).toEqual({ savings: (1022n * ONE) / 100n, links: 10n * ONE, linkCount: 1 })
+    ).toEqual({ savings: (1022n * ONE) / 100n, links: 12n * ONE, linkCount: 2 })
   })
 })
