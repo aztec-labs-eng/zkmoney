@@ -5,7 +5,6 @@
   "network": "testnet",
   "ssmPrefix": "/obsidion/staging",
   "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
-  "assets": [{ "symbol": "sUSDS", "portal": "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0" }],
   "shared": {
     "l1ChainId": 11155111,
     "xmtpEnv": "dev",
