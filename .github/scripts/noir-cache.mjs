@@ -11,7 +11,7 @@
 // Usage:
 //   noir-cache.mjs keys                     # per-package keys, one per line
 //   noir-cache.mjs restore [--store DIR]    # unpack hits, emit GITHUB_OUTPUT
-//   noir-cache.mjs save    [--store DIR]    # pack this commit's set, prune
+//   noir-cache.mjs save    [--store DIR] [--no-prune]   # pack this commit's set, prune
 //   noir-cache.mjs store-key                # aggregate key for actions/cache
 
 import { createHash } from 'node:crypto';
@@ -226,7 +226,7 @@ function restore(store) {
   }
 }
 
-function save(store) {
+function save(store, prune) {
   const items = inventory();
   mkdirSync(store, { recursive: true });
   let wrote = 0;
@@ -247,7 +247,12 @@ function save(store) {
     process.stdout.write(`saved ${e.name} ${e.key.slice(0, 12)}\n`);
   }
   // Prune to this commit's set so the store stays ~16 objects rather than
-  // growing without bound across every key any branch has ever produced.
+  // growing without bound across every key any branch has ever produced. A local
+  // store shared by worktrees on different branches skips this.
+  if (!prune) {
+    process.stdout.write(`\n${wrote} written\n`);
+    return;
+  }
   const keep = new Set(items.map((e) => path.basename(objectPath(store, e))));
   let pruned = 0;
   for (const f of readdirSync(store)) {
@@ -285,7 +290,7 @@ try {
   } else if (cmd === 'restore') {
     restore(store);
   } else if (cmd === 'save') {
-    save(store);
+    save(store, !rest.includes('--no-prune'));
   } else if (cmd === 'store-key') {
     process.stdout.write(`${storeKey()}\n`);
   } else {
