@@ -1344,6 +1344,7 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
   type Options = {
     signal: AbortSignal
     prepareOnly?: boolean
+    approvalsOnly?: boolean
     prompts?: boolean
     promptless?: boolean
     observeOnly?: boolean
@@ -1478,8 +1479,11 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     expect(notes.store.get("migration:run")).toMatchObject({
       description: "Your upgrade needs another approval. Open it to continue.",
     })
-    // Nothing was sent: the stop came before the send pass.
-    expect(passesOf(current.portal)).toEqual([{ prepare: true, prompts: undefined }])
+    // The stop came in the approvals pass: nothing was proven or sent.
+    expect(passesOf(current.portal)).toEqual([])
+    expect(runsOf(current.portal).filter((o) => !o.observeOnly)).toEqual([
+      expect.objectContaining({ approvalsOnly: true }),
+    ])
   })
 
   it("sends a follower's funds only once the registration run is done", async () => {
