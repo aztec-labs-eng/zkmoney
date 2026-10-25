@@ -379,6 +379,16 @@ export async function userOperationCost(
   return execution.args.actualGasCost
 }
 
+/** A deposit store of its own, as each device keeps; the process-wide store stays the first one made. */
+function deviceStore(): SIPADepositStore {
+  const singleton = SIPADepositStore as unknown as { instance: SIPADepositStore | null }
+  const held = singleton.instance
+  singleton.instance = null
+  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
+  singleton.instance = held ?? store
+  return store
+}
+
 /**
  * The deposit rail over `recipient`'s SIPAs on the sandbox, as the wallet routes run it: `received` runs one full
  * pass, which observes and claims, then reads the SIPA's record; `swept` reads the record the last pass wrote.
@@ -387,6 +397,7 @@ export function sandboxDepositRail(
   sandbox: OxideTokenSandbox,
   o: {
     wallet: OxideTokenSandbox["wallet"]
+    tokenService?: OxideTokenSandbox["tokenService"]
     recipient: AztecAddress
     recoveryAccount: Address
     /** The recipient account's own key: the rail finds already-spent deposits by its nullifiers. */
@@ -398,7 +409,7 @@ export function sandboxDepositRail(
   directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
 } {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
-  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
+  const store = deviceStore()
   const tuple = {
     portal: d.tokenPortal,
     token: d.testToken,
@@ -418,7 +429,7 @@ export function sandboxDepositRail(
       publicClient: publicClient as never,
       node: o.wallet.node as never,
       wallet: o.wallet as never,
-      tokenServiceFor: async () => sandbox.tokenService,
+      tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
       store,
       tuple,
       recipient: o.recipient,

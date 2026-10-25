@@ -10,7 +10,8 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
-import { setResolverOperator } from "@oxide/l1-contracts"
+import { SIPAAbi, setResolverOperator } from "@oxide/l1-contracts"
+import { MigrationExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import { readRecordUpdateResult } from "@oxide/oxide-client/record_update.js"
 import {
   createWalletClient,
@@ -18,6 +19,7 @@ import {
   getContractAddress,
   http,
   keccak256,
+  parseEventLogs,
   toBytes,
   toHex,
   type Hex,
@@ -37,6 +39,8 @@ import {
   FrozenMetadataMigrationSource,
   type MetadataMigrationSourceOptions,
 } from "../../../sdk/src/services/FrozenMetadataMigrationSource.js"
+// The harness's copy, which holds the immutables of the token it published.
+import { TokenService } from "../../../sdk/src/services/TokenService.js"
 import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/sourceGenerationRuntime.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
@@ -176,14 +180,17 @@ describe("metadata migration through the real relayer", () => {
       const sourceChain =
         mode === "two-rollup-frozen" ? await sourceRollupChain(SOURCE_NODE_URL!) : undefined
       sourceWallet = sourceChain?.wallet
-      // One secret and passkey: the account on the destination, and its own address on Aztec v5.
-      const v5Keys =
-        mode === "v5-frozen"
-          ? { secret: Fr.random(), passkey: new SoftwareWebauthnKey() }
-          : undefined
+      // One secret and passkey set: the account on the destination and on a fresh device, and its own address on
+      // Aztec v5.
+      const keys = {
+        secret: Fr.random(),
+        passkey: new SoftwareWebauthnKey(),
+        other: new SoftwareWebauthnKey(),
+      }
+      const v5Keys = mode === "v5-frozen" ? keys : undefined
       const [user, sourceUser] =
         mode === "frozen-source" || mode === "frozen-deposits" || sourceChain || v5Keys
-          ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox], v5Keys)
+          ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox], keys)
           : [
               await wallet.createObsidionAccount(
                 Fr.random(),
@@ -529,18 +536,81 @@ describe("metadata migration through the real relayer", () => {
           }
           return undefined
         }, 900_000)
-        const ids: string[] = []
-        for (const batch of await fundsRemaining()) {
-          if (batch.abandoned) continue
+        const sent = (await fundsRemaining()).filter((batch) => !batch.abandoned)
+        const ids = sent.flatMap((batch) => batch.sourceSelection ?? [])
+        expect(ids.length).toBeGreaterThan(0)
+        const head = await publicClient.getBlockNumber({ cacheTime: 0 })
+        let migrated = 0n
+        for (const batch of sent) {
           // Every frozen batch is a direct deposit: no SIPA, no tip.
           expect(batch.direct).toBeDefined()
           expect(BigInt(batch.exitFee)).toBe(0n)
-          ids.push(...(batch.sourceSelection ?? []))
+          const { recipientCommitment } = batch.direct!
+          const events = (await publicClient.getContractEvents({
+            address: feature!.executor,
+            abi: MigrationExecutorAbi,
+            eventName: "Migrated",
+            args: { recipientCommitment },
+            fromBlock: BigInt(batch.fromBlock),
+          } as never)) as unknown as {
+            transactionHash: Hex
+            args: { migrated: bigint; relayerTip: bigint }
+          }[]
+          expect(events).toHaveLength(1)
+          expect(events[0]!.args.relayerTip).toBe(0n)
+          migrated += events[0]!.args.migrated
+          // The executor deposited straight into the portal, in the same transaction, and no SIPA swept.
+          const landed = await readPortalDeposits(
+            publicClient,
+            [d.tokenPortal],
+            [recipientCommitment],
+            BigInt(batch.fromBlock),
+            head,
+          )
+          expect(landed.map(({ txHash }) => txHash)).toEqual([events[0]!.transactionHash])
+          const { logs } = await publicClient.getTransactionReceipt({ hash: landed[0]!.txHash })
+          expect(parseEventLogs({ abi: SIPAAbi, eventName: "Sweep", logs })).toEqual([])
         }
-        expect(ids.length).toBeGreaterThan(0)
+        expect(migrated).toBe(frozenFunds.total)
         // What the source held lands on the destination in full: the subsidy, not the user, pays the relayer.
         expect(await sandbox.tokenService.getBalance(user)).toBe(frozenFunds.total)
         expect(sourceBefore! - (await sourceBalance())).toBe(frozenFunds.total)
+        // A fresh device, holding only the account's keys, rebuilds the same balance from chain data alone.
+        const device = await setupAdditionalPXE(wallet.node, `pxe-fresh-${Date.now()}`)
+        try {
+          const [fresh] = await createPasskeyUsers(
+            [{ wallet: device.wallet, node: wallet.node }],
+            keys,
+          )
+          expect(fresh!.getAddress().equals(user.getAddress())).toBe(true)
+          for (const account of accounts) await device.wallet.registerSender(account.getAddress())
+          const tokenService = await TokenService.create(
+            device.wallet,
+            fresh!,
+            sandbox.tokenContract.address,
+          )
+          const freshRail = sandboxDepositRail(sandbox, {
+            wallet: device.wallet,
+            tokenService,
+            recipient: fresh!.getAddress(),
+            recoveryAccount: owner,
+            masterNullifierHidingKey: (
+              await (
+                await fresh!.makeDepositSpendMetadataResolver()
+              )(fresh!.getAddress())
+            ).masterNullifierHidingKey as never,
+            stealthSecret: new Fr(123456n),
+          })
+          await until(async () => {
+            let claimed = 0n
+            for (const batch of sent)
+              claimed += await freshRail.directDepositClaimed(batch.direct!.recipientCommitment)
+            return claimed === frozenFunds.total || undefined
+          }, 600_000)
+          expect(await tokenService.getBalance(fresh!)).toBe(frozenFunds.total)
+        } finally {
+          await device.wallet.stop()
+        }
         if (v5Source) {
           expect(await (await v5Runtime()).refunded(ids)).toBe(true)
           // A restarted wallet sees nothing left to migrate.

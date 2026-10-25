@@ -1,4 +1,4 @@
-import type { MigrationQueueJob } from "./runMigrationQueue"
+import { upgradeApprovals, type MigrationQueueJob } from "./runMigrationQueue"
 import { backgroundSend, runGatedMigrationQueue } from "./gatedMigration"
 import { reloadPage } from "../../platform/storage/walletStorage"
 import { Modal } from "../../ui/Modal"
@@ -199,6 +199,8 @@ export function MigrationDetectionMount() {
   const busyLabel = useBusyLabel()
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
+  // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.
+  const [upgradeCount, setUpgradeCount] = useState<{ approved: number; total: number }>()
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
   // What the registration check answered, for the inventory and session it was asked under, and the
@@ -489,6 +491,7 @@ export function MigrationDetectionMount() {
       if (resume) {
         setResumeSource(resume.source)
         setMetadataRecord(resume.record)
+        setUpgradeCount(upgradeApprovals(saved))
       } else setRecordChecked(true)
     })().catch((error) => {
       console.warn("[migration] metadata probe failed:", error)
@@ -1254,6 +1257,7 @@ export function MigrationDetectionMount() {
     }
     const run = new AbortController()
     migrationRun.current = run
+    setUpgradeCount(undefined)
     setMigrating(true)
     setRunActive(true)
     setPrepared(false)
@@ -1266,6 +1270,12 @@ export function MigrationDetectionMount() {
         const lead = registers ? undefined : await registrationLead(run.signal)
         if (upgradeSources.length > 1 || registers || lead) {
           const jobs = await queueJobs(lead, run.signal)
+          const count = () =>
+            setUpgradeCount(
+              upgradeApprovals(
+                jobs.map((job) => ({ record: job.controller.getSnapshot(), summary: job.summary })),
+              ),
+            )
           try {
             // Only the prepare pass is a user flow; each send is its own background operation.
             let approved = false
@@ -1283,13 +1293,18 @@ export function MigrationDetectionMount() {
                   setPrepared(true)
                 },
                 onRecord: (_job, record) => {
-                  if (!run.signal.aborted) setMetadataRecord(record)
+                  if (run.signal.aborted) return
+                  setMetadataRecord(record)
+                  count()
                 },
                 onActive: (job) => {
                   // Until every source is approved, a retry starts again from the first source.
                   setResumeSource((approved ? job : jobs[0]!).tuple)
+                  count()
                   return job.controller.subscribe(() => {
-                    if (!run.signal.aborted) setMetadataRecord(job.controller.getSnapshot())
+                    if (run.signal.aborted) return
+                    setMetadataRecord(job.controller.getSnapshot())
+                    count()
                   })
                 },
                 onArriving: (job) => followRun.current(job.tuple, false),
@@ -1534,7 +1549,8 @@ export function MigrationDetectionMount() {
   const phase = metadataRecord && !retrying ? upgradePhaseText(metadataRecord) : undefined
   const title = actionAsked ? actionUpgradeTitle[actionAsked.action] : offerCopy.title
   const working = runActive && !handedOff && (sendsInBackground || !metadataFlow)
-  const approvals = metadataRecord?.approvals
+  // Counted over the upgrade once the shown run asks: a run yet to ask keeps its own label.
+  const approvals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   return (
     <Modal
       variant="bare"
@@ -1647,7 +1663,7 @@ export function MigrationDetectionMount() {
                     : figurePending
                     ? "Checking balances…"
                     : resumeSource && metadataRecord
-                    ? continueLabel(metadataRecord)
+                    ? continueLabel(metadataRecord, approvals)
                     : "Upgrade now"
                 }
                 isDisabled={busy || runActive || sourceFollowed || figurePending}

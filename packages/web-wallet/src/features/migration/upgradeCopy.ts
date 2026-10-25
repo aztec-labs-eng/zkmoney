@@ -38,11 +38,13 @@ export function upgradeStopText(record: MetadataMigrationRecord): string {
   return "Your upgrade couldn't finish a step. Continue to try again."
 }
 
-/** The dialog's button for a saved run: what continuing does next. */
-export function continueLabel(record: MetadataMigrationRecord): string {
+/** The dialog's button for a saved run: what continuing does next, counting the upgrade's `approvals`. */
+export function continueLabel(
+  record: MetadataMigrationRecord,
+  approvals = record.approvals,
+): string {
   if (record.phase === "needsAttention" && (record.halt || (record.stale && published(record))))
     return "Try again"
-  const approvals = record.approvals
   if (approvals && approvals.approved < approvals.total)
     return `Continue approving (${approvals.approved + 1} of ${approvals.total})`
   if (record.phase === "needsApproval") return "Approve and continue"

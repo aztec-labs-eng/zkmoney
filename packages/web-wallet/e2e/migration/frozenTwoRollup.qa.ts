@@ -60,6 +60,17 @@ const FROZEN_DEPOSIT_REFUND = 2
 /** `IExecutor.Flow.UnprocessedDepositRefund`. */
 const UNPROCESSED_DEPOSIT_REFUND = 3
 const SWEEP_EVENT = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
+const REFUND_EVENT = parseAbiItem(
+  "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
+)
+const MIGRATED_EVENT = parseAbiItem(
+  "event Migrated(uint8 flow, bytes32 indexed recipientCommitment, uint256 migrated, address tipRecipient, uint256 relayerTip)",
+)
+const byPosition = (
+  a: { blockNumber: bigint; logIndex: number },
+  b: { blockNumber: bigint; logIndex: number },
+) =>
+  a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1
 
 test.use({ actionTimeout: 120_000, headless: !process.env.QA_PAUSE })
 
@@ -448,20 +459,15 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await expect(modal).toHaveCount(0)
     await navigateTo(page, "Home")
     stamp("Send opens once the upgrade is done")
-    const refunds = async (flow: number) =>
-      (
-        await l1.getLogs({
-          address: portalA,
-          event: parseAbiItem(
-            "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
-          ),
-          args: { flow },
-          fromBlock: 0n,
-        })
-      ).map((log) => log.args.executionAmount)
-    const noteRefunds = await refunds(FROZEN_NOTES_REFUND)
-    const frozenRefunds = await refunds(FROZEN_DEPOSIT_REFUND)
-    const unprocessedRefunds = await refunds(UNPROCESSED_DEPOSIT_REFUND)
+    const refundLogs = (flow: number) =>
+      l1.getLogs({ address: portalA, event: REFUND_EVENT, args: { flow }, fromBlock: 0n })
+    const noteLogs = await refundLogs(FROZEN_NOTES_REFUND)
+    const frozenLogs = await refundLogs(FROZEN_DEPOSIT_REFUND)
+    const unprocessedLogs = await refundLogs(UNPROCESSED_DEPOSIT_REFUND)
+    const amounts = (logs: typeof noteLogs) => logs.map((log) => log.args.executionAmount)
+    const noteRefunds = amounts(noteLogs)
+    const frozenRefunds = amounts(frozenLogs)
+    const unprocessedRefunds = amounts(unprocessedLogs)
     stamp(`frozen-notes refunds on A: ${noteRefunds.join(", ")}`)
     stamp(`frozen-deposit refunds on A: ${frozenRefunds.join(", ")}`)
     stamp(`unprocessed-deposit refunds on A: ${unprocessedRefunds.join(", ")}`)
@@ -479,6 +485,20 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .poll(() => recordedBalance(page, entryB.l2Token as string), { timeout: 300_000 })
       .toBe(refunded)
     stamp(`B holds exactly what A refunded: ${formatUnits(refunded, 18)}`)
+    // Each refund on A moves to B as one `Migrated` of the same amount, in the same transaction, with no tip.
+    const refundsOnA = [...noteLogs, ...frozenLogs, ...unprocessedLogs].sort(byPosition)
+    const executors = [...new Set(refundsOnA.map((log) => log.args.executor!))]
+    const migratedOnB = (
+      await Promise.all(
+        executors.map((address) => l1.getLogs({ address, event: MIGRATED_EVENT, fromBlock: 0n })),
+      )
+    )
+      .flat()
+      .sort(byPosition)
+    expect(
+      migratedOnB.map((log) => [log.transactionHash, log.args.migrated, log.args.relayerTip]),
+    ).toEqual(refundsOnA.map((log) => [log.transactionHash, log.args.executionAmount, 0n]))
+    stamp(`each of A's ${refundsOnA.length} refunds is one tip-free Migrated on B`)
 
     // OX-2142: one Upgrade row lists every batch, complete once each has arrived.
     await navigateTo(page, "Activity")
