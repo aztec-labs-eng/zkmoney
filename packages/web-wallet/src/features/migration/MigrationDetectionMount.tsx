@@ -1228,6 +1228,8 @@ export function MigrationDetectionMount() {
     if (cancelled.current) {
       cancelled.current = false
       setFlowRun(false)
+      // The action that asked for the upgrade is dropped with it.
+      setActionAsked(undefined)
       setFlowStep("sign")
     } else if (runStopped || state === "stopped" || state === "failed") {
       setFlowRun(false)

@@ -2652,6 +2652,26 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()?.textContent).toContain("Approve the move")
   })
 
+  it("returns to 2 Sign, not the action's sheet, after a cancel on 3c", async () => {
+    probe(source)
+    h.runMetadata.mockImplementationOnce(
+      async (
+        _c: unknown,
+        o: { signal: AbortSignal; beforeApproval?: (a: number, t: number) => Promise<void> },
+      ) => {
+        await o.beforeApproval?.(0, 2)
+        await o.beforeApproval?.(1, 2)
+        return null
+      },
+    )
+    await render({ request: false })
+    await act(async () => openMigrationDialog({ action: "send", then: vi.fn() }))
+    await act(async () => upgradeButton()!.click())
+    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    await act(async () => button("Cancel")!.click())
+    expect(detectedModal()?.textContent).toContain("Approve the move")
+  })
+
   it("holds an action while the check runs, and starts it once nothing needs upgrading", async () => {
     h.railPending = false
     walletStorage.removeItem("webwallet.version/0xabc")
