@@ -43,6 +43,10 @@ Only these two suites change between tiers. Package tasks, Postgres, SDK sandbox
 
 Metadata migration is in the PR tier's scope because the web E2E change alone moves the critical path onto it. A replay of last week's front-core PRs ends on a metadata-migration job in 55 of 67 runs. `frozen-source`, the slowest mode, runs a median 12.9 minutes after a median 3.6-minute queue.
 
+![Median job timeline for last week's front-core PRs: frozen-source ends last at 17.5 minutes; the kept modes end with the smoke job near 13](ci-test-tiers/metadata.png)
+
+[Edit the diagram](ci-test-tiers/metadata.excalidraw).
+
 The canaries are the manifest entries marked `canary`: `onboarding-claim` and `bridge-deposit`. Together with the stack bring-up and preflight they exercise account creation, the backend services, the L1 bridge and the relayers.
 
 ![A PR without ci-full runs the canaries plus its changed suites unless its diff reaches every suite; other events run all 30](ci-test-tiers/tiers.png)
