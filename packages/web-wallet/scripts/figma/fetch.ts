@@ -6,7 +6,7 @@
  *
  * Output goes to ~/.cache/figma/KEY by default. Cached frames, renders and icons cost no API calls.
  */
-import { access, mkdir, readFile, writeFile } from "node:fs/promises"
+import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -134,7 +134,7 @@ export function frameSpec(frame: FigmaNode) {
       )
     }
     if (node.characters !== undefined) parts.push(JSON.stringify(node.characters))
-    if (isIcon(node)) parts.push(`svg=icons/${fileName(node.name)}.svg`)
+    if (isIcon(node)) parts.push(`svg=icons/${iconFile(node)}.svg`)
     lines.push(`${"  ".repeat(depth)}${parts.join(" ")}`)
     if (isIcon(node)) return
     for (const child of node.children ?? []) walk(child, depth + 1)
@@ -150,11 +150,14 @@ export const isIcon = (node: FigmaNode) =>
   node.absoluteBoundingBox.width <= 64 &&
   node.absoluteBoundingBox.height <= 64
 
-/** Icon ids by file name; the first instance of each name wins. */
+/** Per instance: instances of one name can differ in variant or overrides. */
+const iconFile = (node: FigmaNode) => `${fileName(node.name)}-${fileName(node.id)}`
+
+/** Icon ids by file name. */
 export function icons(node: FigmaNode, found = new Map<string, string>()) {
   if (node.visible === false) return found
   if (isIcon(node)) {
-    if (!found.has(fileName(node.name))) found.set(fileName(node.name), node.id)
+    found.set(iconFile(node), node.id)
     return found
   }
   for (const child of node.children ?? []) icons(child, found)
@@ -217,20 +220,25 @@ async function main() {
       await new Promise((resolve) => setTimeout(resolve, (wait || 30) * 1000))
     }
   }
-  const download = async (url: string, target: string) => {
+  const download = async (url: string | null | undefined, target: string) => {
+    if (!url) throw new Error(`Figma returned no URL for ${target}`)
     const response = await fetch(url)
     if (!response.ok) throw new Error(`Download ${target}: ${response.status}`)
     await writeFile(target, Buffer.from(await response.arrayBuffer()))
   }
 
   const nodesFile = path.join(out, "nodes.json")
-  const cached: Record<string, { document: FigmaNode }> = (await exists(nodesFile))
-    ? JSON.parse(await readFile(nodesFile, "utf8")).nodes
-    : {}
+  const readNodes = async (): Promise<Record<string, { document: FigmaNode }>> =>
+    (await exists(nodesFile)) ? JSON.parse(await readFile(nodesFile, "utf8")).nodes : {}
+  const cached = await readNodes()
   const missing = values.node.filter((id) => !cached[id])
   if (missing.length) {
-    Object.assign(cached, (await api(`files/${file}/nodes?ids=${missing.join(",")}`)).nodes)
-    await writeFile(nodesFile, JSON.stringify({ nodes: cached }))
+    const fetched = (await api(`files/${file}/nodes?ids=${missing.join(",")}`)).nodes
+    // Re-read: another agent may have added frames during the fetch.
+    Object.assign(cached, await readNodes(), fetched)
+    const temp = `${nodesFile}.${process.pid}`
+    await writeFile(temp, JSON.stringify({ nodes: cached }))
+    await rename(temp, nodesFile)
   }
 
   const frames = values.node.map((id) => {
@@ -248,20 +256,19 @@ async function main() {
 
   const jobs: Promise<void>[] = []
   const unrendered = []
-  for (const f of frames) if (!(await exists(`${f.base}.png`))) unrendered.push(f)
+  const png = (base: string) => `${base}@${values.scale}x.png`
+  for (const f of frames) if (!(await exists(png(f.base)))) unrendered.push(f)
   if (unrendered.length) {
     const ids = unrendered.map((f) => f.id).join(",")
     const renders = await api(`images/${file}?ids=${ids}&format=png&scale=${values.scale}`)
-    for (const f of unrendered)
-      if (renders.images[f.id]) jobs.push(download(renders.images[f.id], `${f.base}.png`))
+    for (const f of unrendered) jobs.push(download(renders.images[f.id], png(f.base)))
   }
   const newRefs = []
   for (const ref of refs) if (!(await exists(path.join(out, "images", ref)))) newRefs.push(ref)
   if (newRefs.length) {
     const fills = await api(`files/${file}/images`)
     for (const ref of newRefs) {
-      const url = fills.meta?.images?.[ref]
-      if (url) jobs.push(download(url, path.join(out, "images", ref)))
+      jobs.push(download(fills.meta?.images?.[ref], path.join(out, "images", ref)))
     }
   }
   const newIcons = []
@@ -271,14 +278,12 @@ async function main() {
     const svgs = await api(
       `images/${file}?ids=${newIcons.map(([, id]) => id).join(",")}&format=svg`,
     )
-    for (const [name, id] of newIcons) {
-      if (svgs.images[id])
-        jobs.push(download(svgs.images[id], path.join(out, "icons", `${name}.svg`)))
-    }
+    for (const [name, id] of newIcons)
+      jobs.push(download(svgs.images[id], path.join(out, "icons", `${name}.svg`)))
   }
   await Promise.all(jobs)
   for (const { id, frame, base } of frames)
-    process.stdout.write(`${id} ${frame.name}: ${base}.{png,spec.txt}\n`)
+    process.stdout.write(`${id} ${frame.name}: ${png(base)} ${base}.spec.txt\n`)
   process.stdout.write(
     `${iconIds.size} icons in icons/, ${refs.size} bitmap fills in images/, ${calls} API calls\n`,
   )

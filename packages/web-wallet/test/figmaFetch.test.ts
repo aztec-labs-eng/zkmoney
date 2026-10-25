@@ -48,14 +48,14 @@ describe("figma fetch", () => {
     expect(frameSpec(frame).split("\n")).toEqual([
       'FRAME 1:1 "Mobile · S3 · Error" @0,0 402x874 vertical gap=12 pad=16,0,0,0 align=MIN/MIN fill=#000000',
       '  TEXT 1:2 "title" @20,40 362x42 font=Sen 700 38/41.8 ls=0 center "Something went wrong"',
-      '  INSTANCE 1:3 "micro/exclamation-triangle" @87,170 28x28 svg=icons/micro-exclamation-triangle.svg',
+      '  INSTANCE 1:3 "micro/exclamation-triangle" @87,170 28x28 svg=icons/micro-exclamation-triangle-1-3.svg',
       '  RECTANGLE 1:6 "badge" fill=image(abc FILL)',
       "",
     ])
   })
 
   it("finds icons and bitmap fills", () => {
-    expect([...icons(frame)]).toEqual([["micro-exclamation-triangle", "1:3"]])
+    expect([...icons(frame)]).toEqual([["micro-exclamation-triangle-1-3", "1:3"]])
     expect([...imageRefs(frame)]).toEqual(["abc"])
   })
 
