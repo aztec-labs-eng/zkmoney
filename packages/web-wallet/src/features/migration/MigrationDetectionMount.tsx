@@ -102,7 +102,7 @@ import {
   UpgradePreparing,
   UpgradeSign,
 } from "./upgradeFlow"
-import type { StepState } from "../withdraw/withdrawFlow"
+import { useBackGuard, type StepState } from "../withdraw/withdrawFlow"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -259,6 +259,9 @@ export function MigrationDetectionMount() {
   const choseFirst = useRef(false)
   const [flowRun, setFlowRun] = useState(false)
   const cancelled = useRef(false)
+  // "Leave anyway" on 3b: the run stops and the flow closes.
+  const abandoned = useRef(false)
+  const [leaving, setLeaving] = useState(false)
   const [celebrate, setCelebrate] = useState(false)
   // 4 was closed: the run goes on in the background, and 5 does not interrupt.
   const [movingClosed, setMovingClosed] = useState(false)
@@ -1225,7 +1228,15 @@ export function MigrationDetectionMount() {
     metadataRecord?.phase === "needsAttention" || metadataRecord?.phase === "needsApproval"
   useEffect(() => {
     if (!flowRun || runActive) return
-    if (cancelled.current) {
+    setLeaving(false)
+    if (abandoned.current) {
+      abandoned.current = false
+      setFlowRun(false)
+      setFlowStep(undefined)
+      setRequested(false)
+      setResidualsAsked(false)
+      setActionAsked(undefined)
+    } else if (cancelled.current) {
       cancelled.current = false
       setFlowRun(false)
       // The action that asked for the upgrade is dropped with it.
@@ -1252,6 +1263,12 @@ export function MigrationDetectionMount() {
     }
     setFollowShown(true)
   }, [state, runActive, flowRun, metadataFlow])
+  // 3 shows while the run proves, and while a send still needs this tab.
+  const preparingShown =
+    flowRun &&
+    runActive &&
+    (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
+  useBackGuard(preparingShown, () => setLeaving(true))
   // Fully upgraded here: Home shows the live balance again.
   const [releaseRetries, setReleaseRetries] = useState(0)
   useEffect(() => {
@@ -1674,13 +1691,22 @@ export function MigrationDetectionMount() {
       />
     )
   }
-  if (flowRun && !(!runActive && (runStopped || cancelled.current))) {
+  if (flowRun && !(!runActive && (runStopped || cancelled.current || abandoned.current))) {
     const waitReason = metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined
     const preparing = (
       <UpgradePreparing
         approvals={flowApprovals}
         ask={ask}
         waitReason={waitReason}
+        leaving={leaving}
+        sending={prepared}
+        onStay={() => setLeaving(false)}
+        onLeave={() => {
+          abandoned.current = true
+          setLeaving(false)
+          resetApprovals()
+          migrationRun.current?.abort()
+        }}
         onSign={grantApproval}
         onCancelSign={() => {
           cancelled.current = true
@@ -1699,8 +1725,7 @@ export function MigrationDetectionMount() {
         />
       )
     }
-    // 3 until leaving is safe: the proofs, and any send that still needs this tab.
-    if (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
+    if (preparingShown || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
       return preparing
     if (movingClosed && !requested) return null
     return (

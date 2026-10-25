@@ -2249,6 +2249,35 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(h.runMetadata.mock.calls.at(-1)![1].signal.aborted).toBe(false)
   })
 
+  it("asks before Back leaves 3, over a pending approval, and Leave anyway stops the run", async () => {
+    let signal!: AbortSignal
+    h.runMetadata.mockImplementationOnce(
+      async (
+        _c: unknown,
+        o: { signal: AbortSignal; beforeApproval?: (a: number, t: number) => Promise<void> },
+      ) => {
+        signal = o.signal
+        await o.beforeApproval?.(0, 2)
+        await o.beforeApproval?.(1, 2)
+        return untilAborted(o.signal)
+      },
+    )
+    await move()
+    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    expect(detectedModal()?.textContent).toContain("Leave now?")
+    expect(detectedModal()?.textContent).not.toContain("APPROVAL 2 OF 2")
+    await act(async () => button("Stay and finish")!.click())
+    expect(detectedModal()?.textContent).not.toContain("Leave now?")
+    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    expect(signal.aborted).toBe(false)
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    await act(async () => button("Leave anyway")!.click())
+    expect(signal.aborted).toBe(true)
+    expect(detectedModal()).toBeNull()
+    expect(showReportableError).not.toHaveBeenCalled()
+  })
+
   it("hands the run to the bell once everything is approved, and keeps it running", async () => {
     let signal!: AbortSignal
     h.runMetadata.mockImplementationOnce(
@@ -2263,6 +2292,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
     expect(operation()?.handedOffAt).toBeDefined()
     expect(signal.aborted).toBe(false)
+    // Funds may have moved, so Back does not say the upgrade starts over.
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    expect(detectedModal()?.textContent).toContain("Your upgrade will pause")
   })
 
   it("settles once every batch is sent, then follows the rest without a prompt or a send", async () => {
@@ -2670,6 +2702,29 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
     await act(async () => button("Cancel")!.click())
     expect(detectedModal()?.textContent).toContain("Approve the move")
+  })
+
+  it("closes an action's upgrade on Leave anyway, without the action's sheet", async () => {
+    probe(source)
+    h.runMetadata.mockImplementationOnce(
+      async (
+        _c: unknown,
+        o: { signal: AbortSignal; beforeApproval?: (a: number, t: number) => Promise<void> },
+      ) => {
+        await o.beforeApproval?.(0, 2)
+        await o.beforeApproval?.(1, 2)
+        return null
+      },
+    )
+    const then = vi.fn()
+    await render({ request: false })
+    await act(async () => openMigrationDialog({ action: "send", then }))
+    await act(async () => upgradeButton()!.click())
+    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    await act(async () => button("Leave anyway")!.click())
+    expect(detectedModal()).toBeNull()
+    expect(then).not.toHaveBeenCalled()
   })
 
   it("holds an action while the check runs, and starts it once nothing needs upgrading", async () => {
