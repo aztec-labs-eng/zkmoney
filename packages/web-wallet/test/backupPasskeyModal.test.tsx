@@ -226,6 +226,11 @@ const entryLine = () => container.querySelector('[data-testid="backup-entry-line
 const windowsLine = () =>
   container.querySelector('[data-testid="backup-windows10-line"]')?.textContent
 const panel = () => container.querySelector('[data-testid="backup-panel"]')
+const ahead = () => container.querySelector('[data-testid="backup-add-ahead"]')?.textContent
+const AHEAD =
+  "You'll use two passkeys: first save the new backup, then approve it with the passkey you signed in with."
+const approveButton = () =>
+  container.querySelector<HTMLButtonElement>('[data-testid="backup-approve"]')
 const choice = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add-choice"]')
 const chosen = () => choice()?.querySelector(".ww-choice__text b")?.textContent
 const advice = () => container.querySelector('[data-testid="backup-add-advice"]')?.textContent
@@ -420,6 +425,7 @@ describe("the Passkeys modal's backup picker", () => {
     expect(choice()).toBeNull()
     expect(h.probePhoneReach).not.toHaveBeenCalled()
     expect(entry()?.disabled).toBe(false)
+    expect(ahead()).toBe(AHEAD)
     await act(async () => entry()!.click())
     await flush(3)
     expect(lastAddInput()).not.toHaveProperty("choice")
@@ -432,10 +438,12 @@ describe("the Passkeys modal's backup picker", () => {
     expect(entry()?.disabled).toBe(true)
     expect(entryLine()).toBe("Checking…")
     expect(choice()).toBeNull()
+    expect(ahead()).toBeUndefined()
     await act(async () => answer("ok"))
     expect(entry()?.disabled).toBe(false)
     expect(entryLine()).toBeUndefined()
     expect(choice()).not.toBeNull()
+    expect(ahead()).toBe(AHEAD)
 
     await act(async () => root.unmount())
     container.remove()
@@ -445,6 +453,7 @@ describe("the Passkeys modal's backup picker", () => {
     expect(entryLine()).toBe("Could not check, try again")
     expect(container.querySelector('[data-testid="backup-entry-retry"]')).not.toBeNull()
     expect(choice()).toBeNull()
+    expect(ahead()).toBeUndefined()
   })
 
   it("drops the phone when it can't be reached, and the probe's answer after the sheet closed", async () => {
@@ -494,6 +503,7 @@ describe("the Passkeys modal's add entry", () => {
     await mount()
     expect(entry()?.disabled).toBe(false)
     expect(entryLine()).toBeUndefined()
+    expect(ahead()).toBe(AHEAD)
     expect(text()).not.toContain("Google Password Manager on this computer")
     expect(windowsLine()).toBeUndefined()
     expect(panel()).toBeNull()
@@ -546,8 +556,12 @@ describe("the Passkeys modal's add entry", () => {
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
     expect(container.querySelector('[aria-current="step"]')?.textContent).toContain(
-      "Approve the change",
+      "Approve with your current passkey",
     )
+    expect(container.querySelector(".ww-backup__detail")?.textContent).toBe(
+      "Use the passkey you signed in with. Only a passkey already on your account can add a new one.",
+    )
+    expect(approveButton()?.textContent).toBe("Approve with your current passkey")
     expect((await getBackupRotationStore().get(OWNER))?.phase).toBe("created")
     expect(lastAddInput()).toMatchObject({ owner: OWNER, choice: "computer" })
   })
@@ -625,6 +639,46 @@ describe("the Passkeys modal's add entry", () => {
     expect(panel()).toBeNull()
     expect(entry()?.disabled).toBe(false)
     expect(text()).toContain("The passkey request was closed or timed out.")
+  })
+
+  it("names the passkey signed in with at the approval step, as the key list names it", async () => {
+    h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD }
+    await getBackupRotationStore().put(createdRecord())
+    await mount()
+    await flush(2)
+    expect(container.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "Use iCloud Keychain (the one you signed in with). Only a passkey already on your account can add a new one.",
+    )
+    expect(approveButton()?.textContent).toBe("Approve with iCloud Keychain")
+
+    await press("passkey-rename")
+    typeName("Work laptop")
+    await press("passkey-name-save")
+    expect(approveButton()?.textContent).toBe("Approve with Work laptop")
+  })
+
+  it("names the passkey signed in with when the approval prompt ends without it", async () => {
+    h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD }
+    h.flowDeps = makeFlowDeps({ store: getBackupRotationStore() }).deps
+    ;(h.flowDeps as { sign: unknown }).sign = vi.fn(async () => {
+      throw new DOMException("closed", "NotAllowedError")
+    })
+    await getBackupRotationStore().put(createdRecord())
+    await mount()
+    await flush(2)
+    await act(async () => approveButton()!.click())
+    await flush(2)
+    expect(container.querySelector('[data-testid="backup-error"]')?.textContent).toBe(
+      "Use iCloud Keychain, the passkey you signed in with. The new backup can't approve itself.",
+    )
+    expect(text()).not.toContain("The passkey request was closed or timed out.")
+
+    await press("passkey-rename")
+    typeName("Work laptop")
+    await press("passkey-name-save")
+    expect(container.querySelector('[data-testid="backup-error"]')?.textContent).toBe(
+      "Use Work laptop, the passkey you signed in with. The new backup can't approve itself.",
+    )
   })
 
   it("shows a pending record even once the account lists two keys, with no new entry", async () => {
@@ -727,6 +781,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(text()).toContain("Couldn't read the account's keys.")
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
+    expect(approveButton()?.textContent).toBe("Approve with your current passkey")
   })
 
   it("shows the pending panel when the account does not verify", async () => {
