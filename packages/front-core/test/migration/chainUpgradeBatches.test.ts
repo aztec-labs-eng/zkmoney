@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { ActivityItem } from "../../src/core/services/bridge/BridgeActivityFeed"
-import {
-  CHAIN_UPGRADE_RUN,
-  chainUpgradeBatches,
-} from "../../src/core/migration/chainUpgradeBatches"
+import { chainUpgradeBatches, chainUpgradeRun } from "../../src/core/migration/chainUpgradeBatches"
 import { upgradeRunsOf } from "../../src/core/migration/upgradeRuns"
 
 const DAI = 10n ** 18n
+const MAIN = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+const SAVINGS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
+const RUN = chainUpgradeRun(MAIN)
 const direct = { recipientCommitment: ("0x" + "ab".repeat(32)) as Hex }
 
 const record = (key: string, over: Partial<SIPADepositRecord> = {}) =>
@@ -19,6 +19,7 @@ const record = (key: string, over: Partial<SIPADepositRecord> = {}) =>
     netAmount: ((99n * DAI) / 10n).toString(),
     fee: "0",
     tokenSymbol: "DAI",
+    tokenAddress: MAIN,
     tokenDecimals: 18,
     direct,
     inboxIndex: "1",
@@ -39,8 +40,8 @@ describe("chain upgrade batches", () => {
     )
 
     expect(batches.map((b) => [b.run, b.id, b.recipient, b.state, b.inferred])).toEqual([
-      [CHAIN_UPGRADE_RUN, "remaining-0", "0xA", "received", true],
-      [CHAIN_UPGRADE_RUN, "remaining-1", "0xB", "received", true],
+      [RUN, "remaining-0", "0xA", "received", true],
+      [RUN, "remaining-1", "0xB", "received", true],
     ])
     expect(batches[0]).toMatchObject({
       amount: ((99n * DAI) / 10n).toString(),
@@ -70,6 +71,36 @@ describe("chain upgrade batches", () => {
     expect(expected).toMatchObject({ state: "received", amount: (5n * DAI).toString() })
   })
 
+  it("keeps the deposits of each destination asset an upgrade of their own", () => {
+    const batches = chainUpgradeBatches(
+      [
+        record("0xMAIN0", { startTime: 1_000 }),
+        record("0xSAVINGS0", { startTime: 1_500, tokenAddress: SAVINGS, tokenSymbol: "sUSDS" }),
+        record("0xMAIN1", { startTime: 2_000 }),
+        // A swapped deposit counts in the token it settles in.
+        record("0xSAVINGS1", { startTime: 2_500, tokenAddress: MAIN, rowToken: SAVINGS }),
+      ],
+      new Set(),
+    )
+
+    expect(batches.map((b) => [b.run, b.id, b.recipient])).toEqual([
+      [RUN, "remaining-0", "0xMAIN0"],
+      [chainUpgradeRun(SAVINGS), "remaining-0", "0xSAVINGS0"],
+      [RUN, "remaining-1", "0xMAIN1"],
+      [chainUpgradeRun(SAVINGS), "remaining-1", "0xSAVINGS1"],
+    ])
+    const runs = upgradeRunsOf(
+      batches.map((batch) => ({
+        kind: "upgrade.batch" as const,
+        batch: { ...batch, state: "sent" as const },
+      })),
+    )
+    expect(runs.map((r) => [r.run, r.legs.length])).toEqual([
+      [RUN, 2],
+      [chainUpgradeRun(SAVINGS), 2],
+    ])
+  })
+
   it("leaves a deposit one of this device's own runs pays to that run", () => {
     expect(chainUpgradeBatches([record("0xA")], new Set(["0xa"]))).toEqual([])
   })
@@ -88,7 +119,7 @@ describe("chain upgrade batches", () => {
 
     expect(rest).toEqual([])
     expect(run).toMatchObject({
-      run: CHAIN_UPGRADE_RUN,
+      run: RUN,
       arrived: 2,
       complete: true,
       settled: true,

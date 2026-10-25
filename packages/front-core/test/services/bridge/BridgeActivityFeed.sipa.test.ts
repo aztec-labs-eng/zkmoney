@@ -275,7 +275,7 @@ describe("ActivityFeed across rows", () => {
     it("lists a direct deposit as an upgrade batch, and a SIPA deposit as itself", async () => {
       const feed = await directFeed()
       expect(batches(feed).map((b) => [b.run, b.recipient, b.inferred])).toEqual([
-        ["chain-upgrade", KEY, true],
+        [expect.stringMatching(/^chain-upgrade\//), KEY, true],
       ])
     })
 
