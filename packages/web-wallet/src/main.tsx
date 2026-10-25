@@ -6,7 +6,7 @@ import { captureLandingSource } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
 import { UnsupportedBrowser } from "./ui/UnsupportedBrowser"
-import { FREEZES, isFrozen, KEEPS_EXITS, reloadAtFreeze, showFreezePage } from "./upgradeFreeze"
+import { FREEZES, isFrozen, reloadAtFreeze } from "./upgradeFreeze"
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail.
 const WalletBoot = React.lazy(() => import("./walletBoot"))
@@ -68,9 +68,7 @@ function startWallet() {
   )
 }
 
-if (FREEZES && isFrozen() && !KEEPS_EXITS) {
-  void showFreezePage()
-} else {
-  if (FREEZES && !isFrozen()) reloadAtFreeze()
-  startWallet()
-}
+// Past the freeze the wallet boots into the maintenance page (CutoverGate), with every action
+// closed; the reload at the freeze moment brings an open tab there.
+if (FREEZES && !isFrozen()) reloadAtFreeze()
+startWallet()

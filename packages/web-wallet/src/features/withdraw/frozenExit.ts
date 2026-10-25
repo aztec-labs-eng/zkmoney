@@ -3,6 +3,7 @@
  * batches as Activity rows, and the open links a complete refund includes.
  */
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   createFrozenRefundRuntime,
@@ -28,15 +29,18 @@ export type FrozenPortalRuntime = Awaited<ReturnType<typeof createFrozenRefundRu
 
 /**
  * `recipient` is paid each refund and, as its submitter, the deployment's withdrawal subsidy. A
- * runtime without one only reads.
+ * runtime without one only reads. `source` is the frozen deployment to refund from; this
+ * deployment's own portal by default.
  */
 export async function frozenExitRuntime(
   chain: { wallet: ObsidionWallet; account: ObsidionAccount },
   recipient?: Address,
+  source?: OxideEnvTuple,
 ): Promise<FrozenPortalRuntime> {
   const config = getConfig()
   const client = l1PublicClient(config)
-  const tuple = await getOxideTuple(config)
+  const current = await getOxideTuple(config)
+  const tuple = source ?? current
   const storageId = getActiveStorageId()
   const masterSecret = await getAuthService().getSecretKey()
   if (!storageId || !masterSecret) throw new SessionChangedError()
@@ -47,7 +51,7 @@ export async function frozenExitRuntime(
     chain,
     token: await tokenService.getTokenContract(),
     teeSigner,
-    ...frozenSourceReads({ chain, tuple, current: tuple, client, masterSecret, storageId }),
+    ...frozenSourceReads({ chain, tuple, current, client, masterSecret, storageId }),
     tipRecipient: recipient ? EthAddress.fromString(recipient) : EthAddress.ZERO,
   })
 }

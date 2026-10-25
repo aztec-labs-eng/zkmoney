@@ -69,7 +69,9 @@ import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
-import { FrozenExitScreen } from "./features/withdraw/FrozenExitScreen"
+import { CutoverGate } from "./features/cutover/CutoverGate"
+import { ExitRoute } from "./features/cutover/ExitRoute"
+import { VisitorMaintenance } from "./features/cutover/VisitorMaintenance"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
@@ -294,6 +296,8 @@ function AssetGate({
 export function WalletEntryGate() {
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const ready = useBootReady()
+  // Nothing to sign up for during the window: a visitor sees the maintenance page.
+  if (!loadOnboardedIdentity() && VisitorMaintenance.shows()) return <VisitorMaintenance />
   if (!loadOnboardedIdentity() && !draft)
     return (
       <>
@@ -336,7 +340,9 @@ function WalletGate() {
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <WebSavingsProvider>
-        <Outlet />
+        <CutoverGate>
+          <Outlet />
+        </CutoverGate>
       </WebSavingsProvider>
       {/* Where the account's upgrade stands, and its dialog on request. Last so the dialog stacks
           above any route-level sheet (same z-index, later in DOM). */}
@@ -368,7 +374,7 @@ export function ActionGate({ action }: { action: WalletAction }) {
     case "upgrade":
       return <UpgradeFirst action={action} to="/" />
     case "exit":
-      return <FrozenExitScreen />
+      return <ExitRoute />
     case "home":
     case "frozen":
       return <Navigate to="/" replace />

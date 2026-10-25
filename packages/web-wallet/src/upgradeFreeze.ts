@@ -2,6 +2,10 @@ import { dependencies } from "../package.json"
 
 // 30 minutes before the v6 payload.
 export const FREEZE_AT = Date.UTC(2026, 9, 26, 7, 30)
+/** When the web comes back on v6. */
+export const WINDOW_ENDS = Date.UTC(2026, 9, 26, 13)
+/** The desktop app's own-wallet withdrawal opens with the v5 portals' freeze. */
+export const PORTALS_FREEZE_AT = Date.UTC(2026, 9, 26, 8, 30)
 // A poll, not one long timer: timers fire late after sleep.
 const CHECK_MS = 15_000
 
@@ -29,12 +33,4 @@ export function reloadAtFreeze(
     clearInterval(timer)
     reload()
   }, CHECK_MS)
-}
-
-/** The maintenance page refreshes itself, so it loads whatever is published next. */
-export async function showFreezePage(): Promise<void> {
-  const { default: html } = await import("../maintenance/maintenance.html?raw")
-  document.open()
-  document.write(html)
-  document.close()
 }

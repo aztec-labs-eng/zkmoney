@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest"
-import { FREEZE_AT, freezesBuild, reloadAtFreeze, showFreezePage } from "../src/upgradeFreeze"
+import { FREEZE_AT, freezesBuild, reloadAtFreeze } from "../src/upgradeFreeze"
 
 it("freezes the v5 build only", () => {
   expect(freezesBuild({ "@aztec/aztec.js": "v5.2.0" }, false)).toBe(true)
@@ -23,10 +23,4 @@ it("reloads an open tab once the freeze passes", () => {
   vi.advanceTimersByTime(60_000)
   expect(reload).toHaveBeenCalledTimes(1)
   vi.useRealTimers()
-})
-
-it("replaces the wallet with the maintenance page", async () => {
-  await showFreezePage()
-  expect(document.body.textContent).toContain("down for planned maintenance")
-  expect(document.getElementById("root")).toBeNull()
 })

@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { pauseWhenHidden } from "../platform/visibilityScheduler"
+import { WINDOW_ENDS as MAINTENANCE_ENDS } from "../upgradeFreeze"
 import { Warning } from "./Warning"
 
-// ponytail: hard-coded window; delete this notice once it has passed.
-const MAINTENANCE_ENDS = Date.UTC(2026, 9, 26, 13)
 // Holds the dismissed window's end, so a later notice is not hidden by this one's dismissal.
 const DISMISSED_KEY = "webwallet.hide-maintenance-notice"
 

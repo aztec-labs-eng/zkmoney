@@ -3,6 +3,7 @@
  * notes unspent, so while the portal is frozen this scan, not the token balance, says what is left.
  */
 import { useEffect, useSyncExternalStore } from "react"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { savingsValue } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
@@ -22,6 +23,10 @@ type Chain = { wallet: ObsidionWallet; account: ObsidionAccount }
 const state = createExternalState<{ owner?: string; funds?: FrozenFunds; failed: boolean }>({
   failed: false,
 })
+
+/** One scan per account and source. */
+const scanOwner = (chain: Chain, source?: OxideEnvTuple) =>
+  `${chain.account.getAddress().toString()}/${source?.portal.toLowerCase() ?? "current"}`
 let scanning: { owner: string; run: Promise<void> } | undefined
 // Accounts whose past refund batches this page has read from L1.
 const historyRead = new Set<string>()
@@ -30,16 +35,20 @@ const historyRead = new Set<string>()
  * Rescans both portals. One scan runs per account at a time; `fresh` queues another after it, for
  * state that changed since it started.
  */
-export function scanFrozenFunds(chain: Chain, fresh = false): Promise<void> {
-  const owner = chain.account.getAddress().toString()
+export function scanFrozenFunds(
+  chain: Chain,
+  fresh = false,
+  source?: OxideEnvTuple,
+): Promise<void> {
+  const owner = scanOwner(chain, source)
   if (scanning?.owner === owner)
-    return fresh ? scanning.run.then(() => scanFrozenFunds(chain)) : scanning.run
+    return fresh ? scanning.run.then(() => scanFrozenFunds(chain, false, source)) : scanning.run
   const prev = state.get()
   state.set({ owner, funds: prev.owner === owner ? prev.funds : undefined, failed: false })
   const run = (async () => {
     try {
       const [main, savings, openLinks] = await Promise.all([
-        frozenExitRuntime(chain).then((runtime) => {
+        frozenExitRuntime(chain, undefined, source).then((runtime) => {
           if (!historyRead.has(owner)) {
             historyRead.add(owner)
             void recordSentFrozenRefunds(runtime).catch((error) => {
@@ -96,30 +105,39 @@ export function useLastFrozenFunds(): FrozenFunds | undefined {
  * The shared scan, started once the portal is frozen and the account is loaded. `rescanOnMount`
  * also refreshes a finished scan on mount, as a waiting deposit can become refundable.
  */
-export function useFrozenFunds({ rescanOnMount = false } = {}): {
+export function useFrozenFunds({
+  rescanOnMount = false,
+  source,
+}: {
+  rescanOnMount?: boolean
+  /** A retired deployment whose portal is known frozen, in place of this deployment's. */
+  source?: OxideEnvTuple
+} = {}): {
   funds?: FrozenFunds
   failed: boolean
   rescan: () => void
 } {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const portalFrozen = usePortalFrozen()
+  const portalFrozen = usePortalFrozen() || !!source
   const snapshot = useSyncExternalStore(state.subscribe, state.get)
   const chain =
     obsidionWallet && obsidionAccount ? { wallet: obsidionWallet, account: obsidionAccount } : null
-  const owner = chain?.account.getAddress().toString()
+  const owner = chain && scanOwner(chain, source)
   const current = snapshot.owner === owner
+  const portal = source?.portal
   useEffect(() => {
-    if (chain && portalFrozen && !current) void scanFrozenFunds(chain)
-  }, [obsidionWallet, obsidionAccount, portalFrozen, current])
+    if (chain && portalFrozen && !current) void scanFrozenFunds(chain, false, source)
+  }, [obsidionWallet, obsidionAccount, portalFrozen, current, portal])
   useEffect(() => {
-    if (rescanOnMount && chain && portalFrozen && current) void scanFrozenFunds(chain)
-  }, [obsidionWallet, obsidionAccount, portalFrozen])
+    if (rescanOnMount && chain && portalFrozen && current)
+      void scanFrozenFunds(chain, false, source)
+  }, [obsidionWallet, obsidionAccount, portalFrozen, portal])
   return {
     funds: current ? snapshot.funds : undefined,
     failed: current && snapshot.failed,
     rescan: () => {
-      if (chain) void scanFrozenFunds(chain)
+      if (chain) void scanFrozenFunds(chain, false, source)
     },
   }
 }

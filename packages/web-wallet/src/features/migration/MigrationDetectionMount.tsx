@@ -117,6 +117,12 @@ import {
   releaseUpgradeLock,
   useUpgradeLock,
 } from "./upgradeLock"
+import {
+  setUpgradeControls,
+  upgradeRunError,
+  useCutoverOwned,
+  type UpgradeRunError,
+} from "../cutover/cutoverState"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 /** How long a failed read or release of the upgrade lock waits before it is tried again. */
@@ -207,6 +213,12 @@ export function MigrationDetectionMount() {
   const [handedOff, setHandedOff] = useState(false)
   // The run itself, not the scan that follows it.
   const [runActive, setRunActive] = useState(false)
+  // The cutover screens show the run; this dialog stays closed while they do. Read through the
+  // ref where a run that started under one owner ends under another.
+  const cutoverOwned = useCutoverOwned()
+  const cutoverOwnedRef = useRef(cutoverOwned)
+  cutoverOwnedRef.current = cutoverOwned
+  const [runError, setRunError] = useState<UpgradeRunError>()
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
   useEffect(() => {
     if (!obsidionAccount) return
@@ -888,6 +900,7 @@ export function MigrationDetectionMount() {
     }
     const run = new AbortController()
     migrationRun.current = run
+    setRunError(undefined)
     setMigrating(true)
     setRunActive(true)
     setPrepared(false)
@@ -990,7 +1003,8 @@ export function MigrationDetectionMount() {
       // Back to the prompt: a closed passkey prompt or a cancel is the user's own no, and a stopped
       // upgrade says why itself; anything else is shown.
       if (!left.current && !isFlowCancelled(error) && !(error instanceof UpgradeStopped)) {
-        showReportableError(error, "migration:intra-rollup")
+        if (cutoverOwnedRef.current) setRunError(upgradeRunError(error))
+        else showReportableError(error, "migration:intra-rollup")
       }
     } finally {
       if (migrationRun.current === run) migrationRun.current = undefined
@@ -1003,6 +1017,28 @@ export function MigrationDetectionMount() {
   // Read when the deposit screen asks for the address, so it starts the current run.
   const onMigrateRef = useRef(onMigrate)
   onMigrateRef.current = onMigrate
+  // The cutover screens start, cancel and watch the run through these. A cancel before the
+  // hand-off ends the run; after it, the run goes on without a dialog.
+  const cancelRef = useRef(() => {})
+  cancelRef.current = () => {
+    if (!left.current) migrationRun.current?.abort()
+    setRequested(false)
+    setResidualsAsked(false)
+    setActionAsked(undefined)
+    setDepositing(false)
+  }
+  const startControl = useCallback(() => void onMigrateRef.current(), [])
+  const cancelControl = useCallback(() => cancelRef.current(), [])
+  useEffect(() => {
+    setUpgradeControls({
+      start: startControl,
+      cancel: cancelControl,
+      record: metadataRecord,
+      moving,
+      prepared,
+      error: runError,
+    })
+  }, [startControl, cancelControl, metadataRecord, moving, prepared, runError])
   // Where an externally funded run's deposit goes, once its bootstrap is sent and until it is swept:
   // nothing would publish the address before, and anything sent after strands there.
   const swept = !!metadataRecord?.swept
@@ -1082,7 +1118,7 @@ export function MigrationDetectionMount() {
     )
   }
 
-  if (!requested) return null
+  if (!requested || cutoverOwned) return null
   const offer = !!source && (state === "offered" || state === "running" || state === "stopped")
   // With nothing to offer or follow, or when the residuals row asked, the dialog lists what is left.
   // An action held while the check runs waits in the sheet rather than in the list.
