@@ -3,8 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { privateKeyToAccount } from "viem/accounts"
-import { zeroHash, type Address, type Hex } from "viem"
+import { keccak256, toHex, zeroHash, type Address, type Hex } from "viem"
 import {
   decodeMetadataUpdateIntentData,
   decodeUserRecordMetadata,
@@ -87,11 +86,13 @@ function fixture() {
     publicKey: resolver.userPublicKey,
     resolverOperator: addr(13),
   }
+  const passkey = { qx: field(20), qy: field(21) }
   const state = {
     hash: zeroHash as Hex,
     registry: destination.metadataRegistry,
     bootstrapSpent: false,
     included: false,
+    nonce: 0n,
   }
   const readContract = vi.fn(
     async ({ functionName, args }: { functionName: string; args?: any[] }) => {
@@ -100,6 +101,14 @@ function fixture() {
           return state.registry
         case "registrationController":
           return destination.controller
+        case "NAME_REGISTRY":
+          return destination.nameRegistry
+        case "getAuthKeys":
+          return [{ key: passkey, metadata: "0x" }]
+        case "getNonce":
+          return state.nonce
+        case "getUserOpHash":
+          return keccak256(toHex(`${args![0].callData}/${args![0].nonce}`))
         case "implementationFor":
           return args?.[0] === 3 ? destination.implementation : addr(8)
         case "nameOf":
@@ -211,9 +220,7 @@ function fixture() {
   }
   const batches = new Map<string, MigrationFundingBatch>()
   const tokenService = { ensureSweptDeposit: vi.fn(async () => {}) }
-  const received = async (sipa: string) => chain.received.has(sipa)
   // This chain claims a sweep as it lands.
-  const swept = received
   const registered = { user, fpcAddress, railId: 2, policy: {}, fpcArtifact: {} }
   const makeSource = () =>
     new FrozenMetadataMigrationSource({
@@ -228,8 +235,6 @@ function fixture() {
       tokenService,
       broadcaster: calls,
       registered,
-      received,
-      swept,
       // The rail claimed a received batch's whole amount, or nothing.
       directDepositClaimed: async (commitment: Hex) =>
         chain.received.has(commitment) ? 10n ** 30n : 0n,
@@ -240,7 +245,14 @@ function fixture() {
         },
       },
     } as unknown as ConstructorParameters<typeof FrozenMetadataMigrationSource>[0])
-  const signConsent = vi.fn((hash: Hex) => privateKeyToAccount(field(123)).sign({ hash }))
+  const signRecordUpdate = vi.fn(async () => ({
+    r: field(1),
+    s: field(2),
+    challengeIndex: 23n,
+    typeIndex: 1n,
+    authenticatorData: field(3),
+    clientDataJSON: "{}",
+  }))
   const options = {
     client,
     wallet,
@@ -253,11 +265,10 @@ function fixture() {
     tokenService,
     bootstrap: { ...registered, railId: 1 },
     registered,
-    received,
-    swept,
     nameClaim: async () => ({ kind: "nameClaim" }),
     registrationKeyProof: () => ({} as never),
-    signConsent,
+    recordPasskey: passkey,
+    signRecordUpdate,
   }
   let raw: string | null = null
   const storage = {
@@ -266,17 +277,10 @@ function fixture() {
       raw = value
     },
   }
-  // The registration run funded from L1, which a frozen source never funds.
+  // The registration run: its source is this version, which holds nothing to move.
   const externalSource = {
     identity: "external",
     state: async () => "empty" as const,
-    prepare: async () => {
-      throw new Error("No source refund")
-    },
-    restore: async () => {
-      throw new Error("No source refund")
-    },
-    fund: async () => {},
     recoverRemaining: async () => {},
     remainingComplete: async () => true,
   }
@@ -304,7 +308,7 @@ function fixture() {
     candidates,
     sends,
     tokenService,
-    signConsent,
+    signRecordUpdate,
     readContract,
     wallet,
   }
@@ -322,7 +326,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     const plan = JSON.parse(await f.make({}).service.prepare())
     expect(plan).toMatchObject({ recoveryOnly: true, sourceState: "frozen" })
     expect(plan.sourceBatch).toBeUndefined()
-    expect(f.signConsent).not.toHaveBeenCalled()
+    expect(f.signRecordUpdate).not.toHaveBeenCalled()
   })
 
   it("proves every batch up front and sends each straight into the destination portal", async () => {
@@ -335,8 +339,8 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(f.controller.getSnapshot()?.error).toBeUndefined()
     expect(f.controller.getSnapshot()?.bootstrapTx).toBeUndefined()
     expect(f.runtime.build).toHaveBeenCalledTimes(2)
-    // No consent: a funds-only run updates no registration.
-    expect(f.signConsent).not.toHaveBeenCalled()
+    // No record update: a funds-only run updates no registration.
+    expect(f.signRecordUpdate).not.toHaveBeenCalled()
     expect(f.sends).toHaveLength(2)
     for (const [i, send] of f.sends.entries()) {
       // Each refund's L1 operation calls the subsidy, with no tip, and its deposit is announced.
@@ -355,15 +359,15 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect([...refunded].reduce((sum, id) => sum + amount(id), 0n)).toBe(quoted.movable)
   })
 
-  it("rejects a destination node mismatch before consent or source proving", async () => {
+  it("rejects a destination node mismatch before the record update or source proving", async () => {
     const f = fixture()
     const { service } = f.make({ external: true })
     f.wallet.node.getNodeInfo.mockResolvedValue({ rollupVersion: 50001 } as never)
     await expect(service.prepare()).rejects.toThrow("different destination rollup")
-    expect(f.signConsent).not.toHaveBeenCalled()
+    expect(f.signRecordUpdate).not.toHaveBeenCalled()
     expect(f.runtime.build).not.toHaveBeenCalled()
   })
-  it("rejects a changed registry before publishing a prepared registration update", async () => {
+  it("rejects a changed registry before publishing a prepared record update", async () => {
     const f = fixture()
     const { service } = f.make({ external: true })
     const plan = await service.prepare()

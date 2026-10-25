@@ -13,7 +13,6 @@ const chain = vi.hoisted(() => ({
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
-  readOrdinaryDepositFee: async () => 2n,
 }))
 vi.mock("../../src/services/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => chain.draws.shift() ?? { day: 1, nonce: ++chain.next },

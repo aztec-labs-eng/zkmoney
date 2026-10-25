@@ -242,8 +242,6 @@ describe("a frozen source on the migration route", () => {
     const f = fixture([note("medium")], 9n * TIP)
     const source = f.make()
     expect(source.fundsOnly).toBe(true)
-    await expect(source.prepare()).rejects.toThrow("moves only funds")
-    expect(await source.depositTerms()).toEqual({ fee: 0n, minimum: 9n * TIP })
     expect(await source.movable()).toBe(false)
     expect(
       await fixture([note("medium")], 8n * TIP)

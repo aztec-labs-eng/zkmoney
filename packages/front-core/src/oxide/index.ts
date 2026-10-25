@@ -37,7 +37,6 @@ export * from "./portalCapacityEligibility"
 export * from "./portalCapacityReference"
 export * from "./sipaProcessingReason"
 export * from "./sipaProcessingObserver"
-export * from "./metadataConsent"
 export * from "./metadataMigrationBinding"
 export * from "./resolverPayments"
 

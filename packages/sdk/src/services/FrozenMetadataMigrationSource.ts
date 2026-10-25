@@ -11,16 +11,19 @@ import type {
   FrozenRefundKind,
   MigrationFundingBatch,
   MigrationSavedOperation,
+  OxideEnvTuple,
 } from "@obsidion/core/types"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../oxide/address.js"
 import { provingProgress } from "@obsidion/proving-progress"
 import type {
   MetadataMigrationSource,
+  MetadataMigrationServiceOptions,
   MigrationSendGate,
   MigrationSourceQuote,
 } from "./MetadataMigrationService.js"
-import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
+import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
+import type { TokenService } from "./TokenService.js"
 import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
 import { ApprovalNeededError, MigrationHaltedError, StalePlanError } from "./metadataMigration.js"
@@ -30,6 +33,24 @@ import {
   migrationSipaCoordinates,
   type MigrationDestinationContext,
 } from "./migrationDeposit.js"
+
+/** What a migration source reads and pays on the destination, and where it keeps its batches. */
+export interface MetadataMigrationSourceOptions
+  extends Omit<MigrationDestinationContext, "node" | "recipient" | "recoveryAccount"> {
+  wallet: MetadataMigrationServiceOptions["wallet"]
+  account: ObsidionAccount
+  /** The registered OxideAccount; it recovers every migration SIPA. */
+  owner: Address
+  source: { tuple: OxideEnvTuple; tokenService: TokenService }
+  /** The destination token, which the source route must deliver to. */
+  tokenService: TokenService
+  registered: MetadataMigrationServiceOptions["registered"]
+  /** front-core owns persistence; the controller holds the account-scoped lock. */
+  batches: {
+    get(id: string): Promise<MigrationFundingBatch | undefined>
+    set(id: string, batch: MigrationFundingBatch): Promise<void>
+  }
+}
 
 export interface FrozenRefundCandidate {
   /** The portal refund nullifier. */
@@ -271,7 +292,7 @@ export function selectFrozenBatch(o: {
 const asksApproval = (kind?: FrozenRefundKind) => kind !== "escrow-note"
 
 type Options = Pick<
-  LiveMetadataMigrationSourceOptions,
+  MetadataMigrationSourceOptions,
   | "client"
   | "wallet"
   | "destination"
@@ -400,11 +421,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return least > 0n ? least : 1n
   }
 
-  /** A batch pays no deposit fee, and moves at least the subsidy's minimum. */
-  async depositTerms(): Promise<{ fee: bigint; minimum: bigint }> {
-    return { fee: 0n, minimum: await this.batchMinimum() }
-  }
-
   private destinationCap?: Promise<bigint>
 
   /**
@@ -512,13 +528,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     return batch as FrozenMigrationFundingBatch
   }
 
-  /** A frozen source never funds a SIPA: it moves only funds. */
-  async prepare(): Promise<never> {
-    throw new Error(
-      "A frozen source moves only funds through the migration executor; its batches cannot fund a SIPA",
-    )
-  }
-
   /**
    * The commitment a batch deposits under, re-derived from its coordinates. Throws `StalePlanError`
    * when the batch is not on the current route, and halts when its coordinates no longer derive it.
@@ -608,10 +617,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       to: this.route.sourcePortal,
       data: `0x${operation.calldata.toString("hex")}`,
     })
-  }
-
-  async fund(): Promise<void> {
-    /* The destination broadcast carries the signed refund. */
   }
 
   /** Every saved `remaining-N` still in play, in order; an abandoned one is skipped. */

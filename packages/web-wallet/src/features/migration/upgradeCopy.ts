@@ -6,8 +6,7 @@ import type { UpgradeStatus } from "./migrationDialog"
 export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   preparing: "Preparing your upgrade",
   broadcasting: "Sending your upgrade",
-  funding: "Waiting for funds to upgrade",
-  awaitingMessages: "Waiting for your first transfer to arrive",
+  awaitingMessages: "Updating your account",
   subscribing: "Setting up your account on the new version",
   recovering: "Sending your remaining funds",
   arriving: "Your funds are on their way",
@@ -39,11 +38,13 @@ export function upgradeStopText(record: MetadataMigrationRecord): string {
   return "Your upgrade couldn't finish a step. Continue to try again."
 }
 
-/** The dialog's button for a saved run: what continuing does next. */
-export function continueLabel(record: MetadataMigrationRecord): string {
+/** The dialog's button for a saved run: what continuing does next, counting the upgrade's `approvals`. */
+export function continueLabel(
+  record: MetadataMigrationRecord,
+  approvals = record.approvals,
+): string {
   if (record.phase === "needsAttention" && (record.halt || (record.stale && published(record))))
     return "Try again"
-  const approvals = record.approvals
   if (approvals && approvals.approved < approvals.total)
     return `Continue approving (${approvals.approved + 1} of ${approvals.total})`
   if (record.phase === "needsApproval") return "Approve and continue"
@@ -71,27 +72,6 @@ export const offerCopy = {
   lead: "Upgrade to send and receive faster. It takes about 40 minutes, and your balance stays safe.",
   /** A destination without the metadata flow moves a live balance whole. */
   liveLead: "Upgrade to send and receive faster. Your balance stays safe.",
-}
-
-/**
- * The sheet when nothing on an old version can pay for the upgrade, so a deposit funds it (Figma
- * 12725:50430). `minimum` is the least to send, once read.
- */
-export const depositToUpgradeCopy = {
-  bannerTitle: "Upgrade to keep your tag",
-  title: "Deposit to keep your tag",
-  lead: (minimum?: string) =>
-    `Your balance is too low to cover the network fee. ${
-      minimum ? `Deposit at least ${minimum}` : "Deposit funds"
-    } and the upgrade runs on its own.`,
-  /** When only the tag needs a deposit: the old-version funds move without one. */
-  fundsLead: (minimum?: string) =>
-    `${minimum ? `Deposit at least ${minimum} in DAI` : "Deposit DAI"} to keep your tag.`,
-  fees: "Network fees",
-  tip: "The upgrade works as a deposit, and every deposit pays a small network fee that comes out of what you send.",
-  button: "Deposit funds & upgrade",
-  depositTitle: "Deposit to upgrade",
-  creating: "Just a moment, we're making your address private.",
 }
 
 export const keepOpenCopy = {
@@ -132,9 +112,7 @@ export function upgradeBannerCopy(
     case "offered":
       // actionGate.ts blocks every action while an upgrade is offered.
       return {
-        title: status.external
-          ? depositToUpgradeCopy.bannerTitle
-          : "Upgrade to keep using zk.money",
+        title: "Upgrade to keep using zk.money",
         body: "A better wallet with quicker transactions.",
         cta: "Upgrade now",
       }

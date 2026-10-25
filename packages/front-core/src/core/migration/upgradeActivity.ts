@@ -6,7 +6,6 @@ import {
   isSettledSipaPhase,
   type SIPADepositRecord,
 } from "../services/deposits/SIPADepositStore"
-import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 import { logger } from "src/utils/logger"
 
 /** One refund batch of an upgrade, as activity shows it. */
@@ -14,11 +13,7 @@ export interface UpgradeBatchItem {
   /** The run's record key. */
   run: string
   id: string
-  /**
-   * Identifies where the batch's arrival is logged:
-   * - For frozen batches, this is the direct-deposit record key.
-   * - For live batches, this refers to the SIPA record.
-   */
+  /** Where the batch's arrival is logged: its direct-deposit record key. */
   recipient: string
   /**
    * Set when the migration executor deposits the refund straight into the destination portal:
@@ -76,7 +71,7 @@ const RUNS_KEY = "metadata-migration/runs"
 /**
  * The upgrade runs this account started and their refund batches, for activity. The batches are the
  * run's own records, so this reads them and never tracks anything itself; a migration session
- * reports each write through `changed`. A live source withdraws rather than refunds: not listed.
+ * reports each write through `changed`.
  */
 export class UpgradeActivity {
   private static instances = new WeakMap<object, UpgradeActivity>()
@@ -141,7 +136,7 @@ export class UpgradeActivity {
     return this.cached
   }
 
-  /** Every deposit address a run's batches pay, lowercase, a live source's included. */
+  /** Every deposit address a run's batches pay, lowercase. */
   recipients(): ReadonlySet<string> {
     return this.cachedRecipients
   }
@@ -175,17 +170,16 @@ export class UpgradeActivity {
     }
   }
 
-  /** A refund batch: a live source's withdrawals carry no selection, so only their address counts. */
+  /** A refund batch, with its selection. */
   private async batch(
     run: string,
     id: string,
     recipients: Set<string>,
-    live = false,
   ): Promise<MigrationFundingBatch | undefined> {
     const raw = await this.storage.getItem(`${run}/source/${id}`)
     const batch = raw ? (JSON.parse(raw) as MigrationFundingBatch) : undefined
     if (batch) recipients.add(batchRecipient(batch).toLowerCase())
-    return batch?.sourceSelection || (live && batch) ? batch : undefined
+    return batch?.sourceSelection ? batch : undefined
   }
 
   /**
@@ -201,13 +195,6 @@ export class UpgradeActivity {
     const out: UpgradeBatchItem[] = []
     const recipients = new Set<string>()
     for (const run of await this.runs()) {
-      // A live source's batches are its plan's `sourceBatch`, then `remaining`, `remaining-1`, …:
-      // only their addresses count. A frozen source's plan has no `sourceBatch`.
-      const raw = await this.storage.getItem(run)
-      const record = raw ? (JSON.parse(raw) as Pick<MetadataMigrationRecord, "plan">) : undefined
-      const plan = record?.plan ? (JSON.parse(record.plan) as { sourceBatch?: string }) : undefined
-      if (plan?.sourceBatch) await this.batch(run, plan.sourceBatch, recipients, true)
-      for (let index = 0; await this.batch(run, liveId(index), recipients, true); index++);
       for (let index = 0; ; index++) {
         const id = `remaining-${index}`
         const batch = await this.batch(run, id, recipients)
@@ -247,5 +234,3 @@ function item(run: string, id: string, batch: MigrationFundingBatch) {
     startTime: batch.sentAt ?? batch.createdAt ?? 0,
   }
 }
-
-const liveId = (index: number) => (index === 0 ? "remaining" : `remaining-${index}`)

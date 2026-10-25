@@ -64,7 +64,6 @@ function steps(
     ready: async () => {},
     observe: async () => observe(),
     broadcast: never("broadcast"),
-    fund: never("fund"),
     subscribe: never("subscribe"),
     recoverRemaining: never("recoverRemaining"),
     ...patch,
@@ -112,7 +111,7 @@ describe("an upgrade on the real proving gate", () => {
             events.push("funds prepared")
             return "funds-plan"
           },
-          recoverRemaining: async (_plan, _published, _signal, gate) => {
+          recoverRemaining: async (_plan, _signal, gate) => {
             // Every batch is sent: a later pass has nothing to send.
             if (fundsSent) return
             await gate!(async (operationId) => {

@@ -21,7 +21,6 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import {
   getFeeTokenBridgeTuple,
@@ -34,8 +33,6 @@ import { getActiveCredentialId, getActiveStorageId } from "../../platform/storag
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../onboarding/rails"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
@@ -171,30 +168,6 @@ export async function createWebMetadataMigration(params: {
         { strict: true },
       )
     },
-    // Seeded exactly like a registration address (registrationDepositSeed.ts): the rail's known-
-    // address scan picks it up and claims its sweep from then on, same as any other tracked SIPA.
-    seedFunding: async (sipa, resolution) => {
-      checkSession()
-      const deposits = SIPADepositStore.get(webStorage)
-      await deposits.load()
-      if (deposits.get(sipa)) return
-      await deposits.upsert(
-        sipa,
-        { phase: "broadcast" },
-        {
-          recipientL2Address: params.account.getAddress().toString(),
-          messageSecret: resolution.messageSecret.toString(),
-          recipientHash: resolution.recipientHash.toString(),
-          recoveryAddress: "",
-          l1ChainId: Number(params.current.chainId),
-          amount: "0",
-          tokenSymbol: WALLET_TOKEN_SYMBOL,
-          startTime: Date.now(),
-          tokenAddress: params.current.token as Address,
-          intent: "metadata",
-        },
-      )
-    },
     storage: {
       getItem: async (key) => {
         checkSession()
@@ -256,13 +229,6 @@ export async function createWebMetadataMigration(params: {
         return {
           identity: "no-source-deployment",
           state: async () => "empty" as const,
-          prepare: async () => {
-            throw new Error("This upgrade requires external funding")
-          },
-          restore: async () => {
-            throw new Error("This upgrade has no source refund")
-          },
-          fund: async () => {},
           recoverRemaining: async () => {},
           remainingComplete: async () => true,
         }
@@ -289,16 +255,6 @@ export async function createWebMetadataMigration(params: {
             masterSecret: keys.secretKey,
             rows: await paylinkRows(),
           }),
-        sourceSponsor: () =>
-          claimSponsorContext(
-            {
-              wallet: params.wallet,
-              account: params.account,
-              contractService: params.contractService,
-            },
-            RAIL_REGISTERED,
-            { tuple: params.historic },
-          ),
       })
     },
   })
