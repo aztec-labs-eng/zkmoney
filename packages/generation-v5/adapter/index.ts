@@ -13,10 +13,13 @@ import {
   deploymentScanRange,
   deriveRefundableSipaSources,
   markPaylinkMigrated,
+  readSkyFactoryPortals,
   rebuildPaylinks,
   rebuildWithdrawals,
+  SavingsMoveStorage,
   savingsRoute,
   setActiveNetworkId,
+  settleSavingsMoves,
   SIPADepositStore,
   syncSipaDeposits,
   TransactionStorage,
@@ -424,6 +427,49 @@ function session(o: {
           if (missed) throw new Error(`The source withdrawal ${record.l2TxHash} could not be read`)
         }
 
+        // v5's Savings pass over those burns. Its claim is a `store_deposit` simulation.
+        const byPortal = new Map(
+          (scan.deployments ?? [tuple]).map((t) => [t.portal.toLowerCase(), t]),
+        )
+        const claimers = new Map<string, Promise<TokenService>>()
+        const destination = (t: OxideEnvTuple) => ({
+          portal: t.portal as Address,
+          token: t.token as Address,
+          fromBlock: BigInt(t.deployedAtBlock ?? 0),
+          claimer: () => {
+            if (!claimers.has(t.l2Token))
+              claimers.set(
+                t.l2Token,
+                TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(t.l2Token)),
+              )
+            return claimers.get(t.l2Token)!
+          },
+        })
+        const moves = fresh(SavingsMoveStorage, storage)
+        await settleSavingsMoves(
+          moves,
+          {
+            publicClient: client,
+            masterSecret: o.masterSecret,
+            recipient: account.getAddress(),
+            // ponytail: every rebuilt move names its factory, so `destinationFor` decides.
+            main: destination(tuple),
+            savings: destination(tuple),
+            destinationFor: async (move) => {
+              const portals = await readSkyFactoryPortals(client, move.factory)
+              const portal = move.direction === "in" ? portals.sUsdsPortal : portals.daiPortal
+              const target = byPortal.get(portal.toLowerCase())
+              if (!target) throw new Error(`No source deployment at the move's portal ${portal}`)
+              return destination(target)
+            },
+          },
+          withdrawals.list(),
+        )
+        // The pass logs a failed search and moves on; a refused claim leaves the move unclaimed.
+        for (const move of moves.list())
+          if (move.lastCheck?.message.startsWith("search failed"))
+            throw new Error(`The source Savings move ${move.escrow} could not be read`)
+
         const depositToken = { ...token, address: tuple.token as Address }
         // The sync logs a failed node read and moves on: a failed spent-deposit lookup leaves a
         // claimed deposit unsettled here, so any one is a short read.
@@ -446,6 +492,9 @@ function session(o: {
             publicClient: client,
             node: depositNode as never,
             wallet,
+            // A stored deposit has no nullifier until it is spent; only its claim, a simulation,
+            // reads it as claimed.
+            tokenService,
             store: deposits,
             tuple,
             recipient: account.getAddress(),
