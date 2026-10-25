@@ -146,6 +146,7 @@ export const withdrawChoiceCopy = {
   why: "zk.money sends the transaction, so nothing on Ethereum ties the address to you. Your wallet signs its own, so it shows in that wallet's history.",
   continue: "Continue",
   upgrade: "Upgrade now instead",
+  back: "Back",
 }
 
 /** Figma W3 392:2145 / 424:1964. */
