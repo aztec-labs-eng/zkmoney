@@ -71,6 +71,12 @@ store() {
   rm -rf "${tmp:?}" "${dest:?}/${tmp##*/}"
 }
 
+# Before the contracts: build_contracts.sh ends by building oxide-build, which runs forge.
+FK=$(forge_key)
+if [ ! -f "$OXIDE_L1_DIST/.vendor-sha" ] && restore oxide-forge "$FK" "$OXIDE_L1_DIST"; then
+  step "oxide forge artifacts: cache hit $FK"
+fi
+
 # Compiled Noir packages, cached per package under CI's keys, so only changed packages compile.
 if [ "$CACHE_ROOT" = off ]; then
   step "contract artifacts: compiling"
@@ -97,11 +103,6 @@ else
         --out packages/core/src/constants/index.ts --circuit "$c"
     done
   fi
-fi
-
-FK=$(forge_key)
-if [ ! -f "$OXIDE_L1_DIST/.vendor-sha" ] && restore oxide-forge "$FK" "$OXIDE_L1_DIST"; then
-  step "oxide forge artifacts: cache hit $FK"
 fi
 
 for t in "${TARGETS[@]}"; do
