@@ -88,6 +88,14 @@
   );
   box-shadow: 0 4px 26.6px 5px rgba(153, 7, 255, 0.1);
 }
+/* iOS Safari ignores the banner's rounded overflow clip for the filtered badge, but honors a clip-path. The
+   clip-path sits here, not on the banner, so the banner keeps its glow. 11px is the radius inside the 1px border. */
+.ww-banner--upgrade .ww-banner__badge {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 round calc(var(--radius-12) - 1px));
+  pointer-events: none;
+}
 /* Figma crops the image to 141% of a 119×122 box at left -30px, so the star fills it. */
 .ww-shell .ww-banner--upgrade img {
   position: absolute;
