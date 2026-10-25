@@ -544,17 +544,19 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                         </Route>
                                         <Route element={<ClaimPendingGate />}>
                                           <Route path="contacts" element={<ContactsScreen />} />
-                                          <Route
-                                            path={REQUESTS_PATH}
-                                            element={<RequestsScreen />}
-                                          />
+                                          <Route element={<ActionGate action="requests" />}>
+                                            <Route
+                                              path={REQUESTS_PATH}
+                                              element={<RequestsScreen />}
+                                            />
+                                            <Route
+                                              path={NON_CONTACT_REQUESTS_PATH}
+                                              element={<NonContactRequestsScreen />}
+                                            />
+                                          </Route>
                                           <Route
                                             path="connect"
                                             element={<ConnectReceiveScreen />}
-                                          />
-                                          <Route
-                                            path={NON_CONTACT_REQUESTS_PATH}
-                                            element={<NonContactRequestsScreen />}
                                           />
                                           <Route
                                             path="contacts/:idOrTag"

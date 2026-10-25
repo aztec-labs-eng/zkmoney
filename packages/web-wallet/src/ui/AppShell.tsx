@@ -93,6 +93,7 @@ const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw
 const NAV_ACTIONS: Record<string, WalletAction> = {
   "/deposit": "deposit",
   "/send": "send",
+  [REQUESTS_PATH]: "requests",
   "/withdraw": "withdraw",
 }
 
