@@ -1496,6 +1496,58 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     expect(text).toContain(passkeyTimes(1))
   })
 
+  it("is done only once the sUSDS run lands after the DAI run", async () => {
+    h.railPending = false
+    const daiPortal = (dai.tuple as { portal: string }).portal
+    sessions({ daiMovable: 100n * DAI, registration: false, executor: [SUSDS_PORTAL, daiPortal] })
+    h.keyFor = (portal) => `migration-test/${portal.toLowerCase()}`
+    const records = new Map<string, string>()
+    const read = webStorage.getItem.bind(webStorage)
+    const saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) => records.get(key) ?? read(key))
+    let land!: () => void
+    const landed = new Promise<void>((resolve) => (land = resolve))
+    try {
+      probe([susds, dai])
+      h.runMetadata.mockImplementation(async (controller: Controller, options: Options) => {
+        const portal = controller.historic.portal
+        const save = (phase: string) => {
+          records.set(`migration-test/${portal}`, JSON.stringify({ plan: "signed", phase }))
+          return { plan: "signed", phase }
+        }
+        if (options.prepareOnly) return save("broadcasting")
+        if (!options.observeOnly) {
+          // A sent source holds nothing more on its old version, which stays listed.
+          h.probe.mockResolvedValue({
+            current,
+            historic: [susds.tuple, dai.tuple],
+            destinations: new Map([
+              [SUSDS_PORTAL.toLowerCase(), { tuple: savings, symbol: "sUSDS" }],
+            ]),
+            residuals: [],
+            pendingWithdrawals: 0,
+          })
+          return save("arriving")
+        }
+        if (portal === SUSDS_PORTAL) await Promise.race([landed, untilAborted(options.signal)])
+        return options.signal.aborted ? save("arriving") : save("done")
+      })
+      await render()
+      await startUpgrade()
+      await act(async () => vi.advanceTimersByTimeAsync(50))
+
+      expect(upgradeStatus().state).toBe("running")
+      expect(detectedModal()?.textContent).not.toContain("You're on the new zk.money")
+
+      await act(async () => land())
+      await act(async () => vi.advanceTimersByTimeAsync(50))
+      expect(detectedModal()?.textContent).toContain("You're on the new zk.money")
+    } finally {
+      saved.mockRestore()
+    }
+  })
+
   describe("a DAI source through its own migration executor", () => {
     const daiPortal = (dai.tuple as { portal: string }).portal
     const daiFunds = { ...dai, sweptDeposits: 0, balance: 10n * DAI }

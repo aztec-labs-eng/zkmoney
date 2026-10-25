@@ -547,6 +547,50 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         expect(shown()).toMatchObject([{ id: `migration-run:${RUN}`, pending: true }])
       })
 
+      describe("beside a Savings run", () => {
+        const SAVINGS_RUN = "metadata-migration/0xsavings/0xoldsavings/0xaccount"
+        const savingsBatch = (state: "planned" | "sent" | "received"): ActivityItem => {
+          const item = batch("remaining-0", SECOND, state) as { batch: UpgradeBatchItem }
+          return { kind: "upgrade.batch", batch: { ...item.batch, run: SAVINGS_RUN } }
+        }
+        const mainLanded = [
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+        ]
+
+        it.each(["planned", "sent"] as const)(
+          "reports no completion while the Savings run is %s",
+          async (state) => {
+            producer.start()
+            feed.emit([...mainLanded, savingsBatch(state)])
+            await producer.flush()
+            expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
+          },
+        )
+
+        it("reports both runs once the Savings run lands too", async () => {
+          producer.start()
+          feed.emit([...mainLanded, savingsBatch("sent")])
+          await producer.flush()
+          feed.emit([
+            ...mainLanded,
+            savingsBatch("received"),
+            sipaDeposit({ sipaAddress: SECOND, phase: "claimed", endTime: 1_300 }),
+          ])
+          await producer.flush()
+          expect(
+            shown()
+              .filter((e) => e.title === "Upgrade complete")
+              .map((e) => e.id),
+          ).toEqual(
+            expect.arrayContaining([
+              `migration-run:${RUN}:done:1`,
+              `migration-run:${SAVINGS_RUN}:done:1`,
+            ]),
+          )
+        })
+      })
+
       it("reports no completion for a run whose deposit was recovered to Ethereum", async () => {
         producer.start()
         feed.emit([
