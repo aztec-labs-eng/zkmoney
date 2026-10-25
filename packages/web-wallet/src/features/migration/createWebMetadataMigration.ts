@@ -254,6 +254,7 @@ export async function createWebMetadataMigration(params: {
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,
+        withdrawal: params.withdrawal,
         tipRecipient: params.tipRecipient,
         escrows: async () =>
           sourceFrozenEscrows({
