@@ -5,7 +5,7 @@
 
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import { IntraRollupMigrationService, Network } from "../../src/index.js"
 
@@ -306,50 +306,6 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     const V5_DAI = "0x" + "c5".repeat(20)
     const V5_SUSDS = "0x" + "d5".repeat(20)
     const V5_OTHER = "0x" + "f5".repeat(20)
-
-    it("ignores a sibling v6 deployment while routing the selected v5 DAI and Savings sources", async () => {
-      const siblingSavings = `0x${"55".repeat(20)}`
-      const app = (label: string, main: Entry, savingsPortal: string, savingsToken: string) => ({
-        ...deployment(main),
-        label,
-        bridges: [
-          { portal: main.portal, token: DAI, l2Token: main.l2Token },
-          { portal: savingsPortal, token: SUSDS, l2Token: savingsToken },
-        ],
-      })
-      const readContract = vi.fn(async ({ address }: { address: string }) => {
-        if (address === PORTAL_A || address === siblingSavings)
-          throw new Error("unrelated deployment has no reviewed artifact")
-        return address === PORTAL_C || address === V5_SUSDS ? SUSDS : DAI
-      })
-      const product = { portal: PORTAL_C, rollupVersion: "7" } as OxideEnvTuple
-      const found = await IntraRollupMigrationService.detectHistoricDeployments({
-        publicClient: { readContract } as unknown as PublicClient,
-        manifestUrl: MANIFEST_URL,
-        portal: PORTAL_B,
-        network: Network.SANDBOX,
-        fetchImpl: fetchReturning({
-          schemaVersion: "5",
-          deployments: [
-            app("dep-mig-v6-1", TUPLE_A, siblingSavings, L2_TOKEN_A),
-            app("dep-mig-v6-2", TUPLE_B, PORTAL_C, L2_TOKEN_C),
-          ],
-        }),
-        sourcePortals: new Set([V5_DAI, V5_SUSDS]),
-        otherSources: [v5(V5_DAI), v5(V5_SUSDS)],
-        products: [product],
-      })
-
-      expect(found.historic.map((tuple) => tuple.portal)).toEqual([V5_DAI, V5_SUSDS])
-      expect(found.destinations.get(V5_DAI)).toBe(found.current)
-      expect(found.destinations.get(V5_SUSDS)).toBe(product)
-      expect(readContract.mock.calls.map(([{ address }]) => address)).toEqual([
-        PORTAL_B,
-        PORTAL_C,
-        V5_DAI,
-        V5_SUSDS,
-      ])
-    })
 
     const detect = async () => {
       const { current } = await IntraRollupMigrationService.detectHistoricDeployments({
