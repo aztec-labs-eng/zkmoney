@@ -120,7 +120,6 @@ import { CancelRequestLinkModal } from "../../features/requests/CancelRequestLin
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
 import { UpgradeBatchDetailModal } from "./UpgradeBatchDetailModal"
 import { UpgradeRunDetailModal } from "./UpgradeRunDetailModal"
-import { useSheetReturn } from "./useSheetReturn"
 import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
 import {
   SavingsMoveRow,
@@ -752,6 +751,8 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [upgradeDetailId, setUpgradeDetailId] = useState<string | null>(null)
   const [upgradeRunId, setUpgradeRunId] = useState<string | null>(null)
+  // The upgrade whose sheet opened the transfer detail on screen, which Back returns to.
+  const [upgradeBackRun, setUpgradeBackRun] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
@@ -966,6 +967,7 @@ export function useActivityEntries(): ActivityEntriesState {
     const offer = depositDetailOffer(record, processing)
     if (!offer) return
     setDepositDetailId(null)
+    setUpgradeBackRun(null)
     setExit({
       kind: "deposit",
       record,
@@ -1052,8 +1054,14 @@ export function useActivityEntries(): ActivityEntriesState {
   const upgradeRuns = upgradeRunsOf(items)
   const upgradeArrivals = upgradeRecipients(items)
   const upgradeRunDetail = upgradeRuns.find((run) => run.run === upgradeRunId) ?? null
-  // A transfer's detail goes back to the upgrade sheet that opened it.
-  const upgradeLeg = useSheetReturn([depositDetailId, upgradeDetailId], setUpgradeRunId)
+  const upgradeBack = (close: () => void) =>
+    upgradeBackRun
+      ? () => {
+          close()
+          setUpgradeBackRun(null)
+          setUpgradeRunId(upgradeBackRun)
+        }
+      : undefined
   const openUpgradeRun = routerState?.openUpgradeRun
   useEffect(() => {
     if (!openUpgradeRun || !upgradeRuns.some((run) => run.run === openUpgradeRun)) return
@@ -1523,8 +1531,11 @@ export function useActivityEntries(): ActivityEntriesState {
         {upgradeDetail && (
           <UpgradeBatchDetailModal
             batch={upgradeDetail}
-            onBack={upgradeLeg.back(upgradeDetailId, () => setUpgradeDetailId(null))}
-            onClose={() => setUpgradeDetailId(null)}
+            onBack={upgradeBack(() => setUpgradeDetailId(null))}
+            onClose={() => {
+              setUpgradeDetailId(null)
+              setUpgradeBackRun(null)
+            }}
           />
         )}
         {upgradeRunDetail && (
@@ -1533,14 +1544,13 @@ export function useActivityEntries(): ActivityEntriesState {
             pricing={upgradePricing}
             onViewDeposit={(deposit) => {
               setUpgradeRunId(null)
-              upgradeLeg.open(upgradeRunDetail.run, deposit.sipaAddress)
+              setUpgradeBackRun(upgradeRunDetail.run)
               setDepositDetailId(deposit.sipaAddress)
             }}
             onViewBatch={(batch) => {
-              const detail = `${batch.run}/${batch.id}`
               setUpgradeRunId(null)
-              upgradeLeg.open(upgradeRunDetail.run, detail)
-              setUpgradeDetailId(detail)
+              setUpgradeBackRun(upgradeRunDetail.run)
+              setUpgradeDetailId(`${batch.run}/${batch.id}`)
             }}
             onClose={() => setUpgradeRunId(null)}
           />
@@ -1578,8 +1588,11 @@ export function useActivityEntries(): ActivityEntriesState {
                 : undefined
             }
             notice={notice?.text}
-            onBack={upgradeLeg.back(depositDetailId, () => setDepositDetailId(null))}
-            onClose={() => setDepositDetailId(null)}
+            onBack={upgradeBack(() => setDepositDetailId(null))}
+            onClose={() => {
+              setDepositDetailId(null)
+              setUpgradeBackRun(null)
+            }}
           />
         )}
         {exit?.kind === "deposit" && (
