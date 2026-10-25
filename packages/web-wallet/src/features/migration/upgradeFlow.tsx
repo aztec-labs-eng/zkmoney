@@ -311,19 +311,20 @@ export function UpgradePreparing(props: {
       }
       footer={<FooterNote>When this finishes it is safe to close the app.</FooterNote>}
       overlay={
-        ask ? (
-          <ApprovalSheet
-            number={ask.number}
-            total={ask.total}
-            onSign={props.onSign}
-            onCancel={props.onCancelSign}
+        // Back asks first. "Stay and finish" shows the pending approval again.
+        props.leaving ? (
+          <LeaveSheet
+            body="Your upgrade will start over. Nothing has moved and your balance is safe. Starting again takes about 5 minutes."
+            onStay={props.onStay!}
+            onLeave={props.onLeave!}
           />
         ) : (
-          props.leaving && (
-            <LeaveSheet
-              body="Your upgrade will start over. Nothing has moved and your balance is safe. Starting again takes about 5 minutes."
-              onStay={props.onStay!}
-              onLeave={props.onLeave!}
+          ask && (
+            <ApprovalSheet
+              number={ask.number}
+              total={ask.total}
+              onSign={props.onSign}
+              onCancel={props.onCancelSign}
             />
           )
         )

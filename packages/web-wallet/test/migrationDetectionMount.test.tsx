@@ -2249,18 +2249,27 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(h.runMetadata.mock.calls.at(-1)![1].signal.aborted).toBe(false)
   })
 
-  it("asks before Back leaves 3, and Leave anyway stops the run", async () => {
+  it("asks before Back leaves 3, over a pending approval, and Leave anyway stops the run", async () => {
     let signal!: AbortSignal
-    h.runMetadata.mockImplementationOnce((_c: unknown, o: { signal: AbortSignal }) => {
-      signal = o.signal
-      return untilAborted(o.signal)
-    })
+    h.runMetadata.mockImplementationOnce(
+      async (
+        _c: unknown,
+        o: { signal: AbortSignal; beforeApproval?: (a: number, t: number) => Promise<void> },
+      ) => {
+        signal = o.signal
+        await o.beforeApproval?.(0, 2)
+        await o.beforeApproval?.(1, 2)
+        return untilAborted(o.signal)
+      },
+    )
     await move()
-    expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
+    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
     await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
     expect(detectedModal()?.textContent).toContain("Leave now?")
+    expect(detectedModal()?.textContent).not.toContain("APPROVAL 2 OF 2")
     await act(async () => button("Stay and finish")!.click())
     expect(detectedModal()?.textContent).not.toContain("Leave now?")
+    expect(detectedModal()?.textContent).toContain("APPROVAL 2 OF 2")
     expect(signal.aborted).toBe(false)
     await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
     await act(async () => button("Leave anyway")!.click())
