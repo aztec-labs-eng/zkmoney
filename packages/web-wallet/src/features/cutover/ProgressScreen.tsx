@@ -40,7 +40,6 @@ export function ProgressScreen({
   footer,
   action,
   notify: notifyAsked,
-  onBack,
   overlay,
   testId,
 }: {
@@ -59,7 +58,6 @@ export function ProgressScreen({
   action?: { label: string; onClick: () => void; testId?: string }
   /** Offers "Notify me when ready": a button on phones, a quiet line on desktop. */
   notify?: boolean
-  onBack?: () => void
   /** A sheet over the page. */
   overlay?: ReactNode
   testId?: string
@@ -72,7 +70,6 @@ export function ProgressScreen({
     <>
       <CutoverPage
         account={account}
-        onBack={onBack}
         testId={testId}
         center
         footer={

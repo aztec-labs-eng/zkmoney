@@ -38,8 +38,7 @@ export const moveFundsCopy = {
           ] as const,
         ]
       : []),
-    // Not the Figma's "while proving completes": this tab also sends each batch.
-    ["Keep zk.money open", "About 3 min, until your funds are sent"],
+    ["Keep zk.money open", "About 3 min while proving completes"],
     ["Upgrade completes", "About 2 min, safe to close the app"],
   ],
   button: "Confirm with passkey",
@@ -78,10 +77,6 @@ export const upgradingCopy = {
   notify: "Notify me when ready",
   notified: "We'll notify you",
   doneNotice: "Your upgrade is complete.",
-  // Not in the Figma: once proving is done the upgrade runs under Home, which opens this page.
-  sending: { title: "Keep zk.money open", body: "Closing the app now pauses the upgrade." },
-  homeFooter: "Home shows its progress until it is done.",
-  toWallet: "Go to wallet",
   done: "Done",
   inProgress: (minutes: number) => `In progress · about ${minutes} min`,
   left: (minutes: number) => `About ${minutes} min left`,
