@@ -7,6 +7,7 @@ import {
   Banner,
   FooterNote,
   glyphs,
+  LeaveSheet,
   PasskeySheet,
   Primary,
   ProgressRing,
@@ -280,6 +281,10 @@ export function UpgradePreparing(props: {
   waitReason?: string
   onSign: () => void
   onCancelSign: () => void
+  /** 3b: the user pressed Back. */
+  leaving?: boolean
+  onStay?: () => void
+  onLeave?: () => void
 }) {
   const elapsed = useElapsed()
   const { approvals, ask } = props
@@ -306,13 +311,21 @@ export function UpgradePreparing(props: {
       }
       footer={<FooterNote>When this finishes it is safe to close the app.</FooterNote>}
       overlay={
-        ask && (
+        ask ? (
           <ApprovalSheet
             number={ask.number}
             total={ask.total}
             onSign={props.onSign}
             onCancel={props.onCancelSign}
           />
+        ) : (
+          props.leaving && (
+            <LeaveSheet
+              body="Your upgrade will start over. Nothing has moved and your balance is safe. Starting again takes about 5 minutes."
+              onStay={props.onStay!}
+              onLeave={props.onLeave!}
+            />
+          )
         )
       }
     />

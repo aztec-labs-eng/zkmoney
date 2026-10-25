@@ -1,5 +1,5 @@
 /** The old-version Withdraw's full-screen frame and the Figma pieces its steps share. */
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { getAddress, type Address } from "viem"
 import { GradientInitialAvatar, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrandLockup } from "../../ui/BrandLockup"
@@ -221,6 +221,54 @@ export function PasskeySheet(props: {
       </div>
     </div>
   )
+}
+
+/** Shown on Back while leaving would restart the work (Figma 3b). */
+export function LeaveSheet(props: { body: string; onStay: () => void; onLeave: () => void }) {
+  return (
+    <div className="ww-wf__scrim" role="dialog" aria-modal aria-label="Leave now?">
+      <div className="ww-wf__sheet">
+        <span className="ww-wf__handle" aria-hidden />
+        <div className="ww-wf__intro" data-hero>
+          <div className="ww-wf__hero" data-tone="warn">
+            <div className="ww-wf__glyph">
+              <img src={triangleWarn} alt="" width={28} height={28} />
+            </div>
+          </div>
+          <div className="ww-wf__header">
+            <h2 className="ww-wf__title">Leave now?</h2>
+            <p className="ww-wf__lead">{props.body}</p>
+          </div>
+        </div>
+        <div className="ww-wf__actions">
+          <Primary title="Stay and finish" onClick={props.onStay} />
+          <Tertiary onClick={props.onLeave}>Leave anyway</Tertiary>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * While `active`, the browser's Back stays on this page and calls `onBack`. Closing the tab is
+ * the browser's own prompt's.
+ */
+export function useBackGuard(active: boolean, onBack: () => void): void {
+  const back = useRef(onBack)
+  back.current = onBack
+  useEffect(() => {
+    if (!active) return
+    history.pushState(history.state, "")
+    const onPop = () => {
+      history.pushState(history.state, "")
+      back.current()
+    }
+    window.addEventListener("popstate", onPop)
+    return () => {
+      window.removeEventListener("popstate", onPop)
+      history.back()
+    }
+  }, [active])
 }
 
 /** The address in groups of four, its first and last groups marked, for the user to check. */

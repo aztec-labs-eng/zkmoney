@@ -2249,6 +2249,26 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(h.runMetadata.mock.calls.at(-1)![1].signal.aborted).toBe(false)
   })
 
+  it("asks before Back leaves 3, and Leave anyway stops the run", async () => {
+    let signal!: AbortSignal
+    h.runMetadata.mockImplementationOnce((_c: unknown, o: { signal: AbortSignal }) => {
+      signal = o.signal
+      return untilAborted(o.signal)
+    })
+    await move()
+    expect(detectedModal()?.textContent).toContain("Preparing your upgrade")
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    expect(detectedModal()?.textContent).toContain("Leave now?")
+    await act(async () => button("Stay and finish")!.click())
+    expect(detectedModal()?.textContent).not.toContain("Leave now?")
+    expect(signal.aborted).toBe(false)
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
+    await act(async () => button("Leave anyway")!.click())
+    expect(signal.aborted).toBe(true)
+    expect(detectedModal()).toBeNull()
+    expect(showReportableError).not.toHaveBeenCalled()
+  })
+
   it("hands the run to the bell once everything is approved, and keeps it running", async () => {
     let signal!: AbortSignal
     h.runMetadata.mockImplementationOnce(
