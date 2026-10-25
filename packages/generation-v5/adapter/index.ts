@@ -127,6 +127,14 @@ export const accountAddress: SourceGenerationModule["accountAddress"] = async (o
 
 const hexBuffer = (hex: string) => Buffer.from(hex.replace(/^0x/, ""), "hex")
 
+// v5's stores stamp each record with the bundle's one active network, so histories take turns.
+let historyTurn: Promise<unknown> = Promise.resolve()
+function takeTurn<T>(run: () => Promise<T>): Promise<T> {
+  const turn = historyTurn.then(run)
+  historyTurn = turn.catch(() => {})
+  return turn
+}
+
 /** A store of the source wallet's own over `arg`, beside any the bundle already holds. */
 const fresh = <T, A>(store: { prototype: T }, arg: A): T =>
   new (store as unknown as new (arg: A) => T)(arg)
@@ -234,116 +242,154 @@ function session(o: {
     address: account.getAddress().toString(),
     rollupAddress: o.rollupAddress,
 
-    // v5's own sync, each part as the v5 wallet runs it on boot, over one store of its own.
-    async history(scan) {
-      const { tuple } = scan
-      const tokenService = await prepareSipaScan(scan)
-      setActiveNetworkId(o.rollupAddress)
-      const items = new Map<string, string>()
-      const storage: IStorageAdapter = {
-        getItem: async (key) => items.get(key) ?? null,
-        setItem: async (key, value) => void items.set(key, value),
-        removeItem: async (key) => void items.delete(key),
-        clear: async () => items.clear(),
-      }
-      const transactions = fresh(TransactionStorage, storage)
-      const withdrawals = fresh(WithdrawalStorage, storage)
-      const deposits = fresh(SIPADepositStore, storage)
-      const accountAddress = account.getAddress().toString()
-      const contractService = ContractService.getInstance()
-      const info = await tokenService.fetchTokenInformation()
-      const token = { address: tuple.l2Token, symbol: info.symbol, decimals: info.decimals }
-      const source = createTransferEventSource({
-        wallet,
-        tokenAddress: tuple.l2Token,
-        accountAddress,
-        contractService,
-      })
-
-      // ponytail: no v5 tag registry or contacts here, so a row names its counterparty by address.
-      let caughtUp = false
-      const scanner = new TransferEventScanner({
-        source,
-        storage,
-        transactionStore: transactions,
-        tags: { resolveL2: async () => null },
-        contacts: { findByL2Address: async () => null },
-        token,
-        onCaughtUp: () => {
-          caughtUp = true
-        },
-      })
-      try {
-        await scanner.start({
+    // v5's own sync, each part as the v5 wallet runs it on boot, over one store of its own. Each
+    // part must read to the end, or the history rejects and the import retries it next boot.
+    history: (scan) =>
+      takeTurn(async () => {
+        const { tuple } = scan
+        const tokenService = await prepareSipaScan(scan)
+        setActiveNetworkId(o.rollupAddress)
+        const items = new Map<string, string>()
+        const storage: IStorageAdapter = {
+          getItem: async (key) => items.get(key) ?? null,
+          setItem: async (key, value) => void items.set(key, value),
+          removeItem: async (key) => void items.delete(key),
+          clear: async () => items.clear(),
+        }
+        const transactions = fresh(TransactionStorage, storage)
+        const withdrawals = fresh(WithdrawalStorage, storage)
+        const deposits = fresh(SIPADepositStore, storage)
+        const accountAddress = account.getAddress().toString()
+        const contractService = ContractService.getInstance()
+        const info = await tokenService.fetchTokenInformation()
+        const token = { address: tuple.l2Token, symbol: info.symbol, decimals: info.decimals }
+        const source = createTransferEventSource({
+          wallet,
+          tokenAddress: tuple.l2Token,
           accountAddress,
-          accountTag: scan.accountTag,
-          networkId: o.rollupAddress,
+          contractService,
         })
-      } finally {
-        scanner.stop()
-      }
-      if (!caughtUp) throw new Error("The source transfers could not all be read")
 
-      await rebuildPaylinks({
-        source,
-        storage,
-        accountAddress,
-        masterSecret: o.masterSecret,
-        networkId: o.rollupAddress,
-        paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
-        linkFor: (params) => `${scan.linkBase}${encodePaylinkInline(params)}`,
-        store: transactions,
-        token,
-      })
+        // ponytail: no v5 tag registry or contacts here, so a row names its counterparty by
+        // address.
+        let caughtUp = false
+        const scanner = new TransferEventScanner({
+          source,
+          storage,
+          transactionStore: transactions,
+          tags: { resolveL2: async () => null },
+          contacts: { findByL2Address: async () => null },
+          token,
+          onCaughtUp: () => {
+            caughtUp = true
+          },
+        })
+        try {
+          await scanner.start({
+            accountAddress,
+            accountTag: scan.accountTag,
+            networkId: o.rollupAddress,
+          })
+        } finally {
+          scanner.stop()
+        }
+        if (!caughtUp) throw new Error("The source transfers could not all be read")
 
-      await rebuildWithdrawals({
-        source: createWithdrawEventSource({ wallet, tokenAddress: tuple.l2Token, accountAddress }),
-        store: withdrawals,
-        tokenSymbol: info.symbol,
-        deployment: { portal: tuple.portal as Hex, l2Token: tuple.l2Token },
-      })
-      // ponytail: one pass settles what the portal released; a burn still moving stays behind, as
-      // the import leaves any.
-      await fresh(WithdrawalTrackingService, {
-        store: withdrawals,
-        node: wallet.node,
-        finalizationReader: new L1WithdrawalFinalizationReader(client as never, {
+        // The rescan defers a link whose note it cannot read, and holds its cursor for a later
+        // pass.
+        const paylinks = new PaylinkService(wallet, account, tokenService, contractService)
+        let deferredLink = false
+        await rebuildPaylinks({
+          source,
+          storage,
+          accountAddress,
+          masterSecret: o.masterSecret,
+          networkId: o.rollupAddress,
+          paylinkService: {
+            recoverPaylinkFromTransfer: (...args) => paylinks.recoverPaylinkFromTransfer(...args),
+            isPaylinkClaimed: (...args) => paylinks.isPaylinkClaimed(...args),
+            sync_note: (...args) =>
+              paylinks.sync_note(...args).catch((error: unknown) => {
+                deferredLink = true
+                throw error
+              }),
+          },
+          linkFor: (params) => `${scan.linkBase}${encodePaylinkInline(params)}`,
+          store: transactions,
+          token,
+        })
+        if (deferredLink) throw new Error("A source payment link could not be read")
+
+        await rebuildWithdrawals({
+          source: createWithdrawEventSource({
+            wallet,
+            tokenAddress: tuple.l2Token,
+            accountAddress,
+          }),
+          store: withdrawals,
+          tokenSymbol: info.symbol,
+          deployment: { portal: tuple.portal as Hex, l2Token: tuple.l2Token },
+        })
+        // ponytail: one pass settles what the portal released; a burn still moving stays behind, as
+        // the import leaves any.
+        const finalization = new L1WithdrawalFinalizationReader(client as never, {
           portal: tuple.portal as Hex,
-        }),
-        portalContext: {
-          l1Portal: tuple.portal as Hex,
-          l2Portal: tuple.l2Token,
-          rollupVersion: BigInt(tuple.rollupVersion),
-          l1ChainId: BigInt(o.l1ChainId),
-        },
-      }).syncOnce()
+        })
+        await fresh(WithdrawalTrackingService, {
+          store: withdrawals,
+          node: wallet.node,
+          finalizationReader: finalization,
+          portalContext: {
+            l1Portal: tuple.portal as Hex,
+            l2Portal: tuple.l2Token,
+            rollupVersion: BigInt(tuple.rollupVersion),
+            l1ChainId: BigInt(o.l1ChainId),
+          },
+        }).syncOnce()
+        // The pass logs a failed read and moves on. A burn left unmined, or released but unseen,
+        // is a short read; one proven and not yet released is still moving.
+        for (const record of withdrawals.list()) {
+          const missed =
+            record.phase === "l2_mined" ||
+            (record.phase === "finalizing_l1" &&
+              (!record.withdrawalId || (await finalization.isSpent(record.withdrawalId))))
+          if (missed) throw new Error(`The source withdrawal ${record.l2TxHash} could not be read`)
+        }
 
-      const depositToken = { ...token, address: tuple.token as Address }
-      const synced = await syncSipaDeposits({
-        publicClient: client,
-        node: wallet.node as never,
-        wallet,
-        store: deposits,
-        tuple,
-        recipient: account.getAddress(),
-        stealthPublicKey: {
-          x: BigInt(scan.stealthPublicKey.x),
-          y: BigInt(scan.stealthPublicKey.y),
-        },
-        masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(o.masterSecret),
-        recoveryAccount: scan.recoveryAccount as Address | undefined,
-        token: depositToken,
-        fundingTokens: sipaFundingTokens(o.network as Network, depositToken),
-        l1ChainId: o.l1ChainId,
-        historyStartBlock: async (head) =>
-          (
-            await deploymentScanRange(client, tuple, head)
-          ).fromBlock,
-      })
-      if (synced.failed > 0) throw new Error(`${synced.failed} source deposits could not be read`)
+        const depositToken = { ...token, address: tuple.token as Address }
+        const syncDeposits = () =>
+          syncSipaDeposits({
+            publicClient: client,
+            node: wallet.node as never,
+            wallet,
+            store: deposits,
+            tuple,
+            recipient: account.getAddress(),
+            stealthPublicKey: {
+              x: BigInt(scan.stealthPublicKey.x),
+              y: BigInt(scan.stealthPublicKey.y),
+            },
+            masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(o.masterSecret),
+            recoveryAccount: scan.recoveryAccount as Address | undefined,
+            token: depositToken,
+            fundingTokens: sipaFundingTokens(o.network as Network, depositToken),
+            l1ChainId: o.l1ChainId,
+            historyStartBlock: async (head) =>
+              (await deploymentScanRange(client, tuple, head)).fromBlock,
+          })
+        // A pass reads an address it adopts only on the next pass, as the v5 wallet's next sync
+        // does.
+        for (let pass = 0; ; pass++) {
+          const known = deposits.list().length
+          const synced = await syncDeposits()
+          if (synced.failed > 0)
+            throw new Error(`${synced.failed} source deposits could not be read`)
+          if (deposits.list().length === known) break
+          if (pass === 3) throw new Error("The source deposits kept growing")
+        }
 
-      return Object.fromEntries(items)
-    },
+        return Object.fromEntries(items)
+      }),
 
     async balance({ tuple }) {
       await registerClaimFpc(tuple)
