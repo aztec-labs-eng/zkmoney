@@ -198,7 +198,8 @@ export function useClaimLinkFlow(
   const claimDeps = usePaylinkDeps()
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const guard = useActionGuard()
-  const upgradeFirst = useActionVerdict("claim") !== "open"
+  const claimVerdict = useActionVerdict("claim")
+  const upgradeFirst = claimVerdict !== "open"
 
   // Claim-funnel top for the Home handoff surface — /link redirects signed-in visitors here
   // without emitting. Once per fragment, as soon as the network identity (part of the join key)
@@ -924,6 +925,7 @@ export function useClaimLinkFlow(
         claimWait={offeredWait}
         countdown={countdown}
         loading={loading}
+        mustUpgrade={claimVerdict === "upgrade"}
         onRetryRead={offerRetry ? retryRead : undefined}
         onClose={dismiss}
         onClaim={() => guard("claim", () => void claim())}

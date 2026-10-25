@@ -74,7 +74,7 @@ export type WebWalletConfig = {
   nodeEndpointDigest?: string
   /** The same for the old network's node, for the source rollup's PXE store. */
   sourceNodeEndpointDigest?: string
-  /** The profile's `shared.rollupVersion`, read only by the rollup-skew report. */
+  /** The profile's `shared.rollupVersion`: checked by the rollup-skew report; a paylink from any other is retired. */
   profileRollupVersion: string
   /**
    * The oxide env-registry profile EVERY consumer must use — ContractService's
