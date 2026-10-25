@@ -423,6 +423,7 @@ describe("WalletSyncCoordinator", () => {
       expect(await WalletSyncCoordinator.confirmBalance()).toBe(true)
       expect(h.balanceStore.updateBalance).toHaveBeenLastCalledWith("net:me", "0xtok", 9n, 101, {
         strict: true,
+        readAt: expect.any(Number),
       })
       h.coordinator.stop()
     })

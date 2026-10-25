@@ -121,7 +121,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         if (record.scope !== scope) continue
         try {
           balances[record.tokenAddress] = BigInt(record.balance)
-          readAt[record.tokenAddress.toLowerCase()] = record.updatedAt
+          readAt[record.tokenAddress.toLowerCase()] = record.readAt ?? record.updatedAt
         } catch {
           continue // corrupt record — skip rather than poison the whole projection
         }
