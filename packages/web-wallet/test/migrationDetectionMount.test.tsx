@@ -669,7 +669,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       expect(detectedModal()?.textContent).toContain("Approvals 2")
     })
 
-    it("offers a reload's run mid-approvals, and Continue still leads with the registration run", async () => {
+    it("offers a reload's run mid-approvals counted with the registration run's, and Continue leads with it", async () => {
       both(
         registration({
           phase: "broadcasting",
@@ -684,11 +684,42 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
           : { plan: "signed", phase: opts.prepareOnly ? "broadcasting" : "arriving" },
       )
       await render()
-      await act(async () => button("Continue approving (2 of 5)")!.click())
+      // One count over the upgrade: the record update's approval, then the old version's five.
+      await act(async () => button("Continue approving (3 of 6)")!.click())
       expect(portals((opts) => !opts.observeOnly && !opts.promptless).slice(0, 2)).toEqual([
         current.portal,
         old.portal,
       ])
+    })
+
+    it("counts the record update's approval and the old version's as one while the run asks", async () => {
+      both(registration({ phase: "needsApproval", error: "needs you", bootstrapTx: undefined }))
+      const asking: Record<string, unknown> = {
+        [current.portal]: { phase: "broadcasting", approvals: { approved: 1, total: 1 } },
+        [old.portal]: { phase: "preparing", approvals: { approved: 0, total: 2 } },
+      }
+      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
+        .service
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: {
+          historic,
+          load: async () => {},
+          getSnapshot: () => asking[historic.portal] ?? null,
+          subscribe: (listener: () => void) => {
+            listener()
+            return () => {}
+          },
+        },
+        service,
+      }))
+      h.runMetadata.mockImplementation(async (c: Controller, opts: RunOptions) =>
+        opts.observeOnly || opts.promptless || c.historic.portal === old.portal
+          ? untilAborted(opts.signal)
+          : asking[current.portal],
+      )
+      await render()
+      await act(async () => button("Approve and continue")!.click())
+      expect(detectedModal()?.textContent).toContain("Approve 2 of 3")
     })
 
     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
