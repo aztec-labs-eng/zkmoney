@@ -13,7 +13,9 @@ export { paylinkRowView } from "./paylinkRowView"
 export {
   canCancelAt,
   creatorLinkAction,
+  isOpenCreatorLink,
   isOtherRollupLink,
+  linkMadeBy,
   paylinkStatusIsUnspent,
   type CreatorLinkAction,
 } from "./creatorLinkAction"

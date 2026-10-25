@@ -230,6 +230,7 @@ export function ActivityDetailHost({ children }: { children: ReactNode }) {
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
     chainNode: paylinkDeps?.wallet.node,
+    account: paylinkDeps?.account.getAddress().toString(),
   })
   const [sheet, setSheet] = useState<Sheet>(null)
   const detail = sheet && "detail" in sheet ? sheet.detail : undefined

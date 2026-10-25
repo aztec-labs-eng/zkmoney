@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react"
 import {
   fundingFits,
+  getActiveNetworkId,
+  isOpenCreatorLink,
   planMove,
   unreadDeposits,
   WITHDRAWAL_TERMINAL_PHASES,
   type ChunkFit,
+  type PaylinkTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
@@ -17,10 +20,12 @@ import {
   type ObsidionWallet,
   type SpendShape,
 } from "@obsidion/sdk"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { session } from "../../platform/session"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
@@ -71,9 +76,8 @@ export function chainFacts(input: {
 export async function readChainFacts(
   wallet: ObsidionWallet,
   contractService: ContractService,
+  account: AztecAddress,
 ): Promise<ChainFacts> {
-  const keys = await unlockedSessionKeys(wallet)
-  if (!keys) throw new Error("wallet locked")
   const config = getConfig()
   const client = l1PublicClient(config)
   const envTuple = await getFeeTokenBridgeTuple(config)
@@ -90,10 +94,33 @@ export async function readChainFacts(
       if (err instanceof RotationRouteNotLiveError) return undefined
       throw err
     }),
-    readSpendShape(wallet, token, keys.account.getAddress()),
+    readSpendShape(wallet, token, account),
     currentTxAmountCap(),
   ])
   return chainFacts({ funding, shape, cap })
+}
+
+/** Whether `account` made a paylink it can still take back. */
+function readOpenLink(account: string): boolean {
+  const network = getActiveNetworkId()
+  return session()
+    .activity.rows.get()
+    .some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network))
+}
+
+/** The session account's chain facts, and whether it holds an open paylink. */
+async function readAccountFacts(
+  wallet: ObsidionWallet,
+  contractService: ContractService,
+): Promise<ChainFacts & { openLink: boolean }> {
+  const keys = await unlockedSessionKeys(wallet)
+  if (!keys) throw new Error("wallet locked")
+  const account = keys.account.getAddress()
+  const [chain, openLink] = await Promise.all([
+    readChainFacts(wallet, contractService, account),
+    readOpenLink(account.toString()),
+  ])
+  return { ...chain, openLink }
 }
 
 /** Whether a withdrawal of this wallet's is still on its way. */
@@ -102,6 +129,7 @@ export const withdrawalInFlight = (records: readonly Pick<WithdrawalRecord, "pha
 
 export type EntryFacts = ChainFacts & {
   withdrawalInFlight: boolean
+  openLink: boolean
   /** Money on an old version still to move, or an upgrade not yet finished here. */
   historicBalance: boolean
 }
@@ -115,7 +143,9 @@ export function useBackupEntryFacts(
   contractService: ContractService | null,
   active: boolean,
 ): { facts: "checking" | "unreadable" | EntryFacts; refresh: () => void } {
-  const [chain, setChain] = useState<"checking" | "unreadable" | ChainFacts>("checking")
+  const [chain, setChain] = useState<
+    "checking" | "unreadable" | (ChainFacts & { openLink: boolean })
+  >("checking")
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
@@ -124,7 +154,7 @@ export function useBackupEntryFacts(
     if (!active || !wallet || !contractService) return
     let stale = false
     setChain("checking")
-    readChainFacts(wallet, contractService).then(
+    readAccountFacts(wallet, contractService).then(
       (facts) => {
         if (!stale) setChain(facts)
       },

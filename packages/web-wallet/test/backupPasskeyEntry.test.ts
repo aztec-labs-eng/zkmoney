@@ -10,6 +10,7 @@ const ready: EntryConditions = {
   routeLive: true,
   registered: true,
   withdrawalInFlight: false,
+  openLink: false,
   historicBalance: false,
   balance: 10n * DAI,
   fundingAmount: 2n * DAI,
@@ -35,6 +36,10 @@ describe("the add entry's conditions", () => {
     })
     expect(block({ withdrawalInFlight: true })).toEqual({
       line: "Finish your withdrawal first",
+      action: "activity",
+    })
+    expect(block({ openLink: true })).toEqual({
+      line: "Finish your open paylinks first. Once a backup is added, links you made before can't be cancelled or reclaimed.",
       action: "activity",
     })
     expect(block({ historicBalance: true })).toEqual({
