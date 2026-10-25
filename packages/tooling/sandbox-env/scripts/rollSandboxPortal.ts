@@ -242,7 +242,12 @@ Wait until Home shows the notes, then run this.`)
   // into B (profiles are read per request — no restart).
   execFileSync(
     "pnpm",
-    ["generate:sandbox", "--envelope", SANDBOX_ENVELOPE_PATH, "--retire-previous"],
+    [
+      "generate:sandbox",
+      "--envelope",
+      SANDBOX_ENVELOPE_PATH,
+      ...(crossRollup ? ["--retire-previous"] : []),
+    ],
     { stdio: "inherit", cwd: CONFIG_SERVICE_DIR },
   )
 
