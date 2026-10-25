@@ -7,25 +7,20 @@ const m = vi.hoisted(() => ({
   source: { source: { portal: "0xold" }, savings: false, open: async () => ({}) },
 }))
 vi.mock("@obsidion/web-ds", () => ({
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: string }) => (
-    <p>
-      {label}: {value}
-    </p>
-  ),
-  DoubleCheckIcon: () => null,
-  GradientText: ({ children }: { children: React.ReactNode }) => <h1>{children}</h1>,
+  GradientInitialAvatar: () => null,
   Icon: () => null,
-  Spinner: () => null,
   PrimaryGradientButton: (p: { title: string; isDisabled?: boolean; onClick: () => void }) => (
     <button disabled={p.isDisabled} onClick={p.onClick}>
       {p.title}
     </button>
   ),
-  TextField: (p: { label: string; value: string; onChange: (v: string) => void }) => (
-    <input aria-label={p.label} value={p.value} onChange={(e) => p.onChange(e.target.value)} />
-  ),
+  TextField: () => null,
 }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
+vi.mock("wagmi", () => ({
+  useConnect: () => ({ connectAsync: vi.fn(), isPending: false }),
+  useConnectors: () => [],
+}))
 vi.mock("@obsidion/front-core", () => ({
   savingsValue: (shares: bigint) => shares,
   useSavingsPosition: () => ({}),
@@ -36,17 +31,21 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
+vi.mock("../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: true }),
   ScreeningNotice: () => null,
 }))
 vi.mock("../src/ui/detailRows", () => ({ HashRow: () => null, l1TxUrl: () => undefined }))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
+}))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => ({}),
   isWalletRejection: () => false,
 }))
 vi.mock("../src/features/deposit/sipaRecovery", () => ({}))
-vi.mock("../src/features/withdraw/ExitWalletRow", () => ({ ExitWalletRow: () => null }))
+vi.mock("../src/features/migration/migrationDialog", () => ({ openMigrationDialog: vi.fn() }))
 vi.mock("../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
   openOldVersionExit: async () => ({ runtime: {}, symbol: "DAI" }),
@@ -76,11 +75,21 @@ const radio = (name: string) =>
     b.textContent?.includes(name),
   )!
 const button = (title: string) =>
-  [...host.querySelectorAll("button")].find((b) => b.textContent === title)!
+  [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === title)!
+const press = (title: string) => act(async () => button(title).click())
 
 async function render() {
   await act(async () => root.render(<OldVersionWithdrawScreen />))
 }
+
+const type = (value: string) =>
+  act(async () => {
+    const input = host.querySelector<HTMLInputElement>("#ww-wf-address")!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+const tick = () =>
+  act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click())
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -94,7 +103,7 @@ afterEach(() => {
 })
 
 describe("withdrawing an old version's funds", () => {
-  it("pays from zk.money by default, to the address the user checked last", async () => {
+  it("withdraws to Ethereum by default, to the address the user checked last", async () => {
     let finish!: (result: { sent: bigint; left: bigint }) => void
     m.zk = {
       fee: vi.fn(async () => 35n * 10n ** 16n),
@@ -107,32 +116,27 @@ describe("withdrawing an old version's funds", () => {
       ),
     }
     await render()
-    expect(radio("Pay from zk.money").getAttribute("aria-checked")).toBe("true")
-    expect(host.textContent).toContain("You receive: $9.65")
+    expect(radio("Withdraw to Ethereum").getAttribute("aria-checked")).toBe("true")
+    expect(radio("Withdraw to Ethereum").textContent).toContain("Fee ~$0.35")
+    await press("Continue")
 
-    const type = (value: string) =>
-      act(async () => {
-        const input = host.querySelector<HTMLInputElement>("input[aria-label='Ethereum address']")!
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-          input,
-          value,
-        )
-        input.dispatchEvent(new Event("input", { bubbles: true }))
-      })
-    const tick = () =>
-      act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click())
     await type(`0x${"34".repeat(20)}`)
-    expect(button("Confirm withdrawal").disabled).toBe(true)
+    expect(button("Continue").disabled).toBe(true)
     await tick()
     // A changed address needs a fresh check.
     await type(ADDRESS)
-    expect(button("Confirm withdrawal").disabled).toBe(true)
+    expect(button("Continue").disabled).toBe(true)
     await tick()
-    await act(async () => button("Confirm withdrawal").click())
+    await press("Continue")
+
+    expect(host.textContent).toContain("You receive$9.65")
+    await press("Withdraw")
+    expect(host.textContent).toContain("Confirm with your passkey")
+    await press("Use passkey")
 
     expect(m.zk.run).toHaveBeenCalledWith([m.source], ADDRESS, expect.any(Function))
     expect(host.textContent).toContain("Sending your funds")
-    await act(async () => finish({ sent: 10n * 10n ** 18n, left: 0n }))
+    await act(async () => finish({ sent: 965n * 10n ** 16n, left: 0n }))
     expect(host.textContent).toContain("Funds sent to")
   })
 
@@ -145,16 +149,23 @@ describe("withdrawing an old version's funds", () => {
       run: vi.fn(),
     }
     await render()
-    await act(async () => button("Try again").click())
+    expect(radio("Withdraw to Ethereum").textContent).toContain("Couldn't read the fee")
+    await press("Continue")
+    await type(ADDRESS)
+    await tick()
+    await press("Continue")
+    await press("Try again")
     expect(m.zk.fee).toHaveBeenCalledTimes(2)
-    expect(button("Confirm withdrawal")).toBeDefined()
+    expect(button("Withdraw").disabled).toBe(false)
   })
 
-  it("keeps paying from zk.money closed until the upgrade opens it", async () => {
+  it("keeps Withdraw to Ethereum closed until the upgrade opens it", async () => {
     m.zk = undefined
     await render()
-    expect(radio("Pay from zk.money").disabled).toBe(true)
-    expect(radio("Pay from zk.money").textContent).toContain("Available after the upgrade")
-    expect(radio("Pay from your wallet").getAttribute("aria-checked")).toBe("true")
+    expect(radio("Withdraw to Ethereum").disabled).toBe(true)
+    expect(radio("Withdraw to Ethereum").textContent).toContain("Available after the upgrade")
+    expect(radio("Withdraw with my own wallet").getAttribute("aria-checked")).toBe("true")
+    await press("Continue")
+    expect(host.textContent).toContain("Connect your wallet")
   })
 })

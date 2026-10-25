@@ -3,7 +3,7 @@
  * send every old-version refund to an address the user names, private and with no ETH. A name claim
  * that spends no funds comes with the free upgrade, so until it lands this route is closed.
  */
-import type { Address } from "viem"
+import type { Address, Hex } from "viem"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 
 export type ZkMoneyExitStage = "preparing" | "sending"
@@ -16,7 +16,7 @@ export interface ZkMoneyExit {
     sources: readonly WithdrawableSource[],
     to: Address,
     onStage: (stage: ZkMoneyExitStage) => void,
-  ): Promise<{ sent: bigint; left: bigint }>
+  ): Promise<{ sent: bigint; left: bigint; hash?: Hex }>
 }
 
 /** The route, or undefined while it is closed. */
