@@ -21,7 +21,7 @@ export interface SipaRow {
 
 /**
  * Every row of `table` a SIPA sweep settles on, in table order, with each token's symbol and decimals. A deposit
- * settles on each row the table prices it on; a registration and a metadata update on the fee token's row.
+ * settles on each row the table prices it on; a registration on the fee token's row.
  */
 export async function sipaRows(
   table: OxideDeploymentTable,

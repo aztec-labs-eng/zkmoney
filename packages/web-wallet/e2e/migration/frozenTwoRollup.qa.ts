@@ -54,7 +54,7 @@ const HISTORIC_MANIFEST = resolve(
 )
 /** `IExecutor.Flow.FrozenNotesRefund`. */
 const FROZEN_NOTES_REFUND = 1
-/** `IExecutor.Flow.FrozenDepositRefund`. */
+/** `IExecutor.Flow.FrozenDepositsRefund`. */
 const FROZEN_DEPOSIT_REFUND = 2
 /** `IExecutor.Flow.UnprocessedDepositRefund`. */
 const UNPROCESSED_DEPOSIT_REFUND = 3

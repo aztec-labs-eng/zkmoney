@@ -9,12 +9,11 @@ import type { OxideEnvTuple, OxideFeature } from "../types/index.js"
 export type { OxideFeature }
 
 /** The intents a forwarding-table row prices, by the name a SIPA record carries. */
-export type SipaIntentName = "deposit" | "registration" | "metadata" | "user-op"
+export type SipaIntentName = "deposit" | "registration" | "user-op"
 
 export const SIPA_INTENT_NAMES: readonly SipaIntentName[] = [
   "deposit",
   "registration",
-  "metadata",
   "user-op",
 ]
 

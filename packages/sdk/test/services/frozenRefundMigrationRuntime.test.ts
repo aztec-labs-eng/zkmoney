@@ -15,8 +15,8 @@ const h = vi.hoisted(() => ({
 vi.mock("@oxide/refund-proof/frozen_notes_refund/artifact.js", () => ({
   RefundCircuit: h.notesCircuit,
 }))
-vi.mock("@oxide/refund-proof/frozen_deposit_refund/artifact.js", () => ({
-  FrozenDepositRefundCircuit: h.depositCircuit,
+vi.mock("@oxide/refund-proof/frozen_deposits_refund/artifact.js", () => ({
+  FrozenDepositsRefundCircuit: h.depositCircuit,
 }))
 vi.mock("@oxide/refund-proof/unprocessed_deposit_refund/artifact.js", () => ({
   UnprocessedDepositRefundCircuit: h.unprocessedCircuit,
@@ -32,6 +32,10 @@ vi.mock("@oxide/oxide-client/frozen_notes.js", () => ({
 }))
 vi.mock("@oxide/oxide-lib/hash.js", () => ({
   computeNoteNullifier: async (provenNoteHash: Fr) => provenNoteHash,
+}))
+vi.mock("@oxide/oxide-client/sign_migration.js", () => ({
+  assertRefundOwner: async () => {},
+  signMigrationOf: async () => ({ kind: "fallbackKey" }),
 }))
 vi.mock("@oxide/oxide-client/atlatl/refund.js", () => ({
   buildRefundFrozenNotesCalldata: h.buildNotesRefund,
@@ -366,7 +370,7 @@ describe("estimateFrozenSelfRefundCost", () => {
   it("prices each refund at the subsidy's modeled gas, the gas price and its feed", async () => {
     const gas: Record<string, bigint> = {
       FROZEN_NOTES_REFUND_TX_GAS: 2_350_000n,
-      FROZEN_DEPOSIT_REFUND_TX_GAS: 2_245_000n,
+      FROZEN_DEPOSITS_REFUND_TX_GAS: 2_245_000n,
     }
     const client = {
       readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
