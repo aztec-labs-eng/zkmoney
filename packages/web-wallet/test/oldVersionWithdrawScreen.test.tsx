@@ -28,7 +28,14 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 1, l1Chain: { name: "Ethereum" } }),
 }))
-vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({ withdrawalSubsidy: "0xsubsidy" }),
+  l1PublicClient: () => ({}),
+}))
+vi.mock("@obsidion/sdk", () => ({
+  planFrozenSelfRefunds: () => [{ kind: "note" }],
+  estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
+}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
@@ -48,7 +55,7 @@ vi.mock("../src/features/deposit/sipaRecovery", () => ({}))
 vi.mock("../src/features/migration/migrationDialog", () => ({ openMigrationDialog: vi.fn() }))
 vi.mock("../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
-  openOldVersionExit: async () => ({ runtime: {}, symbol: "DAI" }),
+  openOldVersionExit: async () => ({ runtime: { candidates: async () => ({}) }, symbol: "DAI" }),
   skipUnrefundableSource: vi.fn(),
   useWithdrawableSources: () => [m.source],
 }))
@@ -165,6 +172,7 @@ describe("withdrawing an old version's funds", () => {
     expect(radio("Withdraw to Ethereum").disabled).toBe(true)
     expect(radio("Withdraw to Ethereum").textContent).toContain("Available after the upgrade")
     expect(radio("Withdraw with my own wallet").getAttribute("aria-checked")).toBe("true")
+    expect(radio("Withdraw with my own wallet").textContent).toContain("Gas ~$1.65 in ETH")
     await press("Continue")
     expect(host.textContent).toContain("Connect your wallet")
   })

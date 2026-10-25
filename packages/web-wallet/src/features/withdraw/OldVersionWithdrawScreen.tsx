@@ -7,8 +7,9 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { isAddress, type Address, type Hex } from "viem"
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
+import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdAtomicFloor } from "../../ui/format"
@@ -73,6 +74,22 @@ async function scanSources(sources: readonly WithdrawableSource[]) {
   return { funds, savingsSymbol: savingsRead[0]?.symbol ?? "sUSDS" }
 }
 
+/** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
+async function refundGasUsd(sources: readonly WithdrawableSource[]) {
+  const config = getConfig()
+  const subsidy = (await getOxideTuple(config)).withdrawalSubsidy
+  if (!subsidy) return undefined
+  const plans = await Promise.allSettled(
+    sources.map(async (ws) => {
+      const { runtime } = await openOldVersionExit(ws)
+      return planFrozenSelfRefunds(await runtime.candidates({})).map((batch) => batch.kind)
+    }),
+  )
+  const kinds = plans.flatMap((p) => (p.status === "fulfilled" ? p.value : []))
+  if (!kinds.length) return undefined
+  return (await estimateFrozenSelfRefundCost(l1PublicClient(config), subsidy as Address, kinds)).usd
+}
+
 export function OldVersionWithdrawScreen() {
   const config = getConfig()
   const navigate = useNavigate()
@@ -86,6 +103,7 @@ export function OldVersionWithdrawScreen() {
   const [scanned, setScanned] = useState<{ funds: FrozenFunds; savingsSymbol: string }>()
   const [scan, setScan] = useState(0)
   const [failed, setFailed] = useState(false)
+  const [gasUsd, setGasUsd] = useState<bigint>()
   const [stage, setStage] = useState<L1ExitStage | "proving">()
   const [sent, setSent] = useState<FrozenExitSent>()
   const [done, setDone] = useState<FrozenExitDone>()
@@ -119,6 +137,17 @@ export function OldVersionWithdrawScreen() {
         setFailed(true)
         showReportableError(e, "withdraw:old-version-scan")
       })
+    return () => {
+      live = false
+    }
+  }, [scan])
+  // The estimate is optional: without it the screens name the gas without a figure.
+  useEffect(() => {
+    let live = true
+    setGasUsd(undefined)
+    refundGasUsd(opened.current)
+      .then((usd) => live && setGasUsd(usd))
+      .catch((e) => console.warn("withdraw: gas estimate failed", e))
     return () => {
       live = false
     }
@@ -332,6 +361,7 @@ export function OldVersionWithdrawScreen() {
         screening={screening}
         funds={funds}
         status={status}
+        gasUsd={gasUsd}
         shareUsd={shareUsd}
         savingsSymbol={scanned?.savingsSymbol ?? "sUSDS"}
         sent={sent}
@@ -378,6 +408,7 @@ export function OldVersionWithdrawScreen() {
           checked={!zkRoute}
           title="Withdraw with my own wallet"
           body="Connect a wallet and pay the gas from it in ETH."
+          meta={gasUsd === undefined ? undefined : `Gas ~${usdAtomicFloor(gasUsd)} in ETH`}
           onSelect={() => setRoute("wallet")}
         />
       </div>
