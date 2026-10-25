@@ -80,7 +80,7 @@ import {
 } from "./DepositAddressSheet"
 import { CheckAgainPill } from "./WaitingBlock"
 import { getSipaDepositGateway, type DepositStage } from "./sipaGateway"
-import type { DepositTarget, ShownAddress } from "./depositTarget"
+import type { ShownAddress } from "./depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { getBroadcastLedger } from "../broadcasts/broadcasts"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -142,19 +142,16 @@ export const FEE_UNAVAILABLE_NOTE = "Use Retry to load the fee and continue."
  * `<tag>.<ensDomain>` to copy or scan, or funds it from a connected wallet. Anything sent there is
  * discovered and credited automatically by the SIPA sync loop mounted in WalletGate; the screen
  * watches the address itself so the sheet can say when funds are spotted. With `onClose` it is a
- * modal over Home instead of a page: the coin pick, then the same address sheet. A `target` (an
- * owed registration's, or one the caller passes) takes the place of a fresh deposit address.
+ * modal over Home instead of a page: the coin pick, then the same address sheet. An owed
+ * registration's address takes the place of a fresh deposit address.
  */
-export function DepositScreen(
-  props: { onClose?: () => void; target?: DepositTarget; title?: string } = {},
-) {
+export function DepositScreen(props: { onClose?: () => void } = {}) {
   const owed = useOwedRegistration() !== null
-  // A registration or an upgrade settles on the fee token's row.
-  const intent =
-    props.target?.kind === "upgrade" ? "metadata" : owed || props.target ? "registration" : "deposit"
+  // A registration settles on the fee token's row.
+  const intent = owed ? "registration" : "deposit"
   const { tokens, failed, retry } = useDepositTokensRead(intent)
   if (tokens?.offered.length) return <DepositScreenBody {...props} tokens={tokens} intent={intent} />
-  const title = props.title ?? (owed ? "Deposit to activate your account" : "Deposit funds")
+  const title = owed ? "Deposit to activate your account" : "Deposit funds"
   // A table that offers Main no token has nothing to deposit, as when it cannot be read.
   const status = <DepositTokensStatus failed={failed || !!tokens} onRetry={retry} />
   if (props.onClose) {
@@ -174,14 +171,10 @@ export function DepositScreen(
 
 function DepositScreenBody({
   onClose,
-  target: explicitTarget,
-  title,
   tokens,
   intent,
 }: {
   onClose?: () => void
-  target?: DepositTarget
-  title?: string
   tokens: DepositTokens
   intent: SipaIntentName
 }) {
@@ -216,8 +209,7 @@ function DepositScreenBody({
   const chainName = l1ChainId === 1 ? "Ethereum Mainnet" : l1Chain.name
 
   const [deposit, setDeposit] = useState<ShownAddress>()
-  const registrationTarget = useRegistrationDepositTarget(registration, handle, registrationAsk)
-  const target = explicitTarget ?? registrationTarget
+  const target = useRegistrationDepositTarget(registration, handle, registrationAsk)
   // Read by callbacks the funding poll holds, so a new ask does not restart the poll.
   const targetRef = useRef(target)
   targetRef.current = target
@@ -244,8 +236,6 @@ function DepositScreenBody({
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
-  // A funding click waiting on the target's address.
-  const [fundWhenShown, setFundWhenShown] = useState(false)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
   // new funding waits until funds reach it or the user starts again.
   const unresolvedScope = loadWalletIdentity()?.address ?? "unknown"
@@ -479,18 +469,8 @@ function DepositScreenBody({
     if (fee == null || (claiming && !target)) return
     // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
     if (shown) return void setFundOpen(true)
-    if (target) {
-      setFundWhenShown(true)
-      return target.create?.()
-    }
     if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
   }, [fee, shown, generating, resolveAddress, claiming, target])
-  // A target's address appears on its own, after `create`.
-  useEffect(() => {
-    if (!fundWhenShown || !shown) return
-    setFundWhenShown(false)
-    setFundOpen(true)
-  }, [fundWhenShown, shown])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
   // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
@@ -752,10 +732,9 @@ function DepositScreenBody({
   }, [sheetOpen, shown])
 
   // A sheet with nothing to show and nothing coming closes: the derivation failed or never started.
-  const creating = generating || !!target?.creating
   useEffect(() => {
-    if (sheetOpen && !shown && !creating && !capped) setSheetOpen(false)
-  }, [sheetOpen, shown, creating])
+    if (sheetOpen && !shown && !generating && !capped) setSheetOpen(false)
+  }, [sheetOpen, shown, generating])
 
   const waitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(waitTimer.current), [])
@@ -787,8 +766,7 @@ function DepositScreenBody({
     }
     setToken(next)
     if (shown) return
-    if (target) target.create?.()
-    else void resolveAddress()
+    void resolveAddress()
   }
   /** The held address was spent or may be: the next sheet derives a fresh one. */
   const dropAddress = () => {
@@ -965,7 +943,7 @@ function DepositScreenBody({
           address={shown?.address}
           paymentUri={paymentUri}
           publishing={!!shown?.publishing}
-          creatingNote={capped ? new AddressesPublishingError().message : target?.creatingNote}
+          creatingNote={capped ? new AddressesPublishingError().message : undefined}
           canCopy={ready}
           copied={copied}
           onCopy={copyAddress}
@@ -1087,7 +1065,7 @@ function DepositScreenBody({
         {registration && <OweRegistrationBroadcast record={registration} />}
         {!sheetOpen && !fundOpen && !sentRecord && !discovered && (
           <DepositCoinModal
-            title={title ?? (owed ? "Deposit to activate your account" : "Deposit funds")}
+            title={owed ? "Deposit to activate your account" : "Deposit funds"}
             coins={coins}
             coinName={coinName}
             token={token}

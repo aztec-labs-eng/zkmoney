@@ -286,6 +286,7 @@ export class TokenService extends ServiceContractBase {
         const artifact = await contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.oxideToken,
           token,
+          wallet,
         )
         await registerOxideTokenWithArtifact(wallet, artifact, await source(token), token)
       })()

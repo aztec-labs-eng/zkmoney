@@ -241,12 +241,6 @@ describe("migration activity rows", () => {
     expect(shown.some((r) => r.includes("Arriv"))).toBe(false)
   })
 
-  // An upgrade's first refund rides its bootstrap, not a burn, to the update-metadata SIPA.
-  it("shows an upgrade's first refund as an arrival with no exit", async () => {
-    await arrival({ phase: "claimed", amount: "9.5", intent: "metadata" })
-    expect(await rows()).toEqual(["Upgrade | Arrived | $9.50"])
-  })
-
   // A burn failed locally after a lost hash stamp may still release on chain.
   it("shows a funded arrival behind a failed burn", async () => {
     await withdrawals.create(burn("failed"))

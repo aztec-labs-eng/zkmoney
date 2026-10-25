@@ -31,7 +31,6 @@ function fixture() {
       await onTxHash("bootstrap-hash")
       expect(stored.bootstrapTx).toBe("bootstrap-hash")
     }),
-    fund: vi.fn(async () => {}),
     subscribe: vi.fn(async (_plan, onTxHash) => {
       await onTxHash("subscription-hash")
       expect(stored.subscriptionTx).toBe("subscription-hash")
@@ -66,7 +65,6 @@ describe("shared metadata migration", () => {
     await drive()
     expect(steps.recoverRemaining).toHaveBeenCalledWith(
       "signed-plan",
-      true,
       undefined,
       expect.any(Function),
     )
@@ -84,7 +82,6 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).not.toHaveBeenCalled()
     expect(steps.recoverRemaining).toHaveBeenCalledWith(
       "signed-plan",
-      false,
       undefined,
       expect.any(Function),
     )
@@ -320,7 +317,6 @@ describe("shared metadata migration", () => {
     expect(stored().phase).toBe("recovering")
     expect(steps.recoverRemaining).toHaveBeenCalledWith(
       "signed-plan",
-      false,
       undefined,
       expect.any(Function),
     )
@@ -381,7 +377,7 @@ describe("shared metadata migration", () => {
     const send = async (gate?: <T>(step: (id?: string) => Promise<T>) => Promise<T>) => {
       await gate!(async (operationId) => void sends.push(operationId))
     }
-    steps.recoverRemaining = vi.fn(async (_plan, _published, _signal, gate) => send(gate))
+    steps.recoverRemaining = vi.fn(async (_plan, _signal, gate) => send(gate))
     steps.reconcileRemaining = vi.fn(async (_plan, _signal, gate) => send(gate))
     let ids = 0
     const exclusive = vi.fn(<T>(step: (operationId?: string) => Promise<T>) => step(`op-${++ids}`))
@@ -462,7 +458,7 @@ describe("shared metadata migration", () => {
     expect(stored().summary).toEqual({ fees: "2", approvals: 5 })
   })
 
-  it("carries a published external run to the end without the user, sending each step exclusively", async () => {
+  it("carries a published registration run to the end without the user, sending each step exclusively", async () => {
     const { drive, steps, observed, stored } = fixture()
     await drive({ start: true })
     vi.mocked(steps.prepare).mockClear()
@@ -473,7 +469,7 @@ describe("shared metadata migration", () => {
     observed.bootstrapSpent = true
     await follow()
     expect(stored().phase).toBe("awaitingMessages")
-    await follow() // A reload while the user's transfer is on its way.
+    await follow() // A reload while the record update is on its way.
     expect(stored().phase).toBe("awaitingMessages")
     observed.metadataSettled = true
     observed.messagesReady = true
@@ -489,7 +485,7 @@ describe("shared metadata migration", () => {
     expect(steps.prepare).not.toHaveBeenCalled()
     expect(steps.ready).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
-    // The subscription: funding checks and an external run's recovery send nothing.
+    // The subscription; a registration run's recovery sends nothing.
     expect(exclusive).toHaveBeenCalledTimes(1)
   })
 
@@ -516,7 +512,7 @@ describe("shared metadata migration", () => {
     }
   })
 
-  it("waits for an external transfer without reserving the prover", async () => {
+  it("waits for the record update without reserving the prover", async () => {
     const { drive, observed } = fixture()
     await drive({ start: true })
     observed.bootstrapStatus = "included"
@@ -525,16 +521,6 @@ describe("shared metadata migration", () => {
     await drive({ promptless: true, exclusive })
     await drive({ promptless: true, exclusive })
     expect(exclusive).not.toHaveBeenCalled()
-  })
-
-  it("keeps that the plan's address was swept", async () => {
-    const { drive, observed, stored } = fixture()
-    await drive({ start: true })
-    observed.bootstrapStatus = "included"
-    observed.bootstrapSpent = true
-    observed.swept = true
-    await drive({ promptless: true })
-    expect(stored().swept).toBe(true)
   })
 
   it("starts no step that was cancelled while it waited its turn", async () => {
@@ -644,7 +630,6 @@ describe("shared metadata migration", () => {
       halt: "reverted",
     })
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
-    expect(steps.fund).not.toHaveBeenCalled()
   })
 
   it("does not renew an allowance when the destination registry changes", async () => {
@@ -676,7 +661,7 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).toHaveBeenCalledTimes(2)
   })
 
-  it("does not call source funding or a transaction when the account binding changed", async () => {
+  it("sends no transaction when the account binding changed", async () => {
     const { drive, steps, stored } = fixture()
     steps.binding = vi.fn(async () => "different-account")
     await drive()
@@ -685,7 +670,7 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).not.toHaveBeenCalled()
   })
 
-  it("keeps the zero-old-funds flow waiting until metadata and the deposit reach the destination", async () => {
+  it("keeps a registration run waiting until its record update reaches the destination", async () => {
     const { drive, observed, stored } = fixture()
     await drive()
     observed.bootstrapStatus = "included"

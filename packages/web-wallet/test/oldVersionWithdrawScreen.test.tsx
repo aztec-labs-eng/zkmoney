@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const m = vi.hoisted(() => ({
   zk: undefined as { fee: ReturnType<typeof vi.fn>; run: ReturnType<typeof vi.fn> } | undefined,
   source: { source: { portal: "0xold" }, savings: false, open: async () => ({}) },
+  extra: [] as unknown[],
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
@@ -55,9 +56,12 @@ vi.mock("../src/features/deposit/sipaRecovery", () => ({}))
 vi.mock("../src/features/migration/migrationDialog", () => ({ openMigrationDialog: vi.fn() }))
 vi.mock("../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
-  openOldVersionExit: async () => ({ runtime: { candidates: async () => ({}) }, symbol: "DAI" }),
+  openOldVersionExit: async (ws: { savings: boolean; source: { portal: string } }) => {
+    if (ws.source.portal === "0xdown") throw new Error("savings node down")
+    return { runtime: { candidates: async () => ({}) }, symbol: "DAI" }
+  },
   skipUnrefundableSource: vi.fn(),
-  useWithdrawableSources: () => [m.source],
+  useWithdrawableSources: () => [m.source, ...m.extra],
 }))
 vi.mock("../src/features/operations/operations", () => ({
   isFlowCancelled: () => false,
@@ -164,6 +168,19 @@ describe("withdrawing an old version's funds", () => {
     await press("Try again")
     expect(m.zk.fee).toHaveBeenCalledTimes(2)
     expect(button("Withdraw").disabled).toBe(false)
+  })
+
+  it("asks for another scan before it withdraws while Savings is unread", async () => {
+    m.zk = { fee: vi.fn(async () => 35n * 10n ** 16n), run: vi.fn() }
+    m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]
+    await render()
+    await press("Continue")
+    await type(ADDRESS)
+    await tick()
+    await press("Continue")
+    expect(button("Try again")).toBeDefined()
+    expect(button("Withdraw")).toBeUndefined()
+    m.extra = []
   })
 
   it("keeps Withdraw to Ethereum closed until the upgrade opens it", async () => {

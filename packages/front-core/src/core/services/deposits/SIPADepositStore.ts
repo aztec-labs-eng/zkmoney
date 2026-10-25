@@ -131,11 +131,10 @@ export interface SIPADepositRecord {
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /**
-   * Set when the SIPA is not a plain deposit — the intent its address commits to. `metadata` is an
-   * upgrade's first refund, paid to the SIPA that updates the account's registration. `user-op` is a
+   * Set when the SIPA is not a plain deposit — the intent its address commits to. `user-op` is a
    * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
    */
-  intent?: "registration" | "metadata" | "user-op"
+  intent?: "registration" | "user-op"
   /**
    * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
    * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
@@ -313,11 +312,11 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
 }
 
 /**
- * A SIPA the account pays itself, not a deposit from someone else: an upgrade's first refund or a
- * backup passkey rotation's funding. The wallet reports it as the account's own move.
+ * A SIPA the account pays itself, not a deposit from someone else: a backup passkey rotation's
+ * funding. The wallet reports it as the account's own move.
  */
 export function isAccountMoveSipa(record: Pick<SIPADepositRecord, "intent">): boolean {
-  return record.intent === "metadata" || record.intent === "user-op"
+  return record.intent === "user-op"
 }
 
 type SIPADepositPatch = Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">

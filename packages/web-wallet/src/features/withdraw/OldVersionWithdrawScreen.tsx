@@ -204,7 +204,9 @@ export function OldVersionWithdrawScreen() {
     : l1.account
   const screening = useScreenedAddress(to, "withdraw")
   const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
-  const ready = !!to && screening.cleared && refundable
+  // A run must refund every source, so an unread Savings asks for another scan first.
+  const unread = failed || !!funds?.savingsFailed
+  const ready = !!to && screening.cleared && refundable && !unread
   const total = funds ? funds.main.refundable + shareUsd(funds.savings?.refundable ?? 0n) : 0n
   const walletName = bridgeMode ? null : l1.walletName
 
@@ -331,7 +333,7 @@ export function OldVersionWithdrawScreen() {
         amount={total}
         fee={refundable ? fee : undefined}
         status={status}
-        failed={failed || feeFailed}
+        failed={unread || feeFailed}
         signing={signing}
         onRetry={() => setScan((n) => n + 1)}
         onWithdraw={() => setSigning(true)}
@@ -366,7 +368,7 @@ export function OldVersionWithdrawScreen() {
         savingsSymbol={scanned?.savingsSymbol ?? "sUSDS"}
         sent={sent}
         ready={ready}
-        failed={failed}
+        failed={unread}
         onRetry={() => setScan((n) => n + 1)}
         onConfirm={() => void submit()}
         onBack={() => setView("connect")}
