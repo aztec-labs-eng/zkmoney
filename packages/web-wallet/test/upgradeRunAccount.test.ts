@@ -11,4 +11,9 @@ describe("upgradeRunAccount", () => {
     expect(upgradeRunAccount("metadata-migration/0xmainportal/0xv5portal/0xacct")).toBe("main")
     expect(upgradeRunAccount("metadata-migration/0xsavings/0xv5portal/0xacct")).toBe("savings")
   })
+
+  it("names an upgrade another device inferred from its deposits the same way", () => {
+    expect(upgradeRunAccount("chain-upgrade/0xmainportal")).toBe("main")
+    expect(upgradeRunAccount("chain-upgrade/0xsavings")).toBe("savings")
+  })
 })

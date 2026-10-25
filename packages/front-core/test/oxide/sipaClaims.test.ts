@@ -4942,11 +4942,12 @@ describe("a direct deposit's announcement", () => {
       decimals: 18,
     }
     const SUSDS_L2 = "0x1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff001"
+    const SUSDS_PORTAL = "0x5b0d0000000000000000000000000000000005d5" as Address
     const { deps, store } = makeDeps()
     const rows = [
       row(DAI),
       row(SUSDS, {
-        portal: "0x5b0d0000000000000000000000000000000005d5" as Address,
+        portal: SUSDS_PORTAL,
         l2Token: SUSDS_L2,
         intents: ["deposit"],
       }),
@@ -4964,6 +4965,7 @@ describe("a direct deposit's announcement", () => {
       tokenAddress: SUSDS.address,
       tokenSymbol: "sUSDS",
       tokenDecimals: 18,
+      direct: { recipientCommitment: COMMITMENT, portal: SUSDS_PORTAL },
     })
   })
 
