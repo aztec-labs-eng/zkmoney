@@ -59,9 +59,9 @@ A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, a
 
 Several agents share one host, and a package's full suite uses every core: the web-wallet suite takes about 2 minutes alone and 5 to 7 minutes under load.
 
-- While you iterate, run only the test files your change touches, from the package: `pnpm exec vitest run test/a.test.ts test/b.test.tsx`.
+- While you iterate, run only the test files your change touches, through the package's own runner. For a Vitest package: `pnpm exec vitest run test/a.test.ts test/b.test.tsx`. `packages/core` uses `node --test`, and SDK sandbox tests run through `pnpm test:sandbox <path>`.
 - Run the package's full `pnpm test` once, after the narrow tests pass.
-- Write the full run's output to a log file and read the log: `pnpm test > "$LOG" 2>&1; echo rc=$?`, then `grep -E "FAIL|Test Files|Tests " "$LOG"`. Do not rerun a suite to see other lines of its output.
+- Write the full run's output to a log file and read the log: `LOG=<scratch dir>/test.log; pnpm test > "$LOG" 2>&1; echo rc=$?`, then `grep -E "FAIL|Test Files|Tests " "$LOG"`. Do not rerun a suite to see other lines of its output.
 - If a failure may predate your change, rerun only the failing files with your change reverted. Do not rerun the full suite for that.
 
 ## Style
