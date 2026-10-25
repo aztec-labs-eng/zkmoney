@@ -38,6 +38,8 @@ export function WithdrawFrame(props: {
   onBack?: () => void
   layout?: "split" | "single"
   hero?: ReactNode
+  /** Above the title in place of the hero box, as Done's badge. */
+  art?: ReactNode
   eyebrow?: string
   title: string
   /** W2's smaller title, beside its options. */
@@ -51,7 +53,7 @@ export function WithdrawFrame(props: {
   overlay?: ReactNode
 }) {
   const identity = loadWalletIdentity()
-  const hero = props.hero !== undefined
+  const hero = props.hero !== undefined || props.art !== undefined
   return (
     <div className="ww-wf" data-layout={props.layout ?? "split"} data-testid="withdraw-flow">
       <div className="ww-wf__bg" aria-hidden>
@@ -86,7 +88,8 @@ export function WithdrawFrame(props: {
         <div className="ww-wf__body" data-hero={hero || undefined}>
           {props.before}
           <div className="ww-wf__intro" data-compact={props.compact || undefined}>
-            {hero && (
+            {props.art}
+            {props.hero !== undefined && (
               <div className="ww-wf__hero">
                 <div className="ww-wf__glyph">{props.hero}</div>
               </div>
@@ -158,7 +161,9 @@ export const Fact = ({ children }: { children: string }) => (
   </p>
 )
 
-export type SummaryRow = { label: string; value: string; tone?: "fee"; total?: boolean } | "divider"
+export type SummaryRow =
+  | { label: string; value: string; tone?: "fee" | "free"; total?: boolean; head?: boolean }
+  | "divider"
 
 /** Key and value rows. */
 export function Summary({ rows }: { rows: SummaryRow[] }) {
@@ -173,12 +178,47 @@ export function Summary({ rows }: { rows: SummaryRow[] }) {
             className="ww-wf__kv"
             data-tone={row.tone}
             data-total={row.total || undefined}
+            data-head={row.head || undefined}
           >
             <span>{row.label}</span>
             <b>{row.value}</b>
           </div>
         ),
       )}
+    </div>
+  )
+}
+
+/** The step before the browser's passkey prompt (W5, upgrade 2b and 3c). */
+export function PasskeySheet(props: {
+  eyebrow?: string
+  lead?: string
+  rows: SummaryRow[]
+  onSign: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div className="ww-wf__scrim" role="dialog" aria-modal aria-label="Confirm with your passkey">
+      <div className="ww-wf__sheet">
+        <span className="ww-wf__handle" aria-hidden />
+        <div className="ww-wf__intro" data-hero>
+          <div className="ww-wf__hero">
+            <div className="ww-wf__glyph">{glyphs.sign}</div>
+          </div>
+          <div className="ww-wf__header">
+            {props.eyebrow && <span className="ww-wf__eyebrow">{props.eyebrow}</span>}
+            <h2 className="ww-wf__title">Confirm with your passkey</h2>
+            <p className="ww-wf__lead">
+              {props.lead ?? "Your passkey approves this one action. It costs nothing."}
+            </p>
+          </div>
+        </div>
+        <Summary rows={props.rows} />
+        <div className="ww-wf__actions">
+          <Primary title="Use passkey" onClick={props.onSign} />
+          <Tertiary onClick={props.onCancel}>Cancel</Tertiary>
+        </div>
+      </div>
     </div>
   )
 }

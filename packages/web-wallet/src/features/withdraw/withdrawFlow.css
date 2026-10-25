@@ -296,6 +296,17 @@
 .ww-wf .ww-wf__kv[data-tone="fee"] > b {
   color: var(--accent-pink);
 }
+.ww-wf .ww-wf__kv[data-tone="free"] > b {
+  color: var(--accent-green);
+}
+.ww-wf .ww-wf__kv[data-head] > span {
+  font-size: 15px;
+  color: var(--text-primary);
+}
+.ww-wf .ww-wf__kv[data-head] > b {
+  font-size: 18px;
+  font-weight: 700;
+}
 .ww-wf .ww-wf__kv[data-total] > span {
   font-size: 15px;
   color: var(--text-primary);
@@ -835,6 +846,10 @@
   }
   .ww-wf .ww-wf__handle {
     display: none;
+  }
+  .ww-wf .ww-wf__sheet .ww-wf__intro .ww-wf__title {
+    font-size: 36px;
+    line-height: 39.6px;
   }
 }
 .ww-wf .ww-wf__sheet .ww-wf__kv > b {

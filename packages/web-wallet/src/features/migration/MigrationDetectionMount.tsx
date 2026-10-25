@@ -23,6 +23,7 @@ import { Modal } from "../../ui/Modal"
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "react-router-dom"
 import {
   AppNotificationStore,
   BalanceStorage,
@@ -39,6 +40,7 @@ import {
   readSavingsVault,
   runMetadataMigration,
   savingsValue,
+  type MetadataMigrationPhase,
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
 } from "@obsidion/front-core"
@@ -91,6 +93,15 @@ import { upgradeVerdict } from "../actionGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "./UpgradeIntro"
+import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "./approvalGate"
+import {
+  UpgradeChoose,
+  UpgradeDone,
+  UpgradeMoving,
+  UpgradePreparing,
+  UpgradeSign,
+} from "./upgradeFlow"
+import type { StepState } from "../withdraw/withdrawFlow"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -142,6 +153,8 @@ const LOCK_RETRY_MS = 12_000
 
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
+/** Set once 1 Choose has shown in this browser session. */
+const CHOOSE_SHOWN_KEY = "zkm:upgrade-choose-shown"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
 
 /** The upgrade stopped for the user: the dialog and the bell say why. */
@@ -232,6 +245,14 @@ export function MigrationDetectionMount() {
   const [handedOff, setHandedOff] = useState(false)
   // The run itself, not the scan that follows it.
   const [runActive, setRunActive] = useState(false)
+  // The full-screen upgrade (Figma 1 to 5): the step before a run, and a run the user started here.
+  const [flowStep, setFlowStep] = useState<"choose" | "sign" | "confirm">()
+  const choseFirst = useRef(false)
+  const [flowRun, setFlowRun] = useState(false)
+  const cancelled = useRef(false)
+  const [celebrate, setCelebrate] = useState(false)
+  const navigate = useNavigate()
+  const ask = useApprovalAsk()
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
   useEffect(() => {
     if (!obsidionAccount) return
@@ -1173,6 +1194,39 @@ export function MigrationDetectionMount() {
     [state, runPhase, registration, keepOpen],
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
+  // 1 Choose, once a browser session, while an upgrade waits for the user.
+  useEffect(() => {
+    if (state !== "offered" || !metadataFlow || flowRun) return
+    try {
+      if (sessionStorage.getItem(CHOOSE_SHOWN_KEY)) return
+      sessionStorage.setItem(CHOOSE_SHOWN_KEY, "1")
+    } catch {
+      // Without storage it shows on each load.
+    }
+    choseFirst.current = true
+    setFlowStep("choose")
+  }, [state, metadataFlow, flowRun])
+  // A run the user started here ends: a cancel goes back to 2 Sign, a stop to the dialog, an
+  // upgraded account to 5 Done.
+  const runStopped =
+    metadataRecord?.phase === "needsAttention" || metadataRecord?.phase === "needsApproval"
+  useEffect(() => {
+    if (!flowRun || runActive) return
+    if (cancelled.current) {
+      cancelled.current = false
+      setFlowRun(false)
+      setFlowStep("sign")
+    } else if (runStopped || state === "stopped" || state === "failed") {
+      setFlowRun(false)
+      setRequested(true)
+    } else if (metadataRecord?.phase === "done" || state === "none") {
+      setFlowRun(false)
+      setCelebrate(true)
+    } else if (state === "offered") {
+      setFlowRun(false)
+      setFlowStep("sign")
+    }
+  }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])
   // Fully upgraded here: Home shows the live balance again.
   const [releaseRetries, setReleaseRetries] = useState(0)
   useEffect(() => {
@@ -1333,6 +1387,10 @@ export function MigrationDetectionMount() {
     }
     const run = new AbortController()
     migrationRun.current = run
+    // The click that started the run opens its first prompt.
+    resetApprovals()
+    grantApproval()
+    setFlowRun(metadataFlow)
     setUpgradeCount(undefined)
     setMigrating(true)
     setRunActive(true)
@@ -1384,6 +1442,7 @@ export function MigrationDetectionMount() {
                   })
                 },
                 onArriving: (job) => followRun.current(job.tuple, false),
+                beforeApproval,
                 onEnd: (sent) => {
                   if (!sent)
                     throw new UpgradeStopped("Upgrade stopped before every source was sent")
@@ -1425,7 +1484,7 @@ export function MigrationDetectionMount() {
         try {
           await session.controller.load()
           setResumeSource(source)
-          const progress = { signal: run.signal, summary: quotedSummary }
+          const progress = { signal: run.signal, summary: quotedSummary, beforeApproval }
           const sent = !handsOff
             ? await runUserFlow(() => runMetadataMigration(session.controller, progress))
             : await runListedOperation(
@@ -1459,6 +1518,7 @@ export function MigrationDetectionMount() {
                   // sponsorship. Thus it is not a user flow, and each send is a background step.
                   const record = await runMetadataMigration(session.controller, {
                     ...progress,
+                    beforeApproval: undefined,
                     retry: true,
                     prompts: false,
                     untilArriving: true,
@@ -1561,6 +1621,95 @@ export function MigrationDetectionMount() {
           </div>
         </div>
       </Modal>
+    )
+  }
+
+  const balance = { main: heldMain, savings: heldSavings }
+  const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
+  if (celebrate) {
+    return (
+      <UpgradeDone
+        balance={balance}
+        onClose={() => {
+          setCelebrate(false)
+          navigate("/")
+        }}
+      />
+    )
+  }
+  if (flowRun && !(!runActive && (runStopped || cancelled.current))) {
+    const waitReason = metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined
+    const preparing = (
+      <UpgradePreparing
+        approvals={flowApprovals}
+        ask={ask}
+        waitReason={waitReason}
+        onSign={grantApproval}
+        onCancelSign={() => {
+          cancelled.current = true
+          resetApprovals()
+          migrationRun.current?.abort()
+        }}
+      />
+    )
+    if (runActive && !handedOff && sendsInBackground) {
+      return (
+        <OperationHandOff
+          until="prepared"
+          prepared={prepared}
+          onLeave={onLeave}
+          renderWorking={() => preparing}
+        />
+      )
+    }
+    // 3 until leaving is safe: the proofs, and any send that still needs this tab.
+    if (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
+      return preparing
+    return (
+      <UpgradeMoving
+        moving={balance.main === undefined ? undefined : balance.main + (balance.savings ?? 0n)}
+        steps={movingSteps(runPhase)}
+        waitReason={waitReason}
+      />
+    )
+  }
+  if (metadataFlow && state === "offered" && !actionAsked && (flowStep || requested)) {
+    const closeFlow = () => {
+      choseFirst.current = false
+      setFlowStep(undefined)
+      setRequested(false)
+      setResidualsAsked(false)
+    }
+    if (flowStep === "choose") {
+      return (
+        <UpgradeChoose
+          balance={balance}
+          paylinks={residuals.some((r) =>
+            r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)),
+          )}
+          onUpgrade={() => setFlowStep("sign")}
+          onWithdraw={() => {
+            closeFlow()
+            navigate("/withdraw")
+          }}
+        />
+      )
+    }
+    return (
+      <UpgradeSign
+        balance={balance}
+        approvals={summary?.approvals ?? 1}
+        disabled={busy || figurePending || sourceFollowed}
+        confirming={flowStep === "confirm"}
+        onConfirm={() => setFlowStep("confirm")}
+        onSign={() => {
+          setFlowStep(undefined)
+          setRequested(false)
+          void onMigrate()
+        }}
+        onCancelSign={() => setFlowStep("sign")}
+        onBack={() => (choseFirst.current ? setFlowStep("choose") : closeFlow())}
+      />
     )
   }
 
@@ -1766,6 +1915,23 @@ export function MigrationDetectionMount() {
       </div>
     </Modal>
   )
+}
+
+/** 4's checklist, from where the run stands. */
+function movingSteps(phase: MetadataMigrationPhase | undefined): [StepState, StepState, StepState] {
+  switch (phase) {
+    case "awaitingMessages":
+    case "subscribing":
+    case "recovering":
+    case "waiting":
+      return ["done", "active", "todo"]
+    case "arriving":
+      return ["done", "done", "active"]
+    case "done":
+      return ["done", "done", "done"]
+    default:
+      return ["active", "todo", "todo"]
+  }
 }
 
 /**

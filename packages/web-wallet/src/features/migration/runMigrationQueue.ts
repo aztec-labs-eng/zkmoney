@@ -53,6 +53,8 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
     exclusive?: MigrationQueueSend
     /** How long a pass waits before it observes again. */
     pollMs?: number
+    /** Awaited while another approval is next. */
+    beforeApproval?: (approved: number, total: number) => Promise<void>
   },
 ) {
   const prepare = options.prepare ?? ((pass) => pass())
@@ -69,6 +71,7 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
     signal: AbortSignal
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
+    beforeApproval?: (approved: number, total: number) => Promise<void>
   },
 ): Promise<boolean> {
   for (const job of jobs) {
@@ -78,6 +81,7 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
         signal: options.signal,
         prepareOnly: true,
         summary: job.summary,
+        beforeApproval: options.beforeApproval,
       })
       options.onRecord?.(job, record)
       if (
