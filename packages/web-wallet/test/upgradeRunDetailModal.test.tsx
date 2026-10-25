@@ -52,7 +52,7 @@ describe("an upgrade's sheet", () => {
       batch("remaining-0", "0xa1", "received"),
       arrival,
     ])
-    const onViewLeg = vi.fn()
+    const onViewDeposit = vi.fn()
     const container = document.createElement("div")
     document.body.appendChild(container)
     const root = createRoot(container)
@@ -61,7 +61,8 @@ describe("an upgrade's sheet", () => {
         <UpgradeRunDetailModal
           run={run!}
           pricing={{ mainToken: "0xDai" }}
-          onViewLeg={onViewLeg}
+          onViewDeposit={onViewDeposit}
+          onViewBatch={() => {}}
           onClose={() => {}}
         />,
       ),
@@ -76,7 +77,39 @@ describe("an upgrade's sheet", () => {
       "Transfer 2— Releasing",
     ])
     await act(async () => (legs[0] as HTMLButtonElement).click())
-    expect(onViewLeg).toHaveBeenCalledWith(expect.objectContaining({ arrival: arrival.record }))
+    expect(onViewDeposit).toHaveBeenCalledWith(arrival.record)
+    await act(async () => root.unmount())
+    container.remove()
+  })
+  it("opens the batch while its deposit awaits funds", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const [run] = upgradeRunsOf([
+      batch("remaining-0", "0xa1", "sent"),
+      {
+        ...arrival,
+        record: { ...arrival.record, phase: "pending", amount: "0", netAmount: undefined },
+      },
+    ])
+    const onViewDeposit = vi.fn()
+    const onViewBatch = vi.fn()
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () =>
+      root.render(
+        <UpgradeRunDetailModal
+          run={run!}
+          pricing={{ mainToken: "0xDai" }}
+          onViewDeposit={onViewDeposit}
+          onViewBatch={onViewBatch}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    const leg = document.querySelector('[data-testid="upgrade-legs"] button') as HTMLButtonElement
+    await act(async () => leg.click())
+    expect(onViewDeposit).not.toHaveBeenCalled()
+    expect(onViewBatch).toHaveBeenCalledWith(run!.legs[0]!.batch)
     await act(async () => root.unmount())
     container.remove()
   })
@@ -102,7 +135,8 @@ describe("an upgrade's sheet", () => {
         <UpgradeRunDetailModal
           run={run!}
           pricing={{ mainToken: "0xDai", savingsToken: "0xSavings", sharePrice: 125n * 10n ** 16n }}
-          onViewLeg={() => {}}
+          onViewDeposit={() => {}}
+          onViewBatch={() => {}}
           onClose={() => {}}
         />,
       ),

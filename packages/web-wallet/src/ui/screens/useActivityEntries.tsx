@@ -1524,10 +1524,13 @@ export function useActivityEntries(): ActivityEntriesState {
           <UpgradeRunDetailModal
             run={upgradeRunDetail}
             pricing={upgradePricing}
-            onViewLeg={(leg) => {
+            onViewDeposit={(deposit) => {
               setUpgradeRunId(null)
-              if (leg.arrival) setDepositDetailId(leg.arrival.sipaAddress)
-              else setUpgradeDetailId(`${leg.batch.run}/${leg.batch.id}`)
+              setDepositDetailId(deposit.sipaAddress)
+            }}
+            onViewBatch={(batch) => {
+              setUpgradeRunId(null)
+              setUpgradeDetailId(`${batch.run}/${batch.id}`)
             }}
             onClose={() => setUpgradeRunId(null)}
           />
