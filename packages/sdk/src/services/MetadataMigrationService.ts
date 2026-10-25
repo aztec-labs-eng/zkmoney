@@ -571,9 +571,7 @@ export class MetadataMigrationService {
   ): Promise<"unknown" | "pending" | "included" | "reverted" | "dropped" | undefined> {
     if (!hash) return undefined
     const receipt = await this.options.wallet.node.getTxReceipt(TxHash.fromString(hash))
-    // The node also returns DROPPED for an unknown hash (including after pruning or a
-    // node restart). That is not proof that this signed transaction cannot still land.
-    if (receipt.status === TxStatus.DROPPED) return "unknown"
+    if (receipt.status === TxStatus.DROPPED) return "dropped"
     if (receipt.status === TxStatus.PENDING) return "pending"
     if (receipt.executionResult === TxExecutionResult.REVERTED) return "reverted"
     if (receipt.executionResult === TxExecutionResult.SUCCESS) return "included"

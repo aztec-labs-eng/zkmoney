@@ -623,7 +623,7 @@ describe("shared metadata migration", () => {
       expect(steps.prepare).toHaveBeenCalledTimes(1)
     })
 
-    it("rather than prepare again once the network dropped its bootstrap", async () => {
+    it("rather than send a bootstrap the network dropped again", async () => {
       const { drive, steps, observed, stored } = fixture()
       await drive({ start: true })
       observed.bootstrapStatus = "dropped"
@@ -700,14 +700,71 @@ describe("shared metadata migration", () => {
     expect(steps.recoverRemaining).not.toHaveBeenCalled()
   })
 
-  it("reprepares only after a definitive drop and an unspent allowance", async () => {
+  it("sends a dropped bootstrap again from the same plan", async () => {
     const { drive, observed, steps, stored } = fixture()
     await drive()
     observed.bootstrapStatus = "dropped"
     await drive()
-    expect(stored().phase).toBe("preparing")
-    observed.bootstrapStatus = undefined
+    expect(steps.prepare).toHaveBeenCalledTimes(1)
+    expect(steps.broadcast).toHaveBeenCalledTimes(2)
+    expect(stored()).toMatchObject({ plan: "signed-plan", bootstrapTx: "bootstrap-hash" })
+  })
+
+  it("follows a dropped bootstrap that landed after all to its subscription", async () => {
+    const { drive, observed, steps, stored } = fixture()
     await drive()
+    observed.bootstrapStatus = "dropped"
+    await drive()
+    // The first bootstrap lands, so its resend is dropped.
+    observed.bootstrapSpent = true
+    await drive()
+    expect(steps.broadcast).toHaveBeenCalledTimes(2)
+    expect(stored()).toMatchObject({ phase: "broadcasting", plan: "signed-plan" })
+    observed.metadataSettled = true
+    observed.messagesReady = true
+    await drive()
+    expect(steps.subscribe).toHaveBeenCalledTimes(1)
+    expect(steps.prepare).toHaveBeenCalledTimes(1)
+  })
+
+  it("prepares again once a dropped bootstrap's plan went stale", async () => {
+    const { drive, observed, steps, stored } = fixture()
+    await drive()
+    observed.bootstrapStatus = "dropped"
+    vi.mocked(steps.broadcast).mockRejectedValueOnce(new StalePlanError("changed"))
+    await drive()
+    expect(stored()).toMatchObject({ phase: "needsAttention", stale: true, plan: "signed-plan" })
+    await drive()
+    expect(stored().phase).toBe("needsApproval")
+    vi.mocked(steps.prepare).mockResolvedValueOnce("replacement-plan")
+    await drive({ start: true })
+    expect(steps.prepare).toHaveBeenCalledTimes(2)
+    expect(steps.broadcast).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(steps.broadcast).mock.calls[2][0]).toBe("replacement-plan")
+    expect(stored()).toMatchObject({ plan: "replacement-plan", bootstrapTx: "bootstrap-hash" })
+    expect(stored().stale).toBeUndefined()
+  })
+
+  it("keeps a stale plan's dropped bootstrap until a replacement is saved", async () => {
+    const { drive, observed, steps, stored } = fixture()
+    await drive()
+    observed.bootstrapStatus = "dropped"
+    vi.mocked(steps.broadcast).mockRejectedValueOnce(new StalePlanError("changed"))
+    await drive()
+    // The first bootstrap lands while the replacement is prepared, so its allowance refuses it.
+    vi.mocked(steps.prepare).mockImplementationOnce(async () => {
+      observed.bootstrapSpent = true
+      observed.bootstrapStatus = "included"
+      throw new Error("The registration-broadcast allowance is already spent")
+    })
+    await drive({ start: true })
+    expect(stored()).toMatchObject({
+      plan: "signed-plan",
+      bootstrapTx: "bootstrap-hash",
+      stale: true,
+    })
+    await drive({ start: true })
+    expect(stored().phase).toBe("awaitingMessages")
     expect(steps.prepare).toHaveBeenCalledTimes(2)
     expect(steps.broadcast).toHaveBeenCalledTimes(2)
   })

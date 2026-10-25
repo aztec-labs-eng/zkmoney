@@ -234,6 +234,8 @@ export async function advanceMetadataMigration(
     await save({ approvals: { approved, total } })
     if (approved < total) await beforeApproval?.(approved, total)
   }
+  // A replacement for a stale plan is under way: a failed attempt keeps the plan stale.
+  let replacing = false
   try {
     if ((await steps.binding()) !== record.binding) {
       throw new MigrationHaltedError(
@@ -278,6 +280,13 @@ export async function advanceMetadataMigration(
         ? "unknown"
         : "unspent",
     })
+
+    // A dropped bootstrap whose allowance is unspent is sent again from the same plan, which still
+    // observes the dropped one should it land after all.
+    const resend =
+      !!record.bootstrapTx &&
+      observed.bootstrapStatus === "dropped" &&
+      (!observed.bootstrapSpent || observed.recurringSponsorship)
 
     const complete = observed.complete && observed.recurringSponsorship && observed.metadataSettled
     if (complete && (await steps.confirmBalance?.()) !== false) {
@@ -327,25 +336,14 @@ export async function advanceMetadataMigration(
           operationId,
         ),
       )
-    } else if (record.bootstrapTx) {
+    } else if (record.bootstrapTx && !resend) {
       if (observed.bootstrapStatus === "reverted") {
         throw new MigrationHaltedError(
           "reverted",
           "The upgrade transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
         )
       }
-      if (
-        observed.bootstrapStatus === "dropped" &&
-        (!observed.bootstrapSpent || observed.recurringSponsorship)
-      ) {
-        // A definitive drop plus the unspent identity nullifier permits a new preparation.
-        await save({
-          bootstrapTx: undefined,
-          bootstrapStatus: undefined,
-          plan: undefined,
-          phase: "preparing",
-        })
-      } else if (observed.bootstrapStatus === "included") {
+      if (observed.bootstrapStatus === "included") {
         await save({ phase: "awaitingMessages", error: undefined })
       } else {
         await save({ phase: "broadcasting", error: undefined })
@@ -357,12 +355,34 @@ export async function advanceMetadataMigration(
         )
       }
       if (promptless) throw new ApprovalNeededError()
+      if (resend && record.stale) {
+        if (!start) throw new ApprovalNeededError()
+        // The stale plan and its dropped hash stay until a replacement is saved: a late landing is
+        // still observed through them, and a replacement its spent allowance refuses changes nothing.
+        await save({ phase: "preparing", error: undefined })
+        replacing = true
+        const replacement = await steps.prepare(
+          record.draft,
+          (draft) => save({ draft }),
+          signal,
+          progress,
+        )
+        signal?.throwIfAborted()
+        await save({
+          plan: replacement,
+          draft: undefined,
+          bootstrapTx: undefined,
+          bootstrapStatus: undefined,
+          stale: undefined,
+        })
+        replacing = false
+      }
       await save({ phase: "broadcasting", error: undefined })
       signal?.throwIfAborted()
       // Called before submission: a cancel here means nothing is sent.
       await send((operationId) =>
         steps.broadcast(
-          plan,
+          record.plan!,
           async (txHash) => {
             signal?.throwIfAborted()
             await save({
@@ -389,7 +409,7 @@ export async function advanceMetadataMigration(
     await save({
       phase: "needsAttention",
       error: error instanceof Error ? error.message : String(error),
-      stale: isStalePlan(error) || undefined,
+      stale: isStalePlan(error) || replacing || undefined,
       halt: haltOf(error),
       refused: refusedPrompt(error) || undefined,
     })

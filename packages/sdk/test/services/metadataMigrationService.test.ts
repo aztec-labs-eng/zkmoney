@@ -132,6 +132,12 @@ describe("a saved plan", () => {
       recoverRemaining: vi.fn(async () => {}),
     }
     const client = {}
+    const receipt = vi.fn(
+      async (): Promise<{ status: TxStatus; executionResult?: TxExecutionResult }> => ({
+        status: TxStatus.PROPOSED,
+        executionResult: TxExecutionResult.SUCCESS,
+      }),
+    )
     const service = new MetadataMigrationService({
       source,
       client,
@@ -155,10 +161,7 @@ describe("a saved plan", () => {
             rollupVersion: 7,
             l1ContractAddresses: { inboxAddress: "0x00000000000000000000000000000000000000c1" },
           }),
-          getTxReceipt: async () => ({
-            status: TxStatus.PROPOSED,
-            executionResult: TxExecutionResult.SUCCESS,
-          }),
+          getTxReceipt: receipt,
         },
       },
     } as never)
@@ -174,7 +177,7 @@ describe("a saved plan", () => {
       })
     const observe = async (published = true) =>
       service.observe({ plan: await plan(), ...(published ? { bootstrapTx } : {}) })
-    return { service, source, client, plan, observe }
+    return { service, source, client, plan, observe, receipt }
   }
 
   describe("observed before recurring sponsorship", () => {
@@ -217,6 +220,13 @@ describe("a saved plan", () => {
         complete: false,
       })
       expect(chain.result).toHaveBeenCalledWith(f.client, update, { fromBlock: 100n })
+    })
+
+    it("reports a bootstrap the node dropped as dropped", async () => {
+      chain.result.mockResolvedValue({ status: "not-run", nonceUsed: false })
+      const f = observing()
+      f.receipt.mockResolvedValue({ status: TxStatus.DROPPED })
+      expect(await f.observe()).toMatchObject({ bootstrapStatus: "dropped" })
     })
 
     it("settles an update that ran and whose record holds", async () => {
