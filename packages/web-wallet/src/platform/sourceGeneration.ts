@@ -78,18 +78,26 @@ export function checkedModule(major: string, module: SourceGenerationModule) {
 type SourceSign = SourceAccountKeys["passkey"]["sign"]
 
 let signThrough: ((sign: SourceSign) => SourceSign) | undefined
+let signerTurn: Promise<unknown> = Promise.resolve()
 
-/** Runs `step` with every passkey prompt of a source generation going through `wrap`. */
-export async function withSourceSigner<T>(
+/**
+ * Runs `step` with every passkey prompt of a source generation going through `wrap`. Runs share
+ * one session's keys, so each step waits for the one before it.
+ */
+export function withSourceSigner<T>(
   wrap: (sign: SourceSign) => SourceSign,
   step: () => Promise<T>,
 ): Promise<T> {
-  signThrough = wrap
-  try {
-    return await step()
-  } finally {
-    signThrough = undefined
-  }
+  const run = signerTurn.then(async () => {
+    signThrough = wrap
+    try {
+      return await step()
+    } finally {
+      signThrough = undefined
+    }
+  })
+  signerTurn = run.catch(() => {})
+  return run
 }
 
 /** The unlocked account's keys, in the plain form a source generation takes. */
