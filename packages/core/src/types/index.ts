@@ -574,7 +574,6 @@ export type {
 } from "./metadataMigration.js"
 export type {
   SourceSavingsMove,
-  SourceTransfer,
   SourceAccountKeys,
   SourceExecutorCall,
   SourceGenerationModule,
@@ -586,7 +585,5 @@ export type {
   SourceRefundCandidates,
   SourceRefundRuntime,
   SourceSipaScan,
-  SourceTransactionStore,
-  SourceCursorStore,
 } from "./sourceGeneration.js"
 export { SOURCE_GENERATION_PROTOCOL } from "./sourceGeneration.js"

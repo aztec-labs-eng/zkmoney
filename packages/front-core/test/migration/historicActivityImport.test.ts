@@ -8,6 +8,7 @@ import {
   importHistoricActivity,
   KEY_SIPA_DEPOSITS,
   KEY_WITHDRAWALS,
+  retiredDatabaseOf,
   setActiveNetworkId,
   SIPADepositStore,
   TRANSACTIONS_STORAGE_KEY,
@@ -75,13 +76,7 @@ const withdrawal = (overrides: Partial<WithdrawalRecord>): WithdrawalRecord =>
 
 const cursorKey = (networkId: string) => `${TRANSFER_SCAN_CURSOR_PREFIX}${networkId}/${ACCOUNT}`
 
-function retired(version: string, entries: Record<string, string>): RetiredDatabase {
-  return {
-    version,
-    get: (key) => entries[key],
-    keys: (prefix) => Object.keys(entries).filter((k) => k.startsWith(prefix)),
-  }
-}
+const retired = retiredDatabaseOf
 
 function database(
   version: string,
@@ -122,12 +117,13 @@ function setup() {
   const transactions = TransactionStorage.get(storage)
   const sipaDeposits = SIPADepositStore.get(storage)
   const withdrawals = WithdrawalStorage.get(storage)
-  const deps = (dbs: RetiredDatabase[]) => ({
+  const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,
     readOtherDatabases: readOf(dbs),
     transactions,
     sipaDeposits,
     withdrawals,
+    ownsStorage,
   })
   return { storage, transactions, sipaDeposits, withdrawals, deps }
 }
@@ -276,13 +272,10 @@ describe("importHistoricActivity", () => {
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })
 
-  it("a hold that refuses the session stops the import before any write", async () => {
+  it("an account switch stops the import before any write", async () => {
     const { storage, transactions, deps } = setup()
     const db = database("7", { scanned: [OLD], rows: [row({})] })
-    const holdSession = () => Promise.reject(new Error("account changed"))
-    await expect(importHistoricActivity({ ...deps([db]), holdSession })).rejects.toThrow(
-      "account changed",
-    )
+    await expect(importHistoricActivity(deps([db], () => false))).rejects.toThrow("account changed")
     expect(await transactions.getTransactions()).toEqual([])
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })
@@ -350,6 +343,39 @@ describe("importHistoricActivity writes", () => {
 
     await expect(importHistoricActivity(deps([db]))).rejects.toThrow("disk full")
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
+  })
+})
+
+describe("importHistoricActivity from a source generation", () => {
+  it("files a database held as entries under its own marker, beside this browser's import", async () => {
+    const { storage, transactions, withdrawals, deps } = setup()
+    const burn = "0x" + "b1".repeat(32)
+    await withdrawals.create(
+      withdrawal({ localId: "here", l2TxHash: burn as never, networkId: OLD }),
+    )
+    const db = database("7", {
+      scanned: [OLD],
+      rows: [row({})],
+      withdrawals: [
+        withdrawal({ localId: "rebuilt", l2TxHash: burn as never }),
+        withdrawal({ localId: "other", l2TxHash: ("0x" + "b2".repeat(32)) as never }),
+      ],
+    })
+    const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${OLD}/0xtoken`
+
+    const result = await importHistoricActivity({ ...deps([db]), key })
+
+    expect(result).toMatchObject({ transactions: 1, withdrawals: 1 })
+    expect(
+      withdrawals
+        .list()
+        .map((w) => w.localId)
+        .sort(),
+    ).toEqual(["here", "other"])
+    expect((await transactions.getTransactions())[0]?.networkId).toBe(OLD)
+    expect(await storage.getItem(key)).not.toBeNull()
+    expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
+    expect(await importHistoricActivity({ ...deps([db]), key })).toBeNull()
   })
 })
 

@@ -6,7 +6,6 @@ import {
 } from "@obsidion/core/types"
 import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
-import { oncePerKey } from "../lib/oncePerKey"
 import { getAuthService } from "./auth/useAuthenticator"
 
 /** Where the build serves each source generation's bundle, by Aztec major version. */
@@ -18,13 +17,17 @@ const majors = new Map<string, Promise<string>>()
 
 /** The Aztec major version a node runs. `getNodeInfo` reads the same on every version. */
 export function nodeAztecMajor(nodeUrl: string): Promise<string> {
-  return oncePerKey(majors, nodeUrl, () => {
+  let major = majors.get(nodeUrl)
+  if (!major) {
     const config = getConfig()
     const apiKey = nodeUrl === config.nodeUrl ? config.nodeApiKey : config.sourceRollupApiKey
-    return createNode(nodeUrl, apiKey)
+    major = createNode(nodeUrl, apiKey)
       .getNodeInfo()
       .then((info) => majorOf(info.nodeVersion))
-  })
+    majors.set(nodeUrl, major)
+    major.catch(() => majors.delete(nodeUrl))
+  }
+  return major
 }
 
 /** Whether `nodeUrl` runs another Aztec major version than the active node. */
@@ -40,7 +43,13 @@ const modules = new Map<string, Promise<SourceGenerationModule>>()
 
 /** The bundle built for Aztec `major`, loaded once. */
 export function loadSourceGeneration(major: string): Promise<SourceGenerationModule> {
-  return oncePerKey(modules, major, () => importBundle(major))
+  let loaded = modules.get(major)
+  if (!loaded) {
+    loaded = importBundle(major)
+    modules.set(major, loaded)
+    loaded.catch(() => modules.delete(major))
+  }
+  return loaded
 }
 
 async function importBundle(major: string): Promise<SourceGenerationModule> {
@@ -90,7 +99,14 @@ export function openSourceGenerationSession(
   nodeUrl: string,
   account: ObsidionAccount,
 ): Promise<SourceGenerationSession> {
-  return oncePerKey(sessions, `${nodeUrl}\n${account.getAddress()}`, () => open(nodeUrl, account))
+  const key = `${nodeUrl}\n${account.getAddress()}`
+  let session = sessions.get(key)
+  if (!session) {
+    session = open(nodeUrl, account)
+    sessions.set(key, session)
+    session.catch(() => sessions.delete(key))
+  }
+  return session
 }
 
 async function open(nodeUrl: string, account: ObsidionAccount) {

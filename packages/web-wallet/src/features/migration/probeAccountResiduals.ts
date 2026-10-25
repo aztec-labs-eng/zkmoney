@@ -11,8 +11,10 @@ import {
   AppNotificationStore,
   type CheckSpent,
   deploymentScanRange,
+  HISTORIC_ACTIVITY_IMPORTED_KEY,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
+  retiredDatabaseOf,
   TransactionStorage,
   WithdrawalStorage,
 } from "@obsidion/front-core"
@@ -34,13 +36,14 @@ import {
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
-import { replayHistoricActivityOnce } from "./historicReplay"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
-import { sourceSipaSources } from "./sourceSipaSources"
+import { importHistoricActivityOnce } from "./historicActivityImport"
+import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
 import {
   awaitingFreezeResidual,
@@ -268,21 +271,32 @@ export async function probeAccountResiduals(
       },
     },
   })
-  // The account's history on a frozen wallet-token source of another generation, replayed beside
-  // this probe. A source whose destination is a Savings product holds no wallet-token history.
+  // The account's history on a frozen wallet-token source of another generation: that generation's
+  // own sync rebuilds it, and it is imported as a retired database. A Savings source holds none.
   for (const tuple of historic) {
-    const destination = [...destinations].find(
-      ([portal]) => portal.toLowerCase() === tuple.portal.toLowerCase(),
-    )?.[1]
-    if (destination?.symbol) continue
+    if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
     void chainFor(tuple)
       .then(async (chain) => {
-        if (chain.kind !== "generation" || !(await isReadableSource(current, tuple))) return
-        await replayHistoricActivityOnce({
-          session: chain.session,
-          tuple,
-          wallet,
-          sipa: { publicClient, masterSecret: msk, scanHead },
+        if (chain.kind !== "generation") return
+        const { session } = chain
+        await importHistoricActivityOnce({
+          key: `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
+            session.rollupAddress
+          }/${tuple.l2Token.toLowerCase()}`,
+          read: async () =>
+            retiredDatabaseOf(
+              tuple.rollupVersion,
+              await session.history({
+                ...(await sourceSipaScanParams({
+                  tuple,
+                  publicClient,
+                  masterSecret: msk,
+                  scanHead,
+                })),
+                accountTag: loadWalletIdentity()?.handle ?? session.address,
+                linkBase: `${location.origin}/link#`,
+              }),
+            ),
         })
       })
       .catch((error) =>

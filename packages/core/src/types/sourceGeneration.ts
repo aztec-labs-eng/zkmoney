@@ -112,24 +112,6 @@ export interface SourceSavingsMove {
   recipientCommitment: string
 }
 
-/**
- * One transfer of the account on the source token, as the source wallet's scan decodes it: the plain
- * fields of its `ScannedTransferEvent`, without the payment link lanes, plus its block's time.
- */
-export interface SourceTransfer {
-  txHash: string
-  from: string
-  to: string
-  /** Decimal base units. */
-  amount: string
-  blockNumber: number
-  timestampMs: number
-  requestId?: string
-  senderTag?: string
-  recipientTag?: string
-  memo?: string
-}
-
 /** The SIPAs of one source deployment: what finding them, and their deposits, needs. */
 export interface SourceSipaScan {
   tuple: OxideEnvTuple
@@ -141,35 +123,12 @@ export interface SourceSipaScan {
   recoveryAccount?: string
 }
 
-/**
- * The destination's transaction store, as the source wallet's payment link rescan writes it: the
- * methods of this wallet's `TransactionStorage` it calls, over plain `Transaction` rows.
- */
-export interface SourceTransactionStore {
-  hasTxHash(txHash: string): Promise<boolean>
-  findByTxHash(txHash: string): Promise<unknown | undefined>
-  updateTransaction(
-    match: (row: unknown) => boolean,
-    change: (row: unknown) => void,
-  ): Promise<boolean>
-  addRecoveredPaylinkTransaction(row: unknown): Promise<{ tx: unknown; inserted: boolean }>
-  addRecoveredPaylinkPayout(row: unknown): Promise<boolean>
-}
-
-/** Keeps a rescan's block cursor between passes. */
-export interface SourceCursorStore {
-  getItem(key: string): Promise<string | null>
-  setItem(key: string, value: string): Promise<void>
-}
-
 /** The account on one source rollup, read through a PXE of the source release. */
 export interface SourceGenerationSession {
   /** The account's L2 address on the source rollup. */
   readonly address: string
   /** The source rollup's L1 address: the network id its records carry. */
   readonly rollupAddress: string
-  /** Every transfer of the account on the source token, oldest first. */
-  transfers(o: { tuple: OxideEnvTuple }): Promise<SourceTransfer[]>
   /** The account's private balance on a live source deployment's token, decimal. */
   balance(o: { tuple: OxideEnvTuple }): Promise<string>
   /**
@@ -186,27 +145,18 @@ export interface SourceGenerationSession {
     }[]
   >
   /**
-   * The account's payment links on the source token, rebuilt from their funding transfers into
-   * `store` as the source wallet's own rescan files them, stamped with `rollupAddress`. Each link's
-   * share URL is `linkBase` plus its inline form. Resolves to the rows created.
+   * The account's history on the source deployment, as the source wallet's own sync files it into
+   * a store of its own: the entries a source browser's database holds for the account. A sync that
+   * reads short rejects.
    */
-  paylinks(o: {
-    tuple: OxideEnvTuple
-    store: SourceTransactionStore
-    cursor: SourceCursorStore
-    linkBase: string
-  }): Promise<number>
-  /**
-   * The account's withdrawals on the source token, rebuilt from their burns as the source wallet's
-   * own rescan rebuilds them: plain `WithdrawalRecord`s at `l2_mined`, each with its `withdrawalId`
-   * when the source node serves the burn.
-   */
-  withdrawals(o: { tuple: OxideEnvTuple }): Promise<unknown[]>
-  /**
-   * The account's SIPA deposits on the source deployment, found as the source wallet's own deposit
-   * sync finds them, claiming nothing: plain `SIPADepositRecord`s.
-   */
-  deposits(o: SourceSipaScan & { token: { symbol: string; decimals: number } }): Promise<unknown[]>
+  history(
+    o: SourceSipaScan & {
+      /** The account's display tag, which its own rows name it by. */
+      accountTag: string
+      /** A link row's share URL is this plus the link's inline form. */
+      linkBase: string
+    },
+  ): Promise<Record<string, string>>
   /** Savings moves recovered from this account's withdrawals on the source token. */
   savingsMoves(o: { tuple: OxideEnvTuple }): Promise<SourceSavingsMove[]>
   /** What a frozen portal can still refund, or `undefined` while it is live. Amounts decimal. */

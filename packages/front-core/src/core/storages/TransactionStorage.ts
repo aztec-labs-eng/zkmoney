@@ -850,8 +850,6 @@ export class TransactionStorage {
     networkId?: string
     /** Verifier-attested raw amount in base units. */
     amountAtomic?: string
-    /** Announce nothing: a replayed row from a retired network is history, not news. */
-    silent?: boolean
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
     const action = input.action === "send" ? TokenActionEnum.SEND : TokenActionEnum.RECEIVE
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
@@ -889,7 +887,7 @@ export class TransactionStorage {
       (r) => r.inserted,
     )
 
-    if (result.inserted && action === TokenActionEnum.RECEIVE && !input.silent) {
+    if (result.inserted && action === TokenActionEnum.RECEIVE) {
       try {
         globalEventEmitter.emitIncomingTransfer(result.tx)
       } catch (err) {

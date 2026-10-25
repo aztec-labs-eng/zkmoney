@@ -152,8 +152,6 @@ export interface TransferEventScannerOptions {
   onSynced?: (anchorBlock: number, balances?: WalletBalances) => Promise<void>
   /** Each pass that read every chunk up to head. */
   onCaughtUp?: () => void
-  /** Rows announce nothing: a replay of a retired network's history, not news. */
-  silent?: boolean
   pollIntervalMs?: number
   sourceTimeoutMs?: number
   catchUpTimeoutMs?: number
@@ -505,7 +503,6 @@ export class TransferEventScanner {
       requestId: event.requestId,
       amountAtomic: event.amount,
       networkId: ctx.networkId,
-      silent: this.opts.silent,
     })
     if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
   }
