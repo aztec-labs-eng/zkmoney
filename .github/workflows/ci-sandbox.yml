@@ -5,6 +5,8 @@ name: CI — Sandbox Tests
 #
 # workflow_dispatch is the manual backstop for a change ci.yml gates out — a CI-only PR, or a
 # path the flags don't reach. It forces every job on; e2e_mode selects the complete group or canary.
+# Jobs test `github.workflow_ref`, not the event: a called workflow sees its caller's event, so a
+# `ci-draft` dispatch of ci.yml would otherwise force every job on too.
 # The Actions UI only offers it once this file is on the default branch; before then, and for
 # any branch after, use `gh workflow run ci-sandbox.yml --ref <branch>`.
 on:
@@ -138,7 +140,7 @@ jobs:
     # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     timeout-minutes: 20
-    if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
+    if: contains(github.workflow_ref, '/ci-sandbox.yml@') || inputs.run_sdk
 
     strategy:
       fail-fast: false
@@ -215,7 +217,7 @@ jobs:
     # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     timeout-minutes: 30
-    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    if: contains(github.workflow_ref, '/ci-sandbox.yml@') || inputs.run_front_core
     strategy:
       fail-fast: false
       matrix:
@@ -356,7 +358,7 @@ jobs:
     runs-on: gantry-aztec-8cpu
     # This is a workflow budget for the short, Spot-friendly job, not a Gantry runner lease.
     timeout-minutes: 14
-    if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
+    if: contains(github.workflow_ref, '/ci-sandbox.yml@') || inputs.run_fpc
     strategy:
       fail-fast: false
       matrix:
@@ -532,7 +534,7 @@ jobs:
     needs: [build-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    if: contains(github.workflow_ref, '/ci-sandbox.yml@') || inputs.run_front_core
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -575,7 +577,7 @@ jobs:
   e2e-suites:
     name: E2E Suite Map
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: contains(github.workflow_ref, '/ci-sandbox.yml@') || inputs.run_e2e
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
     steps:
@@ -596,7 +598,7 @@ jobs:
     # The dedicated On-Demand Aztec class uses the same baked toolchain as the Spot class while
     # preventing a non-checkpointable shard from being reclaimed after execution has started.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: contains(github.workflow_ref, '/ci-sandbox.yml@') || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
