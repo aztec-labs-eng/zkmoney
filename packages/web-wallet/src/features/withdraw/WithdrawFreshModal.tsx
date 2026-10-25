@@ -158,7 +158,10 @@ export function WithdrawFreshModal({
   })
   const quote = useSwapSimulation({
     receiveAsset: fundsAsset,
-    amountAtomic: charged !== undefined ? freshBurnAmount(charged, String(gas), floor, DEFAULT_DECIMALS) : undefined,
+    amountAtomic:
+      charged !== undefined
+        ? freshBurnAmount(charged, String(gas), floor, DEFAULT_DECIMALS)
+        : undefined,
     recipient,
     network,
     proverTip: speed.pricedTip,

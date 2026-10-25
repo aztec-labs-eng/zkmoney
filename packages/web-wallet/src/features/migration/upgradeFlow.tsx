@@ -4,8 +4,6 @@ import type { MetadataMigrationPhase } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { usdAtomicFloor } from "../../ui/format"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import type { StepState } from "../withdraw/withdrawFlow"
 import {
   chooseCopy,
   finishCopy,
@@ -24,12 +22,15 @@ import {
   Pills,
   TextButton,
   Title,
-  type CutoverAccount,
   type Step,
 } from "../cutover/parts"
+import { cutoverAccount } from "../cutover/account"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
 import { upgradeProgress } from "../cutover/upgradeProgress"
+
+/** Where a run step stands. */
+export type StepState = "done" | "active" | "todo" | "failed"
 
 /** Spendable and Savings, in base units; undefined while not read. */
 export interface UpgradeBalance {
@@ -47,11 +48,7 @@ function figures({ main, savings }: UpgradeBalance) {
   }
 }
 
-/** The tag pill's account; none for an account without a tag. */
-function account(): CutoverAccount | undefined {
-  const tag = loadWalletIdentity()?.handle
-  return tag ? { tag } : undefined
-}
+const account = cutoverAccount
 
 const PILLS = [
   { icon: "bolt", label: chooseCopy.pills[0]! },

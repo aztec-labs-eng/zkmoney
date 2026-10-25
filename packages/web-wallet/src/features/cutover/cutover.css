@@ -560,6 +560,75 @@
   font-weight: 700;
 }
 
+/* Options (the withdraw chooser, Figma 394:2165) */
+.ww-cutover__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: var(--radius-16);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: left;
+  color: var(--text-secondary);
+}
+.ww-cutover__option[aria-checked="true"] {
+  border-color: var(--purple-500);
+  background: linear-gradient(90deg, rgba(156, 4, 255, 0.1), rgba(6, 147, 255, 0.1));
+}
+.ww-cutover__option[aria-disabled="true"] {
+  opacity: 0.45;
+}
+.ww-cutover__radio {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+}
+.ww-cutover__option[aria-checked="true"] .ww-cutover__radio {
+  border-color: var(--purple-400);
+  background: radial-gradient(circle, var(--purple-400) 45%, transparent 50%);
+}
+.ww-cutover__option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ww-cutover__option-text b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-cutover__option-text span {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.ww-cutover__option-text small {
+  font-size: 12px;
+  color: var(--cutover-muted);
+}
+.ww-cutover__option-text small[data-tone="active"] {
+  color: var(--cutover-active);
+}
+.ww-cutover__why {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--cutover-muted);
+  text-align: left;
+}
+.ww-cutover__why svg {
+  flex: none;
+  margin-top: 1px;
+}
 .ww-cutover__fact {
   display: inline-flex;
   align-items: center;
@@ -625,6 +694,49 @@
   object-fit: contain;
 }
 
+/* Destination field (Figma 392:2145) */
+.ww-cutover__valid {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-12);
+  background: rgba(86, 231, 157, 0.08);
+  border: 1px solid rgba(86, 231, 157, 0.3);
+  text-align: left;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-cutover__valid svg {
+  flex: none;
+  color: var(--accent-green);
+}
+.ww-cutover__valid b {
+  display: block;
+  color: var(--accent-green);
+  font-size: 13px;
+}
+.ww-cutover__check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ww-cutover__check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--purple-500);
+}
+
 /* Summary rows on the error sheet (Figma 409:37782) */
 .ww-cutover__summary {
   display: flex;
@@ -653,7 +765,10 @@
 .ww-cutover-sheet__body > .ww-cutover__card,
 .ww-cutover-sheet__body > .ww-cutover__actions,
 .ww-cutover-sheet__body > .ww-cutover__banner,
-.ww-cutover-sheet__body > .zkm-primary-btn {
+.ww-cutover-sheet__body > .zkm-primary-btn,
+.ww-cutover-sheet__body > .ww-cutover__valid,
+.ww-cutover-sheet__body > .ww-cutover__check,
+.ww-cutover-sheet__body > .ww-cutover__field {
   width: 100%;
 }
 .ww-cutover-sheet__title {
@@ -667,6 +782,12 @@
 }
 .ww-cutover-sheet__body > .zkm-primary-btn {
   margin-top: 8px;
+}
+.ww-cutover__field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
 }
 .ww-cutover__working {
   display: flex;
@@ -684,4 +805,10 @@
     --modal-pad-x: 20px;
     --modal-pad-y: 40px;
   }
+}
+.ww-cutover__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
 }
