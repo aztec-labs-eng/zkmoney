@@ -729,6 +729,15 @@ export function MigrationDetectionMount() {
                   tipRecipient,
                 })
               },
+              registration: () =>
+                createWebMetadataMigration({
+                  wallet: obsidionWallet,
+                  account: obsidionAccount,
+                  contractService,
+                  toTokenService: tokenService,
+                  historic: current,
+                  current,
+                }),
             }))
         : [],
     // `following` is what `followed` reads.

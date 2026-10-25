@@ -112,11 +112,10 @@ export function OldVersionWithdrawScreen() {
     "choose",
   )
   const [zk] = useState(zkMoneyExit)
-  // Withdraw to Ethereum is the default wherever it is open.
-  const [route, setRoute] = useState<"zk-money" | "wallet">(zk ? "zk-money" : "wallet")
+  const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
-  const [fee, setFee] = useState<bigint>()
+  const [tips, setTips] = useState<{ main: bigint; savings: bigint }>()
   const [feeFailed, setFeeFailed] = useState(false)
   const [signing, setSigning] = useState(false)
   const [zkStage, setZkStage] = useState<ZkMoneyExitStage>()
@@ -124,6 +123,9 @@ export function OldVersionWithdrawScreen() {
   const zkRoute = route === "zk-money"
   const shareUsd = (shares: bigint) =>
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
+  const fee = tips && tips.main + shareUsd(tips.savings)
+  const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
+    source.savings ? shareUsd(amount) : amount
   const home = () => navigate("/")
   const funds = scanned?.funds
 
@@ -173,13 +175,12 @@ export function OldVersionWithdrawScreen() {
     if (done || zkDone) return noteOldVersionWithdrawn
   }, [done, zkDone])
   useEffect(() => {
-    if (!zk) return
     let live = true
     // A quote from before the last run must not price the next one.
-    setFee(undefined)
+    setTips(undefined)
     setFeeFailed(false)
     zk.fee(opened.current)
-      .then((next) => live && setFee(next))
+      .then((next) => live && setTips(next))
       .catch((e) => {
         if (!live) return
         setFeeFailed(true)
@@ -212,13 +213,13 @@ export function OldVersionWithdrawScreen() {
   const walletName = bridgeMode ? null : l1.walletName
 
   const submitZk = async () => {
-    if (!zk || !to) return
+    if (!to) return
     setSigning(false)
     setZkStage("preparing")
     try {
       const result = await runOperation(
         { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
-        () => zk.run(opened.current, to, setZkStage),
+        () => zk.run(opened.current, to, setZkStage, sourceUsd),
       )
       if (mounted.current) setZkDone({ ...result, to })
       else noteOldVersionWithdrawn()
@@ -393,13 +394,10 @@ export function OldVersionWithdrawScreen() {
       <div className="ww-wf__options" role="radiogroup" aria-label="How to withdraw">
         <Option
           checked={zkRoute}
-          disabled={!zk}
           title="Withdraw to Ethereum"
           body="The fee comes out of the amount. No ETH needed."
           meta={
-            !zk
-              ? "Available after the upgrade"
-              : fee !== undefined
+            fee !== undefined
               ? `Fee ~${usdAtomicFloor(fee)}`
               : feeFailed
               ? "Couldn't read the fee"

@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
-  zk: undefined as { fee: ReturnType<typeof vi.fn>; run: ReturnType<typeof vi.fn> } | undefined,
+  zk: { fee: vi.fn(), run: vi.fn() },
   source: { source: { portal: "0xold" }, savings: false, open: async () => ({}) },
   extra: [] as unknown[],
 }))
@@ -78,6 +78,7 @@ const { OldVersionWithdrawScreen } = await import(
 )
 
 const ADDRESS = `0x${"12".repeat(20)}`
+const TIPS = { main: 35n * 10n ** 16n, savings: 0n }
 let root: Root
 let host: HTMLDivElement
 
@@ -117,7 +118,7 @@ describe("withdrawing an old version's funds", () => {
   it("withdraws to Ethereum by default, to the address the user checked last", async () => {
     let finish!: (result: { sent: bigint; left: bigint }) => void
     m.zk = {
-      fee: vi.fn(async () => 35n * 10n ** 16n),
+      fee: vi.fn(async () => TIPS),
       run: vi.fn(
         (_sources, _to, onStage: (stage: string) => void) =>
           new Promise((resolve) => {
@@ -145,7 +146,12 @@ describe("withdrawing an old version's funds", () => {
     expect(host.textContent).toContain("Confirm with your passkey")
     await press("Use passkey")
 
-    expect(m.zk.run).toHaveBeenCalledWith([m.source], ADDRESS, expect.any(Function))
+    expect(m.zk.run).toHaveBeenCalledWith(
+      [m.source],
+      ADDRESS,
+      expect.any(Function),
+      expect.any(Function),
+    )
     expect(host.textContent).toContain("Sending your funds")
     await act(async () => finish({ sent: 965n * 10n ** 16n, left: 0n }))
     expect(host.textContent).toContain("Funds sent to")
@@ -153,10 +159,7 @@ describe("withdrawing an old version's funds", () => {
 
   it("offers to read the fee again when its quote fails", async () => {
     m.zk = {
-      fee: vi
-        .fn()
-        .mockRejectedValueOnce(new Error("rpc down"))
-        .mockResolvedValue(35n * 10n ** 16n),
+      fee: vi.fn().mockRejectedValueOnce(new Error("rpc down")).mockResolvedValue(TIPS),
       run: vi.fn(),
     }
     await render()
@@ -171,7 +174,7 @@ describe("withdrawing an old version's funds", () => {
   })
 
   it("asks for another scan before it withdraws while Savings is unread", async () => {
-    m.zk = { fee: vi.fn(async () => 35n * 10n ** 16n), run: vi.fn() }
+    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
     m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]
     await render()
     await press("Continue")
@@ -184,20 +187,18 @@ describe("withdrawing an old version's funds", () => {
   })
 
   it("shows no gas figure when a source can't be read", async () => {
-    m.zk = undefined
+    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
     m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]
     await render()
     expect(radio("Withdraw with my own wallet").textContent).not.toContain("Gas ~")
     m.extra = []
   })
 
-  it("keeps Withdraw to Ethereum closed until the upgrade opens it", async () => {
-    m.zk = undefined
+  it("offers the own wallet route with its gas estimate", async () => {
+    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
     await render()
-    expect(radio("Withdraw to Ethereum").disabled).toBe(true)
-    expect(radio("Withdraw to Ethereum").textContent).toContain("Available after the upgrade")
-    expect(radio("Withdraw with my own wallet").getAttribute("aria-checked")).toBe("true")
     expect(radio("Withdraw with my own wallet").textContent).toContain("Gas ~$1.65 in ETH")
+    await act(async () => radio("Withdraw with my own wallet").click())
     await press("Continue")
     expect(host.textContent).toContain("Connect your wallet")
   })
