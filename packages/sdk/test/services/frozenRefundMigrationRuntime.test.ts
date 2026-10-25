@@ -37,8 +37,13 @@ vi.mock("@oxide/oxide-client/atlatl/refund.js", () => ({
   buildRefundFrozenNotesCalldata: h.buildNotesRefund,
 }))
 
-const { FrozenRefundMigrationRuntime, nextFrozenSelfRefund, readRefundableFrozenDeposits } =
-  await import("../../src/services/FrozenRefundMigrationRuntime.js")
+const {
+  FrozenRefundMigrationRuntime,
+  estimateFrozenSelfRefundCost,
+  nextFrozenSelfRefund,
+  planFrozenSelfRefunds,
+  readRefundableFrozenDeposits,
+} = await import("../../src/services/FrozenRefundMigrationRuntime.js")
 
 const descriptor = (n: number): FrozenDepositDescriptor => ({
   messageKey: new Fr(n).toString(),
@@ -325,5 +330,50 @@ describe("nextFrozenSelfRefund", () => {
       waiting: 7n,
     })
     expect(rt.build).not.toHaveBeenCalled()
+  })
+})
+
+describe("planFrozenSelfRefunds", () => {
+  it("plans every capped batch nextFrozenSelfRefund would send", () => {
+    const batches = planFrozenSelfRefunds({
+      maxNotesPerBatch: 2,
+      maxBatchAmount: 1000n,
+      candidates: [
+        { id: "a", amount: "1", kind: "note" },
+        { id: "b", amount: "2", kind: "note" },
+        { id: "c", amount: "3", kind: "note" },
+        { id: "d", amount: "9", kind: "frozen-deposit" },
+      ],
+    })
+    expect(batches.map((b) => b.kind).sort()).toEqual(["frozen-deposit", "note", "note"])
+    expect(batches.flatMap((b) => b.ids).sort()).toEqual(["a", "b", "c", "d"])
+  })
+})
+
+describe("estimateFrozenSelfRefundCost", () => {
+  it("prices each refund at the subsidy's modeled gas, the gas price and its feed", async () => {
+    const gas: Record<string, bigint> = {
+      FROZEN_NOTES_REFUND_TX_GAS: 2_350_000n,
+      FROZEN_DEPOSIT_REFUND_TX_GAS: 2_245_000n,
+    }
+    const client = {
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
+        functionName === "PRICE_FEED"
+          ? "0x00000000000000000000000000000000000000fe"
+          : functionName === "latestRoundData"
+          ? [1n, 2000n * 10n ** 8n, 0n, 100n, 1n]
+          : gas[functionName],
+      ),
+      getBlock: vi.fn(async () => ({ timestamp: 100n })),
+      getGasPrice: vi.fn(async () => 10n ** 9n),
+    }
+    const cost = await estimateFrozenSelfRefundCost(
+      client as never,
+      "0x00000000000000000000000000000000000000aa",
+      ["note", "note", "frozen-deposit"],
+    )
+    expect(cost.wei).toBe((2n * 2_350_000n + 2_245_000n) * 10n ** 9n)
+    // 0.006945 ETH at $2,000.
+    expect(cost.usd).toBe(1389n * 10n ** 16n)
   })
 })

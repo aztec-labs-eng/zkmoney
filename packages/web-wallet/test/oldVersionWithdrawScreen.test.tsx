@@ -29,7 +29,14 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 1, l1Chain: { name: "Ethereum" } }),
 }))
-vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({ withdrawalSubsidy: "0xsubsidy" }),
+  l1PublicClient: () => ({}),
+}))
+vi.mock("@obsidion/sdk", () => ({
+  planFrozenSelfRefunds: () => [{ kind: "note" }],
+  estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
+}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
@@ -51,7 +58,7 @@ vi.mock("../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
   openOldVersionExit: async (ws: { savings: boolean; source: { portal: string } }) => {
     if (ws.source.portal === "0xdown") throw new Error("savings node down")
-    return { runtime: {}, symbol: "DAI" }
+    return { runtime: { candidates: async () => ({}) }, symbol: "DAI" }
   },
   skipUnrefundableSource: vi.fn(),
   useWithdrawableSources: () => [m.source, ...m.extra],
@@ -176,12 +183,21 @@ describe("withdrawing an old version's funds", () => {
     m.extra = []
   })
 
+  it("shows no gas figure when a source can't be read", async () => {
+    m.zk = undefined
+    m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]
+    await render()
+    expect(radio("Withdraw with my own wallet").textContent).not.toContain("Gas ~")
+    m.extra = []
+  })
+
   it("keeps Withdraw to Ethereum closed until the upgrade opens it", async () => {
     m.zk = undefined
     await render()
     expect(radio("Withdraw to Ethereum").disabled).toBe(true)
     expect(radio("Withdraw to Ethereum").textContent).toContain("Available after the upgrade")
     expect(radio("Withdraw with my own wallet").getAttribute("aria-checked")).toBe("true")
+    expect(radio("Withdraw with my own wallet").textContent).toContain("Gas ~$1.65 in ETH")
     await press("Continue")
     expect(host.textContent).toContain("Connect your wallet")
   })

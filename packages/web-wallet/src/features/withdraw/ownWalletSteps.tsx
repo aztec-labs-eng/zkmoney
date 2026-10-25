@@ -183,6 +183,8 @@ export function WalletReviewStep(props: {
   funds?: FrozenFunds
   /** Shown in place of the figures while they are not read. */
   status?: string
+  /** The modeled gas for every refund, in USD. */
+  gasUsd?: bigint
   shareUsd: (shares: bigint) => bigint
   savingsSymbol: string
   sent?: FrozenExitSent
@@ -227,7 +229,13 @@ export function WalletReviewStep(props: {
       ? [{ label: "Savings", value: "Couldn't check. Try again later." }]
       : []),
     ...(waiting ? [{ label: "Not yet withdrawable", value: usdAtomicFloor(waiting) }] : []),
-    { label: "Network fee", value: "Gas in ETH, from your wallet" },
+    {
+      label: "Network fee",
+      value:
+        props.gasUsd === undefined
+          ? "Gas in ETH, from your wallet"
+          : `~${usdAtomicFloor(props.gasUsd)} in ETH, from your wallet`,
+    },
     ...(funds
       ? (["divider", { label: "You receive", value: receive, total: true }] as SummaryRow[])
       : []),

@@ -4,9 +4,10 @@ import type { Contract, SimulateInteractionOptions } from "@aztec-labs/aztec.js/
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+import { OxidePortalContract, PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { classifyDepositRefund } from "@oxide/oxide-client/deposit_refund_eligibility.js"
+import { readUsdPerEth, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import type {
   DepositSpendMetadata,
   NullificationEffectData,
@@ -786,4 +787,48 @@ export async function nextFrozenSelfRefund(
       data: toHex(operation.calldata),
     },
   }
+}
+
+/** Every refund a self refund of `o.candidates` sends, in the order {@link nextFrozenSelfRefund} sends them. */
+export function planFrozenSelfRefunds(
+  o: Omit<Parameters<typeof selectFrozenBatch>[0], "minimumAmount">,
+) {
+  const batches: NonNullable<ReturnType<typeof selectFrozenBatch>>[] = []
+  for (let left = o.candidates; ; ) {
+    const batch = selectFrozenBatch({ ...o, candidates: left, minimumAmount: 1n })
+    if (!batch) return batches
+    batches.push(batch)
+    const sent = new Set(batch.ids)
+    left = left.filter((c) => !sent.has(c.id))
+  }
+}
+
+const REFUND_TX_GAS = {
+  "note": "FROZEN_NOTES_REFUND_TX_GAS",
+  "escrow-note": "FROZEN_NOTES_REFUND_TX_GAS",
+  "frozen-deposit": "FROZEN_DEPOSIT_REFUND_TX_GAS",
+  "unprocessed-deposit": "UNPROCESSED_DEPOSIT_REFUND_TX_GAS",
+} as const
+
+/**
+ * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD: the gas the withdrawal
+ * subsidy models for each refund, at the current gas price and the subsidy's ETH/USD feed. A model, not a
+ * simulation, since a refund's calldata needs its proof.
+ */
+export async function estimateFrozenSelfRefundCost(
+  client: PublicClient,
+  subsidy: Address,
+  kinds: readonly FrozenRefundKind[],
+) {
+  const names = [...new Set(kinds.map((kind) => REFUND_TX_GAS[kind]))]
+  const read = <F extends (typeof names)[number] | "PRICE_FEED">(functionName: F) =>
+    client.readContract({ address: subsidy, abi: PlainWithdrawalSubsidyAbi, functionName })
+  const [gas, feed, gasPrice] = await Promise.all([
+    Promise.all(names.map((name) => read(name) as Promise<bigint>)),
+    read("PRICE_FEED") as Promise<Address>,
+    client.getGasPrice(),
+  ])
+  const gasOf = new Map(names.map((name, i) => [name, gas[i]!]))
+  const wei = kinds.reduce((sum, kind) => sum + gasOf.get(REFUND_TX_GAS[kind])! * gasPrice, 0n)
+  return { wei, usd: weiToUSD(wei, await readUsdPerEth(client, EthAddress.fromString(feed))) }
 }
