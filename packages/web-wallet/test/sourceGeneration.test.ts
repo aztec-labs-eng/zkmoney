@@ -1,3 +1,4 @@
+import { SOURCE_GENERATION_PROTOCOL } from "@obsidion/core/types"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
@@ -78,15 +79,25 @@ describe("checkedModule", () => {
   const bundle = (protocol: number, aztecVersion: string) => ({ protocol, aztecVersion } as never)
 
   it("takes a bundle of this protocol and major version", () => {
-    const module = bundle(5, "5.2.0")
+    const module = bundle(SOURCE_GENERATION_PROTOCOL, "5.2.0")
     expect(checkedModule("5", module)).toBe(module)
   })
 
   it("refuses a bundle of another protocol", () => {
-    expect(() => checkedModule("5", bundle(1, "5.2.0"))).toThrow(/speaks protocol 1, not 5/)
+    expect(() => checkedModule("5", bundle(1, "5.2.0"))).toThrow(
+      `speaks protocol 1, not ${SOURCE_GENERATION_PROTOCOL}`,
+    )
+  })
+
+  it("refuses a protocol 5 bundle, which builds the executor call itself", () => {
+    expect(() => checkedModule("5", bundle(5, "5.2.0"))).toThrow(
+      `The Aztec 5 bundle speaks protocol 5, not ${SOURCE_GENERATION_PROTOCOL}`,
+    )
   })
 
   it("refuses a bundle of another major version", () => {
-    expect(() => checkedModule("5", bundle(5, "6.0.0"))).toThrow(/built for Aztec 6.0.0/)
+    expect(() => checkedModule("5", bundle(SOURCE_GENERATION_PROTOCOL, "6.0.0"))).toThrow(
+      /built for Aztec 6.0.0/,
+    )
   })
 })

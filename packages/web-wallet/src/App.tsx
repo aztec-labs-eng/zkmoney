@@ -66,14 +66,16 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
-import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/ContactPayScreen"
+import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
+import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
+import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
@@ -281,7 +283,8 @@ function AssetGate({
  * Wallet routes require an entered identity (a name is NOT required — nameless accounts are
  * prompted to register from Home). It is a storage read, so this sits above BootHold: a visitor
  * without one is routed without waiting on the PXE. A tag drawn for this tab's signup lets the
- * visitor in to Home, which hosts the signup until the passkey exists.
+ * visitor in to Home, which hosts the signup until the passkey exists. A visitor a retired
+ * rollup's session names goes to /enter, which signs it in from that session's key.
  */
 export function WalletEntryGate() {
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
@@ -289,7 +292,7 @@ export function WalletEntryGate() {
   if (!loadOnboardedIdentity() && !draft)
     return (
       <>
-        <Navigate to="/claim" replace />
+        <Navigate to={retiredSession() ? "/enter" : "/claim"} replace />
         {/* The redirect is no first screen: the boot screen holds until /claim's own wait. */}
         {!ready && <BootSplash />}
       </>
@@ -358,6 +361,8 @@ export function ActionGate({ action }: { action: WalletAction }) {
       return <BootSplash inShell />
     case "upgrade":
       return <UpgradeFirst action={action} to="/" />
+    case "refund":
+      return <OldVersionWithdrawScreen />
     case "home":
       return <Navigate to="/" replace />
     default:
@@ -373,14 +378,14 @@ function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
 
 /**
  * A contact's page with its Send flow as a child route, so opening Send keeps the page mounted.
- * Send is gated like the Send route, except that the check never holds the modal: the flow keeps
- * Confirm disabled until it answers. An upgrade to make leaves Send for the contact's page.
+ * Send is gated like the action routes, except that the check never holds the modal: the flow
+ * keeps Confirm disabled until it answers. An upgrade to make leaves Send for the contact's page.
  */
 export function ContactRoute() {
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from
   const verdict = useActionVerdict("send")
-  const pay = useOutlet({ railReady: verdict === "open" } satisfies ContactPayOutlet)
+  const pay = useOutlet()
   if (pay && verdict === "upgrade")
     return <UpgradeFirst action="send" to={location.pathname.replace(/\/send\/?$/, "")} />
   if (pay && (verdict === "registering" || verdict === "name")) {
@@ -543,18 +548,22 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                           <Route path="receive" element={<ReceiveScreen />} />
                                         </Route>
                                         <Route element={<ClaimPendingGate />}>
+                                          {/* A picker: each way out is gated on its own. */}
+                                          <Route path="send" element={<SendScreen />} />
                                           <Route path="contacts" element={<ContactsScreen />} />
-                                          <Route
-                                            path={REQUESTS_PATH}
-                                            element={<RequestsScreen />}
-                                          />
+                                          <Route element={<ActionGate action="requests" />}>
+                                            <Route
+                                              path={REQUESTS_PATH}
+                                              element={<RequestsScreen />}
+                                            />
+                                            <Route
+                                              path={NON_CONTACT_REQUESTS_PATH}
+                                              element={<NonContactRequestsScreen />}
+                                            />
+                                          </Route>
                                           <Route
                                             path="connect"
                                             element={<ConnectReceiveScreen />}
-                                          />
-                                          <Route
-                                            path={NON_CONTACT_REQUESTS_PATH}
-                                            element={<NonContactRequestsScreen />}
                                           />
                                           <Route
                                             path="contacts/:idOrTag"
@@ -571,9 +580,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                         </Route>
                                         <Route element={<ActionGate action="link" />}>
                                           <Route path="links/new" element={<NewLinkScreen />} />
-                                        </Route>
-                                        <Route element={<ActionGate action="send" />}>
-                                          <Route path="send" element={<SendScreen />} />
                                         </Route>
                                         <Route element={<ActionGate action="withdraw" />}>
                                           <Route path="withdraw">

@@ -7,7 +7,7 @@
  * Run:
  *   pnpm test:sandbox test/services/passkeyRotation.sandbox.test.ts
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
@@ -122,13 +122,12 @@ const SUBSIDY_FUNDS = 10_000n * ONE_ETH
 /** The subsidy as the wallet needs it: a profit the user-op fee caps, a cap that never binds, a credit floor. */
 const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED }
 /**
- * Raised before each quote so the relayer's gas cost is a real number against the tip. Mainnet's target: the
- * subsidy's profit is capped by the sweep fee, so the gas it leaves the relayer to cover has to fit in that fee,
- * which holds here and not at ten times the price.
+ * The gas price the quotes and the priced sweep run at, so the relayer's gas cost is a real number against the
+ * tip. Mainnet's target: the subsidy's profit is capped by the sweep fee, so the gas it leaves the relayer to cover
+ * has to fit in that fee, which holds here and not at ten times the price. Passed per call, never set on anvil:
+ * other sandbox files run against the same chain at the same time.
  */
-const QUOTE_BASE_FEE = parseGwei("5")
-/** Anvil's floor. The subsidy prices a sweep at the block's base fee, so a raised one must not outlive its test. */
-const RESTING_BASE_FEE = 7n
+const QUOTE_GAS_PRICE = parseGwei("5")
 const SETUP_TIMEOUT = 900_000
 /** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
@@ -164,13 +163,6 @@ async function requireSandbox(): Promise<void> {
     throw new Error(`No L1 RPC at ${L1_RPC_URL} (SANDBOX_L1_RPC_URL): ${String(err)}`)
   }
 }
-
-async function setBaseFee(fee: bigint): Promise<void> {
-  await rpc("anvil_setNextBlockBaseFeePerGas", [toHex(fee)])
-  await rpc("evm_mine")
-}
-const raiseBaseFee = () => setBaseFee(QUOTE_BASE_FEE)
-const restoreBaseFee = () => setBaseFee(RESTING_BASE_FEE)
 
 async function configureSubsidy(config: {
   profit: bigint
@@ -377,13 +369,17 @@ const operationCall = (operation: BroadcastL1Operation) => ({
  * sends the node's estimate as the gas limit; anvil's has come in under a sweep's real use, so the
  * stand-in adds a margin and logs the gap. A revert is replayed at its block and named.
  */
-async function executeSweep(operation: BroadcastL1Operation): Promise<TransactionReceipt> {
+async function executeSweep(
+  operation: BroadcastL1Operation,
+  gasPrice?: bigint,
+): Promise<TransactionReceipt> {
   const data = encodeOperationExecute("gas-to-cover", operationCall(operation), 0n)
   const estimate = await publicClient.estimateGas({ account: relayer, to: operationExecutor, data })
   const hash = await relayerWallet.sendTransaction({
     to: operationExecutor,
     data,
     gas: (estimate * 3n) / 2n,
+    ...(gasPrice === undefined ? {} : { gasPrice }),
     account: relayerWallet.account!,
     chain: foundry,
   })
@@ -470,8 +466,26 @@ function portalDeposits(receipt: TransactionReceipt) {
     })
 }
 
+/** The chain as a quote sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
+const quoteClient = () =>
+  ({
+    ...publicClient,
+    getBlock: async (args?: Parameters<PublicClient["getBlock"]>[0]) => ({
+      ...(await publicClient.getBlock(args)),
+      baseFeePerGas: QUOTE_GAS_PRICE,
+    }),
+    simulateBlocks: (args: { blocks: { blockOverrides?: object }[] }) =>
+      publicClient.simulateBlocks({
+        ...args,
+        blocks: args.blocks.map((block) => ({
+          ...block,
+          blockOverrides: { ...block.blockOverrides, baseFeePerGas: QUOTE_GAS_PRICE },
+        })),
+      } as never),
+  } as unknown as PublicClient)
+
 const quote = (rotation: Rotation) =>
-  quoteBackupSweep(publicClient, {
+  quoteBackupSweep(quoteClient(), {
     operation: rotation.operation,
     executor: operationExecutor,
     sender: relayer,
@@ -581,10 +595,6 @@ beforeAll(async () => {
   }
 }, SETUP_TIMEOUT)
 
-afterAll(async () => {
-  if (publicClient) await restoreBaseFee()
-})
-
 describe("backup passkey rotation on the sandbox L1", () => {
   let one: Rotation
   let oneBefore: Awaited<ReturnType<typeof readAccountState>>
@@ -667,28 +677,22 @@ describe("backup passkey rotation on the sandbox L1", () => {
         one.held,
       )
 
-      try {
-        // A zero cap: the sweep pays its fee and nothing more.
-        await configureSubsidy({ ...LIVE_SUBSIDY, max: 0n })
-        await raiseBaseFee()
-        const tipOnly = await quote(one)
-        console.log(
-          `[rotation] tip only: payout=${tipOnly.payout} floor=${tipOnly.floor} gasToCover=${tipOnly.gasToCover} base=${tipOnly.baseFeePerGas}`,
-        )
-        expect(tipOnly.payout).toBe(TIP)
-        expect(tipOnly.payout).toBeLessThan(tipOnly.floor)
+      // A zero cap: the sweep pays its fee and nothing more.
+      await configureSubsidy({ ...LIVE_SUBSIDY, max: 0n })
+      const tipOnly = await quote(one)
+      console.log(
+        `[rotation] tip only: payout=${tipOnly.payout} floor=${tipOnly.floor} gasToCover=${tipOnly.gasToCover} base=${tipOnly.baseFeePerGas}`,
+      )
+      expect(tipOnly.payout).toBe(TIP)
+      expect(tipOnly.payout).toBeLessThan(tipOnly.floor)
 
-        await configureSubsidy(LIVE_SUBSIDY)
-        await raiseBaseFee()
-        const subsidized = await quote(one)
-        console.log(
-          `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
-        )
-        expect(subsidized.payout).toBeGreaterThan(tipOnly.payout)
-        expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
-      } finally {
-        await restoreBaseFee()
-      }
+      await configureSubsidy(LIVE_SUBSIDY)
+      const subsidized = await quote(one)
+      console.log(
+        `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
+      )
+      expect(subsidized.payout).toBeGreaterThan(tipOnly.payout)
+      expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
     },
     TIMEOUT,
   )
@@ -756,16 +760,15 @@ describe("backup passkey rotation on the sandbox L1", () => {
             gasPrice,
           })
         ).result
-      const reimbursement = async () => (await payoutAt(QUOTE_BASE_FEE)) - TIP
+      const reimbursement = async () => (await payoutAt(QUOTE_GAS_PRICE)) - TIP
       try {
-        await raiseBaseFee()
         await configureSubsidy({ ...LIVE_SUBSIDY, minCredited: rotation.credited + 1n })
         expect(await reimbursement()).toBe(0n)
         await configureSubsidy(LIVE_SUBSIDY)
         expect(await reimbursement()).toBeGreaterThan(0n)
 
         const subsidyBefore = await tokenBalance(depositSubsidy)
-        const receipt = await executeSweep(rotation.operation)
+        const receipt = await executeSweep(rotation.operation, QUOTE_GAS_PRICE)
         const paid = subsidyBefore - (await tokenBalance(depositSubsidy))
         const read = (functionName: string) =>
           publicClient.readContract({
@@ -803,7 +806,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
         expect(paid).toBeGreaterThanOrEqual(await quoteFor((receipt.gasUsed * 4n) / 5n))
         expect(await getAuthKeys(publicClient, rotation.account.owner)).toHaveLength(2)
       } finally {
-        await restoreBaseFee()
         await configureSubsidy(LIVE_SUBSIDY)
       }
     },

@@ -13,7 +13,7 @@
 
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../../storages/adapter"
-import type { Address, Hash, Hex } from "viem"
+import { getAddress, keccak256, type Address, type Hash, type Hex } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
@@ -84,6 +84,10 @@ export interface SIPAPendingSweep {
   fundingToken?: Address
 }
 
+/**
+ * One portal deposit the rail tracks: a SIPA's sweep, or a direct (migration) deposit that no SIPA made.
+ * TODO: Rename to PortalDepositRecord, as this type is used for more than just SIPA deposits.
+ */
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
   sipaAddress: Address
@@ -127,11 +131,18 @@ export interface SIPADepositRecord {
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /**
-   * Set when the SIPA is not a plain deposit — the intent its address commits to. `metadata` is an
-   * upgrade's first refund, paid to the SIPA that updates the account's registration. `user-op` is a
+   * Set when the SIPA is not a plain deposit — the intent its address commits to. `user-op` is a
    * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
    */
-  intent?: "registration" | "metadata" | "user-op"
+  intent?: "registration" | "user-op"
+  /**
+   * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
+   * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
+   * `expected` is the batch's amount in raw units, when this device sent the batch. The commitment
+   * is public, so another sender can deposit under it too: the rail observes the record until it
+   * has claimed `expected` in total, and observes a record with no `expected` always.
+   */
+  direct?: { recipientCommitment: Hex; executor?: Address; expected?: string }
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /**
@@ -203,7 +214,7 @@ export interface SIPADepositRecord {
   walletImageUrl?: string
 }
 
-const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
+export const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
 const KEY_OBSERVED_THROUGH = "@obsidion/sipa-deposits/observed-through/"
 
 const cursorKey = (portal: Address, recipient: string) =>
@@ -243,6 +254,48 @@ export function sipaSweepsReceived(record: SIPADepositRecord | null | undefined)
 }
 
 /**
+ * The key of a direct deposit's record: an address-shaped value from its commitment. It holds
+ * nothing on L1, and no SIPA has it.
+ */
+export function directDepositKey(recipientCommitment: Hex): Address {
+  return getAddress(`0x${keccak256(recipientCommitment.toLowerCase() as Hex).slice(-40)}`)
+}
+
+/** The total of the sweeps the rail has claimed off `record`, raw units of their tokens. */
+export function claimedSweepsTotal(record: SIPADepositRecord | null | undefined): bigint {
+  const claimed = new Set(record?.claimedInboxIndexes ?? [])
+  return (record?.sweeps ?? [])
+    .filter((sweep) => claimed.has(sweep.inboxIndex))
+    .reduce((sum, sweep) => sum + BigInt(sweep.netAmount), 0n)
+}
+
+/**
+ * Whether nothing more is expected under a direct deposit's commitment: the rail has claimed
+ * every deposit it saw, and in total at least the batch's `expected` amount. A record with no
+ * `expected` never settles, since a deposit from another sender can come first.
+ */
+export function directDepositSettled(record: SIPADepositRecord | null | undefined): boolean {
+  const expected = record?.direct?.expected
+  return (
+    expected !== undefined &&
+    sipaSweepsReceived(record) &&
+    claimedSweepsTotal(record) >= BigInt(expected)
+  )
+}
+
+/**
+ * The total the rail has claimed from the direct deposits to `recipientCommitment`, raw units. A
+ * deposit it saw and has not claimed yet does not count.
+ */
+export async function directDepositClaimed(
+  store: Pick<SIPADepositStore, "load" | "get">,
+  recipientCommitment: Hex,
+): Promise<bigint> {
+  await store.load()
+  return claimedSweepsTotal(store.get(directDepositKey(recipientCommitment)))
+}
+
+/**
  * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
  * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
  * publishing an address is not an incoming payment, so it must neither sit in the feed as "Pending"
@@ -259,11 +312,11 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
 }
 
 /**
- * A SIPA the account pays itself, not a deposit from someone else: an upgrade's first refund or a
- * backup passkey rotation's funding. The wallet reports it as the account's own move.
+ * A SIPA the account pays itself, not a deposit from someone else: a backup passkey rotation's
+ * funding. The wallet reports it as the account's own move.
  */
 export function isAccountMoveSipa(record: Pick<SIPADepositRecord, "intent">): boolean {
-  return record.intent === "metadata" || record.intent === "user-op"
+  return record.intent === "user-op"
 }
 
 type SIPADepositPatch = Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">
@@ -381,14 +434,21 @@ export class SIPADepositStore {
     return stored as SIPADepositRecord
   }
 
-  /** Writes `record` unless one is already stored at `sipaAddress`; resolves to it, or null if not. */
+  /**
+   * Writes `record` unless one is already stored at `sipaAddress`; resolves to it, or null if not.
+   * `strict` rejects when the write does not reach storage.
+   */
   async create(
     sipaAddress: Address,
     record: Omit<SIPADepositRecord, "sipaAddress">,
+    opts?: { strict?: boolean },
   ): Promise<SIPADepositRecord | null> {
     let created: SIPADepositRecord | null = null
-    await this.store.updateRecord(sipaAddress.toLowerCase(), (existing) =>
-      existing ? null : (created = merge(sipaAddress, null, { phase: record.phase }, record)),
+    await this.store.updateRecord(
+      sipaAddress.toLowerCase(),
+      (existing) =>
+        existing ? null : (created = merge(sipaAddress, null, { phase: record.phase }, record)),
+      opts,
     )
     return created
   }

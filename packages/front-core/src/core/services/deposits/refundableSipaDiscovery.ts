@@ -67,13 +67,10 @@ export async function deriveRefundableSipaSources(args: {
 
   const recipient = AztecAddress.fromStringUnsafe(args.recipientL2Address)
   const depositImplementation = EthAddress.fromString(depositSIPAImplementation)
-  // Registration and metadata updates are the other intents the wallet announces to itself.
-  const otherImplementations = [
-    args.tuple.registrationSIPAImplementation,
-    args.tuple.updateMetadataSIPAImplementation,
-  ]
-    .filter((address): address is string => !!address && !isAllZeroHex(address))
-    .map((address) => EthAddress.fromString(address))
+  // Registration is the other intent the wallet announces to itself.
+  const registration = args.tuple.registrationSIPAImplementation
+  const otherImplementations =
+    registration && !isAllZeroHex(registration) ? [EthAddress.fromString(registration)] : []
   const seen = new Set<string>()
   const out: RefundableSipaSource[] = []
   for (const event of args.events) {
@@ -91,8 +88,8 @@ export async function deriveRefundableSipaSources(args: {
       : otherImplementations
     if (!derivations.length) {
       throw new Error(
-        `oxide tuple for portal ${args.tuple.portal} publishes no registration or metadata-update ` +
-          "SIPA implementation, so a SIPA announced with another intent cannot be derived",
+        `oxide tuple for portal ${args.tuple.portal} publishes no registration SIPA ` +
+          "implementation, so a SIPA announced with another intent cannot be derived",
       )
     }
     for (const implementation of derivations) {

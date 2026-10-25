@@ -1,7 +1,7 @@
 /**
  * One upgrade as one sheet: what reaches the balance, then a row per batch with its figure and
  * where it is. A row opens the batch's deposit, where its recovery lives, or the batch itself
- * before its deposit is seen.
+ * before its deposit is funded.
  */
 import { Fragment } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -14,6 +14,8 @@ import {
   type UpgradePricing,
   type UpgradeLeg,
   type UpgradeRun,
+  type SIPADepositRecord,
+  type UpgradeBatchItem,
 } from "@obsidion/front-core"
 import { whenLabel } from "../detailRows"
 import { usdFigure } from "../format"
@@ -31,14 +33,19 @@ export function legStatus(leg: UpgradeLeg): { label: string; badge: StatusBadgeS
 
 export function UpgradeRunDetailModal({
   run,
+  title,
   pricing,
-  onViewLeg,
+  onViewDeposit,
+  onViewBatch,
   onClose,
 }: {
   run: UpgradeRun
+  /** Names the account the run pays into, since Main and Savings each have their own run. */
+  title: string
   pricing: UpgradePricing
-  /** Opens the leg's own detail sheet in place of this one. */
-  onViewLeg: (leg: UpgradeLeg) => void
+  /** Open the leg's own detail sheet in place of this one: its deposit once that speaks for it. */
+  onViewDeposit: (deposit: SIPADepositRecord) => void
+  onViewBatch: (batch: UpgradeBatchItem) => void
   onClose: () => void
 }) {
   const total = upgradeRunValue(run, pricing)
@@ -58,7 +65,9 @@ export function UpgradeRunDetailModal({
         <GradientText size={32} weight={700}>
           {total === undefined ? "—" : `+${figure(total)}`}
         </GradientText>
-        <small>Upgrade · {whenLabel(run.time)}</small>
+        <small>
+          {title} · {whenLabel(run.time)}
+        </small>
       </div>
 
       <div className="ww-sheet__facts">
@@ -79,7 +88,11 @@ export function UpgradeRunDetailModal({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-sheet__fact"
-              onClick={() => onViewLeg(leg)}
+              onClick={() => {
+                const deposit = legDeposit(leg)
+                if (deposit) onViewDeposit(deposit)
+                else onViewBatch(leg.batch)
+              }}
             >
               <span className="ww-deposit__connect-text">
                 <b>Transfer {i + 1}</b>

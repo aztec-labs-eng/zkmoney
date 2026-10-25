@@ -6,33 +6,45 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { Address } from "viem"
 import {
   AppNotificationStore,
   type CheckSpent,
   deploymentScanRange,
+  HISTORIC_ACTIVITY_IMPORTED_KEY,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
+  retiredDatabaseOf,
   TransactionStorage,
   WithdrawalStorage,
 } from "@obsidion/front-core"
 import {
   frozenSourceSummary,
   IntraRollupMigrationService,
+  migrationRouteFor,
   readSipaDepositsConsumed,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { getOtherManifestSources, l1PublicClient } from "../../config/oxideTuple"
+import {
+  getOtherManifestSources,
+  getOxideDeployment,
+  invalidateOxideDeployment,
+  l1MulticallClient,
+} from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
-import { sourceSipaSources } from "./sourceSipaSources"
+import { importHistoricActivityOnce } from "./historicActivityImport"
+import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
+import { ManifestUnavailableError } from "./freezeWatch"
 import {
   awaitingFreezeResidual,
   countPendingWithdrawals,
@@ -65,6 +77,44 @@ export async function reconcilePendingPaylinks(
   if (sec != null) await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(sec)
 }
 
+/** Whether `destination`'s deployment publishes a usable migration route for `source`. */
+function hasMigrationRoute(
+  deployment: Parameters<typeof migrationRouteFor>[0],
+  source: OxideEnvTuple,
+  destination: OxideEnvTuple,
+): boolean {
+  if (!deployment) return false
+  try {
+    return !!migrationRouteFor(
+      deployment,
+      source.portal as Address,
+      destination.portal as Address,
+      destination.operationExecutor as Address,
+    )
+  } catch (error) {
+    console.warn(`[migration] the migration feature for ${source.portal} is unusable:`, error)
+    return false
+  }
+}
+
+/** A frozen source that waits for its destination's migration feature, and that destination. */
+export interface FeatureWait {
+  source: OxideEnvTuple
+  destination: OxideEnvTuple
+}
+
+/**
+ * Whether one of `waiting` has a usable migration route now. It drops the cached manifest and reads
+ * it again, and reads nothing else. A failed read throws.
+ */
+export async function migrationFeatureListed(waiting: readonly FeatureWait[]): Promise<boolean> {
+  invalidateOxideDeployment()
+  const { deployment } = await getOxideDeployment(getConfig())
+  return waiting.some(({ source, destination }) =>
+    hasMigrationRoute(deployment, source, destination),
+  )
+}
+
 /** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
 export interface ResidualDestination {
   tuple: OxideEnvTuple
@@ -87,7 +137,8 @@ export async function probeAccountResiduals(
   chainTimeUnknown: boolean
 } | null> {
   const config = getConfig()
-  const publicClient = l1PublicClient(config)
+  // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
+  const publicClient = l1MulticallClient(config)
   const storageId = getActiveStorageId()
   const otherSources = await getOtherManifestSources(config).catch((error) => {
     // Under-report; next boot retries.
@@ -103,7 +154,7 @@ export async function probeAccountResiduals(
     ...config.oxideProfile,
     network: config.network,
     publicClient,
-    reachable: new Set(config.sourceRollupNodes?.keys()),
+    sourcePortals: new Set(config.sourceRollupNodes?.keys()),
     otherSources,
     products: products.map((p) => p.tuple),
   })
@@ -220,6 +271,38 @@ export async function probeAccountResiduals(
       },
     },
   })
+  // The account's history on a frozen wallet-token source of another generation: that generation's
+  // own sync rebuilds it, and it is imported as a retired database. A Savings source holds none.
+  for (const tuple of historic) {
+    if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
+    void chainFor(tuple)
+      .then(async (chain) => {
+        if (chain.kind !== "generation") return
+        const { session } = chain
+        await importHistoricActivityOnce({
+          key: `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
+            session.rollupAddress
+          }/${tuple.l2Token.toLowerCase()}`,
+          read: async () =>
+            retiredDatabaseOf(
+              tuple.rollupVersion,
+              await session.history({
+                ...(await sourceSipaScanParams({
+                  tuple,
+                  publicClient,
+                  masterSecret: msk,
+                  scanHead,
+                })),
+                accountTag: loadWalletIdentity()?.handle ?? session.address,
+                linkBase: `${location.origin}/link#`,
+              }),
+            ),
+        })
+      })
+      .catch((error) =>
+        console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
+      )
+  }
   const awaitingFreeze = await Promise.all(
     awaiting.map(async (tuple) => {
       try {
@@ -230,6 +313,26 @@ export async function probeAccountResiduals(
         console.warn(`[migration] balance probe failed for live portal ${tuple.portal}:`, error)
         return awaitingFreezeResidual(tuple, 0n, true)
       }
+    }),
+  )
+  // A frozen source moves only through its destination's migration feature. Until the manifest
+  // lists a usable one, the upgrade waits for it. Read only when a frozen source is found, so no
+  // other probe pays for it. A failed read fails the probe, so the last scan stays.
+  let pinned: Promise<Parameters<typeof hasMigrationRoute>[0]> | undefined
+  const pinnedDeployment = () =>
+    (pinned ??= Promise.resolve()
+      .then(() => getOxideDeployment(config))
+      .then(({ deployment }) => deployment)
+      .catch((error) => {
+        throw new ManifestUnavailableError(error)
+      }))
+  const withFeatures = await Promise.all(
+    found.map(async (r) => {
+      if (!r.frozen) return r
+      const destination = destinations.get(r.tuple.portal.toLowerCase())?.tuple ?? current
+      return hasMigrationRoute(await pinnedDeployment(), r.tuple, destination)
+        ? r
+        : { ...r, awaitingFeature: true }
     }),
   )
   // A scan that outlived its account writes nothing; the next account's probe reads its own.
@@ -253,7 +356,7 @@ export async function probeAccountResiduals(
     historic,
     destinations,
     // An incomplete scan stays visible, so an empty result never reads as drained.
-    residuals: [...found, ...awaitingFreeze].filter((r) => r.hasResiduals || r.incomplete),
+    residuals: [...withFeatures, ...awaitingFreeze].filter((r) => r.hasResiduals || r.incomplete),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
     chainTimeUnknown: chainSec === null,
   }

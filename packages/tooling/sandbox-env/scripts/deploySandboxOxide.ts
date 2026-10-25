@@ -1,6 +1,7 @@
 import { createHash } from "crypto"
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs"
-import { dirname, resolve } from "path"
+import { existsSync, readFileSync } from "fs"
+import { resolve } from "path"
+import { atomicWrite } from "./lib/atomicWrite.js"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
@@ -1608,17 +1609,7 @@ export function resolverDeploymentEnv(
   }
 }
 
-export function atomicWrite(path: string, content: string): void {
-  mkdirSync(dirname(path), { recursive: true })
-  const tmp = `${path}.${process.pid}.tmp`
-  try {
-    writeFileSync(tmp, content)
-    renameSync(tmp, path)
-  } catch (error) {
-    rmSync(tmp, { force: true })
-    throw error
-  }
-}
+export { atomicWrite }
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -1646,8 +1637,8 @@ for the DAI bridge from those supplied addresses.`)
   const hostUrl = String(values.hostUrl || env("OXIDE_SANDBOX_HOST_URL", "http://localhost"))
   // Per-generation port band (dual-rollup harness): the frozen/non-canonical stack deploys with
   // PORT_OFFSET=100 so its services coexist with the canonical stack on base ports. Every port
-  // stamped into the manifest and the generated .env.sandbox files must ride the same offset —
-  // must match GENERATIONS[<gen>].services (@obsidion/core) and the launcher's computed ports.
+  // stamped into the manifest and the generated .env.sandbox files must ride the same offset as
+  // the launcher's computed ports.
   const portOffset = Number(env("PORT_OFFSET", "0"))
   const port = (base: number) => String(base + portOffset)
   const l1RpcUrl = env("L1_RPC_URL", DEFAULT_L1_RPC_URL)

@@ -2,9 +2,11 @@ import { describe, expect, it, vi, beforeEach } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
 import type { PublicClient } from "viem"
+import { SipaNameUndepositableError } from "@obsidion/sdk"
 import {
   linkDeployment,
   RequestDecimalsMismatchError,
+  RequesterNotUpgradedError,
   resolveAccountlessRequest,
 } from "../src/features/requests/accountlessRequest"
 import {
@@ -229,6 +231,34 @@ describe("resolveAccountlessRequest", () => {
       ),
     ).rejects.toThrow(/no longer registered/)
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+  })
+
+  it("names a requester who hasn't upgraded, and never asks the resolver", async () => {
+    await expect(
+      resolveAccountlessRequest(
+        packet(),
+        deps(async () => ({ status: "staleRollup" })),
+      ),
+    ).rejects.toBeInstanceOf(RequesterNotUpgradedError)
+    expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+  })
+
+  it("names a requester the resolver refuses as not upgraded", async () => {
+    resolveSipaAddressMock.mockRejectedValueOnce(
+      new SipaNameUndepositableError("alice.sandbox.oxide"),
+    )
+    await expect(resolveAccountlessRequest(packet(), deps())).rejects.toBeInstanceOf(
+      RequesterNotUpgradedError,
+    )
+  })
+
+  it("keeps the QR for a requester who hasn't upgraded, and says so", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA }),
+      deps(async () => ({ status: "staleRollup" })),
+    )
+    expect(result.sipaAddress).toBe(SIPA)
+    expect(result.tagWarning).toBe("@alice hasn't upgraded yet")
   })
 })
 

@@ -285,8 +285,8 @@ jobs:
 
       - name: Roll
         run: >-
-          packages/tooling/deployctl/bin/deployctl backend deploy --target staging --services "${{
-          matrix.service.name }}" --roll-only
+          packages/tooling/deployctl/bin/deployctl backend deploy --target staging
+          --services "${{ matrix.service.name }}" --roll-only
 
       - name: Summary
         if: always()

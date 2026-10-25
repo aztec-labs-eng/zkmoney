@@ -67,6 +67,7 @@ export function DepositDetailModal({
   registrationTag,
   exit,
   notice,
+  onBack,
   onClose,
 }: {
   /** Full text of the notification that opened this detail. */
@@ -76,6 +77,8 @@ export function DepositDetailModal({
   registrationTag?: string
   /** The exit the row offers, if any. A sweep is an escape hatch, so it is not the gradient button. */
   exit?: { title: string; onStart: () => void; sweep?: boolean }
+  /** Returns to the sheet that opened this one, such as an upgrade's. */
+  onBack?: () => void
   onClose: () => void
 }) {
   const config = getConfig()
@@ -109,6 +112,7 @@ export function DepositDetailModal({
       variant="create"
       label={registrationTag ? "Registration deposit details" : "Deposit details"}
       className="ww-sheet ww-sheet--detail"
+      onBack={onBack}
       onClose={onClose}
     >
       <span className="ww-deposit__connect-icon ww-sheet__icon">
@@ -147,21 +151,24 @@ export function DepositDetailModal({
             <b>{registrationTag}.zk.money</b>
           </DepositFact>
         )}
-        <DepositFact label="From">
-          <b>
-            {title}
-            {title && address && " · "}
-            {address &&
-              (funderUrl ? (
-                <a href={funderUrl} target="_blank" rel="noreferrer">
+        {/* A direct migration deposit has no funder: the upgrade made it. */}
+        {!record.direct && (
+          <DepositFact label="From">
+            <b>
+              {title}
+              {title && address && " · "}
+              {address &&
+                (funderUrl ? (
+                  <a href={funderUrl} target="_blank" rel="noreferrer">
+                    <L1AddressLabel address={address} />
+                  </a>
+                ) : (
                   <L1AddressLabel address={address} />
-                </a>
-              ) : (
-                <L1AddressLabel address={address} />
-              ))}
-            {!title && !address && "--"}
-          </b>
-        </DepositFact>
+                ))}
+              {!title && !address && "--"}
+            </b>
+          </DepositFact>
+        )}
         {fundingTxHash ? (
           <DepositHashFact label="Tx hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
         ) : (
@@ -191,8 +198,11 @@ export function DepositDetailModal({
             </b>
           </DepositFact>
         )}
-        <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
-        {record.sweepTxHash && (
+        {/* A direct migration deposit has no deposit address: its key holds nothing on L1. */}
+        {!record.direct && (
+          <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
+        )}
+        {record.sweepTxHash && !record.direct && (
           <DepositHashFact
             label="Sweep tx"
             hash={record.sweepTxHash}

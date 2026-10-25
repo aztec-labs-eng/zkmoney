@@ -440,10 +440,8 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         batch: {
           run: RUN,
           id,
-          first: false,
           recipient,
           amount: (10n * 10n ** 18n).toString(),
-          exitFee: (10n ** 17n).toString(),
           state,
           approved: true,
           startTime: 1_000,
@@ -461,8 +459,9 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         producer.start()
         feed.emit(items)
         await producer.flush()
-        expect(run).toMatchObject({ arrived: 1, total: 199n * 10n ** 17n })
-        expect(shown()[0]?.description).toBe("$19.90 · 1 of 2 arrived")
+        // A batch through the migration executor pays no fee: its figure is its amount.
+        expect(run).toMatchObject({ arrived: 1, total: 20n * 10n ** 18n })
+        expect(shown()[0]?.description).toBe("$20 · 1 of 2 arrived")
       })
 
       it("waits for the vault price and reports the credited Savings value", async () => {
@@ -567,7 +566,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         ])
         await producer.flush()
         expect(shown().find((e) => e.id === `migration-run:${RUN}`)?.description).toBe(
-          "$9.90 · 0 of 2 arrived",
+          "$10 · 0 of 2 arrived",
         )
       })
 
@@ -670,15 +669,6 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         await producer.flush()
         expect(shown()).toEqual([])
       })
-    })
-
-    it("reports an upgrade's first refund, which has no exit record, as a move", async () => {
-      producer.start()
-      feed.emit([sipaDeposit({ phase: "claimed", intent: "metadata", endTime: 1_200 })])
-      await producer.flush()
-      const titles = notifications.list().map((e) => e.title)
-      expect(titles).toContain("Upgrade complete")
-      expect(titles).not.toContain("Deposit complete")
     })
 
     it("reports nothing for a backup passkey rotation's funding, which its settings panel follows", async () => {

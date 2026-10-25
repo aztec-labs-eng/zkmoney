@@ -9,13 +9,13 @@ import {
   Network,
   ensureContractRegisteredInPXE,
   fetchHistoricalSipaResolverOperators,
+  getBroadcasterArtifact,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { deploymentScanRange } from "./deploymentScanRange"
 import { readResolverOperatorRecords } from "./resolverOperatorRecords"
-import { getGenerationBroadcasterArtifact } from "./generationBroadcasterArtifact"
 
 /** The narrow PXE surface the setup drives. Registration shape is per-generation:
  * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
@@ -118,7 +118,7 @@ export async function setupSipaDiscovery(deps: {
 
   const broadcaster = AztecAddress.fromStringUnsafe(l2Broadcaster)
   await ensureContractRegisteredInPXE(pxe, node, broadcaster, () =>
-    deps.artifactFor ? deps.artifactFor(broadcaster) : getGenerationBroadcasterArtifact(),
+    deps.artifactFor ? deps.artifactFor(broadcaster) : getBroadcasterArtifact(),
   )
 
   return { resolver, broadcaster }

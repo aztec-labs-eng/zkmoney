@@ -1641,7 +1641,8 @@ function linkShape(
 /**
  * Decode a link fragment into its display shape — no wallet needed. The fragment names the flavor
  * and nothing else to show: amount, email, memo and funding tx wait for `viewLink` to read the
- * escrow. Status starts unclaimed until `viewLink` reads the nullifier.
+ * escrow. Status starts unclaimed until `viewLink` reads the nullifier, or retired for a link made
+ * on another rollup of this L1 chain.
  *
  * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
  * while email-locked links are off, before any signup, Google sign-in or transaction.
@@ -1651,7 +1652,24 @@ export function decodeLink(fragment: string): PaymentLink {
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
-  return linkShape(fragment, undefined, tokenDecimalsForNetwork(getConfig().network), flavor)
+  const config = getConfig()
+  const link = linkShape(fragment, undefined, tokenDecimalsForNetwork(config.network), flavor)
+  return isRetiredLink(params, config) ? { ...link, status: "retired" } : link
+}
+
+/**
+ * A link funded on another rollup of this L1 chain, an earlier generation's: its escrow is not on
+ * this rollup, so nothing can claim it here. A link for another L1 chain is not retired; the SDK
+ * refuses it.
+ */
+function isRetiredLink(
+  params: { chainId: number; rollupVersion: number },
+  config: { l1ChainId: number; profileRollupVersion: string },
+): boolean {
+  return (
+    params.chainId === config.l1ChainId &&
+    String(params.rollupVersion) !== config.profileRollupVersion
+  )
 }
 
 /**
@@ -1718,6 +1736,7 @@ async function verifiedSenderTag(tag?: string, from?: string): Promise<string | 
 export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
   const link = decodeLink(fragment)
+  if (link.status === "retired") return link
   const svc = statusService(deps)
   const claimed = await svc.isPaylinkClaimed(params)
   if (claimed) return { ...link, status: "claimed" }

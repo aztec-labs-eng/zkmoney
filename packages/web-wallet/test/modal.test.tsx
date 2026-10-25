@@ -149,6 +149,28 @@ describe("Modal", () => {
     expect(dialog().getAttribute("aria-label")).toBe("Send")
   })
 
+  it("puts a create sheet's Back top left, beside its Close", async () => {
+    const onBack = vi.fn()
+    await render(
+      <Modal variant="create" label="Deposit details" onBack={onBack} onClose={() => {}}>
+        <span>body</span>
+      </Modal>,
+    )
+    const back = container.querySelector<HTMLButtonElement>(".ww-modal__back [aria-label='Back']")!
+    expect(container.querySelector(".ww-modal__close [aria-label='Close']")).not.toBeNull()
+    await act(async () => back.click())
+    expect(onBack).toHaveBeenCalledOnce()
+  })
+
+  it("draws no Back on a create sheet that has nowhere to go back to", async () => {
+    await render(
+      <Modal variant="create" label="Deposit details" onClose={() => {}}>
+        <span>body</span>
+      </Modal>,
+    )
+    expect(container.querySelector("[aria-label='Back']")).toBeNull()
+  })
+
   it("keeps Tab inside the sheet in both directions", async () => {
     await render(
       <Modal variant="create" label="Two" onClose={() => {}}>

@@ -2,6 +2,7 @@ import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
   createArtifactCatalog,
+  retiredRollupNodes,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
   type RetiredRollupVersion,
@@ -71,7 +72,9 @@ export type WebWalletConfig = {
   endpoints: Record<EndpointKind, EndpointProvenance>
   /** Digest of the node's normalized endpoint; set only when the node is not the default. */
   nodeEndpointDigest?: string
-  /** The profile's `shared.rollupVersion`, read only by the rollup-skew report. */
+  /** The same for the old network's node, for the source rollup's PXE store. */
+  sourceNodeEndpointDigest?: string
+  /** The profile's `shared.rollupVersion`: checked by the rollup-skew report; a paylink from any other is retired. */
   profileRollupVersion: string
   /**
    * The oxide env-registry profile EVERY consumer must use — ContractService's
@@ -79,7 +82,10 @@ export type WebWalletConfig = {
    * Resolved once here so no call site re-derives a manifest URL.
    */
   oxideProfile: OxideEnvProfile
-  /** Node of each lowercase portal that a cutover moved off this rollup; absent means none. */
+  /**
+   * Source node for each lowercase portal selected by supported profile history. A saved old-network
+   * node replaces the node of every rollup a cutover left.
+   */
   sourceRollupNodes?: ReadonlyMap<string, string>
   /** The rollups a cutover left, each with its version's contracts. */
   sourceRollups?: readonly (RetiredRollupVersion & { contracts: ContractServiceConfig })[]
@@ -411,13 +417,23 @@ function mergeProfileConfig(
   const node = resolveEndpoint(stored.node, env.VITE_NODE_URL || boot.nodeUrl)
   const l1Rpc = resolveEndpoint(stored.l1Rpc, env.VITE_L1_RPC_URL || boot.version.l1RpcUrl)
   const enclave = resolveEndpoint(stored.enclave, defaultEnclaveUrl(env, base.network))
-  // The retired rollup is read through the v5 archive node the build names, over the node its
-  // profile document recorded: anchor-block reads need a node that keeps all historical state.
+  // The retired rollup is read through the old-network node saved in Settings, else the v5 archive
+  // node the build names, over the node its profile document recorded: anchor-block reads need a
+  // node that keeps all historical state. The saved node is the default when it matches the one
+  // node the retired rollups would otherwise share.
   const archiveNode = env.VITE_V5_ARCHIVE_NODE_URL || undefined
-  const sourceRollups = archiveNode
-    ? boot.sourceRollups.map((source) => ({ ...source, nodeUrl: archiveNode }))
+  const sharedSourceNode = new Set(
+    boot.sourceRollups.map((source) => archiveNode ?? source.nodeUrl),
+  )
+  const sourceNode = resolveEndpoint(
+    stored.sourceNode,
+    sharedSourceNode.size === 1 ? [...sharedSourceNode][0] : "",
+  )
+  const sourceNodeUrl = stored.sourceNode ?? archiveNode
+  const sourceRollups = sourceNodeUrl
+    ? boot.sourceRollups.map((source) => ({ ...source, nodeUrl: sourceNodeUrl }))
     : boot.sourceRollups
-  const sourceRollupNodes = new Map<string, string>()
+  const sourceRollupNodes = retiredRollupNodes(boot.profile)
   for (const source of sourceRollups) {
     for (const { portal } of source.pins)
       sourceRollupNodes.set(portal.toLowerCase(), source.nodeUrl)
@@ -428,14 +444,20 @@ function mergeProfileConfig(
     nodeApiKey:
       (node.provenance.source === "settings" ? stored.nodeApiKey : undefined) ??
       (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
-    sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined,
+    sourceRollupApiKey: sourceNode.provenance.isDefault
+      ? env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined
+      : undefined,
     l1RpcUrl: l1Rpc.url,
     enclaveUrl: enclave.url,
-    endpoints: { node: node.provenance, l1Rpc: l1Rpc.provenance, enclave: enclave.provenance },
+    endpoints: {
+      node: node.provenance,
+      sourceNode: sourceNode.provenance,
+      l1Rpc: l1Rpc.provenance,
+      enclave: enclave.provenance,
+    },
     // A stored URL the normalizer refuses still gets a stable digest; the dial fails later.
-    nodeEndpointDigest: node.provenance.isDefault
-      ? undefined
-      : endpointDigest(tryNormalizeEndpoint(node.url) ?? node.url),
+    nodeEndpointDigest: customDigest(node),
+    sourceNodeEndpointDigest: customDigest(sourceNode),
     profileRollupVersion: boot.profile.shared.rollupVersion,
     // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
     // same-origin proxy, which a document (absolute URLs only) cannot express.
@@ -467,6 +489,10 @@ function resolveEndpoint(
     source === "default" ||
     (defaultNormalized !== undefined && tryNormalizeEndpoint(url) === defaultNormalized)
   return { url, provenance: { source, isDefault } }
+}
+
+function customDigest({ url, provenance }: { url: string; provenance: EndpointProvenance }) {
+  return provenance.isDefault ? undefined : endpointDigest(tryNormalizeEndpoint(url) ?? url)
 }
 
 /** Browser-restricted SIP ports reach the profile's local service through the app proxy. */

@@ -13,6 +13,7 @@ import {
   createLocalMetadataMigrationSource,
   FrozenMetadataMigrationSource,
   frozenRuntimeFromSourceGeneration,
+  migrationRouteFor,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -20,26 +21,25 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import {
   getFeeTokenBridgeTuple,
+  getOxideDeployment,
   getRetiredRollupSources,
-  l1PublicClient,
+  l1MulticallClient,
 } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../onboarding/rails"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
+import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -57,9 +57,14 @@ export async function createWebMetadataMigration(params: {
   historic: OxideEnvTuple
   current: OxideEnvTuple
   recoveryOnly?: boolean
+  /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
+  withdrawal?: boolean
+  /** A withdrawal's L1 submitter, which takes the source's subsidy. */
+  tipRecipient?: Address
 }) {
   const config = getConfig()
-  const client = l1PublicClient(config)
+  // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
+  const client = l1MulticallClient(config)
   const keys = await collectOnboardingKeys(params.account)
   const storageId = getActiveStorageId()
   const credentialId = getActiveCredentialId()
@@ -100,15 +105,47 @@ export async function createWebMetadataMigration(params: {
     ])
     return [...new Map([...sipas.descriptors, ...savings].map((d) => [d.messageKey, d])).values()]
   }
+  /**
+   * The destination deployment and the source's migration route on it. A feature for the source
+   * that cannot be used (two features, missing fields, another destination portal) is logged and
+   * reads as none: that source cannot move yet, and no other source is blocked.
+   */
+  const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
+    const { deployment } = await getOxideDeployment(config).catch((error) => {
+      throw new ManifestUnavailableError(error)
+    })
+    try {
+      const route = migrationRouteFor(
+        deployment,
+        params.historic.portal as Address,
+        destinationPortal,
+        operationExecutor,
+      )
+      return { deployment, route }
+    } catch (error) {
+      console.warn(
+        `[migration] the migration feature for ${params.historic.portal} is unusable:`,
+        error,
+      )
+      return { deployment: undefined, route: undefined }
+    }
+  }
   const paylinkRows = () =>
     sourceLinkRows({ tuple: params.historic, current: params.current, storageId })
-  return createMetadataMigrationSession({
+  const lock = <T>(fn: () => Promise<T>) =>
+    navigator.locks.request(`${storageId}/${key}`, async () => {
+      checkSession()
+      return fn()
+    })
+  const session = await createMetadataMigrationSession({
     wallet: params.wallet,
     account: params.account,
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
-    metadataCurrent: await getFeeTokenBridgeTuple(config),
+    metadataCurrent: await getFeeTokenBridgeTuple(config).catch((error) => {
+      throw new ManifestUnavailableError(error)
+    }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
     network: config.network,
     client,
@@ -140,36 +177,6 @@ export async function createWebMetadataMigration(params: {
         { strict: true },
       )
     },
-    deposit: async (sipa) => {
-      checkSession()
-      const deposits = SIPADepositStore.get(webStorage)
-      await deposits.load()
-      return deposits.get(sipa)
-    },
-    // Seeded exactly like a registration address (registrationDepositSeed.ts): the rail's known-
-    // address scan picks it up and claims its sweep from then on, same as any other tracked SIPA.
-    seedFunding: async (sipa, resolution) => {
-      checkSession()
-      const deposits = SIPADepositStore.get(webStorage)
-      await deposits.load()
-      if (deposits.get(sipa)) return
-      await deposits.upsert(
-        sipa,
-        { phase: "broadcast" },
-        {
-          recipientL2Address: params.account.getAddress().toString(),
-          messageSecret: resolution.messageSecret.toString(),
-          recipientHash: resolution.recipientHash.toString(),
-          recoveryAddress: "",
-          l1ChainId: Number(params.current.chainId),
-          amount: "0",
-          tokenSymbol: WALLET_TOKEN_SYMBOL,
-          startTime: Date.now(),
-          tokenAddress: params.current.token as Address,
-          intent: "metadata",
-        },
-      )
-    },
     storage: {
       getItem: async (key) => {
         checkSession()
@@ -180,11 +187,11 @@ export async function createWebMetadataMigration(params: {
         await webStorage.setItem(key, value)
       },
     },
-    lock: (fn) =>
-      navigator.locks.request(`${storageId}/${key}`, async () => {
-        checkSession()
-        return fn()
-      }),
+    // A pass holds this lock from start to end, and a gated send inside it waits for its turn on
+    // the prover. A user flow that then asks for this lock would wait on that send, which waits on
+    // the user flow. The mount prevents it: a followed source is never offered or queued. Keep it
+    // so, or take the prover turn before the lock.
+    lock,
     passkey: {
       publicKey: pubkeyToR1KeyArg(keys.pubkeyHex),
       signChallenge: (digest, opts) => {
@@ -194,9 +201,20 @@ export async function createWebMetadataMigration(params: {
     },
     source: async (context, batches, savedRefundSigner, beforeSourceApproval) => {
       if (chain?.kind === "generation") {
+        // A frozen source moves only through its destination's migration executor. The probe
+        // lists a source with no usable feature as waiting, so no run reaches here without one.
+        // A withdrawal to the user's own address needs none.
+        const { route } = await usableRoute(
+          context.destination.portal,
+          context.destination.operationExecutor,
+        )
+        if (!route && !params.withdrawal)
+          throw new Error(
+            `The new version lists no migration route for ${params.historic.portal} yet`,
+          )
         const runtime = await chain.session.refundRuntime({
           tuple: params.historic,
-          tipRecipient: context.destination.operationExecutor,
+          tipRecipient: params.tipRecipient ?? context.destination.operationExecutor,
           depositDescriptors,
           paylinkRows,
         })
@@ -206,7 +224,11 @@ export async function createWebMetadataMigration(params: {
           client,
           wallet: params.wallet,
           batches,
-          runtime: frozenRuntimeFromSourceGeneration(runtime, beforeSourceApproval),
+          runtime: frozenRuntimeFromSourceGeneration(
+            runtime,
+            beforeSourceApproval,
+            route && { route, client },
+          ),
           destinationAsset: asset.toString() as Address,
         })
       }
@@ -214,13 +236,6 @@ export async function createWebMetadataMigration(params: {
         return {
           identity: "no-source-deployment",
           state: async () => "empty" as const,
-          prepare: async () => {
-            throw new Error("This upgrade requires external funding")
-          },
-          restore: async () => {
-            throw new Error("This upgrade has no source refund")
-          },
-          fund: async () => {},
           recoverRemaining: async () => {},
           remainingComplete: async () => true,
         }
@@ -231,10 +246,16 @@ export async function createWebMetadataMigration(params: {
         teeSigner: sourceContext.teeSigner,
         account: params.account,
         batches,
+        // A migration feature for the source portal routes its refunds through the executor.
+        destinationDeployment: (
+          await usableRoute(context.destination.portal, context.destination.operationExecutor)
+        ).deployment,
         wrapRefundSigner: savedRefundSigner,
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,
+        withdrawal: params.withdrawal,
+        tipRecipient: params.tipRecipient,
         escrows: async () =>
           sourceFrozenEscrows({
             chain:
@@ -243,17 +264,29 @@ export async function createWebMetadataMigration(params: {
             masterSecret: keys.secretKey,
             rows: await paylinkRows(),
           }),
-        sourceSponsor: () =>
-          claimSponsorContext(
-            {
-              wallet: params.wallet,
-              account: params.account,
-              contractService: params.contractService,
-            },
-            RAIL_REGISTERED,
-            { tuple: params.historic },
-          ),
       })
     },
   })
+  /** Held by an upgrade run, so a withdrawal never refunds the funds a run plans. */
+  return { ...session, lock }
+}
+
+/**
+ * {@link createWebMetadataMigration}, tried again while the manifest cannot be read: a network error
+ * never shows, and the caller stays in its checking or waiting state. `signal` stops it.
+ */
+export async function createWebMetadataMigrationQuietly(
+  params: Parameters<typeof createWebMetadataMigration>[0],
+  signal: AbortSignal,
+  retryMs = FREEZE_POLL_MS,
+): ReturnType<typeof createWebMetadataMigration> {
+  for (;;) {
+    try {
+      return await createWebMetadataMigration(params)
+    } catch (error) {
+      if (!(error instanceof ManifestUnavailableError) || signal.aborted) throw error
+      console.warn("[migration] the manifest could not be read; trying again:", error)
+      await pause(retryMs, signal)
+    }
+  }
 }

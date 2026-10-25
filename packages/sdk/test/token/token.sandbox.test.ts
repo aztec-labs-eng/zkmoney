@@ -272,7 +272,6 @@ describe("TokenService (OxideToken)", () => {
       )
     }
 
-    /** A plain withdrawal offering no relayer tip, so the small amounts here clear the tip check. */
     /** A tipless plain withdrawal, with the finalization request its tx broadcasts. */
     async function withdrawOp(from: BaseAccount, amount: bigint): Promise<Operation> {
       const recipient = EthAddress.random()
@@ -369,7 +368,7 @@ describe("TokenService (OxideToken)", () => {
     })
 
     it("withdraw: estimate stays exact with an exit message + withdrawal publishing log", async () => {
-      const amount = 5n
+      const amount = HARNESS_WITHDRAWAL_FEE + 5n
       const fromBefore = await tokenService.getBalance(deployerAccount)
 
       const { capture } = await dispatchStagedWithCapture(
@@ -481,9 +480,9 @@ describe("TokenService (OxideToken)", () => {
 
       it("withdraw consumes the deposit and emits one DEPOSIT_EFFECT", async () => {
         await drainPrivateBalance(deployerAccount)
-        const depositAmount = 30n
+        const depositAmount = HARNESS_WITHDRAWAL_FEE + 30n
         await fundPrivateBalance({ amount: depositAmount, claimSender: deployerAccount })
-        const spend = 12n
+        const spend = HARNESS_WITHDRAWAL_FEE + 12n
 
         const { capture } = await dispatchStagedWithCapture(
           [await withdrawOp(deployerAccount, spend)],

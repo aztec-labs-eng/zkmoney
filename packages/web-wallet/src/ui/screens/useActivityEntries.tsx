@@ -129,6 +129,11 @@ import {
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { useNowMs, useSavingsMoveTiming } from "../../features/savings/savingsMoveTiming"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
+import {
+  useOldVersionWithdrawals,
+  withdrawalSent,
+} from "../../features/withdraw/oldVersionWithdrawals"
+import { l1TxUrl } from "../detailRows"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
@@ -139,6 +144,8 @@ import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
+import { upgradeRunAccount } from "../../features/migration/upgradeRunAccount"
+import { upgradeRunTitle } from "../../features/migration/upgradeCopy"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
@@ -307,11 +314,12 @@ function UpgradeRunRow({
   pricing: UpgradePricing
   onOpen: () => void
 }) {
+  const title = upgradeRunTitle[upgradeRunAccount(run.run)]
   const value = upgradeRunValue(run, pricing)
   const transfers = run.legs.length === 1 ? "1 transfer" : `${run.legs.length} transfers`
   return (
     <ActivityListRow
-      counterparty="Upgrade"
+      counterparty={title}
       counterpartyBadge={run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`}
       timestamp={rowTimestamp(run.time)}
       amount={value === undefined ? "—" : `+${usdFigure(formatUnits(value, DEFAULT_DECIMALS))}`}
@@ -702,6 +710,7 @@ export function useActivityEntries(): ActivityEntriesState {
     (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
   const depositTokens = useDepositTokens()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
+  const { records: oldVersionWithdrawals } = useOldVersionWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
   )
@@ -751,6 +760,8 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [upgradeDetailId, setUpgradeDetailId] = useState<string | null>(null)
   const [upgradeRunId, setUpgradeRunId] = useState<string | null>(null)
+  // The upgrade whose sheet opened the transfer detail on screen, which Back returns to.
+  const [upgradeBackRun, setUpgradeBackRun] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
@@ -965,6 +976,7 @@ export function useActivityEntries(): ActivityEntriesState {
     const offer = depositDetailOffer(record, processing)
     if (!offer) return
     setDepositDetailId(null)
+    setUpgradeBackRun(null)
     setExit({
       kind: "deposit",
       record,
@@ -1051,6 +1063,14 @@ export function useActivityEntries(): ActivityEntriesState {
   const upgradeRuns = upgradeRunsOf(items)
   const upgradeArrivals = upgradeRecipients(items)
   const upgradeRunDetail = upgradeRuns.find((run) => run.run === upgradeRunId) ?? null
+  const upgradeBack = (close: () => void) =>
+    upgradeBackRun
+      ? () => {
+          close()
+          setUpgradeBackRun(null)
+          setUpgradeRunId(upgradeBackRun)
+        }
+      : undefined
   const openUpgradeRun = routerState?.openUpgradeRun
   useEffect(() => {
     if (!openUpgradeRun || !upgradeRuns.some((run) => run.run === openUpgradeRun)) return
@@ -1213,6 +1233,28 @@ export function useActivityEntries(): ActivityEntriesState {
         ),
       }),
     ),
+    ...oldVersionWithdrawals.map((record): ActivityEntry => {
+      const url = record.refunds.at(-1)?.l1TxHash && l1TxUrl(record.refunds.at(-1)!.l1TxHash!)
+      return {
+        id: `old-version-withdrawal:${record.id}`,
+        ts: record.startTime,
+        direction: "out",
+        pending: record.phase === "sending",
+        node: (
+          <ActivityListRow
+            key={record.id}
+            counterparty={shortL1Addr(record.to)}
+            counterpartyBadge="Old version"
+            timestamp={rowTimestamp(record.startTime)}
+            amount={`-${usdFigure(formatUnits(withdrawalSent(record), DEFAULT_DECIMALS))}`}
+            statusLabel={record.phase === "done" ? undefined : "Releasing"}
+            avatarIcon="arrow.up.right"
+            onClick={() => url && window.open(url, "_blank", "noopener")}
+            ariaLabel="Open the withdrawal on Ethereum"
+          />
+        ),
+      }
+    }),
     // One row for the two burns of a legacy fresh-address withdrawal: worst leg's status, total burned.
     ...withdrawalGroups.map((group): ActivityEntry => {
       const head = group.legs.gas ?? group.records[0]
@@ -1518,16 +1560,29 @@ export function useActivityEntries(): ActivityEntriesState {
           />
         )}
         {upgradeDetail && (
-          <UpgradeBatchDetailModal batch={upgradeDetail} onClose={() => setUpgradeDetailId(null)} />
+          <UpgradeBatchDetailModal
+            batch={upgradeDetail}
+            onBack={upgradeBack(() => setUpgradeDetailId(null))}
+            onClose={() => {
+              setUpgradeDetailId(null)
+              setUpgradeBackRun(null)
+            }}
+          />
         )}
         {upgradeRunDetail && (
           <UpgradeRunDetailModal
             run={upgradeRunDetail}
+            title={upgradeRunTitle[upgradeRunAccount(upgradeRunDetail.run)]}
             pricing={upgradePricing}
-            onViewLeg={(leg) => {
+            onViewDeposit={(deposit) => {
               setUpgradeRunId(null)
-              if (leg.arrival) setDepositDetailId(leg.arrival.sipaAddress)
-              else setUpgradeDetailId(`${leg.batch.run}/${leg.batch.id}`)
+              setUpgradeBackRun(upgradeRunDetail.run)
+              setDepositDetailId(deposit.sipaAddress)
+            }}
+            onViewBatch={(batch) => {
+              setUpgradeRunId(null)
+              setUpgradeBackRun(upgradeRunDetail.run)
+              setUpgradeDetailId(`${batch.run}/${batch.id}`)
             }}
             onClose={() => setUpgradeRunId(null)}
           />
@@ -1565,7 +1620,11 @@ export function useActivityEntries(): ActivityEntriesState {
                 : undefined
             }
             notice={notice?.text}
-            onClose={() => setDepositDetailId(null)}
+            onBack={upgradeBack(() => setDepositDetailId(null))}
+            onClose={() => {
+              setDepositDetailId(null)
+              setUpgradeBackRun(null)
+            }}
           />
         )}
         {exit?.kind === "deposit" && (

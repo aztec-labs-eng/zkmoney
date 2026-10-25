@@ -15,7 +15,8 @@ const opened = new Map<string, Promise<SourceRollupWallet>>()
 /**
  * The account on a rollup a cutover left: that rollup's node, and a PXE over the store this browser kept for it, so
  * the notes the account held there stay readable. One per node for the page's lifetime, beside the active PXE,
- * signing with the session's key: a session signing with another key re-signs it.
+ * signing with the session's key: a session signing with another key re-signs it. A custom old-network node gets
+ * its own store, as the active node's `nodeEndpointDigest` gives it one.
  */
 export async function openSourceRollupWallet(
   nodeUrl: string,
@@ -59,13 +60,14 @@ async function signedAs(
 
 async function open(nodeUrl: string, account: ObsidionAccount): Promise<SourceRollupWallet> {
   const { secretKey, authProvider } = await sessionPair(account)
-  const node = createNode(nodeUrl, getConfig().sourceRollupApiKey)
+  const { proverEnabled, sourceRollupApiKey, sourceNodeEndpointDigest } = getConfig()
+  const node = createNode(nodeUrl, sourceRollupApiKey)
   const { rollupAddress } = await node.getL1ContractAddresses()
-  const store = await createPxeStore(rollupAddress.toString(), undefined)
+  const store = await createPxeStore(rollupAddress.toString(), sourceNodeEndpointDigest)
   try {
     const wallet = await ObsidionWallet.create(
       node,
-      { proverEnabled: getConfig().proverEnabled },
+      { proverEnabled },
       { loggers: { pxe: createLogger("pxe:source") }, store },
     )
     return {

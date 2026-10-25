@@ -61,12 +61,6 @@ export interface ContractServiceOptions {
    * `oxide` pointer in profile mode, else no overlay.
    */
   oxideEnvProfile?: OxideEnvProfile | null
-  /**
-   * Generation seam for hardcoded artifacts: return the canonical generation's
-   * compiled artifact JSON for a contract, or null to use this branch's
-   * compilation.
-   */
-  resolveGenerationArtifact?: (contract: ContractName) => unknown | null
   resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
   /** Every class id the reviewed artifact manifest holds under an artifact name, e.g. "PaylinkDirect". */
   listClassIds?: (artifactName: string) => Promise<string[]>
@@ -151,6 +145,8 @@ export interface OxideFeature {
   bridges: Readonly<Record<string, string>>
   /** Name → L1 address. */
   contracts: Readonly<Record<string, string>>
+  /** Name → deploy variable, e.g. a migration feature's `sourcePortal`. Empty when the manifest lists none. */
+  variables: Readonly<Record<string, string | number | boolean>>
 }
 
 /** The L2 token's address-bound values, serialized by the bridge publisher. */
@@ -507,13 +503,6 @@ export interface ZkProofClaimInput {
   }
 }
 
-// ── Generation manifest ──────────────────────────────────────────────
-export type {
-  GenerationStatus,
-  GenerationManifestEntry,
-  GenerationServices,
-} from "./generations.js"
-
 export type {
   RegistrationIntent,
   UserRecord,
@@ -577,12 +566,16 @@ export type SIPADepositPhase =
   | "recovered" // recoverERC20/recoverETH completed. Terminal.
 export type {
   FrozenDepositDescriptor,
+  FrozenMigrationFundingBatch,
   FrozenRefundKind,
+  MigrationDirectDeposit,
   MigrationFundingBatch,
+  MigrationSavedOperation,
 } from "./metadataMigration.js"
 export type {
   SourceSavingsMove,
   SourceAccountKeys,
+  SourceExecutorCall,
   SourceGenerationModule,
   SourceGenerationOpenParams,
   SourceGenerationSession,
@@ -591,5 +584,6 @@ export type {
   SourcePaylinkRows,
   SourceRefundCandidates,
   SourceRefundRuntime,
+  SourceSipaScan,
 } from "./sourceGeneration.js"
 export { SOURCE_GENERATION_PROTOCOL } from "./sourceGeneration.js"
