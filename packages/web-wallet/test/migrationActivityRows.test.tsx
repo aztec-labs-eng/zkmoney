@@ -290,8 +290,9 @@ describe("an upgrade's row", () => {
     await batch("remaining-0", { broadcastTx: "0xa", sentAt: 1_500, received: true })
     await batch("remaining-1", { recipient: SECOND, broadcastTx: "0xb", sentAt: 1_600 })
     await arrival({ phase: "claimed", amount: "9.9", netAmount: (99n * 10n ** 17n).toString() })
-    // The row names the run's least advanced step: the second batch is still being released.
-    expect(await rows()).toEqual([`${TITLE} | 1 of 2 arrived | — | Releasing`])
+    // The row names the run's least advanced step: the second batch is still being released, at
+    // its amount until its deposit is swept.
+    expect(await rows()).toEqual([`${TITLE} | 1 of 2 arrived | +$19.90 | Releasing`])
   })
 
   it("never reads a deposit recovered to Ethereum as arrived", async () => {

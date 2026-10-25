@@ -132,14 +132,19 @@ export interface UpgradePricing {
   mainToken?: string
   savingsToken?: string
   sharePrice?: bigint
+  /** The token run `run` credits, which values a batch until its deposit is swept. */
+  runToken?(run: string): string | undefined
 }
 
-/** Dollar value in the credited asset. Unresolved deposits and unavailable prices stay unknown. */
+/** Dollar value in the credited asset. An unknown credited token or Savings price stays unknown. */
 export function upgradeLegValue(leg: UpgradeLeg, pricing: UpgradePricing): bigint | undefined {
   if (legSettled(leg) && !legArrived(leg)) return 0n
   const arrival = leg.arrival
-  if (arrival?.netAmount == null) return undefined
-  const token = (arrival.rowToken ?? arrival.tokenAddress)?.toLowerCase()
+  const token = (
+    arrival?.netAmount == null
+      ? pricing.runToken?.(leg.batch.run)
+      : arrival.rowToken ?? arrival.tokenAddress
+  )?.toLowerCase()
   if (!token) return undefined
   const amount = upgradeBatchFigure(leg.batch, arrival)
   if (token === pricing.mainToken?.toLowerCase()) return amount
