@@ -217,6 +217,7 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
                     type="button"
                     data-testid="row-key"
                     data-label={c.label}
+                    data-last-used={String(!!c.lastUsed)}
                     disabled={!live}
                     onClick={() => start.onRowKey(c.credentialId)}
                   />
@@ -255,6 +256,7 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
               type="button"
               data-testid="tag-key"
               data-label={c.label}
+              data-last-used={String(!!c.lastUsed)}
               disabled={!live}
               onClick={() => start.onTagKey(c.credentialId)}
             />
@@ -1136,6 +1138,34 @@ describe("the key choice", () => {
     const rows = container.querySelectorAll<HTMLElement>('[data-testid="sign-in-account"]')
     expect(rows).toHaveLength(1)
     expect(rows[0]!.dataset.keyed).toBe("true")
+  })
+
+  it("points at the key this browser last opened the wallet with, under the row and for a typed tag", async () => {
+    rememberWallet(true)
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    map.entries["cred-alice"].usedAt = 100
+    map.entries[SPARE.credentialId].usedAt = 200
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    const lastUsed = (id: string) =>
+      Array.from(container.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`), (b) => [
+        b.dataset.label,
+        b.dataset.lastUsed,
+      ])
+    await arrive()
+    await click("sign-in-account")
+    expect(lastUsed("row-key")).toEqual([
+      ["Sign-up passkey", "false"],
+      ["Backup passkey", "true"],
+    ])
+    // The same account typed by tag, as its L1 read lists it.
+    twoKeyLookup()
+    await type("alice")
+    await blur()
+    await click("by-tag-different-passkey")
+    expect(lastUsed("tag-key")).toEqual([
+      ["Sign-up passkey", "false"],
+      ["Backup passkey", "true"],
+    ])
   })
 
   it("a row with one key still signs in on one click", async () => {

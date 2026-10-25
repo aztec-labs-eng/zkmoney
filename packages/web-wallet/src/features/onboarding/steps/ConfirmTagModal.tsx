@@ -102,9 +102,13 @@ function KeyList({
         <li key={choice.credentialId}>
           <button
             type="button"
-            className="zkm-btn-reset zkm-pressable ww-account-row"
+            className={`zkm-btn-reset zkm-pressable ww-account-row${
+              choice.lastUsed ? " ww-account-row--last-used" : ""
+            }`}
             data-testid="sign-in-key"
-            aria-label={`Sign in with the ${choice.label.toLowerCase()}`}
+            aria-label={`Sign in with the ${choice.label.toLowerCase()}${
+              choice.lastUsed ? ", last used on this browser" : ""
+            }`}
             disabled={disabled}
             onClick={() => onChoose(choice.credentialId)}
           >
@@ -112,6 +116,11 @@ function KeyList({
               {choice.label}
               {choice.provider && <span className="ww-account-row__note">{choice.provider}</span>}
             </span>
+            {choice.lastUsed && (
+              <span className="ww-key-list__last-used" data-testid="sign-in-key-last-used">
+                Last used
+              </span>
+            )}
             <span className="ww-account-row__go" aria-hidden="true">
               ›
             </span>

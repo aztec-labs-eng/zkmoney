@@ -3294,7 +3294,7 @@ describe("WebAlphaAuthService a chosen key", () => {
   it("unlock with another key of the session's wallet asks for that key alone and moves the session to it", async () => {
     const restore = stubLocalStorage()
     try {
-      const { service, ceremony } = phone()
+      const { service, ceremony, storage } = phone()
       const root = await service.createPasskey("@alice")
       const backup = await service.createPasskey("@alice")
       const passkeys = [root.pubkey, backup.pubkey]
@@ -3330,6 +3330,17 @@ describe("WebAlphaAuthService a chosen key", () => {
       expect(ceremony.assertRequests[0]!.credentialIds).toEqual([backup.credentialId])
       expect((await service.getSecretKey())?.toString()).toBe(root.secretKey.toString())
       expect(getActiveCredentialId()).toBe(backup.credentialId)
+      // The commit marks the key that opened the wallet, for the sign-in screens to point at.
+      const map = new WebPasskeyIdentityMap(storage, "localhost")
+      await vi.waitFor(async () => {
+        const [rootUsed, backupUsed] = await Promise.all([
+          map.get(root.credentialId),
+          map.get(backup.credentialId),
+        ])
+        expect((backupUsed as { usedAt?: number }).usedAt).toBeGreaterThan(
+          (rootUsed as { usedAt?: number }).usedAt ?? 0,
+        )
+      })
     } finally {
       restore()
     }

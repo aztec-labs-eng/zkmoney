@@ -535,6 +535,21 @@ describe("the sign-in key choice", () => {
     })
   })
 
+  it("marks the key this browser last opened the wallet with, and keeps the sign-up key first", () => {
+    const choices = signInKeyChoices([
+      { ...signUp, usedAt: 100 },
+      { ...backup, usedAt: 200 },
+    ])
+    expect(choices?.map((c) => [c.label, c.lastUsed])).toEqual([
+      ["Sign-up passkey", undefined],
+      ["Backup passkey", true],
+    ])
+    // Only one key carries a time: it is the last used.
+    expect(signInKeyChoices([{ ...signUp, usedAt: 5 }, backup])?.[0]?.lastUsed).toBe(true)
+    // No time on any key, as on a fresh device: nothing is marked.
+    expect(signInKeyChoices([signUp, backup])?.some((c) => c.lastUsed)).toBe(false)
+  })
+
   it("numbers the backups when there is more than one", () => {
     const second = { credentialId: "spare-2", backup: true }
     expect(signInKeyChoices([signUp, backup, second])?.map((c) => c.label)).toEqual([

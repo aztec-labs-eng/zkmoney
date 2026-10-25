@@ -314,16 +314,27 @@ export type AccountKey = {
   backup: boolean
   /** The provider this browser recorded for the key, when it holds a record. */
   aaguid?: string
+  /** When this browser last opened the wallet with the key. */
+  usedAt?: number
 }
 
-/** One option of a sign-in's key choice. `provider` is set only where this browser knows it. */
-export type SignInKeyChoice = { credentialId: string; label: string; provider?: string }
+/**
+ * One option of a sign-in's key choice. `provider` is set only where this browser knows it;
+ * `lastUsed` marks the key this browser last opened the wallet with.
+ */
+export type SignInKeyChoice = {
+  credentialId: string
+  label: string
+  provider?: string
+  lastUsed?: true
+}
 
 /**
  * The keys a sign-in asks the user to choose between before any prompt, sign-up key first; none
  * when the account has one key to ask for. Naming every key leaves the browser to pick a route,
  * and on a Mac that is the sign-up key's local manager, behind which a backup is only reached
- * through Cancel. The chain says which key is a backup, not which provider holds it.
+ * through Cancel. The chain says which key is a backup, not which provider holds it. Either key
+ * opens the same wallet, so the guide is the one this browser last used, not the role.
  */
 export function signInKeyChoices(keys: readonly AccountKey[]): SignInKeyChoice[] | undefined {
   const unique = keys.filter(
@@ -332,6 +343,10 @@ export function signInKeyChoices(keys: readonly AccountKey[]): SignInKeyChoice[]
   if (unique.length < 2) return undefined
   const ordered = [...unique.filter((k) => !k.backup), ...unique.filter((k) => k.backup)]
   const backups = unique.filter((k) => k.backup).length
+  const lastUsed = unique.reduce<AccountKey | undefined>(
+    (latest, k) => (k.usedAt !== undefined && k.usedAt > (latest?.usedAt ?? -1) ? k : latest),
+    undefined,
+  )
   let backup = 0
   return ordered.map((key) => {
     const label = !key.backup
@@ -340,6 +355,11 @@ export function signInKeyChoices(keys: readonly AccountKey[]): SignInKeyChoice[]
       ? `Backup passkey ${++backup}`
       : "Backup passkey"
     const provider = providerNameFor(key.aaguid)
-    return { credentialId: key.credentialId, label, ...(provider ? { provider } : {}) }
+    return {
+      credentialId: key.credentialId,
+      label,
+      ...(provider ? { provider } : {}),
+      ...(key === lastUsed ? { lastUsed: true as const } : {}),
+    }
   })
 }

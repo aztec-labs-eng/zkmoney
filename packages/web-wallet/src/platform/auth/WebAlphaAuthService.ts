@@ -1262,7 +1262,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const fence = this.fence
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
     const credentialId = this.providerCredential.get(input.authProvider)
-    return withSessionLock(async () => {
+    const committed = await withSessionLock(async () => {
       if (this.fence !== fence) return false
       if (stillOwns && !stillOwns()) return false
       const held = getActiveStorageId()
@@ -1312,6 +1312,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
         this.sessionWritesInFlight--
       }
     })
+    // The sign-in screens mark the key that last opened the wallet here.
+    if (committed !== false && credentialId) {
+      void this.identityMap
+        .setUsed(credentialId)
+        .catch((err) => console.warn("passkey use not recorded", err))
+    }
+    return committed
   }
 
   isUnlocked(): boolean {

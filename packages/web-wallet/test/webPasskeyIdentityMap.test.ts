@@ -330,6 +330,24 @@ describe("a remembered wallet's keys", () => {
     expect(walletKeysFor(RP, "spare")).toEqual(keys)
   })
 
+  it("carries when each key last opened the wallet here, stamped only on an entry that exists", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert({ ...root, passkeySet: [ROOT, SPARE] })
+    await map.upsert({ ...spare, passkeySet: [ROOT, SPARE] })
+    const now = vi.spyOn(Date, "now").mockReturnValue(4242)
+    try {
+      await map.setUsed("spare")
+      await map.setUsed("missing")
+    } finally {
+      now.mockRestore()
+    }
+    expect(walletKeysFor(RP, "root")?.map((k) => k.record?.usedAt)).toEqual([undefined, 4242])
+    expect(await map.get("missing")).toBeUndefined()
+    // A later re-record keeps the stamp.
+    await map.upsert({ ...spare, passkeySet: [ROOT, SPARE] })
+    expect(walletKeysFor(RP, "root")?.[1]?.record?.usedAt).toBe(4242)
+  })
+
   it("leaves a key without a record here bare, and a record for another wallet does not count", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
     await map.upsert({ ...root, passkeySet: [ROOT, SPARE] })

@@ -229,6 +229,34 @@ describe("the start role", () => {
     ).toBe(true)
   })
 
+  it("marks the key this browser last used, in either list", async () => {
+    const tagKeys = [
+      { credentialId: "root", label: "Sign-up passkey" },
+      { credentialId: "spare", label: "Backup passkey", lastUsed: true as const },
+    ]
+    await renderStart({ value: "alice", submitReady: true, tagKeys })
+    const keys = [...container.querySelectorAll('[data-testid="sign-in-tag-keys"] button')]
+    expect(keys.map((k) => k.getAttribute("aria-label"))).toEqual([
+      "Sign in with the sign-up passkey",
+      "Sign in with the backup passkey, last used on this browser",
+    ])
+    expect(keys[1]!.querySelector('[data-testid="sign-in-key-last-used"]')?.textContent).toBe(
+      "Last used",
+    )
+    expect(keys[0]!.querySelector('[data-testid="sign-in-key-last-used"]')).toBeNull()
+
+    await renderStart({
+      candidates: [ROW],
+      keyed: new Set([ROW.credentialId]),
+      rowKeys: { credentialId: ROW.credentialId, choices: tagKeys },
+    })
+    expect(
+      container.querySelectorAll(
+        '[data-testid="sign-in-account-keys"] [data-testid="sign-in-key-last-used"]',
+      ),
+    ).toHaveLength(1)
+  })
+
   it("a row whose wallet has more than one key opens them under it; a one-key row stays a sign-in", async () => {
     const keyed = new Set([ROW.credentialId])
     await renderStart({ candidates: [ROW], keyed })

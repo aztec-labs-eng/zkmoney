@@ -25,6 +25,8 @@ type StoredEntry = StoredRecoveryMetadata & {
   createdAt: number
   usertag?: string
   answered?: PasskeyAnswer
+  /** When a session last committed with this passkey here. */
+  usedAt?: number
 }
 type StoredMap = { version: number; entries: Record<string, StoredEntry> }
 
@@ -105,7 +107,7 @@ export function userHandleFor(rpId: string, credentialId: string): string | unde
 /** What this browser recorded of the authenticator holding the passkey for a pubkey. */
 export type AuthenticatorRecord = Pick<
   StoredEntry,
-  "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports"
+  "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports" | "usedAt"
 >
 
 /** The authenticator this browser recorded for the passkey holding `pubkeyHex`, if it ever held one. */
@@ -130,7 +132,7 @@ export type RememberedAccount = {
 /** A key of a wallet's set, with this browser's record that opens the wallet with it, when it holds one. */
 export type WalletKey = {
   pubkeyHex: string
-  record?: { credentialId: string; backup: boolean; prfAaguid?: string }
+  record?: { credentialId: string; backup: boolean; prfAaguid?: string; usedAt?: number }
 }
 
 /**
@@ -164,6 +166,7 @@ export function walletKeysFor(rpId: string, credentialId: string): WalletKey[] |
       credentialId: e.credentialId,
       backup: e.backup !== undefined,
       ...(e.prfAaguid ? { prfAaguid: e.prfAaguid } : {}),
+      ...(typeof e.usedAt === "number" ? { usedAt: e.usedAt } : {}),
     }
     return { pubkeyHex, record }
   })
@@ -365,6 +368,17 @@ export class WebPasskeyIdentityMap {
       if (entry?.rpId !== this.rpId) return
       if (entry.answered === where) return
       map.entries[credentialId] = { ...entry, answered: where }
+      await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    })
+  }
+
+  /** Stamp the passkey as the one a session just committed with, on an entry that exists for this RP. */
+  async setUsed(credentialId: string): Promise<void> {
+    await withMapLock(async () => {
+      const map = await this.load()
+      const entry = map.entries[credentialId]
+      if (entry?.rpId !== this.rpId) return
+      map.entries[credentialId] = { ...entry, usedAt: Date.now() }
       await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
     })
   }

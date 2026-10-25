@@ -144,11 +144,10 @@ function keyOptions(
 ): KeyOption[] | undefined {
   const installed = installedCredentials(found.hints.keys)
   const choices = signInKeyChoices(
-    installed.map(({ credentialId, backup, key }) => ({
-      credentialId,
-      backup,
-      aaguid: authenticatorFor(key.pubkeyHex)?.prfAaguid,
-    })),
+    installed.map(({ credentialId, backup, key }) => {
+      const known = authenticatorFor(key.pubkeyHex)
+      return { credentialId, backup, aaguid: known?.prfAaguid, usedAt: known?.usedAt }
+    }),
   )
   return choices?.map((choice) => {
     const { credentialId } = choice
@@ -1296,6 +1295,7 @@ export function EnterAppScreen() {
           credentialId: r.credentialId,
           backup: r.backup,
           aaguid: r.prfAaguid,
+          usedAt: r.usedAt,
         })),
       )
       const options = (choices ?? []).map((choice) => ({
