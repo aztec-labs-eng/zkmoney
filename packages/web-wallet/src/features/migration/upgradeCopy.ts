@@ -54,6 +54,17 @@ export function continueLabel(record: MetadataMigrationRecord): string {
 const published = (record: MetadataMigrationRecord) =>
   !!record.bootstrapTx || !!record.subscriptionTx
 
+/** A recipient still on an old version, who can't be paid or asked until they upgrade. */
+export const recipientNotUpgradedCopy = {
+  title: (tag: string) => `@${tag} hasn't upgraded yet`,
+  searchSubtitle: "They can receive funds once they upgrade",
+  payHint: (tag: string) =>
+    `@${tag} hasn't upgraded yet. You can send or request funds once they upgrade.`,
+  requestHint: (tag: string) =>
+    `@${tag} hasn't upgraded yet. You can request funds once they upgrade.`,
+  payPageHint: "They haven't upgraded yet. You can pay them once they upgrade.",
+}
+
 /** The sheet that offers the upgrade (Figma 12709:36185). */
 export const offerCopy = {
   title: "Upgrade to a faster zk.money",
