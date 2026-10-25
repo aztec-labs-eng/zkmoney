@@ -441,22 +441,14 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
  */
 export function removeMatchingFromOtherDatabases(match: (key: string) => boolean): Promise<void> {
   return onOtherDatabases(async () => {
-    if (!walletStoreIsPersistent()) return
-    const others = (await store.backend.list()).filter((version) => version !== store.version)
-    for (const version of others) {
-      let db: WalletDb | undefined
-      try {
-        db = await store.backend.open(version, true)
+    await visitOtherDatabases(
+      async (_, db) => {
         const { state } = await db.load()
         const ops = [...state.keys()].filter(match).map((key): WalletOp => [key, null])
         if (ops.length) await db.apply(ops)
-      } catch (error) {
-        if (!isWalletOpenElsewhere(error))
-          console.warn(`[wallet-store] could not edit wallet_${version}:`, error)
-      } finally {
-        await db?.close().catch(() => {})
-      }
-    }
+      },
+      { verb: "edit" },
+    )
   })
 }
 
@@ -502,28 +494,18 @@ async function readKeysFromOthers(
   keys: readonly string[],
   strict: boolean,
 ): Promise<Array<Map<string, string>>> {
-  if (!walletStoreIsPersistent()) return []
-  const others = (await store.backend.list()).filter((version) => version !== store.version)
-  const found: Array<Map<string, string>> = []
-  for (const version of others) {
-    let db: WalletDb | undefined
-    try {
-      db = await store.backend.open(version, true)
+  const found = await visitOtherDatabases(
+    async (_, db) => {
       const entries = new Map<string, string>()
       for (const key of keys) {
         const value = await db.get(key)
         if (value !== undefined) entries.set(key, value)
       }
-      if (entries.size > 0) found.push(entries)
-    } catch (error) {
-      if (strict) throw error
-      if (!isWalletOpenElsewhere(error))
-        console.warn(`[wallet-store] could not read wallet_${version}:`, error)
-    } finally {
-      await db?.close().catch(() => {})
-    }
-  }
-  return found
+      return entries
+    },
+    { strict },
+  )
+  return found.filter((entries) => entries.size > 0)
 }
 
 /** One other rollup's database, loaded whole. */
@@ -541,25 +523,39 @@ export function loadFromOtherDatabases<T>(
   read: (db: OtherDatabase) => T,
   opts: { strict?: boolean } = {},
 ): Promise<T[]> {
-  return onOtherDatabases(async () => {
-    if (!walletStoreIsPersistent()) return []
-    const others = (await store.backend.list()).filter((version) => version !== store.version)
-    const results: T[] = []
-    for (const version of others) {
-      let db: WalletDb | undefined
-      try {
-        db = await store.backend.open(version, true)
-        results.push(read({ version, state: (await db.load()).state }))
-      } catch (error) {
-        if (opts.strict) throw error
-        if (!isWalletOpenElsewhere(error))
-          console.warn(`[wallet-store] could not read wallet_${version}:`, error)
-      } finally {
-        await db?.close().catch(() => {})
-      }
+  return onOtherDatabases(() =>
+    visitOtherDatabases(
+      async (version, db) => read({ version, state: (await db.load()).state }),
+      opts,
+    ),
+  )
+}
+
+/**
+ * Runs `visit` on each other rollup's database while it is open. A database another document holds,
+ * or one that fails, is skipped, or with `strict` fails the call.
+ */
+async function visitOtherDatabases<T>(
+  visit: (version: string, db: WalletDb) => Promise<T>,
+  opts: { strict?: boolean; verb?: string } = {},
+): Promise<T[]> {
+  if (!walletStoreIsPersistent()) return []
+  const others = (await store.backend.list()).filter((version) => version !== store.version)
+  const results: T[] = []
+  for (const version of others) {
+    let db: WalletDb | undefined
+    try {
+      db = await store.backend.open(version, true)
+      results.push(await visit(version, db))
+    } catch (error) {
+      if (opts.strict) throw error
+      if (!isWalletOpenElsewhere(error))
+        console.warn(`[wallet-store] could not ${opts.verb ?? "read"} wallet_${version}:`, error)
+    } finally {
+      await db?.close().catch(() => {})
     }
-    return results
-  })
+  }
+  return results
 }
 
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
