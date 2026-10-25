@@ -37,12 +37,13 @@ type OtherKey = { label: string; credentialId?: string }
 
 /**
  * The session wallet's keys, read once. With a record here for every key, `cards` are them all, the
- * session's key tagged as last used, and `others` the rest by name for the refusal card. A key with
- * no record here is reached through /enter, which reads it from the chain.
+ * session's key tagged as last used, and `others` every key but `failed` by name for the refusal
+ * card. A key with no record here is reached through /enter, which reads it from the chain.
  */
 function sessionKeys(
   rpId: string,
   credentialId: string,
+  failed = credentialId,
 ): { cards?: SignInKeyChoice[]; others: OtherKey[] } {
   const keys = walletKeysFor(rpId, credentialId) ?? []
   if (keys.length < 2) return { others: [] }
@@ -62,7 +63,7 @@ function sessionKeys(
     c.credentialId === credentialId ? { ...c, lastUsed: true as const } : c,
   )
   const others = cards
-    .filter((c) => c.credentialId !== credentialId)
+    .filter((c) => c.credentialId !== failed)
     .map((c) => ({
       label: `Use your ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`,
       credentialId: c.credentialId,
@@ -282,7 +283,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
   const avoid = refusal?.macPhone ? failed : undefined
   const { cards, others } = credentialId
-    ? sessionKeys(getConfig().rpId, credentialId)
+    ? sessionKeys(getConfig().rpId, credentialId, failed)
     : { cards: undefined, others: [] }
   const exits = (
     <>
@@ -375,7 +376,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           <UnlockChoice
             cards={cards}
             busy={busy}
-            onKey={(key) => (key === credentialId ? unlock() : unlock(false, key))}
+            onKey={(key) => unlock(false, key)}
             onUnlock={() => unlock()}
             onDifferentPasskey={() => chooseAnotherPasskey(avoid)}
             exits={exits}

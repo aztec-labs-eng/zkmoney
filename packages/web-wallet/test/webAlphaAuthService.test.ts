@@ -3394,7 +3394,10 @@ describe("WebAlphaAuthService a chosen key", () => {
       service.setSignerWriter(write)
       service.clear()
       await service.unlock(deriveFor(root, ADDR, passkeys), {})
+      service.clear()
+      await service.unlock(deriveFor(root, ADDR, passkeys), { credentialId: root.credentialId })
       expect(write).not.toHaveBeenCalled()
+      expect(getActiveCredentialId()).toBe(root.credentialId)
       service.clear()
       await service.unlock(deriveFor(root, ADDR, passkeys), { credentialId: backup.credentialId })
       expect(write).toHaveBeenCalledWith({

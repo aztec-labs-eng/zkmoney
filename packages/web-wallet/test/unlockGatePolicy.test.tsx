@@ -242,11 +242,13 @@ describe("UnlockGate", () => {
       )
     const backupCard = () => card("Unlock with the backup passkey")
 
-    it("offers the backup this browser recorded and unlocks with that key alone; a retry asks it again", async () => {
+    it("offers the backup this browser recorded and unlocks with that key alone; its refusal offers the other key", async () => {
       const { PhoneRequiredError } = await import("@obsidion/passkey-web")
       seedWallet(true)
       h.wallet = new FakeWallet()
-      h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
+      h.unlock
+        .mockRejectedValueOnce(new PhoneRequiredError())
+        .mockRejectedValueOnce(new PhoneRequiredError())
       await render()
       // The wallet's keys as cards in place of the unlock button; the session's key was last used.
       expect(unlockButton()).toBeUndefined()
@@ -263,11 +265,20 @@ describe("UnlockGate", () => {
       await act(async () => backupCard()!.click())
       await flush()
       expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "spare" })
-      // The refusal card keeps the route, and its retry asks the same key.
-      expect(otherKey()?.textContent).toBe("Use your backup passkey")
+      // The refusal's retry asks the same key; its alternative is the key that did not fail.
+      const alternatives = () =>
+        Array.from(
+          container.querySelectorAll('[data-testid="unlock-other-key"]'),
+          (b) => b.textContent,
+        )
+      expect(alternatives()).toEqual(["Use your sign-up passkey"])
       await act(async () => byTestId("unlock-retry")!.click())
       await flush()
       expect(h.unlock.mock.calls[1]![1]).toMatchObject({ credentialId: "spare" })
+      expect(alternatives()).toEqual(["Use your sign-up passkey"])
+      await act(async () => otherKey()!.click())
+      await flush()
+      expect(h.unlock.mock.calls[2]![1]).toMatchObject({ credentialId: "cred" })
       expect(h.retryUnlock).toHaveBeenCalledTimes(1)
     })
 
@@ -303,7 +314,7 @@ describe("UnlockGate", () => {
       }
     })
 
-    it("the session key's card asks for that key as Unlock with passkey did", async () => {
+    it("the session key's card names that key, as every card does", async () => {
       seedWallet(true)
       h.wallet = new FakeWallet()
       await render()
@@ -311,7 +322,7 @@ describe("UnlockGate", () => {
         card("Unlock with the sign-up passkey, last used on this browser")!.click(),
       )
       await flush()
-      expect(h.unlock.mock.calls[0]![1]).not.toHaveProperty("credentialId")
+      expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "cred" })
     })
 
     it("a backup this browser holds no record of is found on /enter, from the row's keys", async () => {

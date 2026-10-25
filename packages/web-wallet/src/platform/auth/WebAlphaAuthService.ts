@@ -1390,9 +1390,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * /enter, never to whichever root is newest on the device. No-op when already unlocked, and a
    * cache that proves out now costs no ceremony. A session that changed while the prompt was open
    * (a commit or sign-out here, a logout or account switch elsewhere) keeps the result out:
-   * `SessionChangedError`, and whoever changed it owns the tab. `credentialId` asks for another key
-   * of the session's set instead, the key the user chose; this browser must hold its record for the
-   * same wallet, and the session moves to it.
+   * `SessionChangedError`, and whoever changed it owns the tab. `credentialId` is the key the user
+   * chose, the session's or another of its set; this browser must hold its record for the same
+   * wallet, and the session moves to it.
    */
   async unlock(deriveAddress: AddressDeriver, options: UnlockOptions = {}): Promise<void> {
     await this.restoreFromCache()
