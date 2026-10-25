@@ -12,6 +12,7 @@ import {
 } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { filterContacts } from "./contactsView"
 import { useInlineContactSearch } from "./useInlineContactSearch"
 
@@ -190,6 +191,14 @@ export function TagSearchBar({
               className="ww-search__row ww-search__row--static"
               title={`@${panel.tag} is reserved`}
               subtitle="Not active yet, so it can't receive payments"
+              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+            />
+          )}
+          {panel.kind === "not-upgraded" && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={recipientNotUpgradedCopy.title(panel.tag)}
+              subtitle={recipientNotUpgradedCopy.searchSubtitle}
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}

@@ -1,16 +1,14 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
-import { RegistryContract } from "@aztec-labs/ethereum/contracts"
-import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
-import { MockRollupAbi, MockRollupBytecode } from "@oxide/l1-contracts/artifacts.js"
-import { createWalletClient, http, parseAbi, toHex, type Hex } from "viem"
+import type { Hex } from "viem"
 import { foundry } from "viem/chains"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
 import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletTest.js"
+import { makeRollupNonCanonical } from "../../../../sdk/src/sandbox/rollup.js"
 import { alphaPasskeySet } from "../../../../sdk/src/obsidion/alpha/account/alphaPasskeySet.js"
 import {
   readRefundableFrozenDeposits,
@@ -77,39 +75,6 @@ export type FrozenFunds = "notes" | "deposits"
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
 /**
- * A portal freezes only once its rollup is no longer the registry's canonical one. The registry's governance makes a
- * stand-in rollup canonical, as Oxide's own e2e does; the sandbox's nodes keep running their own rollups.
- */
-async function makeRollupNonCanonical(stack: OxideTokenSandbox["oxideStack"]) {
-  const { portal } = stack.l1Deployment
-  const l1 = createExtendedL1Client([L1_URL], stack.relayerPrivateKey, foundry)
-  const registryAddress = (await portal.getRegistry()).toString()
-  const registry = new RegistryContract(l1, registryAddress)
-  if (!(await registry.getCanonicalAddress()).equals(await portal.getRollup())) return
-  const { address: standIn } = await deployL1Contract(l1, MockRollupAbi, MockRollupBytecode, [])
-  const governance = (await registry.getOwner()).toString()
-  const anvil = (method: string, params: unknown[]) =>
-    stack.publicClient.request({ method, params } as never)
-  await anvil("anvil_impersonateAccount", [governance])
-  try {
-    await anvil("anvil_setBalance", [governance, toHex(10n ** 18n)])
-    const hash = await createWalletClient({
-      account: governance,
-      chain: foundry,
-      transport: http(L1_URL),
-    }).writeContract({
-      address: registryAddress,
-      abi: parseAbi(["function addRollup(address)"]),
-      functionName: "addRollup",
-      args: [standIn.toString()],
-    })
-    await stack.publicClient.waitForTransactionReceipt({ hash })
-  } finally {
-    await anvil("anvil_stopImpersonatingAccount", [governance])
-  }
-}
-
-/**
  * The live-source portal, frozen by its owner, and the refund inputs of every deposit it ever took. `notes` holds two
  * notes and a deposit spent only after the freeze; `deposits` holds two unspent deposits. Both add a deposit the freeze
  * leaves unprocessed.
@@ -164,7 +129,11 @@ export async function prepareFrozenMetadataSource(
   })
   descriptors.push(unprocessed)
   const { publicClient } = source.stack
-  await makeRollupNonCanonical(source.stack)
+  await makeRollupNonCanonical(
+    createExtendedL1Client([L1_URL], source.stack.relayerPrivateKey, foundry),
+    source.stack.l1Deployment.portal,
+    L1_URL,
+  )
   await source.portal.freeze({ waitForReceipt: true })
   await (publicClient as never as { request(args: unknown): Promise<unknown> }).request({
     method: "anvil_mine",
