@@ -28,13 +28,6 @@ export interface MigrationDestinationContext {
   recipient: AztecAddress
   /** The OxideAccount that may recover a SIPA's balance. */
   recoveryAccount: Address
-  /**
-   * Whether the deposit rail has claimed every sweep it saw at `sipa`, and at least one. The rail
-   * observes and claims the migration's SIPAs like any other; the migration only reads.
-   */
-  received(sipa: Address): Promise<boolean>
-  /** Whether the rail has seen a sweep leave `sipa`'s deposit address, whether or not it is claimed yet. */
-  swept(sipa: Address): Promise<boolean>
 }
 
 /**

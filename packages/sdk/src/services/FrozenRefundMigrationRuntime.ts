@@ -37,13 +37,13 @@ import {
   type FrozenRefundCandidates,
   type FrozenRefundRecipient,
   type FrozenRefundSelection,
+  type MetadataMigrationSourceOptions,
   selectFrozenBatch,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
 import { sameAddress } from "../oxide/address.js"
 import { migrationFeatureFor } from "../oxide/migrationFeature.js"
 import { MigrationSubsidyReader } from "./migrationSubsidy.js"
-import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
 import { TokenService } from "./TokenService.js"
 
 /** The Aztec major version this runtime proves refunds for. Older sources need their own SDK realm. */
@@ -686,9 +686,9 @@ export function migrationRouteFor(
   }
 }
 
-/** Select from actual portal state; never freezes a live source to reuse the refund path. */
+/** A frozen source of this generation; a portal that is not frozen moves nothing. */
 export async function createLocalMetadataMigrationSource(
-  options: LiveMetadataMigrationSourceOptions & {
+  options: MetadataMigrationSourceOptions & {
     teeSigner: RegisteredTeeSigner
     /** The account on the source's rollup; on one rollup it is the destination's. */
     sourceChain?: { wallet: ObsidionWallet; account: ObsidionAccount }
@@ -713,10 +713,7 @@ export async function createLocalMetadataMigrationSource(
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple
   const portal = new OxidePortalContract(client, tuple.portal as Address)
-  if (!(await portal.isFrozen())) {
-    const { LiveMetadataMigrationSource } = await import("./LiveMetadataMigrationSource.js")
-    return new LiveMetadataMigrationSource(options)
-  }
+  if (!(await portal.isFrozen())) throw new Error("The old version is not frozen yet")
   const migration = migrationRouteFor(
     options.destinationDeployment,
     tuple.portal as Address,

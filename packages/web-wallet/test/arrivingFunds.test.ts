@@ -171,13 +171,10 @@ describe("arrivingFunds beside an upgrade", () => {
   const swept = (patch: Partial<SIPADepositRecord>) =>
     deposit({ phase: "pendingClaim", netAmount: NET.toString(), ...patch })
 
-  it("counts no deposit an upgrade pays, whether its first or a later batch's", () => {
+  it("counts no deposit an upgrade's batch pays", () => {
     const funds = arrivingFunds({
       ...none,
-      deposits: [
-        swept({ sipaAddress: `0x${"a1".repeat(20)}`, intent: "metadata" }),
-        swept({ sipaAddress: `0x${"b2".repeat(20)}` }),
-      ],
+      deposits: [swept({ sipaAddress: `0x${"b2".repeat(20)}` })],
       upgradeRecipients: new Set([`0x${"b2".repeat(20)}`]),
     })
 

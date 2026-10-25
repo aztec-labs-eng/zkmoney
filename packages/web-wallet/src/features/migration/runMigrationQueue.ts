@@ -8,7 +8,22 @@ import {
 export interface MigrationQueueJob {
   controller: MetadataMigrationController
   summary?: MetadataMigrationSummary
-  onProgress?(): Promise<void>
+}
+
+/**
+ * An upgrade's approvals over all its runs, counted as one: each run's own count once it has asked,
+ * else what its quote asks. None when nothing is asked.
+ */
+export function upgradeApprovals(
+  runs: readonly { record?: MetadataMigrationRecord | null; summary?: MetadataMigrationSummary }[],
+): { approved: number; total: number } | undefined {
+  let approved = 0
+  let total = 0
+  for (const { record, summary } of runs) {
+    approved += record?.approvals?.approved ?? 0
+    total += record?.approvals?.total ?? summary?.approvals ?? record?.summary?.approvals ?? 0
+  }
+  return total > 0 ? { approved, total } : undefined
 }
 
 /** Runs one step that sends one transaction, as the operation it names to the step. */
@@ -63,7 +78,6 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
         signal: options.signal,
         prepareOnly: true,
         summary: job.summary,
-        onProgress: job.onProgress,
       })
       options.onRecord?.(job, record)
       if (
@@ -102,7 +116,6 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
         untilArriving: true,
         exclusive: options.exclusive,
         pollMs: options.pollMs,
-        onProgress: job.onProgress,
       })
       options.onRecord?.(job, record)
       if (

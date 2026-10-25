@@ -98,7 +98,7 @@ const context = {
   registered: {},
 } as never
 
-async function sourceFor(destination = current, tipRecipient?: `0x${string}`) {
+async function sourceFor(destination = current, withdrawal?: { tipRecipient?: `0x${string}` }) {
   await createWebMetadataMigration({
     wallet: {} as never,
     account,
@@ -106,7 +106,8 @@ async function sourceFor(destination = current, tipRecipient?: `0x${string}`) {
     toTokenService: {} as never,
     historic,
     current: destination,
-    tipRecipient,
+    withdrawal: !!withdrawal,
+    tipRecipient: withdrawal?.tipRecipient,
   })
   const { source } = h.session.mock.calls[0]![0]
   return source(context, "batches")
@@ -304,11 +305,14 @@ describe("an unusable migration feature", () => {
     expect(h.frozenSource).not.toHaveBeenCalled()
   })
 
-  it("still opens it for a withdrawal to the user's own address", async () => {
+  it.each([
+    ["sends it", { tipRecipient: "0xuser" as const }, "0xuser"],
+    ["only reads it", {}, "0xexecutor"],
+  ])("still opens it for a withdrawal that %s", async (_name, withdrawal, tipRecipient) => {
     const refundRuntime = vi.fn(async (_o: object) => ({ identity: "v5" }))
     h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime } })
-    await sourceFor(current, "0xuser")
-    expect(refundRuntime.mock.calls[0]![0]).toMatchObject({ tipRecipient: "0xuser" })
+    await sourceFor(current, withdrawal)
+    expect(refundRuntime.mock.calls[0]![0]).toMatchObject({ tipRecipient })
     expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toBeUndefined()
   })
 })

@@ -34,13 +34,19 @@ class PasskeyAccountWallet extends ObsidionWalletTest {
  * A frozen refund is authorized by a member of the account's passkey set, so the migrating user is a P-256 account
  * committed to two keys and signing with the one in the second slot: one secret and set, so one address, registered
  * in each chain's wallet, and the refund circuits prove a non-first member. `passkey` is one member, and the
- * account's own key on Aztec v5.
+ * account's own key on Aztec v5; `other` is the second, so the same three keys derive the same account again.
  */
 export async function createPasskeyUsers(
   chains: Array<Pick<SourceChain, "wallet" | "node">>,
-  { secret, passkey } = { secret: Fr.random(), passkey: new SoftwareWebauthnKey() },
+  {
+    secret,
+    passkey,
+    other = new SoftwareWebauthnKey(),
+  }: { secret: Fr; passkey: SoftwareWebauthnKey; other?: SoftwareWebauthnKey } = {
+    secret: Fr.random(),
+    passkey: new SoftwareWebauthnKey(),
+  },
 ): Promise<ObsidionAccount[]> {
-  const other = new SoftwareWebauthnKey()
   const set = [passkey.pubkeyHex, other.pubkeyHex]
   const signer = (await alphaPasskeySet(set)).keys[1] === passkey.pubkeyHex ? passkey : other
   return Promise.all(
