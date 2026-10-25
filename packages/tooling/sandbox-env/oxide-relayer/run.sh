@@ -132,7 +132,7 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
     mkdir -p "$WORKDIR/noir-projects/$dir"
     rsync -a "$target" "$WORKDIR/noir-projects/$dir/"
   done
-  rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
+  rsync -a "$VENDOR/noir-projects/frozen_deposits_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
   mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
   cp "$RESOLVER_PINNED_JSON" "$WORKDIR/noir-projects/resolver_circuit/pinned/"

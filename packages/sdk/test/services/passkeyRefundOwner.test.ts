@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 
 const { assertRefundOwner } = vi.hoisted(() => ({ assertRefundOwner: vi.fn(async () => {}) }))
-vi.mock("@oxide/oxide-client/refund_signature.js", async (original) => ({
-  ...(await original<typeof import("@oxide/oxide-client/refund_signature.js")>()),
+vi.mock("@oxide/oxide-client/sign_migration.js", async (original) => ({
+  ...(await original<typeof import("@oxide/oxide-client/sign_migration.js")>()),
   assertRefundOwner,
 }))
 
@@ -42,8 +42,8 @@ describe("a frozen refund's passkey owner", () => {
     const saved = vi.fn(async () => ({ ...(await sign()), signature: new Uint8Array(64).fill(9) }))
 
     const owner = await passkeyRefundOwner(wallet, account, () => saved)
-    if (owner.authorizer.kind !== "passkey") throw new Error("expected a passkey owner")
-    const signed = await owner.authorizer.signer.sign(new Fr(5n))
+    if (owner.signer.kind !== "passkey") throw new Error("expected a passkey owner")
+    const signed = await owner.signer.passkeySigner.sign(new Fr(5n))
 
     expect(saved).toHaveBeenCalledWith(new Fr(5n).toBuffer())
     expect(prompt).not.toHaveBeenCalled()
@@ -60,12 +60,12 @@ describe("a frozen refund's passkey owner", () => {
     const { account, wallet } = fixture(auth)
 
     const owner = await passkeyRefundOwner(wallet, account)
-    if (owner.authorizer.kind !== "passkey") throw new Error("expected a passkey owner")
+    if (owner.signer.kind !== "passkey") throw new Error("expected a passkey owner")
     const { slots } = await auth.getPasskeySet()
-    expect(owner.authorizer.passkeySet.map((s) => s.toString())).toEqual(
+    expect(owner.signer.passkeySet.map((s) => s.toString())).toEqual(
       slots.map((s) => s.toString()),
     )
-    expect(owner.authorizer.passkeySet.filter((s) => !s.isZero())).toHaveLength(2)
+    expect(owner.signer.passkeySet.filter((s) => !s.isZero())).toHaveLength(2)
     expect(assertRefundOwner).toHaveBeenCalledWith(owner)
   })
 

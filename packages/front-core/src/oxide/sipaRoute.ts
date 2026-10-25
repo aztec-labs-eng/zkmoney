@@ -14,7 +14,6 @@ const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
   [SipaIntent.None]: undefined,
   [SipaIntent.Deposit]: "deposit",
   [SipaIntent.Registration]: "registration",
-  [SipaIntent.UpdateMetadata]: "metadata",
   [SipaIntent.UserOp]: "user-op",
 }
 

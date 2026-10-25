@@ -17,7 +17,6 @@ import {
 const SIPA_INTENTS: Record<SipaIntentName, SipaIntent> = {
   "deposit": SipaIntent.Deposit,
   "registration": SipaIntent.Registration,
-  "metadata": SipaIntent.UpdateMetadata,
   "user-op": SipaIntent.UserOp,
 }
 

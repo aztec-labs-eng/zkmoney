@@ -41,8 +41,6 @@ Set `AZTEC_NODE_URL` to deploy on an existing destination node. Start that node 
 
 Set `OXIDE_SANDBOX_ADOPT_SHARED_FROM` to the source manifest path. Set `OXIDE_SANDBOX_NEW_NAME_CORE=1` to keep the source accounts and token but deploy a new name core. This option deploys a new SIPA factory, resolver, NamePortal, and registration controller. The shared registry then uses the new resolver.
 
-For frozen-source tests, set `OXIDE_SANDBOX_METADATA_MIGRATION=1` during destination deployment. This publishes the metadata-update implementation in the destination manifest. Without that field, the wallet does not offer frozen-source upgrades.
-
 For a fresh DAI-only stack, set `SANDBOX_DAI_ONLY=1`. This skips Sky deployment and avoids creating its enclave configuration. It does not remove Sky from an existing stack.
 
 For a v5 source, put the pinned v5 bundle in the destination checkout before you start its wallet. Run `GH_TOKEN=$(gh auth token) pnpm --filter @obsidion/generation-v5 fetch:bundle`. If it exits 2, the release has no bundle for the pinned commit. Then run `aztec-up install 5.2.0` and `pnpm --filter @obsidion/generation-v5 build:bundle`. See [generation-v5](../../generation-v5/README.md).

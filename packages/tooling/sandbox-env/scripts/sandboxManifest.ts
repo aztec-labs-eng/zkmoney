@@ -40,10 +40,10 @@ const BRIDGE_FIELDS = new Set([
   "plainWithdrawalExecutor",
   "firstProverProofSubmitter",
   "frozenNotesRefundVerifier",
-  "frozenDepositRefundVerifier",
+  "frozenDepositsRefundVerifier",
   "unprocessedDepositRefundVerifier",
   "frozenNotesRefundVkSha256",
-  "frozenDepositRefundVkSha256",
+  "frozenDepositsRefundVkSha256",
   "unprocessedDepositRefundVkSha256",
   "depositSubsidy",
 ])
@@ -130,7 +130,7 @@ export type OxideSandboxOutputs = {
   certManager?: string
   nitroValidator?: string
   frozenNotesRefundVerifier?: string
-  frozenDepositRefundVerifier?: string
+  frozenDepositsRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
   portal: string
   /** The table every SIPA of this generation commits to, and the token registrations settle in. */
@@ -172,7 +172,7 @@ interface SandboxDeploymentMeta {
   fpcBeneficiary: string
   fpcBeneficiarySalt: string
   frozenNotesRefundVkSha256?: string
-  frozenDepositRefundVkSha256?: string
+  frozenDepositsRefundVkSha256?: string
   unprocessedDepositRefundVkSha256?: string
 }
 
@@ -308,10 +308,10 @@ export function sandboxDeployment(
     underlying: bridge.token,
     l2Token: bridge.l2Token,
     frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier ?? ZERO_L1,
-    frozenDepositRefundVerifier: outputs.frozenDepositRefundVerifier ?? ZERO_L1,
+    frozenDepositsRefundVerifier: outputs.frozenDepositsRefundVerifier ?? ZERO_L1,
     unprocessedDepositRefundVerifier: outputs.unprocessedDepositRefundVerifier ?? ZERO_L1,
     frozenNotesRefundVkSha256: bareHex(meta.frozenNotesRefundVkSha256, 64),
-    frozenDepositRefundVkSha256: bareHex(meta.frozenDepositRefundVkSha256, 64),
+    frozenDepositsRefundVkSha256: bareHex(meta.frozenDepositsRefundVkSha256, 64),
     unprocessedDepositRefundVkSha256: bareHex(meta.unprocessedDepositRefundVkSha256, 64),
     depositSubsidy: requireContract(bridge, "depositSubsidy"),
     withdrawalSubsidy: requireContract(bridge, "withdrawalSubsidy"),

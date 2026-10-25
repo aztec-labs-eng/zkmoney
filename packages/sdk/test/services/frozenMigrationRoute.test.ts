@@ -14,8 +14,8 @@ const h = vi.hoisted(() => ({
 vi.mock("@oxide/refund-proof/frozen_notes_refund/artifact.js", () => ({
   RefundCircuit: { bytecode: "0x" },
 }))
-vi.mock("@oxide/refund-proof/frozen_deposit_refund/artifact.js", () => ({
-  FrozenDepositRefundCircuit: { bytecode: "0x" },
+vi.mock("@oxide/refund-proof/frozen_deposits_refund/artifact.js", () => ({
+  FrozenDepositsRefundCircuit: { bytecode: "0x" },
 }))
 vi.mock("@oxide/refund-proof/unprocessed_deposit_refund/artifact.js", () => ({
   UnprocessedDepositRefundCircuit: { bytecode: "0x" },
@@ -25,6 +25,10 @@ vi.mock("@oxide/oxide-client/frozen_notes.js", () => ({
 }))
 vi.mock("@oxide/oxide-lib/hash.js", () => ({
   computeNoteNullifier: async (provenNoteHash: Fr) => provenNoteHash,
+}))
+vi.mock("@oxide/oxide-client/sign_migration.js", () => ({
+  assertRefundOwner: async () => {},
+  signMigrationOf: async () => ({ kind: "fallbackKey" }),
 }))
 vi.mock("@oxide/oxide-client/atlatl/refund.js", () => ({
   buildRefundFrozenNotesCalldata: h.buildNotesRefund,

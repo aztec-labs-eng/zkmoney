@@ -8,14 +8,13 @@ import {
   deployNameRegistryStack,
   updateDomainOwner,
   updateRegistrationController,
-  deployFrozenDepositRefundVerifier,
+  deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployPlainWithdrawalExecutor,
   deployPortalFactory,
   deployTeeRegistry,
   DEPOSIT_SWEEP_FEE,
-  METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   USER_OP_SWEEP_FEE,
   SipaIntent,
@@ -163,7 +162,6 @@ export interface DeploymentResultWithNitro {
   /** Blessed on `sipaFactory` for `forwardingTable`. */
   depositSIPAImplementation: Address
   registrationSIPAImplementation: Address
-  updateMetadataSIPAImplementation: Address
   userOpSIPAImplementation: Address
   portal: OxidePortalContract
   /** The L2 token the portal is bound to, and the immutables it was published with. */
@@ -305,7 +303,7 @@ export async function deploySandboxOxidePortalStack(
     await updateDomainOwner(walletClient, publicClient, nameRegistry, reg.domainOwner)
   }
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
-  const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
+  const frozenDepositVerifierEth = await deployFrozenDepositsRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
 
   const portalFactory = await deployPortalFactory(extendedClient, {
@@ -315,7 +313,7 @@ export async function deploySandboxOxidePortalStack(
     rollupVersion: aztec.rollupVersion,
     verifiers: {
       frozenNotes: frozenNotesVerifierEth,
-      frozenDeposit: frozenDepositVerifierEth,
+      frozenDeposits: frozenDepositVerifierEth,
       unprocessedDeposit: unprocessedDepositVerifierEth,
     },
   })
@@ -360,11 +358,6 @@ export async function deploySandboxOxidePortalStack(
             beneficiaryFee: 0n,
             sweepTip: HARNESS_REGISTRATION_FEE,
           },
-          {
-            intent: SipaIntent.UpdateMetadata,
-            beneficiaryFee: 0n,
-            sweepTip: METADATA_UPDATE_SWEEP_FEE,
-          },
           { intent: SipaIntent.UserOp, beneficiaryFee: 0n, sweepTip: USER_OP_SWEEP_FEE },
         ],
       },
@@ -373,7 +366,6 @@ export async function deploySandboxOxidePortalStack(
   const {
     depositSIPAImplementation,
     registrationSIPAImplementation,
-    updateMetadataSIPAImplementation,
     userOpSIPAImplementation,
   } = await deploySIPAImplementations(walletClient, publicClient, {
     sipaFactory,
@@ -411,7 +403,6 @@ export async function deploySandboxOxidePortalStack(
     forwardingTable,
     depositSIPAImplementation,
     registrationSIPAImplementation,
-    updateMetadataSIPAImplementation,
     userOpSIPAImplementation,
     portal,
     l2Token,

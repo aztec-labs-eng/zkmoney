@@ -25,7 +25,6 @@ describe("sipaRoute", () => {
   it("names every factory intent a row prices", () => {
     expect(sipaIntentName(SipaIntent.Deposit)).toBe("deposit")
     expect(sipaIntentName(SipaIntent.Registration)).toBe("registration")
-    expect(sipaIntentName(SipaIntent.UpdateMetadata)).toBe("metadata")
     expect(sipaIntentName(SipaIntent.UserOp)).toBe("user-op")
     expect(() => sipaIntentName(SipaIntent.None)).toThrow(/no forwarding-table row/)
   })

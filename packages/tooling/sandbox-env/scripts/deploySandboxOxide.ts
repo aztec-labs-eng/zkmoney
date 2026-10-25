@@ -85,12 +85,11 @@ import {
   MintableTokenBytecode,
   RegistrationControllerAbi,
   DEPOSIT_SWEEP_FEE,
-  METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   USER_OP_SWEEP_FEE,
   SipaIntent,
   deployForwardingTable,
-  deployFrozenDepositRefundVerifier,
+  deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployOxideAccountFactory,
   deployOperationExecutor,
@@ -463,7 +462,7 @@ function envOutputs(): OxideSandboxOutputs {
     namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
     nitroValidator: requiredNonZero(spec("OXIDE_SANDBOX_NITRO_VALIDATOR")),
     frozenNotesRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VERIFIER"),
-    frozenDepositRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VERIFIER"),
+    frozenDepositsRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VERIFIER"),
     unprocessedDepositRefundVerifier: optionalAddress(
       "OXIDE_SANDBOX_UNPROCESSED_DEPOSIT_REFUND_VERIFIER",
     ),
@@ -1296,7 +1295,7 @@ export async function deployLocalOxideSandbox(params: {
   const rollupVersion = BigInt(nodeInfo.rollupVersion)
   const aztecRegistry = EthAddress.fromString(l1.registryAddress.toString())
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
-  const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
+  const frozenDepositsRefundVerifier = await deployFrozenDepositsRefundVerifier(extendedClient)
   const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
     extendedClient,
   )
@@ -1316,7 +1315,7 @@ export async function deployLocalOxideSandbox(params: {
     rollupVersion,
     verifiers: {
       frozenNotes: frozenNotesRefundVerifier,
-      frozenDeposit: frozenDepositRefundVerifier,
+      frozenDeposits: frozenDepositsRefundVerifier,
       unprocessedDeposit: unprocessedDepositRefundVerifier,
     },
   })
@@ -1387,11 +1386,6 @@ export async function deployLocalOxideSandbox(params: {
               sweepTip: registrationSweepFee(),
             },
             {
-              intent: SipaIntent.UpdateMetadata,
-              beneficiaryFee: 0n,
-              sweepTip: METADATA_UPDATE_SWEEP_FEE,
-            },
-            {
               intent: SipaIntent.UserOp,
               beneficiaryFee: 0n,
               sweepTip: USER_OP_SWEEP_FEE,
@@ -1418,7 +1412,6 @@ export async function deployLocalOxideSandbox(params: {
     const {
       depositSIPAImplementation,
       registrationSIPAImplementation,
-      updateMetadataSIPAImplementation,
       userOpSIPAImplementation,
     } = await deploySIPAImplementations(walletClient, publicClient, {
       sipaFactory: shared.sipaFactory as Address,
@@ -1532,7 +1525,7 @@ export async function deployLocalOxideSandbox(params: {
       certManager: certManager.toString(),
       nitroValidator: shared.nitroValidator,
       frozenNotesRefundVerifier: frozenNotesRefundVerifier.toString(),
-      frozenDepositRefundVerifier: frozenDepositRefundVerifier.toString(),
+      frozenDepositsRefundVerifier: frozenDepositsRefundVerifier.toString(),
       unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifier.toString(),
       portal: portalContract.address.toString(),
       forwardingTable,
@@ -1543,10 +1536,6 @@ export async function deployLocalOxideSandbox(params: {
       withdrawalSubsidy: withdrawalSubsidy.toString(),
       proverSubsidy: proverSubsidy.toString(),
       plainWithdrawalExecutor: plainWithdrawalExecutor.toString(),
-      // Staging publishes no metadata-update SIPA, so by default the wallet migrates intra-rollup here too.
-      ...(env("OXIDE_SANDBOX_METADATA_MIGRATION") === "1"
-        ? { updateMetadataSIPAImplementation }
-        : {}),
       operationExecutor: operationExecutor.toString(),
       swapEscrowFactoryV2,
       l2Token: l2Token.toString(),
@@ -1693,7 +1682,7 @@ for the DAI bridge from those supplied addresses.`)
     accountServiceUrl: env("OXIDE_SANDBOX_ACCOUNT_SERVICE_URL", `${hostUrl}:${port(5060)}`),
     ...(await sandboxClaimFpcPin()),
     frozenNotesRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VK_SHA256"),
-    frozenDepositRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VK_SHA256"),
+    frozenDepositsRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VK_SHA256"),
     unprocessedDepositRefundVkSha256: env("OXIDE_SANDBOX_UNPROCESSED_DEPOSIT_REFUND_VK_SHA256"),
   })
   const manifest = sandboxManifest(entries)

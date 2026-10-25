@@ -14,7 +14,7 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { deriveRefundOwnerAddress } from "@oxide/oxide-lib/refund_authorization.js"
+import { deriveRefundOwnerAddress } from "@oxide/oxide-lib/migration_signature.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { PaylinkService, type CreatedPaylinkParams } from "../../src/services/PaylinkService.js"
 import {
@@ -60,7 +60,7 @@ describe("paylinkRefundOwner", () => {
     )
     const escrow = await escrowOf(keys)
     const owner = await paylinkRefundOwner(escrow, keys, keys.fallbackSecret!)
-    expect(owner!.authorizer.kind).toBe("fallbackKey")
+    expect(owner!.signer.kind).toBe("fallbackKey")
     expect((await deriveRefundOwnerAddress(owner!)).equals(escrow.address)).toBe(true)
     expect(await paylinkRefundOwner(escrow, keys, Fr.random())).toBeUndefined()
   })
