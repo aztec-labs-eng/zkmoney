@@ -85,6 +85,10 @@ export interface MetadataMigrationSessionOptions {
       directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
       /** The coordinates of the direct batches the account's other runs saved; a new batch avoids them. */
       reservedCoordinates(): Promise<{ day: number; nonce: number }[]>
+      /** Runs a build only until its approval is saved, so every approval comes before any proof. */
+      approvalPass<T>(step: () => Promise<T>): Promise<T>
+      /** The current advance only saves approvals. */
+      approvalsOnly(): boolean
     },
     batches: MigrationFundingStore,
     /** Wraps the source's refund signer so each approval is asked for once. */
@@ -178,6 +182,8 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
           item.direct ? [{ day: item.direct.day, nonce: item.direct.nonce }] : [],
         )
       },
+      approvalPass: (step) => gate.approvalPass(step),
+      approvalsOnly: () => gate.approvalsOnly,
     },
     new MigrationFundingStore(storage, `${o.key}/source`),
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),

@@ -378,7 +378,10 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     )
     await render()
     await startUpgrade()
-    const passes = h.runMetadata.mock.calls.map(([, opts]) => opts)
+    // runMigrationQueue.test covers the approvals pass that leads each queue.
+    const passes = h.runMetadata.mock.calls
+      .map(([, opts]) => opts)
+      .filter((opts) => !opts.approvalsOnly)
     expect(passes[0]).toMatchObject({ prepareOnly: true, summary: { fees: "0", approvals: 1 } })
     expect(passes[1]).toMatchObject({ prompts: false, untilArriving: true })
     // What follows only observes the run it finished.
@@ -1118,7 +1121,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     })
     expect(h.metadataSession.mock.calls[0]![0].recoveryOnly).toBe(true)
     const steps = h.runMetadata.mock.calls
-      .filter(([, options]) => !options.observeOnly)
+      .filter(([, options]) => !options.observeOnly && !options.approvalsOnly)
       .map(([, options]) => ({ prepare: !!options.prepareOnly, prompts: options.prompts }))
     expect(steps).toEqual([
       { prepare: true, prompts: undefined },
@@ -1341,6 +1344,7 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
   type Options = {
     signal: AbortSignal
     prepareOnly?: boolean
+    approvalsOnly?: boolean
     prompts?: boolean
     promptless?: boolean
     observeOnly?: boolean
@@ -1358,10 +1362,10 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       }
       return { plan: "signed", phase: "arriving" }
     })
-  /** Every pass run on a source, except the follows of the runs it finished. */
+  /** Every pass run on a source, except the follows of the runs it finished and the approvals pass. */
   const passesOf = (portal: string) =>
     runsOf(portal)
-      .filter((o) => !o.observeOnly)
+      .filter((o) => !o.observeOnly && !o.approvalsOnly)
       .map((o) => ({ prepare: !!o.prepareOnly, prompts: o.prompts }))
   const runsOf = (portal: string) =>
     h.runMetadata.mock.calls
@@ -1475,8 +1479,11 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     expect(notes.store.get("migration:run")).toMatchObject({
       description: "Your upgrade needs another approval. Open it to continue.",
     })
-    // Nothing was sent: the stop came before the send pass.
-    expect(passesOf(current.portal)).toEqual([{ prepare: true, prompts: undefined }])
+    // The stop came in the approvals pass: nothing was proven or sent.
+    expect(passesOf(current.portal)).toEqual([])
+    expect(runsOf(current.portal).filter((o) => !o.observeOnly)).toEqual([
+      expect.objectContaining({ approvalsOnly: true }),
+    ])
   })
 
   it("sends a follower's funds only once the registration run is done", async () => {

@@ -57,6 +57,7 @@ export class MetadataMigrationController {
       promptless = false,
       onPrepared,
       prepareOnly = false,
+      approvalsOnly = false,
       prompts = start,
       summary,
       exclusive,
@@ -66,6 +67,8 @@ export class MetadataMigrationController {
       promptless?: boolean
       onPrepared?: () => void
       prepareOnly?: boolean
+      /** Save every approval this run asks for, then return before any proof. */
+      approvalsOnly?: boolean
       prompts?: boolean
       summary?: MetadataMigrationSummary
       exclusive?: <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
@@ -77,6 +80,7 @@ export class MetadataMigrationController {
       if (this.gate) {
         this.gate.signal = signal
         this.gate.prompts = prompts
+        this.gate.approvalsOnly = approvalsOnly
       }
       const raw = await this.storage.getItem(this.key)
       const existing = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : null
@@ -95,7 +99,8 @@ export class MetadataMigrationController {
           observeOnly,
           promptless,
           onPrepared,
-          prepareOnly,
+          prepareOnly: prepareOnly || approvalsOnly,
+          approvalsOnly,
           summary,
           exclusive,
           beforeApproval,
@@ -109,6 +114,7 @@ export class MetadataMigrationController {
       if (this.gate) {
         this.gate.signal = undefined
         this.gate.prompts = true
+        this.gate.approvalsOnly = false
       }
     })
     return this.running
