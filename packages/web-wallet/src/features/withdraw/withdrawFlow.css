@@ -837,3 +837,6 @@
     display: none;
   }
 }
+.ww-wf .ww-wf__sheet .ww-wf__kv > b {
+  white-space: nowrap;
+}
