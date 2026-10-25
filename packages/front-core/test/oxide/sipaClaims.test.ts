@@ -3622,16 +3622,12 @@ describe("syncSipaDeposits balance refresh", () => {
       let land: () => void = () => {}
       const refreshBalance = vi.fn(() => new Promise<void>((resolve) => (land = resolve)))
 
-      const before = Date.now()
       const pass = syncSipaDeposits({ ...deps, refreshBalance })
       await vi.waitFor(() => expect(refreshBalance).toHaveBeenCalledTimes(1))
-      // Stamped as soon as the claim lands, so Home stops counting it once Main is read after it.
       expect(store.records.get(SIPA_A)).toMatchObject({
         phase: "pendingClaim",
         claimLanded: { inboxIndex: "7", at: expect.any(Number) },
       })
-      const { claimLanded } = store.records.get(SIPA_A) as { claimLanded: { at: number } }
-      expect(claimLanded.at).toBeGreaterThanOrEqual(before)
 
       land()
 

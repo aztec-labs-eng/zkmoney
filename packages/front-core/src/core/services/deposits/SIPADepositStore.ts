@@ -184,8 +184,8 @@ export interface SIPADepositRecord {
   /** A block (decimal string) a failed pass left this SIPA to re-read from. */
   rescanFrom?: string
   /**
-   * The sweep whose claim landed and when, ms epoch, written before the record reads `claimed`.
-   * The deposit is in any balance read after it.
+   * The sweep whose claim landed and when, ms epoch. Set before the record reads `claimed`. A balance
+   * read resolved after it holds the deposit.
    */
   claimLanded?: { inboxIndex: string; at: number }
   /** Sweeps seen and not yet claimed, in inbox order. */
