@@ -12,7 +12,11 @@ cd "$ROOT"
 # The Aztec toolchain pinned by `update-versions`, ahead of whatever `aztec-up` last made current.
 AZTEC_VERSION=$(grep -o -- '--newVersion v\?[0-9a-zA-Z.-]*' package.json | head -1 | awk '{print $2}' | sed 's/^v//')
 for d in "$HOME/.foundry/bin" "$HOME/.aztec/current/bin" "$HOME/.aztec/versions/$AZTEC_VERSION/bin"; do
-  [ -d "$d" ] && case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac
+  [ -d "$d" ] || continue
+  # Move an existing entry to the front so the last directory listed wins.
+  PATH=":$PATH:"
+  PATH=${PATH//":$d:"/:}
+  PATH="$d${PATH%:}"
 done
 export PATH
 TARGETS=("$@")
@@ -32,6 +36,8 @@ CACHE_ROOT=${OBSIDION_CONTRACTS_CACHE:-$HOME/.cache/obsidion-wallet/contracts}
 key() {
   {
     aztec --version 2>/dev/null || echo "no-aztec"
+    # build_contracts.sh also compiles Noir packages from vendor/oxide.
+    git -C vendor/oxide rev-parse HEAD
     git ls-files -co --exclude-standard -- packages/contracts/contracts packages/contracts/circuits \
       scripts/build_contracts.sh scripts/codegen.sh scripts/transform-artifact.js |
       grep -v '/target/' | sort | xargs -d '\n' sha256sum
