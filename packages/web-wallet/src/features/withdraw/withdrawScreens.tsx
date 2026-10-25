@@ -58,6 +58,8 @@ export function WithdrawChoice(props: {
   zkMoneyFee?: bigint
   /** Its fee could not be read. */
   zkMoneyFeeFailed: boolean
+  /** What the zk.money route moves before its fee, which can be less than `total`. */
+  zkMoneyMoving?: bigint
   /** The wallet route's gas, in USD; undefined while not read. */
   walletFee?: bigint
   route: WithdrawRoute
@@ -113,9 +115,9 @@ export function WithdrawChoice(props: {
                 : props.zkMoneyFeeFailed
                 ? choiceCopy.zkMoney.feeFailed
                 : choiceCopy.zkMoney.value(
-                    props.total === undefined || props.zkMoneyFee === undefined
+                    props.zkMoneyMoving === undefined || props.zkMoneyFee === undefined
                       ? "…"
-                      : usdAtomicFloor(props.total - props.zkMoneyFee),
+                      : usdAtomicFloor(props.zkMoneyMoving - props.zkMoneyFee),
                   )
             }
             active
@@ -215,11 +217,10 @@ export function WalletProgress(props: {
       caption={approving ? copy.waitingYou : proving ? copy.withdrawing : upgradingCopy.left(2)}
       title={copy.title}
       body={props.sent ? `${body}. ${copy.sentSoFar(usdAtomicFloor(props.sent))}` : body}
+      // Another refund can follow this one, and it needs the app open.
       banner={
         approving
           ? { tone: "warn", title: copy.waiting.title, body: copy.waiting.body(props.approveIn) }
-          : confirming
-          ? { tone: "ok", ...upgradingCopy.safe }
           : { tone: "warn", ...copy.keepOpen }
       }
       header={{ label: copy.withdrawing, value: usdAtomicFloor(props.total) }}
@@ -242,7 +243,7 @@ export function WithdrawDone(props: {
 }) {
   const [shown] = useState(cutoverAccount)
   const where = props.wallet ? `${props.wallet} (${shortL1Addr(props.to)})` : shortL1Addr(props.to)
-  const url = props.hashes.length === 1 ? l1TxUrl(props.hashes[0]!) : undefined
+  const open = (hash: Hex) => window.open(l1TxUrl(hash), "_blank", "noopener")
   return (
     <CutoverPage account={shown} testId="cutover-withdraw-done" center>
       <span className="ww-cutover__hero" aria-hidden>
@@ -254,12 +255,18 @@ export function WithdrawDone(props: {
         {props.left > 0n && <Lead>{doneCopy.left(usdAtomicFloor(props.left))}</Lead>}
       </div>
       <div className="ww-cutover__actions">
-        {url && (
+        {props.hashes.length === 1 ? (
           <PrimaryGradientButton
             title={doneCopy.view}
             testId="cutover-view-tx"
-            onClick={() => window.open(url, "_blank", "noopener")}
+            onClick={() => open(props.hashes[0]!)}
           />
+        ) : (
+          props.hashes.map((hash, i) => (
+            <TextButton key={hash} testId="cutover-view-tx" onClick={() => open(hash)}>
+              {doneCopy.viewEach(i + 1)}
+            </TextButton>
+          ))
         )}
         <TextButton testId="cutover-back" onClick={props.onClose}>
           {doneCopy.back}

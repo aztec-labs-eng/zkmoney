@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits, isAddress, type Address, type Hex } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
@@ -38,6 +38,7 @@ import {
 } from "./frozenExitParts"
 import { frozenExitSummary, runFrozenExit } from "./frozenExitRun"
 import { reviewCopy, withdrawingCopy } from "../cutover/cutoverCopy"
+import { TextButton } from "../cutover/parts"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
 import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "./withdrawScreens"
 import { zkMoneyExit, type ZkMoneyExitStage, type ZkMoneyQuote } from "./zkMoneyExit"
@@ -188,17 +189,15 @@ export function OldVersionWithdrawScreen() {
 
   // The desktop helper page picks its account after the refund is proven, so the user names it and
   // the helper refuses any other payer.
-  const to = zkRoute
-    ? isAddress(typed)
-      ? (typed as Address)
-      : null
-    : bridgeMode
-    ? isAddress(destination)
-      ? (destination as Address)
-      : null
-    : l1.wrongChain
-    ? null
-    : l1.account
+  const typedAddress = (zkRoute ? typed : destination).trim()
+  const to =
+    zkRoute || bridgeMode
+      ? isAddress(typedAddress)
+        ? (typedAddress as Address)
+        : null
+      : l1.wrongChain
+      ? null
+      : l1.account
   const screening = useScreenedAddress(to, "withdraw")
   const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
   // A run must refund every source, so an unread Savings asks for another scan first.
@@ -338,7 +337,15 @@ export function OldVersionWithdrawScreen() {
     />
   )
   const zkAmount = moving ?? total
-  const zkFee = refundable && moving && priced ? fee : undefined
+  const zkFee =
+    !refundable || moving === undefined || !priced
+      ? undefined
+      : moving === 0n
+      ? // No refund covers its tip, so the route moves nothing: its fee takes the whole balance.
+        total > WITHDRAW_RELAYER_TIP
+        ? total
+        : WITHDRAW_RELAYER_TIP
+      : fee
   const zkReview = to && (
     <ReviewSheet
       route="zk-money"
@@ -396,15 +403,21 @@ export function OldVersionWithdrawScreen() {
         receive,
       }}
       notes={
-        notes.length > 0 && (
-          <div className="ww-cutover__notes">
-            {notes.map((note) => (
-              <p key={note} className="ww-cutover__lead">
-                {note}
-              </p>
-            ))}
-          </div>
-        )
+        <div className="ww-cutover__notes">
+          <p className="ww-cutover__lead">
+            {reviewCopy.to} <code style={{ overflowWrap: "anywhere" }}>{to}</code>
+          </p>
+          {!bridgeMode && (
+            <TextButton testId="cutover-other-wallet" onClick={() => void l1.connect()}>
+              {reviewCopy.otherWallet}
+            </TextButton>
+          )}
+          {notes.map((note) => (
+            <p key={note} className="ww-cutover__lead">
+              {note}
+            </p>
+          ))}
+        </div>
       }
       screening={screening}
       lowBalance={!!funds && gasUsd !== undefined && gasUsd > total}
@@ -429,6 +442,7 @@ export function OldVersionWithdrawScreen() {
       total={funds ? total : undefined}
       zkMoneyFee={zkFee}
       zkMoneyFeeFailed={feeFailed}
+      zkMoneyMoving={moving}
       walletFee={gasUsd}
       route={route}
       onRoute={setRoute}

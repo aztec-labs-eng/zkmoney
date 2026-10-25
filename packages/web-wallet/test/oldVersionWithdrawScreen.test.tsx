@@ -202,6 +202,46 @@ describe("withdrawing an old version's funds", () => {
     expect(text()).toContain("The $11.00 fee would use all of it.")
   })
 
+  it("closes the private route when no refund covers its fee", async () => {
+    m.zk = {
+      fee: vi.fn(async () => ({
+        moving: { main: 0n, savings: 0n },
+        tips: { main: 0n, savings: 0n },
+      })),
+      run: vi.fn(),
+    }
+    await render()
+    expect(radio("Privately").disabled).toBe(true)
+    expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
+  })
+
+  it("prices the private route on what it moves, and takes a pasted address with spaces", async () => {
+    m.zk = {
+      fee: vi.fn(async () => ({ ...TIPS, moving: { main: 9n * 10n ** 18n, savings: 0n } })),
+      run: vi.fn(),
+    }
+    await render()
+    expect(radio("Privately").textContent).toContain("You receive $8.65")
+    await press("Continue")
+    await type(` ${ADDRESS}\n`)
+    await tick()
+    await press("Continue")
+    expect(text()).toContain("You receive$8.65")
+    expect(button("Confirm with passkey").disabled).toBe(false)
+  })
+
+  it("names the receiving account in the wallet review, and offers another wallet", async () => {
+    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.l1 = { connect: vi.fn(), account: ADDRESS, walletName: "Rainbow", wrongChain: false } as never
+    await render()
+    await act(async () => radio("Publicly").click())
+    await press("Continue")
+    expect(text()).toContain(`Funds go to ${ADDRESS}`)
+    await press("Use another wallet")
+    expect(m.l1.connect).toHaveBeenCalledOnce()
+    m.l1 = { connect: vi.fn() }
+  })
+
   it("shows no gas figure when a source can't be read", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
     m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]

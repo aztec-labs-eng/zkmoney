@@ -166,6 +166,8 @@ export const reviewCopy = {
   walletBody: (wallet: string) =>
     `Gas is paid in ETH from ${wallet}. Nothing is taken from the amount.`,
   lowBody: "Your balance is smaller than the network fee. Upgrading is free and keeps it.",
+  to: "Funds go to",
+  otherWallet: "Use another wallet",
   withdrawing: "Withdrawing",
   spendable: "Spendable",
   savings: "Savings",
@@ -225,5 +227,6 @@ export const withdrawDoneCopy = {
     `${amount} is in ${where}.${tag ? ` Your tag ${tag} is kept.` : ""}`,
   left: (amount: string) => `${amount} can't be withdrawn yet. Come back later to withdraw it.`,
   view: "View transaction",
+  viewEach: (n: number) => `View transaction ${n}`,
   back: "Back to zk.money",
 }
