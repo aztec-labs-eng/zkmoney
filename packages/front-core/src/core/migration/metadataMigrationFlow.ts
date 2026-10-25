@@ -234,7 +234,8 @@ export async function advanceMetadataMigration(
     await save({ approvals: { approved, total } })
     if (approved < total) await beforeApproval?.(approved, total)
   }
-  let resend = false
+  // A replacement for a stale plan is under way: a failed attempt keeps the plan stale.
+  let replacing = false
   try {
     if ((await steps.binding()) !== record.binding) {
       throw new MigrationHaltedError(
@@ -282,7 +283,7 @@ export async function advanceMetadataMigration(
 
     // A dropped bootstrap whose allowance is unspent is sent again from the same plan, which still
     // observes the dropped one should it land after all.
-    resend =
+    const resend =
       !!record.bootstrapTx &&
       observed.bootstrapStatus === "dropped" &&
       (!observed.bootstrapSpent || observed.recurringSponsorship)
@@ -354,12 +355,34 @@ export async function advanceMetadataMigration(
         )
       }
       if (promptless) throw new ApprovalNeededError()
+      if (resend && record.stale) {
+        if (!start) throw new ApprovalNeededError()
+        // The stale plan and its dropped hash stay until a replacement is saved: a late landing is
+        // still observed through them, and a replacement its spent allowance refuses changes nothing.
+        await save({ phase: "preparing", error: undefined })
+        replacing = true
+        const replacement = await steps.prepare(
+          record.draft,
+          (draft) => save({ draft }),
+          signal,
+          progress,
+        )
+        signal?.throwIfAborted()
+        await save({
+          plan: replacement,
+          draft: undefined,
+          bootstrapTx: undefined,
+          bootstrapStatus: undefined,
+          stale: undefined,
+        })
+        replacing = false
+      }
       await save({ phase: "broadcasting", error: undefined })
       signal?.throwIfAborted()
       // Called before submission: a cancel here means nothing is sent.
       await send((operationId) =>
         steps.broadcast(
-          plan,
+          record.plan!,
           async (txHash) => {
             signal?.throwIfAborted()
             await save({
@@ -383,13 +406,10 @@ export async function advanceMetadataMigration(
       await save({ phase: "waiting", error: undefined, waitReason: (error as Error).message })
       return record
     }
-    const stale = isStalePlan(error)
     await save({
-      // Nothing of a stale plan's dropped bootstrap can land: the next start prepares again.
-      ...(stale && resend ? { bootstrapTx: undefined, bootstrapStatus: undefined } : {}),
       phase: "needsAttention",
       error: error instanceof Error ? error.message : String(error),
-      stale: stale || undefined,
+      stale: isStalePlan(error) || replacing || undefined,
       halt: haltOf(error),
       refused: refusedPrompt(error) || undefined,
     })

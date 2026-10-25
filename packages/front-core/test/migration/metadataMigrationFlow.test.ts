@@ -733,12 +733,40 @@ describe("shared metadata migration", () => {
     observed.bootstrapStatus = "dropped"
     vi.mocked(steps.broadcast).mockRejectedValueOnce(new StalePlanError("changed"))
     await drive()
-    expect(stored()).toMatchObject({ phase: "needsAttention", stale: true })
-    expect(stored().bootstrapTx).toBeUndefined()
-    observed.bootstrapStatus = undefined
+    expect(stored()).toMatchObject({ phase: "needsAttention", stale: true, plan: "signed-plan" })
+    await drive()
+    expect(stored().phase).toBe("needsApproval")
+    vi.mocked(steps.prepare).mockResolvedValueOnce("replacement-plan")
     await drive({ start: true })
     expect(steps.prepare).toHaveBeenCalledTimes(2)
     expect(steps.broadcast).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(steps.broadcast).mock.calls[2][0]).toBe("replacement-plan")
+    expect(stored()).toMatchObject({ plan: "replacement-plan", bootstrapTx: "bootstrap-hash" })
+    expect(stored().stale).toBeUndefined()
+  })
+
+  it("keeps a stale plan's dropped bootstrap until a replacement is saved", async () => {
+    const { drive, observed, steps, stored } = fixture()
+    await drive()
+    observed.bootstrapStatus = "dropped"
+    vi.mocked(steps.broadcast).mockRejectedValueOnce(new StalePlanError("changed"))
+    await drive()
+    // The first bootstrap lands while the replacement is prepared, so its allowance refuses it.
+    vi.mocked(steps.prepare).mockImplementationOnce(async () => {
+      observed.bootstrapSpent = true
+      observed.bootstrapStatus = "included"
+      throw new Error("The registration-broadcast allowance is already spent")
+    })
+    await drive({ start: true })
+    expect(stored()).toMatchObject({
+      plan: "signed-plan",
+      bootstrapTx: "bootstrap-hash",
+      stale: true,
+    })
+    await drive({ start: true })
+    expect(stored().phase).toBe("awaitingMessages")
+    expect(steps.prepare).toHaveBeenCalledTimes(2)
+    expect(steps.broadcast).toHaveBeenCalledTimes(2)
   })
 
   it("sends no transaction when the account binding changed", async () => {
