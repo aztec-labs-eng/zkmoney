@@ -11,6 +11,7 @@
     "update-versions": "scripts/update_versions.sh --oldVersion v6.0.0-nightly.20261014 --newVersion v6.0.0",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
+    "bootstrap": "scripts/bootstrap-worktree.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
     "graph:check": "node scripts/check-package-graph.mjs",
