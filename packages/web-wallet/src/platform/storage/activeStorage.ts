@@ -75,6 +75,14 @@ export function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
   return run
 }
 
+/** `fn` under the session lock, while `storageId` is still the active account; another account fails it. */
+export function withOwnedSession<T>(storageId: string, fn: () => Promise<T>): Promise<T> {
+  return withSessionLock(async () => {
+    if (getActiveStorageId() !== storageId) throw new Error("the account changed")
+    return fn()
+  })
+}
+
 /** The stored tuple, raw, so a switch that does not go through can put it back as it was. */
 export function readSessionTuple(): Array<[string, string | null]> {
   return SESSION_TUPLE_KEYS.map((key) => [key, walletStorage.getItem(key)])

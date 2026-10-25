@@ -11,7 +11,8 @@ import {
   WithdrawalStorage,
   type HistoricActivityImported,
 } from "@obsidion/front-core"
-import { getActiveStorageId, withSessionLock } from "../../platform/storage/activeStorage"
+import { oncePerKey } from "../../lib/oncePerKey"
+import { getActiveStorageId, withOwnedSession } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
@@ -19,21 +20,14 @@ const imports = new Map<string, Promise<HistoricActivityImported | null>>()
 export function importHistoricActivityOnce(): Promise<HistoricActivityImported | null> {
   const storageId = getActiveStorageId()
   if (!storageId) return Promise.resolve(null)
-  let run = imports.get(storageId)
-  if (!run) {
-    run = importHistoricActivity({
+  return oncePerKey(imports, storageId, () =>
+    importHistoricActivity({
       storage: webStorage,
       readOtherDatabases: (read) => webStorage.readOtherDatabases(read),
       transactions: TransactionStorage.get(webStorage),
       sipaDeposits: SIPADepositStore.get(webStorage),
       withdrawals: WithdrawalStorage.get(webStorage),
-      ownsStorage: () => getActiveStorageId() === storageId,
-      holdSession: withSessionLock,
-    })
-    imports.set(storageId, run)
-    run.catch(() => {
-      if (imports.get(storageId) === run) imports.delete(storageId)
-    })
-  }
-  return run
+      holdSession: (writes) => withOwnedSession(storageId, writes),
+    }),
+  )
 }

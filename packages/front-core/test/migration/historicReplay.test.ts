@@ -56,7 +56,7 @@ function setup(transfers: SourceTransfer[]) {
   return { storage, transactions, deps }
 }
 
-const marker = `${HISTORIC_REPLAY_DONE_KEY}/${OLD}/${TOKEN.address}/${ME}`
+const marker = `${HISTORIC_REPLAY_DONE_KEY}/transfers/${OLD}/${TOKEN.address}/${ME}`
 
 describe("historicTransferSource", () => {
   it("serves the transfers as a frozen chain: head, ranges and block times", async () => {

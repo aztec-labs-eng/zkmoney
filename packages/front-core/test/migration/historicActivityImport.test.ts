@@ -122,13 +122,12 @@ function setup() {
   const transactions = TransactionStorage.get(storage)
   const sipaDeposits = SIPADepositStore.get(storage)
   const withdrawals = WithdrawalStorage.get(storage)
-  const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
+  const deps = (dbs: RetiredDatabase[]) => ({
     storage,
     readOtherDatabases: readOf(dbs),
     transactions,
     sipaDeposits,
     withdrawals,
-    ownsStorage,
   })
   return { storage, transactions, sipaDeposits, withdrawals, deps }
 }
@@ -277,10 +276,13 @@ describe("importHistoricActivity", () => {
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })
 
-  it("an account switch stops the import before any write", async () => {
+  it("a hold that refuses the session stops the import before any write", async () => {
     const { storage, transactions, deps } = setup()
     const db = database("7", { scanned: [OLD], rows: [row({})] })
-    await expect(importHistoricActivity(deps([db], () => false))).rejects.toThrow("account changed")
+    const holdSession = () => Promise.reject(new Error("account changed"))
+    await expect(importHistoricActivity({ ...deps([db]), holdSession })).rejects.toThrow(
+      "account changed",
+    )
     expect(await transactions.getTransactions()).toEqual([])
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })

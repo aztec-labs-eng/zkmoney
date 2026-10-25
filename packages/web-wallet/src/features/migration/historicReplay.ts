@@ -24,7 +24,8 @@ import {
   WithdrawalStorage,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { getActiveStorageId, withSessionLock } from "../../platform/storage/activeStorage"
+import { oncePerKey } from "../../lib/oncePerKey"
+import { getActiveStorageId, withOwnedSession } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { createContactsByL2 } from "../../platform/xmtp/adapters"
 import { resolveTagForCommit } from "../contacts/registryResolution"
@@ -42,31 +43,13 @@ export interface HistoricReplay {
 
 const replays = new Map<string, Promise<unknown>>()
 
-/** `run` once per page for `key`; a failed run is forgotten, so a later call tries again. */
-function once(key: string, run: () => Promise<unknown>): Promise<unknown> {
-  let pending = replays.get(key)
-  if (!pending) {
-    pending = run()
-    replays.set(key, pending)
-    pending.catch(() => {
-      if (replays.get(key) === pending) replays.delete(key)
-    })
-  }
-  return pending
-}
-
 export async function replayHistoricActivityOnce(o: HistoricReplay): Promise<void> {
   const { session, tuple, wallet } = o
   const storageId = getActiveStorageId()
   const identity = loadWalletIdentity()
   if (!storageId || !identity) return
   const scope = `${session.rollupAddress}\n${tuple.l2Token}\n${storageId}`
-  const holdSession = <T>(fn: () => Promise<T>) =>
-    withSessionLock(async () => {
-      if (getActiveStorageId() !== storageId)
-        throw new Error("the account changed during the history replay")
-      return fn()
-    })
+  const holdSession = <T>(fn: () => Promise<T>) => withOwnedSession(storageId, fn)
   const common = {
     storage: webStorage,
     networkId: session.rollupAddress,
@@ -127,7 +110,7 @@ export async function replayHistoricActivityOnce(o: HistoricReplay): Promise<voi
   }
   await Promise.all(
     Object.entries(kinds).map(([kind, run]) =>
-      once(`${kind}\n${scope}`, run).catch((error) =>
+      oncePerKey(replays, `${kind}\n${scope}`, run).catch((error) =>
         console.warn(`[migration] ${kind} replay failed for ${tuple.portal}:`, error),
       ),
     ),

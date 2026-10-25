@@ -48,6 +48,7 @@ import {
   TokenService,
   WebAuthnAlphaAuthProvider,
   type ObsidionAccount,
+  type TeeSigner,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import {
@@ -199,54 +200,62 @@ function session(o: {
     if (tuple.fpcBeneficiary)
       await wallet.registerSender(AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary))
   }
+  // The deployment's token in this PXE, with the FPC its sponsored calls tag the account's notes with.
+  const tokenOn = async (tuple: OxideEnvTuple, teeSigner?: TeeSigner) => {
+    await registerClaimFpc(tuple)
+    return TokenService.create(
+      wallet,
+      account,
+      AztecAddress.fromStringUnsafe(tuple.l2Token),
+      teeSigner,
+    )
+  }
   // Registers what the deployment's `SIPA` events are tagged with, and the token that holds them.
   const prepareSipaScan = async ({ tuple, resolverL2Addresses }: SourceSipaScan) => {
     if (!resolverL2Addresses.length)
       throw new Error("The source deployment has no resolver senders")
     for (const sender of resolverL2Addresses)
       await wallet.registerSender(AztecAddress.fromStringUnsafe(sender))
-    await registerClaimFpc(tuple)
     if (!tuple.l2Broadcaster) throw new Error("The source deployment has no Broadcaster")
     const broadcaster = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster)
     const instance = await wallet.node.getContract(broadcaster)
     if (!instance) throw new Error(`Broadcaster instance not found at ${tuple.l2Broadcaster}`)
     await wallet.registerContract(instance, await getBroadcasterArtifact())
-    await TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
+    await tokenOn(tuple)
+  }
+  // The account's transfers on the token, with the payout lanes the escrow classes verify.
+  const transferSource = (tuple: OxideEnvTuple) =>
+    createTransferEventSource({
+      wallet,
+      tokenAddress: tuple.l2Token,
+      accountAddress: account.getAddress().toString(),
+      contractService: ContractService.getInstance(),
+    })
+  const paylinksOn = async (tuple: OxideEnvTuple) => {
+    const tokenService = await tokenOn(tuple)
+    const contractService = ContractService.getInstance()
+    return {
+      tokenService,
+      paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
+    }
   }
   // The account's payment link escrows on the source, found as v5's `sourceFrozenEscrows` finds them.
-  const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows) => {
-    const tokenService = await TokenService.create(
-      wallet,
-      account,
-      AztecAddress.fromStringUnsafe(tuple.l2Token),
-    )
-    const contractService = ContractService.getInstance()
-    return discoverFrozenEscrows({
-      paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
-      escrows: { wallet, contractService },
-      events: createTransferEventSource({
-        wallet,
-        tokenAddress: tuple.l2Token,
-        accountAddress: account.getAddress().toString(),
-      }),
+  const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows) =>
+    discoverFrozenEscrows({
+      paylinkService: (await paylinksOn(tuple)).paylinkService,
+      escrows: { wallet, contractService: ContractService.getInstance() },
+      events: transferSource(tuple),
       account: account.getAddress(),
       masterSecret: o.masterSecret,
       hints: await creatorLinksFromRows((await paylinkRows()) as Transaction[]),
     })
-  }
   return {
     address: account.getAddress().toString(),
     rollupAddress: o.rollupAddress,
 
     async transfers({ tuple }) {
-      await registerClaimFpc(tuple)
-      // Registers the token, whose events these are, in this PXE.
-      await TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
-      const source = createTransferEventSource({
-        wallet,
-        tokenAddress: tuple.l2Token,
-        accountAddress: account.getAddress().toString(),
-      })
+      await tokenOn(tuple)
+      const source = transferSource(tuple)
       const events = await source.listIncoming(1, (await source.headBlock()) + 1)
       const times = new Map<number, number>()
       for (const { blockNumber } of events) {
@@ -262,35 +271,21 @@ function session(o: {
     },
 
     async balance({ tuple }) {
-      await registerClaimFpc(tuple)
-      const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
-      return (await (await TokenService.create(wallet, account, token)).getBalance()).toString()
+      return (await (await tokenOn(tuple)).getBalance()).toString()
     },
 
     async paylinks({ tuple, store, cursor, linkBase }) {
-      await registerClaimFpc(tuple)
-      const accountAddress = account.getAddress().toString()
-      const tokenService = await TokenService.create(
-        wallet,
-        account,
-        AztecAddress.fromStringUnsafe(tuple.l2Token),
-      )
+      const { tokenService, paylinkService } = await paylinksOn(tuple)
       const token = await tokenService.fetchTokenInformation()
-      const contractService = ContractService.getInstance()
       const created = await rebuildPaylinks({
-        source: createTransferEventSource({
-          wallet,
-          tokenAddress: tuple.l2Token,
-          accountAddress,
-          contractService,
-        }),
+        source: transferSource(tuple),
         storage: cursor,
-        accountAddress,
+        accountAddress: account.getAddress().toString(),
         masterSecret: o.masterSecret,
         networkId: o.rollupAddress,
         // One cursor per token: two tokens on one source rollup must each start at block 1.
         endpointScope: tuple.l2Token.toLowerCase(),
-        paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
+        paylinkService,
         // ponytail: the share URL opens in the destination wallet, which cannot claim a source link;
         // the row carries it as the imported rows do.
         linkFor: (params) => `${linkBase}${encodePaylinkInline(params)}`,
@@ -301,13 +296,7 @@ function session(o: {
     },
 
     async withdrawals({ tuple }) {
-      await registerClaimFpc(tuple)
-      const tokenService = await TokenService.create(
-        wallet,
-        account,
-        AztecAddress.fromStringUnsafe(tuple.l2Token),
-      )
-      const token = await tokenService.fetchTokenInformation()
+      const token = await (await tokenOn(tuple)).fetchTokenInformation()
       const records: WithdrawalRecord[] = []
       const rebuilt = await rebuildWithdrawals({
         source: createWithdrawEventSource({
@@ -421,8 +410,7 @@ function session(o: {
     },
 
     async savingsMoves({ tuple }) {
-      await registerClaimFpc(tuple)
-      await TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
+      await tokenOn(tuple)
       const source = createWithdrawEventSource({
         wallet,
         tokenAddress: tuple.l2Token,
@@ -445,7 +433,6 @@ function session(o: {
 
     // Mirrors v5's `frozenSourceSummary`, and also sums what the waiting deposits hold.
     async frozenSummary({ tuple, depositDescriptors, paylinkRows }) {
-      await registerClaimFpc(tuple)
       const portal = portalOf(tuple)
       if (!(await portal.isFrozen())) return undefined
       await syncSourcePxe({
@@ -453,12 +440,7 @@ function session(o: {
         pxe: wallet.pxe,
         rollupVersion: await portal.getRollupVersion(),
       })
-      const tokenService = await TokenService.create(
-        wallet,
-        account,
-        AztecAddress.fromStringUnsafe(tuple.l2Token),
-      )
-      const token = await tokenService.getTokenContract()
+      const token = await (await tokenOn(tuple)).getTokenContract()
       const [notes, links, deposits] = await Promise.all([
         readRefundableFrozenNotes({
           portal,
@@ -506,7 +488,6 @@ function session(o: {
     async refundRuntime({ tuple, tipRecipient, depositDescriptors, paylinkRows }) {
       if (!tuple.plainWithdrawalExecutor)
         throw new Error("The frozen source has no withdrawal executor")
-      await registerClaimFpc(tuple)
       const portal = portalOf(tuple)
       const teeSigner = await loadTeeSigner(
         tuple.enclaveUrl,
@@ -515,12 +496,7 @@ function session(o: {
       )
       const [info, tokenService, inbox] = await Promise.all([
         wallet.node.getNodeInfo(),
-        TokenService.create(
-          wallet,
-          account,
-          AztecAddress.fromStringUnsafe(tuple.l2Token),
-          teeSigner,
-        ),
+        tokenOn(tuple, teeSigner),
         portal.getInbox(),
       ])
       return plainRuntime(

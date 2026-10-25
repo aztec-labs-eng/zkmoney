@@ -9,12 +9,10 @@
  * that could not see every other database, or a write that failed, leaves no marker and the next boot
  * tries again.
  */
-import type { IStorageAdapter } from "../storages/adapter"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../storages/constants"
 import type { TransactionStorage } from "../storages/TransactionStorage"
 import type { Transaction } from "../../types/transactions"
 import {
-  isSettledSipaPhase,
   KEY_SIPA_DEPOSITS,
   type SIPADepositRecord,
   type SIPADepositStore,
@@ -25,6 +23,14 @@ import {
   TRANSFER_SCAN_CURSOR_PREFIX,
   transferScanNetworkOf,
 } from "../services/transactions/TransferEventScanner"
+import {
+  fileHistoricDeposits,
+  fileHistoricWithdrawals,
+  isSipaDepositRecord,
+  isWithdrawalRecord,
+  markedPass,
+  type MarkedPass,
+} from "./historicFiling"
 import { logger } from "src/utils/logger"
 
 export const HISTORIC_ACTIVITY_IMPORTED_KEY = "@obsidion/historic-activity/imported/v1"
@@ -40,18 +46,12 @@ export interface RetiredDatabase {
   keys(prefix: string): string[]
 }
 
-export interface HistoricActivityImportDeps {
-  /** The account's storage on the active rollup, where the marker lives. */
-  storage: IStorageAdapter
+export interface HistoricActivityImportDeps extends Pick<MarkedPass, "storage" | "holdSession"> {
   /** `read` over each retired rollup's database; rejects when one could not be read. */
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
   transactions: Pick<TransactionStorage, "importHistoricRows">
   sipaDeposits: Pick<SIPADepositStore, "load" | "get" | "create">
-  withdrawals: Pick<WithdrawalStorage, "load" | "get" | "create">
-  /** Whether the account the import started for is still the active one; false stops it before a write. */
-  ownsStorage?: () => boolean
-  /** Runs the writes while no account switch may commit; absent, they run as they are. */
-  holdSession?: <T>(fn: () => Promise<T>) => Promise<T>
+  withdrawals: Pick<WithdrawalStorage, "load" | "get" | "getByL2TxHash" | "create">
 }
 
 export interface HistoricActivityImported {
@@ -63,10 +63,9 @@ export interface HistoricActivityImported {
   unstamped: number
 }
 
+/** This account's part of one retired database, each record stamped with the network it names. */
 interface Snapshot {
   version: string
-  /** The network the account scanned or recorded there, when exactly one is named. */
-  networkId: string | undefined
   rows: Transaction[]
   deposits: SIPADepositRecord[]
   withdrawals: WithdrawalRecord[]
@@ -76,79 +75,46 @@ interface Snapshot {
 export async function importHistoricActivity(
   deps: HistoricActivityImportDeps,
 ): Promise<HistoricActivityImported | null> {
-  if ((await deps.storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)) !== null) return null
-  const snapshots = await deps.readOtherDatabases(snapshotOf)
-  const assertOwner = () => {
-    if (deps.ownsStorage && !deps.ownsStorage()) {
-      throw new Error("the account changed during the import")
-    }
-  }
-  const writes = async (): Promise<HistoricActivityImported> => {
-    const result: HistoricActivityImported = {
-      databases: snapshots.length,
-      transactions: 0,
-      deposits: 0,
-      withdrawals: 0,
-      unstamped: 0,
-    }
-    assertOwner()
-    await Promise.all([deps.sipaDeposits.load(), deps.withdrawals.load()])
-    for (const snapshot of snapshots) {
-      assertOwner()
-      result.transactions += await deps.transactions.importHistoricRows(
-        snapshot.rows.map((row) => ({ ...row, networkId: row.networkId ?? snapshot.networkId })),
-      )
-      for (const record of snapshot.deposits) {
-        if (!isSettledSipaPhase(record.phase)) continue
-        const networkId = record.networkId ?? snapshot.networkId
-        if (!networkId) {
-          result.unstamped++
-          continue
-        }
-        if (deps.sipaDeposits.get(record.sipaAddress)) continue
-        assertOwner()
-        const { sipaAddress, ...rest } = record
-        if (await deps.sipaDeposits.create(sipaAddress, { ...rest, networkId }, { strict: true })) {
-          result.deposits++
-        }
+  const result = await markedPass(
+    { ...deps, key: HISTORIC_ACTIVITY_IMPORTED_KEY },
+    () => deps.readOtherDatabases(snapshotOf),
+    async (snapshots) => {
+      const value: HistoricActivityImported = {
+        databases: snapshots.length,
+        transactions: 0,
+        deposits: 0,
+        withdrawals: 0,
+        unstamped: 0,
       }
-      for (const record of snapshot.withdrawals) {
-        if (!WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) continue
-        const networkId = record.networkId ?? snapshot.networkId
-        if (!networkId) {
-          result.unstamped++
-          continue
-        }
-        if (deps.withdrawals.get(record.localId)) continue
-        assertOwner()
-        await deps.withdrawals.create({ ...record, networkId }, { strict: true })
-        result.withdrawals++
+      for (const snapshot of snapshots) {
+        value.transactions += await deps.transactions.importHistoricRows(snapshot.rows)
+        const deposits = await fileHistoricDeposits(deps.sipaDeposits, snapshot.deposits)
+        const withdrawals = await fileHistoricWithdrawals(
+          deps.withdrawals,
+          snapshot.withdrawals.filter((record) => WITHDRAWAL_TERMINAL_PHASES.has(record.phase)),
+        )
+        value.deposits += deposits.created
+        value.withdrawals += withdrawals.created.length
+        value.unstamped += deposits.unstamped + withdrawals.unstamped
       }
-    }
-    assertOwner()
-    await deps.storage.setItem(
-      HISTORIC_ACTIVITY_IMPORTED_KEY,
-      JSON.stringify({ at: Date.now(), databases: snapshots.map((s) => s.version) }),
-    )
-    return result
-  }
-  const result = await (deps.holdSession ? deps.holdSession(writes) : writes())
-  logger.info(
-    `${LOG_PREFIX} ${result.databases} database(s): ${result.transactions} rows, ${result.deposits} deposits, ` +
-      `${result.withdrawals} withdrawals; ${result.unstamped} without a network`,
+      return { value, marker: { databases: snapshots.map((s) => s.version) } }
+    },
   )
+  if (result) {
+    logger.info(
+      `${LOG_PREFIX} ${result.databases} database(s): ${result.transactions} rows, ${result.deposits} deposits, ` +
+        `${result.withdrawals} withdrawals; ${result.unstamped} without a network`,
+    )
+  }
   return result
 }
 
 function snapshotOf(db: RetiredDatabase): Snapshot {
   const label = `wallet_${db.version}`
   const rows = transactionRows(db, label)
-  const deposits = parseRecords<SIPADepositRecord>(db.get(KEY_SIPA_DEPOSITS), label).filter(
-    (r) => typeof r.sipaAddress === "string" && typeof r.phase === "string",
-  )
-  const withdrawals = parseRecords<WithdrawalRecord>(db.get(KEY_WITHDRAWALS), label).filter(
-    (r) => typeof r.localId === "string" && typeof r.phase === "string",
-  )
+  const deposits = parseRecords(db.get(KEY_SIPA_DEPOSITS), label).filter(isSipaDepositRecord)
+  const withdrawals = parseRecords(db.get(KEY_WITHDRAWALS), label).filter(isWithdrawalRecord)
+  // The network the account scanned or recorded there, when exactly one is named.
   const networks = new Set<string>()
   for (const key of db.keys(TRANSFER_SCAN_CURSOR_PREFIX)) {
     const id = transferScanNetworkOf(key)
@@ -161,7 +127,16 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
     )
   }
   const [networkId] = networks.size === 1 ? networks : []
-  return { version: db.version, networkId, rows, deposits, withdrawals }
+  const stamp = <T extends { networkId?: string }>(record: T): T => ({
+    ...record,
+    networkId: record.networkId ?? networkId,
+  })
+  return {
+    version: db.version,
+    rows: rows.map(stamp),
+    deposits: deposits.map(stamp),
+    withdrawals: withdrawals.map(stamp),
+  }
 }
 
 /** The database's transaction list; a database no build split yet still holds it on the account blob. */
@@ -192,9 +167,7 @@ function parseList<T>(raw: string | undefined, label: string): T[] {
   return Array.isArray(parsed) ? (parsed.filter(isRecord) as T[]) : []
 }
 
-function parseRecords<T>(raw: string | undefined, label: string): T[] {
+function parseRecords(raw: string | undefined, label: string): unknown[] {
   const parsed = parseJson(raw, label)
-  return isRecord(parsed) && !Array.isArray(parsed)
-    ? (Object.values(parsed).filter(isRecord) as T[])
-    : []
+  return isRecord(parsed) && !Array.isArray(parsed) ? Object.values(parsed) : []
 }
