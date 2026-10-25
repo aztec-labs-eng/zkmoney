@@ -4,7 +4,6 @@
  */
 import {
   getActiveNetworkId,
-  savingsMoveOfWithdrawal,
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -15,6 +14,8 @@ import type { ActivityRowView } from "../../ui/screens/activityView"
 export interface OldVersionLeftovers {
   /** What stranded Savings moves left there, in 18-decimal USD. */
   savings: bigint
+  /** Some of those moves reached their old Savings portal, where Withdraw can refund them. */
+  savingsDeposited: boolean
   /** What unclaimed payment links hold there, in 18-decimal USD. */
   links: bigint
   linkCount: number
@@ -30,14 +31,12 @@ export function oldVersionLeftovers(o: {
 }): OldVersionLeftovers {
   const network = getActiveNetworkId()?.toLowerCase()
   let savings = 0n
-  for (const burn of o.burns) {
-    const own = savingsMoveOfWithdrawal(burn)
-    if (!own) continue
-    const move =
-      o.moves.find((m) => m.withdrawalLocalId === burn.localId) ??
-      ({ ...own, startTime: burn.startTime } as SavingsMoveRecord)
-    if (isStrandedSavingsMove(move, burn))
-      savings += savingsMoveFigure(move, "main", o.sharePrice, burn) ?? 0n
+  let savingsDeposited = false
+  for (const move of o.moves) {
+    const burn = o.burns.find((b) => b.localId === move.withdrawalLocalId)
+    if (!isStrandedSavingsMove(move, burn)) continue
+    savings += savingsMoveFigure(move, "main", o.sharePrice, burn) ?? 0n
+    savingsDeposited ||= !!move.deposit
   }
   const links = o.rows.filter(
     (row) =>
@@ -52,5 +51,5 @@ export function oldVersionLeftovers(o: {
     const token = row.paylinkRow!.token
     return sum + BigInt(Math.round((token?.amount ?? 0) * (token?.price || 1) * 100)) * CENT
   }, 0n)
-  return { savings, links: linkUsd, linkCount: links.length }
+  return { savings, savingsDeposited, links: linkUsd, linkCount: links.length }
 }

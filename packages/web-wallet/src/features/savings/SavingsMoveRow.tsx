@@ -1,6 +1,5 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
-  getActiveNetworkId,
   savingsMoveBasis,
   savingsMoveLabel,
   savingsValue,
@@ -18,21 +17,9 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
   savings: { in: "From Main Account", out: "To Main Account" },
 }
 
-/**
- * A move begun on an old version that had not finished when that version closed. It can't finish on
- * this version: its funds stay on the old one.
- */
-export function isStrandedSavingsMove(move: SavingsMoveRecord, burn?: WithdrawalRecord): boolean {
-  const network = getActiveNetworkId()
-  return (
-    !!burn?.networkId &&
-    !!network &&
-    burn.networkId.toLowerCase() !== network.toLowerCase() &&
-    burn.phase !== "failed" &&
-    !move.recovered &&
-    !move.deposit?.claimed
-  )
-}
+/** A move an old version's record shows unfinished when that version closed. It can't finish here. */
+export const isStrandedSavingsMove = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+  !!move.retired && burn?.phase !== "failed" && !move.recovered && !move.deposit?.claimed
 
 /** Whether the move has its outcome: claimed, recovered, a burn that failed, or stranded on an old version. */
 export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>

@@ -18,7 +18,7 @@ export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers 
     <p className="ww-requests-unavailable" role="status">
       <Icon name="information-line" size={16} />
       {`Still on the old version: ${parts.join(" and ")}. `}
-      {left.savings && savingsWithdrawable
+      {left.savingsDeposited && savingsWithdrawable
         ? "Withdraw sends the Savings funds to an Ethereum address."
         : "They are safe there, but this version can't move them yet."}
     </p>

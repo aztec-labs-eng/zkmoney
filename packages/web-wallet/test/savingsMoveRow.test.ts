@@ -1,9 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest"
-import {
-  setActiveNetworkId,
-  type SavingsMoveRecord,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { describe, expect, it } from "vitest"
+import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
 import {
   isSavingsMoveSettled,
   recoveredTo,
@@ -83,17 +79,17 @@ describe("savingsEtaCopy", () => {
 })
 
 describe("savingsMoveStatus", () => {
-  afterEach(() => setActiveNetworkId(undefined))
-
-  it("ends a move an old version closed before it finished, as one that needs recovery", () => {
-    setActiveNetworkId("0xNEW")
-    const old = { ...burn("done"), networkId: "0xold" } as WithdrawalRecord
-    expect(savingsMoveStatus(move(), old)).toBe("Needs recovery")
-    expect(isSavingsMoveSettled(move(), old)).toBe(true)
-    // This version's own moves, and an old move that finished, keep their states.
-    expect(savingsMoveStatus(move(), { ...old, networkId: "0xnew" })).toBe("Moving to Savings")
-    const claimed = move({ deposit: { inboxIndex: "1", amount: "1", claimed: true } })
-    expect(savingsMoveStatus(claimed, old)).toBeUndefined()
+  it("ends a move an old version's record left unfinished, as one that needs recovery", () => {
+    const retired = move({ retired: true })
+    expect(savingsMoveStatus(retired, burn("done"))).toBe("Needs recovery")
+    expect(isSavingsMoveSettled(retired, burn("done"))).toBe(true)
+    // A move with no old record, and an old move that finished, keep their states.
+    expect(savingsMoveStatus(move(), burn("done"))).toBe("Moving to Savings")
+    const claimed = move({
+      retired: true,
+      deposit: { inboxIndex: "1", amount: "1", claimed: true },
+    })
+    expect(savingsMoveStatus(claimed, burn("done"))).toBeUndefined()
   })
 
   it("ends a move whose escrow's DAI was recovered, and says where it went", () => {

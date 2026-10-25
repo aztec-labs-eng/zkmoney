@@ -118,9 +118,9 @@ export function SavingsMoveDetailModal({
   // Once the burn is out, what remains is the settle pass: its last check and a way to run it now.
   const crediting = status.badge === "pending" && burn?.phase === "done"
   const stranded = savingsMoveStatus(move, burn) === "Needs recovery"
-  // Withdraw returns old Savings only where this version reads that Savings deployment.
+  // Withdraw refunds a deposit on an old Savings portal this version reads, not an escrow that never ran.
   const savingsWithdrawable = useWithdrawableSources().some((source) => source.savings)
-  const withdrawable = !!onWithdraw && savingsWithdrawable
+  const withdrawable = !!onWithdraw && !!move.deposit && savingsWithdrawable
   return (
     <Modal
       variant="create"
