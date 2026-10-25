@@ -2772,6 +2772,15 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(button("Upgrade now")!.disabled).toBe(true)
   })
 
+  it("waits on an action's upgrade too until the network proves a checkpoint", async () => {
+    h.networkReady = false
+    probe(source)
+    await render({ request: false })
+    await act(async () => openMigrationDialog({ action: "send" }))
+    expect(detectedModal()?.textContent).toContain("Upgrade to send")
+    expect(upgradeButton()!.disabled).toBe(true)
+  })
+
   it("goes from 1 Choose to 2 Sign, and a close returns to 1", async () => {
     probe(source)
     await render({ request: false })

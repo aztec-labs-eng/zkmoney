@@ -25,6 +25,7 @@ import {
   type Step,
 } from "../cutover/parts"
 import { cutoverAccount } from "../cutover/account"
+import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
 import { upgradeProgress } from "../cutover/upgradeProgress"
@@ -207,8 +208,8 @@ export function UpgradeMoving(props: {
   waitReason?: string
 }) {
   const { percent, caption } = upgradeProgress(props.phase)
-  // A waiting run takes longer than the Figma's minutes (423:2188).
-  const longer = props.phase === "waiting"
+  const elapsed = useElapsed(true)
+  const longer = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   return (
     <ProgressScreen
       account={account()}
@@ -216,7 +217,7 @@ export function UpgradeMoving(props: {
       percent={percent}
       caption={longer ? upgradingCopy.longerRing : caption}
       title={upgradingCopy.title}
-      body={longer ? props.waitReason ?? upgradingCopy.longerBody : upgradingCopy.body}
+      body={props.waitReason ?? (longer ? upgradingCopy.longerBody : upgradingCopy.body)}
       banner={
         longer ? { tone: "warn", ...upgradingCopy.longer } : { tone: "ok", ...upgradingCopy.safe }
       }

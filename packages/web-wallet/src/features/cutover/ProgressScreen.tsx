@@ -7,7 +7,7 @@ import type { ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { upgradingCopy } from "./cutoverCopy"
-import { armNotify, useNotifyArmed } from "./notify"
+import { armNotify, notifySupported, useNotifyArmed } from "./notify"
 import {
   Badge,
   Banner,
@@ -39,7 +39,7 @@ export function ProgressScreen({
   steps,
   footer,
   action,
-  notify,
+  notify: notifyAsked,
   overlay,
   testId,
 }: {
@@ -63,6 +63,7 @@ export function ProgressScreen({
   testId?: string
 }) {
   const phone = usePhoneLayout()
+  const notify = notifyAsked && notifySupported()
   const armed = useNotifyArmed()
   const label = armed ? upgradingCopy.notified : upgradingCopy.notify
   return (

@@ -1,5 +1,5 @@
 /** The withdrawal's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI: W2 to W8 and F1). */
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
@@ -12,6 +12,7 @@ import {
   withdrawDoneCopy as doneCopy,
   withdrawingCopy as copy,
 } from "../cutover/cutoverCopy"
+import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import {
   Badge,
@@ -177,27 +178,11 @@ export function WithdrawChoice(props: {
   )
 }
 
-/** Past this, the sending page says Ethereum is busy (Figma 424:2798). */
-const SLOW_AFTER_MS = 10 * 60_000
-
-/** How long the relayers have been sending; undefined before they start. */
-function useSendingFor(sending: boolean): number | undefined {
-  const [since, setSince] = useState<number>()
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!sending) return
-    setSince((at) => at ?? Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(timer)
-  }, [sending])
-  return since === undefined ? undefined : Math.max(0, now - since)
-}
-
 /** W6 and W7: the zk.money route proves here, then relayers send it. */
 export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: bigint }) {
   const to = shortL1Addr(props.to)
   const sending = props.stage === "sending"
-  const elapsed = useSendingFor(sending)
+  const elapsed = useElapsed(sending)
   const slow = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   const steps: Step[] = [
     {

@@ -1234,11 +1234,15 @@ export function MigrationDetectionMount() {
       setRequested(true)
     } else if (metadataRecord?.phase === "done" || state === "none") {
       setCelebrate(true)
-      notifyIfArmed(upgradeDoneCopy.title, upgradingCopy.doneNotice)
     } else if (state === "offered") {
       setSignOpen(true)
     }
   }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])
+  // Any finished upgrade, a followed run's too.
+  useEffect(() => {
+    if (state === "none" || metadataRecord?.phase === "done")
+      notifyIfArmed(upgradeDoneCopy.title, upgradingCopy.doneNotice)
+  }, [state, metadataRecord?.phase])
   // 3 shows while the run proves, and while a send still needs this tab.
   const preparingShown =
     flowRun &&
@@ -1392,7 +1396,7 @@ export function MigrationDetectionMount() {
   }
 
   const onMigrate = async () => {
-    if (migrationRun.current || sourceFollowed || figurePending) return
+    if (migrationRun.current || sourceFollowed || figurePending || !networkReady) return
     if (
       !source ||
       !current ||
@@ -2005,7 +2009,7 @@ export function MigrationDetectionMount() {
                     ? continueLabel(metadataRecord, approvals)
                     : "Upgrade now"
                 }
-                isDisabled={busy || runActive || sourceFollowed || figurePending}
+                isDisabled={busy || runActive || sourceFollowed || figurePending || !networkReady}
                 onClick={() => void onMigrate()}
               />
             ) : (
