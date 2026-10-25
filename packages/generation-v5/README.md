@@ -13,9 +13,9 @@ To move the pin, change `walletCommit` to a v5 commit and rebuild. The adapter i
 
 ## Pin
 
-`pin.json` names the sha256 of the bundle's `manifest.json`. The manifest holds the sha256 of every bundle file, so the pin fixes the whole bundle in git.
+`pin.json` names the sha256 of the bundle's `manifest.json`. The manifest holds the sha256 of every bundle file, so the pin fixes the whole bundle in git. The build prints the digest.
 
-- After a change to an input of the bundle, rebuild and set `manifestSha256` to the digest that `check:bundle` prints. The bundle CI fails until the pin matches its build.
+- After a change to an input of the bundle, rebuild and set `manifestSha256` to the printed digest. The bundle CI fails until the pin matches its build.
 - `pnpm --filter @obsidion/generation-v5 check:bundle` checks `dist/` against the pin. It also checks that the manifest records the pinned wallet commit, this checkout's protocol and the hash of this checkout's bundle inputs.
 - The web wallet build serves only a pinned bundle when `REQUIRE_SOURCE_GENERATIONS=true`. A local build serves an unpinned bundle with a warning.
 
