@@ -12,7 +12,6 @@ export function seededActivity(
   opts: {
     kv?: KvStore
     networkId?: string
-    onIncoming?: Parameters<typeof createActivity>[0]["onIncoming"]
   } = {},
 ): Activity {
   const kv = opts.kv ?? createMemoryKv()
@@ -21,5 +20,5 @@ export function seededActivity(
     const id = row.id ?? (row.txHash ? row.txHash.toLowerCase() : `row-${i}`)
     kv.setItem(`acct/activity/${id}`, encodeRecord({ amountAtomic: 0n, ...row, id }))
   })
-  return createActivity({ kv, networkId: () => opts.networkId, onIncoming: opts.onIncoming })
+  return createActivity({ kv, networkId: () => opts.networkId })
 }

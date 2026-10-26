@@ -97,8 +97,7 @@ export function markPaylinkMigrated(txHash: string, storage: ReconcilerStorage):
  * `isClaimed` back to `false`. Bumps the row's `reorgEpoch` so a sweep that
  * read the row pre-demote cannot re-flip it; a fresh reconcile re-checks chain
  * and re-claims if the claim survived the reorg. Returns `true` on the genuine
- * claimed -> unclaimed transition, which also emits `paylinkClaimDemoted` so the
- * notification layer can issue a corrective notice.
+ * claimed -> unclaimed transition; the bell reads the reversal off the saved row.
  */
 export function demotePaylinkClaim(
   txHash: string,
@@ -109,9 +108,7 @@ export function demotePaylinkClaim(
 ): boolean {
   const match = (tx: Transaction) => isPaylinkRow(tx) && tx.txHash === txHash
   const epoch = expectedEpoch ?? storage.rows.get().find(match)?.reorgEpoch
-  const demoted = !!storage.apply(match, { type: "unclaimed", epoch })
-  if (demoted) globalEventEmitter.emitPaylinkClaimDemoted({ txHash })
-  return demoted
+  return !!storage.apply(match, { type: "unclaimed", epoch })
 }
 
 export class PaylinkClaimReconciler {
@@ -207,8 +204,10 @@ export class PaylinkClaimReconciler {
           (tx) => isPaylinkRow(tx) && tx.txHash === row.txHash,
           {
             type: "claimed",
+            at: Date.now(),
             epoch: epochAtRead.get(row.txHash),
             refundInFlight: isRefundInFlight(row.payToEmailSecret ?? ""),
+            by: "chain",
           },
         )
         if (flipped) globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash })

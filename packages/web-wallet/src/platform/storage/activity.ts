@@ -8,7 +8,6 @@ import {
   ContactStorage,
   createActivity,
   getActiveNetworkId,
-  globalEventEmitter,
   prefixedKv,
   switched,
   useStore,
@@ -63,7 +62,6 @@ function current(): NonNullable<typeof open> {
   const activity = createActivity({
     kv,
     networkId: getActiveNetworkId,
-    onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
   })
   open = { generation, scope, kv, activity, ended }
   approvePayers()

@@ -31,7 +31,15 @@ function setup() {
     node: { getNodeInfo: vi.fn(), getTxReceipt: vi.fn() },
     pxe: { sync },
   } as unknown as CreateReorgMonitorOptions["wallet"]
-  return { monitor: createReorgMonitor({ wallet, storage, activity: emptyActivity() }), sync }
+  return {
+    monitor: createReorgMonitor({
+      wallet,
+      storage,
+      activity: emptyActivity(),
+      onOutcome: () => {},
+    }),
+    sync,
+  }
 }
 
 describe("createReorgMonitor PXE sync", () => {

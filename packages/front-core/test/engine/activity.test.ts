@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import { createActivity } from "../../src/engine/activity"
 import { createMemoryKv, type KvStore } from "../../src/engine/kv"
@@ -53,8 +53,8 @@ const link = {
   networkId: "net",
 }
 
-function open(kv: KvStore = createMemoryKv(), onIncoming = vi.fn()) {
-  return { activity: createActivity({ kv, networkId: () => "net", onIncoming }), kv, onIncoming }
+function open(kv: KvStore = createMemoryKv()) {
+  return { activity: createActivity({ kv, networkId: () => "net" }), kv }
 }
 
 async function isSettled(p: Promise<unknown>): Promise<boolean> {
@@ -121,7 +121,7 @@ describe("activity: the submit boundary", () => {
 
 describe("activity: rows by hash", () => {
   it("files a scanned transfer once, and never beside the row this device started", async () => {
-    const { activity, onIncoming } = open()
+    const { activity } = open()
     await activity.insertPending(pendingSend())
     await activity.setHash("op-1", "0xAA")
     expect(activity.upsertScanned(scanned({ action: "send" })).inserted).toBe(false)
@@ -129,7 +129,6 @@ describe("activity: rows by hash", () => {
     expect(receive).toMatchObject({ inserted: true, tx: { id: "0xbb", amountAtomic: 1_500_000n } })
     const replay = activity.upsertScanned(scanned({ txHash: "0xbb", from: "@mallory" }))
     expect(replay.tx.from).toBe("@alice")
-    expect(onIncoming).toHaveBeenCalledTimes(1)
     expect(activity.rows.get().map((r) => r.id)).toEqual(["op-1", "0xbb"])
   })
 
@@ -265,20 +264,6 @@ describe("activity: writes in flight", () => {
     await disk.land()
     expect(activity.latest("op-1")).toMatchObject({ status: "success", txHash: "0x9", memo: "hi" })
     expect(activity.rows.get().map((row) => row.id)).toEqual(["op-1", "0xbb"])
-  })
-
-  it("announces a scanned receive once its row lands, never one whose save failed", async () => {
-    const disk = diskKv()
-    const { activity, onIncoming } = open(disk.kv)
-    await activity.ready
-    disk.fail(true)
-    await expect(disk.kv.batch(() => activity.upsertScanned(scanned()))).rejects.toThrow("disk")
-    expect(onIncoming).not.toHaveBeenCalled()
-    expect(activity.hasTxHash("0xaa")).toBe(false)
-    disk.fail(false)
-    await disk.kv.batch(() => activity.upsertScanned(scanned()))
-    expect(onIncoming).toHaveBeenCalledTimes(1)
-    expect(onIncoming.mock.calls[0][0]).toMatchObject({ id: "0xaa" })
   })
 })
 

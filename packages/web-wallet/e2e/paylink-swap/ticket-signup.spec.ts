@@ -6,6 +6,7 @@ import {
   continuePastPhoneSteps,
   forwardBrowserProblems,
   raceErrorModal,
+  bellEntries,
   readAccountStorage,
   FLOW_TIMEOUT,
 } from "../support/browser"
@@ -19,7 +20,6 @@ import { fundWalletBalance } from "../support/l1"
 import { walletBalance } from "../support/wallet"
 
 type StoredBurn = { recipient: string; phase: string; l2TxHash?: string; error?: string }
-type StoredRow = { title: string; pending?: boolean; dismissedAt?: number }
 
 // One onboarded creator funds a link; a visitor with no account takes its golden ticket. The tag
 // is reserved on the passkey and the wallet opens at once; Home then claims the link and funds the
@@ -152,13 +152,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
         return isIdentitySettled(visitor)
       }, CHAIN_POLL)
       .toBe(true)
-    const rows = await readAccountStorage<Record<string, StoredRow>>(
-      visitor,
-      "@obsidion/app-notifications/records",
-    )
-    const titles = Object.values(rows ?? {})
-      .filter((r) => !r.dismissedAt)
-      .map((r) => r.title)
+    const titles = (await bellEntries(visitor)).map((entry) => entry.title)
     expect(titles).toContain(`@${handle} is registered`)
     expect(titles.filter((t) => /withdraw/i.test(t))).toEqual([])
     await expect(hero).toHaveCount(0)

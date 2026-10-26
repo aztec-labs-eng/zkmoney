@@ -273,7 +273,7 @@ export function bridgeItemTime(item: BridgeActivityItem): number {
 }
 
 /**
- * The bridge row a notification asks to open. Producers lowercase the SIPA address; records keep
+ * The bridge row a notification asks to open. Its target lowercases the SIPA address; records keep
  * it checksummed. A reorg notice carries only the tx hash: the burn's or the claim's.
  */
 export function findBridgeItem(

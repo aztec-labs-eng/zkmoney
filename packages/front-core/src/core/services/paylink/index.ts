@@ -55,7 +55,6 @@ export type {
 } from "./PendingPaylinkMigrationStore"
 export {
   PendingPaylinkMigrationService,
-  PAYLINK_MIGRATION_PRODUCER_ID,
   paylinkReclaimableNotificationId,
 } from "./PendingPaylinkMigrationService"
 export type { PendingPaylinkMigrationServiceDeps } from "./PendingPaylinkMigrationService"

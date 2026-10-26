@@ -1002,6 +1002,11 @@ export class PaylinkService extends ServiceBase {
   private static readonly PAYLINK_NOTE_STORAGE_SLOT = 1n
 
   public async isPaylinkClaimed(params: PaylinkParams): Promise<boolean> {
+    return (await this.paylinkClaimBlock(params)) !== undefined
+  }
+
+  /** The L2 block whose transaction spent the link's escrow; undefined while it is unspent. */
+  public async paylinkClaimBlock(params: PaylinkParams): Promise<number | undefined> {
     assertLinkChain(params, await linkChainInfo(this.wallet))
     const contractAddress = await this.getContractAddress(params)
 
@@ -1018,7 +1023,7 @@ export class PaylinkService extends ServiceBase {
       [siloedNullifier],
     )
 
-    return leafIndex?.data !== undefined // true = claimed, false = available
+    return leafIndex?.data === undefined ? undefined : Number(leafIndex.l2BlockNumber)
   }
 
   /**

@@ -22,7 +22,7 @@ import {
 import { userFlowActive } from "../src/features/provingGate"
 import { recoverInterrupted } from "../src/features/operations/OperationsMount"
 import { getWithdrawalStore } from "../src/features/withdraw/withdrawGateway"
-import { operationEntry } from "../src/features/operations/operationEntries"
+import { operationText } from "../src/features/operations/operationEntries"
 
 const hash = `0x${"ab".repeat(32)}`
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -106,7 +106,7 @@ describe("runOperation", () => {
       await expect(failed).rejects.toThrow(refusal)
       const record = getOperationStore().get("op-h")
       expect(record).toMatchObject({ state: "failed", error: refusal })
-      const description = operationEntry(record!)?.description
+      const { description } = operationText(record!)
       expect(description).toMatch(/^\$1\. This transaction was not sent/)
       expect(description).toMatch(copy)
     },

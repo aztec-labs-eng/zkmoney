@@ -21,7 +21,7 @@ import type {
   ScannedTransferEvent,
   TransferEventSource,
 } from "@obsidion/sdk"
-import type { PaylinkTransaction } from "src/types"
+import type { PaylinkTransaction, Transaction } from "src/types"
 import type { Activity, RecoveredPaylink } from "../../../engine/activity"
 import type { KvStore } from "../../../engine/kv"
 import {
@@ -33,7 +33,10 @@ import { logger } from "src/utils/logger"
 const CURSOR_STORAGE_KEY = "@obsidion/paylink-rescan/cursor/v2"
 
 export interface PaylinkRescanDeps {
-  source: Pick<TransferEventSource, "headBlock" | "listIncoming" | "blockTimestampMs" | "anchorBlock">
+  source: Pick<
+    TransferEventSource,
+    "headBlock" | "listIncoming" | "blockTimestampMs" | "anchorBlock"
+  >
   /**
    * The store's own database, holding the block cursor per network and account. Absent, every pass
    * scans from `fromBlock`.
@@ -50,7 +53,7 @@ export interface PaylinkRescanDeps {
   signal?: AbortSignal
   paylinkService: Pick<
     PaylinkService,
-    "recoverPaylinkFromTransfer" | "isPaylinkClaimed" | "sync_note"
+    "recoverPaylinkFromTransfer" | "paylinkClaimBlock" | "sync_note"
   >
   /** The share URL the platform writes on a created row, so a rebuilt row opens the same way. */
   linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
@@ -109,7 +112,8 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     const params = await deps.paylinkService.recoverPaylinkFromTransfer(event, deps.masterSecret)
     if (deps.signal?.aborted) break
     if (!params) continue
-    const spent = await deps.paylinkService.isPaylinkClaimed(params)
+    const claimBlock = await deps.paylinkService.paylinkClaimBlock(params)
+    const spent = claimBlock !== undefined
     if (deps.signal?.aborted) break
     // A spent note is nullified: its windows no longer matter and can no longer be read.
     let note
@@ -125,6 +129,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     }
     const outcome = spent ? spentOutcome(event, payout) : undefined
     const timestamp = await blockTime(deps, event.blockNumber)
+    const claimedAt = outcome === "claimed" ? await blockTime(deps, claimBlock!) : undefined
     if (deps.signal?.aborted) break
     const paylink = await deps.linkFor(params)
     if (deps.signal?.aborted) break
@@ -146,7 +151,10 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       untilClaimable: note?.claimableUntil,
       refundableUntil: note?.refundableUntil,
       memo: event.memo,
-      ...(outcome === "claimed" ? { isClaimed: true } : {}),
+      // A payout to this account on a claim: this account claimed it.
+      ...(outcome === "claimed"
+        ? { isClaimed: true, claimedAt, claimedBy: payout ? ("self" as const) : ("chain" as const) }
+        : {}),
       ...(outcome === "refunded" ? { isRefunded: true, refundTxHash: payout!.txHash } : {}),
     }
     writes.push(() => {
@@ -193,7 +201,10 @@ function spentOutcome(
   return forwarded ? "claimed" : "refunded"
 }
 
-/** Settles an existing PAY row against its escrow's payout; a refund flips a row that read claimed. */
+/**
+ * Settles an existing PAY row against its escrow's payout: a refund flips a row that read claimed,
+ * and a claim marks one that read claimed by another as this account's.
+ */
 async function settlePayout(
   deps: PaylinkRescanDeps,
   funding: ScannedTransferEvent,
@@ -202,17 +213,17 @@ async function settlePayout(
   const outcome = spentOutcome(funding, payout)
   const txHash = funding.txHash.toLowerCase()
   const writePayoutRow = await writePayout(deps, funding, payout, outcome)
+  const at = await blockTime(deps, payout.blockNumber)
+  const epoch = deps.store.byHash(funding.txHash)?.reorgEpoch
+  const pay = (tx: Transaction) =>
+    tx.action === PaylinkActionEnum.PAY &&
+    tx.txHash?.toLowerCase() === txHash &&
+    !(tx as PaylinkTransaction).isRefunded &&
+    !(tx as PaylinkTransaction).isMigrated
   return () => {
-    if (outcome === "refunded") {
-      deps.store.apply(
-        (tx) =>
-          tx.action === PaylinkActionEnum.PAY &&
-          tx.txHash?.toLowerCase() === txHash &&
-          !(tx as PaylinkTransaction).isRefunded &&
-          !(tx as PaylinkTransaction).isMigrated,
-        { type: "refunded", refundTxHash: payout.txHash },
-      )
-    }
+    if (outcome === "refunded")
+      deps.store.apply(pay, { type: "refunded", refundTxHash: payout.txHash })
+    else deps.store.apply(pay, { type: "claimed", at, epoch, refundInFlight: false, by: "self" })
     writePayoutRow()
   }
 }
