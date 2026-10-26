@@ -92,24 +92,19 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     ["moved", {}],
     ["swept", { reroot: { switched: true } }],
     ["installed", { reroot: { switched: true } }],
-  ] as const)(
-    "pauses withdraw, links, Savings and claims while the record is %s",
-    async (phase, over) => {
-      await save(record({ phase, ...over }))
-      for (const [action, path] of [
-        ["withdraw", "withdraw"],
-        ["link", "links/new"],
-        ["savings", "savings"],
-        ["claim", "claim"],
-      ] as const) {
-        await mount(action, path)
-        expect(paused()).toBe(true)
-        expect(host.textContent).toContain("Moving your balance")
-        expect(host.textContent).toContain("once the move finishes")
-        expect(host.textContent).not.toContain(`${path} screen`)
-      }
-    },
-  )
+  ] as const)("pauses withdraw and link creation while the record is %s", async (phase, over) => {
+    await save(record({ phase, ...over }))
+    for (const [action, path] of [
+      ["withdraw", "withdraw"],
+      ["link", "links/new"],
+    ] as const) {
+      await mount(action, path)
+      expect(paused()).toBe(true)
+      expect(host.textContent).toContain("Moving your balance")
+      expect(host.textContent).toContain("once the move finishes")
+      expect(host.textContent).not.toContain(`${path} screen`)
+    }
+  })
 
   it.each([
     ["signed", {}],

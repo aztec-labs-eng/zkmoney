@@ -545,9 +545,9 @@ export function moveProgress(
 }
 
 /**
- * Whether the move may spend now: from the re-root's switch to the end of the move. Its chunks pay
- * with the one-key account's subscription note, as every sponsored send of the account does. A
- * move parked for the user sends nothing until it is retried.
+ * Whether the balance move can be spending now: from the re-root's switch until the move ends. Its
+ * chunks pay with the one-key account's subscription note, the same note the two-key account's
+ * sponsored sends pay with. A move parked at `attention` sends nothing until the user retries it.
  */
 export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroot">): boolean {
   switch (record.phase) {

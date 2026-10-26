@@ -205,7 +205,6 @@ function shareLink(url: string, text: string): void {
 export function ActivityDetailHost({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const guard = useActionGuard()
-  // A refund spends through the sponsor like a send, so it waits for a backup passkey's move too.
   const pauseForMove = useBalanceMovingPause()
   const { tokenService } = useAssetContext()
   const { obsidionWallet } = useAztecContext()

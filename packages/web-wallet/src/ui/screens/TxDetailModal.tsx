@@ -99,7 +99,6 @@ export function TxDetailModal({
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
   const linkTabLine = useTabLine(row.paylinkRow?.operationId)
-  // A refund spends through the sponsor like a send, so it waits for a backup passkey's move too.
   const pauseForMove = useBalanceMovingPause()
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null

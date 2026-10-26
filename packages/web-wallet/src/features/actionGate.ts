@@ -72,7 +72,10 @@ export interface ActionState {
   moving: boolean
 }
 
-/** What each action needs besides the upgrade; `sponsor` spends through the sponsored rail's note. */
+/**
+ * What each action needs besides the upgrade. `sponsor`: the action pays with the subscription note,
+ * so it waits while a backup passkey rotation's balance move spends that note.
+ */
 const NEEDS: Record<WalletAction, { name?: true; claim?: true; rail?: true; sponsor?: true }> = {
   send: { name: true, claim: true, rail: true, sponsor: true },
   withdraw: { name: true, claim: true, rail: true, sponsor: true },
