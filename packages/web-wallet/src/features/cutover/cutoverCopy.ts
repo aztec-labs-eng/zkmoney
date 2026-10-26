@@ -64,6 +64,8 @@ export const workingCopy = {
 /** Figma 389:31309, 409:34464, 409:34205, 423:2188. */
 export const upgradingCopy = {
   title: "Upgrading...",
+  /** Behind the ring's info mark (Figma 409:34205). */
+  tip: "This usually takes 5 minutes, up to 10 depending on your device.",
   body: "Moving your funds to a better zk.money",
   moving: "Moving",
   steps: ["Update your account", "Withdraw from old wallet", "Deposit to new wallet"],

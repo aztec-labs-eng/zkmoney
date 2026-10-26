@@ -201,13 +201,14 @@ export function UpgradePreparing(props: {
   onStay: () => void
   onLeave: () => void
 }) {
-  const { percent, caption } = props.ring
+  const { percent } = props.ring
   return (
     <ProgressScreen
       account={account()}
       testId="cutover-upgrading"
       percent={percent}
-      caption={caption}
+      tip={upgradingCopy.tip}
+      spin
       title={upgradingCopy.title}
       body={props.updateOnly ? upgradingCopy.updateBody : upgradingCopy.body}
       banner={{ tone: "warn", ...upgradingCopy.keepOpen }}
@@ -241,7 +242,7 @@ export function UpgradeMoving(props: {
   waitReason?: string
   updateOnly?: boolean
 }) {
-  const { percent, caption } = props.ring
+  const { percent } = props.ring
   const elapsed = useElapsed(true)
   const longer = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   return (
@@ -249,7 +250,9 @@ export function UpgradeMoving(props: {
       account={account()}
       testId="cutover-upgrading"
       percent={percent}
-      caption={longer ? upgradingCopy.longerRing : caption}
+      caption={longer ? upgradingCopy.longerRing : undefined}
+      tip={upgradingCopy.tip}
+      spin
       title={upgradingCopy.title}
       body={
         props.waitReason ??

@@ -32,6 +32,8 @@ export function ProgressScreen({
   account,
   percent,
   caption,
+  tip,
+  spin,
   title,
   body,
   banner,
@@ -47,6 +49,10 @@ export function ProgressScreen({
   /** The ring; absent for a stopped run, which shows a warning badge instead. */
   percent?: number
   caption?: string
+  /** What the wait usually takes, behind the ring's info mark. */
+  tip?: string
+  /** The ring turns as a spinner. */
+  spin?: boolean
   title: string
   body: string
   banner?: ProgressBanner
@@ -94,7 +100,7 @@ export function ProgressScreen({
         {percent === undefined ? (
           <Badge icon="alert-triangle" tone="warn" />
         ) : (
-          <ProgressRing percent={percent} caption={caption} />
+          <ProgressRing percent={percent} caption={caption} tip={tip} spin={spin} />
         )}
         <div className="ww-cutover__intro">
           <Title>{title}</Title>
