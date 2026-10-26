@@ -304,13 +304,19 @@ function session(o: {
     return TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
   }
   // The account's payment link escrows on a frozen source, found as v5's `sourceFrozenEscrows` finds
-  // them. The funding events end at the freeze, so a session finds them once per set of hints.
+  // them. The funding events end at the freeze, so a session finds them once for each set of hints,
+  // keyed by every field a hint carries.
   const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows) => {
     const hints = await creatorLinksFromRows((await paylinkRows()) as Transaction[])
     const key = [
       tuple.portal.toLowerCase(),
       ...hints
-        .map((link) => [link.secret, link.fallbackKeyHash, link.classId].map(String).join(":"))
+        .map((link) =>
+          Object.entries(link)
+            .map(([field, value]) => `${field}=${String(value)}`)
+            .sort()
+            .join(","),
+        )
         .sort(),
     ].join("|")
     return memo(discovered, key, async () => {
