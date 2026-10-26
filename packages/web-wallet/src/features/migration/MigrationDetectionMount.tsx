@@ -1887,8 +1887,8 @@ export function MigrationDetectionMount() {
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
   // While the check runs, 1 Choose stands in, its figures loading, once funds to move are likely:
-  // before the probe answers, from a stale L1 record or what the last answered check here offered;
-  // after, from what the probe found.
+  // before the probe answers, from what the last answered check here offered, else a stale L1
+  // record; after, from what the probe found.
   const expected =
     state === "checking" &&
     !manifestUnread &&
@@ -1896,7 +1896,7 @@ export function MigrationDetectionMount() {
     lock.state === "pending" &&
     (probed
       ? metadataFlow && residuals.some((r) => movableState(r) !== false)
-      : recordStale || upgradeMovedFunds(obsidionAccount.getAddress().toString()))
+      : upgradeMovedFunds(obsidionAccount.getAddress().toString()) ?? recordStale)
   const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
   if ((choose || expected) && !withdrawing && !actionAsked) {
     return (

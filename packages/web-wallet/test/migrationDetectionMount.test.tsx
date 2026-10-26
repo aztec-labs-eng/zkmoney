@@ -3796,6 +3796,24 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
+    it("leaves Home up behind a stale record once a check here offered only the record update", async () => {
+      h.recordStale.mockResolvedValue(true)
+      withTokenService()
+      h.metadataSession.mockResolvedValue({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: { needsMigration: async () => true, consentApprovals: async () => 1 },
+      })
+      h.probe.mockResolvedValue({ ...found, historic: [], residuals: [] })
+      await render({ request: false })
+      expect(upgradeStatus().state).toBe("offered")
+      expect(choose()).toBeNull()
+
+      await reboot()
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
     it("leaves Home up from boot with no check answered before", async () => {
       await record(10n ** 18n)
 
