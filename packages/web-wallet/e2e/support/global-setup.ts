@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { warpChainTo } from "./chain"
 import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { startCoverageCollector } from "@obsidion/e2e-harness/coverage-collector"
 
 const RELAYER_BIN = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -56,10 +57,23 @@ async function waitForRelayer(timeoutMs = 20 * 60 * 1000): Promise<void> {
  * has been up. A fresh sandbox (CI) is already there, so this is a no-op.
  */
 export default async function globalSetup() {
+  const teardown = recordCoverage()
   if (sharedStack()) {
     await fixtureRequest("health")
-    return
+    return teardown
   }
   await warpChainTo(Math.floor(Date.now() / 1000))
   await waitForRelayer()
+  return teardown
+}
+
+/** The runner process outlives every test, so the collector runs here and writes on teardown. */
+function recordCoverage() {
+  const port = Number(process.env.E2E_COVERAGE_PORT)
+  const dir = process.env.E2E_REPORT_DIR
+  if (!port || !dir) return undefined
+  const collector = startCoverageCollector(port)
+  return async () => {
+    writeFileSync(`${dir}/coverage.json`, JSON.stringify(await collector.stop()))
+  }
 }

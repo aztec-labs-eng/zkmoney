@@ -571,6 +571,9 @@ importers:
 
   packages/e2e-harness:
     devDependencies:
+      '@jridgewell/trace-mapping':
+        specifier: ^0.3.31
+        version: 0.3.31
       '@types/node':
         specifier: ^18.19.83
         version: 18.19.130

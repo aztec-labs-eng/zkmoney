@@ -85,6 +85,28 @@ A regression the PR tier misses appears in the next `full` run on the target bra
 
 Ownership: the authors that the issue comment mentions own the triage. Proposed recovery target: fix or revert within one working day.
 
+## Coverage map
+
+The PR tier selects web E2E suites by the specs a diff changes. A change to product code selects no suite of its own. The coverage map records which source files each suite executes, so a later selector can follow product changes to the suites that run them. Nobody edits the map by hand.
+
+The nightly run sets `coverage`. With it:
+
+1. The shared-stack build emits hidden source maps (`E2E_COVERAGE=1` in `vite.config.ts`).
+2. The harness gives each lane's Chromium its own debugging port. `global-setup.ts` attaches `coverage-collector.ts` to it as a second CDP client, so specs need no fixture. The collector follows every page, frame and worker. It takes V8 function coverage every second and whenever a frame starts loading, because a navigation discards the old document's coverage.
+3. After the run, `coverage-map.mjs capture` resolves the executed bytes through the bundle's maps, and through a workspace package's own `dist` maps, to repository source files.
+4. The `E2E coverage map` job merges the captures into the branch's previous map and uploads it as `e2e-coverage-map-<branch>` for 30 days. The job is outside `gate`.
+
+Each suite entry records its files, the commit and the capture time. A passed suite replaces its entry. A failed suite stops at its first failure, so its capture only adds files to the old entry, and the entry keeps its old commit. A suite with no capture keeps its old entry. `lastRun` records what each suite did in the latest run.
+
+The map does not cover:
+
+- the three SDK relayer suites, which run in Node;
+- the migration suite, which runs outside the shared harness;
+- backend services and other code that runs outside the browser;
+- code that runs in the last second before a target closes.
+
+A selector must treat those as unknown and fail open. It must not skip a suite on the map alone until a shadow comparison against full runs has measured its misses.
+
 ## Decisions for David
 
 These choices change what protects `next`. Each has a recommendation, and the stack implements that recommendation.
@@ -105,6 +127,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | 1 | Add the `pr`/`full` tier, smoke matrix, changed-suite selection, `ci-full` label, `merge_group` trigger and this document. | Push and dispatch runs keep the complete inventory. |
 | 2 | Add the nightly full run on `next` and `v6` without the Noir package store, and the `ci-full-red` issue. | It adds coverage and reporting. It removes nothing. |
 | 3 | Run only the settlement metadata-migration mode on the PR tier, and apply the full-tier fallback to the whole tier. | Push, nightly and dispatch runs keep every mode. |
+| 4 | Record the coverage map on the nightly run. | It only measures. No run selects suites from it yet. |
 
 Throwaway PRs on top of the stack measure each diff class against the baseline above. The [results](#measured-impact) section records them.
 

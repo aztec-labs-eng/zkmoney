@@ -70,7 +70,13 @@ export default defineConfig({
       // --disable-dev-shm-usage: WASM proving churns a large heap; the default
       // /dev/shm is too small in headless/container runs and the tab crashes
       // ("target closed") — route shared memory to /tmp instead.
-      args: ["--disable-dev-shm-usage"],
+      // E2E_COVERAGE_PORT opens the port global-setup.ts records coverage through.
+      args: [
+        "--disable-dev-shm-usage",
+        ...(process.env.E2E_COVERAGE_PORT
+          ? [`--remote-debugging-port=${process.env.E2E_COVERAGE_PORT}`]
+          : []),
+      ],
       slowMo: SLOW_MO,
     },
   },

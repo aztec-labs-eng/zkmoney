@@ -1,7 +1,7 @@
 name: CI — Nightly full run
 
 # Runs ci.yml's full tier on each long-lived branch every night, compiling every Noir contract from
-# source (docs/ci-test-tiers.md#missed-regressions). A schedule only fires on the default branch, so
+# source (docs/ci-test-tiers.md#missed-regressions) and recording the web E2E coverage map. A schedule only fires on the default branch, so
 # this workflow dispatches the others. ci.yml reports a red result through the `ci-full-red` issue.
 
 on:
@@ -26,9 +26,9 @@ jobs:
             for (const ref of ['next', 'v6']) {
               try {
                 await github.rest.actions.createWorkflowDispatch({
-                  owner, repo, workflow_id: 'ci.yml', ref, inputs: { tier: 'full', cold: 'true' },
+                  owner, repo, workflow_id: 'ci.yml', ref, inputs: { tier: 'full', cold: 'true', coverage: 'true' },
                 });
-                core.info(`Dispatched a cold full run on ${ref}`);
+                core.info(`Dispatched a cold full run with coverage on ${ref}`);
               } catch (error) {
                 // A branch whose ci.yml predates the tier inputs rejects them; its default is full.
                 if (error.status !== 422) throw error;

@@ -24,6 +24,10 @@
     "./proven": {
       "types": "./dist/proven.d.ts",
       "import": "./dist/proven.js"
+    },
+    "./coverage-collector": {
+      "types": "./dist/coverage-collector.d.ts",
+      "import": "./dist/coverage-collector.js"
     }
   },
   "scripts": {
@@ -35,6 +39,7 @@
     "shared": "tsx src/run.mts"
   },
   "devDependencies": {
+    "@jridgewell/trace-mapping": "^0.3.31",
     "@types/node": "^18.19.83",
     "tsx": "^4.21.0",
     "typescript": "5.7.3"

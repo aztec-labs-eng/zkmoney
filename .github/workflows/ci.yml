@@ -25,6 +25,10 @@ on:
         description: "Compile every Noir contract without the package store (the nightly run)"
         type: boolean
         default: false
+      coverage:
+        description: "Record which source files each web E2E suite executes (the nightly run)"
+        type: boolean
+        default: false
   # Inert until a merge queue is enabled on a branch; a queued merge then runs the full tier.
   merge_group:
 
@@ -156,8 +160,56 @@ jobs:
       plan: ${{ needs.plan.outputs.json }}
       tier: ${{ needs.plan.outputs.tier }}
       cold: ${{ inputs.cold == true }}
+      coverage: ${{ inputs.coverage == true }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+
+  # Folds each shard's coverage capture into the branch's suite map (docs/ci-test-tiers.md#coverage-map).
+  # Outside `gate`: the map is a measurement, so a failure here never reddens the run.
+  e2e-coverage-map:
+    name: E2E coverage map
+    needs: sandbox-tests
+    if: always() && inputs.coverage == true && contains(fromJSON('["success", "failure"]'), needs.sandbox-tests.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: packages/e2e-harness/src
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: e2e-coverage-capture-*
+          path: ${{ runner.temp }}/captures
+
+      - name: Merge captures into the previous map
+        id: map
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          name="e2e-coverage-map-${BRANCH//\//-}"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          url=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" \
+            --jq '[.artifacts[] | select(.expired | not)][0].archive_download_url // empty')
+          if [ -n "$url" ]; then
+            gh api "$url" > "$RUNNER_TEMP/previous.zip"
+            unzip -o -q "$RUNNER_TEMP/previous.zip" -d "$RUNNER_TEMP/previous"
+          fi
+          mkdir -p map
+          node packages/e2e-harness/src/coverage-map.mjs merge \
+            --previous "$RUNNER_TEMP/previous/e2e-coverage-map.json" \
+            --commit "$GITHUB_SHA" --branch "$BRANCH" --out map/e2e-coverage-map.json \
+            $(find "$RUNNER_TEMP/captures" -name coverage-capture.json)
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.map.outputs.name }}
+          path: map/e2e-coverage-map.json
+          retention-days: 30
 
   # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────
   # Guarded to pull_request — applying is deploy-infra.yml, and routing an apply through the gate

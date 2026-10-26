@@ -68,6 +68,10 @@ export class SuiteRunner {
           E2E_L1_RECIPIENT: fixture.recipient,
           E2E_PXE_DIRECTORY: resolve(this.config.resultsDir, "state", suite.id, "pxe"),
           E2E_REPORT_DIR: report,
+          // Lanes share a runner, so each Chromium needs its own debugging port.
+          ...(this.config.childEnv.E2E_COVERAGE === "1" && suite.runner === "playwright"
+            ? { E2E_COVERAGE_PORT: String(9300 + (lane ?? 0)) }
+            : {}),
         },
         timeouts.suite,
       )

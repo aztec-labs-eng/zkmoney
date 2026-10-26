@@ -192,7 +192,11 @@ export default defineConfig(({ mode }) => {
       "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
       "__BUILD_COMMIT__": JSON.stringify(resolveBuildCommit(env)),
     },
-    ...(buildTarget ? { build: { target: buildTarget } } : {}),
+    build: {
+      ...(buildTarget ? { target: buildTarget } : {}),
+      // The measured suite map resolves executed bundle bytes to source files through these maps.
+      ...(process.env.E2E_COVERAGE === "1" ? { sourcemap: "hidden" as const } : {}),
+    },
     plugins: [
       webPasskeyBuildPlugin(env),
       metricsBuildPlugin("wallet"),
