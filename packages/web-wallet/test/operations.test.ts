@@ -5,8 +5,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { TxInFlightError, trackSubmission } from "@obsidion/front-core"
+import { TRANSACTIONS_STORAGE_KEY, TxInFlightError, trackSubmission } from "@obsidion/front-core"
 import { getActivity } from "../src/platform/storage/activity"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { testWalletDbs } from "./support/fakeWalletDb"
 import {
   currentOperation,
@@ -428,6 +429,33 @@ describe("recoverInterrupted", () => {
     await recoverInterrupted(activeSince, now)
     expect(ops.get("rep2")).toMatchObject({ state: "sent", txHash: hash })
     expect(row()?.status).toBe("pending")
+  })
+
+  it("sends, not fails, a local operation whose legacy row holds the hash, once a failed import lands", async () => {
+    const token = { address: "0x1", name: "DAI", symbol: "DAI", decimals: 18, logo: "", price: 1 }
+    const legacy = {
+      operationId: "imported",
+      action: "send",
+      token: { ...token, amount: 1 },
+      amountAtomic: "1",
+      timestamp: 1,
+      status: "pending",
+      txHash: hash,
+    }
+    await walletStorage.commitItem(`obsidion.${TRANSACTIONS_STORAGE_KEY}`, JSON.stringify([legacy]))
+    let failed = false
+    testWalletDbs().onApply = (_version, ops) => {
+      if (failed || !ops.some(([key]) => key.endsWith("acct/meta/activity"))) return
+      failed = true
+      throw new Error("disk full")
+    }
+    const ops = getOperationStore()
+    await ops.begin({ operationId: "imported", flow: "send", summary: "$1", scope: null }, 1)
+    await ops.markProving("imported")
+    ops.release("imported")
+    await recoverInterrupted(activeSince, now)
+    expect(failed).toBe(true)
+    expect(ops.get("imported")).toMatchObject({ state: "sent", txHash: hash })
   })
 
   it("sends an operation begun the moment this tab became active whose flow's record holds the hash", async () => {
