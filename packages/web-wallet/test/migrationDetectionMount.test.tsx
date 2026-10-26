@@ -642,7 +642,8 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
     expect(notes.store.get("migration:run")).toBeNull()
   })
 
-  it("shows a resumed registration run as the account's update, though old funds are still quoted", async () => {
+  /** A registration run stopped at `phase`, while an old version's funds are still being quoted. */
+  const stoppedWhileQuoting = (phase: string) => {
     const old: HistoricResidualSummary = {
       ...incomplete,
       tuple: { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) } as never,
@@ -650,7 +651,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       incomplete: false,
       balance: 10n ** 17n,
     }
-    snapshot = registration({ phase: "needsAttention", bootstrapTx: undefined, error: "x" })
+    snapshot = registration({ phase, bootstrapTx: undefined, error: "x" })
     saved(snapshot)
     h.metadataSession.mockResolvedValue({
       controller: {
@@ -676,6 +677,10 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
     h.runMetadata.mockImplementation(async (_c, opts: RunOptions & { prepareOnly?: boolean }) =>
       opts.prepareOnly ? { ...snapshot, phase: "broadcasting" } : untilAborted(opts.signal),
     )
+  }
+
+  it("shows a resumed registration run as the account's update, though old funds are still quoted", async () => {
+    stoppedWhileQuoting("needsAttention")
     try {
       await render({ request: false })
       expect(upgradeStatus().state).toBe("stopped")
@@ -683,6 +688,19 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
 
       expect(upgradingSteps()).toBe(1)
       expect(movingHeader()).toBe(false)
+    } finally {
+      h.runMetadata.mockReset()
+    }
+  })
+
+  it("asks a resumed Sign for the account's update alone, as starting it queues, though old funds are still quoted", async () => {
+    stoppedWhileQuoting("needsApproval")
+    try {
+      await render({ request: false })
+      await act(async () => button("Start again")!.click())
+      expect(figuresCard("cutover-move-funds")).toBe(false)
+      await act(async () => upgradeButton()!.click())
+      expect(upgradingSteps()).toBe(1)
     } finally {
       h.runMetadata.mockReset()
     }

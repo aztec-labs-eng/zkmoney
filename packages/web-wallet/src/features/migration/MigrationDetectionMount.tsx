@@ -1030,6 +1030,8 @@ export function MigrationDetectionMount() {
       : source
       ? [source]
       : []
+  // Starting now queues only this version's run, which moves nothing.
+  const queuesUpdateOnly = metadataFlow && registers && upgradeSources.length === 1 && !oldRunGoesOn
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
   const singleSummary: MetadataMigrationSummary | undefined =
     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
@@ -1452,8 +1454,7 @@ export function MigrationDetectionMount() {
     grantApproval()
     setFlowRun(metadataFlow)
     setUpdatesAccount(registers || updateFollowed)
-    // What the run queues: this version's run alone moves nothing.
-    setStartedUpdateOnly(metadataFlow && registers && upgradeSources.length === 1 && !oldRunGoesOn)
+    setStartedUpdateOnly(queuesUpdateOnly)
     setSignOpen(false)
     setErrorClosed(false)
     setUpgradeCount(undefined)
@@ -1799,7 +1800,7 @@ export function MigrationDetectionMount() {
           : { approved: 0, total: summary?.approvals ?? 1 }
       }
       disabled={busy || figurePending || sourceFollowed || !networkReady}
-      updateOnly={updateOnly}
+      updateOnly={queuesUpdateOnly}
       onSign={() => {
         setRequested(false)
         void onMigrate()
