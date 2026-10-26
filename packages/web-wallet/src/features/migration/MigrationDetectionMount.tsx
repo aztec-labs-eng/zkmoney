@@ -1839,11 +1839,13 @@ export function MigrationDetectionMount() {
   // on request. An action's request keeps its own sheet.
   // While the check runs, 1 Choose stands in, its figures loading, once funds to move are likely:
   // before the probe answers, from what the last answered check here offered; after, from what it found.
+  // It steps aside for a dialog the user asks for, and for a run already started.
   const expected =
     state === "checking" &&
     !manifestUnread &&
+    !requested &&
     !!obsidionAccount &&
-    lock.state === "pending" &&
+    lock.state !== "held" &&
     (probed
       ? metadataFlow && residuals.some((r) => movableState(r) !== false)
       : upgradeMovedFunds(obsidionAccount.getAddress().toString()))
