@@ -17,11 +17,16 @@ export default defineConfig({
       ...configDefaults.exclude,
       // Never run in CI before the suffix existed, so not known green. Promote after one green run.
       "test/handshake/nonInteractiveHandshake.sandbox.test.ts",
+      "test/migration/portalMigration.sandbox.test.ts",
+      "test/oxide/registrationByDeposit.e2e.sandbox.test.ts",
+      "test/sandbox/teeSignerApproval.sandbox.test.ts",
       "scripts/getPXEAndNodeData.sandbox.test.ts",
       "scripts/tokenDecimals.sandbox.test.ts",
       // Its first sandbox run loses the initial L1→L2 deposit before store_deposit; keep the
       // environment classification, but do not make an unrelated CI cleanup claim it is green.
       "test/oxide/goldenTicketRegistration.sandbox.test.ts",
+      // Does not compile: `record` is declared twice.
+      "test/oxide/registrationByDepositThroughRelayer.live.test.ts",
     ],
     hookTimeout: 9999999,
     testTimeout: 9999999,
@@ -29,7 +34,7 @@ export default defineConfig({
     poolOptions: { forks: { singleFork: true } },
     fileParallelism: false,
     sequence: { sequencer: DurationShardSequencer },
-    server: { deps: { inline: [/@aztec-labs\/accounts/] } },
+    server: { deps: { inline: [/@aztec\/accounts/] } },
     onConsoleLog() {
       return process.env.HIDE_CONSOLE_LOGS !== "true"
     },

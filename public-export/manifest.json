@@ -18,7 +18,6 @@
     "@obsidion/contracts",
     "@obsidion/core",
     "@obsidion/front-core",
-    "@obsidion/generation-v5",
     "@obsidion/metrics-policy",
     "@obsidion/oxide-build",
     "@obsidion/passkey-web",
@@ -28,7 +27,7 @@
     "@obsidion/web-wallet"
   ],
   "excludedTestDependencies": {
-    "@obsidion/front-core": ["@obsidion/e2e-harness", "@oxide/migration-lib"],
+    "@obsidion/front-core": ["@obsidion/e2e-harness"],
     "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness"],
     "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/zkmoney-api"]
   },
@@ -46,7 +45,6 @@
     "@oxide/noir-contracts.js",
     "@oxide/oxide-client",
     "@oxide/oxide-lib",
-    "@oxide/oxide-lib-tee",
     "@oxide/oxide-relayer",
     "@oxide/refund-proof",
     "@oxide/resolver-lib",

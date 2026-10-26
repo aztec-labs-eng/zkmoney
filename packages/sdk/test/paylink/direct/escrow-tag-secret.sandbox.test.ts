@@ -19,14 +19,14 @@
  */
 
 import { beforeAll, it, describe, expect } from "vitest"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
-import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
-import { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
-import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
-import { Point } from "@aztec-labs/foundation/curves/grumpkin"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { ContractArtifact } from "@aztec/aztec.js/abi"
+import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import { Point } from "@aztec/foundation/curves/grumpkin"
 
 import { SENDER_ACCOUNT_INDEX } from "../../utils/index.js"
 import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
@@ -115,7 +115,6 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
     const reader = await ObsidionWalletTest.create(node, { dataDirectory: "pxe-tagprobe" })
     await reader.pxe.registerContractClass(tokenArtifact)
     await reader.pxe.registerContract((await node.getContract(tokenAddress))!)
-    await TokenService.ensureImmutablesStored(reader, contractService, tokenAddress)
     await registerPaylinkContractWithKeys({
       wallet: reader,
       instance: escrow,

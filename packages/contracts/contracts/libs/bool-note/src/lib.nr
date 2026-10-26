@@ -1,4 +1,4 @@
-use aztec::{
+use dep::aztec::{
     macros::notes::note, oracle::random::random, 
     protocol_types::{
       address::AztecAddress,

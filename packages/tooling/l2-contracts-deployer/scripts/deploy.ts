@@ -1,5 +1,5 @@
 /**
- * CLI for the contract deployment at src/deploy.ts (built on @aztec-labs/aztec/deploy).
+ * CLI for the contract deployment at src/deploy.ts (built on @aztec/aztec/deploy).
  *
  * Usage:
  *   pnpm run:deploy -n testnet --version 0.0.3
@@ -41,7 +41,7 @@
  */
 
 import { parseArgs } from "node:util"
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { deployContracts } from "../src/deploy.js"
 import { Network } from "@obsidion/sdk"
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"

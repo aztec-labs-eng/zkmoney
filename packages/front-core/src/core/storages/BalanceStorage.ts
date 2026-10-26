@@ -18,8 +18,6 @@ export interface BalanceRecord {
   anchorBlock?: number
   /** Wall-clock ms of the write; lets a session tell a live read from a cache-hydrated row. */
   updatedAt?: number
-  /** Wall-clock ms the read resolved; a Savings claim stored after it is missing from `balance`. */
-  readAt?: number
 }
 
 export const balanceScope = (network: string | undefined, accountCompleteAddress: string) =>
@@ -128,7 +126,7 @@ export class BalanceStorage {
     token: string,
     balance: bigint,
     anchorBlock?: number,
-    opts?: { strict?: boolean; readAt?: number },
+    opts?: { strict?: boolean },
   ): Promise<boolean> {
     await this.load()
     const key = recordKey(scope, token)
@@ -141,7 +139,6 @@ export class BalanceStorage {
     ) {
       return false
     }
-    const now = Date.now()
     await this.store.setRecord(
       key,
       {
@@ -149,10 +146,9 @@ export class BalanceStorage {
         tokenAddress: token,
         balance: balance.toString(),
         anchorBlock,
-        updatedAt: now,
-        readAt: opts?.readAt ?? now,
+        updatedAt: Date.now(),
       },
-      { strict: opts?.strict },
+      opts,
     )
     return true
   }

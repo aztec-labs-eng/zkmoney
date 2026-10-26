@@ -171,23 +171,6 @@ describe("POST /events with the proxy's geography header", () => {
     })
   })
 
-  it("gives the backup passkey events geography, and keeps their id out of the export", async () => {
-    for (const event of ["backup_passkey_add", "backup_passkey_sign_in"]) {
-      query.mockClear()
-      const props = {
-        outcome: "succeeded",
-        provider: "other",
-        aaguid: "11111111-2222-3333-4444-555555555555",
-      }
-      await post({ event, ...wallet, props }, "US-CA")
-      expect(stored()).toEqual({ ...props, ...US_CA })
-    }
-    for (const sent of await exported()) {
-      expect(sent.properties).toMatchObject({ outcome: "succeeded", provider: "other", ...US_CA })
-      expect(sent.properties).not.toHaveProperty("aaguid")
-    }
-  })
-
   it("stores a country alone, and nothing without a valid header", async () => {
     await post({ event: "pxe_boot_completed", ...wallet }, "GB")
     expect(geoOf(stored())).toEqual({ geo_country: "GB" })

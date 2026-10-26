@@ -52,11 +52,7 @@ const stripShebang = (): Plugin => ({
 export default defineConfig({
   base: "./",
   optimizeDeps: {
-    exclude: [
-      "@aztec-foundation/bb.js",
-      "@aztec-foundation/noir-acvm_js",
-      "@aztec-foundation/noir-noirc_abi",
-    ],
+    exclude: ["@aztec/bb.js", "@aztec/noir-acvm_js", "@aztec/noir-noirc_abi"],
   },
   plugins: [
     stripShebang(),

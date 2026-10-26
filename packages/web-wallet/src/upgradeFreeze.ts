@@ -14,6 +14,9 @@ export function freezesBuild(deps: Record<string, string | undefined>, dev: bool
 
 export const FREEZES = freezesBuild(dependencies, import.meta.env.DEV)
 
+/** The desktop app keeps its refund exits past the freeze and closes every other action instead. */
+export const KEEPS_EXITS = import.meta.env.VITE_DESKTOP_BUILD === "true"
+
 export function isFrozen(now = Date.now()): boolean {
   return now >= FREEZE_AT
 }

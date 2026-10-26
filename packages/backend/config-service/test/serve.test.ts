@@ -31,18 +31,6 @@ describe("config-service dev server", () => {
     expect(await res.json()).toEqual(doc)
   })
 
-  it("serves an immutable profile alias without changing its identity", async () => {
-    const doc = stagingDoc()
-    const alias = `${STAGING_PROFILE_ID}-history-0-0-1.json`
-    const dir = writeProfilesDir([doc])
-    writeFileSync(join(dir, alias), JSON.stringify(doc))
-    running = await listen(createConfigServiceApp({ profilesDir: dir }))
-
-    const res = await fetch(`${running.baseUrl}/profiles/${alias}`)
-    expect(res.status).toBe(200)
-    expect(await res.json()).toEqual(doc)
-  })
-
   it("refuses to boot on an invalid document", () => {
     const bad = stagingDoc()
     bad.shared.l1ChainId = 1

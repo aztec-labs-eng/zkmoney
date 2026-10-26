@@ -1,36 +1,46 @@
 /**
  * What moving funds to a new version costs, and what the new balance receives. The exit pays the
- * source executor's fee and the relayer tip on release; the arrival pays the new deployment's
- * deposit fee as the relayer sweeps it in. A deposit subsidy may credit part of it back, so the net is an estimate.
+ * relayer tip and the old portal's funding cut on release; the arrival pays the new deployment's
+ * deposit fee and funding cut as the relayer sweeps it in. A deposit subsidy may credit part of it
+ * back, so the net is an estimate.
  */
-import { formatUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { formatUnits, type Address } from "viem"
+import { DEFAULT_DECIMALS, quotedDepositFee, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { deploymentSipaRoute, withdrawalAmounts, type WithdrawalRecord } from "@obsidion/front-core"
-import { readDepositFee } from "@obsidion/sdk"
+import {
+  depositSipaImplementation,
+  implementationDepositFee,
+  withdrawalAmounts,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 
 /** The fee fields a migration's withdrawal record carries, base units as strings. */
 export type MigrationFeeFields = Required<
-  Pick<WithdrawalRecord, "relayerTip" | "arrivalFee" | "withdrawalFee">
+  Pick<WithdrawalRecord, "relayerTip" | "fpcFundingCut" | "arrivalFee">
 >
 
-/** Read off both deployments: the source executor's fee and the new deployment's deposit fee. */
+/** Read off both deployments: the old portal's cut, and the new one's deposit fee and cut. */
 export async function loadMigrationFee(
+  historic: OxideEnvTuple,
   current: OxideEnvTuple,
-  source: OxideEnvTuple,
 ): Promise<MigrationFeeFields> {
   const publicClient = l1PublicClient(getConfig())
-  const [arrivalFee, withdrawalFee] = await Promise.all([
-    readDepositFee(publicClient, deploymentSipaRoute(current)),
-    withdrawalExecutorFee(source),
+  const [exitCut, depositFee, arrivalCut] = await Promise.all([
+    fpcFundingCut(publicClient, requireTupleField(historic, "portal") as Address),
+    depositSipaImplementation(
+      publicClient,
+      requireTupleField(current, "sipaFactory") as Address,
+      requireTupleField(current, "portal") as Address,
+    ).then((implementation) => implementationDepositFee(publicClient, implementation)),
+    fpcFundingCut(publicClient, requireTupleField(current, "portal") as Address),
   ])
   return {
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-    withdrawalFee: withdrawalFee.toString(),
-    arrivalFee: arrivalFee.toString(),
+    fpcFundingCut: exitCut.toString(),
+    arrivalFee: quotedDepositFee(depositFee, arrivalCut).toString(),
   }
 }
 
@@ -45,7 +55,7 @@ export interface MigrationAmounts {
 
 /** Undefined while any fee is unknown: no figure beats a wrong one. */
 export function migrationAmounts(
-  record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "proverTip" | "tokenDecimals"> &
+  record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "proverTip"> &
     Partial<MigrationFeeFields>,
 ): MigrationAmounts | undefined {
   if (record.arrivalFee == null) return undefined
@@ -55,8 +65,8 @@ export function migrationAmounts(
   const netAtomic = exit.netAtomic > arrivalFee ? exit.netAtomic - arrivalFee : 0n
   return {
     exitFeeDisplay: exit.feeDisplay,
-    arrivalFeeDisplay: formatUnits(arrivalFee, record.tokenDecimals),
+    arrivalFeeDisplay: formatUnits(arrivalFee, DEFAULT_DECIMALS),
     netAtomic,
-    netDisplay: formatUnits(netAtomic, record.tokenDecimals),
+    netDisplay: formatUnits(netAtomic, DEFAULT_DECIMALS),
   }
 }

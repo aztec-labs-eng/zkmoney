@@ -10,9 +10,9 @@ export {
   PasswordFPCPaymentMethod,
   createNode,
 } from "@obsidion/sdk/backend"
-export { Fr } from "@aztec-labs/aztec.js/fields"
-export { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
-export { BlockNumber } from "@aztec-labs/foundation/branded-types"
+export { Fr } from "@aztec/aztec.js/fields"
+export { Gas, GasSettings } from "@aztec/stdlib/gas"
+export { BlockNumber } from "@aztec/foundation/branded-types"
 export { resolvePasswordFpc } from "./fpc/resolvePasswordFpc.js"
 export { JWKSyncService } from "./services/JWKSyncService.js"
 export { SyncStateStore } from "./services/SyncStateStore.js"

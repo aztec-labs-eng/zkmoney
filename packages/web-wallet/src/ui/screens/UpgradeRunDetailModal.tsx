@@ -1,7 +1,7 @@
 /**
  * One upgrade as one sheet: what reaches the balance, then a row per batch with its figure and
  * where it is. A row opens the batch's deposit, where its recovery lives, or the batch itself
- * before its deposit is funded.
+ * before its deposit is seen.
  */
 import { Fragment } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -9,13 +9,9 @@ import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import {
   legDeposit,
-  upgradeLegValue,
-  upgradeRunValue,
-  type UpgradePricing,
+  upgradeBatchFigure,
   type UpgradeLeg,
   type UpgradeRun,
-  type SIPADepositRecord,
-  type UpgradeBatchItem,
 } from "@obsidion/front-core"
 import { whenLabel } from "../detailRows"
 import { usdFigure } from "../format"
@@ -33,24 +29,15 @@ export function legStatus(leg: UpgradeLeg): { label: string; badge: StatusBadgeS
 
 export function UpgradeRunDetailModal({
   run,
-  title,
-  pricing,
-  onViewDeposit,
-  onViewBatch,
+  onViewLeg,
   onClose,
 }: {
   run: UpgradeRun
-  /** Names the account the run pays into, since Main and Savings each have their own run. */
-  title: string
-  pricing: UpgradePricing
-  /** Open the leg's own detail sheet in place of this one: its deposit once that speaks for it. */
-  onViewDeposit: (deposit: SIPADepositRecord) => void
-  onViewBatch: (batch: UpgradeBatchItem) => void
+  /** Opens the leg's own detail sheet in place of this one. */
+  onViewLeg: (leg: UpgradeLeg) => void
   onClose: () => void
 }) {
-  const total = upgradeRunValue(run, pricing)
-  const figure = (amount: bigint | undefined) =>
-    amount === undefined ? "—" : usdFigure(formatUnits(amount, DEFAULT_DECIMALS))
+  const figure = (amount: bigint) => usdFigure(formatUnits(amount, DEFAULT_DECIMALS))
   return (
     <Modal
       variant="create"
@@ -63,11 +50,9 @@ export function UpgradeRunDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {total === undefined ? "—" : `+${figure(total)}`}
+          +{figure(run.total)}
         </GradientText>
-        <small>
-          {title} · {whenLabel(run.time)}
-        </small>
+        <small>Upgrade · {whenLabel(run.time)}</small>
       </div>
 
       <div className="ww-sheet__facts">
@@ -88,17 +73,13 @@ export function UpgradeRunDetailModal({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-sheet__fact"
-              onClick={() => {
-                const deposit = legDeposit(leg)
-                if (deposit) onViewDeposit(deposit)
-                else onViewBatch(leg.batch)
-              }}
+              onClick={() => onViewLeg(leg)}
             >
               <span className="ww-deposit__connect-text">
                 <b>Transfer {i + 1}</b>
               </span>
               <b className="ww-fresh__to">
-                {figure(upgradeLegValue(leg, pricing))}
+                {figure(upgradeBatchFigure(leg.batch, leg.arrival))}
                 <DepositStatusValue {...legStatus(leg)} />
               </b>
               <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

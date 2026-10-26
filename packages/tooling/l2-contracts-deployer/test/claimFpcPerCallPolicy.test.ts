@@ -8,11 +8,11 @@
  * one-shot allowance, so those are pinned here too.
  */
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { FunctionSelector, loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
-import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { Fr } from "@aztec/aztec.js/fields"
+import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import type { Hex, PublicClient } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {

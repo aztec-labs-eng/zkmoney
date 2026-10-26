@@ -8,8 +8,9 @@
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
-#      (compile the L2 contracts, codegen via the repo's @aztec-labs/builder,
+#      (compile the L2 contracts, codegen via the repo's @aztec/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
+#   3b. Sky savings beside the oxide stack (deploySandboxSky.ts), the profile's sUSDS asset.
 #   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/tooling/sandbox-env/.env) and
 #      sponsorFPC fee-juice funding (a fresh sponsorFPC starts at zero balance).
@@ -37,10 +38,10 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/lib.sh"
 
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
-# The node, aztec-nargo and @aztec-labs/builder all have to be the repo's pinned SDK version: bindings
-# codegen'd by one @aztec-labs/builder against another's artifacts don't typecheck. Read the pin rather
+# The node, aztec-nargo and @aztec/builder all have to be the repo's pinned SDK version: bindings
+# codegen'd by one @aztec/builder against another's artifacts don't typecheck. Read the pin rather
 # than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
-AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")}"
+AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec/aztec.js'].replace(/^v/, '')")}"
 AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
@@ -190,15 +191,10 @@ if ! port_in_use 5090; then
 fi
 
 # ── 2. Aztec local network ──────────────────────────────────────────────────
-# The rollup the stack deploys on. Another URL names a node that already runs, such as destinationRollup.sh's :8081.
-export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8080}"
-aztec_up() { curl -sf -m 3 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
+aztec_up() { curl -sf -m 3 -X POST http://localhost:8080 -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
 
 if aztec_up; then
-  say "aztec node already on $AZTEC_NODE_URL"
-elif [ "$AZTEC_NODE_URL" != "http://localhost:8080" ]; then
-  echo "No aztec node on $AZTEC_NODE_URL. Start it first, e.g. packages/tooling/sandbox-env/scripts/destinationRollup.sh."
-  exit 1
+  say "aztec node already on 8080"
 else
   say "starting aztec local network (30-60s)"
   source "$REPO_ROOT/scripts/dev-env/sandbox-publisher.sh"
@@ -229,7 +225,7 @@ fi
 # Probe the manifest's Registry for code; no code → wipe so the launcher redeploys.
 MANIFEST="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 if [ -f "$MANIFEST" ]; then
-  registry_addr=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.nameRegistry ?? '')")
+  registry_addr=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(d?.nameRegistry ?? '')")
   code=$(cast code "$registry_addr" --rpc-url http://127.0.0.1:8545 2>/dev/null || echo "")
   if [ -z "$code" ] || [ "$code" = "0x" ]; then
     say "sandbox.json points at a dead chain (no code at Registry $registry_addr) — removing for redeploy"
@@ -240,7 +236,7 @@ fi
 # A deployment without a plain withdrawal executor predates oxide's withdraw-and-execute protocol,
 # which this tree speaks; nothing here can drive it, so it has to be wiped rather than reused.
 if [ -f "$MANIFEST" ]; then
-  executor=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.plainWithdrawalExecutor ?? '')")
+  executor=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(d?.plainWithdrawalExecutor ?? '')")
   if [ -z "$executor" ]; then
     echo "sandbox.json names a deployment without a plainWithdrawalExecutor (pre withdraw-and-execute)."
     echo "Wipe and redeploy:"
@@ -284,26 +280,26 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_
       broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
     echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
-  # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
-  # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
+  # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
+  # It's nobody's direct dependency (pnpm pulls it in under @aztec/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
-  mkdir -p "$VENDOR_YP/node_modules/@aztec-labs"
+  mkdir -p "$VENDOR_YP/node_modules/@aztec"
   # Match the version exactly, testing candidates rather than globbing: a bare `*` also matches
   # prerelease siblings of the same release (`5.2.0-nightly.<date>` sorts BEFORE
   # `5.2.0_<peerhash>`, since `-` < `_`), so a store holding both a nightly and its release would
   # silently link the nightly builder. Both pnpm layouts are candidates — bare, and peer-suffixed.
   builder_dir=""
   for candidate in \
-    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"/node_modules/@aztec-labs/builder \
-    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"_*/node_modules/@aztec-labs/builder; do
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"/node_modules/@aztec/builder \
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"_*/node_modules/@aztec/builder; do
     [ -d "$candidate" ] && { builder_dir="$candidate"; break; }
   done
-  [ -n "$builder_dir" ] || { echo "@aztec-labs/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
+  [ -n "$builder_dir" ] || { echo "@aztec/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
   # `ln -sfn TARGET DIR` when DIR already exists as a directory (oxide's own yarn-installed
-  # @aztec-labs/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
+  # @aztec/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
   # running the vendor dest against current nargo artifacts and dies in getStorageLayout.
-  rm -rf "$VENDOR_YP/node_modules/@aztec-labs/builder"
-  ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec-labs/builder"
+  rm -rf "$VENDOR_YP/node_modules/@aztec/builder"
+  ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec/builder"
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
     > "$LOG_DIR/noir-contracts-codegen.log" 2>&1 || {
     echo "noir-contracts.js codegen failed (see $LOG_DIR/noir-contracts-codegen.log)"; exit 1; }
@@ -328,17 +324,23 @@ curl -sf -m 5 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' 
 # first and the proven order is oxide-stack-first.
 if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   say "deploying oxide sandbox stack"
-  # A DAI-only stack leaves out Sky savings' sUSDS bridge.
-  if [ "${SANDBOX_DAI_ONLY:-0}" = "1" ]; then export OXIDE_SANDBOX_SKY=0; fi
   (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
     echo "oxide sandbox deploy failed (see $LOG_DIR/oxide-deploy.log)"; exit 1; }
 fi
 say "oxide sandbox stack OK"
 
+# Sky savings beside it, as staging runs it. A no-op while the manifest's Sky portal is live.
+say "deploying Sky savings"
+(cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy-sky) > "$LOG_DIR/sky-deploy.log" 2>&1 || {
+  echo "Sky savings deploy failed (see $LOG_DIR/sky-deploy.log)"; exit 1; }
+SKY_REDEPLOYED=0
+grep -q "Wrote Sky savings" "$LOG_DIR/sky-deploy.log" && SKY_REDEPLOYED=1
+say "Sky savings OK"
+
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
 if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
   say "generating ADMIN_SECRET_KEY into packages/tooling/sandbox-env/.env"
-  (cd "$SANDBOX_ENV_DIR" && umask 077 && node -e "import('@aztec-labs/foundation/curves/bn254').then(m => require('fs').appendFileSync(process.argv[1], 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))" "$SANDBOX_ENV_DIR/.env")
+  (cd "$SANDBOX_ENV_DIR" && umask 077 && node -e "import('@aztec/foundation/curves/bn254').then(m => require('fs').appendFileSync(process.argv[1], 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))" "$SANDBOX_ENV_DIR/.env")
 fi
 
 ENVELOPE_JSON="$SANDBOX_DEPLOY_STATE/manifest-slice.json"
@@ -358,7 +360,7 @@ const env = require(envelopePath)
 const missing = ["sponsorFPC", "oidcKeyRegistry", "claimFpc"].filter(key => !env?.contracts?.[key]?.address)
 if (env?.slot !== deployVersion) missing.push("envelope slot " + env?.slot + " != " + deployVersion)
 const manifest = require(manifestPath)
-if (!manifest?.deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1)?.l2Token) missing.push("oxideToken (manifest l2Token)")
+if (!manifest?.deployments?.at(-1)?.l2Token) missing.push("oxideToken (manifest l2Token)")
 if (missing.length) {
   console.error("missing sandbox addresses: " + missing.join(", "))
   process.exit(1)
@@ -408,11 +410,27 @@ LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
 # caught by its pid in seconds, so this number only has to be too large to hit by accident.
 LAUNCHER_READY_SECS="${LAUNCHER_READY_SECS:-480}"
 LAUNCHER_PID=""
-# PORT_OFFSET moves the launcher's per-generation services; see start-servers-sandbox.sh.
-ACCOUNT_PORT=$((5060 + ${PORT_OFFSET:-0}))
-RESOLVER_PORT=$((5070 + ${PORT_OFFSET:-0}))
-if wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_PORT/health 2; then
+if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
+  # The launcher starts and registers Sky's enclave; on a warm start this does, when it is down or
+  # Sky was just rebuilt.
+  SKY_ENV="$SANDBOX_ENV_DIR/mock-oxide-tee/.env.sky.sandbox"
+  SKY_HTTP=$((5072 + ${PORT_OFFSET:-0}))
+  SKY_TCP=$((5002 + ${PORT_OFFSET:-0}))
+  if [ -f "$SKY_ENV" ] && { [ "$SKY_REDEPLOYED" = "1" ] || ! port_in_use "$SKY_HTTP"; }; then
+    say "starting and registering Sky savings' enclave"
+    kill_port "$SKY_HTTP" "Sky enclave"
+    kill_port "$SKY_TCP" "Sky enclave"
+    (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && MOCK_TEE_ENV_FILE="$SKY_ENV" nohup ./run.sh > "$LOG_DIR/sky-enclave.log" 2>&1 &)
+    for _ in $(seq 1 "${ENCLAVE_BOOT_SECS:-300}"); do
+      curl -sf "http://localhost:$SKY_HTTP/health" > /dev/null 2>&1 &&
+        (exec 3<>"/dev/tcp/127.0.0.1/$SKY_TCP") 2>/dev/null && break
+      sleep 1
+    done
+    (cd "$SANDBOX_ENV_DIR" && OXIDE_PORTAL="$(sed -n 's/^PORTAL_ADDRESS=//p' "$SKY_ENV")" \
+      pnpm exec tsx scripts/registerSandboxEnclave.ts) > "$LOG_DIR/sky-enclave-register.log" 2>&1 || {
+      echo "Sky enclave registration failed (see $LOG_DIR/sky-enclave-register.log)"; exit 1; }
+  fi
 else
   wait "$DATASTORES_PID" 2>/dev/null || true
   say "starting backend services launcher (${SERVER_ARGS[*]})"
@@ -433,7 +451,7 @@ else
     return "$rc"
   }
   wait_launcher_http http://localhost:8083/health 240 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_launcher_http http://localhost:$ACCOUNT_PORT/health 120 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:5060/health 120 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   # The relayer needs no user before a deposit is funded, and the specs spend their first minute
   # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
@@ -482,7 +500,9 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON") \
+SAVINGS_ARGS=$(savings_profile_args "$MANIFEST")
+# shellcheck disable=SC2086 # two flag pairs, unquoted on purpose
+(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON" $SAVINGS_ARGS) \
   > "$LOG_DIR/config-profile.log" 2>&1 || {
   echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 
@@ -527,7 +547,7 @@ fi
 
 say "endpoint summary"
 UNHEALTHY=""
-for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$ACCOUNT_PORT/health" "$RESOLVER_PORT/health" "5090/health"; do
+for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
   code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p" || true)
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
@@ -555,9 +575,7 @@ if [ -n "$UNHEALTHY" ]; then
 fi
 echo "Stack is up. Next:"
 echo "  cd packages/web-wallet"
-echo "  ACCOUNT_SERVICE_TARGET=http://localhost:$ACCOUNT_PORT \\"
-echo "    ENCLAVE_TARGET=http://localhost:$((5071 + ${PORT_OFFSET:-0})) \\"
-echo "    SKY_ENCLAVE_TARGET=http://localhost:$((5072 + ${PORT_OFFSET:-0})) \\"
+echo "  ACCOUNT_SERVICE_TARGET=http://localhost:5060 \\"
 echo "    VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
 echo "    VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev   # app on :5173"
 echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"

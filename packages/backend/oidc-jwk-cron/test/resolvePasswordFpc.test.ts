@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { resolvePasswordFpc, type PasswordFpcResolverDeps } from "../src/fpc/resolvePasswordFpc.js"
 
 const FPC_ADDRESS = AztecAddress.fromBigIntUnsafe(0xabcn)

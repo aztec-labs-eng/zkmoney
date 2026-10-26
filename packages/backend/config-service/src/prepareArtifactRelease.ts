@@ -2,14 +2,14 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts/schnorr"
+import { SchnorrInitializerlessAccountContractArtifact } from "@aztec/accounts/schnorr"
 import {
   contractArtifactToBuffer,
   loadContractArtifact,
   type ContractArtifact,
-} from "@aztec-labs/stdlib/abi"
-import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
-import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+} from "@aztec/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import {
   isL2ContractEntry,
   isSupportedVersion,
@@ -35,7 +35,7 @@ export interface CompiledArtifactSource {
 
 export function adminAccountArtifactSource(): CompiledArtifactSource {
   return {
-    path: "@aztec-labs/accounts/schnorr",
+    path: "@aztec/accounts/schnorr",
     body: contractArtifactToBuffer(SchnorrInitializerlessAccountContractArtifact).toString("utf8"),
     value: SchnorrInitializerlessAccountContractArtifact,
     encoding: "aztec-contract-artifact",
@@ -94,10 +94,7 @@ function requiredClassIds(entry: ConfigVersion): Set<string> {
 }
 
 /** The previous closure, checksums only: clients derive each blob's URL from the profile URL. */
-function carriedClasses(
-  profile: ConfigProfile,
-  previous: ArtifactHistory,
-): ArtifactManifest["classes"] {
+function carriedClasses(profile: ConfigProfile, previous: ArtifactHistory): ArtifactManifest["classes"] {
   const { versionId: previousVersionId, entry: previousEntry } = selectedVersion(
     previous.profile,
     "previous profile",
@@ -305,9 +302,7 @@ async function main() {
   )
   if (prepared.skipped.length > 0) {
     console.log(
-      `skipped ${
-        prepared.skipped.length
-      } compiled classes the profile does not require: ${prepared.skipped
+      `skipped ${prepared.skipped.length} compiled classes the profile does not require: ${prepared.skipped
         .map((item) => `${item.name} ${item.classId}`)
         .join(", ")}`,
     )

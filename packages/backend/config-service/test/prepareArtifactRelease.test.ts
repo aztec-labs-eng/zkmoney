@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
-import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import {
   adminAccountArtifactSource,
   prepareArtifactRelease,

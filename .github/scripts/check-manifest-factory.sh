@@ -1,25 +1,17 @@
 #!/usr/bin/env bash
 # Early factory gate: the deploy binds oxide's manifest `accountFactory` immutably into ClaimFPC,
 # so refuse BEFORE anything mutates (terraform, contracts) when the pinned deployment carries
-# none. Uses the same @obsidion/core/oxide parser as the tuple loader. Mainnet publishes a zero
-# placeholder until oxide ships their ERC-4337 stack there — this gate is what makes that a clean
-# early refusal.
+# none. Mirrors the tuple loader's portal selection over `deployments[]`
+# (packages/core/src/oxide). Mainnet publishes a zero placeholder until oxide ships their
+# ERC-4337 stack there — this gate is what makes that a clean early refusal.
 #
 # Read-only: one manifest fetch, no credentials. Shared by deploy-gates.sh (CI prepare) and
 # contracts-deploy.sh --preflight (deployctl), so both fail at the same point.
 
 set -euo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
-MANIFEST_CLI="${REPO_ROOT}/packages/core/dist/oxide/manifestEntriesCli.js"
 url="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset}"
 portal="${OXIDE_PORTAL:?OXIDE_PORTAL unset}"
-
-[ -f "${MANIFEST_CLI}" ] || {
-  echo "oxide manifest parser is not built — run pnpm build:core" >&2
-  exit 1
-}
 
 # The format check runs INSIDE jq on the raw JSON value: command substitution strips trailing
 # newlines, so a bash-side match would pass a value the loader rejects. The raw value is
@@ -38,19 +30,23 @@ require_factory() { # <json value> <scope for the message>
   echo "oxide manifest accountFactory: ${factory} ($2)"
 }
 
-# One entry per portal: a schema 4 deployment, or a schema 5 bridge carrying its deployment's fields.
+# One self-contained entry per portal, the factory on the entry.
 manifest="$(curl -fsSL "${url}")"
-parse_error="$(mktemp)"
-if ! entries="$(printf '%s' "${manifest}" | node "${MANIFEST_CLI}" 2>"${parse_error}")"; then
-  echo "oxide manifest ${url} is invalid: $(cat "${parse_error}")" >&2
-  rm -f "${parse_error}"
+printf '%s' "${manifest}" | jq -e '.schemaVersion == "4"' >/dev/null ||
+  { echo "oxide manifest ${url} is not schema 4 — OXIDE_PORTAL pins a v4 document" >&2; exit 1; }
+# The relayer refuses a document with two entries on one portal or one label; so does this gate,
+# before it selects anything.
+dupes="$(printf '%s' "${manifest}" | jq -r '
+  def dupes(f): [.deployments[]? | f | strings] | group_by(.) | map(select(length > 1) | .[0]) | .[];
+  (dupes(.portal | ascii_downcase) | "portal \(.)"), (dupes(.label) | "label \(.)")')"
+[ -z "${dupes}" ] || {
+  echo "oxide manifest ${url} has duplicate deployments (${dupes//$'\n'/, }) — the relayer refuses the document; fix it" >&2
   exit 1
-fi
-rm -f "${parse_error}"
-entry="$(jq -c --arg p "${portal}" \
-  'first(.[] | select((.portal // "" | ascii_downcase) == ($p | ascii_downcase))) // empty' <<< "${entries}")"
+}
+entry="$(printf '%s' "${manifest}" | jq -c --arg p "${portal}" \
+  '[.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))] | first // empty')"
 [ -n "${entry}" ] || {
-  available="$(jq -r '[.[].portal | strings] | join(", ")' <<< "${entries}")"
+  available="$(printf '%s' "${manifest}" | jq -r '[.deployments[]?.portal] | join(", ")')"
   echo "oxide manifest ${url} has no deployment for pinned portal ${portal} (available: ${available:-none}) — check OXIDE_PORTAL" >&2
   exit 1
 }

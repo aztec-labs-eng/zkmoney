@@ -14,8 +14,8 @@
  *   pnpm oxide:sandbox:fund-resolver [--amount 1000] [--minBalance 100]
  */
 import { parseArgs } from "node:util"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AZTEC_NODE_URL, L1_CHAIN_ID, L1_RPC_URL, createNode } from "@obsidion/sdk"
 import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { FeeJuiceBridgeHandler, FPCDeployer } from "@obsidion/l2-contracts-deployer/fpc"

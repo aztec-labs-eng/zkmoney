@@ -9,14 +9,14 @@
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
-import { ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
+import { TxHash } from "@aztec/stdlib/tx"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -32,32 +32,32 @@ import {
   APPLE_AUD,
   getChainTimestamp,
   waitForPaylinkDepositMined,
-} from "../../utils/index.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+} from "../../utils"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   vkBase64ToFields,
   type ZkJwtFixture,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
+} from "../../utils/zkJwtFixtureHelpers"
+import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import {
   escrowBalance,
   escrowInstance,
-  readEscrowL1Claim,
+  readPublishedL1Claim,
   waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
-} from "../../utils/paylinkL1Claim.js"
+} from "../../utils/paylinkL1Claim"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   TokenService,
   paylinkL1Caller,
   plainUserPayload,
-} from "../../../src/index.js"
-import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+} from "../../../src"
+import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
@@ -265,7 +265,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     const { txHash, instance } = await claimToL1(params, fixture, L1_RECIPIENT)
 
     expect(await isClaimed(params)).toBe(true)
-    const published = await readEscrowL1Claim(sandbox, txHash, params, receiverWallet)
+    const published = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
     expect(published).toHaveLength(1)
     const w = published[0]!
     expect(w.recipient.toString().toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())

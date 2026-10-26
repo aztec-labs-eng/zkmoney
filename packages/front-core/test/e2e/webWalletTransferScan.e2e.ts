@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import type { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { BaseAccount } from "@aztec/aztec.js/account"
+import { Fr } from "@aztec/aztec.js/fields"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
 import { TIMEOUT } from "../../../sdk/test/utils/index.js"
@@ -101,11 +101,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
           contactsByAddr.set(l2Address.toLowerCase(), tag)
         },
       },
-      token: {
-        address: tokenService.tokenAddress.toString(),
-        symbol: "BOLD",
-        decimals: tokenDecimals,
-      },
+      token: { address: tokenService.tokenAddress.toString(), symbol: "BOLD", decimals: tokenDecimals },
       // Only explicit tickNow() calls scan, so "one poll" is literal per assertion.
       pollIntervalMs: 600_000,
     })

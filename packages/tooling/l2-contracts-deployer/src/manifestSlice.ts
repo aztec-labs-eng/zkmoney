@@ -13,9 +13,9 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts/schnorr"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
+import { SchnorrInitializerlessAccountContractArtifact } from "@aztec/accounts/schnorr"
+import type { ContractArtifact } from "@aztec/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import type { ContractName } from "@obsidion/core/types"
 
 /** Catalog contracts the manifest publishes; each entry's class id comes from that artifact. */

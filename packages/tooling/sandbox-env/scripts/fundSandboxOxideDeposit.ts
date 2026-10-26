@@ -8,7 +8,7 @@
  * Usage: tsx scripts/fundSandboxOxideDeposit.ts <recipientL2Address> <amountWei>
  * Output line to parse: `DEPOSIT_PARAMS: {"leafIndex":..,"amount":..,"recipient":..,"messageSecret":..}`
  */
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"

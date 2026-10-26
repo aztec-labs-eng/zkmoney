@@ -1,5 +1,5 @@
-import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
-import { generateKeyPair, generateJwt, publicKeyToJWK, KeyPair } from "../utils/jwt.js"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { generateKeyPair, generateJwt, publicKeyToJWK, KeyPair } from "../utils/jwt"
 import crypto from "crypto"
 
 /**

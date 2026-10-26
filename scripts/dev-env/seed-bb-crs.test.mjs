@@ -29,7 +29,7 @@ const bbCrsDecisions = (crsDir) =>
       [
         "--input-type=module",
         "-e",
-        `import { Crs, GrumpkinCrs } from "@aztec-foundation/bb.js"
+        `import { Crs, GrumpkinCrs } from "@aztec/bb.js"
          const log = (line) => console.log(line)
          await Crs.new(2, process.env.CRS_DIR, log)
          await GrumpkinCrs.new(2, process.env.CRS_DIR, log)`,

@@ -94,10 +94,10 @@ export function SavingsProvider({
             shares,
             value: savingsValue(shares, price.sharePrice),
             ...price,
-            sharesReadAt: record?.readAt ?? record?.updatedAt,
+            sharesReadAt: record?.updatedAt,
           }
         : null,
-    [price, shares, record?.readAt, record?.updatedAt],
+    [price, shares, record?.updatedAt],
   )
   const value = useMemo(
     () => ({ source, position, hydrated, refresh }),

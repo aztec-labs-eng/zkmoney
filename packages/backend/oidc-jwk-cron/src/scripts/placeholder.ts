@@ -3,11 +3,11 @@
 // profile document, through the same resolveProfileBoot — so a script can never act on a
 // different tier than the cron it operates on. Off-sandbox txs pay via the PasswordFPC (never
 // the drainable SponsorFPC).
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { Account } from "@aztec-labs/aztec.js/account"
-import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
-import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
-import { BlockNumber } from "@aztec-labs/foundation/branded-types"
+import { Fr } from "@aztec/aztec.js/fields"
+import type { Account } from "@aztec/aztec.js/account"
+import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
+import { BlockNumber } from "@aztec/foundation/branded-types"
 import {
   ContractService,
   getDeployAdminAccount,

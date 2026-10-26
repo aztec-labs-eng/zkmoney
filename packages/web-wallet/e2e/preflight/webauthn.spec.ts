@@ -111,9 +111,8 @@ for (const [posture, attachment] of [
       expect(ceremony.backupState).toBe(backedUp)
     }
     // The whole laptop suite turns on this: the policy classes a roaming authenticator as a
-    // security key while the browser reports physical transports and nothing else, or an empty
-    // list beside an all-zero attested id. The virtual authenticator reports a fixed non-zero id,
-    // so if Chromium ever returns an empty list here every laptop creation fails the backup gate
+    // security key only while the browser reports physical transports and nothing else. If
+    // Chromium ever returns an empty list here, every laptop creation fails the backup gate
     // instead, and this line is the one that says why. A laptop's own manager reports `internal`,
     // which is what this computer's route expects.
     expect(observed.create.transports).toEqual(posture === "laptop" ? ["usb"] : ["internal"])

@@ -21,11 +21,11 @@
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { parseUnits } from "viem"

@@ -1,5 +1,5 @@
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -47,16 +47,10 @@ export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
   // snapshot. No registry fetch: the addresses arrived with the document.
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(Network.SANDBOX)
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    Network.SANDBOX,
-    {
-      source: "profile",
-      config: boot.snapshot,
-    },
-  )
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, Network.SANDBOX, {
+    source: "profile",
+    config: boot.snapshot,
+  })
 
   // Register the contracts we'll actually touch with the PXE.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)

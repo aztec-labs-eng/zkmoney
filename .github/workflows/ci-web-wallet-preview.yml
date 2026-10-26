@@ -34,11 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group:
-    ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'),
-    github.event.action) && !contains(fromJSON('["preview-full", "preview-wallet",
-    "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' &&
-    github.event.changes.base == null)) && github.run_id || 'selected' }}
+  group: ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
   cancel-in-progress: true
 
 jobs:
@@ -68,22 +64,19 @@ jobs:
   guard:
     # Label opt-in + preflight in the label's environment.
     if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name ==
-      github.repository && (github.event.action != 'edited' || github.event.changes.base != null) &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || github.event.changes.base != null) &&
       (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
-      contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'),
-      github.event.label.name)) && (contains(github.event.pull_request.labels.*.name,
-      'preview-full') || contains(github.event.pull_request.labels.*.name, 'preview-wallet') ||
+      contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'), github.event.label.name)) &&
+      (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
+      contains(github.event.pull_request.labels.*.name, 'preview-wallet') ||
       contains(github.event.pull_request.labels.*.name, 'preview-prod'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment:
-      ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'preview-prod' ||
-      'Preview' }}
+    environment: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'preview-prod' || 'Preview' }}
     env:
-      TARGET:
-        ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' ||
-        'staging' }}
+      TARGET: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' || 'staging' }}
     outputs:
       provisioned: ${{ steps.check.outputs.provisioned }}
       target: ${{ env.TARGET }}
@@ -92,8 +85,9 @@ jobs:
     steps:
       - name: Refuse conflicting preview labels
         if: >-
-          env.TARGET == 'prod-preview' && (contains(github.event.pull_request.labels.*.name,
-          'preview-full') || contains(github.event.pull_request.labels.*.name, 'preview-wallet'))
+          env.TARGET == 'prod-preview' &&
+          (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
+          contains(github.event.pull_request.labels.*.name, 'preview-wallet'))
         run: |
           echo "::error::preview-prod cannot be combined with a staging preview label — pick one backend"
           exit 1
@@ -111,14 +105,11 @@ jobs:
           WEB_WALLET_PREVIEW_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           WEB_WALLET_PREVIEW_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
           WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
-          WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID:
-            ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
+          WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
-          WEB_WALLET_PREVIEW_L1_RPC_URL:
-            ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          WEB_WALLET_PREVIEW_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           WEB_WALLET_PREVIEW_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
-          WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH:
-            ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREVIEW_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
           WEB_WALLET_PREVIEW_ADMISSION_GATE: ${{ vars.WEB_WALLET_PREVIEW_ADMISSION_GATE }}
           WEB_WALLET_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
@@ -159,8 +150,6 @@ jobs:
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
           VITE_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           VITE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
-          VITE_V5_ARCHIVE_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL }}
-          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_API_KEY }}
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_CONFIG_EDITOR: "true"
@@ -183,8 +172,7 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
           # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
-          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
-            ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
+          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
         run: |

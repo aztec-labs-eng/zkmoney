@@ -14,13 +14,13 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { deriveMasterMessageSigningSecretKey } from "@aztec-labs/stdlib/keys"
-import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { Gas, GasFees, GasSettings } from "@aztec-labs/stdlib/gas"
-import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { runDeployment } from "@aztec-labs/aztec/deploy"
+import { Fr } from "@aztec/aztec.js/fields"
+import { deriveMasterMessageSigningSecretKey } from "@aztec/stdlib/keys"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
+import type { NoirCompiledContract } from "@aztec/stdlib/noir"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { runDeployment } from "@aztec/aztec/deploy"
 import { DepositContract } from "@obsidion/sdk"
 import {
   ANVIL_TEST_MNEMONIC,
@@ -28,11 +28,11 @@ import {
   L1_CHAIN_ID,
   L1_RPC_URL,
 } from "@obsidion/core/constants"
-import { L1FeeJuicePortalManager, type L2AmountClaim } from "@aztec-labs/aztec.js/ethereum"
-import { waitForTx } from "@aztec-labs/aztec.js/node"
-import { BatchCall } from "@aztec-labs/aztec.js/contracts"
-import { createLogger } from "@aztec-labs/foundation/log"
-import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
+import { L1FeeJuicePortalManager, type L2AmountClaim } from "@aztec/aztec.js/ethereum"
+import { waitForTx } from "@aztec/aztec.js/node"
+import { BatchCall } from "@aztec/aztec.js/contracts"
+import { createLogger } from "@aztec/foundation/log"
+import { TxExecutionResult } from "@aztec/stdlib/tx"
 import { PasswordFPCBootstrapPaymentMethod, PasswordFPCPaymentMethod } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
@@ -75,9 +75,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
   let admin: AztecAddress
   let first: BootstrapResult
   let adminBefore: bigint
-  let feeJuiceContract: Awaited<
-    ReturnType<typeof setupFeesTestHarnessWithBridge>
-  >["feeJuiceContract"]
+  let feeJuiceContract: Awaited<ReturnType<typeof setupFeesTestHarnessWithBridge>>["feeJuiceContract"]
 
   const feeJuiceOf = async (owner: AztecAddress) => await bridgeHandler.getL2Balance(owner, admin)
   const freshStore = (): BootstrapClaimStore =>
@@ -221,10 +219,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
         probe1: {
           kind: "contract",
           mode: "publish",
-          contract: {
-            artifact: depositArtifact,
-            at: (a, w) => DepositContract.at(a, depositArtifact, w),
-          },
+          contract: { artifact: depositArtifact, at: (a, w) => DepositContract.at(a, depositArtifact, w) },
           deployer: (r) => r.account("admin"),
           initializerArgs: () => [],
           salt: Fr.random(),
@@ -232,10 +227,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
         probe2: {
           kind: "contract",
           mode: "publish",
-          contract: {
-            artifact: depositArtifact,
-            at: (a, w) => DepositContract.at(a, depositArtifact, w),
-          },
+          contract: { artifact: depositArtifact, at: (a, w) => DepositContract.at(a, depositArtifact, w) },
           deployer: (r) => r.account("admin"),
           initializerArgs: () => [],
           salt: Fr.random(),
@@ -389,20 +381,16 @@ describe("PasswordFPC self-funded bootstrap", () => {
     ["l1GenesisHash", { l1GenesisHash: `0x${"ab".repeat(32)}` }],
     ["rollupAddress", { rollupAddress: `0x${"cd".repeat(20)}` }],
     ["portal", { portal: `0x${"ef".repeat(20)}` }],
-  ])(
-    "refuses a record whose %s belongs to another chain",
-    async (_field, override) => {
-      const store = freshStore()
-      await store.stage(first.instance.address.toString(), {
-        ...recordOf(await bridgeOnly(first.instance.address)),
-        chain: { ...chain, ...override },
-      })
-      await expect(bootstrapPasswordFpc({ ...deps, store }, params)).rejects.toThrow(
-        /made against another chain/,
-      )
-    },
-    900_000,
-  )
+  ])("refuses a record whose %s belongs to another chain", async (_field, override) => {
+    const store = freshStore()
+    await store.stage(first.instance.address.toString(), {
+      ...recordOf(await bridgeOnly(first.instance.address)),
+      chain: { ...chain, ...override },
+    })
+    await expect(bootstrapPasswordFpc({ ...deps, store }, params)).rejects.toThrow(
+      /made against another chain/,
+    )
+  }, 900_000)
 
   it("keeps a record whose message has not appeared, rather than clearing it", async () => {
     // A readiness timeout says nothing about why: a lagging node looks exactly like a record from a
@@ -443,11 +431,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
 
     const claim = await bridgeOnly(instance.address)
     await store.stage(instance.address.toString(), recordOf(claim))
-    await warpUntilMessageReady(
-      wallet.node as never,
-      AZTEC_NODE_URL,
-      Fr.fromHexString(claim.messageHash),
-    )
+    await warpUntilMessageReady(wallet.node as never, AZTEC_NODE_URL, Fr.fromHexString(claim.messageHash))
 
     // The real payload plus a public call that always reverts: check_balance asserts the caller
     // holds at least the amount, and nobody holds u128 max.
@@ -472,13 +456,10 @@ describe("PasswordFPC self-funded bootstrap", () => {
     } as never)
     // `sendTx` pre-simulates public execution and would reject this before submission, so the
     // proven transaction goes straight to the node.
-    const proven = await wallet.proveTx(
-      payload as never,
-      {
-        from: admin,
-        fee: { gasSettings },
-      } as never,
-    )
+    const proven = await wallet.proveTx(payload as never, {
+      from: admin,
+      fee: { gasSettings },
+    } as never)
     await wallet.node.sendTx(proven as never)
     const receipt = await waitForTx(wallet.node as never, proven.getTxHash(), {
       dontThrowOnRevert: true,
@@ -508,11 +489,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
       feeJuiceContract.methods.check_balance(0n).send({
         from: admin,
         fee: {
-          paymentMethod: new PasswordFPCPaymentMethod(
-            PASSWORD,
-            first.instance.address,
-            overCeiling,
-          ),
+          paymentMethod: new PasswordFPCPaymentMethod(PASSWORD, first.instance.address, overCeiling),
           gasSettings: overCeiling,
         },
       } as never),

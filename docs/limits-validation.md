@@ -18,12 +18,11 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 
 ## Product decisions under test
 
-- **Per-operation limit.** Deposits and withdrawals are each limited to USD 2,500 gross, fees included. A deposit counts the USD value sent; a withdrawal counts the USD value taken from the balance. The valuation is a disclosed nominal $1 per token Main's rows of the pinned forwarding table accept, matched by token address, not by symbol. It is not a market price. A product row's token, such as Savings' sUSDS, has no valuation and is not named.
-- **Rows credit their own token.** Each row of the pinned forwarding table credits its own L2 asset one to one, less that row's fixed fee, in the token's own units. The deposit screens state the fee in the row token's units and say what the picked token credits. Only a swap input credits another token: the mainnet USDC and USDT, which oxide's SIPA swaps into DAI through the 3pool while the mainnet table has no USDC or USDT row. Swap wording appears only for those inputs, and a row is never described as converted to DAI.
-- **Swap routes.** The nominal valuation checks the public limit only. It does not give a swap-credit quote. The portal credit of a connected swap-input deposit, and therefore its capacity fit, is unknown before the send. A USDC or USDT deposit on a table that lists their own rows is not a swap route: its credit, and so its capacity fit, is known.
-- **Protocol ceiling.** Each row's portal `TX_AMOUNT_CAP()` (2,583 DAI of net settlement credit on the sandbox and in oxide's deploy default), read from the portal, is a separate internal check and is never shown as the product limit. A deposit is checked against the cap and the capacity bucket of the row its token settles on, never the pinned bridge's.
+- **Per-operation limit.** Deposits and withdrawals are each limited to USD 2,500 gross, fees included. A deposit counts the USD value sent; a withdrawal counts the USD value taken from the balance. The valuation is a disclosed nominal $1 per token for DAI, USDC and USDT, matched by token address, not by symbol. It is not a market price.
+- **Conversion routes.** The nominal valuation checks the public limit only. It does not give a conversion-credit quote. The portal credit of a connected USDC or USDT deposit, and therefore its capacity fit, is unknown before the send.
+- **Protocol ceiling.** `TX_AMOUNT_CAP` (2,583 DAI of net settlement credit) is a separate internal check and is never shown as the product limit.
 - **Shared capacity.** Capacity is shared by everyone and refills continuously. It does not reset at midnight. A capacity read reserves nothing. No surface says that unknown capacity is enough.
-- **Unknown capacity on connected deposits.** Capacity is unknown when the read is loading, failed or out of date, when the active bucket cannot be found, when the portal has no capacity getters, or when the route cannot compute the portal credit (a swap input). A deposit from a connected wallet goes ahead when capacity is unknown, and the form and the confirmation say nothing about capacity. Capacity holds the deposit only when it is known not to take it: a current read shows a shortfall or an empty bucket, the amount is above the bucket ceiling or the per-operation cap, or the chain, portal, token or decimals do not match the bucket, including an Aztec node that follows another L1 chain. A failed read does not clear that evidence: while the last snapshot the store published as current is younger than the store's 30-second freshness limit, a shortfall, empty bucket or mismatch that it shows still holds the deposit. The check before the transfer and each desktop recheck apply the same rule to a new read. If that read has not answered after 8 seconds, the check uses the store's current state, so a current shortfall that another read published still holds the deposit. The fee check, the public limit, the protocol ceiling, the balance, screening, the chain check and the unresolved desktop-send hold are unchanged. Registration payments still need a current fit. The address, QR and request surfaces still show unknown capacity and warn before an address is shared.
+- **Unknown capacity on connected deposits.** Capacity is unknown when the read is loading, failed or out of date, when the active bucket cannot be found, when the portal has no capacity getters, or when the route cannot compute the portal credit (USDC and USDT). A deposit from a connected wallet goes ahead when capacity is unknown, and the form and the confirmation say nothing about capacity. Capacity holds the deposit only when it is known not to take it: a current read shows a shortfall or an empty bucket, the amount is above the bucket ceiling or the per-operation cap, or the chain, portal, token or decimals do not match the bucket, including an Aztec node that follows another L1 chain. A failed read does not clear that evidence: while the last snapshot the store published as current is younger than the store's 30-second freshness limit, a shortfall, empty bucket or mismatch that it shows still holds the deposit. The check before the transfer and each desktop recheck apply the same rule to a new read. If that read has not answered after 8 seconds, the check uses the store's current state, so a current shortfall that another read published still holds the deposit. The fee check, the public limit, the protocol ceiling, the balance, screening, the chain check and the unresolved desktop-send hold are unchanged. Registration payments still need a current fit. The address, QR and request surfaces still show unknown capacity and warn before an address is shared.
 - **Embedded request addresses.** An address embedded in a request link stays unproven for capacity, because rollup and token checks cannot establish its portal. The wallet does not fall back to the active bucket and adds no request-protocol scope. The unknown-capacity sharing warning repeats, and the public-limit and fee gates stay in place. A freshly resolved active address may use the active bucket. A fixed ask that is known not to fit is blocked. This is a current limitation of embedded links.
 
 ## Build and environment
@@ -121,42 +120,6 @@ What these tests show:
 - **Transfer.** `fundingPreflight.test.ts` runs Greptile's sequence on a real store: a poll publishes an empty bucket, then the check's own read fails. The transfer stops for a DAI amount and for a conversion credit. It goes ahead after a fit, after a shortfall whose head was not current, and once the shortfall reaches the freshness limit.
 - **Form.** `depositFromWalletModal.test.tsx`: for USDC and USDT, the empty-bucket line and the disabled action stay when the next read fails.
 - **Earlier source.** Against the web wallet source of 6f6e482cb, the 4 new preflight and modal cases fail.
-
-## Per-row deposits
-
-OX-2209 moved the deposit surfaces from the pinned bridge to the row each token settles on. [Product decisions under test](#product-decisions-under-test) states the rules. The results below ran on branch `feat/v6-ox-2209`, based on `feat/v6`. They are unit evidence over a two-row fixture: DAI and USDC on a chain without the mainnet swap, each its own row, and a registration whose fee token is USDC.
-
-| Claim | Evidence |
-| --- | --- |
-| A USDC row's deposit names no DAI: the fee reads in USDC, the drawer says each USDC credits 1 USDC less the fee, the maximum received is in USDC, and nothing calls it converted or swapped | [`depositScreenLimits.test.tsx`](../packages/web-wallet/test/depositScreenLimits.test.tsx) "a two-row table" |
-| The wallet-funding form charges, quotes the fee and states the credit in USDC, and reads the USDC row's cap and capacity bucket | [`depositFromWalletModal.test.tsx`](../packages/web-wallet/test/depositFromWalletModal.test.tsx) "says a USDC row credits USDC" |
-| A request paid in USDC states its fee in USDC on the USDC row's bucket | [`externalWalletPayLimits.test.tsx`](../packages/web-wallet/test/externalWalletPayLimits.test.tsx) "on a two-row table" |
-| A just-sent USDC deposit and its detail sheet show the fee and the credit in USDC | [`sentDepositRecord.test.tsx`](../packages/web-wallet/test/sentDepositRecord.test.tsx) |
-| A USDC deposit over its row's cap says so on the USDC row's cap, valued as 1 USDC to $1 | [`depositExitSheet.test.tsx`](../packages/web-wallet/test/depositExitSheet.test.tsx) "a USDC row's deposit" |
-| A registration whose fee token is USDC asks for USDC with no swap line, in the sheet, the pay picker, the detail sheet and the terms rows | `registrationSheetCoverage.test.tsx`, `registrationPayPrompt.test.tsx`, `registrationDepositDetail.test.tsx`, [`depositRowCopy.test.tsx`](../packages/web-wallet/test/depositRowCopy.test.tsx) |
-| Swap wording stays for the mainnet USDC and USDT, and the About limits note on converted credit shows only when a listed token is swapped | `depositAddressSheet.test.tsx`, `depositScreenLimits.test.tsx`, `aboutLimitsFacts.test.ts`, `aboutLimitsView.test.ts` |
-| The deposit screen and the registration pay picker show loading until the tokens are read and an error with Retry after a failed read; the hook reads again on Retry and after its delay | `depositScreenLimits.test.tsx` "before the accepted tokens are read", `registrationPayPrompt.test.tsx`, [`depositTokensRead.test.tsx`](../packages/web-wallet/test/depositTokensRead.test.tsx) |
-| New funding of a row reads that row's portal bucket | [`capacityStore.test.ts`](../packages/web-wallet/test/capacityStore.test.ts) |
-| A recovery probes every row's token, the named one first, and the named token alone without the table; a manual sweep reads the swept token's row and scales a swap input into its row token's units | [`depositTokens.test.ts`](../packages/web-wallet/test/depositTokens.test.ts), [`sweepRow.test.ts`](../packages/web-wallet/test/sweepRow.test.ts) |
-
-Fees and credits are shown in token units. No dollar-display profile flag exists on the branch.
-
-The two sandbox criteria ran on the two-row sandbox (`pnpm sandbox:up`: DAI, the fee token, and sUSDS), through [`rowRecovery.qa.ts`](../packages/web-wallet/e2e/bridge/rowRecovery.qa.ts) (`pnpm exec playwright test --config playwright.qa.config.ts rowRecovery`). Both passed, with the preflight project, 9 of 9. The L1 wallet is an injected provider over an anvil dev account.
-
-| Claim | Result |
-| --- | --- |
-| USDS, which has no row, sent to a wallet's deposit address is recovered from Settings, Recover a Deposit, to the connected wallet | Passed: the address holds no USDS afterwards and the wallet gained all of it |
-| A deposit of sUSDS, the second row, is swept by hand from its detail sheet while the relayer is paused | Passed: the address holds no sUSDS afterwards and the sUSDS portal gained a positive amount below what was sent, the rest being the row's fee and tip |
-
-## Main's tokens only
-
-OX-2217 limits the generic deposit surfaces to the rows that credit Main. A row whose bridge a deployment feature binds in a role other than Main's, other than the fee token's row, is that feature's product row (the Sky feature's `sUsds` row credits Savings) and is offered only by its product's UI ([`sipa-deposits.md`](./bridge/sipa-deposits.md#rows-and-accepted-tokens)). The deposit picker, the wallet-funding form (which takes the picked token), the request pay sheet, the registration sheet, the About limits token list and the published-limit valuation read Main's tokens; the funding detection, the pre-broadcast, the claim, the manual sweep and the recovery still read every row.
-
-| Claim | Evidence |
-| --- | --- |
-| Over a Sky manifest (sUSDS, then DAI the fee token) the policy offers DAI on Main and keeps sUSDS as the Sky feature's `sUsds` product row; a table no feature binds offers both; a plain row beside the feature's is offered; Sky's DAI stays on Main when another token pays the fees; the fee token's row stays on Main whatever binds it; on mainnet Main lists DAI, USDC and USDT and no product row | [`depositRows.test.ts`](../packages/front-core/test/oxide/depositRows.test.ts) |
-| The wallet's token read offers only the fee token's row of a Sky manifest, while its funding and recovery lists still cover the product row; a plain second row is offered | [`depositTokens.test.ts`](../packages/web-wallet/test/depositTokens.test.ts) |
-| About limits names and values only Main's tokens | [`aboutLimitsSheet.test.tsx`](../packages/web-wallet/test/aboutLimitsSheet.test.tsx) |
 
 ## Protocol runs
 
@@ -533,7 +496,7 @@ At 0b71c1187c the first run failed one case of 32. `390x844-dark-free`, the firs
 
 ## External gates
 
-- **Oxide PR 947** adds the refill helper. It is a draft awaiting the decision to land it. Until it lands and the pin is updated, refill estimates are unsupported. The operation cap is each portal's `TX_AMOUNT_CAP()` getter, read live.
+- **Oxide PR 947** adds the operation-cap metadata and the refill helper. It is a draft awaiting the decision to land it. Until it lands and the pin is updated, the operation cap is the vendored value marked unverified, and refill estimates are unsupported.
 - **Live values.** No live deployment value was read. The sandbox portals use small test buckets. The 50,000 bucket and the refill figures in examples are source defaults only.
 
 ## Run records

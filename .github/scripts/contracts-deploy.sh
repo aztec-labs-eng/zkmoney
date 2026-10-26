@@ -56,7 +56,7 @@ pnpm --filter @obsidion/service-runtime build
 
 # KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
 # live signing key (GetPublicKey) instead of a seeded pin. Raw-key tiers publish NONE and hand
-# deploy.ts the raw key, which yields the pubkey.
+# deploy.ts the raw key, which yields both the pubkey and the funder-beneficiary signer.
 DOMAIN_OWNER_KMS_KEY_ARN="$("${HERE}/read-ssm-facts.sh" -o "${TARGET}" services/account-service/domain-owner-key-arn)"
 DOMAIN_OWNER_RAW_PARAM=""
 if [ "${DOMAIN_OWNER_KMS_KEY_ARN}" = "NONE" ]; then
@@ -77,7 +77,6 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_MAINNET
-  ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_TESTNET
   ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_MAINNET
   ${SSM_PREFIX}/deploy/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY

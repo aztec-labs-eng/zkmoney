@@ -1,0 +1,122 @@
+diff --git a/dest/deploy/fees.js b/dest/deploy/fees.js
+index bc92ef02d57255b0526a45fa4710b819cf78c4f6..64acd3a0fe1f7f99549d34cbff1caf2e740661f0 100644
+--- a/dest/deploy/fees.js
++++ b/dest/deploy/fees.js
+@@ -54,6 +54,12 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
+             kind: 'sponsored'
+         };
+     }
++    // An FPC pays: the sending account's balance is irrelevant and must never be bridged to.
++    if (policy.kind === 'payment-method') {
++        return {
++            kind: 'sponsored'
++        };
++    }
+     const balance = await publicFeeJuiceBalance(wallet, account, account);
+     return balance >= policy.threshold ? {
+         kind: 'funded',
+@@ -168,6 +174,20 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
+             }
+         };
+     }
++    // Caller-supplied FPC payment methods. Only the deploy graph registers contracts in this run's
++    // fresh PXE, so an FPC deployed outside it must be registered here to be callable.
++    //
++    // No gasSettings override, unlike the sponsored branch above: a session gasSettings overrides
++    // the payment method's, but the FPC call's max_fee is already fixed from it, so a widened cap
++    // reverts the FPC's own assert on every tx.
++    const paymentMethodFees = new Map();
++    for (const { address, policy } of accounts){
++        if (policy.kind !== 'payment-method') continue;
++        await wallet.registerContract(policy.instance, policy.artifact);
++        paymentMethodFees.set(address.toString(), {
++            paymentMethod: policy.paymentMethod
++        });
++    }
+     // Bridge fee-juice top-ups. The L1 sends stay sequential — a shared funder key would collide on
+     // nonces — but the L1→L2 availability waits (the minutes-long part on a real network) run
+     // concurrently afterwards. Warp-mode waits run inline instead: warping manipulates global time,
+@@ -241,6 +261,8 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
+         const key = address.toString();
+         sessions.set(key, {
+             sponsored: policy.kind === 'sponsored',
++            // Dispensed for every tx, not one-shot like a claim.
++            paymentMethodFee: paymentMethodFees.get(key),
+             claim: claims.get(key)
+         });
+     }
+@@ -248,6 +270,12 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
+         next: (account)=>{
+             const key = account.toString();
+             const session = sessions.get(key);
++            if (session?.paymentMethodFee) {
++                return {
++                    fee: session.paymentMethodFee,
++                    onConsumed: ()=>{}
++                };
++            }
+             if (session?.sponsored) {
+                 return {
+                     fee: sponsoredFee ?? {},
+diff --git a/dest/deploy/runner.js b/dest/deploy/runner.js
+index 60950dcfd508083184bdfc726c8f28b42b29dffd..a89bfc07ecf5568af8b97087fad82db8b60ac1fe 100644
+--- a/dest/deploy/runner.js
++++ b/dest/deploy/runner.js
+@@ -460,7 +460,15 @@ function isDeferred(step) {
+                     constructorNameOrArtifact: step.initializer
+                 } : {}
+             }, {
+-                deployer,
++                // step.universal: the deployer still sends and pays, but the address preimage
++                // omits it (UniversalDeployMethod) — used for contracts whose address must be
++                // environment-independent (ClaimFPC). Read as an extra property until the
++                // framework grows the flag upstream.
++                ...step.universal ? {
++                    universalDeploy: true
++                } : {
++                    deployer
++                },
+                 salt,
+                 ...publicKeys ? {
+                     publicKeys
+@@ -798,7 +806,9 @@ function isDeferred(step) {
+         }
+         const units = [];
+         for (const { account, aliases } of actionsByAccount.values()){
+-            for (const batch of chunk(aliases, APP_MAX_CALLS)){
++            // The entrypoint's call limit counts the fee payment call, so a full batch leaves no room
++        // for it — reserve one slot.
++        for (const batch of chunk(aliases, APP_MAX_CALLS - 1)){
+                 units.push({
+                     label: batch.length === 1 ? `action ${batch[0]}` : `batch [${batch.join(', ')}]`,
+                     kind: 'action',
+diff --git a/dest/deploy/types.d.ts b/dest/deploy/types.d.ts
+index 2e0bb02106bdb40e21bcf57917e2818f3a78468c..72a24436a95b22d068475434a45a2738f67ea53c 100644
+--- a/dest/deploy/types.d.ts
++++ b/dest/deploy/types.d.ts
+@@ -9,7 +9,8 @@
+  */
+ import type { ContractArtifact } from '@aztec/aztec.js/abi';
+ import type { AztecAddress } from '@aztec/aztec.js/addresses';
+-import type { ContractBase, ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
++import type { ContractBase, ContractFunctionInteraction, ContractInstanceWithAddress } from '@aztec/aztec.js/contracts';
++import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
+ import type { Fr } from '@aztec/aztec.js/fields';
+ import type { AztecNode } from '@aztec/aztec.js/node';
+ import type { Wallet } from '@aztec/aztec.js/wallet';
+@@ -32,6 +33,15 @@ export type FeePolicy = {
+     l1FunderKey?: `0x${string}`;
+     l1RpcUrl?: string;
+     l1ChainId?: number;
++} | {
++    /**
++     * A deployed FPC pays every tx: no balance is read and no bridge planned, so the sending
++     * account never needs Fee Juice. `instance`/`artifact` register it in the run's fresh PXE.
++     */
++    kind: 'payment-method';
++    paymentMethod: FeePaymentMethod;
++    instance: ContractInstanceWithAddress;
++    artifact: ContractArtifact;
+ };
+ /** An account the deployment sends from: a v0 initializerless Schnorr account (no deploy tx). */
+ export interface AccountSpec {

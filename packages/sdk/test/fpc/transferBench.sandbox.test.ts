@@ -19,12 +19,12 @@ import { writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
-import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { TxHash, type Capsule } from "@aztec-labs/stdlib/tx"
+import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
+import { NO_FROM } from "@aztec/aztec.js/account"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { TxHash, type Capsule } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import type { TestTokenContract } from "@obsidion/contracts"
@@ -189,7 +189,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         )
       : undefined
     const accountCall = (
-      await accountContract.methods.authorize_intents!(padIntentHashes([intentHash])).request()
+      await accountContract.methods.authorize_intents(padIntentHashes([intentHash])).request()
     ).calls[0]!
 
     return buildSponsoredTeeOperation(
@@ -307,7 +307,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         ),
       )
       const authCall = (
-        await accountContract.methods.authorize_intents!(padIntentHashes([intentHash])).request()
+        await accountContract.methods.authorize_intents(padIntentHashes([intentHash])).request()
       ).calls[0]!
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,

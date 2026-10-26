@@ -5,14 +5,7 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { oxideManifestEntries } from "@obsidion/core/oxide"
-import {
-  createPublicClient,
-  decodeFunctionResult,
-  encodeFunctionData,
-  http,
-  parseAbiItem,
-} from "viem"
+import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
 import {
   addVirtualAuthenticator,
   unlockIfLocked,
@@ -77,10 +70,6 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
   context,
   page,
 }) => {
-  test.fixme(
-    true,
-    "a same-rollup roll selects no upgrade source since #2938; re-enable with ZKM-1618",
-  )
   test.setTimeout(
     Number(process.env.E2E_HARD_TIMEOUT_MS ?? FLOW_TIMEOUT + MIGRATE_TIMEOUT + 1_200_000),
   )
@@ -176,7 +165,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
         { timeout: 300_000, intervals: [5_000] },
       )
       .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
-    const manifestA = await servedManifest(page)
+    const manifestA = await manifestV4(page)
     expect(daiDeployments(manifestA)).toHaveLength(1)
     const token = daiDeployments(manifestA)[0].token as string
     const portalA = daiDeployments(manifestA)[0].portal as string
@@ -208,12 +197,12 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       await writeWalletKey(page, `obsidion.${storageId}.@obsidion/sipa-deposits/records`, null)
     }
     const manifestB = await rollPortal(page, "a-to-b")
-    const portalB = oxideManifestEntries(manifestB).at(-1)!.portal as string
+    const portalB = manifestB.deployments.at(-1).portal as string
     relayers.push(
       startRelayer("historic-a", `${REGISTRY_URL}/oxide/sandbox.historic.json`, portalA),
     )
     const manifestC = await rollPortal(page, "b-to-c")
-    const portalC = oxideManifestEntries(manifestC).at(-1)!.portal as string
+    const portalC = manifestC.deployments.at(-1).portal as string
     expect(daiDeployments(manifestC).map((d) => d.portal.toLowerCase())).toEqual([
       portalA.toLowerCase(),
       portalB.toLowerCase(),
@@ -273,19 +262,20 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       .toBeGreaterThan(0)
 
     // Value continuity: the one Sweep since Upgrade now is the migration SIPA entering portal C;
-    // what it credited is what the wallet shows. $85 gross less A's relayer tip, then C's deposit
-    // fee, is the floor (a funded subsidy manager can credit some back), and it is what the prompt
-    // quoted.
+    // what it credited is what the wallet shows. $85 gross less A's relayer tip and funding cut,
+    // then C's deposit fee and funding cut, is the floor (a funded subsidy manager can credit some
+    // back), and it is what the prompt quoted.
     const sweeps = await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })
     expect(sweeps).toHaveLength(1)
     const forwarded = sweeps[0]!.args.amount!
-    const entryC = oxideManifestEntries(manifestC).at(-1)!
-    const depositFee = await readDepositFee(
-      page,
-      entryC.forwardingTable as string,
-      entryC.token as string,
+    const [depositFee, cutA, cutC] = await Promise.all([
+      readDepositFee(page, manifestC.deployments.at(-1).depositSIPAImplementation as string),
+      readFpcFundingCut(page, portalA),
+      readFpcFundingCut(page, portalC),
+    ])
+    expect(forwarded).toBeGreaterThanOrEqual(
+      85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - cutA - depositFee - cutC,
     )
-    expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - depositFee)
     expect(Number(forwarded / 10n ** 16n) / 100).toBeGreaterThanOrEqual(quoted - 0.01)
     // The deposit rail claims the arrival once its L1→L2 message ripens, which also needs blocks.
     await navigateTo(page, "Home")
@@ -357,7 +347,7 @@ async function rollPortal(page: import("@playwright/test").Page, name: string) {
     const tail = readFileSync(path, "utf8").split("\n").slice(-60).join("\n")
     throw new Error(`roll-portal ${name} failed: ${(error as Error).message}\n${tail}`)
   }
-  return servedManifest(page)
+  return manifestV4(page)
 }
 
 function logPath(name: string): string {
@@ -382,15 +372,15 @@ function startRelayer(name: string, manifestUrl: string, portal: string): ChildP
   })
 }
 
-async function servedManifest(page: import("@playwright/test").Page) {
+async function manifestV4(page: import("@playwright/test").Page) {
   return (await page.request.get(MANIFEST_URL)).json()
 }
 
-/** The DAI deployments, oldest first: each deployment's fee-token bridge, beside which the sandbox lists Sky savings. */
-function daiDeployments(manifest: unknown) {
-  return (
-    oxideManifestEntries(manifest) as { portal: string; token: string; feeToken?: string }[]
-  ).filter((d) => d.token.toLowerCase() === d.feeToken?.toLowerCase())
+/** The DAI deployments, oldest first: the sandbox lists Sky savings beside them. */
+function daiDeployments(manifest: {
+  deployments: { label: string; portal: string; token: string }[]
+}) {
+  return manifest.deployments.filter((d) => d.label !== "sky")
 }
 
 /** Home balance formatting: two decimals, truncated. */
@@ -407,42 +397,45 @@ async function ethCall(page: import("@playwright/test").Page, to: string, data: 
   return BigInt(result)
 }
 
-/** The table's deposit row fee for `token` — what the sweep keeps on entry. */
-async function readDepositFee(
-  page: import("@playwright/test").Page,
-  forwardingTable: string,
-  token: string,
-) {
-  const res = await page.request.post(L1_RPC_URL, {
-    data: {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "eth_call",
-      params: [
+/** The deposit implementation's `depositFee()` — the sweep fee the relayer keeps on entry. */
+function readDepositFee(page: import("@playwright/test").Page, implementation: string) {
+  return ethCall(
+    page,
+    implementation,
+    encodeFunctionData({
+      abi: [
         {
-          to: forwardingTable,
-          data: encodeFunctionData({
-            abi: [ROW_FOR],
-            functionName: "rowFor",
-            args: [token as `0x${string}`, 1],
-          }),
+          type: "function",
+          name: "depositFee",
+          stateMutability: "view",
+          inputs: [],
+          outputs: [{ type: "uint256" }],
         },
-        "latest",
       ],
-    },
-  })
-  const { result } = (await res.json()) as { result: `0x${string}` }
-  const [, , beneficiaryFee, sweepTip] = decodeFunctionResult({
-    abi: [ROW_FOR],
-    functionName: "rowFor",
-    data: result,
-  })
-  return beneficiaryFee + sweepTip
+      functionName: "depositFee",
+    }),
+  )
 }
 
-const ROW_FOR = parseAbiItem(
-  "function rowFor(address token, uint8 intent) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)",
-)
+/** The portal's `FPC_FUNDING_CUT`, which it skims from every release and every deposit. */
+function readFpcFundingCut(page: import("@playwright/test").Page, portal: string) {
+  return ethCall(
+    page,
+    portal,
+    encodeFunctionData({
+      abi: [
+        {
+          type: "function",
+          name: "FPC_FUNDING_CUT",
+          stateMutability: "view",
+          inputs: [],
+          outputs: [{ type: "uint256" }],
+        },
+      ],
+      functionName: "FPC_FUNDING_CUT",
+    }),
+  )
+}
 
 /** `balanceOf(owner)` on the underlying ERC20, read straight off anvil. */
 async function erc20Balance(
