@@ -29,9 +29,7 @@ const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
 const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
-const SKY_PORTAL: string = JSON.parse(
-  readFileSync(join(REPO_ROOT, "targets", `${TARGET}.json`), "utf8"),
-).assets[0].portal
+const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
 const SKY_SHA = "5".repeat(40)
 
 const envelope = (overrides: Record<string, unknown> = {}) => ({
@@ -99,8 +97,8 @@ beforeEach(() => {
   // any aws call at all would mean the publish reached past the boundary under test.
   stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
   stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
-  // Staging lists sUSDS, so the publish reads the manifest to pin it: the DAI entry as the deploy
-  // read it, and the Sky entry.
+  // The publish reads the manifest to pin the target's assets: the DAI entry as the deploy read it,
+  // and a Sky entry for a target that lists sUSDS.
   const manifest = join(dir, "staging.v4.json")
   writeFileSync(
     manifest,
