@@ -25,23 +25,33 @@ export function optionsFromEnv(
 ): Options {
   const file = resolve(root, ".github/ci-cache.json")
   const settings = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}
-  const shared = env.CI_CACHE_URL ? createStore(env.CI_CACHE_URL, { writable: trustedWriter(env) }) : undefined
-  const local = createStore(resolve(root, ".context/ci-cache-pr"), { writable: true })
+  const context = cacheContext(env)
+  const shared =
+    context &&
+    env.CI_CACHE_URL &&
+    env.CI_CACHE_UNAVAILABLE !== "true" &&
+    (env.GITHUB_ACTIONS !== "true" || env.CI_CACHE_URL.startsWith("s3://"))
+      ? createStore(env.CI_CACHE_URL, { writable: trustedWriter(env) })
+      : undefined
+  const pullRequest = Boolean(shared) && isPullRequest(env)
   return {
     root,
     projects,
     capabilityOwners,
-    context: cacheContext(env),
+    context,
     outputsByPackage: settings.outputs ?? {},
     generatedInputs: settings.generatedInputs ?? [],
     globalInputs: ["packages/tooling/ci-runner/"],
     fresh: env.CI_CACHE_FRESH === "true",
-    observe: env.CI_CACHE_MODE !== "reuse" || env.CI_CACHE_UNAVAILABLE === "true",
-    store: isPullRequest(env) ? prOverlay(local, shared) : shared,
-    resultsOnly: isPullRequest(env),
-    publishStore: env.CI_CACHE_PUBLISH_DIR
-      ? createStore(resolve(root, env.CI_CACHE_PUBLISH_DIR), { writable: true })
-      : undefined,
+    observe: !shared || env.CI_CACHE_MODE !== "reuse",
+    store: pullRequest
+      ? prOverlay(createStore(resolve(root, ".context/ci-cache-pr"), { writable: true }), shared)
+      : shared,
+    resultsOnly: pullRequest,
+    publishStore:
+      shared && env.CI_CACHE_PUBLISH_DIR
+        ? createStore(resolve(root, env.CI_CACHE_PUBLISH_DIR), { writable: true })
+        : undefined,
     evidence: {
       commit: env.GITHUB_SHA ?? null,
       run: env.GITHUB_RUN_ID ?? null,
@@ -69,15 +79,12 @@ async function main(args: string[]): Promise<void> {
     return index < 0 ? undefined : args[index + 1]
   }
   if (command === "record") {
-    if (!trustedWriter() && !isPullRequest(process.env)) {
+    const options = optionsFromEnv(process.env, [])
+    if (!options.store || (!trustedWriter() && !isPullRequest(process.env))) {
       console.log("CI cache: publication disabled")
       return
     }
-    await recordResults(
-      JSON.parse(process.env.CI_CACHE_PLAN_JSON!),
-      JSON.parse(process.env.RESULTS!),
-      optionsFromEnv(process.env, []),
-    )
+    await recordResults(JSON.parse(process.env.CI_CACHE_PLAN_JSON!), JSON.parse(process.env.RESULTS!), options)
     return
   }
   const path = value("--plan")

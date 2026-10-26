@@ -61,6 +61,8 @@ test("the hosted record entry needs neither pnpm nor installed workspace depende
       PATH: "/nonexistent",
       GITHUB_ACTIONS: "true",
       CI_CACHE_WRITE: "true",
+      CI_CACHE_URL: "s3://offline-test/cache",
+      CI_CACHE_CONTEXT: "offline-runtime",
       GITHUB_EVENT_NAME: "push",
       GITHUB_REF: "refs/heads/next",
       CI_CACHE_PLAN_JSON: JSON.stringify(envelope),

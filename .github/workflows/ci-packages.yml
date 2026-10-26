@@ -113,15 +113,19 @@ jobs:
         run: node .github/scripts/noir-cache.mjs save
 
       - name: Read cached build outputs
+        id: cache
         uses: ./.github/actions/ci-cache
 
       - name: Restore PR task receipts
-        if: github.event_name == 'pull_request' && env.CI_CACHE_CONTEXT != ''
+        if: >-
+          github.event_name == 'pull_request' && steps.cache.outputs.enabled == 'true' &&
+          env.CI_CACHE_CONTEXT != ''
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .context/ci-cache-pr
-          key: ci-pr-v1-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{
+          key:
+            ci-pr-v1-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{
             github.run_attempt }}
           restore-keys: ci-pr-v1-${{ github.event.pull_request.number }}-
 
@@ -133,11 +137,11 @@ jobs:
 
       - name: Stage completed package cache objects
         if: >-
-          success() && env.CI_CACHE_CONTEXT != '' && (github.event_name == 'pull_request' ||
-          (env.CI_CACHE_URL != '' && ((github.event_name == 'push' &&
+          success() && steps.cache.outputs.enabled == 'true' && env.CI_CACHE_CONTEXT != '' &&
+          (github.event_name == 'pull_request' || (github.event_name == 'push' &&
           contains(fromJSON('["refs/heads/main","refs/heads/next","refs/heads/alpha"]'),
           github.ref)) || (github.event_name == 'schedule' && github.ref_name ==
-          github.event.repository.default_branch))))
+          github.event.repository.default_branch))
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
