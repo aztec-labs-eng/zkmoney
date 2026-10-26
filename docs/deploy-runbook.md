@@ -41,7 +41,7 @@ different bytecode and class-ids.
 
 ```sh
 aztec-up install 6.0.0 && aztec-up use 6.0.0   # aztec-nargo + bb — MUST match the pinned @aztec-labs/* SDK
-pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
+ENABLE_NIX= pnpm build-contracts  # compiles the Noir contracts on the host, never with Nix; generates the TS artifacts
 pnpm build:tooling    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts) and typechecks the deployer
 ```
 
