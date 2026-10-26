@@ -23,8 +23,9 @@
 
 import { timingSafeEqual } from "crypto"
 
-import rateLimit from "express-rate-limit"
+import rateLimit, { MemoryStore } from "express-rate-limit"
 import type { Request, RequestHandler } from "express"
+import ipaddr from "ipaddr.js"
 import { PROXY_TOKEN_HEADER, VIEWER_IP_HEADER } from "@obsidion/core/constants"
 
 import type { PgRateLimitStore } from "./PgRateLimitStore.js"
@@ -41,6 +42,22 @@ export const ONBOARDING_REQUEST_MAX = 100
 /** Availability probes one viewer may make per minute. Typing a tag probes per keystroke pause, so this is loose; it
  * bounds the L1 clock and ledger-pool reads each probe costs. */
 export const AVAILABILITY_MAX = 60
+
+/** Draws one viewer may make per onboarding window. A wallet draws once per entry; this covers
+ * re-entries behind a shared address, and bounds the registry reads a draw makes for each name. */
+export const DRAW_MAX = 10
+
+/** Draws one replica serves per minute from all viewers. Held in memory, so it bounds the registry
+ * reads and held names a replica creates even while the shared limiter store is down. */
+export const DRAW_REPLICA_MAX = 300
+
+/** Invite requests one viewer may make per onboarding window, each route on its own budget. Status
+ * is polled while a referral is pending, so it gets the most room. */
+export const INVITE_CODE_MAX = 20
+export const INVITE_ATTRIBUTE_MAX = 10
+export const INVITE_STATUS_MAX = 40
+/** Past-user claims one viewer may make per onboarding window. Each runs a proof verification. */
+export const PAST_USER_MAX = 10
 
 /** The `nameHash` shape `/domain/sign` takes. The limiter and the route schema must agree on it. */
 export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
@@ -71,10 +88,19 @@ const viewerKey =
   (req: Request): string => {
     if (trustedProxyToken && presentedToken(req, trustedProxyToken)) {
       const viewer = req.header(VIEWER_IP_HEADER)?.trim()
-      if (viewer) return viewer
+      if (viewer) return viewerBucket(viewer)
     }
-    return req.ip || "unknown"
+    return viewerBucket(req.ip || "unknown")
   }
+
+/** One budget per IPv4 address and per IPv6 /64, the block one subscriber is routed. */
+export function viewerBucket(ip: string): string {
+  if (!ipaddr.isValid(ip)) return ip
+  const address = ipaddr.process(ip)
+  if (address.kind() === "ipv4") return address.toString()
+  const prefix = (address as ipaddr.IPv6).parts.slice(0, 4)
+  return `${prefix.map((part) => part.toString(16)).join(":")}::/64`
+}
 
 /** The claimed name, when the body carries one the route would accept. */
 const claimedName = (req: Request): string | null => {
@@ -145,6 +171,13 @@ export interface AccountServiceLimiters {
   onboardingRequests: RequestHandler
   /** `GET /domain/available`, unauthenticated: its own per-viewer budget, never the onboarding one. */
   availability: RequestHandler
+  /** `POST /domain/draw`, unauthenticated: its own per-viewer budget. */
+  draw: RequestHandler
+  inviteCode: RequestHandler
+  inviteAttribute: RequestHandler
+  inviteStatus: RequestHandler
+  /** `POST /domain/eligibility/claim`: its own per-viewer budget. */
+  pastUser: RequestHandler
 }
 
 const passThrough: RequestHandler = (_req, _res, next) => next()
@@ -164,6 +197,11 @@ export function createLimiters(
       onboardingGated: passThrough,
       onboardingRequests: passThrough,
       availability: passThrough,
+      draw: passThrough,
+      inviteCode: passThrough,
+      inviteAttribute: passThrough,
+      inviteStatus: passThrough,
+      pastUser: passThrough,
     }
   }
 
@@ -190,6 +228,9 @@ export function createLimiters(
   const byViewer = viewerKey(trustedProxyToken)
   const charge = perNameCharge(store, ONBOARDING_WINDOW_MS, byViewer)
 
+  const invite = (route: string, max: number) =>
+    build(`invite-${route}`, ONBOARDING_WINDOW_MS, max, "Too many invite requests", byViewer)
+
   const requests = build(
     "onboarding-requests",
     ONBOARDING_WINDOW_MS,
@@ -204,6 +245,28 @@ export function createLimiters(
       60_000,
       AVAILABILITY_MAX,
       "Too many availability checks",
+      byViewer,
+    ),
+    draw: both(
+      build("draw", ONBOARDING_WINDOW_MS, DRAW_MAX, "Too many draws", byViewer),
+      rateLimit({
+        windowMs: 60_000,
+        max: DRAW_REPLICA_MAX,
+        standardHeaders: true,
+        legacyHeaders: false,
+        store: new MemoryStore(),
+        keyGenerator: () => "replica",
+        message: { error: "Too many draws" },
+      }),
+    ),
+    inviteCode: invite("code", INVITE_CODE_MAX),
+    inviteAttribute: invite("attribute", INVITE_ATTRIBUTE_MAX),
+    inviteStatus: invite("status", INVITE_STATUS_MAX),
+    pastUser: build(
+      "past-user",
+      ONBOARDING_WINDOW_MS,
+      PAST_USER_MAX,
+      "Too many past-user claims",
       byViewer,
     ),
     onboardingRequests: requests,

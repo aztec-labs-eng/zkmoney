@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
-import { TxStatus } from "@aztec/stdlib/tx"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { provingProgress } from "@obsidion/proving-progress"
 import {
   AppNotificationStore,
@@ -111,6 +111,19 @@ describe("the panel", () => {
     await act(async () => getOperationStore().settle("op-panel", hash))
     expect(container.querySelector('.ww-notifications__item[role="status"]')).toBeNull()
     expect(itemText("$25 to @alice")?.textContent).toContain("Received")
+  })
+
+  it("says which stage a running operation is at, off its record", async () => {
+    await begin("op-stage", "paylink-claim")
+    await renderPanel()
+    const running = () => container.querySelector('.ww-notifications__item[role="status"]')
+    expect(running()?.textContent).toContain("$25 to @alice · Preparing")
+    await act(async () => getOperationStore().markProving("op-stage"))
+    expect(running()?.textContent).toContain("$25 to @alice · Proving")
+    await act(async () => getOperationStore().markSent("op-stage", hash))
+    expect(running()?.textContent).not.toContain("Proving")
+    expect(running()?.textContent).toContain("Sent · You can close this tab")
+    await act(async () => getOperationStore().settle("op-stage", hash))
   })
 
   it("shows a boot-sweep failure with its cause", async () => {
@@ -217,6 +230,7 @@ describe("the panel", () => {
         recipientProvenance: "saved-recipient",
         amount: "25",
         tokenSymbol: "DAI",
+        tokenDecimals: 18,
         phase: "submitting",
         startTime: 1,
       })

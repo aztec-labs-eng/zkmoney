@@ -30,7 +30,6 @@ import {
   GradientInitialAvatar,
   Icon,
   PrimaryGradientButton,
-  Spinner,
   StatusBadge,
   avatarColors,
   type StatusBadgeStyle,
@@ -43,6 +42,7 @@ import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import {
   creatorLinkAction,
+  isOtherRollupLink,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
@@ -53,6 +53,7 @@ import { useTabLine } from "../../features/operations/operations"
 import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
 import { linkFragmentOf, type ActivityRowView } from "./activityView"
+import { StatusWithReason } from "./DepositStatusValue"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
 const PAYLINK_BADGE_STYLE: Record<PaylinkRowStatusLabel, StatusBadgeStyle> = {
@@ -153,6 +154,7 @@ export function TxDetailModal({
             : null,
         refundStatus: row.refundStatus,
         refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret ?? ""),
+        retired: isOtherRollupLink(row.paylinkRow),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })
     : undefined
@@ -192,7 +194,8 @@ export function TxDetailModal({
   // The counterparty's chat is where all of that user's transactions live; an unsaved tag opens it
   // unsaved.
   const contactId = row.contact?.id ?? row.counterpartyTag
-  const contactPath = contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
+  const contactPath =
+    contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
   const openContact =
     contactPath && pathname !== contactPath
       ? () => {
@@ -220,7 +223,7 @@ export function TxDetailModal({
       "--"
     )
 
-  const status = linkStatus ? (
+  const badge = linkStatus ? (
     <StatusBadge label={statusLabel} badgeStyle={paylinkBadgeStyle} />
   ) : pending ? (
     <StatusBadge label="Pending" badgeStyle="pending" />
@@ -229,6 +232,7 @@ export function TxDetailModal({
   ) : (
     <StatusBadge label="Completed" badgeStyle="paid" />
   )
+  const status = <StatusWithReason status={badge} reason={row.error} />
 
   return (
     <Modal
@@ -271,7 +275,6 @@ export function TxDetailModal({
       {/* Leaving loses the link's deposit while it proves here; once sent it is the chain's. */}
       {isLink && linkTabLine === "keep" && (
         <div className="ww-txd__notice ww-txd__notice--live" role="status">
-          <Spinner size={14} />
           <span>
             Your link is ready to share. Keep this tab open until it's finished creation. You can
             close this modal now, we'll notify you.
@@ -298,7 +301,6 @@ export function TxDetailModal({
           <hr className="ww-divider" />
           <ConfirmationSheetDetailRow label="Amount" value={amountFace} />
           <ConfirmationSheetDetailRow label="Status" value={status} />
-          {row.error && <ConfirmationSheetDetailRow label="Reason" value={row.error} />}
           {row.status !== "failed" && (
             <ConfirmationSheetDetailRow
               label="Link expiry"
@@ -317,7 +319,6 @@ export function TxDetailModal({
           )}
           <hr className="ww-divider" />
           <ConfirmationSheetDetailRow label="Status" value={status} />
-          {row.error && <ConfirmationSheetDetailRow label="Reason" value={row.error} />}
         </div>
       )}
 
@@ -340,7 +341,9 @@ export function TxDetailModal({
               <PrimaryGradientButton
                 title={copied ? "Copied!" : "Copy paylink"}
                 leadingIcon={copied ? "check" : "file-copy"}
-                onClick={() => void copy(row.paylink!)}
+                onClick={() =>
+                  void copy(row.paylink!).then((copiedLink) => copiedLink && onClose())
+                }
               />
             </div>
           )}

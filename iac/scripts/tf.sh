@@ -6,25 +6,26 @@
 # script.
 #
 # Usage:
-#   iac/scripts/tf.sh <dev|staging|prod> <launch-campaign|zkmoney-app> <terraform args...>
+#   iac/scripts/tf.sh <dev|staging|prod> zkmoney-app <terraform args...>
 #
-#   iac/scripts/tf.sh staging launch-campaign init      # once per env per root
-#   iac/scripts/tf.sh staging launch-campaign apply
-#   iac/scripts/tf.sh dev launch-campaign plan
-#   iac/scripts/tf.sh staging launch-campaign state list
-#   iac/scripts/tf.sh dev launch-campaign output api_endpoint
+#   iac/scripts/tf.sh staging zkmoney-app init      # once per env per root
+#   iac/scripts/tf.sh staging zkmoney-app plan
+#   iac/scripts/tf.sh staging zkmoney-app state list
 
 set -euo pipefail
 
 ENV="${1:-}"
 ROOT="${2:-}"
 shift 2 2>/dev/null || {
-  echo "usage: tf.sh <dev|staging|prod> <launch-campaign|zkmoney-app> <terraform args...>" >&2
+  echo "usage: tf.sh <dev|staging|prod> zkmoney-app <terraform args...>" >&2
   exit 1
 }
 
+source "$(dirname "${BASH_SOURCE[0]}")/../../.github/scripts/target-env.sh" "${ENV}"
+ENV="${TARGET_ENVIRONMENT}"
+
 case "$ENV" in
-  dev | staging | prod) ;;
+  dev | staging | prod | playground) ;;
   *)
     echo "unknown environment: $ENV (dev|staging|prod)" >&2
     exit 1
@@ -33,16 +34,12 @@ esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 case "$ROOT" in
-  launch-campaign)
-    DIR="$REPO_ROOT/iac/$ROOT"
-    KEY="iac/envs/$ENV/$ROOT/terraform.tfstate"
-    ;;
   zkmoney-app)
     DIR="$REPO_ROOT/iac/zkmoney-app"
     KEY="iac/envs/$ENV/app/terraform.tfstate"
     ;;
   *)
-    echo "unknown root: $ROOT (launch-campaign|zkmoney-app)" >&2
+    echo "unknown root: $ROOT (zkmoney-app)" >&2
     exit 1
     ;;
 esac
@@ -51,10 +48,22 @@ case "$ENV" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging) BUCKET="obsidion-tfstate-staging" ;;
   prod) BUCKET="obsidion-tfstate-prod" ;;
+  playground) BUCKET="$(jq -r .stateBucket "${TARGET_FILE}")" ;;
 esac
 
-export TF_DATA_DIR=".terraform-$ENV"
-export AWS_PROFILE="${AWS_PROFILE:-zkmoney-$ENV}"
+DIR="$REPO_ROOT/iac/$(jq -r .terraformRoot "${TARGET_FILE}")"
+KEY="$(jq -r .stateKey "${TARGET_FILE}")"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  export TF_VAR_deployment="${TARGET_DEPLOYMENT}"
+  export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
+  export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
+  export TF_VAR_aws_region="${AWS_REGION}"
+  export TF_VAR_deployment_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
+fi
+export TF_DATA_DIR=".terraform-${TARGET_PROFILE_PREFIX}"
+default_profile="zkmoney-$ENV"
+[ "$ENV" != playground ] || default_profile=zkmoney-dev
+export AWS_PROFILE="${AWS_PROFILE:-$default_profile}"
 cd "$DIR"
 
 CMD="${1:-}"
@@ -73,6 +82,9 @@ case "$CMD" in
     ;;
   plan | apply | destroy | refresh | import | console)
     shift
+    if [ "$ENV" = playground ]; then
+      exec terraform "$CMD" "$@"
+    fi
     exec terraform "$CMD" -var "environment=$ENV" "$@"
     ;;
   *)

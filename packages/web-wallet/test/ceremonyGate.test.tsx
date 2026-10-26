@@ -1,14 +1,26 @@
 /**
  * The ceremony gate's contract: a phone passes at once; a laptop probes, holds in
- * "awaiting-action" until `proceed`, resolves with the route the user picked, and refuses a
- * below-floor creation (a sign-in never refuses — this computer always answers). Cancel, dismiss
- * and unmount reject the waiter with a cancel, never an error; only cancel aborts the attempt.
+ * "awaiting-action" until `proceed`, resolves with the option the user picked and its route, and
+ * refuses a below-floor creation (a sign-in never refuses — this computer always answers). Cancel,
+ * dismiss and unmount reject the waiter with a cancel, never an error; only cancel aborts the
+ * attempt.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { CeremonyGate, GateResult, GateState } from "../src/features/identity/ceremonyGate"
-import type { DevicePosture } from "@obsidion/passkey-web"
+import {
+  nativeCreate,
+  nativeGet,
+  onePasswordCreate,
+  otherCreate,
+} from "./support/passkeyExtensionStubs"
+import type {
+  CeremonyGate,
+  GateResult,
+  GateState,
+  UnheldPick,
+} from "../src/features/identity/ceremonyGate"
+import type { DevicePosture, LaptopCreation } from "@obsidion/passkey-web"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -16,14 +28,54 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+const PHONE: LaptopCreation = { local: false, chromeTip: false }
+const MAC: LaptopCreation = {
+  local: true,
+  os: "macos",
+  row: "macChrome",
+  managers: ["apple", "gpm"],
+  withdrawn: [],
+}
+/** Picks as the ticket sheet hands them over, with the managers behind each. */
+const PICKS = {
+  macComputer: { choice: "computer", supported: ["iCloud Keychain", "Google Password Manager"] },
+  phone: {
+    choice: "phone",
+    supported: ["iCloud Keychain", "Google Password Manager", "1Password"],
+  },
+  key: { choice: "key", supported: ["YubiKey 5, Trezor or Ledger security key"] },
+  onePassword: { choice: "1password", supported: ["1Password"] },
+} satisfies Record<string, UnheldPick>
+/** Whether 1Password's script answers the page's passkey creation, or the browser's own method. */
+const extension = (answers: boolean) => {
+  Object.defineProperty(navigator, "credentials", {
+    value: { get: nativeGet, create: answers ? onePasswordCreate() : nativeCreate },
+    configurable: true,
+  })
+}
+const MAC_SAFARI_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15"
+const WINDOWS_EDGE_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0"
+const WINDOWS_EDGE: LaptopCreation = {
+  local: true,
+  os: "windows",
+  row: "windowsEdgeBrave",
+  managers: ["1password"],
+  withdrawn: [],
+  chromeTip: "gpm",
+}
+
 const h = vi.hoisted(() => ({
   probePhoneReach: vi.fn(async () => "unknown"),
+  probeLaptopCreation: vi.fn(async (): Promise<unknown> => ({ local: false, chromeTip: false })),
   rootCredentialId: vi.fn(async () => undefined),
   suggestedRoute: vi.fn(async () => "this-device"),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
     probePhoneReach: h.probePhoneReach,
+    probeLaptopCreation: h.probeLaptopCreation,
     rootCredentialId: h.rootCredentialId,
     suggestedRoute: h.suggestedRoute,
   }),
@@ -46,6 +98,7 @@ const mount = (posture: DevicePosture, holdsSignIn?: boolean) =>
 
 beforeEach(() => {
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")
+  h.probeLaptopCreation.mockReset().mockResolvedValue(PHONE)
   h.rootCredentialId.mockReset().mockResolvedValue(undefined)
   h.suggestedRoute.mockReset().mockResolvedValue("this-device")
   container = document.createElement("div")
@@ -55,6 +108,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.restoreAllMocks()
+  delete (navigator as { credentials?: unknown }).credentials
 })
 
 describe("useCeremonyGate", () => {
@@ -67,41 +122,6 @@ describe("useCeremonyGate", () => {
     expect(h.probePhoneReach).not.toHaveBeenCalled()
     expect(container.textContent).toBe("idle")
     // Its own passkey is the only route a phone can take, so no route is picked.
-    expect(result.route).toBeUndefined()
-  })
-
-  it("an anchored sign-in (the hand-off) holds the sheet on a phone, so its assertion runs from a tap", async () => {
-    await mount("phone")
-    let settled = false
-    let promise!: Promise<GateResult>
-    await act(async () => {
-      promise = handle.gate({ anchor: true }).then((r) => {
-        settled = true
-        return r
-      })
-    })
-    await flush()
-    // No route to pick, so it never probes; it holds the sheet only for the tap that anchors it.
-    expect(h.probePhoneReach).not.toHaveBeenCalled()
-    expect(container.textContent).toBe("awaiting-action")
-    expect(settled).toBe(false)
-    const state = handle.state
-    if (state.kind !== "awaiting-action") throw new Error("expected the sheet")
-    expect(state.prompt).toBe("sign-in")
-    await act(async () => state.proceed())
-    const result = await promise
-    expect(settled).toBe(true)
-    expect(result.route).toBeUndefined()
-    expect(container.textContent).toBe("idle")
-  })
-
-  it("an anchor is ignored when the screen owns the tap: a holdsSignIn-false phone sign-in still passes", async () => {
-    await mount("phone", false)
-    let result!: GateResult
-    await act(async () => {
-      result = await handle.gate({ anchor: true })
-    })
-    expect(container.textContent).toBe("idle")
     expect(result.route).toBeUndefined()
   })
 
@@ -118,6 +138,7 @@ describe("useCeremonyGate", () => {
     await flush()
     // A sign-in picks no device — the browser's own chooser does — so it never probes.
     expect(h.probePhoneReach).not.toHaveBeenCalled()
+    expect(h.probeLaptopCreation).not.toHaveBeenCalled()
     expect(container.textContent).toBe("awaiting-action")
     expect(settled).toBe(false)
 
@@ -135,7 +156,7 @@ describe("useCeremonyGate", () => {
     await mount("laptop")
     let promise!: Promise<GateResult>
     await act(async () => {
-      promise = handle.gate({ purpose: "sign-in", unheld: "security-key" })
+      promise = handle.gate({ purpose: "sign-in", unheld: PICKS.key })
     })
     await flush()
     expect(h.probePhoneReach).not.toHaveBeenCalled()
@@ -187,7 +208,7 @@ describe("useCeremonyGate", () => {
     expect(handle.state.prompt).toBe("approve-again")
   })
 
-  it("a creation resolves with the route the user picked, so the caller opens on that device", async () => {
+  it("a creation resolves with the option the user picked and its route, so the caller opens on that device", async () => {
     await mount("laptop")
     let promise!: Promise<GateResult>
     await act(async () => {
@@ -196,9 +217,196 @@ describe("useCeremonyGate", () => {
     await flush()
     const state = handle.state
     if (state.kind !== "awaiting-action") throw new Error("expected the steps")
-    await act(async () => state.proceed("security-key"))
+    // A sign-in never asks whether this laptop may create; a creation always does.
+    expect(h.probeLaptopCreation).toHaveBeenCalledTimes(1)
+    expect(state.creation).toEqual(PHONE)
+    await act(async () => state.proceed("key"))
     const result = await promise
-    expect(result.route).toBe("security-key")
+    expect(result).toMatchObject({ choice: "key", route: "security-key", creation: PHONE })
+  })
+
+  it.each([
+    ["computer", "this-device"],
+    ["1password", "this-device"],
+    ["phone", "phone"],
+    ["phone-or-key", "phone"],
+    ["key", "security-key"],
+  ] as const)("a %s pick resolves on the %s route", async (choice, route) => {
+    await mount("laptop")
+    let promise!: Promise<GateResult>
+    await act(async () => {
+      promise = handle.gate({ purpose: "create" })
+    })
+    await flush()
+    const state = handle.state
+    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
+    await act(async () => state.proceed(choice))
+    expect(await promise).toMatchObject({ choice, route })
+  })
+
+  it("a creation holds the steps with both probes in hand, and resolves on this computer", async () => {
+    h.probePhoneReach.mockResolvedValue("ok")
+    h.probeLaptopCreation.mockResolvedValue(MAC)
+    await mount("laptop")
+    let promise!: Promise<GateResult>
+    await act(async () => {
+      promise = handle.gate({ purpose: "create" })
+    })
+    await flush()
+    const state = handle.state
+    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
+    expect(state.reach).toBe("ok")
+    expect(state.creation).toEqual(MAC)
+    expect(state.openOn).toBeUndefined()
+    await act(async () => state.proceed("computer"))
+    const result = await promise
+    expect(result).toMatchObject({
+      choice: "computer",
+      route: "this-device",
+      reach: "ok",
+      creation: MAC,
+    })
+  })
+
+  it("keeps the sheet's This Mac pick while the fresh options offer it with the same managers", async () => {
+    h.probePhoneReach.mockResolvedValue("ok")
+    h.probeLaptopCreation.mockResolvedValue(MAC)
+    await mount("laptop")
+    const result = await act(() => handle.gate({ purpose: "create", unheld: PICKS.macComputer }))
+    expect(result).toMatchObject({ choice: "computer", route: "this-device", creation: MAC })
+    expect(container.textContent).toBe("idle")
+  })
+
+  it("keeps the sheet's 1Password pick while an extension still answers", async () => {
+    extension(true)
+    h.probeLaptopCreation.mockResolvedValue({ ...MAC, managers: ["apple", "gpm", "1password"] })
+    await mount("laptop")
+    const result = await act(() => handle.gate({ purpose: "create", unheld: PICKS.onePassword }))
+    expect(result).toMatchObject({ choice: "1password", route: "this-device" })
+    expect(container.textContent).toBe("idle")
+  })
+
+  it("holds the sheet on This Mac for a 1Password pick when the script answering is not 1Password's", async () => {
+    Object.defineProperty(navigator, "credentials", {
+      value: { get: nativeGet, create: otherCreate() },
+      configurable: true,
+    })
+    h.probeLaptopCreation.mockResolvedValue({ ...MAC, managers: ["apple", "gpm", "1password"] })
+    await mount("laptop")
+    const { state } = await heldFor(PICKS.onePassword)
+    expect(state.openOn).toBe("computer")
+  })
+
+  /** The sheet the gate holds for `unheld`, or the result if it held none. */
+  async function heldFor(unheld: UnheldPick) {
+    let settled: GateResult | undefined
+    await act(async () => {
+      void handle.gate({ purpose: "create", unheld }).then(
+        (r) => (settled = r),
+        () => {},
+      )
+    })
+    await flush()
+    expect(settled).toBeUndefined()
+    const state = handle.state
+    if (state.kind !== "awaiting-action") throw new Error("expected the sheet, never a silent pick")
+    expect(state.prompt).toBe("phone-steps")
+    return { state, settled: () => settled }
+  }
+
+  it("a This Mac pick the probe no longer allows holds the sheet on the phone", async () => {
+    h.probePhoneReach.mockResolvedValue("ok")
+    await mount("laptop")
+    const { state, settled } = await heldFor(PICKS.macComputer)
+    expect(state.openOn).toBe("phone")
+    expect(state.creation).toEqual(PHONE)
+    await act(async () => state.proceed("phone"))
+    await flush()
+    expect(settled()).toMatchObject({ choice: "phone", route: "phone" })
+  })
+
+  it.each([
+    ["with an extension, where This Mac is gone", true, "1password"],
+    ["without one, where This Mac now means 1Password through its window", false, "phone-or-key"],
+  ] as const)(
+    "a This Mac pick on Safari whose Apple Passwords was dropped holds the sheet, %s",
+    async (_, answers, openOn) => {
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(MAC_SAFARI_UA)
+      extension(answers)
+      h.probeLaptopCreation.mockResolvedValue({
+        local: true,
+        os: "macos",
+        row: "macSafari",
+        managers: ["1password"],
+        withdrawn: [],
+      })
+      await mount("laptop")
+      const { state } = await heldFor({ choice: "computer", supported: ["iCloud Keychain"] })
+      expect(state.openOn).toBe(openOn)
+      await act(async () => handle.cancel())
+    },
+  )
+
+  it("holds on the option a screen asks for", async () => {
+    h.probePhoneReach.mockResolvedValue("ok")
+    h.probeLaptopCreation.mockResolvedValue(MAC)
+    await mount("laptop")
+    await act(async () => {
+      void handle
+        .gate({
+          purpose: "create",
+          unheld: PICKS.macComputer,
+          openOn: "key",
+          reopened: "blocked",
+        })
+        .catch(() => {})
+    })
+    await flush()
+    const state = handle.state
+    if (state.kind !== "awaiting-action") throw new Error("expected the sheet")
+    // A way back to the sheet wins over the pick that was made before it.
+    expect(state.openOn).toBe("key")
+    expect(state.reopened).toBe("blocked")
+    await act(async () => handle.cancel())
+  })
+
+  it("a late creation probe after cancel reaches no state", async () => {
+    let resolveCreation!: (creation: LaptopCreation) => void
+    h.probeLaptopCreation.mockImplementation(() => new Promise((r) => (resolveCreation = r)))
+    await mount("laptop")
+    let error: unknown
+    await act(async () => {
+      void handle.gate({ purpose: "create" }).catch((e) => (error = e))
+    })
+    expect(container.textContent).toBe("probing")
+    await act(async () => handle.cancel())
+    await act(async () => resolveCreation(MAC))
+    await flush()
+    expect(isGateCancelled(error)).toBe(true)
+    expect(container.textContent).toBe("idle")
+  })
+
+  it("a creation probe that throws or answers nothing counts as phone creation", async () => {
+    h.probeLaptopCreation.mockRejectedValue(new Error("no hints"))
+    await mount("laptop")
+    await act(async () => {
+      void handle.gate({ purpose: "create" }).catch(() => {})
+    })
+    await flush()
+    let state = handle.state
+    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
+    expect(state.creation).toEqual(PHONE)
+    await act(async () => handle.cancel())
+
+    h.probeLaptopCreation.mockResolvedValue(undefined as never)
+    await act(async () => {
+      void handle.gate({ purpose: "create" }).catch(() => {})
+    })
+    await flush()
+    state = handle.state
+    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
+    expect(state.creation).toEqual(PHONE)
+    await act(async () => handle.cancel())
   })
 
   it("a below-floor creation refuses", async () => {
@@ -211,30 +419,74 @@ describe("useCeremonyGate", () => {
     expect(container.textContent).toBe("idle")
   })
 
-  it("a creation whose screen was the sheet probes and resolves at once, on the route the reach allows", async () => {
+  it("a creation whose screen was the sheet probes and resolves at once on its phone pick", async () => {
     await mount("laptop")
-    const result = await act(() => handle.gate({ purpose: "create", unheld: "phone" }))
+    const result = await act(() => handle.gate({ purpose: "create", unheld: PICKS.phone }))
     expect(h.probePhoneReach).toHaveBeenCalledTimes(1)
-    expect(result.route).toBe("phone")
+    expect(result).toMatchObject({ choice: "phone", route: "phone" })
     expect(container.textContent).toBe("idle")
+  })
 
+  it("a phone pick with no phone in reach holds the sheet on the key, so the key takes its own tap", async () => {
     h.probePhoneReach.mockResolvedValue("no-hybrid")
-    const keyOnly = await act(() => handle.gate({ purpose: "create", unheld: "phone" }))
-    expect(keyOnly.route).toBe("security-key")
+    await mount("laptop")
+    const { state, settled } = await heldFor(PICKS.phone)
+    expect(state.openOn).toBe("key")
+    await act(async () => state.proceed("key"))
+    await flush()
+    expect(settled()).toMatchObject({ choice: "key", route: "security-key" })
+  })
+
+  describe("on Windows, where the phone and the key are one option", () => {
+    const phoneOrKey: UnheldPick = {
+      choice: "phone-or-key",
+      supported: [...PICKS.phone.supported, ...PICKS.key.supported],
+    }
+    beforeEach(() => {
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(WINDOWS_EDGE_UA)
+      h.probePhoneReach.mockResolvedValue("ok")
+      h.probeLaptopCreation.mockResolvedValue(WINDOWS_EDGE)
+    })
+
+    it("a pick of that option behind the same managers passes", async () => {
+      await mount("laptop")
+      const result = await act(() => handle.gate({ purpose: "create", unheld: phoneOrKey }))
+      expect(result).toMatchObject({ choice: "phone-or-key", route: "phone" })
+      expect(container.textContent).toBe("idle")
+    })
+
+    it("a phone or key pick from a sheet that drew them apart holds the sheet on the one option", async () => {
+      await mount("laptop")
+      for (const unheld of [PICKS.phone, PICKS.key]) {
+        const { state } = await heldFor(unheld)
+        expect(state.openOn).toBe("phone-or-key")
+        await act(async () => handle.cancel())
+      }
+    })
+
+    it("that pick with no phone in reach holds the sheet on the key", async () => {
+      h.probePhoneReach.mockResolvedValue("no-hybrid")
+      await mount("laptop")
+      const { state, settled } = await heldFor(phoneOrKey)
+      expect(state.openOn).toBe("key")
+      await act(async () => state.proceed("key"))
+      await flush()
+      expect(settled()).toMatchObject({ choice: "key", route: "security-key" })
+    })
   })
 
   it("keeps the sheet's security-key pick where a phone is reachable", async () => {
     h.probePhoneReach.mockResolvedValue("ok")
     await mount("laptop")
-    const result = await act(() => handle.gate({ purpose: "create", unheld: "security-key" }))
-    expect(result.route).toBe("security-key")
+    const result = await act(() => handle.gate({ purpose: "create", unheld: PICKS.key }))
+    expect(result).toMatchObject({ choice: "key", route: "security-key" })
     expect(container.textContent).toBe("idle")
   })
 
   it("refuses a browser below the floor whatever the sheet picked", async () => {
     h.probePhoneReach.mockResolvedValue("below-floor")
     await mount("laptop")
-    for (const unheld of ["phone", "security-key"] as const) {
+    for (const unheld of [PICKS.phone, PICKS.key]) {
       let error: unknown
       let result: unknown
       await act(async () =>
@@ -265,7 +517,7 @@ describe("useCeremonyGate", () => {
     if (state.kind !== "awaiting-action") throw new Error("expected the steps")
     // The steps read this to name a device.
     expect(state.reach).toBe("no-hybrid")
-    await act(async () => state.proceed("security-key"))
+    await act(async () => state.proceed("key"))
     await promise
     expect(settled).toBe(true)
   })

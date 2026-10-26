@@ -58,8 +58,8 @@ const {
   const env = {
     network: "testnet" as string,
     client: null as any,
-    /** Preinstalled singleton — the v4 exit path's adoptInstance. */
-    adopted: null as any,
+    /** Instance already installed when a boot starts. */
+    preinstalled: null as any,
     singleton: null as any,
     constructionArgs: [] as unknown[][],
   }
@@ -142,13 +142,6 @@ vi.mock("src/core", async () => {
   }
 })
 
-vi.mock("../../src/core/migration/generationRegistry", async () => {
-  const actual = await vi.importActual<typeof import("../../src/core/migration/generationRegistry")>(
-    "../../src/core/migration/generationRegistry",
-  )
-  return actual
-})
-
 vi.mock("../../src/contexts/useAztecContext", () => {
   const value = {
     obsidionWallet: { _id: "wallet", node: { _id: "node" }, pxe: { _id: "pxe" } },
@@ -161,7 +154,7 @@ vi.mock("../../src/contexts/useStorageContext", () => ({
   useStorageContext: () => storageContextValue,
 }))
 
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS, Network } from "@obsidion/sdk"
 import {
   ContractServiceProvider,
@@ -221,9 +214,11 @@ const contractStorage = {
   setArtifactCache: () => {},
 }
 
-function boot(options: Record<string, unknown>, { strict = false } = {}) {
-  // A boot starts from whatever instance is already installed — normally none.
-  env.singleton = env.adopted
+function boot(
+  options: Record<string, unknown>,
+  { strict = false, registerSponsorFpc }: { strict?: boolean; registerSponsorFpc?: boolean } = {},
+) {
+  env.singleton = env.preinstalled
   const probe: { current: ReturnType<typeof useContractServiceContext> | null } = { current: null }
   const errors: Error[] = []
   const Probe = () => {
@@ -232,7 +227,11 @@ function boot(options: Record<string, unknown>, { strict = false } = {}) {
   }
   const tree = (
     <Boundary onError={(e) => errors.push(e)}>
-      <ContractServiceProvider storage={contractStorage as any} options={options as any}>
+      <ContractServiceProvider
+        storage={contractStorage as any}
+        options={options as any}
+        registerSponsorFpc={registerSponsorFpc}
+      >
         <Probe />
       </ContractServiceProvider>
     </Boundary>
@@ -254,7 +253,7 @@ beforeEach(() => {
   storageStore.clear()
   env.network = "testnet"
   env.client = null
-  env.adopted = null
+  env.preinstalled = null
   env.singleton = null
   env.constructionArgs = []
   fetchMock.mockImplementation(async () => {
@@ -293,6 +292,14 @@ describe("profile mode construction", () => {
     )
   })
 
+  it("skips the sponsor FPC for a host that pays no fee through it", async () => {
+    const { probe } = boot(profileOptions(snapshotContracts()), { registerSponsorFpc: false })
+
+    await waitFor(() => expect(probe.current.contractService).not.toBeNull())
+    await settle()
+    expect(registerContractMock).not.toHaveBeenCalled()
+  })
+
   it("a snapshot for another network surfaces through the error boundary", async () => {
     const options = profileOptions(snapshotContracts())
     ;(options.config as any).network = Network.SANDBOX
@@ -314,8 +321,8 @@ describe("profile mode construction", () => {
     await waitFor(() => expect(errors).toHaveLength(1))
     expect(errors[0].message).toMatch(/Mainnet oxide manifest is incompatible/)
   })
-  it("an adopted instance is used as-is, whatever the props say", async () => {
-    env.adopted = {
+  it("a preinstalled instance is used as-is, whatever the props say", async () => {
+    env.preinstalled = {
       getOxideClient: () => null,
       getNetwork: () => env.network,
       getContractAddress: async () => refs.toAddress!(ADDR.sponsorFPC),
@@ -331,5 +338,4 @@ describe("profile mode construction", () => {
     expect(recordReads()).toHaveLength(0)
     expect(recordWrites()).toHaveLength(0)
   })
-
 })

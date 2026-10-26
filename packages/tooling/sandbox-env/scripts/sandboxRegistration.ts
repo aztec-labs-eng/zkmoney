@@ -4,13 +4,7 @@
  * Aztec/artifact dependency tree.
  */
 
-import { registrationFloor } from "@obsidion/core/constants"
-
-/**
- * The portal's `FPC_FUNDING_CUT`. Zero here: the sandbox refuels the ClaimFPC directly, so deposited
- * amounts arrive whole and the suites assert on them.
- */
-export const SANDBOX_FPC_FUNDING_CUT = 0n
+import { REGISTRATION_SCHEDULE_DEFAULTS, registrationFloor } from "@obsidion/core/constants"
 
 /**
  * The registration schedule. The RegistrationController takes it as immutables and the account
@@ -19,10 +13,10 @@ export const SANDBOX_FPC_FUNDING_CUT = 0n
  * has. The fee must clear the sweep fee, or `RegistrationController._checkPayment` reverts every
  * sweep.
  */
-export const SANDBOX_REGISTRATION_MIN = 95n * 10n ** 17n
-export const SANDBOX_REGISTRATION_FEE = 49n * 10n ** 17n
+export const SANDBOX_REGISTRATION_MIN = REGISTRATION_SCHEDULE_DEFAULTS.standard.min
+export const SANDBOX_REGISTRATION_FEE = REGISTRATION_SCHEDULE_DEFAULTS.standard.fee
 /** The earned schedule's minimum. Mirrors staging. */
-export const SANDBOX_REGISTRATION_EARNED_MIN = 44n * 10n ** 17n
+export const SANDBOX_REGISTRATION_EARNED_MIN = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min
 
 /**
  * What the deploy resolves off its env before pricing: both schedules, the RegistrationSIPA's
@@ -48,7 +42,7 @@ export function assertSandboxRegistrationPricing(amounts: SandboxRegistrationAmo
     },
   ]
   for (const { kind, schedule, ask } of kinds) {
-    const floor = registrationFloor(schedule, SANDBOX_FPC_FUNDING_CUT)
+    const floor = registrationFloor(schedule)
     if (floor > ask) {
       throw new Error(
         `the ${kind} registration floor (${floor}) exceeds the deposit asked for (${ask}); every ` +

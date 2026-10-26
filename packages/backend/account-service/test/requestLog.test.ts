@@ -121,6 +121,12 @@ describe("account-service request log", () => {
     for (const value of Object.values(HOSTILE)) expect(lines[0]).not.toContain(value)
   })
 
+  it("labels a draw by its own route, with nothing off its body", () => {
+    const { lines } = run({ path: "/domain/draw", body: { ensDomain: "hostile.example.eth" } })
+    expect(JSON.parse(lines[0]!).route).toBe("/domain/draw")
+    expect(lines[0]).not.toContain("hostile.example.eth")
+  })
+
   it("canonicalizes case variants that Express routes successfully", async () => {
     const lines = captureLines()
     const { app, shutdown } = await createApp(domainOnlyConfig())

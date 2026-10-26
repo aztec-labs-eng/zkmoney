@@ -105,7 +105,7 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   expect(senderAccount, "the sender's registration record names its L1 account").toBeTruthy()
   await wipeBrowserData(context, page)
   await page.goto("/")
-  await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 180_000 })
   const signedBefore = await assertionCount(authenticator)
   const hidden = await hideL1AccountCode(page, L1_RPC)
   const installedKeyWarnings: string[] = []

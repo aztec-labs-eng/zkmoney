@@ -65,35 +65,30 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     await expect(receive).toContainText("Private")
     await receive.click()
     await visitor.getByLabel("Your tag").fill(handle)
-    await visitor.getByRole("button", { name: "Claim tag" }).click()
+    // The payment's split sits under the tag, so what the account costs is no surprise later.
+    const kept = visitor.getByTestId("paylink-signup-balance-after")
+    await expect(kept).toBeVisible({ timeout: 60_000 })
+    await expect(kept).not.toContainText("Checking", { timeout: 60_000 })
+    const keptAmount = parseFloat((await kept.textContent()) ?? "")
+    expect(keptAmount).toBeGreaterThan(15)
+    expect(keptAmount).toBeLessThan(20)
+    await expect(visitor.getByTestId("paylink-signup-tag-price")).toHaveText("Free with ticket")
+    await visitor.getByRole("button", { name: new RegExp(`^Claim @${handle} and `) }).click()
     // The ticket path: the passkey sheet, never the deposit terms.
     await expect(visitor.getByTestId("phone-steps")).toBeVisible({ timeout: 60_000 })
     await expect(visitor.getByRole("heading", { name: "Get instant access" })).toHaveCount(0)
-    // The payment's split sits with the passkey, so what the account costs is no surprise later.
-    const youReceive = visitor.getByTestId("paylink-signup-you-receive")
-    await expect(youReceive).toBeVisible({ timeout: 60_000 })
-    await expect(youReceive).not.toContainText("Checking", { timeout: 60_000 })
-    const kept = parseFloat((await youReceive.textContent()) ?? "")
-    expect(kept).toBeGreaterThan(15)
-    expect(kept).toBeLessThan(20)
-    await expect(visitor.getByTestId("paylink-signup-tag-price")).toHaveText("Waived")
-    // One sheet: what comes next, the split and the phone button, which opens the browser's prompt
-    // with no second sheet between.
+    // Continue opens the browser's prompt with no second sheet between.
     await expect(visitor.getByRole("button", { name: "Create account with passkey" })).toHaveCount(
       0,
     )
     await continuePastPhoneSteps(visitor)
 
-    // The reservation is the wizard's last step: "All set!" (transient), the consent prompt, then
-    // Home, with nothing to review and no deposit asked.
-    await expect(visitor.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
+    // The reservation is the wizard's last step: "All set!" (transient), then Home, with nothing
+    // to review and no deposit asked.
+    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({
       timeout: 300_000,
     })
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
-    await visitor.getByRole("button", { name: "No thanks" }).click()
-    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({
-      timeout: FLOW_TIMEOUT,
-    })
 
     // The ticket priced the name: waived, and bound to this link.
     const terms = (await storedRegistrationTerms(visitor)) as {
@@ -113,7 +108,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       timeout: 120_000,
     })
 
-    // The claim's burn goes out with no tap: the passkey is the virtual authenticator's to approve.
+    // The claim's burn goes out with no tap and no passkey: the escrow pays it.
     const record = await pendingRegistrationRecord(visitor)
     expect(record?.sipaAddress).toMatch(/^0x/)
     const sipa = record!.sipaAddress.toLowerCase()

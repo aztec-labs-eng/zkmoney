@@ -35,8 +35,8 @@ name: Deploy Desktop Download Web (Vercel)
 # find one token is not worth a display name on the Vercel dashboard, and the GitHub Deployment
 # record already carries the actor.
 #
-# This is now the only consumer of CI — Vercel Pages; launch-campaign previews use their own
-# AWS build/deploy pair. Keep the matrix artifact name and this workflow's project knobs aligned.
+# This is the only consumer of CI — Vercel Pages. Keep the matrix artifact name and this workflow's
+# project knobs aligned.
 
 on:
   workflow_run:
@@ -247,7 +247,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "22.23.4"
       - uses: ./.github/actions/setup-pnpm
         with:
           install: false

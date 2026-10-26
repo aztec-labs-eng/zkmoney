@@ -14,6 +14,6 @@ output "distribution_domain" {
 }
 
 output "auth_kvs_arn" {
-  description = "KeyValueStore ARN for the optional preview-basic-auth credential and required campaign origin-secret (aws cloudfront-keyvaluestore put-key --kvs-arn <arn> ...)."
+  description = "KeyValueStore ARN for the optional preview-basic-auth credential (operator-written)."
   value       = aws_cloudfront_key_value_store.auth.arn
 }

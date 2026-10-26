@@ -18,6 +18,7 @@
     "@obsidion/contracts",
     "@obsidion/core",
     "@obsidion/front-core",
+    "@obsidion/generation-v5",
     "@obsidion/metrics-policy",
     "@obsidion/oxide-build",
     "@obsidion/passkey-web",
@@ -27,6 +28,7 @@
     "@obsidion/web-wallet"
   ],
   "excludedTestDependencies": {
+    "@obsidion/front-core": ["@obsidion/e2e-harness", "@oxide/migration-lib"],
     "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness"],
     "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/zkmoney-api"]
   },
@@ -44,6 +46,7 @@
     "@oxide/noir-contracts.js",
     "@oxide/oxide-client",
     "@oxide/oxide-lib",
+    "@oxide/oxide-lib-tee",
     "@oxide/oxide-relayer",
     "@oxide/refund-proof",
     "@oxide/resolver-lib",
@@ -53,7 +56,6 @@
     "@oxide/watcher-lib"
   ],
   "oxideSourceRoots": [
-    "enclave/systemd",
     "l1-contracts",
     "noir-projects/broadcaster_contract",
     "noir-projects/frozen_deposit_refund",

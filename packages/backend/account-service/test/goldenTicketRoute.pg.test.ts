@@ -71,7 +71,6 @@ function buildApp(latest = fixture.blockNumber, ticketConfig = config): Express 
       service,
       { testMode: false, verifiers: [new BootstrapKeyCredential()] },
       disabledLimiters(),
-      "",
       {
         config: ticketConfig,
         store: new PgGoldenTicketStore(pool),
@@ -79,6 +78,7 @@ function buildApp(latest = fixture.blockNumber, ticketConfig = config): Express 
           latestBlock: async () => latest,
           noteHashTreeRoot: async (n) => (n === fixture.blockNumber ? fixture.root : undefined),
         },
+        reviewedClassIds: async () => [],
       },
     ),
   )

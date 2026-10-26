@@ -5,7 +5,6 @@ import {
   SavingsFeeError,
   savingsMoveEta,
   savingsPaybackYears,
-  SHARE,
   useBalance,
   useSavings,
   type SavingsDirection,
@@ -42,7 +41,7 @@ import { SavingsTermsAccept } from "./SavingsTerms"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { useUserFlowActive } from "../provingGate"
-import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
+import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
@@ -53,6 +52,9 @@ import {
 import { apyPercent } from "./EarningsCalculator"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
+import { useTxAmountCap } from "../token/useTxAmountCap"
+import { getConfig } from "../../config/env"
+import { getSavingsTuple } from "./savingsGateway"
 
 const QUOTE_DEBOUNCE_MS = 400
 
@@ -64,7 +66,7 @@ function paybackLabel(years: number): string {
   return unit(Math.round(years), "year")
 }
 
-/** A move in pays fees there and back; the sheet says how long they take to earn back, and warns past a year. */
+/** The sheet says how long a move in takes to earn back its fee, and warns past a year. */
 const PAYBACK_WARNING_YEARS = 1
 
 /** What the confirm step says a move takes while the live timing has not loaded. */
@@ -93,6 +95,8 @@ export function sharesFor(
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
  */
+const savingsDeployment = () => getSavingsTuple(getConfig())
+
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
@@ -102,6 +106,8 @@ export function MoveFundsSheet({
   initialAmount?: string
   onClose: () => void
 }) {
+  const txAmountCap = useTxAmountCap()
+  const savingsCap = useTxAmountCap(savingsDeployment)
   const { position, quote, move } = useSavings()
   const { walletAsset, assetsLoaded } = useBalance()
   const [direction, setDirection] = useState(initialDirection)
@@ -112,8 +118,6 @@ export function MoveFundsSheet({
   const [priced, setPriced] = useState<{
     key: string
     quote?: SavingsQuote
-    /** This quote's fee plus the fee of moving its net back, for a move in with a priced position. */
-    roundTrip?: bigint
     error?: string
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
@@ -137,11 +141,11 @@ export function MoveFundsSheet({
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
-  const maxShares = position ? sharesBurnMax(position.shares) : undefined
+  const maxShares = position ? sharesBurnMax(position.shares, savingsCap) : undefined
   // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
   const maxValue =
     direction === "in"
-      ? withdrawalMaxAtomic(available) ?? 0n
+      ? withdrawalMaxAtomic(available, txAmountCap) ?? 0n
       : position && maxShares !== undefined && position.shares > 0n
       ? (position.value * maxShares) / position.shares
       : available
@@ -163,6 +167,8 @@ export function MoveFundsSheet({
       : position
       ? sharesFor(position, valueAtomic)
       : undefined
+  // A move in pays its fee on top, so Savings receives what was typed; MAX has nothing on top.
+  const feeOnTop = direction === "in" && !maxed
   const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
   // The limit a withdrawal of this burn meets: Main's on the DAI moving in, the per-burn maximum on
   // the shares moving out.
@@ -170,9 +176,10 @@ export function MoveFundsSheet({
     burnAtomic === undefined
       ? undefined
       : direction === "in"
-      ? withdrawalLimitProblem(burnAtomic)
-      : sharesBurnLimitProblem(burnAtomic)
-  const key = burnAtomic === undefined ? "" : `${direction}:${burnAtomic}`
+      ? withdrawalLimitProblem(burnAtomic, txAmountCap)
+      : sharesBurnLimitProblem(burnAtomic, savingsCap)
+  const key =
+    burnAtomic === undefined ? "" : `${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
   useEffect(() => {
     if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
@@ -182,19 +189,27 @@ export function MoveFundsSheet({
     }
     let stale = false
     setQuoting(true)
+    const priceMove = async () => {
+      if (!feeOnTop) return quote(direction, burnAtomic)
+      // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
+      let gross = burnAtomic
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const result = await quote("in", gross)
+          if (result.net >= burnAtomic) return result
+          gross += burnAtomic - result.net
+        } catch (err) {
+          if (!(err instanceof SavingsFeeError)) throw err
+          gross = burnAtomic + err.fee
+        }
+      }
+      throw new Error("Fee on top did not settle")
+    }
     const timer = setTimeout(() => {
-      quote(direction, burnAtomic)
+      priceMove()
         .then(
-          async (result) => {
-            // Moving in pays fees there and back: the way back is quoted for the net that lands.
-            const roundTrip =
-              direction === "in" && position && position.sharePrice > 0n
-                ? await quote("out", (result.net * SHARE) / position.sharePrice).then(
-                    (back) => result.fee + back.fee,
-                    () => undefined,
-                  )
-                : undefined
-            if (!stale) setPriced({ key, quote: result, roundTrip })
+          (result) => {
+            if (!stale) setPriced({ key, quote: result })
           },
           (err: unknown) =>
             !stale &&
@@ -212,30 +227,39 @@ export function MoveFundsSheet({
       stale = true
       clearTimeout(timer)
     }
-  }, [key, direction, burnAtomic, overspent, quote])
+  }, [key, direction, burnAtomic, overspent, feeOnTop, quote])
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
+  // Once priced, what Main burns is the quote's amount: the typed figure plus the fee on a move in.
+  const feeOverspent =
+    feeOnTop && availableKnown && quoted !== undefined && quoted.amount > available
+  const grossLimitProblem =
+    feeOnTop && quoted !== undefined
+      ? withdrawalLimitProblem(quoted.amount, txAmountCap)
+      : undefined
   const payback =
-    direction === "in" && quoted && current?.roundTrip !== undefined && position?.apy !== undefined
-      ? savingsPaybackYears(quoted.net, current.roundTrip, position.apy)
+    direction === "in" && quoted && position?.apy !== undefined
+      ? savingsPaybackYears(quoted.net, quoted.fee, position.apy)
       : undefined
   const paybackLine =
     payback !== undefined &&
     Number.isFinite(payback) &&
     position?.apy !== undefined &&
-    current?.roundTrip !== undefined &&
-    current.roundTrip > 0n
+    quoted &&
+    quoted.fee > 0n
       ? `At ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
           payback,
-        )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move to savings and back.`
+        )} to earn back the ${usdAtomic(quoted.fee)} fee to move to savings.`
       : undefined
   const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const valid =
     burnAtomic !== undefined &&
     burnAtomic > 0n &&
     !overspent &&
+    !feeOverspent &&
     !limitProblem &&
+    !grossLimitProblem &&
     quoted !== undefined &&
     !quoting
   const figure = (value: bigint | undefined) =>
@@ -244,7 +268,7 @@ export function MoveFundsSheet({
     quoting ? "…" : value === undefined ? "$--" : usdAtomic(value)
 
   const run = async () => {
-    if (!valid || burnAtomic === undefined) return
+    if (!valid || quoted === undefined) return
     outcome.start("building")
     setRequoted(undefined)
     setPhase("working")
@@ -252,7 +276,7 @@ export function MoveFundsSheet({
     const cancellation = new Error("Cancelled")
     cancelled.current = false
     try {
-      await move(direction, burnAtomic, (next) => {
+      await move(direction, quoted.amount, (next) => {
         // Only here: past the proof the burn is away, and a cancel would erase a real move.
         if (next === "proving" && cancelled.current) throw cancellation
         outcome.updateStage(next)
@@ -269,7 +293,7 @@ export function MoveFundsSheet({
       outcome.finish()
       if (e instanceof SavingsQuoteChangedError) {
         if (left.current) return
-        setPriced({ key, quote: e.quote, roundTrip: current?.roundTrip })
+        setPriced({ key, quote: e.quote })
         setRequoted(e.message)
         setPhase("confirm")
         return
@@ -369,10 +393,14 @@ export function MoveFundsSheet({
             </label>
             {overspent ? (
               <span className="ww-pay__error">Balance not enough</span>
-            ) : limitProblem ? (
+            ) : feeOverspent ? (
+              <span className="ww-pay__error">
+                Balance not enough for the amount plus the fee ({usdAtomic(quoted!.amount)})
+              </span>
+            ) : limitProblem ?? grossLimitProblem ? (
               <LimitNotice
                 operation="withdrawal"
-                problem={limitProblem}
+                problem={(limitProblem ?? grossLimitProblem)!}
                 maximum={maxAmount && usdFigureGrouped(maxAmount)}
                 onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
               />
@@ -385,9 +413,22 @@ export function MoveFundsSheet({
               <span>L1 fee</span>
               <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
             </div>
+            <ProtocolFeeNote
+              fee={quoting ? undefined : quoted?.withdrawalFee}
+              beneficiary={quoted?.feeBeneficiary}
+            />
             <div className="ww-deposit__input ww-sheet__fact">
-              <span>{to} receives</span>
-              <b style={{ fontSize: 14 }}>≈ {figure(quoted?.net)}</b>
+              {feeOnTop ? (
+                <>
+                  <span>{from} pays</span>
+                  <b style={{ fontSize: 14 }}>{figure(quoted?.value)}</b>
+                </>
+              ) : (
+                <>
+                  <span>{to} receives</span>
+                  <b style={{ fontSize: 14 }}>≈ {figure(quoted?.net)}</b>
+                </>
+              )}
             </div>
             {quoting && (
               <p
@@ -432,20 +473,32 @@ export function MoveFundsSheet({
                 <b>{to}</b>
               </DepositFact>
               <DepositFact label="Amount">
-                <b>{exact(quoted?.value)}</b>
+                <b>{exact(feeOnTop ? quoted?.net : quoted?.value)}</b>
               </DepositFact>
               <DepositFact label="L1 fee">
                 <b>{exact(quoted?.fee)}</b>
               </DepositFact>
+              <ProtocolFeeNote
+                fee={quoting ? undefined : quoted?.withdrawalFee}
+                beneficiary={quoted?.feeBeneficiary}
+              />
               <hr className="ww-divider" />
-              <DepositFact label={`${to} receives`}>
-                <b>≈ {exact(quoted?.net)}</b>
-              </DepositFact>
+              {feeOnTop ? (
+                <DepositFact label={`${from} pays`}>
+                  <b>{exact(quoted?.value)}</b>
+                </DepositFact>
+              ) : (
+                <DepositFact label={`${to} receives`}>
+                  <b>≈ {exact(quoted?.net)}</b>
+                </DepositFact>
+              )}
               <DepositFact label="Estimated time">
                 <b>{moveEstimate(timing, Date.now())}</b>
               </DepositFact>
             </div>
-            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {(overspent || feeOverspent) && (
+              <span className="ww-pay__error">Balance not enough</span>
+            )}
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">Keep this tab open until the move is sent.</p>

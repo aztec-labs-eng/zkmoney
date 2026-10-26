@@ -12,21 +12,30 @@
  * Prerequisites: aztec start --local-network
  */
 
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { beforeAll, describe, expect, it } from "vitest"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, type ContractName } from "../../src"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import { PaylinkService, type RecoveredPaylink } from "../../src/services/PaylinkService"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  TokenService,
+  type ContractName,
+} from "../../src/index.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { PaylinkService, type RecoveredPaylink } from "../../src/services/PaylinkService.js"
 import { epochDay } from "../../src/utils/helper.js"
-import { SENDER_ACCOUNT_INDEX, getChainTimestamp, waitForPaylinkDepositMined } from "../utils"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox"
+import {
+  SENDER_ACCOUNT_INDEX,
+  getChainTimestamp,
+  waitForPaylinkDepositMined,
+} from "../utils/index.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 

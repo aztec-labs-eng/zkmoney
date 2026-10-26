@@ -1,11 +1,10 @@
 /**
- * Fund an arbitrary L1 address on the local anvil with the sandbox oxide token (mock USDC),
- * e.g. an external wallet about to make a SIPA deposit. Mints from the token owner (anvil #0),
- * and tops the recipient up with gas ETH if it has none.
+ * Fund an arbitrary L1 address on the local anvil with the sandbox oxide token (18-dp DAI),
+ * e.g. an external wallet about to make a SIPA deposit. Mints from anvil #0, and tops the
+ * recipient up with gas ETH if it has none.
  *
- * Usage (amount is RAW base units at the wallet's 6-decimal USDC scale — the mock's
- * on-chain decimals() says 18 but nothing uses it; 500 tokens = 500000000):
- *   TRANSFER_AMOUNT=500000000 pnpm transfer:anvil -- 0xRecipient
+ * Usage (amount is RAW base units; the default is 500 tokens):
+ *   TRANSFER_AMOUNT=500000000000000000000 pnpm transfer:anvil -- 0xRecipient
  */
 import {
   createPublicClient,
@@ -15,6 +14,7 @@ import {
   isAddress,
   parseAbi,
   parseEther,
+  parseUnits,
   type Address,
   type Hex,
 } from "viem"
@@ -25,10 +25,9 @@ import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const MANIFEST_PATH = process.env.MANIFEST_PATH || SANDBOX_MANIFEST_PATH
-// Anvil account #0 — the sandbox token owner (same default as fundSipaSandbox.ts).
+// Anvil account #0 (same default as fundSipaSandbox.ts).
 const MINTER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex
-const AMOUNT = BigInt(process.env.TRANSFER_AMOUNT || "500000000")
 
 const tokenAbi = parseAbi([
   "function mint(address to, uint256 amount)",
@@ -52,13 +51,13 @@ async function main() {
   const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
   const walletClient = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
 
-  const symbol = await publicClient.readContract({
-    address: token,
-    abi: tokenAbi,
-    functionName: "symbol",
-  })
-  // Wallet-scale display (6-dec USDC), not the mock's on-chain 18.
-  const decimals = 6
+  const [symbol, decimals] = await Promise.all([
+    publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" }),
+    publicClient.readContract({ address: token, abi: tokenAbi, functionName: "decimals" }),
+  ])
+  const AMOUNT = process.env.TRANSFER_AMOUNT
+    ? BigInt(process.env.TRANSFER_AMOUNT)
+    : parseUnits("500", decimals)
 
   const mintHash = await walletClient.writeContract({
     address: token,

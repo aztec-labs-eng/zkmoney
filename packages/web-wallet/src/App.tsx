@@ -1,7 +1,7 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { ContractService, Network } from "@obsidion/sdk"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { lazy, Suspense, useEffect, useState } from "react"
+import { Network, setPerfLogFlag, TokenService } from "@obsidion/sdk"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import {
   AccountProvider,
   AssetProvider,
@@ -31,13 +31,13 @@ import {
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
+import { proveTxPerfLogsEnabled } from "./config/features"
+import { fleetUrl } from "./config/oxideTuple"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
-import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
-import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
-import { leavePage } from "./platform/storage/walletStorage"
+import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import {
   buildWebDetectionDeps,
@@ -45,39 +45,44 @@ import {
   startDetectionLoop,
   watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
-import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
-import { startCampaignClaimNoticeLoop } from "./features/identity/campaignClaimNotice"
-import { watchWalletPresence } from "./features/identity/walletPresence"
-import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
+import { walletResumeExtras } from "./features/onboarding/registrationResume"
+import { SponsoredRailReadinessMount } from "./features/onboarding/sponsoredRailReadiness"
+import { useActionVerdict, type WalletAction } from "./features/actionGate"
+import { openMigrationDialog } from "./features/migration/migrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
+import { useNameClaimPending } from "./features/onboarding/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { drawnOfferTag, subscribeDrawnOffer } from "./features/onboarding/nameGrant"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
-import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
-import { NON_CONTACT_REQUESTS_PATH } from "./features/requests/nonContactView"
+import { RequestsScreen } from "./features/requests/RequestsScreen"
+import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
-import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/ContactPayScreen"
+import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
+import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
+import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
+import { CutoverLogoutMount } from "./features/cutover/account"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
-import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
+import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -85,8 +90,14 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
-import { OnboardingLayout } from "./ui/OnboardingLayout"
-import { BootSplash, PxeBootProvider, usePxeBoot, type PxeBootTarget } from "./ui/PxeBoot"
+import { applyPreBootNavigation, PreBootRouterBridge } from "./ui/preBootTaps"
+import {
+  BootDemand,
+  BootSplash,
+  PxeBootProvider,
+  usePxeBoot,
+  type PxeBootTarget,
+} from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
@@ -113,6 +124,8 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
 import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
+import { setActiveTabSince } from "./platform/activeTabSince"
+import { connectFleetSigner, oxideTokenImmutablesOf } from "./features/token/oxideToken"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
@@ -132,6 +145,7 @@ export interface ActiveTabBoot {
 function createAppServices(node: AztecNode) {
   const config = getConfig()
   const storageAdapter = webStorage
+  TokenService.setImmutablesSource(oxideTokenImmutablesOf)
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -154,8 +168,7 @@ function createAppServices(node: AztecNode) {
     screener: config.predicate
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
-    // TEE co-signer for oxide-token operations. Portal comes from the oxide
-    // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
+    // The Main token's co-signer, following the manifest tuple; it shares every token's fleet signers.
     assetOptions: {
       // Without this seed TokenStorage stays empty and
       // every loadAssets short-circuits to an empty asset list — no balance.
@@ -163,18 +176,8 @@ function createAppServices(node: AztecNode) {
       teeSignerSource: createOxideTeeSignerSource({
         l1RpcUrl: config.l1RpcUrl,
         l1Chain: config.l1Chain,
-        transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
-        // The pinned enclave must be approved on the active token before it is handed to the
-        // services. Same node the PXE boots against; the token resolves once the contract
-        // service is up, so the connect skips until then.
-        getNode: () => node,
-        getTokenAddress: async () => {
-          try {
-            return await ContractService.getInstance().getContractAddress("oxideToken")
-          } catch {
-            return undefined // getInstance throws before the provider constructs the singleton
-          }
-        },
+        transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
+        connect: connectFleetSigner,
       }),
     },
     node,
@@ -196,7 +199,6 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => watchRegistrationRail(), [])
-  useEffect(() => watchWalletPresence(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -208,16 +210,6 @@ function RegistrationDetectionMount() {
           }
         : {},
     )
-  }, [obsidionWallet])
-  return null
-}
-
-/** Tells the campaign about confirmed names (campaignClaimNotice.ts), signing once unlocked. */
-function CampaignClaimNoticeMount() {
-  const { obsidionWallet } = useAztecContext()
-  useEffect(() => {
-    if (!obsidionWallet) return
-    return startCampaignClaimNoticeLoop(campaignClaimSigner(obsidionWallet))
   }, [obsidionWallet])
   return null
 }
@@ -242,10 +234,11 @@ function useBootReady(): boolean {
   return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
 }
 
-/** Holds a surface until the PXE and the contract service are up. */
+/** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
 export function BootHold() {
-  const { bootStatus, bootError, retryBoot } = usePxeBoot()
+  const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot()
   const ready = useBootReady()
+  useEffect(demandBoot, [demandBoot])
   if (bootStatus === "error")
     return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
   if (!ready) return <BootSplash />
@@ -287,50 +280,43 @@ function AssetGate({
   )
 }
 
-function SipaDepositsMount() {
-  useSipaDeposits()
-  return null
-}
-
-/**
- * A visitor with no identity reached a wallet route directly — the campaign hand-off lands on
- * /claim and a returning sign-in on /enter, so neither passes through here. Send them to the
- * campaign to sign up, rather than the wallet's own "you're in" invite. With no campaign URL
- * configured (local dev) it falls back to the invite so onboarding still works.
- */
-function CampaignBounce() {
-  const url = getConfig().campaignUrl
-  useEffect(() => {
-    if (url) void leavePage(url)
-  }, [url])
-  return url ? <BootSplash /> : <Navigate to="/claim" replace />
-}
-
 /**
  * Wallet routes require an entered identity (a name is NOT required — nameless accounts are
- * prompted to register from Home) and waitlist admission (granted, or a confirmed registration —
- * the paid queue-skip). Both are storage reads, so this sits above BootHold: a visitor who fails
- * them is routed without waiting on the PXE.
+ * prompted to register from Home). It is a storage read, so this sits above BootHold: a visitor
+ * without one is routed without waiting on the PXE. A tag drawn for this tab's signup lets the
+ * visitor in to Home, which hosts the signup until the passkey exists. A visitor a retired
+ * rollup's session names goes to /enter, which signs it in from that session's key.
  */
-function WalletEntryGate() {
-  if (!loadOnboardedIdentity()) return <CampaignBounce />
-  // An onboarded identity refused entry is the queued-user bounce ULT-777 counts.
-  if (!hasWalletEntry()) {
-    reportGateBounce()
-    return <Navigate to="/claim" replace />
-  }
+export function WalletEntryGate() {
+  const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
+  const ready = useBootReady()
+  if (!loadOnboardedIdentity() && !draft)
+    return (
+      <>
+        <Navigate to={retiredSession() ? "/enter" : "/claim"} replace />
+        {/* The redirect is no first screen: the boot screen holds until /claim's own wait. */}
+        {!ready && <BootSplash />}
+      </>
+    )
   return <Outlet />
 }
 
-/**
- * Wallet routes also require an unlocked MSK: a refresh reopens from the cached key, and UnlockGate
- * holds the surface behind a passkey re-assert when there is none.
- */
+/** Home before any passkey: the drawn tag waits for keep-or-choose, and the signup runs from it. */
+function DraftHome({ tag }: { tag: string }) {
+  const location = useLocation()
+  if (location.pathname !== "/") return <Navigate to="/" replace />
+  return <OnboardingScreen embedded draftTag={tag} />
+}
+
 function WalletGate() {
   const location = useLocation()
+  const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
+  const claimPending = useNameClaimPending()
+  if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
-  // away from /connect. The stash is consume-once, so this fires at most one redirect.
-  if (location.pathname !== "/connect" && hasConnectStash()) {
+  // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
+  // name claim is pending, /connect goes back to Home, so the replay waits for the claim.
+  if (!claimPending && location.pathname !== "/connect" && hasConnectStash()) {
     return <Navigate to="/connect" replace />
   }
   return (
@@ -338,70 +324,74 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
-      <NotificationsMount />
+      {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
       {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
       {!isDemoMode() && <TransferScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <WebSavingsProvider>
+        <NotificationsMount />
         <Outlet />
+        {/* Last so the upgrade dialog stacks above route-level sheets. */}
+        <MigrationDetectionMount />
+        <CutoverLogoutMount />
       </WebSavingsProvider>
-      {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value.
-          Last so it stacks above any route-level sheet (same z-index, later in DOM). */}
-      <MigrationDetectionMount />
     </UnlockGate>
   )
 }
 
-/**
- * Routes that act in the account's name. A nameless account is sent to register one, on the
- * attempt and with the reason. The deposit screen sits here and NOT behind {@link SponsoredRailGate}:
- * its address derives from the account alone, and the sponsored broadcast behind it waits in the
- * background until the registration lands.
- */
-export function NameGate() {
-  const identity = loadWalletIdentity()
-  if (identity && !identity.handle) return <NameRequiredScreen />
+/** Until the tag is claimed on L1 these routes go to Home, which shows the activation progress. */
+function ClaimPendingGate() {
+  if (useNameClaimPending()) return <Navigate to="/" replace />
   return <Outlet />
 }
 
 /**
- * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
- * registered, so a just-registered account cannot pay for any of them until the NamePortal's
- * L1->L2 message reaches the rollup. The block lands here, on the attempt, and says why — rather
- * than hiding the action up front or letting the flow fail at the fee.
+ * A route that starts `action`, gated by {@link actionVerdict} on the attempt, with the reason:
+ * a nameless account is asked for a name, one whose registration has yet to reach the rollup waits
+ * for it, and one that must upgrade goes to Home with the upgrade sheet titled for the action.
+ * A registered account spends a few seconds checking on every cold load, so that reads as loading.
  */
-export function SponsoredRailGate() {
-  const gate = useSponsoredRailGate()
-  // A registered account spends a few seconds checking on every cold load, so it reads as loading.
-  if (gate === "checking") return <BootSplash inShell />
-  if (gate !== "open") return <NameRequiredScreen pending={gate === "pending"} />
-  return <Outlet />
+export function ActionGate({ action }: { action: WalletAction }) {
+  const verdict = useActionVerdict(action)
+  switch (verdict) {
+    case "open":
+      return <Outlet />
+    case "holding":
+    case "checking":
+      return <BootSplash inShell />
+    case "upgrade":
+      return <UpgradeFirst action={action} to="/" />
+    case "refund":
+      return <OldVersionWithdrawScreen />
+    case "home":
+      return <Navigate to="/" replace />
+    default:
+      return <NameRequiredScreen pending={verdict === "registering"} />
+  }
 }
 
-function useSponsoredRailGate(): "open" | "checking" | "pending" | "required" {
-  const identity = loadWalletIdentity()
-  const registrationPending = useSponsoredRailPending()
-  if (identity && !identity.handle) return "required"
-  // Demo mode never creates the wallet services needed to check registration.
-  if (isDemoMode()) return "open"
-  // Not yet known: the services are booting or the first L1 read is in flight.
-  if (registrationPending === undefined) return "checking"
-  return registrationPending ? "pending" : "open"
+/** Leaves an action's route for `to`, asking for the upgrade first. */
+function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
+  useEffect(() => openMigrationDialog({ action }), [action])
+  return <Navigate to={to} replace />
 }
 
 /**
  * A contact's page with its Send flow as a child route, so opening Send keeps the page mounted.
- * Send is gated like the SponsoredRailGate routes. The check starts with the page and never holds the
- * modal: the flow keeps Confirm disabled until it answers.
+ * Send is gated like the action routes, except that the check never holds the modal: the flow
+ * keeps Confirm disabled until it answers. An upgrade to make leaves Send for the contact's page.
  */
-function ContactRoute() {
-  const from = (useLocation().state as { from?: string } | null)?.from
-  const gate = useSponsoredRailGate()
-  const pay = useOutlet({ railReady: gate === "open" } satisfies ContactPayOutlet)
-  if (pay && (gate === "pending" || gate === "required")) {
-    return <NameRequiredScreen pending={gate === "pending"} />
+export function ContactRoute() {
+  const location = useLocation()
+  const from = (location.state as { from?: string } | null)?.from
+  const verdict = useActionVerdict("send")
+  const pay = useOutlet()
+  if (pay && verdict === "upgrade")
+    return <UpgradeFirst action="send" to={location.pathname.replace(/\/send\/?$/, "")} />
+  if (pay && (verdict === "registering" || verdict === "name")) {
+    return <NameRequiredScreen pending={verdict === "registering"} />
   }
   return (
     <>
@@ -411,7 +401,19 @@ function ContactRoute() {
   )
 }
 
+/** The wallet's router, opening on any route the pre-boot screen went to. */
+function AppRouter({ children }: { children: ReactNode }) {
+  useState(applyPreBootNavigation)
+  return (
+    <BrowserRouter>
+      <PreBootRouterBridge />
+      {children}
+    </BrowserRouter>
+  )
+}
+
 export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: ActiveTabBoot }) {
+  setActiveTabSince(activeTab.activeSince)
   const [services] = useState(() => createAppServices(activeTab.node))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
@@ -423,6 +425,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
       // Bound before first render so even pre-route events (PXE boot) are consent-gated.
       bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
       wireTxTimingAnalytics()
+      setPerfLogFlag(proveTxPerfLogsEnabled)
       setConfigReady(true)
     })
   }, [services])
@@ -447,10 +450,11 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                 storageAdapter={services.storageAdapter}
                 contractServiceStorage={services.contractServiceStorage}
                 contractServiceOptions={boot.contractServiceOptions}
+                // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
+                registerSponsorFpc={false}
               >
                 <RegistrationDetectionMount />
                 <LeaveGuardMount />
-                <CampaignClaimNoticeMount />
                 {ProfilePanel && (
                   <Suspense fallback={null}>
                     <ProfilePanel />
@@ -459,7 +463,8 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                 <PxeBootProvider node={services.node} pxeBoot={activeTab.pxeBoot}>
                   <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
                   <BroadcastsMount />
-                  <BrowserRouter>
+                  <AppRouter>
+                    <BootDemand />
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>
                       <ScreeningProvider screener={services.screener}>
@@ -485,19 +490,31 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                               />
                             }
                           >
-                            {/* Payment-request link entry. The page itself sits outside AccountGate so
-                      the SIPA pay-QR paints before PXE is up; the accountless right pane
-                      nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
-                            <Route
-                              path="request"
-                              element={<RequestLandingScreen node={services.node} />}
-                            >
-                              <Route element={<AccountGate />}>
-                                <Route element={<BootHold />}>
-                                  <Route index element={<OnboardingScreen embedded />} />
+                            {/* The pay page, and the older request-link entry. It sits outside
+                      AccountGate so the SIPA pay-QR paints before PXE is up; the accountless right
+                      pane nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
+                            {["pay/:tag", "request"].map((path) => (
+                              <Route
+                                key={path}
+                                path={path}
+                                element={
+                                  <RequestLandingScreen
+                                    node={services.node}
+                                    chainIdentity={
+                                      activeTab.pxeBoot.kind === "pxe"
+                                        ? activeTab.pxeBoot.identity
+                                        : undefined
+                                    }
+                                  />
+                                }
+                              >
+                                <Route element={<AccountGate />}>
+                                  <Route element={<BootHold />}>
+                                    <Route index element={<OnboardingScreen embedded />} />
+                                  </Route>
                                 </Route>
                               </Route>
-                            </Route>
+                            ))}
                             {/* AccountProvider (useAccount) for every surface; BootHold PXE-gates each one. */}
                             <Route element={<AccountGate />}>
                               {/* Onboarding needs only useAccount — kept out of the asset layer, except the
@@ -526,48 +543,57 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                     >
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
-                                        <Route path="activity" element={<ActivityScreen />} />
                                         <Route path="savings" element={<HomeScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
-                                        <Route path="receive" element={<ReceiveScreen />} />
-                                        <Route path="contacts" element={<ContactsScreen />} />
-                                        <Route path="connect" element={<ConnectReceiveScreen />} />
-                                        <Route
-                                          path={NON_CONTACT_REQUESTS_PATH}
-                                          element={<NonContactRequestsScreen />}
-                                        />
-                                        <Route path="contacts/:idOrTag" element={<ContactRoute />}>
-                                          <Route
-                                            path="send"
-                                            element={<ContactPayScreen mode="send" />}
-                                          />
+                                        <Route path="activity" element={<ActivityScreen />} />
+                                        <Route element={<ActionGate action="receive" />}>
+                                          <Route path="receive" element={<ReceiveScreen />} />
                                         </Route>
-                                        <Route element={<NameGate />}>
-                                          <Route path="deposit" element={<DepositScreen />} />
-                                          <Route element={<SponsoredRailGate />}>
-                                            <Route path="links/new" element={<NewLinkScreen />} />
+                                        <Route element={<ClaimPendingGate />}>
+                                          {/* A picker: each way out is gated on its own. */}
+                                          <Route path="send" element={<SendScreen />} />
+                                          <Route path="contacts" element={<ContactsScreen />} />
+                                          <Route element={<ActionGate action="requests" />}>
                                             <Route
-                                              path="requests/new"
-                                              element={<NewRequestLinkScreen />}
+                                              path={REQUESTS_PATH}
+                                              element={<RequestsScreen />}
                                             />
-                                            <Route path="send" element={<SendScreen />} />
-                                            <Route path="withdraw">
-                                              <Route element={<WithdrawMethodScreen />}>
-                                                <Route index element={null} />
-                                                <Route
-                                                  path="existing"
-                                                  element={<WithdrawScreen />}
-                                                />
-                                                <Route
-                                                  path="etherfi"
-                                                  element={<WithdrawEtherfiScreen />}
-                                                />
-                                              </Route>
+                                            <Route
+                                              path={NON_CONTACT_REQUESTS_PATH}
+                                              element={<NonContactRequestsScreen />}
+                                            />
+                                          </Route>
+                                          <Route
+                                            path="connect"
+                                            element={<ConnectReceiveScreen />}
+                                          />
+                                          <Route
+                                            path="contacts/:idOrTag"
+                                            element={<ContactRoute />}
+                                          >
+                                            <Route
+                                              path="send"
+                                              element={<ContactPayScreen mode="send" />}
+                                            />
+                                          </Route>
+                                        </Route>
+                                        <Route element={<ActionGate action="deposit" />}>
+                                          <Route path="deposit" element={<DepositScreen />} />
+                                        </Route>
+                                        <Route element={<ActionGate action="link" />}>
+                                          <Route path="links/new" element={<NewLinkScreen />} />
+                                        </Route>
+                                        <Route element={<ActionGate action="withdraw" />}>
+                                          <Route path="withdraw">
+                                            <Route element={<WithdrawMethodScreen />}>
+                                              <Route index element={null} />
+                                              <Route path="existing" element={<WithdrawScreen />} />
                                               <Route
-                                                path="fresh"
-                                                element={<WithdrawFreshScreen />}
+                                                path="etherfi"
+                                                element={<WithdrawEtherfiScreen />}
                                               />
                                             </Route>
+                                            <Route path="fresh" element={<WithdrawFreshScreen />} />
                                           </Route>
                                         </Route>
                                       </Route>
@@ -581,14 +607,12 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                               </Route>
                             </Route>
                             {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
-                            <Route element={<OnboardingLayout />}>
-                              <Route path="*" element={<NotFoundScreen />} />
-                            </Route>
+                            <Route path="*" element={<NotFoundScreen />} />
                           </Route>
                         </Routes>
                       </ScreeningProvider>
                     </ScanNavigationProvider>
-                  </BrowserRouter>
+                  </AppRouter>
                   {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
                   <ErrorModalHost />
                 </PxeBootProvider>

@@ -51,10 +51,17 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("@obsidion/passkey-web", () => ({ isPasskeyCancelled: () => false }))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
+vi.mock("../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  getSavingsTuple: async () => undefined,
+}))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../src/features/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
-  sharesBurnLimitProblem: (shares: bigint) => (shares > limits.cap ? "protocol" : undefined),
-  sharesBurnMax: (shares: bigint) => (shares > limits.cap ? limits.cap : shares),
+  sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
+    cap !== undefined && shares > cap ? "protocol" : undefined,
+  sharesBurnMax: (shares: bigint, cap?: bigint) =>
+    cap !== undefined && shares > cap ? cap : shares,
   withdrawalMaxAtomic: (balance: bigint) => (balance > limits.dollars ? limits.dollars : balance),
 }))
 vi.mock("../src/features/limits/publicLimit", () => ({
@@ -187,21 +194,82 @@ const settle = () =>
   })
 
 describe("MoveFundsSheet", () => {
-  it("quotes a move in off the typed DAI and confirms the burn of that amount", async () => {
+  it("puts a move in's fee on top: Savings lands the typed DAI, Main burns that plus the fee", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     expect(host.textContent).toContain("Add to Savings")
     expect(host.textContent).toContain("Available: $50.00")
     expect(button("Review").disabled).toBe(true)
     type("10")
     await settle()
+    // The typed amount is priced for its fee, then the burn is that much more.
     expect(state.quote).toHaveBeenCalledWith("in", 10n * ONE)
+    expect(state.quote).toHaveBeenCalledWith("in", 12n * ONE)
     expect(host.textContent).toContain("L1 fee$2.00")
-    expect(host.textContent).toContain("Savings receives≈ $8.00")
+    expect(host.textContent).toContain("Main Account pays$12.00")
+    expect(host.textContent).not.toContain("receives")
     act(() => button("Review").click())
     expect(host.textContent).toContain("Confirm move")
+    expect(host.textContent).toContain("Amount$10.00")
+    expect(host.textContent).toContain("Main Account pays$12.00")
     accept()
     await act(async () => button("Confirm move").click())
-    expect(state.move).toHaveBeenCalledWith("in", 10n * ONE, expect.any(Function))
+    expect(state.move).toHaveBeenCalledWith("in", 12n * ONE, expect.any(Function))
+  })
+
+  it("stops a move in whose fee on top would overspend, and says so with the total", async () => {
+    state.balance = 11n * ONE
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.textContent).toContain("Balance not enough for the amount plus the fee ($12.00)")
+    expect(button("Review").disabled).toBe(true)
+  })
+
+  it("puts the fee on top of a move in too small to cover it alone", async () => {
+    const { SavingsFeeError } = await import("@obsidion/front-core")
+    const base = state.quote.getMockImplementation()!
+    state.quote.mockImplementation(async (direction: string, amount: bigint) => {
+      if (amount <= 2n * ONE) throw new SavingsFeeError(2n * ONE)
+      return base(direction, amount)
+    })
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("1")
+    await settle()
+    expect(host.textContent).toContain("Main Account pays$3.00")
+    expect(button("Review").disabled).toBe(false)
+  })
+
+  it("stops a move in whose fee keeps rising past the typed amount", async () => {
+    let fee = 2n * ONE
+    state.quote.mockImplementation(async (direction: string, amount: bigint) => {
+      fee += ONE
+      return { direction, amount, value: amount, net: amount - fee, fee }
+    })
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(button("Review").disabled).toBe(true)
+  })
+
+  it("applies Main's withdrawal limit to the amount plus the fee", async () => {
+    limits.dollars = 11n * ONE
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.querySelector('[data-testid="limit-notice"]')?.textContent).toContain(
+      "Over the limit",
+    )
+    expect(button("Review").disabled).toBe(true)
+  })
+
+  it("takes the fee off a MAX move in, since nothing is left to put it on top", async () => {
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => button("MAX").click())
+    await settle()
+    expect(state.quote).toHaveBeenCalledWith("in", 50n * ONE)
+    expect(state.quote).not.toHaveBeenCalledWith("in", 52n * ONE)
+    expect(host.textContent).toContain("Savings receives≈ $48.00")
+    expect(host.textContent).not.toContain("pays")
   })
 
   it("moves out in shares worth the typed dollars, and every share for MAX", async () => {
@@ -344,7 +412,7 @@ describe("MoveFundsSheet", () => {
   it("says what fee an amount cannot cover", async () => {
     const { SavingsFeeError } = await import("@obsidion/front-core")
     state.quote.mockRejectedValue(new SavingsFeeError(3n * ONE))
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     type("2")
     await settle()
     expect(host.textContent).toContain("does not cover the L1 fee ($3.00)")
@@ -362,19 +430,18 @@ describe("sharesFor", () => {
   })
 })
 
-describe("MoveFundsSheet, fees there and back", () => {
+describe("MoveFundsSheet, the fee to move in", () => {
   const PAYBACK =
-    /At 5\.5% APY it takes about (\d+ \w+) to earn back the \$4\.00 in fees to move to savings and back\./
-  it("warns when a move in takes over a year to earn back its fees there and back", async () => {
-    // Fees of $2 each way: $10 in lands $8, which earns $4 back in about eight years at 5.5%.
+    /At 5\.5% APY it takes about (\d+ \w+) to earn back the \$2\.00 fee to move to savings\./
+  it("warns when a move in takes over a year to earn back its fee", async () => {
+    // A $2 fee on top: $10 in lands $10, which earns $2 back in about three years at 5.5%.
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("10")
     await settle()
-    const back = (8n * ONE * ONE) / (105n * 10n ** 16n)
-    expect(state.quote).toHaveBeenCalledWith("out", back)
+    expect(state.quote).not.toHaveBeenCalledWith("out", expect.anything())
     const warning = host.querySelector(".ww-withdraw__warning")
     expect(warning?.textContent).toContain(
-      "At 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move to savings and back.",
+      "At 5.5% APY it takes about 3 years to earn back the $2.00 fee to move to savings.",
     )
     expect(host.textContent).toContain("Current APY 5.5%.")
     expect(host.textContent).not.toContain("variable")
@@ -386,7 +453,7 @@ describe("MoveFundsSheet, fees there and back", () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("5000")
     await settle()
-    expect(host.textContent).toContain("Savings receives≈ $4,998.00")
+    expect(host.textContent).toContain("Main Account pays$5,002.00")
     expect(host.querySelector(".ww-withdraw__warning")).toBeNull()
     const notes = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
     const line = notes.find((text) => PAYBACK.test(text ?? ""))
@@ -483,6 +550,17 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     expect(button("Confirm move").disabled).toBe(false)
     act(() => termsBox()!.click())
+    expect(button("Confirm move").disabled).toBe(true)
+  })
+
+  it("forgets the acceptance when the sheet is closed and opened again", async () => {
+    await review()
+    accept()
+    expect(button("Confirm move").disabled).toBe(false)
+    act(() => root.unmount())
+    root = createRoot(host)
+    await review()
+    expect(termsBox()!.checked).toBe(false)
     expect(button("Confirm move").disabled).toBe(true)
   })
 

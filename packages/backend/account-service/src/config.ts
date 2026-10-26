@@ -50,6 +50,10 @@ export interface AccountServiceConfig {
    * against it; unset, that route answers 503 and every other route is unaffected.
    */
   accountFactory?: Address
+  /** The wire domain the resolved manifest pins. Unset where the entry leaves it to the app. */
+  ensDomain?: string
+  /** The deployment executor's `FEE()`, which a golden ticket's burn pays. Unset where it was not read. */
+  withdrawalFee?: bigint
 
   /**
    * domainOwner signer material. Exactly one of privateKey / kmsKeyArn when
@@ -72,9 +76,6 @@ export interface AccountServiceConfig {
   /** Standard schedule SignedTerms quotes (wei bigints). Required when registrationController is set. */
   registrationFee: bigint
   registrationMin: bigint
-  /** Bearer token the campaign presents to write entitlements. Empty disables the route, so an
-   * unconfigured deployment cannot be written to. */
-  entitlementsToken: string
   /**
    * The relayer's cut every registration sweep pays, an immutable on the deployed RegistrationSIPA.
    * Defaults to the SDK's `REGISTRATION_SWEEP_FEE`; a sandbox deployed with another fee sets it.
@@ -244,12 +245,8 @@ function assertCorrectSchedule(
     )
   }
 
-  // A zero cut prices the floor as the minimum plus the fee: the portal's cut only moves the floor
-  // once it reaches the minimum, today it's far below any schedule this service signs. The wallets
-  // price the live cut, and report a quote whose floor outgrew the ask.
-  const cut = 0n
   const ask = REGISTRATION_ASK_DEPOSIT_TOTAL[kind]
-  const floor = registrationFloor({ min, fee }, cut)
+  const floor = registrationFloor({ min, fee })
   if (floor > ask) {
     throw new Error(
       `the ${kind} registration floor (${floor}) exceeds the deposit asked for (${ask}); every ` +
@@ -292,10 +289,13 @@ export interface ProfileSuppliedConfig {
   registry: Address
   registrationController?: Address
   accountFactory?: Address
+  ensDomain?: string
+  withdrawalFee?: bigint
   l2Token: string
   nodeUrl: string
   paylinkDirectClassId?: string
   paylinkEmailClassId?: string
+  artifactManifest?: GoldenTicketConfig["artifactManifest"]
 }
 
 /**
@@ -316,10 +316,8 @@ function assertTicketScheduleRegistrable(config: AccountServiceConfig): void {
 /**
  * A ticket must buy something: terms issuance and a reduced cap must be on, the account factory
  * the reduced sign predicts the holder's OxideAccount against must be known, and the threshold
- * must leave the recipient more than the gross burn a ticket registration needs. The portal's cut
- * is read on chain by the wallet, which re-prices the burn before redemption and again before the
- * burn; boot prices it at zero, the same way the ask checks above do. The prover tip is priced at
- * zero too: the wallet adds one only when the note covers it.
+ * must leave the recipient more than the gross burn a ticket registration needs. The prover tip is
+ * priced at zero: the wallet adds one only when the note covers it.
  */
 function assertGoldenTicketFundable(config: AccountServiceConfig): void {
   const ticket = config.goldenTicket
@@ -336,12 +334,16 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
         "ticket holder's OxideAccount against it, so a ticket redeemed without one could never be spent",
     )
   }
+  if (config.withdrawalFee === undefined) {
+    throw new Error(
+      "golden tickets need the deployment executor's withdrawal fee, which every ticket burn pays",
+    )
+  }
   const { burn } = goldenTicketQuote(
     { fee: config.ticketFee, min: config.ticketMin },
     {
-      withdrawalCut: 0n,
-      depositCut: 0n,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
+      withdrawalFee: config.withdrawalFee,
       relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
     },
@@ -349,8 +351,9 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
   if (ticket.threshold <= burn) {
     throw new Error(
       `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${ticket.threshold} must exceed the registration burn ` +
-        `${burn} at a zero portal cut (ticket fee ${config.ticketFee}, ticket min ${config.ticketMin}, ` +
-        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, relayer tip ${WITHDRAW_RELAYER_TIP})`,
+        `${burn} (ticket fee ${config.ticketFee}, ticket min ${config.ticketMin}, ` +
+        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, withdrawal fee ${config.withdrawalFee}, ` +
+        `relayer tip ${WITHDRAW_RELAYER_TIP})`,
     )
   }
 }
@@ -421,6 +424,8 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     registry: profile.registry,
     registrationController,
     accountFactory: profile.accountFactory,
+    ensDomain: profile.ensDomain,
+    withdrawalFee: profile.withdrawalFee,
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
     domainValidityWindowSeconds: parseInt(
@@ -433,7 +438,6 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     registrationFee,
     registrationMin,
     registrationSweepFee,
-    entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
     earnedFee,
     earnedMin,
     ticketFee,
@@ -459,7 +463,8 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
 /**
  * ACCOUNT_GOLDEN_TICKET_THRESHOLD turns tickets on. Everything else the proof commits to comes from
  * the deployment the service booted on, the same profile version and oxide entry the wallet reads:
- * the pinned entry's l2Token, and the version's paylink class ids and Aztec node.
+ * the pinned entry's l2Token, and the version's paylink class ids, reviewed artifact manifest and
+ * Aztec node.
  * ACCOUNT_GOLDEN_TICKET_PAUSED=1 keeps the config (and its boot guards) but stops issuing tickets.
  */
 function parseGoldenTicket(profile: ProfileSuppliedConfig): GoldenTicketConfig | undefined {
@@ -487,6 +492,7 @@ function parseGoldenTicket(profile: ProfileSuppliedConfig): GoldenTicketConfig |
     threshold: parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_THRESHOLD"),
     token: profile.l2Token as Hex,
     classIds: classIds as [Hex, Hex],
+    artifactManifest: profile.artifactManifest,
     nodeUrl: profile.nodeUrl,
     nodeApiKey: process.env.AZTEC_NODE_API_KEY?.trim() || undefined,
     rootWindowBlocks: parseCountEnv("ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW", 200),

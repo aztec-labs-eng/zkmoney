@@ -13,12 +13,13 @@
 // passes the gate in place of the header. It is read only while a credential exists, so it never
 // arms or disarms the curtain, and replacing the credential revokes it.
 //
-// Link previews: a shared link lands in a chat as /link#… or /request#…, and the crawler behind
-// the card fetches the path alone with no way to answer a challenge. Wallet apps fetch the
-// WalletConnect icon the same way. GET and HEAD of exactly /link, /request, the card image /og.png
-// and /favicon.png are public on the wallet alias and its previews. The pages are the SPA's
-// link.html and request.html, whose scripts stay gated; /claim, everything under the four paths,
-// other methods, the bare CloudFront hostname and unknown aliases keep the gate.
+// Link previews: a shared link lands in a chat as /link#…, /request#… or /pay/<tag>, and the
+// crawler behind the card fetches the path alone with no way to answer a challenge. Wallet apps
+// fetch the WalletConnect icon the same way. GET and HEAD of exactly /link, /request, /pay/<tag>,
+// the card image /og.png and /favicon.png are public on the wallet alias and its previews. The
+// pages are the SPA's link.html, request.html and pay.html, whose scripts stay gated; /claim,
+// everything else under these paths, other methods, the bare CloudFront hostname and unknown
+// aliases keep the gate.
 //
 // Metrics ingestion: only POST /svc/usage/events and /svc/usage/error-reports on the exact wallet
 // alias are public. Campaign and paylink requests omit credentials; campaign previews also send
@@ -33,9 +34,13 @@
 // host the wildcard alias catches (a typo, a stray subdomain, one whose left-most label happens to
 // be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
 //
+// Passkey RP host: when the tier lists Android apps, its zone apex (the passkey RP ID) is an alias
+// too, and answers only GET/HEAD /.well-known/assetlinks.json, publicly: Credential Manager reads
+// it to accept those apps' passkeys for the RP. Every other path on it 404s.
+//
 // SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html, except
-// exactly /link and /request, which rewrite to link.html and request.html: copies of index.html
-// whose card describes a shared link (packages/web-wallet/socialPreview.ts). Paths that look like
+// exactly /link, /request and /pay/<tag>, which rewrite to link.html, request.html and pay.html:
+// copies of index.html whose card describes a shared link (packages/web-wallet/socialPreview.ts). Paths that look like
 // files must 404 when missing, never serve index.html — index.html where sqlite3.wasm was expected
 // hangs the PXE boot (iac/docs/web-wallet-hosting.md, "Serving contract").
 import crypto from 'crypto';
@@ -44,8 +49,12 @@ import cf from 'cloudfront';
 const kvs = cf.kvs();
 
 const PREVIEW_LABEL = /^wallet-pr-\d+$/;
+// One pay page per tag (packages/web-wallet/socialPreview.ts PAY_PAGE_PATH).
+const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const WALLET_HOSTNAME = '${wallet_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
+const RP_HOSTNAME = '${rp_hostname}';
+const ASSET_LINKS = ${asset_links};
 const CREDENTIAL_KEY = 'basic-auth';
 // Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
 const REMEMBER_COOKIE = '__Host-basic-auth';
@@ -67,10 +76,12 @@ async function readCredential() {
 function isLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
-    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request');
+    (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request' ||
+      PAY_PAGE.test(uri));
 }
 
 function spaPage(uri) {
+  if (PAY_PAGE.test(uri)) return '/pay.html';
   return uri === '/link' || uri === '/request' ? uri + '.html' : '/index.html';
 }
 
@@ -113,6 +124,18 @@ function robotsTxt(request) {
   };
 }
 
+function assetLinks(request) {
+  const read = request.method === 'GET' || request.method === 'HEAD';
+  if (!read || request.uri !== '/.well-known/assetlinks.json') {
+    return { statusCode: 404, statusDescription: 'Not Found' };
+  }
+  return {
+    statusCode: 200,
+    headers: { 'content-type': { value: 'application/json' } },
+    body: request.method === 'HEAD' ? '' : ASSET_LINKS,
+  };
+}
+
 function remembered(request, credential) {
   const cookie = request.cookies[REMEMBER_COOKIE];
   if (!cookie) return false;
@@ -126,6 +149,8 @@ async function handler(event) {
   const label = host ? host.split('.')[0] : '';
   const uri = request.uri;
   const preview = PREVIEW_LABEL.test(label);
+
+  if (!!RP_HOSTNAME && host === RP_HOSTNAME) return assetLinks(request);
 
   if (host === WALLET_HOSTNAME && uri === '/robots.txt' &&
     (request.method === 'GET' || request.method === 'HEAD')) {

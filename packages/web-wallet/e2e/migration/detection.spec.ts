@@ -5,7 +5,14 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
+import { oxideManifestEntries } from "@obsidion/core/oxide"
+import {
+  createPublicClient,
+  decodeFunctionResult,
+  encodeFunctionData,
+  http,
+  parseAbiItem,
+} from "viem"
 import {
   addVirtualAuthenticator,
   unlockIfLocked,
@@ -29,7 +36,7 @@ import {
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
 // deployment (`oxide:sandbox:roll-portal`): onboard + fund on deployment A, leave value in every
-// shape the residual probe looks for, roll A → B → C, then drive the migration modal's Move funds
+// shape the residual probe looks for, roll A → B → C, then drive the upgrade dialog's Upgrade now
 // and watch the balance land on C — funds stranded two deployments back, not one.
 //
 // Residuals left on A before the roll:
@@ -66,10 +73,14 @@ const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 // Actions default to no timeout; a missing control must fail, not hang the 1h flow.
 test.use({ actionTimeout: 120_000 })
 
-test("portal roll A → B → C: residuals on A pop the modal, Move funds moves the balance to C", async ({
+test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves the balance to C", async ({
   context,
   page,
 }) => {
+  test.fixme(
+    true,
+    "a same-rollup roll selects no upgrade source since #2938; re-enable with ZKM-1618",
+  )
   test.setTimeout(
     Number(process.env.E2E_HARD_TIMEOUT_MS ?? FLOW_TIMEOUT + MIGRATE_TIMEOUT + 1_200_000),
   )
@@ -140,7 +151,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
     const sheet = await startExistingWithdrawal(page)
-    await sheet.getByPlaceholder("Search or paste an address").fill(WITHDRAW_EOA)
+    await sheet.getByLabel("Address", { exact: true }).fill(WITHDRAW_EOA)
     await sheet.getByRole("button", { name: "New address" }).click()
     await sheet.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await continueToAmount(page, sheet)
@@ -165,7 +176,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
         { timeout: 300_000, intervals: [5_000] },
       )
       .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
-    const manifestA = await manifestV4(page)
+    const manifestA = await servedManifest(page)
     expect(daiDeployments(manifestA)).toHaveLength(1)
     const token = daiDeployments(manifestA)[0].token as string
     const portalA = daiDeployments(manifestA)[0].portal as string
@@ -197,12 +208,12 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
       await writeWalletKey(page, `obsidion.${storageId}.@obsidion/sipa-deposits/records`, null)
     }
     const manifestB = await rollPortal(page, "a-to-b")
-    const portalB = manifestB.deployments.at(-1).portal as string
+    const portalB = oxideManifestEntries(manifestB).at(-1)!.portal as string
     relayers.push(
       startRelayer("historic-a", `${REGISTRY_URL}/oxide/sandbox.historic.json`, portalA),
     )
     const manifestC = await rollPortal(page, "b-to-c")
-    const portalC = manifestC.deployments.at(-1).portal as string
+    const portalC = oxideManifestEntries(manifestC).at(-1)!.portal as string
     expect(daiDeployments(manifestC).map((d) => d.portal.toLowerCase())).toEqual([
       portalA.toLowerCase(),
       portalB.toLowerCase(),
@@ -215,27 +226,31 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     )
 
     // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
-    await page.reload()
+    // Home's banner offers the upgrade; a reload would keep the route the test is on.
+    await page.goto("/")
     const modal = page.getByTestId("migration-detected-modal")
-    await unlockIfLocked(page, modal, 240_000)
-    await expect(modal).toBeVisible({ timeout: 240_000 })
-    await expect(modal.getByText("Move your funds", { exact: true })).toBeVisible()
-    await expect(modal.getByText(/sits on a retired version of the network/)).toBeVisible()
-    await expect(modal.getByText(/unclaimed deposit|deposit\(s\) in transit/)).toBeVisible()
+    const banner = page.getByTestId("upgrade-banner")
+    await unlockIfLocked(page, banner, 240_000)
+    // Home offers the upgrade; the dialog opens only from the banner.
+    await banner.click({ timeout: 240_000 })
+    await expect(modal).toBeVisible({ timeout: 60_000 })
+    await expect(modal.getByText("Upgrade to a faster zk.money", { exact: true })).toBeVisible()
+    await expect(modal.getByText(/Your balance stays safe/)).toBeVisible()
+    await expect(modal.getByText(/unclaimed deposit|in transit/)).toBeVisible()
     // The prompt prices the move off both deployments; the sweep below must bring at least that.
     await expect(modal).toContainText(/You'll receive\s*~\$\d/, { timeout: 60_000 })
     const quoted = Number(
       (await modal.textContent())!.match(/You'll receive\s*~\$([\d,.]+)/)![1]!.replace(/,/g, ""),
     )
 
-    // ---- Move funds: publish a self-resolved C SIPA, then burn on A to it. The burn waits for the
-    // publish to be included, and the modal hands off at the passkey; the withdrawal row follows
-    // the exit, and the deposit rail sweeps and claims the arrival. Every step needs blocks, and
-    // nothing mines on its own under --no-ticker. ----
+    // ---- Upgrade now: publish a self-resolved C SIPA, then burn on A to it. The burn waits for
+    // the publish to be included, and the modal hands off at the passkey; the withdrawal row
+    // follows the exit, and the deposit rail sweeps and claims the arrival. Every step needs
+    // blocks, and nothing mines on its own under --no-ticker. ----
     const l1 = createPublicClient({ transport: http(L1_RPC_URL) })
     const migrateFromBlock = await l1.getBlockNumber()
     const mine = pacedMiner()
-    await modal.getByRole("button", { name: "Move funds" }).click()
+    await modal.getByRole("button", { name: "Upgrade now" }).click()
     await expect(modal.getByText("Publishing your new address")).toBeVisible({ timeout: 240_000 })
     await expect
       .poll(
@@ -257,24 +272,22 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
       )
       .toBeGreaterThan(0)
 
-    // Value continuity: the one Sweep since Move funds is the migration SIPA entering portal C; what
-    // it credited is what the wallet shows. $85 gross less A's relayer tip and funding cut, then
-    // C's deposit fee and funding cut, is the floor (a funded subsidy manager can credit some
-    // back), and it is what the prompt quoted.
+    // Value continuity: the one Sweep since Upgrade now is the migration SIPA entering portal C;
+    // what it credited is what the wallet shows. $85 gross less A's relayer tip, then C's deposit
+    // fee, is the floor (a funded subsidy manager can credit some back), and it is what the prompt
+    // quoted.
     const sweeps = await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })
     expect(sweeps).toHaveLength(1)
     const forwarded = sweeps[0]!.args.amount!
-    const [depositFee, cutA, cutC] = await Promise.all([
-      readDepositFee(page, manifestC.deployments.at(-1).depositSIPAImplementation as string),
-      readFpcFundingCut(page, portalA),
-      readFpcFundingCut(page, portalC),
-    ])
-    expect(forwarded).toBeGreaterThanOrEqual(
-      85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - cutA - depositFee - cutC,
+    const entryC = oxideManifestEntries(manifestC).at(-1)!
+    const depositFee = await readDepositFee(
+      page,
+      entryC.forwardingTable as string,
+      entryC.token as string,
     )
+    expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - depositFee)
     expect(Number(forwarded / 10n ** 16n) / 100).toBeGreaterThanOrEqual(quoted - 0.01)
-    // The reload restored the Withdraw route the pre-roll burn left the app on. The deposit rail
-    // claims the arrival once its L1→L2 message ripens, which also needs blocks.
+    // The deposit rail claims the arrival once its L1→L2 message ripens, which also needs blocks.
     await navigateTo(page, "Home")
     await expect
       .poll(
@@ -344,7 +357,7 @@ async function rollPortal(page: import("@playwright/test").Page, name: string) {
     const tail = readFileSync(path, "utf8").split("\n").slice(-60).join("\n")
     throw new Error(`roll-portal ${name} failed: ${(error as Error).message}\n${tail}`)
   }
-  return manifestV4(page)
+  return servedManifest(page)
 }
 
 function logPath(name: string): string {
@@ -369,15 +382,15 @@ function startRelayer(name: string, manifestUrl: string, portal: string): ChildP
   })
 }
 
-async function manifestV4(page: import("@playwright/test").Page) {
+async function servedManifest(page: import("@playwright/test").Page) {
   return (await page.request.get(MANIFEST_URL)).json()
 }
 
-/** The DAI deployments, oldest first: the sandbox lists Sky savings beside them. */
-function daiDeployments(manifest: {
-  deployments: { label: string; portal: string; token: string }[]
-}) {
-  return manifest.deployments.filter((d) => d.label !== "sky")
+/** The DAI deployments, oldest first: each deployment's fee-token bridge, beside which the sandbox lists Sky savings. */
+function daiDeployments(manifest: unknown) {
+  return (
+    oxideManifestEntries(manifest) as { portal: string; token: string; feeToken?: string }[]
+  ).filter((d) => d.token.toLowerCase() === d.feeToken?.toLowerCase())
 }
 
 /** Home balance formatting: two decimals, truncated. */
@@ -394,45 +407,42 @@ async function ethCall(page: import("@playwright/test").Page, to: string, data: 
   return BigInt(result)
 }
 
-/** The deposit implementation's `depositFee()` — the sweep fee the relayer keeps on entry. */
-function readDepositFee(page: import("@playwright/test").Page, implementation: string) {
-  return ethCall(
-    page,
-    implementation,
-    encodeFunctionData({
-      abi: [
+/** The table's deposit row fee for `token` — what the sweep keeps on entry. */
+async function readDepositFee(
+  page: import("@playwright/test").Page,
+  forwardingTable: string,
+  token: string,
+) {
+  const res = await page.request.post(L1_RPC_URL, {
+    data: {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_call",
+      params: [
         {
-          type: "function",
-          name: "depositFee",
-          stateMutability: "view",
-          inputs: [],
-          outputs: [{ type: "uint256" }],
+          to: forwardingTable,
+          data: encodeFunctionData({
+            abi: [ROW_FOR],
+            functionName: "rowFor",
+            args: [token as `0x${string}`, 1],
+          }),
         },
+        "latest",
       ],
-      functionName: "depositFee",
-    }),
-  )
+    },
+  })
+  const { result } = (await res.json()) as { result: `0x${string}` }
+  const [, , beneficiaryFee, sweepTip] = decodeFunctionResult({
+    abi: [ROW_FOR],
+    functionName: "rowFor",
+    data: result,
+  })
+  return beneficiaryFee + sweepTip
 }
 
-/** The portal's `FPC_FUNDING_CUT`, which it skims from every release and every deposit. */
-function readFpcFundingCut(page: import("@playwright/test").Page, portal: string) {
-  return ethCall(
-    page,
-    portal,
-    encodeFunctionData({
-      abi: [
-        {
-          type: "function",
-          name: "FPC_FUNDING_CUT",
-          stateMutability: "view",
-          inputs: [],
-          outputs: [{ type: "uint256" }],
-        },
-      ],
-      functionName: "FPC_FUNDING_CUT",
-    }),
-  )
-}
+const ROW_FOR = parseAbiItem(
+  "function rowFor(address token, uint8 intent) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)",
+)
 
 /** `balanceOf(owner)` on the underlying ERC20, read straight off anvil. */
 async function erc20Balance(

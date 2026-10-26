@@ -10,6 +10,7 @@ import {
   YUBIKEY_5_USB_C_AAGUID,
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
+import type { LocalManager } from "./laptopCreation.js"
 import type { PasskeyProvider } from "./passkeyTelemetryVocabulary.js"
 
 /**
@@ -38,12 +39,17 @@ export const CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID = "01020304-0506-0708-0102-03
 /** The name a refusal gives Windows' own passkey store; its copy is about Windows' prompt. */
 export const WINDOWS_HELLO = "Windows Hello"
 
+/** The name a refusal gives Proton Pass; its iPhone app has copy of its own. */
+export const PROTON_PASS = "Proton Pass"
+
 /**
  * The providers a refusal might have to name, and the slug telemetry counts each under.
  * Best-effort: an id absent here yields generic copy rather than an invented name.
  */
 const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }>> = {
   "adce0002-35bc-c60a-648b-0b25f1f05503": { name: "Chrome", slug: "chrome_profile" },
+  // Chromium's profile store on any build without Google branding, named for the commonest one.
+  "b5397666-4885-aa6b-cebf-e52262a439a2": { name: "Brave", slug: "other" },
   [APPLE_ICLOUD_AAGUID]: { name: "iCloud Keychain", slug: "icloud_keychain" },
   "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": {
     name: "iCloud Keychain (managed)",
@@ -63,7 +69,7 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   [YUBIKEY_5_SERIES_AAGUID]: { name: "YubiKey 5 series", slug: "yubikey" },
   "f8a011f3-8c0a-4d15-8006-17111f9edc7d": { name: "Security Key by Yubico", slug: "yubikey" },
   "531126d6-e717-415c-9320-3d9aa6981239": { name: "Dashlane", slug: "dashlane" },
-  "50726f74-6f6e-5061-7373-50726f746f6e": { name: "Proton Pass", slug: "proton_pass" },
+  "50726f74-6f6e-5061-7373-50726f746f6e": { name: PROTON_PASS, slug: "proton_pass" },
   "53414d53-554e-4700-0000-000000000000": { name: "Samsung Pass", slug: "samsung_pass" },
 }
 
@@ -75,7 +81,8 @@ export function providerNameFor(aaguid: string | undefined): string | undefined 
   if (!aaguid) return undefined
   const id = aaguid.toLowerCase()
   if (id === ZERO_AAGUID) return undefined
-  return PROVIDERS[id]?.name ?? (SECURITY_KEY_AAGUIDS.has(id) ? "YubiKey" : undefined)
+  if (Object.hasOwn(PROVIDERS, id)) return PROVIDERS[id]!.name
+  return SECURITY_KEY_AAGUIDS.has(id) ? "YubiKey" : undefined
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -123,4 +130,55 @@ export function providerAllowed(
   const measured = securityKey ? SECURITY_KEY_AAGUIDS : PASSKEY_MANAGER_AAGUIDS
   if (measured.has(id)) return true
   return extra.some((allowed) => allowed.toLowerCase() === id)
+}
+
+/** The id each manager a laptop may create on reports. */
+export const LOCAL_MANAGER_AAGUIDS: Readonly<Record<LocalManager, string>> = {
+  "apple": APPLE_ICLOUD_AAGUID,
+  "gpm": GPM_AAGUID,
+  "1password": ONEPASSWORD_AAGUID,
+}
+
+/** What the copy calls each of them, with what Google Password Manager needs first. */
+export const LOCAL_MANAGER_NAMES: Readonly<Record<LocalManager, string>> = {
+  "apple": "Apple Passwords",
+  "gpm": "Google Password Manager (sign in to Chrome first)",
+  "1password": "1Password",
+}
+
+/** "Apple Passwords or Google Password Manager (sign in to Chrome first)", for a sentence. */
+export function localManagersClause(managers: readonly LocalManager[]): string {
+  const names = managers.map((m) => LOCAL_MANAGER_NAMES[m])
+  if (names.length <= 1) return names[0] ?? "a supported password manager"
+  return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`
+}
+
+/** The manager a laptop may create on that reports this id, when one does. */
+export function localManagerFor(aaguid: string | undefined): LocalManager | undefined {
+  const id = aaguid?.toLowerCase()
+  return (Object.keys(LOCAL_MANAGER_AAGUIDS) as LocalManager[]).find(
+    (m) => LOCAL_MANAGER_AAGUIDS[m] === id,
+  )
+}
+
+export type LocalProviderVerdict = "admitted" | "apple" | "unnamed" | "unsupported"
+
+/**
+ * Whether a laptop's own passkey may create a wallet, judged after `providerAllowed` admitted the
+ * id. Unlike the provider gate, this one is an allowlist and refuses a missing id: on this route
+ * a zero id can be a manager whose local cell no other device reproduces, and nothing else
+ * defends the binding. `managers` is the row's list; `extra` is the browser-test seam.
+ */
+export function localProviderVerdict(
+  aaguid: string | undefined,
+  managers: readonly LocalManager[],
+  extra: readonly string[] = [],
+): LocalProviderVerdict {
+  if (!aaguid) return "unnamed"
+  const id = aaguid.toLowerCase()
+  if (id === ZERO_AAGUID) return "unnamed"
+  if (extra.some((allowed) => allowed.toLowerCase() === id)) return "admitted"
+  const manager = localManagerFor(id)
+  if (manager && managers.includes(manager)) return "admitted"
+  return manager === "apple" ? "apple" : "unsupported"
 }

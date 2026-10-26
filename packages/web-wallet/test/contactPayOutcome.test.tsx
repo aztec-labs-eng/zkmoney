@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
   pay: vi.fn(),
+  upgraded: vi.fn(async (_tag: string) => true),
+  reportError: vi.fn(),
   fireEvent: vi.fn(),
   entry: undefined as import("@obsidion/front-core").Contact | undefined,
 }))
@@ -29,7 +31,7 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "<50",
   requestAmountBucket: () => "<50",
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.reportError }))
 vi.mock("../src/ui/format", () => ({ parseAmount: Number, floorToCents: () => "100" }))
 vi.mock("../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
 vi.mock("../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
@@ -40,13 +42,26 @@ vi.mock("../src/features/contacts/contactsView", () => ({ findContactEntry: () =
 vi.mock("../src/features/contacts/unsavedContact", () => ({
   lookUpUnsavedContact: async () => null,
 }))
-vi.mock("../src/features/contacts/contactPay", () => ({ runContactPay: m.pay }))
+vi.mock("../src/features/contacts/contactPay", () => ({
+  runContactPay: m.pay,
+  recipientUpgraded: m.upgraded,
+  RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
+}))
 vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../src/features/actionGate", () => ({ useActionVerdict: () => "open" }))
 vi.mock("../src/features/contacts/ContactDetailScreen", () => ({ ContactDetailScreen: () => null }))
 vi.mock("../src/features/contacts/PayAmountForm", () => ({ PayAmountForm: () => null }))
 vi.mock("../src/features/contacts/PayConfirmForm", () => ({
-  PayConfirmForm: ({ onConfirm }: { onConfirm: () => void }) => (
-    <button onClick={onConfirm}>Send</button>
+  PayConfirmForm: ({
+    onConfirm,
+    payee,
+  }: {
+    onConfirm: () => void
+    payee?: { savesContact: boolean }
+  }) => (
+    <button data-saves={String(payee?.savesContact)} onClick={onConfirm}>
+      Send
+    </button>
   ),
 }))
 
@@ -61,20 +76,14 @@ const click = async (label: string) => {
   await act(async () => button.click())
 }
 
-const renderPay = () =>
+const renderPay = (request: object = { id: "request", tag: "alice", amount: 25 }) =>
   act(async () =>
     root.render(
-      <MemoryRouter
-        initialEntries={[
-          {
-            pathname: "/contacts/alice/send",
-            state: { request: { id: "request", tag: "alice", amount: 25 } },
-          },
-        ]}
-      >
+      <MemoryRouter initialEntries={[{ pathname: "/contacts/alice/send", state: { request } }]}>
         <Routes>
           <Route path="/contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
           <Route path="/activity" element={<div>Activity</div>} />
+          <Route path="/contacts/:idOrTag" element={<div>Chat</div>} />
         </Routes>
       </MemoryRouter>,
     ),
@@ -83,6 +92,7 @@ const renderPay = () =>
 beforeEach(async () => {
   vi.clearAllMocks()
   m.pay.mockReset()
+  m.upgraded.mockResolvedValue(true)
   m.entry = undefined
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -170,6 +180,42 @@ describe("send outcome tracking", () => {
   })
 })
 
+describe("request funnel", () => {
+  const remount = async (request: object) => {
+    act(() => root.unmount())
+    root = createRoot(container)
+    await renderPay(request)
+  }
+
+  it("reports a send that reached the node with an unknown outcome as in flight", async () => {
+    const { TxInFlightError } = await import("@obsidion/front-core")
+    m.pay.mockRejectedValue(new TxInFlightError("0xsend", new Error("timeout")))
+    await click("Send")
+    expect(m.fireEvent).toHaveBeenCalledWith("send_submitted", {
+      in_flight: true,
+      amount_bucket: "<50",
+      fulfills_request: true,
+    })
+    expect(m.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+  })
+
+  it("reports a pay page's open once per page load and its payment as pay_page", async () => {
+    const page = { id: "0x01", tag: "river", amount: 25, source: "link", standing: true }
+    await remount(page)
+    // The Ethereum route and back mount the sheet again, under a new id.
+    await remount({ ...page, id: "0x02" })
+    const opens = m.fireEvent.mock.calls.filter(([name]) => name === "request_opened")
+    expect(opens).toEqual([["request_opened", { source: "pay_page", amount_bucket: "<50" }]])
+
+    m.pay.mockResolvedValue({ txHash: "0xsend" })
+    await click("Send")
+    expect(m.fireEvent).toHaveBeenCalledWith("request_paid", {
+      source: "pay_page",
+      amount_bucket: "<50",
+    })
+  })
+})
+
 describe("saving the requester on a fulfilling send", () => {
   const alice = { name: "alice", address: "0xa11ce", tag: "alice" }
   it.each([
@@ -181,8 +227,42 @@ describe("saving the requester on a fulfilling send", () => {
     await act(async () => root.unmount())
     root = createRoot(container)
     await renderPay()
+    // The confirm step says so before the send.
+    expect(container.querySelector("button")?.dataset.saves).toBe(String(save))
     m.pay.mockResolvedValue({ txHash: "0xsend" })
     await click("Send")
     expect(m.pay.mock.calls[0]![0]).toMatchObject({ saveUnsavedRequester: save })
+  })
+})
+
+describe("a recipient who hasn't upgraded", () => {
+  const remount = async () => {
+    act(() => root.unmount())
+    root = createRoot(container)
+    await renderPay()
+  }
+
+  it("opens their chat before an amount is entered", async () => {
+    m.upgraded.mockResolvedValue(false)
+    await remount()
+    expect(m.upgraded).toHaveBeenCalledWith("alice")
+    expect(container.textContent).toBe("Chat")
+  })
+
+  it("shows the sheet, without an amount step, while it checks", async () => {
+    m.upgraded.mockReturnValue(new Promise<boolean>(() => {}))
+    await remount()
+    expect(container.textContent).toContain("Checking @alice…")
+    expect(container.querySelector("button")).toBeNull()
+  })
+
+  it("says so when the send-time check finds it, as a hint rather than a failure", async () => {
+    const { RecipientNotUpgradedError } = await import("../src/features/contacts/contactPay")
+    m.pay.mockRejectedValue(new RecipientNotUpgradedError("alice"))
+    await click("Send")
+    expect(container.textContent).toContain("@alice hasn't upgraded yet")
+    expect(container.querySelector("button")).toBeNull()
+    expect(m.reportError).not.toHaveBeenCalled()
+    expect(m.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 })

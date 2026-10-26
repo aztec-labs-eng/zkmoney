@@ -13,6 +13,8 @@ export interface DomainConfig {
   registrationController?: Address
   /** OxideAccountFactory `/domain/account` predicts against. Unset makes that route answer 503. */
   accountFactory?: Address
+  /** The wire domain the profile pins; a draw under another is refused. Unset where the app supplies it. */
+  ensDomain?: string
   /** Standard schedule SignedTerms quotes once the reduced cap is spent. */
   registrationFee: bigint
   registrationMin: bigint
@@ -38,6 +40,7 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     maxClaimAttempts: config.maxClaimAttempts,
     registrationController: config.registrationController,
     accountFactory: config.accountFactory,
+    ensDomain: config.ensDomain,
     registrationFee: config.registrationFee,
     registrationMin: config.registrationMin,
     registrationSweepFee: config.registrationSweepFee,

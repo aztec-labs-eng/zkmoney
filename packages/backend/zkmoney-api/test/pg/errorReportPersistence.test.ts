@@ -183,11 +183,15 @@ describe("error reports without a PostHog export", () => {
         })
       }
 
+      // The onboarding event waits for the hourly job (posthog/passkeyForward.ts): kept at its hour
+      // with no platform, it leaves only once that hour has closed.
+      const onboarding = await pool.query(
+        `SELECT platform, created_at = date_trunc('hour', created_at) AS on_hour
+           FROM events WHERE event = 'onboarding_started'`,
+      )
+      expect(onboarding.rows).toEqual([{ platform: null, on_hour: true }])
       const events = captures.flatMap((body) => body.batch)
-      expect(events.map((event) => event.event).sort()).toEqual([
-        "onboarding_started",
-        "paylink_funnel",
-      ])
+      expect(events.map((event) => event.event).sort()).toEqual(["paylink_funnel"])
       expect(captures.every((body) => body.api_key === captureKeys[environment])).toBe(true)
       for (const event of events) {
         expect(event.properties).toMatchObject({ metrics_environment: environment })

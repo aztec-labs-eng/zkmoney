@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   fresh: false as boolean | undefined,
   navigate: vi.fn(),
   claimFragment: null as string | null,
+  inviteCode: "k7q2m9x" as string | undefined,
   clearClaimStash: vi.fn(),
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
@@ -18,6 +19,17 @@ const state = vi.hoisted(() => ({
   savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
   growing: false,
   arriving: { main: 0n, savings: 0n },
+  walletBalance: 0n,
+  oldHoldings: { total: 0n, pending: false },
+  lock: { state: "pending", checked: true } as {
+    state: string
+    main?: bigint
+    savings?: bigint
+    checked: boolean
+  },
+  /** Actions that must wait for the upgrade, and every action a press asked for. */
+  upgrade: new Set<string>(),
+  asked: [] as string[],
   savingsLedger: undefined as
     | {
         basis: bigint
@@ -35,8 +47,15 @@ vi.mock("react-router-dom", async (original) => ({
   useNavigate: () => state.navigate,
 }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
+vi.mock("../src/features/actionGate", () => ({
+  useActionGuard: () => (action: string, run: () => void) => {
+    state.asked.push(action)
+    if (!state.upgrade.has(action)) run()
+  },
+  useActionVerdict: (action: string) => (state.upgrade.has(action) ? "upgrade" : "open"),
+}))
 vi.mock("@obsidion/front-core", () => ({
-  useBalance: () => ({ walletBalance: "0", balanceKnown: true }),
+  useBalance: () => ({ walletAsset: { balanceAtomic: state.walletBalance }, balanceKnown: true }),
   useSavings: () => state.savings,
   useSavingsPosition: () => ({
     position: state.savings.position,
@@ -100,24 +119,29 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ handle: "alice" }),
+  loadWalletIdentity: () => ({ handle: "alice", address: "0xabc" }),
 }))
 vi.mock("../src/features/onboarding/LostRegistrationNoticeCard", () => ({
   LostRegistrationNoticeCard: () => <div>Recover registration</div>,
 }))
-vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
-  RegistrationDepositPrompt: () => null,
-}))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => false,
 }))
 vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
-  SecureNameNoticeCard: () => <div>Secure name</div>,
   RegisterNameCard: () => <div>Register name</div>,
 }))
-vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
+vi.mock("../src/features/onboarding/ActivationHome", () => ({
+  ActivationHome: () => <div>Activation home</div>,
+}))
+vi.mock("../src/features/invite/useInvite", () => ({
+  inviteLink: (code: string) => `invite.zk.money/${code}`,
+  useInvite: () => ({ code: state.inviteCode, credited: false }),
+}))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
-vi.mock("../src/features/savings/MoveFundsSheet", () => ({ MoveFundsSheet: () => null }))
+vi.mock("../src/features/savings/MoveFundsSheet", () => ({
+  MoveFundsSheet: () => <div data-testid="move-sheet" />,
+}))
 // The calculator has its own suite; here only that Home opens it.
 vi.mock("../src/features/savings/EarningsCalculator", async (original) => ({
   ...(await original<typeof import("../src/features/savings/EarningsCalculator")>()),
@@ -129,8 +153,12 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   healRegistrationDeposits: vi.fn(),
 }))
+vi.mock("../src/features/onboarding/registrationRederive", () => ({
+  discoverRegistrationDeposits: vi.fn(async () => 0),
+}))
 vi.mock("../src/features/paylink/claimStash", () => ({
   peekClaimStash: () => state.claimFragment,
+  peekTicketSignup: () => null,
   clearClaimStash: (fragment?: string) => state.clearClaimStash(fragment),
 }))
 const claimSponsoredLink = vi.fn(
@@ -146,9 +174,11 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   }),
   claimSponsoredLink: (...args: Parameters<typeof claimSponsoredLink>) =>
     asOperation(claimSponsoredLink, "paylink-claim")(...args),
+  VoucherReadError: class VoucherReadError extends Error {},
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),
+  useLinkVoucher: () => ({ uses: 0 }),
 }))
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => 1_000 }))
 // The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
@@ -158,6 +188,9 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
   pendingTicketRegistration: () => false,
   onTicketRegistrationsChanged: () => () => {},
   ticketHoldNotice: () => undefined,
+  unfundedRegistration: () => null,
+  loadRegistrations: async () => {},
+  releaseLinkDeposit: () => {},
 }))
 vi.mock("../src/features/withdraw/freshAddressAvailability", () => ({
   useFreshAddressAvailable: () => state.fresh,
@@ -168,7 +201,6 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
   useDepositSkim: () => undefined,
-  useSweepDeductions: () => undefined,
   commitRegistrationProverTip: () => {},
   useRegistrationTerms: () => null,
   committedProverTip: () => 0n,
@@ -206,6 +238,12 @@ vi.mock("../src/ui/hooks", async (original) => ({
   ...(await original<typeof import("../src/ui/hooks")>()),
   writeClipboard: vi.fn(),
 }))
+vi.mock("../src/features/migration/oldVersionBalance", () => ({
+  useOldVersionHoldings: () => state.oldHoldings,
+}))
+vi.mock("../src/features/migration/upgradeLock", () => ({
+  useUpgradeLock: () => state.lock,
+}))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => {
     state.activityReads++
@@ -217,6 +255,13 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
       savingsHydrated: true,
       savingsLedger: state.savingsLedger,
       arriving: state.arriving,
+      upgradesLoaded: true,
+      oldVersionLeft: {
+        savings: 0n,
+        deposited: { main: false, savings: false },
+        links: 0n,
+        linkCount: 0,
+      },
       hydrated: true,
     }
   },
@@ -232,11 +277,18 @@ beforeEach(() => {
   root = createRoot(host)
   vi.clearAllMocks()
   state.claimFragment = null
+  state.inviteCode = "k7q2m9x"
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
   state.savingsLedger = undefined
   state.savingsEntries = []
+  state.arriving = { main: 0n, savings: 0n }
+  state.walletBalance = 0n
+  state.oldHoldings = { total: 0n, pending: false }
+  state.lock = { state: "pending", checked: true }
+  state.upgrade = new Set()
+  state.asked = []
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -282,7 +334,7 @@ describe("phone Home rail alternatives", () => {
         expect(state.navigate).toHaveBeenLastCalledWith(`/${action.toLowerCase()}`)
       }
       expect(host.textContent).toContain("Recover registration")
-      expect(host.textContent).toContain("Secure name")
+      expect(host.textContent).toContain("Activation home")
       expect(host.textContent).toContain("Register name")
       expect(host.textContent!.indexOf("Incoming request")).toBeLessThan(
         host.textContent!.indexOf("Deposit funds"),
@@ -309,13 +361,20 @@ describe("phone Home rail alternatives", () => {
         ;[...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click()
       })
     await renderHome(false)
+    expect(host.textContent).toContain("invite.zk.money/k7q2m9x")
     await press("Copy link")
-    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/@alice")
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/k7q2m9x")
     expect(host.textContent).toContain("Copied!")
 
     await press("Share")
     expect(writeText).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain("Link copied!")
+  })
+
+  it("hides the invite card until the invite code arrives", async () => {
+    state.inviteCode = undefined
+    await renderHome(false)
+    expect(host.textContent).not.toContain("Invite friends")
   })
 
   it.each([true, false])(
@@ -635,6 +694,50 @@ describe("Savings earnings", () => {
   })
 })
 
+describe("Home's actions wait for the upgrade", () => {
+  it.each([true, false])("asks to upgrade before each action, with phone=%s", async (phone) => {
+    state.upgrade = new Set(["deposit", "receive", "send", "withdraw", "link"])
+    state.fresh = true
+    await renderHome(phone)
+    for (const action of ["Deposit", "Receive", "Send", "Withdraw", "Deposit funds"]) click(action)
+    const asked = ["deposit", "receive", "send", "withdraw", "deposit"]
+    if (!phone) {
+      act(() => labeled("Withdraw to a fresh address")!.click())
+      act(() => labeled("Create payment link")!.click())
+      act(() =>
+        [...host.querySelectorAll<HTMLButtonElement>(".ww-banner--row")]
+          .find((b) => b.textContent?.includes("Share your @tag"))!
+          .click(),
+      )
+      asked.push("withdraw", "link", "receive")
+    }
+    expect(state.asked).toEqual(asked)
+    expect(state.navigate).not.toHaveBeenCalled()
+  })
+
+  it("asks to upgrade before a Savings move, never opening its sheet", async () => {
+    state.upgrade = new Set(["savings"])
+    state.savings = {
+      available: true,
+      position: { shares: 0n, value: 0n, sharePrice: 10n ** 18n, readAt: 1 },
+      hydrated: true,
+      moves: [],
+    }
+    await renderHome(true, "/savings")
+    for (const label of ["Add to Savings", "Move to Main Account"])
+      for (const button of [...host.querySelectorAll("button")].filter(
+        (b) => b.textContent === label,
+      ))
+        act(() => button.click())
+    expect(state.asked.length).toBeGreaterThanOrEqual(3)
+    expect(new Set(state.asked)).toEqual(new Set(["savings"]))
+    expect(host.querySelector('[data-testid="move-sheet"]')).toBeNull()
+    state.upgrade = new Set()
+    click("Move to Main Account")
+    expect(host.querySelector('[data-testid="move-sheet"]')).not.toBeNull()
+  })
+})
+
 describe("Home quick actions", () => {
   const FRESH = "Withdraw to a fresh address"
   const PAYLINK = "Create payment link"
@@ -667,6 +770,34 @@ describe("Home quick actions", () => {
     expect(state.navigate).toHaveBeenLastCalledWith("/withdraw/fresh")
     act(() => labeled(PAYLINK)!.click())
     expect(state.navigate).toHaveBeenLastCalledWith("/links/new")
+  })
+
+  it("returns to the first slide when Savings and the fresh-address slide arrive later", async () => {
+    // Only the paylink slide exists at first paint; the row snaps to it. Once the other two are
+    // prepended, Chromium re-snaps to that same slide, now the last. jsdom keeps no scroll
+    // position, so the reset is observed through the setter.
+    const proto = HTMLElement.prototype as { scrollLeft?: number }
+    const scrollLeft = vi.fn()
+    Object.defineProperty(proto, "scrollLeft", {
+      configurable: true,
+      get: () => 724,
+      set: scrollLeft,
+    })
+    try {
+      await renderHome(false)
+      expect(labeled(FRESH)).toBeNull()
+      scrollLeft.mockClear()
+      state.fresh = true
+      state.savings = { ...state.savings, available: true }
+      await renderHome(false)
+      expect(labeled("Open Savings")!.textContent).toContain("1/3")
+      expect(labeled(PAYLINK)!.textContent).toContain("3/3")
+      const row = host.querySelector(".ww-quick__slides")!
+      expect(scrollLeft).toHaveBeenCalledWith(0)
+      expect(scrollLeft.mock.instances).toContain(row)
+    } finally {
+      delete proto.scrollLeft
+    }
   })
 
   it("moves the row one slide per arrow click", async () => {
@@ -726,5 +857,119 @@ describe("custom endpoints pill", () => {
     expect(host.querySelector('a[href="/desktop-settings"]')).toBeNull()
     click("Custom node, enclave")
     expect(state.navigate).toHaveBeenLastCalledWith("/settings")
+  })
+})
+
+describe("Home over an upgrade", () => {
+  const WAD = 10n ** 18n
+  const balance = () => host.querySelector('[data-testid="wallet-balance"]')?.textContent
+
+  it("shows what the old version holds before the upgrade, with no invitation to deposit", async () => {
+    state.oldHoldings = { total: 100n * WAD, pending: false }
+    state.arriving = { main: 100n * WAD, savings: 0n }
+
+    await renderHome(false)
+
+    expect(balance()).toBe("$100.00")
+    expect(host.textContent).not.toContain("Deposit funds")
+    expect(host.querySelector(".ww-home-txns")).not.toBeNull()
+  })
+
+  it("waits for the first look at old versions while nothing is recorded", async () => {
+    state.oldHoldings = { total: 0n, pending: true }
+
+    await renderHome(false)
+
+    expect(balance()).toBeUndefined()
+    expect(host.querySelector('[data-testid="shimmer"]')).not.toBeNull()
+    expect(host.textContent).not.toContain("Deposit funds")
+  })
+
+  it("holds Main as it stood when the upgrade started, whatever has arrived since", async () => {
+    state.lock = { state: "held", main: 101n * WAD, checked: true }
+    state.walletBalance = 40n * WAD
+    state.arriving = { main: 61n * WAD, savings: 0n }
+
+    await renderHome(false)
+
+    expect(balance()).toBe("$101.00")
+    expect(host.textContent).not.toContain("Deposit funds")
+  })
+
+  it("shows old Savings in Savings before the upgrade", async () => {
+    state.savings = {
+      available: true,
+      hydrated: true,
+      position: { shares: 0n, value: 0n, sharePrice: WAD, readAt: 1 },
+      moves: [],
+    }
+    state.oldHoldings = { total: 99n * WAD, pending: false }
+    state.arriving = { main: 59n * WAD, savings: 40n * WAD }
+
+    await renderHome(false, "/savings")
+
+    expect(host.querySelector('[data-testid="savings-balance"]')?.textContent).toBe("$40.00")
+  })
+
+  it("holds Savings during the upgrade without adding arrivals twice", async () => {
+    state.lock = { state: "held", main: 59n * WAD, savings: 40n * WAD, checked: true }
+    state.savings = {
+      available: true,
+      hydrated: true,
+      position: { shares: 30n * WAD, value: 30n * WAD, sharePrice: WAD, readAt: 1 },
+      moves: [],
+    }
+    state.arriving = { main: 0n, savings: 10n * WAD }
+
+    await renderHome(false, "/savings")
+
+    expect(host.querySelector('[data-testid="savings-balance"]')?.textContent).toBe("$40.00")
+    state.savings = {
+      ...state.savings,
+      position: { shares: 40n * WAD, value: 40n * WAD, sharePrice: WAD, readAt: 2 },
+    }
+    await renderHome(false, "/savings")
+    expect(host.querySelector('[data-testid="savings-balance"]')?.textContent).toBe("$40.00")
+  })
+
+  it("shows no figure for an upgrade an older build started", async () => {
+    state.lock = { state: "held", checked: true }
+    state.walletBalance = 40n * WAD
+
+    await renderHome(false)
+
+    expect(balance()).toBe("—")
+  })
+
+  it("waits until this page has read the account's upgrade runs", async () => {
+    state.lock = { state: "pending", checked: false }
+
+    await renderHome(false)
+
+    expect(balance()).toBeUndefined()
+  })
+
+  it("invites a deposit once nothing is left to move", async () => {
+    await renderHome(false)
+
+    expect(balance()).toBe("$0.00")
+    expect(host.textContent).toContain("Deposit funds")
+  })
+})
+
+describe("Home's Main figure", () => {
+  const CENT = 10n ** 16n
+  const balance = () => host.querySelector('[data-testid="wallet-balance"]')?.textContent
+
+  it("stays on the cent as funds on their way fold into the balance", async () => {
+    state.walletBalance = 288_849n * (CENT / 100n)
+    state.arriving = { main: 17_951n * (CENT / 100n), savings: 0n }
+    await renderHome(false)
+    expect(balance()).toBe("$30.68")
+
+    state.walletBalance = 3_068n * CENT
+    state.arriving = { main: 0n, savings: 0n }
+    await renderHome(false)
+    expect(balance()).toBe("$30.68")
   })
 })

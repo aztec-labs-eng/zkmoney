@@ -91,6 +91,14 @@ it from chain events. The refund forwards the creator's memo the same way. Nothi
 so the accountless landing page cannot show it. See
 [Paylink Contracts §2](paylink-contracts.md#2-the-escrow-note).
 
+**Sender tag.** The creation flow's "Show my @tag" switch, on by default for a wallet with a tag,
+puts the creator's tag in the funding transfer's sender-tag lane. The tag rides the transfer's
+encrypted metadata, so nothing new is public on chain, but anyone holding the link (a bearer secret)
+can decrypt that metadata and learns the creator's tag. The creator turns it off per link. The tag
+is the creator's own claim, so the wallet shows "@tag sent you" only once the name registry resolves
+the tag to the transfer's `from`; an invalid or unverified tag, or a failed check, reads "Someone
+sent you".
+
 ## 4. Creation
 
 `PaylinkService.createPaylinkContract(args, flavor)` computes the identity commitment, instantiates
@@ -105,8 +113,10 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 - The escrow's `secret` and `taggingSecret` are derived from the creator's master secret and a
   `(day, n, flavor)` nonce, under separate frozen domain separators
   (`deriveDeterministicPaylinkKeys`). `n` is the first free slot that day for this flavor, probed
-  via the candidate address's initialization nullifier and the local PXE; two devices racing the
-  same slot revert on the duplicate init nullifier and the retry lands on `n + 1`. Flavor is mixed
+  via the candidate addresses' initialization nullifiers and the local PXE under every class the
+  flavor has had: the keys ignore the class, so an escrow of another class in the same slot would
+  share the secret. Two devices racing the same slot revert on the duplicate init nullifier and the
+  retry lands on `n + 1`. Flavor is mixed
   into the hash so a direct and an email paylink made on the same day never share a secret. Creation
   requires a master secret (or bring-your-own `paylinkKeys`).
 - An **auth witness** built for the selected token authorizes the funding transfer
@@ -147,8 +157,10 @@ The URL fragment names the escrow; everything else is read from chain. There is 
     secret beside the escrow secret and stored on the creator's row, never in the link. A claimer
     gets the hash, which is all the escrow address needs: `PublicKeys` stores the fallback key as
     its hash, and nothing on the claim side ever needs the point.
-  - `classId` pins the paylink contract class the escrow was derived against. A build carrying
-    another class would derive another address, so it refuses the link instead (`assertLinkClass`).
+  - `classId` names the paylink contract class the escrow was derived against. The wallet derives
+    the escrow under that class, from the bundled artifact or the reviewed one in the profile
+    version's artifact manifest, so a link stays claimable and refundable after the class rolls. A
+    class the manifest never held is refused (`linkEscrow`).
   - `chainId` is the L1 chain id of the rollup the escrow was funded on: a testnet link opened on
     mainnet is refused (`assertLinkChain`) rather than resolving to an escrow that exists nowhere.
   - `rollupVersion` is that rollup's version. Two deployments on one L1 chain (a generation roll, a
@@ -162,8 +174,8 @@ The URL fragment names the escrow; everything else is read from chain. There is 
 - **Read from chain** (`PaylinkService.resolveLink`) — the funding tx is located from the escrow's
   initialization nullifier (`findEscrowDepositTx`); the escrow note gives the amount, the claim
   window and, for an email link, the commitment; the funding transfer's created lane gives the lock
-  email, its memo lane the creator's memo. The link's own figures are never shown because it
-  carries none.
+  email, its memo and sender-tag lanes the creator's memo and tag. The link's own figures are never
+  shown because it carries none.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
 - **Fail-closed decode** — a hard ≤256-byte cap is enforced before CBOR decode; malformed,
@@ -198,7 +210,7 @@ single-use note the escrow owns on the FPC's `voucher` rail
 ([Fee sponsorship §1.10](../fees/fpc.md#110-vouchers-a-subscription-minted-by-a-gift)). Whoever
 holds the link holds the escrow's keys, so `exitPaylinkWithVoucher` (`paylink/paylinkVoucher.ts`)
 builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to_l1`, the broadcast
-that releases the burn and the token's `publish_da`: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
+of the burn's finalization request and the token's `publish_da`: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
 still carries one. Email exits use the same sponsorship with a destination-bound zkJWT proof.
 
 The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set rides the voucher rail with the escrow as the FPC's `user`; the recipient account authorizes the claim intent through `authorize_intents`. Its signing key is bound into the account address, so a fresh account needs no initialization call. A recipient signing up from the link needs no allowance of their own. The web wallet takes the voucher first whenever the escrow still holds a use and falls back to the claimer's registered rail otherwise (`claimRail`). Only a read that succeeded can call the voucher spent: a read that failed leaves a claimer with a rail of their own on that rail, and stops one without on a retryable `VoucherReadError` rather than a refusal.
@@ -206,11 +218,11 @@ The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set ri
 In the web wallet direct and email links are vouchered when the creator's allowance covers the gift
 (`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
 account "Claim to an external wallet" beside signup whenever the escrow still holds a use
-(`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: a non-DAI output burns to oxide's swap escrow, and the voucher batch broadcasts the release paired with the escrow's swap operation (`teeUnsignedInteractions`). The burn is recorded in the same withdrawal store as the wallet's own, with
+(`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: a non-DAI output burns to oxide's swap escrow, and the voucher batch broadcasts the escrow's swap operation (`teeUnsignedInteractions`) beside the burn's finalization request. The burn is recorded in the same withdrawal store as the wallet's own, with
 source `paylink` and the opaque link identity, so the tracker walks it to `done` and
 reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
 
-A claim to Ethereum spends the whole escrow, so both L1 routes count the escrow amount against the per-withdrawal limit of USD 2,500, fees included: the account holder's `claimLinkToL1` and the visitor's `cashOutLink`. A link above the limit cannot be claimed to Ethereum, because the amount is fixed and the wallet does not split it. `ClaimToL1Modal` shows the reason and keeps Claim, email verification and Confirm disabled. Both gateways refuse the link again before they record or burn anything. Claiming the link into a zk.money account has no such limit, and creating a link has none either.
+A claim to Ethereum spends the whole escrow, so both L1 routes count the escrow amount against the per-withdrawal limit of USD 5,000, fees included: the account holder's `claimLinkToL1` and the visitor's `cashOutLink`. A link above the limit cannot be claimed to Ethereum, because the amount is fixed and the wallet does not split it. `ClaimToL1Modal` shows the reason and keeps Claim, email verification and Confirm disabled. Both gateways refuse the link again before they record or burn anything. Claiming the link into a zk.money account has no such limit, and creating a link has none either.
 
 Email refunds similarly take `(sender, authwit_nonce)` under
 `#[authorize_once("sender", "authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the
@@ -231,8 +243,8 @@ Per-flavour claim orchestration lives in
   [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md), so old email links and cached proofs are not
   compatible.
 - **A creator can recover from the master secret alone.** `PaylinkService.recoverPaylinks` scans the
-  `(day, n, flavor)` grid, probes each candidate address's private initialization nullifier (public
-  tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
+  `(day, n, flavor)` grid under every known class, probes each candidate address's private
+  initialization nullifier (public tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
   `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
   landed have random secrets and are refundable only from the local paylink row or link.
 - **A refund orphans the voucher.** The gift costs the creator one use whether or not the link is
@@ -254,6 +266,6 @@ Per-flavour claim orchestration lives in
 
 ## Withdrawal source
 
-A link withdrawal reads its token from the escrow note. That token selects the source deployment for the TEE signer, ClaimFPC rail, portal fee, swap factory and withdrawal record. A token that is absent from the current and historical manifests blocks the withdrawal. A saved swap plan must name the same source portal and token. Quotes discard the previous source's fee and tip when the link source changes.
+A link withdrawal reads its token from the escrow note. That token selects the source deployment for the TEE signer, ClaimFPC rail, per-transaction cap, swap factory and withdrawal record. A token that is absent from the current and historical manifests blocks the withdrawal. A saved swap plan must name the same source portal and token. Quotes discard the previous source's fee and tip when the link source changes.
 
 The voucher exit also checks that its supplied token equals the escrow note token before it constructs the burn. Existing funded links keep their source identity when a new staging generation becomes active.

@@ -11,7 +11,7 @@ Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST
 | `packages/core`, `contracts`, `sdk`, `front-core` | The wallet stack: shared types, Noir contracts, contract calls, and app logic. |
 | `packages/config-client`, `passkey-web`, `design-system`, `proving-progress`, `metrics-policy` | Libraries that the wallet imports. |
 | `packages/oxide-build` | Builds the vendored Oxide packages. |
-| `vendor/oxide` | The selected Oxide package dependency closure, the enclave host units, the relayer source, and the refund and resolver circuits, at the commit in `EXPORT-MANIFEST.json`. |
+| `vendor/oxide` | The selected Oxide package dependency closure, the relayer source, and the refund and resolver circuits, at the commit in `EXPORT-MANIFEST.json`. |
 
 ## Prerequisites
 
@@ -78,28 +78,9 @@ See [packages/web-wallet-desktop/README.md](packages/web-wallet-desktop/README.m
 
 ## Enclave host
 
-The wallet sends signature requests to the Oxide enclave at the `enclaveUrl` in the Oxide manifest. These files run an enclave host of your own from an Oxide EIF (Enclave Image File):
+The wallet sends signature requests to the Oxide enclave at the `enclaveUrl` in the Oxide manifest. `vendor/oxide/yarn-project/tee-proxy` is the host's HTTP front end. The EIF (Enclave Image File) build and the host tooling that starts it are in the Oxide repository, under `enclave/` and `tee-host/`, at the commit in `EXPORT-MANIFEST.json`. The portal accepts an enclave only if the portal owner approved its PCR0. Each new enclave must also be registered: `OxidePortal.registerTee` on L1, then the L2 consume into the token's `approved_signers`. The Oxide repository does this in `yarn-project/tee-registrar`.
 
-| Path | Contents |
-| --- | --- |
-| `vendor/oxide/yarn-project/tee-proxy` | The HTTP front end. It receives `POST /rpc` and sends the frames to TCP `127.0.0.1:5001`. |
-| `vendor/oxide/enclave/systemd/oxide-tee-vsock-bridge.service` | The `socat` bridge from TCP `127.0.0.1:5001` to the enclave VSOCK port. |
-| `vendor/oxide/enclave/systemd/oxide-tee-enclave.service` | Starts the EIF with `nitro-cli`. |
-| `vendor/oxide/enclave/systemd/oxide-tee-proxy.service` | Starts the HTTP front end on port 8080. |
-
-This repository does not build the EIF. The EIF build is in the Oxide repository at the commit in `EXPORT-MANIFEST.json`. The portal accepts an enclave only if the portal owner approved its PCR0. Each new enclave must also be registered: `OxidePortal.registerTee` on L1, then the L2 consume into the token's `approved_signers`. The Oxide repository does this in `yarn-project/deploy-lib/src/register_instance.ts`.
-
-On a Nitro-capable EC2 instance with `nitro-cli`, `socat` and Node.js 24:
-
-1. Build the front end: `cd vendor/oxide/yarn-project/tee-proxy && npm install --no-package-lock && npm run build`.
-2. Copy `dest/` to `/opt/oxide-tee-proxy/dest/`.
-3. Copy the EIF to `/var/lib/oxide-tee/oxide-tee.eif`.
-4. Write `ENCLAVE_CPU_COUNT` and `ENCLAVE_MEMORY_MIB` to `/etc/default/oxide-tee-enclave`.
-5. Copy the three units to `/etc/systemd/system/`.
-6. Run `systemctl enable --now oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy`.
-7. Make sure that `curl http://127.0.0.1:8080/health` returns `200`.
-
-To make the desktop app use this host, set `OBSIDION_ENCLAVE_TARGET` or the enclave URL on the settings page.
+To make the desktop app use your own host, set `OBSIDION_ENCLAVE_TARGET` or the enclave URL on the settings page.
 
 ## Relayer
 

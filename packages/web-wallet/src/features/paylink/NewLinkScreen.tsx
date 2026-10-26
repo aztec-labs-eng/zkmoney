@@ -31,7 +31,6 @@ import {
   ticketThresholdLabel,
 } from "./ticketThreshold"
 import { PayModalChrome } from "../../ui/PayModalChrome"
-import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
@@ -40,6 +39,7 @@ import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -66,6 +66,9 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
+  const [handle] = useState(() => loadWalletIdentity()?.handle)
+  const [showTag, setShowTag] = useState(true)
+  const senderTag = handle && showTag ? handle : undefined
   const [stage, setStage] = useState<CreateStage>("building")
   const [failedOnce, setFailedOnce] = useState(false)
   // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
@@ -162,6 +165,7 @@ export function NewLinkScreen() {
           email: emailLocked ? trimmedEmail : undefined,
           expiryDays,
           memo: note.trim() || undefined,
+          senderTag,
           onLink: (l) => {
             link.current = l
           },
@@ -230,7 +234,6 @@ export function NewLinkScreen() {
                 </span>
               }
             />
-            <TeeSignerNotice />
 
             {phase === "amount" && (
               <div className="ww-pay__form">
@@ -250,8 +253,8 @@ export function NewLinkScreen() {
                     error={
                       overspent
                         ? "Balance not enough"
-                        : (amountError(amount) ??
-                          (belowMin ? `Amount too small (minimum $${MIN_AMOUNT})` : undefined))
+                        : amountError(amount) ??
+                          (belowMin ? `Amount too small (minimum $${MIN_AMOUNT})` : undefined)
                     }
                     trailing={
                       <button
@@ -306,9 +309,20 @@ export function NewLinkScreen() {
                     <Icon name="chevron-down" size={16} color="var(--text-primary)" />
                   </span>
                 </label>
+                {handle && (
+                  <div className="ww-pay__summary">
+                    <div className="ww-pay__protect">
+                      <span>Show my tag</span>
+                      <GradientToggle isOn={showTag} onChange={setShowTag} />
+                    </div>
+                  </div>
+                )}
                 {emailLockedLinksEnabled && (
                   <div className="zkm-field">
-                    <span className="zkm-field__label" title="Only the owner of this email can claim">
+                    <span
+                      className="zkm-field__label"
+                      title="Only the owner of this email can claim"
+                    >
                       Protect payment
                     </span>
                     <div className="ww-pay__summary">
@@ -331,9 +345,12 @@ export function NewLinkScreen() {
                         />
                       )}
                       {protectEnabled && (
-                        <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                          This address needs a Google account: the recipient claims by signing in with
-                          Google as this exact email.
+                        <span
+                          className="zkm-type-body-sm"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          This address needs a Google account: the recipient claims by signing in
+                          with Google as this exact email.
                         </span>
                       )}
                     </div>
@@ -360,6 +377,7 @@ export function NewLinkScreen() {
                     <ConfirmationSheetDetailRow label="Validation" value={trimmedEmail} />
                   )}
                   {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
+                  {senderTag && <ConfirmationSheetDetailRow label="From" value={`@${senderTag}`} />}
                   <ConfirmationSheetDetailRow
                     label="Recipient"
                     value={

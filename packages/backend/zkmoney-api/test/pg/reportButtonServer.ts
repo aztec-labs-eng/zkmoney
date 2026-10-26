@@ -145,7 +145,7 @@ export async function reportButtonServer() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          event: "onboarding_started",
+          event: "send_submitted",
           session_id: "analytics-fixture",
           platform: "web",
         }),

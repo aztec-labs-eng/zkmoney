@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { useActionGuard } from "../actionGate"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
   GlassCircleButton,
@@ -21,8 +22,14 @@ import {
 } from "./nonContactView"
 import { useNonContactRequests } from "./useNonContactRequests"
 
-/** Contacts-page link into the inbox; nothing while the inbox is empty or turned off. */
-export function NonContactRequestsEntry({ className }: { className?: string }) {
+/** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
+export function NonContactRequestsEntry({
+  className,
+  title = "Requests",
+}: {
+  className?: string
+  title?: string
+}) {
   const navigate = useNavigate()
   const { requests } = useNonContactRequests()
   if (requests.length === 0) return null
@@ -41,9 +48,7 @@ export function NonContactRequestsEntry({ className }: { className?: string }) {
         ))}
       </span>
       <span className="ww-noncontacts-entry__text">
-        <span className="ww-noncontacts-entry__title">
-          Requests from people not in your contacts
-        </span>
+        <span className="ww-noncontacts-entry__title">{title}</span>
         <span className="ww-noncontacts-entry__summary">{requestersSummary(requests)}</span>
       </span>
       <span className="ww-noncontacts-entry__count">{requests.length}</span>
@@ -104,6 +109,7 @@ function RequestRow({
  */
 export function NonContactRequestsScreen() {
   const navigate = useNavigate()
+  const guard = useActionGuard()
   const back = useBack("/contacts")
   const { requests, allowed, unavailable } = useNonContactRequests()
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -123,16 +129,18 @@ export function NonContactRequestsScreen() {
   }
   // Same route as the Activity feed's Send-on-request; ContactPayScreen saves the unsaved requester.
   const pay = (request: PaymentRequest) =>
-    navigate(`/contacts/${encodeURIComponent(request.contactTag)}/send`, {
-      state: {
-        request: {
-          id: request.id,
-          tag: request.contactTag,
-          amount: request.amount,
-          note: request.note,
+    guard("send", () =>
+      navigate(`/contacts/${encodeURIComponent(request.contactTag)}/send`, {
+        state: {
+          request: {
+            id: request.id,
+            tag: request.contactTag,
+            amount: request.amount,
+            note: request.note,
+          },
         },
-      },
-    })
+      }),
+    )
 
   return (
     <div className="ww-panel ww-noncontacts">
@@ -146,7 +154,7 @@ export function NonContactRequestsScreen() {
           />
         </GlassCircleButton>
         <GradientText size={18} weight={600} className="ww-noncontacts__title">
-          Requests from <span>non-contacts</span>
+          Requests
         </GradientText>
         {requests.length > 0 && (
           <button
@@ -162,8 +170,7 @@ export function NonContactRequestsScreen() {
       <div className="ww-panel__scroll">
         <p className="ww-noncontacts__explainer">
           <Icon name="information-line" size={16} />
-          These people are not in your contacts. Their requests stay here and never show in Activity
-          or notifications. Paying a request adds the person to your contacts.
+          These people are not in your contacts.
         </p>
         {unavailable ? (
           <RequestsUnavailableNotice />

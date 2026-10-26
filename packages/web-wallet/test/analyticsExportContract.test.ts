@@ -12,10 +12,15 @@ import { Network } from "@obsidion/core/constants"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
+  ONBOARDING_EVENT_PROPS,
+  STORED_ONLY_PROPS,
   WALLET_USAGE_EVENTS,
+  sanitizeForwardedProps,
 } from "../../backend/zkmoney-api/src/routes/events"
 import { PAYLINK_AMOUNT_BUCKETS } from "../../backend/zkmoney-api/src/routes/paylinkEvents"
 import { paylinkEventsServer } from "../../backend/zkmoney-api/test/support/paylinkEventsServer"
+import { provingDevice } from "../src/lib/provingDevice"
+import { stubProvingDevice } from "./support/provingDevice"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const decodePaylinkInline = vi.fn()
@@ -46,11 +51,11 @@ function walk(node: ts.Node, visit: (node: ts.Node) => void) {
 const parse = (path: string) =>
   ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true)
 
-function declaredEvents(): string[] {
+function declaredEvents(union = "AnalyticsEvent"): string[] {
   const source = parse(join(SRC, "lib/analytics.ts"))
   const events: string[] = []
   walk(source, (node) => {
-    if (!ts.isTypeAliasDeclaration(node) || node.name.text !== "AnalyticsEvent") return
+    if (!ts.isTypeAliasDeclaration(node) || node.name.text !== union) return
     walk(node.type, (member) => {
       if (ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal)) {
         events.push(member.literal.text)
@@ -62,6 +67,8 @@ function declaredEvents(): string[] {
 
 interface Sent {
   where: string
+  /** Sent through `fireOnboardingEvent`, whose props zkmoney-api projects per event. */
+  onboarding: boolean
   event: string
   key: string
   /** The literal strings the value can take, or null when it is computed. */
@@ -69,13 +76,13 @@ interface Sent {
   literalKind: "string" | "boolean" | "number" | null
 }
 
-/** Every property a literal `fireEvent` call and every name a `useAsyncAction` run sends. */
+/** Every property a literal fire call and every name a `useAsyncAction` run sends. */
 function callSites(): { props: Sent[]; actions: { where: string; name: string }[] } {
   const props: Sent[] = []
   const actions: { where: string; name: string }[] = []
   for (const path of sources(SRC)) {
     const text = readFileSync(path, "utf8")
-    if (!/fireEvent\(|useAsyncAction\(/.test(text)) continue
+    if (!/fireEvent\(|fireOnboardingEvent\(|useAsyncAction\(/.test(text)) continue
     const source = parse(path)
     const consts = new Map<string, ts.Expression>()
     const runners = new Set<string>()
@@ -146,12 +153,14 @@ function callSites(): { props: Sent[]; actions: { where: string; name: string }[
       if (runners.has(callee) && node.arguments[1]) {
         for (const name of strings(node.arguments[1]) ?? []) actions.push({ where, name })
       }
-      if (callee !== "fireEvent" || !node.arguments[0]) return
+      const onboarding = callee === "fireOnboardingEvent"
+      if ((callee !== "fireEvent" && !onboarding) || !node.arguments[0]) return
       for (const event of strings(node.arguments[0]) ?? []) {
         if (!node.arguments[1]) continue
         for (const [key, value] of entries(node.arguments[1])) {
           props.push({
             where,
+            onboarding,
             event,
             key,
             strings: strings(value),
@@ -167,8 +176,15 @@ function callSites(): { props: Sent[]; actions: { where: string; name: string }[
 describe("wallet analytics against the export allowlists", () => {
   it("exports every event the wallet declares", () => {
     const declared = declaredEvents()
-    expect(declared.length).toBeGreaterThan(50)
+    expect(declared.length).toBeGreaterThan(40)
     expect(declared.filter((event) => !FORWARDED_EVENTS.has(event))).toEqual([])
+  })
+
+  it("projects every onboarding event, and sends none of them as usage", () => {
+    const onboarding = declaredEvents("OnboardingEvent")
+    expect(onboarding).not.toEqual([])
+    expect(onboarding.filter((event) => !ONBOARDING_EVENT_PROPS.has(event))).toEqual([])
+    expect(declaredEvents().filter((event) => ONBOARDING_EVENT_PROPS.has(event))).toEqual([])
   })
 
   it("gives the country and region to exactly the events the wallet declares", () => {
@@ -182,7 +198,11 @@ describe("wallet analytics against the export allowlists", () => {
     for (const sent of props) {
       // Passkey results carry their own vocabulary, projected by the passkey export.
       if (sent.event === "passkey_ceremony") continue
-      const spec = FORWARDED_PROPS[sent.key]
+      // Kept in Postgres only, by design.
+      if (!sent.onboarding && STORED_ONLY_PROPS.get(sent.event)?.has(sent.key)) continue
+      const spec = (sent.onboarding ? ONBOARDING_EVENT_PROPS.get(sent.event) : FORWARDED_PROPS)?.[
+        sent.key
+      ]
       if (!spec) {
         problems.push(`${sent.where} ${sent.event}.${sent.key}: no export rule`)
         continue
@@ -203,6 +223,20 @@ describe("wallet analytics against the export allowlists", () => {
       }
     }
     expect(problems).toEqual([])
+  })
+
+  // Spread into pxe_boot_completed and tx_timing, where no literal shows it.
+  it("exports the device class with every event that carries it, and never on the signup stream", () => {
+    const restore = stubProvingDevice(true, 8)
+    try {
+      const device = provingDevice()
+      expect(device).toEqual({ cross_origin_isolated: true, hardware_concurrency: 8 })
+      expect(sanitizeForwardedProps(device)).toEqual(device)
+      const ticketProof = ONBOARDING_EVENT_PROPS.get("golden_ticket_proof")
+      expect(sanitizeForwardedProps(device, ticketProof)).toEqual({})
+    } finally {
+      restore()
+    }
   })
 
   it("exports every named screen action", () => {

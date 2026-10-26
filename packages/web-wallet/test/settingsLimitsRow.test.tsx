@@ -33,9 +33,22 @@ vi.mock("@obsidion/front-core", () => ({
   useConfigValue: () => ({ value: false, setValue: vi.fn() }),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => undefined }))
+const name = vi.hoisted(() => ({ owed: false }))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
+}))
+vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useNameClaimPending: () => false,
+  useRegistrationTagChangeable: () => name.owed,
+}))
+vi.mock("../src/features/onboarding/ChooseNameSheet", () => ({
+  ChooseNameSheet: ({ tag }: { tag: string }) => <div data-testid="choose-name">{tag}</div>,
+}))
 vi.mock("../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
+vi.mock("../src/features/backupPasskey/backupRotationStore", () => ({
+  useBackupRotation: () => null,
+}))
 vi.mock("../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => ({ requests: [], allowed: true, setAllowed: vi.fn() }),
 }))
@@ -51,6 +64,7 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: allowance.snapshot, refresh: allowance.refresh }),
 }))
 vi.mock("../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
+vi.mock("../src/ui/PasskeysModal", () => ({ PasskeysModal: () => null }))
 vi.mock("../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../src/ui/EndpointsModal", () => ({
   EndpointsModal: () => null,
@@ -63,16 +77,30 @@ vi.mock("../src/features/deposit/StrandedRecoveryModal", () => ({
 // The wallet container reads the chain; the row only needs a real sheet to open and close.
 vi.mock("../src/features/limits/AboutLimitsSheet", async () => {
   const { Modal } = await import("../src/ui/Modal")
+  const { SHEET_TITLE } = await import("../src/features/limits/limitsCopy")
   return {
-    WalletAboutLimitsSheet: ({ onClose, topic }: { onClose: () => void; topic?: string }) => (
-      <Modal title="About limits" onClose={onClose}>
-        <div data-testid="about-limits-sheet" data-topic={topic ?? "all"} />
+    WalletAboutLimitsSheet: ({
+      onClose,
+      topic,
+      capacity,
+    }: {
+      onClose: () => void
+      topic?: string
+      capacity?: false
+    }) => (
+      <Modal title={SHEET_TITLE} onClose={onClose}>
+        <div
+          data-testid="about-limits-sheet"
+          data-topic={topic ?? "all"}
+          data-capacity={String(capacity ?? "shown")}
+        />
       </Modal>
     ),
   }
 })
 
 const { SettingsScreen } = await import("../src/ui/screens/SettingsScreen")
+const { SHEET_TITLE } = await import("../src/features/limits/limitsCopy")
 
 let root: Root
 let container: HTMLDivElement
@@ -106,7 +134,8 @@ afterEach(async () => {
 
 const row = () =>
   [...container.querySelectorAll("button")].find((el) => el.textContent === "Limits")!
-const dialog = () => document.querySelector<HTMLDialogElement>('dialog[aria-label="About limits"]')
+const dialog = () =>
+  document.querySelector<HTMLDialogElement>(`dialog[aria-label="${SHEET_TITLE}"]`)
 
 describe("SettingsScreen Limits row", () => {
   it("opens the About limits sheet and returns focus to the row on Escape", async () => {
@@ -173,13 +202,45 @@ describe("SettingsScreen Sponsored transactions row", () => {
     await act(async () => sponsored().click())
     const sheet = document.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')!
     expect(sheet.dataset.topic).toBe("sponsorship")
+    // Settings has no deposit in view, so neither entry shows capacity.
+    expect(sheet.dataset.capacity).toBe("false")
     await act(async () => {
       dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     })
     expect(document.activeElement).toBe(sponsored())
     await act(async () => row().click())
-    expect(
-      document.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')!.dataset.topic,
-    ).toBe("all")
+    const limits = document.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')!
+    expect(limits.dataset.topic).toBe("all")
+    expect(limits.dataset.capacity).toBe("false")
+  })
+})
+
+describe("SettingsScreen Tag row", () => {
+  const change = () =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === "Change")
+  const render = () =>
+    act(async () =>
+      root.render(
+        <MemoryRouter>
+          <SettingsScreen />
+        </MemoryRouter>,
+      ),
+    )
+  afterEach(() => {
+    name.owed = false
+  })
+
+  it("offers Change while the registration is owed its deposit, and it opens the name sheet", async () => {
+    name.owed = true
+    await render()
+    await act(async () => change()!.click())
+    expect(container.querySelector('[data-testid="choose-name"]')?.textContent).toBe(
+      "brave-otter-42",
+    )
+  })
+
+  it("keeps the tag locked once the first deposit has landed", () => {
+    expect(container.querySelector('[data-row="Tag"]')?.textContent).toBe("Tag@brave-otter-42")
+    expect(change()).toBeUndefined()
   })
 })

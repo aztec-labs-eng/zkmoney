@@ -1,22 +1,22 @@
 // This will handle bringing FeeJuice from L1 to L2
 
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
-import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { createLogger, Logger } from "@aztec/foundation/log"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { createEthereumChain } from "@aztec/ethereum/chain"
-import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { createLogger, Logger } from "@aztec-labs/foundation/log"
+import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { createEthereumChain } from "@aztec-labs/ethereum/chain"
+import { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { retryUntil } from "@aztec/foundation/retry"
-import { Account } from "@aztec/aztec.js/account"
-import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { waitForSandboxL1ToL2Message, ObsidionWallet } from "@obsidion/sdk"
+import { waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import { retryUntil } from "@aztec-labs/foundation/retry"
+import { Account } from "@aztec-labs/aztec.js/account"
+import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
+import { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 /**
@@ -128,11 +128,7 @@ export class FeeJuiceBridgeHandler {
   private async initialize(): Promise<void> {
     if (!this.portalManager) {
       const {
-        l1ContractAddresses: {
-          feeJuiceAddress,
-          feeJuicePortalAddress,
-          feeAssetHandlerAddress,
-        },
+        l1ContractAddresses: { feeJuiceAddress, feeJuicePortalAddress, feeAssetHandlerAddress },
       } = await this.wallet.node.getNodeInfo()
       if (feeJuiceAddress.isZero() || feeJuicePortalAddress.isZero()) {
         throw new Error("Portal or token not deployed on L1")
@@ -142,8 +138,8 @@ export class FeeJuiceBridgeHandler {
         feeAssetHandlerAddress && !feeAssetHandlerAddress.isZero()
           ? feeAssetHandlerAddress
           : configuredHandler
-            ? EthAddress.fromString(configuredHandler)
-            : undefined
+          ? EthAddress.fromString(configuredHandler)
+          : undefined
       this.portalManager = new L1FeeJuicePortalManager(
         feeJuicePortalAddress,
         feeJuiceAddress,
@@ -153,10 +149,7 @@ export class FeeJuiceBridgeHandler {
       )
     }
 
-    if (!this.feeJuiceContract) {
-      const feeJuiceAddress = (await this.wallet.node.getProtocolContractAddresses()).feeJuice
-      this.feeJuiceContract = FeeJuiceContract.at(feeJuiceAddress, this.wallet)
-    }
+    this.feeJuiceContract ??= FeeJuiceContract.withWallet(this.wallet)
   }
 
   /**
@@ -270,15 +263,12 @@ export class FeeJuiceBridgeHandler {
 
     const messageHash = Fr.fromHexString(result.messageHash)
     // Local tx-driven sequencers (sandbox, migration harness) mine a block only when a tx arrives,
-    // and a message is stamped `inbox lag + 1` checkpoints ahead of the tip. Drive empty blocks via
-    // the node admin RPC (minTxsPerBlock:0) until the message ripens — no account signing, no client
-    // proving; falls back to proven empty txs if the admin API is unreachable.
-    // Callers must pass `account` only for local sequencers. Wall-clock sequencers (testnet/mainnet)
-    // advance on their own — pass undefined so we poll readiness instead of sendEmptyTx.
+    // and a message is consumable only once a block inserts it, so blocks are driven until the
+    // message ripens. Callers must pass `account` only for local sequencers.
+    // Wall-clock sequencers (testnet/mainnet) advance on their own — pass undefined so we poll
+    // readiness instead.
     if (account) {
-      await waitForSandboxL1ToL2Message(this.wallet as unknown as ObsidionWallet, account, messageHash, {
-        timeoutSeconds,
-      })
+      await waitForSandboxL1ToL2Message(this.wallet.node, messageHash, { timeoutSeconds })
     } else {
       await waitForL1ToL2MessageReady(this.wallet.node, messageHash, { timeoutSeconds })
     }
@@ -286,10 +276,8 @@ export class FeeJuiceBridgeHandler {
     // Also wait for the message to be synced by the archiver
     // This is important on testnet where the PXE might not have synced the message yet
     this.logger.info(`Waiting for message ${result.messageHash} to be synced by archiver...`)
-    // v5 replaced isL1ToL2MessageSynced with getL1ToL2MessageCheckpoint,
-    // which resolves to a checkpoint number once the message is synced.
     const isSynced = async () =>
-      (await this.wallet.node.getL1ToL2MessageCheckpoint(Fr.fromHexString(result.messageHash))) !==
+      (await this.wallet.node.getL1ToL2MessageIndex(Fr.fromHexString(result.messageHash))) !==
       undefined
     await retryUntil(isSynced, `L1 to L2 message ${result.messageHash} sync`, timeoutSeconds, 1)
     this.logger.info(`Message ${result.messageHash} synced by archiver`)
@@ -431,9 +419,6 @@ export class FeeJuiceBridgeHandler {
    */
   async getFeeJuiceContractL2(): Promise<FeeJuiceContract> {
     await this.initialize()
-    return FeeJuiceContract.at(
-      (await this.wallet.node.getProtocolContractAddresses()).feeJuice,
-      this.wallet,
-    )
+    return FeeJuiceContract.withWallet(this.wallet)
   }
 }

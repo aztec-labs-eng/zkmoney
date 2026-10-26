@@ -38,14 +38,19 @@
  * entirely — `headBlock` is a plain node read but `listIncoming` drags a full PXE sync behind it —
  * with a periodic full pass so a static-head rebuild is still caught.
  *
- * Snapshot sources return events and balance from one validated PXE anchor. `onSynced` publishes
+ * Snapshot sources return events and balances from one validated PXE anchor. `onSynced` publishes
  * the snapshot before event attribution/persistence, so their failures cannot withhold a balance.
  * A throwing hook fails the tick (backoff, full rescan next tick).
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { TokenInTxService } from "../../../types/tokens"
-import type { ScannedTransferEvent, TransferEventSource, WalletSyncSource } from "@obsidion/sdk"
+import type {
+  ScannedTransferEvent,
+  TransferEventSource,
+  WalletBalanceRead,
+  WalletSyncSource,
+} from "@obsidion/sdk"
 import type {
   ContactsByL2,
   ITagForwardResolver,
@@ -82,6 +87,15 @@ function cursorKey(ctx: ScanScope & Pick<TransferScanContext, "endpointScope">):
 
 function joinedKey(ctx: ScanScope): string {
   return `${JOINED_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+}
+
+/** Every cursor an account's scans kept starts with this; `transferScanNetworkOf` reads the network off one. */
+export const TRANSFER_SCAN_CURSOR_PREFIX = `${CURSOR_STORAGE_KEY}/`
+
+/** The network a stored scan cursor's key names, or undefined for any other key. */
+export function transferScanNetworkOf(key: string): string | undefined {
+  if (!key.startsWith(TRANSFER_SCAN_CURSOR_PREFIX)) return undefined
+  return key.slice(TRANSFER_SCAN_CURSOR_PREFIX.length).split("/")[0] || undefined
 }
 
 async function loadBlock(storage: IStorageAdapter, key: string): Promise<number | undefined> {
@@ -135,7 +149,9 @@ export interface TransferEventScannerOptions {
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
   /** Publishes each chunk's validated snapshot before event attribution or persistence. */
-  onSynced?: (anchorBlock: number, balance?: bigint) => Promise<void>
+  onSynced?: (anchorBlock: number, read?: Partial<WalletBalanceRead>) => Promise<void>
+  /** Each pass that read every chunk up to head. */
+  onCaughtUp?: () => void
   pollIntervalMs?: number
   sourceTimeoutMs?: number
   catchUpTimeoutMs?: number
@@ -207,6 +223,11 @@ export class TransferEventScanner {
     if (this.passes >= wanted) return
     this.idleTicks = IDLE_TICKS_PER_FULL_PASS
     return this.runTick()
+  }
+
+  /** Settles once no pass is in flight: every pass begun before the call has published. */
+  async drained(): Promise<void> {
+    while (this.inFlight) await this.inFlight
   }
 
   private runTick(): Promise<void> {
@@ -313,14 +334,14 @@ export class TransferEventScanner {
               readTimeoutMs,
             ),
             anchorBlock: await this.readAnchor(head),
-            balance: undefined,
+            balances: undefined,
           }
       synced = true
       if (!this.running || this.context !== ctx) return true
       anchor = snapshot.anchorBlock
       // Publish the balance before attribution or persistence can defer an event. The bounded
       // snapshot has no side effects: a late result after timeout/stop can never publish here.
-      const balanceComplete = await this.synced(ctx, anchor, snapshot.balance)
+      const balanceComplete = await this.synced(ctx, anchor, snapshot)
       const complete = await this.ingestEvents(ctx, snapshot.events)
       if (!this.running || this.context !== ctx) return true
       if (!complete || !balanceComplete) return false
@@ -330,6 +351,7 @@ export class TransferEventScanner {
       from = chunkEnd + 1
     }
     this.lastScannedHead = head
+    this.opts.onCaughtUp?.()
     return true
   }
 
@@ -337,11 +359,11 @@ export class TransferEventScanner {
   private async synced(
     ctx: TransferScanContext,
     anchor: number,
-    balance?: bigint,
+    read: Partial<WalletBalanceRead>,
   ): Promise<boolean> {
     if (!this.opts.onSynced || !this.running || this.context !== ctx) return true
     try {
-      await this.bounded(this.opts.onSynced(anchor, balance), "onSynced")
+      await this.bounded(this.opts.onSynced(anchor, read), "onSynced")
       return true
     } catch (err) {
       logger.warn(`${LOG_PREFIX} onSynced failed:`, err)

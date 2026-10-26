@@ -30,6 +30,9 @@ the registration fee and minimum deposit for that name.
   boot fails. `terms_grants` persists nonce and amounts per name, so a re-sign reproduces the
   original quote under a fresh deadline rather than minting a second live nonce — the contract's
   nonce is single-use and a separate namespace from the domain-auth nonce.
+- ✅ **drawn names** (`src/services/domain/drawnNames.ts`) — `POST /domain/draw` hands a wallet
+  with no passkey yet a random tag and the grant that prices it at the earned schedule outside the
+  cap. See "Drawn names" below.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
@@ -47,7 +50,9 @@ The chain-bound half of the config comes from the config profile `CONFIG_PROFILE
 only source, on every tier: the chain id from the document's `shared` block, then the `Registry` and
 (when present) `RegistrationController` from the oxide manifest the resolved version points at, and,
 for golden tickets, the token (that manifest entry's `l2Token`), the Aztec node (the resolved
-version's `nodeUrl`) and the paylink class ids (its `paylinkDirect` and `paylinkEmail` entries).
+version's `nodeUrl`), the current paylink class ids (its `paylinkDirect` and `paylinkEmail`
+entries) and the older paylink classes its reviewed artifact manifest lists, fetched on the first
+ticket that names one.
 `src/profileBoot.ts` refuses a document whose `network` or `profileId` disagrees with `NETWORK` /
 `CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees with the profile's. The L1 RPC
 is the one value the env wins on: a non-blank `OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's
@@ -65,38 +70,38 @@ the person rather than one name, and survives them picking a different tag. A st
 upgrades to reduced once the row appears (nonce preserved, never the reverse), because the campaign
 reserves a name before anything is earned.
 
-**`POST /domain/entitlements` needs a bearer token, and is unmounted without one.** The campaign
-writes the row server-to-server when a user reaches a qualifying state; no user request reaches this
-route, so it is gated by a shared secret rather than the bootstrap-key credential:
+## Drawn names (random tags)
 
-```shell
-ACCOUNT_ENTITLEMENTS_TOKEN=$(openssl rand -hex 32)
-```
+A wallet entering with no passkey yet asks `POST /domain/draw { ensDomain }` for a random tag of
+the form `<word>-<word>` (3 to 7 letters each). The service picks a name that no reservation,
+blocklist entry, live grant or L1 registration holds, mints a `name_grants` row of kind `drawn`
+for it (token hash only, one day to spend) and answers with the tag, its node, the bearer token
+and the expiry. The wallet puts the tag in the passkey it creates
+next, then presents the token on `/domain/sign` the way a `?grant=` token is presented: the grant
+binds to the signing key, and the name is quoted the earned schedule outside
+`ACCOUNT_FREE_WAIVER_MAX`, spending no entitlement and binding no golden ticket. Only a drawn
+grant creates drawn terms. The terms then stay with the name, so a later holder of a lapsed drawn
+name is quoted them too: anyone can draw such a name free, so nothing is lost.
 
-**One variable, the same name in both services**, because it is one secret — naming it twice only
-creates a way to set it on one side and forget the other. Set it in this service's env (the ECS task
-definition's secrets, not a plain env var — it grants the ability to hand out free tags) and to the
-identical value in the campaign's Secrets Manager document. Leaving `ACCOUNT_ENTITLEMENTS_TOKEN`
-unset does not open the route: it is never mounted, so an unconfigured deployment answers 404 and
-cannot be written to at all. Callers present it as `Authorization: Bearer <token>`; a mismatch is a
-401, compared in constant time.
+Until it expires, a draw holds its name: a sign by any other key answers `409 name_reserved`, and
+the availability probe reports the name reserved except to the grant's own token.
 
-```shell
-curl -X POST "$ACCOUNT_SERVICE_URL/domain/entitlements" \
-  -H "authorization: Bearer $ACCOUNT_ENTITLEMENTS_TOKEN" \
-  -H "content-type: application/json" \
-  -d '{"subject":"0x…","camp":"zkmoney"}'
-```
+An unspent draw past its expiry no longer binds: presented, it confers no drawn price and stays
+unspent, and the retention sweep deletes it so the name frees for another draw. A spent one keeps
+binding for its key, like any grant, and that key keeps the drawn price on a sign without the token.
+Unlike an operator grant, a drawn grant does not waive the blocklist.
 
-The write is idempotent: the first camp recorded stands, so a re-send after a restart is a no-op.
+`ensDomain` is the caller's because a deployment may leave the wire domain to the app; where the
+profile pins one, another is a `403 domain_mismatch`. The first label is always the drawn tag, so
+the domain cannot steer a draw onto a chosen name. The route has its own budget: 10 draws per viewer
+(one IPv4 address or IPv6 /64) per 10 minutes, and 300 a minute per replica, which holds even while
+the limiter store is down.
 
 ## Flow
 
 Every mutating route is credential-gated: the request carries a bootstrap-key signature over that
 route's service-namespaced preimage, so a signature minted for one operation cannot be spent on
-another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev. The exception is
-`POST /domain/entitlements` above, whose caller is a service rather than a user: it carries a shared
-bearer token instead, and `IS_TEST_MODE` does not relax it.
+another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev.
 
 ```mermaid
 sequenceDiagram

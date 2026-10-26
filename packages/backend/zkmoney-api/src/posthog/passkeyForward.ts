@@ -1,6 +1,6 @@
 /**
  * PostHog copy of the rows the events route keeps without an identifier: `passkey_ceremony` rows
- * not from the wallet, and the wallet's hand-off diagnostics. The events route stores them at one
+ * not from the wallet, and the onboarding events. The events route stores them at one
  * UTC hour and captures nothing inline, because PostHog would record the real arrival time and a
  * time-ordered event id. This job sends whole closed hours: the hour's ids shuffled together, each
  * row at that hour under an event uuid derived from its id with a stored key.
@@ -18,11 +18,11 @@ import { structuredLogRecord } from "@obsidion/service-runtime/logging"
 import type { Pool } from "../db/pool.js"
 import {
   FORWARDED_EVENTS,
-  HANDOFF_EVENT_PROPS,
+  ONBOARDING_EVENT_PROPS,
   PASSKEY_CEREMONY_EVENT,
   PASSKEY_SIGNUP_PLATFORM,
   forwardedEnvelope,
-  projectHandoffProps,
+  projectOnboardingProps,
   projectPasskeyEnvelope,
   projectPasskeyProps,
   utcHour,
@@ -71,8 +71,10 @@ const READ_TIMEOUT = "60s"
 /** Rows that arrive after their hour was sent; a window, because scanning all of history is not. */
 const BEHIND_WINDOW = "6 hours"
 
-/** The job's rows, as the partial index events_signup_forward_idx defines them. */
-export const PASSKEY_ROWS = `event IN ('passkey_ceremony', 'handoff_received', 'handoff_adopted') AND platform IS DISTINCT FROM 'web'`
+/** The job's rows, as the partial index events_in_app_card_forward_idx defines them. */
+export const PASSKEY_ROWS = `event IN (${[PASSKEY_CEREMONY_EVENT, ...ONBOARDING_EVENT_PROPS.keys()]
+  .map((event) => `'${event}'`)
+  .join(", ")}) AND platform IS DISTINCT FROM 'web'`
 
 /**
  * The first hour still open, from the database clock: an hour is sendable once it has closed and
@@ -130,14 +132,14 @@ function toPosthogEvent(row: PasskeyRow, hour: Date, key: string): PosthogEvent 
     distinctId: "anonymous",
     timestamp: hour.toISOString(),
   }
-  if (HANDOFF_EVENT_PROPS.has(row.event)) {
+  if (ONBOARDING_EVENT_PROPS.has(row.event)) {
     // Stored only on the signup platform or none; its build version stays in Postgres.
     const platform = row.platform === PASSKEY_SIGNUP_PLATFORM ? row.platform : undefined
     return {
       ...sent,
       event: row.event,
       properties: {
-        ...projectHandoffProps(row.event, row.payload),
+        ...projectOnboardingProps(row.event, row.payload),
         ...forwardedEnvelope(platform, undefined),
       },
     }

@@ -4,46 +4,54 @@
  * UltraHonk for the proof. Default verifier target on both sides; the account-service verifies with
  * the key pinned in `@obsidion/core`.
  */
-import initACVM, { compressWitness, executeCircuit } from "@aztec/noir-acvm_js/web/acvm_js.js"
-import initABI, { abiEncode } from "@aztec/noir-noirc_abi/web/noirc_abi_wasm.js"
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
+import { fireOnboardingEvent } from "../../lib/analytics"
+import {
+  proveNoirCircuit,
+  warmNoirProver,
+  type NoirCircuit,
+  type NoirProofLap,
+} from "../../platform/noirProver"
 
-interface Circuit {
-  bytecode: string
-  abi: unknown
-}
-
-let _circuit: Promise<Circuit> | null = null
-function getCircuit(): Promise<Circuit> {
-  _circuit ??= import(
+const goldenTicketCircuit = async (): Promise<NoirCircuit> => {
+  const m = await import(
     "../../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json"
-  ).then((m) => (m.default ?? m) as unknown as Circuit)
-  return _circuit
+  )
+  return (m.default ?? m) as unknown as NoirCircuit
 }
 
-let wasmReady: Promise<void> | null = null
-function initWasm(): Promise<void> {
-  wasmReady ??= Promise.all([initACVM(), initABI()]).then(() => undefined)
-  return wasmReady
+/** Loads the circuit and the prover ahead of the proof, which needs the passkey's owner. */
+export function warmGoldenTicketProver(): Promise<void> {
+  return Promise.all([goldenTicketCircuit(), warmNoirProver()]).then(() => undefined)
 }
 
 export async function proveGoldenTicketInBrowser(
   inputs: Record<string, unknown>,
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
+  const circuit = await goldenTicketCircuit()
+  const laps: Partial<Record<NoirProofLap, number>> = {}
   const started = performance.now()
-  const [circuit] = await Promise.all([getCircuit(), initWasm()])
-  const witnessMap = abiEncode(circuit.abi as never, inputs as never)
-  const bytecode = Uint8Array.from(atob(circuit.bytecode), (c) => c.charCodeAt(0))
-  const solved = await executeCircuit(bytecode, witnessMap, () => {
-    throw new Error("golden ticket has no oracles — a foreign call means the wrong circuit")
-  })
-  const api = await Barretenberg.new({})
+  let status = "failed"
   try {
-    const backend = new UltraHonkBackend(circuit.bytecode, api)
-    const result = await backend.generateProof(compressWitness(solved))
-    console.log(`[golden-ticket] proof in ${Math.round(performance.now() - started)}ms`)
+    const result = await proveNoirCircuit(
+      circuit,
+      inputs,
+      "golden-ticket",
+      (lap, ms) => (laps[lap] = ms),
+    )
+    status = "ok"
     return result
   } finally {
-    await api.destroy().catch(() => {})
+    // Each phase's own duration; a failed proof reports the phases it finished. No device class:
+    // this event leaves the device before the consent answer.
+    const between = (from?: number, to?: number) =>
+      from === undefined || to === undefined ? undefined : to - from
+    fireOnboardingEvent("golden_ticket_proof", {
+      status,
+      wasm_ms: laps.wasm,
+      witness_ms: between(laps.wasm, laps.witness),
+      backend_ms: between(laps.witness, laps.backend),
+      prove_ms: between(laps.backend, laps.proof),
+      total_ms: Math.round(performance.now() - started),
+    })
   }
 }

@@ -28,14 +28,6 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "node_identity_unverified",
   "profile_rollup_skew",
   "tx_timing",
-  "onboarding_started",
-  "onboarding_handle_checked",
-  "onboarding_account_created",
-  "onboarding_tag_claimed",
-  "onboarding_tag_custody",
-  "onboarding_oxide_stage",
-  "onboarding_completed",
-  "wallet_entered",
   "action_failed",
   "screening_blocked",
   "send_contact_selected",
@@ -75,20 +67,46 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  // Campaign crossing + admission gate + registration deposit (ULT-777).
-  "admission_checked",
+  // Registration terms (ULT-777).
   "registration_terms_accepted",
-  "registration_deposit_shown",
-  "registration_deposit_funded",
-  "registration_deposit_swept",
-  "registration_lapsed",
   // Find my passkey by tag: the L1 read found the tag's credential.
   "passkey_by_tag_lookup_resolved",
   // Passkey results; stored and forwarded only through the passkey projection, never
   // FORWARDED_PROPS. Campaign and signup results share the name and reach PostHog through
   // posthog/passkeyForward.ts.
   "passkey_ceremony",
+  // One per backup passkey add attempt and per backup passkey sign-in. Their `aaguid` is
+  // STORED_ONLY_PROPS: kept in Postgres, never sent to PostHog.
+  "backup_passkey_add",
+  "backup_passkey_sign_in",
 ])
+
+/**
+ * Props a wallet event sends that stay in Postgres and are never forwarded: they have no
+ * FORWARDED_PROPS rule, and the wallet's export contract test exempts exactly these pairs.
+ */
+export const STORED_ONLY_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["backup_passkey_add", new Set(["aaguid"])],
+  ["backup_passkey_sign_in", new Set(["aaguid"])],
+])
+
+/** The provider slugs passkey-web's vocabulary names; `passkey_ceremony` and the backup events share them. */
+const PASSKEY_PROVIDERS = [
+  "icloud_keychain",
+  "google_password_manager",
+  "chrome_profile",
+  "windows_hello",
+  "1password",
+  "bitwarden",
+  "nordpass",
+  "dashlane",
+  "proton_pass",
+  "samsung_pass",
+  "yubikey",
+  "not_reported",
+  "other",
+  "unknown",
+]
 
 /**
  * Outbound allowlist. Ingest stays lenient (unknown events land in Postgres, which we control and
@@ -126,10 +144,40 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_phone_help_shown",
   "campaign_phone_help_exit",
   "campaign_phone_help_answer",
-  // The wallet's identifier-free hand-off diagnostics: stored and forwarded only through their own
-  // projection and the hourly job, never FORWARDED_PROPS.
+  // The onboarding stream and the hand-off diagnostics: stored and forwarded only through
+  // ONBOARDING_EVENT_PROPS and the hourly job, never FORWARDED_PROPS.
+  "onboarding_started",
+  "onboarding_create_attempted",
+  "onboarding_tag_drawn",
+  "onboarding_failed",
+  "registration_deposit_opened",
+  "name_sheet_opened",
+  "name_route_chosen",
+  "onboarding_handle_checked",
+  "onboarding_account_created",
+  "onboarding_tag_claimed",
+  // Sent by no current build; listed so the hourly scan keeps matching its index (015).
+  "onboarding_tag_custody",
+  "onboarding_oxide_stage",
+  "golden_ticket_proof",
+  "onboarding_completed",
+  "wallet_entered",
+  "registration_deposit_shown",
+  "registration_deposit_funded",
+  "registration_deposit_swept",
+  "registration_lapsed",
+  "tag_change_opened",
+  "tag_change_route_chosen",
+  "tag_change_confirmed",
+  "tag_change_funded",
+  "tag_change_registered",
+  "tag_change_abandoned",
   "handoff_received",
   "handoff_adopted",
+  // The wallet's "open this in your browser" card: its first display per page load per moment, and
+  // each control tapped.
+  "onboarding_in_app_shown",
+  "onboarding_in_app_exit",
 ])
 
 type ForwardedPropSpec =
@@ -173,6 +221,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit:self-sweep",
     "deposit:send",
     "deposit:sync",
+    // The claim server's draw of a random tag for a fresh visitor.
+    "draw_tag",
     // Returning-user passkey entry (EnterAppScreen); distinct from the onboarding hand-off's enter_passkey.
     "enter",
     // The pinned sign-in behind "Find my passkey by tag" (EnterAppScreen).
@@ -197,11 +247,15 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
+    // Process manually on an old-version withdrawal no relayer sent.
+    "withdraw:old-version-self-refund",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",
     "withdrawal:swap-recover",
   ),
+  // deposit_address_shown: where the shown address came from. `pooled` is sent by older builds.
+  address_source: enumOf("pool", "filling", "derived"),
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
   // The campaign reservation attempt lifecycle: the page load's first attempt or a later one.
   attempt: enumOf("1", "2+"),
@@ -209,7 +263,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
-  claim_status: enumOf("reserved", "claimed"),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
   code: enumOf(
@@ -254,6 +307,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "passkey_wrong_credential",
     "registry_unanchored",
     "passkey_key_mismatch",
+    "backup_envelope_failed",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -278,24 +332,27 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "other",
   ),
   choice: enumOf("account", "ethereum"),
-  // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `try_anyway`
-  // is accepted for cached old pages only; no current page sends it.
+  // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
+  // is the Play Store link on the in-app card's update line. `try_anyway` is accepted for cached old
+  // pages only; no current page sends it.
   control: enumOf(
     "open_link",
     "copy_link",
+    "update_link",
     "try_anyway",
     "try_again",
     "phone_link",
     "security_key",
   ),
+  // With hardware_concurrency: the device class proving depends on.
+  cross_origin_isolated: BOOL,
   custody_to_confirmed_ms: INT,
+  // backup_passkey_*: the backup passkey cannot be read by any other device.
+  device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
-  // onboarding_started and wallet_entered cohort crossing (Wallet entries by source reads
-  // wallet_entered): the campaign hand-off's constant src=campaign label.
-  entry: enumOf("campaign", "link", "direct"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
   flow: enumOf(
@@ -320,17 +377,23 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   fulfills_request: BOOL,
   // Connected-wallet send vs an external transfer detected by the funding poll.
   funding: enumOf("wallet", "external"),
-  has_claim_link: BOOL,
+  // The core count; see cross_origin_isolated.
+  hardware_concurrency: INT,
   // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
   // app whose built-in browser showed the card.
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
+  // send_submitted: the send left the device but its receipt was not back when the sheet closed.
+  in_flight: BOOL,
   kernel_witgen_ms: INT,
   // registration_deposit_shown: which registration schedule the ask was quoted on;
-  // campaign_wallet_handoff: which route the hand-off carries.
-  kind: enumOf("standard", "earned_tag"),
+  // campaign_wallet_handoff: which route the hand-off carries; the withdraw exit modals: which
+  // flow the record belongs to.
+  kind: enumOf("standard", "earned_tag", "withdraw", "savings", "paylink"),
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
+  // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
+  method: enumOf("picker", "existing", "fresh", "etherfi"),
   mode: enumOf("create", "enter"),
   // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.
   more_keys: BOOL,
@@ -339,8 +402,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
-  // admission_checked ("unreachable" is the wire name for a failed verify transport).
-  outcome: enumOf("granted", "queued", "unknown", "unreachable"),
+  // admission_checked ("unreachable" is the wire name for a failed verify transport), and how a
+  // backup passkey add or sign-in ended.
+  outcome: enumOf(
+    "granted",
+    "queued",
+    "unknown",
+    "unreachable",
+    "succeeded",
+    "cancelled",
+    "refused",
+    "failed",
+  ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
@@ -357,12 +430,33 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
   prev_stage_ms: INT,
+  // backup_passkey_add: the creation itself returned key material, with no second prompt.
+  prf_at_create: BOOL,
+  // backup_passkey_*: the manager that holds the backup passkey.
+  provider: { kind: "enum", values: new Set(PASSKEY_PROVIDERS) },
+  // request_paid: paid from an Ethereum wallet rather than the zk.money balance.
+  route: enumOf("ethereum"),
   // profile_rollup_skew: the profile's rollup version.
   profile_version: INT,
   proving_ms: INT,
   // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
-  // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill.
-  reason: enumOf("registration", "stuck", "unswappable", "unsweepable"),
+  // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill. A
+  // refused backup_passkey_add carries passkey-web's BACKUP_REFUSAL_KINDS.
+  reason: enumOf(
+    "registration",
+    "stuck",
+    "unswappable",
+    "unsweepable",
+    "registration-quote",
+    "stranded",
+    "provider",
+    "no-prf",
+    "key-no-prf",
+    "unverified",
+    "other-credential",
+  ),
+  // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
+  registration: BOOL,
   // campaign_wallet_handoff: the campaign screen the user left from.
   screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
   // campaign_phone_help_*: how long the passkey request was open before it closed.
@@ -373,9 +467,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Time from a withdrawal's start, before its proof, to its L1 leg becoming finalizable
   // (withdrawFunnel).
   since_confirm_ms: INT,
-  // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
+  // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
-  source: enumOf("contact", "link", "direct", "email", "x-post", "x-ads", "invite"),
+  source: enumOf("contact", "link", "pay_page", "direct", "email", "x-post", "x-ads", "invite"),
   // admission_checked: which surface ran the verify.
   surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
@@ -436,10 +530,11 @@ const FORWARDED_INT_MAX = 1e13
  */
 export function sanitizeForwardedProps(
   props: Record<string, unknown> | undefined,
+  specs: Readonly<Record<string, ForwardedPropSpec>> = FORWARDED_PROPS,
 ): Record<string, string | number | boolean> {
   const out: Record<string, string | number | boolean> = {}
   for (const [key, value] of Object.entries(props ?? {})) {
-    const spec = FORWARDED_PROPS[key]
+    const spec = specs[key]
     if (!spec) continue
     switch (spec.kind) {
       case "bool":
@@ -580,6 +675,9 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "ambiguous_passkey",
       "related_origin",
       "passkey_mismatch",
+      "apple_below_floor",
+      "provider_unnamed",
+      "local_route_mismatch",
       "request_stuck",
       "no_credential_returned",
       "unsupported_algorithm",
@@ -590,25 +688,11 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "signer_mismatch",
       "session_lost",
       "registry_unconfirmed",
+      "backup_envelope",
       "request_failed",
       "after_prompt",
     ],
-    provider: [
-      "icloud_keychain",
-      "google_password_manager",
-      "chrome_profile",
-      "windows_hello",
-      "1password",
-      "bitwarden",
-      "nordpass",
-      "dashlane",
-      "proton_pass",
-      "samsung_pass",
-      "yubikey",
-      "not_reported",
-      "other",
-      "unknown",
-    ],
+    provider: PASSKEY_PROVIDERS,
     credential_created: ["yes", "no"],
     backup_eligible: ["yes", "no", "unknown"],
     route: ["same_device", "phone_qr", "security_key", "unknown"],
@@ -616,6 +700,23 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     attempt: ["1", "2", "3+"],
     elapsed: ["under_1s", "1_10s", "10_60s", "over_60s"],
     phone_reach: ["ok", "no_hybrid", "unknown"],
+    error_name: [
+      "AbortError",
+      "NotAllowedError",
+      "NotSupportedError",
+      "NotReadableError",
+      "SecurityError",
+      "InvalidStateError",
+      "ConstraintError",
+      "UnknownError",
+      "DataError",
+      "TypeError",
+      "other",
+    ],
+    platform_authenticator: ["yes", "no", "unknown"],
+    extension: ["none", "1password", "bitwarden", "other"],
+    native_lock_create: ["applied", "restored", "skipped_accessor", "lost_race", "unsupported"],
+    native_lock_get: ["applied", "restored", "skipped_accessor", "lost_race", "unsupported"],
     made_on: [
       "unknown",
       "ios_app",
@@ -744,21 +845,80 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
   }
 }
 
+// `ticket`: a golden-ticket signup, started on the payment link that pays for it.
+const ENTRY = enumOf("direct", "link", "invite", "ticket")
+
 /**
- * The wallet's hand-off diagnostics and their allowed values, mirroring web-wallet
- * `SIGNUP_HANDOFF_VOCABULARY` (src/lib/analytics.ts); its export contract test fails when the two
- * drift. Sent on the signup platform before any consent answer, so they are kept like a signup
- * passkey result: no identifier, no user agent, the UTC hour.
+ * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
+ * diagnostics: each event's props and their domains. Sent before any consent answer, so they are
+ * kept like a signup passkey result: no identifier, no user agent, the UTC hour.
  */
-export const HANDOFF_EVENT_PROPS: ReadonlyMap<
+export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   string,
-  ReadonlyMap<string, ReadonlySet<string>>
+  Readonly<Record<string, ForwardedPropSpec>>
 > = new Map(
-  Object.entries({
+  Object.entries<Record<string, ForwardedPropSpec>>({
+    onboarding_started: {
+      entry: ENTRY,
+      source: enumOf("email", "x-post", "x-ads", "invite", "direct"),
+    },
+    // `entry` only on a ticket signup's passkey requests; a drawn Create wallet click sends none.
+    onboarding_create_attempted: { attempt: enumOf("1", "2+"), entry: ENTRY },
+    onboarding_tag_drawn: { shuffle: BOOL },
+    onboarding_account_created: {
+      mode: enumOf("create", "enter"),
+      duration_ms: INT,
+      route: enumOf("random", "paid", "past_user", "ticket"),
+    },
+    onboarding_oxide_stage: { stage: enumOf("derive", "claim", "broadcast"), prev_stage_ms: INT },
+    // The ticket proof's phases.
+    golden_ticket_proof: {
+      status: enumOf("ok", "failed"),
+      wasm_ms: INT,
+      witness_ms: INT,
+      backend_ms: INT,
+      prove_ms: INT,
+      total_ms: INT,
+    },
+    onboarding_failed: { step: enumOf("draw", "account", "claim"), code: FORWARDED_PROPS.code },
+    wallet_entered: { entry: ENTRY },
+    registration_deposit_opened: {},
+    name_sheet_opened: { screen: enumOf("deposit", "settings", "activation") },
+    onboarding_handle_checked: { status: enumOf("available", "taken", "blocked") },
+    name_route_chosen: { route: enumOf("pay", "invite", "past_user") },
+    registration_deposit_shown: {
+      route: enumOf("random", "paid", "invite", "past_user", "ticket"),
+    },
+    registration_deposit_funded: { duration_ms: INT },
+    registration_deposit_swept: { duration_ms: INT },
+    onboarding_tag_custody: { duration_ms: INT },
+    onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
+    onboarding_completed: { total_duration_ms: INT, named: BOOL },
+    registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
+    tag_change_opened: {},
+    tag_change_route_chosen: { route: enumOf("pay", "invite", "past_user") },
+    tag_change_confirmed: {
+      amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k"),
+      speed: enumOf("standard", "faster"),
+    },
+    tag_change_funded: { duration_ms: INT },
+    tag_change_registered: { duration_ms: INT },
+    tag_change_abandoned: {
+      step: enumOf("sheet", "confirm", "account", "funding"),
+      reason: enumOf(
+        "cancelled",
+        "balance_short",
+        "records_pending",
+        "savings_held",
+        "allowance_short",
+        "passkey_refused",
+        "failed",
+      ),
+    },
     // One per wallet page load a hand-off reached: sealed material taken, refused, or absent.
     handoff_received: {
-      receipt: ["accepted", "rejected", "plain"],
-      rejection: [
+      receipt: enumOf("accepted", "rejected", "plain"),
+      rejection: enumOf(
         "not_from_campaign",
         "malformed",
         "no_key",
@@ -766,42 +926,47 @@ export const HANDOFF_EVENT_PROPS: ReadonlyMap<
         "unreadable",
         "invalid",
         "error",
-      ],
+      ),
     },
     // One per campaign hand-off whose account the wallet adopted: where the key came from.
     handoff_adopted: {
-      key_source: ["handoff", "cache", "ceremony"],
-      material: ["accepted", "none"],
+      key_source: enumOf("handoff", "cache", "ceremony"),
+      material: enumOf("accepted", "none"),
     },
-  }).map(([event, props]) => [
-    event,
-    new Map(Object.entries(props).map(([key, values]) => [key, new Set(values)] as const)),
-  ]),
+    // The in-app browser card, before any passkey request (up_front) or after one failed
+    // (after_miss), on the enter page or the sign-up. Displays and taps, never people.
+    onboarding_in_app_shown: {
+      when: enumOf("up_front", "after_miss"),
+      in_app: FORWARDED_PROPS.in_app,
+      screen: enumOf("enter", "onboarding"),
+    },
+    onboarding_in_app_exit: {
+      when: enumOf("up_front", "after_miss"),
+      in_app: FORWARDED_PROPS.in_app,
+      screen: enumOf("enter", "onboarding"),
+      control: enumOf("open_link", "copy_link", "update_link"),
+    },
+  }),
 )
 
-const HandoffEventSchema = EventSchema.extend({
+const OnboardingEventSchema = EventSchema.extend({
   session_id: z.unknown().optional(),
   platform: z.unknown().optional(),
   app_version: z.unknown().optional(),
 })
 
-export function projectHandoffProps(
+export function projectOnboardingProps(
   event: string,
   props: Record<string, unknown> | undefined,
-): Record<string, string> {
-  const vocabulary = HANDOFF_EVENT_PROPS.get(event)
-  const payload: Record<string, string> = {}
-  for (const [key, value] of Object.entries(props ?? {})) {
-    if (typeof value === "string" && vocabulary?.get(key)?.has(value)) payload[key] = value
-  }
-  return payload
+): Record<string, string | number | boolean> {
+  return sanitizeForwardedProps(props, ONBOARDING_EVENT_PROPS.get(event) ?? {})
 }
 
 /**
- * The only form in which a hand-off diagnostic is stored: vocabulary props, no session id and no
+ * The only form in which an onboarding event is stored: vocabulary props, no session id and no
  * user agent whatever the envelope claims, the signup platform or none, and its build version.
  */
-export function projectHandoffEvent(body: z.infer<typeof HandoffEventSchema>): StoredEvent {
+export function projectOnboardingEvent(body: z.infer<typeof OnboardingEventSchema>): StoredEvent {
   const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
   const version =
     platform !== null &&
@@ -815,7 +980,7 @@ export function projectHandoffEvent(body: z.infer<typeof HandoffEventSchema>): S
     platform,
     app_version: version,
     user_agent: null,
-    payload: projectHandoffProps(body.event, body.props),
+    payload: projectOnboardingProps(body.event, body.props),
   }
 }
 
@@ -925,11 +1090,11 @@ export function createEventsRouter(
         // Kept at the UTC hour; posthog/passkeyForward.ts sends it once that hour has closed.
         row.hour_of = now?.().toISOString() ?? null
       }
-    } else if (HANDOFF_EVENT_PROPS.has(req.body?.event)) {
-      // Chosen by name alone: no envelope routes a hand-off diagnostic to the generic path.
-      const parsed = HandoffEventSchema.safeParse(req.body)
+    } else if (ONBOARDING_EVENT_PROPS.has(req.body?.event)) {
+      // Chosen by name alone: no envelope routes an onboarding event to the generic path.
+      const parsed = OnboardingEventSchema.safeParse(req.body)
       if (!parsed.success) return rejectInvalid(res, parsed.error)
-      row = projectHandoffEvent(parsed.data)
+      row = projectOnboardingEvent(parsed.data)
       row.hour_of = now?.().toISOString() ?? null
     } else {
       const parsed = EventSchema.safeParse(req.body)

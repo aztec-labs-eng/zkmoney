@@ -94,8 +94,21 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
   })
 
-  it("opens the Activity screen for funds left on an old version", () => {
-    expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({ to: "/activity" })
+  it("opens the migration dialog, in place, for funds left on an old version", () => {
+    expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({
+      migration: "residuals",
+    })
+  })
+
+  it("opens an upgrade's run in activity", () => {
+    expect(notificationRoute(entry({ type: "upgrade.run", run: "run-key" }))).toMatchObject({
+      to: "/activity",
+      state: { openUpgradeRun: "run-key" },
+    })
+  })
+
+  it("opens the migration dialog, in place, for an upgrade that needs the user", () => {
+    expect(notificationRoute(entry({ type: "migration.run" }))).toEqual({ migration: "run" })
   })
 
   it("opens the claim screen for a registration in flight", () => {
@@ -125,8 +138,21 @@ describe("notification target -> activity detail", () => {
     expect(findBridgeItem(items, { openWithdrawalId: "nope" })).toBeUndefined()
   })
 
+  it("opens an address's own record, not another token it credited", () => {
+    const credited = [
+      {
+        kind: "bridge.sipaDeposit",
+        record: { sipaAddress: SIPA, tokenSymbol: "DAI" },
+        credit: "0x6b175474e89094c44da98b954eedeac495271d0f",
+      },
+      { kind: "bridge.sipaDeposit", record: { sipaAddress: SIPA, tokenSymbol: "sUSDS" } },
+    ] as unknown as ActivityItem[]
+    const hit = findBridgeItem(credited, { openDepositAddress: SIPA })
+    expect(hit?.record).toMatchObject({ tokenSymbol: "sUSDS" })
+  })
+
   it("opens a Savings move's burn in the Savings detail its row opens, and a fresh leg as its group", () => {
-    const withdrawal = (record: object) => ({ kind: "bridge.withdrawal", record } as never)
+    const withdrawal = (record: object) => ({ kind: "bridge.withdrawal", record }) as never
     expect(
       bridgeDetailTarget(withdrawal({ localId: "m1", skyMove: { direction: "out" } })),
     ).toEqual({
@@ -166,7 +192,7 @@ describe("savingsMoveExitOffer", () => {
         phaseEnteredAt: 0,
         skyMove: sky,
         ...extra,
-      } as never)
+      }) as never
     const move = (direction: "in" | "out", extra: object = {}) =>
       ({
         direction,
@@ -174,7 +200,7 @@ describe("savingsMoveExitOffer", () => {
         escrow: "0x00000000000000000000000000000000000000ee",
         nonce: sky.nonce,
         ...extra,
-      } as never)
+      }) as never
     for (const direction of ["in", "out"] as const)
       expect(savingsMoveExitOffer(move(direction), burn({ phase: "finalizing_l1" }), later)).toBe(
         "finalize",

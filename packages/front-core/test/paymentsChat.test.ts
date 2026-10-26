@@ -138,6 +138,22 @@ describe("buildChatMessages", () => {
     expect(result[1].memo).toBeUndefined()
   })
 
+  it("drops direction overrides and stacked marks from a peer's memo", () => {
+    const tx = tokenTx({
+      action: "receive",
+      from: MARIA_ADDRESS,
+      memo:
+        "ko " +
+        String.fromCharCode(0x202e) +
+        "olleh" +
+        "q" +
+        String.fromCharCode(0x301, 0x302, 0x303, 0x304, 0x305),
+    })
+    expect(buildChatMessages(maria, { transactions: [tx] })[0].memo).toBe(
+      "ko olleh" + "q" + String.fromCharCode(0x301, 0x302, 0x303),
+    )
+  })
+
   it("maps a pending outgoing send to sent-pending and timeLabel='Pending'", () => {
     const tx = tokenTx({
       action: "send",
@@ -429,7 +445,6 @@ describe("buildChatMessages", () => {
             phase: "claimed",
             amount: "12.5",
             fee: "250000000000000000",
-            fpcFundingCut: "0",
             startTime: 1_700_000_000_000,
           }),
           sipaDeposit({
@@ -480,7 +495,6 @@ describe("buildChatMessages", () => {
             phase: "recovered",
             amount: "100",
             fee: "250000000000000000",
-            fpcFundingCut: "0",
           }),
         ],
       },
@@ -498,7 +512,6 @@ describe("buildChatMessages", () => {
             phase: "recoverable",
             amount: "5000",
             fee: "250000000000000000",
-            fpcFundingCut: "0",
           }),
         ],
       },
@@ -520,7 +533,6 @@ describe("buildChatMessages", () => {
             phase: "recoverable",
             amount: "0.1",
             fee: "250000000000000000",
-            fpcFundingCut: "0",
           }),
         ],
       },
@@ -537,7 +549,6 @@ describe("buildChatMessages", () => {
             phase: "sweeping",
             amount: "0.2",
             fee: "350000000000000000",
-            fpcFundingCut: "0",
           }),
         ],
       },
@@ -563,7 +574,6 @@ describe("buildChatMessages", () => {
             phase: "funded",
             amount: "100",
             fee: "250000000000000000",
-            fpcFundingCut: "0",
           }),
         ],
       },

@@ -9,7 +9,7 @@ import {
   type PasskeyForwardOptions,
   type RandomInt,
 } from "../src/posthog/passkeyForward.js"
-import { utcHour } from "../src/routes/events.js"
+import { ONBOARDING_EVENT_PROPS, utcHour } from "../src/routes/events.js"
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const props = { ceremony: "create", outcome: "succeeded", provider: "icloud_keychain" }
@@ -66,7 +66,7 @@ let onStatement: (sql: string) => void = () => {}
 const GRACE_MS = 5 * 60 * 1000
 const closedBefore = (clock: unknown) =>
   new Date(utcHour(new Date(new Date(String(clock)).getTime() - GRACE_MS)))
-const HOURLY = new Set(["passkey_ceremony", "handoff_received", "handoff_adopted"])
+const HOURLY = new Set(["passkey_ceremony", ...ONBOARDING_EVENT_PROPS.keys()])
 const passkeyRows = () => table.filter((r) => HOURLY.has(r.event) && r.platform !== "web")
 const inRange = (from: unknown, to: unknown) =>
   passkeyRows().filter((r) => r.created_at >= (from as Date) && r.created_at < (to as Date))
@@ -236,10 +236,59 @@ describe("forwardPasskeyEvents", () => {
     }
     expect(
       readFileSync(
-        new URL("../src/db/migrations/014_signup_forward_index.sql", import.meta.url),
+        new URL("../src/db/migrations/018_in_app_card_forward_index.sql", import.meta.url),
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)
+  })
+
+  it("sends the in-app card events with their closed props, anonymous and without a version", async () => {
+    table = [
+      row({
+        event: "onboarding_in_app_shown",
+        platform: "web-signup",
+        app_version: "abc123",
+        payload: { when: "up_front", in_app: "ios_x", screen: "onboarding", tag: "alice" },
+      }),
+      row({
+        event: "onboarding_in_app_exit",
+        platform: "web-signup",
+        app_version: "abc123",
+        payload: { when: "after_miss", in_app: "android_x", screen: "enter", control: "copy_link" },
+      }),
+    ]
+    expect(await run()).toBe(2)
+    expect(posts()[0]).toEqual(
+      expect.arrayContaining([
+        {
+          uuid: expect.stringMatching(UUID_V4),
+          event: "onboarding_in_app_shown",
+          distinct_id: "anonymous",
+          timestamp: "2026-09-16T10:00:00.000Z",
+          properties: {
+            when: "up_front",
+            in_app: "ios_x",
+            screen: "onboarding",
+            platform: "web-signup",
+            ...flags,
+          },
+        },
+        {
+          uuid: expect.stringMatching(UUID_V4),
+          event: "onboarding_in_app_exit",
+          distinct_id: "anonymous",
+          timestamp: "2026-09-16T10:00:00.000Z",
+          properties: {
+            when: "after_miss",
+            in_app: "android_x",
+            screen: "enter",
+            control: "copy_link",
+            platform: "web-signup",
+            ...flags,
+          },
+        },
+      ]),
+    )
   })
 
   it("shuffles the whole hour before splitting it into posts", async () => {
@@ -378,15 +427,24 @@ describe("forwardPasskeyEvents", () => {
         app_version: null,
         payload: { key_source: "handoff", material: "accepted" },
       }),
+      row({
+        event: "onboarding_failed",
+        platform: null,
+        app_version: null,
+        payload: { step: "claim", code: "userop_timeout", tag: "alice" },
+      }),
       // Not an hourly event: never read, never sent.
       row({ event: "campaign_wallet_handoff", platform: "campaign-web" }),
+      // Stored inline under a device id before the onboarding stream: never sent again.
+      row({ event: "wallet_entered", platform: "web", app_version: "dev" }),
     ]
-    expect(await run()).toBe(3)
+    expect(await run()).toBe(4)
 
     const byEvent = Object.fromEntries(posts()[0].map((event) => [event.event, event]))
     expect(Object.keys(byEvent).sort()).toEqual([
       "handoff_adopted",
       "handoff_received",
+      "onboarding_failed",
       "passkey_ceremony",
     ])
     for (const event of Object.values(byEvent)) {
@@ -410,6 +468,11 @@ describe("forwardPasskeyEvents", () => {
     expect(byEvent.handoff_adopted.properties).toEqual({
       key_source: "handoff",
       material: "accepted",
+      ...flags,
+    })
+    expect(byEvent.onboarding_failed.properties).toEqual({
+      step: "claim",
+      code: "userop_timeout",
       ...flags,
     })
   })
@@ -588,6 +651,43 @@ describe("forwardPasskeyEvents", () => {
     expect(byOs.macos.properties.made_on).toBe("ios_browser")
     expect(byOs.windows.properties.made_on).toBe("unknown")
     expect(byOs.linux.properties).not.toHaveProperty("made_on")
+  })
+
+  it("carries the browser's error name and the phone's authenticator answer, listed values only", async () => {
+    table = [
+      row({
+        payload: {
+          ...props,
+          os: "android",
+          error_name: "NotReadableError",
+          platform_authenticator: "no",
+        },
+      }),
+      row({
+        platform: "web-signup",
+        app_version: "dev",
+        payload: { ...props, os: "ios", error_name: "other", platform_authenticator: "unknown" },
+      }),
+      row({
+        payload: {
+          ...props,
+          os: "linux",
+          error_name: "An unknown error occurred while talking to the credential manager.",
+          platform_authenticator: true,
+        },
+      }),
+    ]
+    await run()
+
+    const byOs = Object.fromEntries(
+      posts()[0].map((event) => [event.properties.os as string, event]),
+    )
+    expect(byOs.android.properties.error_name).toBe("NotReadableError")
+    expect(byOs.android.properties.platform_authenticator).toBe("no")
+    expect(byOs.ios.properties.error_name).toBe("other")
+    expect(byOs.ios.properties.platform_authenticator).toBe("unknown")
+    expect(byOs.linux.properties).not.toHaveProperty("error_name")
+    expect(byOs.linux.properties).not.toHaveProperty("platform_authenticator")
   })
 
   it("generates the uuid key once and never sends it", async () => {

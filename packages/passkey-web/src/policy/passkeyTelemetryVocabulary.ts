@@ -44,6 +44,9 @@ export const PASSKEY_REFUSAL_REASONS = [
   "ambiguous_passkey",
   "related_origin",
   "passkey_mismatch",
+  "apple_below_floor",
+  "provider_unnamed",
+  "local_route_mismatch",
 ] as const
 export type PasskeyRefusalReason = (typeof PASSKEY_REFUSAL_REASONS)[number]
 
@@ -58,6 +61,7 @@ export const PASSKEY_FAILURE_REASONS = [
   "signer_mismatch",
   "session_lost",
   "registry_unconfirmed",
+  "backup_envelope",
   "request_failed",
   "after_prompt",
 ] as const
@@ -112,6 +116,53 @@ export type PasskeyElapsed = (typeof PASSKEY_ELAPSED)[number]
  */
 export const PASSKEY_PHONE_REACHES = ["ok", "no_hybrid", "unknown"] as const
 export type PasskeyPhoneReach = (typeof PASSKEY_PHONE_REACHES)[number]
+
+/**
+ * The name of the value a failed attempt threw, from this list only; the message never travels.
+ * `other` is any name outside it.
+ */
+export const PASSKEY_ERROR_NAMES = [
+  "AbortError",
+  "NotAllowedError",
+  "NotSupportedError",
+  "NotReadableError",
+  "SecurityError",
+  "InvalidStateError",
+  "ConstraintError",
+  "UnknownError",
+  "DataError",
+  "TypeError",
+  "other",
+] as const
+export type PasskeyErrorName = (typeof PASSKEY_ERROR_NAMES)[number]
+
+/** What a phone's platform-authenticator check answered; `unknown` when the API is absent or threw. */
+export const PASSKEY_PLATFORM_AUTHENTICATORS = ["yes", "no", "unknown"] as const
+export type PasskeyPlatformAuthenticator = (typeof PASSKEY_PLATFORM_AUTHENTICATORS)[number]
+
+/**
+ * Which extension's script wraps the page's passkey creation, read from the wrapper's source when
+ * the row is sent. `none` is the browser's own method or one the page could not read; `other` is
+ * any script the markers do not name.
+ */
+export const PASSKEY_EXTENSIONS = ["none", "1password", "bitwarden", "other"] as const
+export type PasskeyExtension = (typeof PASSKEY_EXTENSIONS)[number]
+
+/**
+ * What the page-start lock did to the browser's own `create` or `get`: frozen in place, put back
+ * from the prototype over a wrapper assigned before the page's scripts ran, left to an accessor
+ * already on the property (1Password's shape, whoever put it there), not the lock's to take (an
+ * override the prototype cannot replace, a refused definition, an unreadable print), or no WebAuthn
+ * on the page.
+ */
+export const PASSKEY_NATIVE_LOCKS = [
+  "applied",
+  "restored",
+  "skipped_accessor",
+  "lost_race",
+  "unsupported",
+] as const
+export type PasskeyNativeLock = (typeof PASSKEY_NATIVE_LOCKS)[number]
 
 /**
  * Where the passkey an assertion answered with was made, as its user handle claims: the device
@@ -192,6 +243,11 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   attempt: PASSKEY_ATTEMPTS,
   elapsed: PASSKEY_ELAPSED,
   phone_reach: PASSKEY_PHONE_REACHES,
+  error_name: PASSKEY_ERROR_NAMES,
+  platform_authenticator: PASSKEY_PLATFORM_AUTHENTICATORS,
+  extension: PASSKEY_EXTENSIONS,
+  native_lock_create: PASSKEY_NATIVE_LOCKS,
+  native_lock_get: PASSKEY_NATIVE_LOCKS,
   made_on: PASSKEY_MADE_ON,
   device_class: PASSKEY_DEVICE_CLASSES,
   os: PASSKEY_OS_FAMILIES,

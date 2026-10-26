@@ -60,8 +60,8 @@ export interface BroadcastSchedulerDeps {
   /** The account scope whose jobs run. */
   scope(): string | null
   /**
-   * True while the user's own transaction runs: local proving is single-flight, so no attempt
-   * starts under it. The owner kicks the scheduler when it ends.
+   * True while the user's own transaction, or another background proof, runs: local proving is
+   * single-flight, so no attempt starts under it. The owner kicks the scheduler when it ends.
    */
   busy?(): boolean
   /** The operation a job's attempts run as; none for a job nobody has seen. */
@@ -133,7 +133,7 @@ export class BroadcastScheduler {
     const { ledger } = this.deps
     await ledger.load()
     const scope = this.deps.scope()
-    const jobs = ledger.list().filter((job) => job.scope === scope)
+    const jobs = ledger.list().filter((job) => job.scope === scope && !ledger.isHeld(job.address))
     // Steps run one at a time, so a proving job with a hash is one whose sent write failed.
     const sent = jobs.find((job) => job.state === "sent" || (job.state === "proving" && job.txHash))
     if (sent) return this.decide(sent)

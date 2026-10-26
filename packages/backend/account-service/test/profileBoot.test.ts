@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { resolveProfileConfig } from "../src/profileBoot.js"
+import { resolveProfileConfig as resolveWith } from "../src/profileBoot.js"
 import {
   PAYLINK_DIRECT_CLASS_ID,
   PAYLINK_EMAIL_CLASS_ID,
@@ -25,6 +25,10 @@ const registryAnswers =
   (controller: `0x${string}` | undefined) => async (): Promise<`0x${string}` | undefined> =>
     controller
 const noController = registryAnswers(undefined)
+const WITHDRAWAL_FEE = 10n ** 17n
+// Nor does the executor fee read: each case boots on this answer unless it names its own.
+const resolveProfileConfig = (...[bootEnv, deps]: Parameters<typeof resolveWith>) =>
+  resolveWith(bootEnv, { readWithdrawalFee: async () => WITHDRAWAL_FEE, ...deps })
 const ONCHAIN_CONTROLLER = "0x5E10F73e7a4E7c319C5916249Fa0dD3152EE508B" as const
 const PINNED_DIRECT_CLASS_ID = `0x${"1".repeat(64)}`
 const PINNED_EMAIL_CLASS_ID = `0x${"2".repeat(64)}`
@@ -199,6 +203,61 @@ describe("resolveProfileConfig", () => {
 
     expect(config.paylinkDirectClassId).toBeUndefined()
     expect(config.paylinkEmailClassId).toBeUndefined()
+  })
+
+  it("carries the version's reviewed artifact manifest without fetching it", async () => {
+    const sha = "c".repeat(64)
+    const profile = configProfile({ version: { artifactManifestSha256: sha } })
+    const fetchImpl = vi.fn(bothDocuments(profile))
+
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl,
+      readRegistrationController: noController,
+    })
+
+    expect(config.artifactManifest).toEqual({
+      profileUrl: PROFILE_URL,
+      profileId: "staging-v5",
+      versionId: "0.0.2",
+      expectedSha256: sha,
+    })
+    expect(fetchImpl.mock.calls.some(([url]) => String(url).includes("/artifacts/"))).toBe(false)
+  })
+})
+
+describe("resolveProfileConfig — withdrawal fee", () => {
+  it("reads the pinned deployment executor's fee on the version's L1", async () => {
+    const readWithdrawalFee = vi.fn(async () => WITHDRAWAL_FEE)
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(),
+      readWithdrawalFee,
+    })
+
+    expect(config.withdrawalFee).toBe(WITHDRAWAL_FEE)
+    expect(readWithdrawalFee).toHaveBeenCalledWith(
+      MANIFEST_ENTRY.plainWithdrawalExecutor,
+      "https://sepolia.staging.example/rpc",
+      11155111n,
+    )
+  })
+
+  it("boots without a fee when the read fails or the deployment names no executor", async () => {
+    const failed = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(),
+      readWithdrawalFee: async () => Promise.reject(new Error("rpc down")),
+    })
+    expect(failed.withdrawalFee).toBeUndefined()
+
+    const readWithdrawalFee = vi.fn(async () => WITHDRAWAL_FEE)
+    const none = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(
+        configProfile(),
+        oxideManifest({ entry: { plainWithdrawalExecutor: undefined } }),
+      ),
+      readWithdrawalFee,
+    })
+    expect(none.withdrawalFee).toBeUndefined()
+    expect(readWithdrawalFee).not.toHaveBeenCalled()
   })
 })
 

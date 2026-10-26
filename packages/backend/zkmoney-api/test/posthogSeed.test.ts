@@ -7,7 +7,7 @@ import {
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
-  HANDOFF_EVENT_PROPS,
+  ONBOARDING_EVENT_PROPS,
   WALLET_USAGE_EVENTS,
 } from "../src/routes/events.js"
 import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
@@ -21,8 +21,10 @@ import {
   KNOWN_PROPS,
   KNOWN_VALUES,
   LABEL_SEPARATORS,
+  ONBOARDING_VALUES,
   SEED_TAG,
   trends,
+  WALLET_VALUES,
 } from "../src/posthog/seedSpec.js"
 
 // ---------- spec integrity ----------
@@ -47,6 +49,8 @@ const unknownLiterals = (query: string): string[] =>
         !KNOWN_EVENTS.has(token) &&
         !KNOWN_VALUES.has(token) &&
         !CAMPAIGN_VALUES.has(token) &&
+        !WALLET_VALUES.has(token) &&
+        !ONBOARDING_VALUES.has(token) &&
         !LABEL_SEPARATORS.has(token),
     )
 
@@ -162,6 +166,9 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "address_publish_deferred",
         "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
       ],
+      ["onboarding_tag_custody", "no current build sends it; listed only to match the hourly index"],
+      ["backup_passkey_add", "no screen sends it yet; a panel follows once backups have data"],
+      ["backup_passkey_sign_in", "no screen sends it yet; a panel follows once backups have data"],
     ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {
@@ -202,11 +209,11 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   })
 
   it("filters and breaks down exported events only on values the export keeps", () => {
+    // The onboarding events leave through their own projection, not FORWARDED_PROPS.
+    const specOf = (event: string, key: string) =>
+      (ONBOARDING_EVENT_PROPS.get(event) ?? FORWARDED_PROPS)[key]
     const kept = (event: string, key: string, value: unknown) => {
-      // The hand-off diagnostics leave through their own projection, not FORWARDED_PROPS.
-      const handoff = HANDOFF_EVENT_PROPS.get(event)
-      if (handoff) return typeof value === "string" && (handoff.get(key)?.has(value) ?? false)
-      const spec = FORWARDED_PROPS[key]
+      const spec = specOf(event, key)
       if (!spec) return false
       if (spec.kind === "bool") return typeof value === "boolean"
       if (spec.kind === "enum") return typeof value === "string" && spec.values.has(value)
@@ -228,7 +235,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
             }
           }
           if (typeof obj.math_property === "string") {
-            expect(FORWARDED_PROPS[obj.math_property]?.kind, insight.name).toBe("int")
+            expect(specOf(String(obj.event), obj.math_property)?.kind, insight.name).toBe("int")
           }
         })
         if (events.length === 0 || !events.every((e) => FORWARDED_EVENTS.has(e))) continue
@@ -239,9 +246,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
             for (const b of obj.breakdowns as { property: string }[]) props.push(b.property)
           }
           for (const prop of props) {
-            const exported =
-              prop in FORWARDED_PROPS ||
-              events.every((event) => HANDOFF_EVENT_PROPS.get(event)?.has(prop))
+            const exported = events.some((event) => specOf(event, prop))
             expect(exported, `${insight.name}: ${prop}`).toBe(true)
           }
         })
@@ -322,7 +327,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     const allHistory: Record<string, string[]> = {
       "First observed send share": ["send_submitted"],
       "First observed swept deposit share": ["deposit_swept"],
-      "Time to first observed funding": ["deposit_funded", "deposit_swept", "wallet_entered"],
+      "Time to first observed funding": ["deposit_funded", "deposit_swept", "pxe_boot_completed"],
     }
     const insights = DASHBOARDS.flatMap((d) => d.insights)
     for (const [name, events] of Object.entries(allHistory)) {
@@ -1012,10 +1017,11 @@ describe("passkeys dashboard", () => {
     expect(query).toContain("where week_front_creations >= 5")
   })
 
-  it("splits laptop sign-ups by the phone check, and first-request closes from follow-up closes", () => {
+  it("splits laptop sign-ups by the phone check and the route, and first-request closes from follow-up closes", () => {
     const query = queryOf("Laptop sign-ups by phone check")
     expect(query).toContain("properties.ceremony = 'create'")
-    expect(query).toContain("group by os, phone_reach")
+    expect(query).toContain("properties.route as route")
+    expect(query).toContain("group by os, phone_reach, route")
     const first = "properties.credential_created = 'no' and properties.prompts = '1'"
     expect(query.split(first)).toHaveLength(3)
     expect(query).toContain(
@@ -1347,13 +1353,27 @@ describe("campaign dashboards", () => {
       ...Object.values(FORWARDED_PROPS).flatMap((spec) =>
         spec.kind === "enum" ? [...spec.values] : [],
       ),
-      ...[...HANDOFF_EVENT_PROPS.values()].flatMap((props) =>
-        [...props.values()].flatMap((values) => [...values]),
+      ...[...ONBOARDING_EVENT_PROPS.values()].flatMap((props) =>
+        Object.values(props).flatMap((spec) => (spec.kind === "enum" ? [...spec.values] : [])),
       ),
     ]
     for (const value of CAMPAIGN_VALUES) {
       expect(camps.has(value) || enums.includes(value), value).toBe(true)
     }
+  })
+
+  it("quotes only wallet values the export can send", () => {
+    const enums = Object.values(FORWARDED_PROPS).flatMap((spec) =>
+      spec.kind === "enum" ? [...spec.values] : [],
+    )
+    for (const value of WALLET_VALUES) expect(enums.includes(value), value).toBe(true)
+  })
+
+  it("quotes only onboarding values the export can send", () => {
+    const enums = [...ONBOARDING_EVENT_PROPS.values()].flatMap((props) =>
+      Object.values(props).flatMap((spec) => (spec.kind === "enum" ? [...spec.values] : [])),
+    )
+    for (const value of ONBOARDING_VALUES) expect(enums.includes(value), value).toBe(true)
   })
 
   it("puts every campaign event on a campaign panel", () => {

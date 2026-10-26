@@ -18,6 +18,8 @@ import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 import { ActivityFeed } from "../../../src/core/services/bridge/BridgeActivityFeed"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 import { SIPADepositStore } from "../../../src/core/services/deposits/SIPADepositStore"
+import { upgradeRunsOf, upgradeRunValue } from "../../../src/core/migration/upgradeRuns"
+import type { UpgradeBatchItem } from "../../../src/core/migration/upgradeActivity"
 
 const SIPA_ADDRESS = "0x00000000000000000000000000000000000000Aa"
 const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
@@ -143,17 +145,39 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it("names a deposit in its own row token's units", async () => {
+    producer.start()
+
+    feed.emit([
+      sipaDeposit({ tokenSymbol: "USDC", tokenDecimals: 6, netAmount: "1000000", fee: "100000" }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$1 arrived" })])
+  })
+
+  it("names a swapped deposit in the row token it settled in, not the funded token", async () => {
+    producer.start()
+
+    feed.emit([
+      sipaDeposit({
+        tokenSymbol: "USDC",
+        tokenDecimals: 6,
+        rowToken: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+        netAmount: "2000000000000000000",
+        fee: "0",
+      }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([expect.objectContaining({ description: "$2 arrived" })])
+  })
+
   it("creates a recovered notification with its own title", async () => {
     producer.start()
 
     // A recovery returns the whole balance, so the push names the gross, not a net no fee came off.
-    feed.emit([
-      sipaDeposit({
-        phase: "recovered",
-        fee: "250000000000000000",
-        fpcFundingCut: "250000000000000000",
-      }),
-    ])
+    feed.emit([sipaDeposit({ phase: "recovered", fee: "250000000000000000" })])
     await producer.flush()
 
     expect(notifications.list()).toEqual([
@@ -216,9 +240,8 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         phase: "done",
         rawAmount: "4000000000000000000",
         relayerTip: "100000000000000000",
-        fpcFundingCut: "250000000000000000",
       }),
-      sipaDeposit({ fee: "350000000000000000", fpcFundingCut: "250000000000000000" }),
+      sipaDeposit({ fee: "350000000000000000" }),
     ])
     await producer.flush()
 
@@ -377,7 +400,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       feed.emit([exit("awaiting_proven")])
       await producer.flush()
       expect(notifications.list()).toMatchObject([
-        { title: "Moving funds", description: "$4 · Leaving old network", pending: true },
+        { title: "Upgrading", description: "$4 · Releasing to Ethereum", pending: true },
       ])
     })
 
@@ -399,13 +422,317 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       feed.emit([exit("done"), sipaDeposit({ phase: "claimed", endTime: 1_200 })])
       await producer.flush()
       const titles = notifications.list().map((e) => e.title)
-      expect(titles).toContain("Migration complete")
+      expect(titles).toContain("Upgrade complete")
       expect(notifications.list().map((e) => e.description)).toContain("$10 arrived")
       expect(titles).not.toContain("Withdrawal complete")
       expect(titles).not.toContain("Deposit complete")
     })
 
-    it("walks the real feed from leaving to arriving to complete, one live row at a time", async () => {
+    describe("an upgrade's run", () => {
+      const RUN = "metadata-migration/0xnew/0xold/0xaccount"
+      const SECOND = "0x00000000000000000000000000000000000000Bb"
+      const batch = (
+        id: string,
+        recipient: string,
+        state: "planned" | "sent" | "received" = "sent",
+      ): ActivityItem => ({
+        kind: "upgrade.batch",
+        batch: {
+          run: RUN,
+          id,
+          recipient,
+          amount: (10n * 10n ** 18n).toString(),
+          state,
+          approved: true,
+          startTime: 1_000,
+        },
+      })
+      const shown = () => notifications.list().filter((e) => !e.dismissedAt)
+
+      it("reports a run as the shared projection joins it, as Activity does", async () => {
+        const items = [
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          batch("remaining-1", SECOND),
+          sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+        ]
+        const [run] = upgradeRunsOf(items)
+        producer.start()
+        feed.emit(items)
+        await producer.flush()
+        // A batch through the migration executor pays no fee: its figure is its amount.
+        expect(run).toMatchObject({ arrived: 1, total: 20n * 10n ** 18n })
+        expect(shown()[0]?.description).toBe("$20 · 1 of 2 arrived")
+      })
+
+      it("waits for the vault price and reports the credited Savings value", async () => {
+        producer.stop()
+        const mainToken = "0x" + "11".repeat(20)
+        const savingsToken = "0x" + "22".repeat(20)
+        let sharePrice: bigint | undefined
+        producer = new BridgeNotificationProducer(feed, notifications, {
+          liveRows: true,
+          upgradeValue: (run) => upgradeRunValue(run, { mainToken, savingsToken, sharePrice }),
+        })
+        producer.start()
+        const deposit = {
+          tokenAddress: savingsToken as `0x${string}`,
+          netAmount: String(40n * 10n ** 18n),
+        }
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ ...deposit, phase: "pendingClaim", endTime: undefined }),
+        ])
+        await producer.flush()
+        expect(shown()[0]?.description).toBe("— · 0 of 1 arrived")
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ ...deposit, phase: "claimed", endTime: 1_200 }),
+        ])
+        await producer.flush()
+        expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
+        sharePrice = 125n * 10n ** 16n
+        await producer.refresh()
+        expect(shown()).toMatchObject([
+          { title: "Upgrade complete", description: "$50 · 1 transfer" },
+        ])
+      })
+
+      it("is one live row until every batch has arrived, then one report", async () => {
+        producer.start()
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          batch("remaining-1", SECOND),
+          sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+        ])
+        await producer.flush()
+        expect(shown()).toMatchObject([
+          {
+            id: `migration-run:${RUN}`,
+            title: "Upgrading",
+            description: expect.stringContaining("1 of 2 arrived"),
+            pending: true,
+          },
+        ])
+
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          batch("remaining-1", SECOND, "received"),
+          sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+          sipaDeposit({ sipaAddress: SECOND, phase: "claimed", endTime: 1_300 }),
+        ])
+        await producer.flush()
+        expect(shown()).toMatchObject([
+          {
+            id: `migration-run:${RUN}:done:2`,
+            title: "Upgrade complete",
+            description: expect.stringContaining("2 transfers"),
+            target: { type: "upgrade.run", run: RUN },
+          },
+        ])
+      })
+
+      it("waits on the arrival's own record, not another token its address credited", async () => {
+        producer.start()
+        const credit: ActivityItem = {
+          ...sipaDeposit({ phase: "claimed", endTime: 1_100, inboxIndex: 6 as never }),
+          credit: "0x5875eee11cf8398102fdad704c9e96607675467a",
+        } as ActivityItem
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ phase: "pendingClaim", endTime: undefined }),
+          credit,
+        ])
+        await producer.flush()
+        expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
+        expect(shown()).toMatchObject([{ id: `migration-run:${RUN}`, pending: true }])
+      })
+
+      describe("beside a Savings run", () => {
+        const SAVINGS_RUN = "metadata-migration/0xsavings/0xoldsavings/0xaccount"
+        const savingsBatch = (state: "planned" | "sent" | "received"): ActivityItem => {
+          const item = batch("remaining-0", SECOND, state) as { batch: UpgradeBatchItem }
+          return { kind: "upgrade.batch", batch: { ...item.batch, run: SAVINGS_RUN } }
+        }
+        const mainLanded = [
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+        ]
+
+        it.each(["planned", "sent"] as const)(
+          "reports no completion while the Savings run is %s",
+          async (state) => {
+            producer.start()
+            feed.emit([...mainLanded, savingsBatch(state)])
+            await producer.flush()
+            expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
+          },
+        )
+
+        it("reports both runs once the Savings run lands too", async () => {
+          producer.start()
+          feed.emit([...mainLanded, savingsBatch("sent")])
+          await producer.flush()
+          feed.emit([
+            ...mainLanded,
+            savingsBatch("received"),
+            sipaDeposit({ sipaAddress: SECOND, phase: "claimed", endTime: 1_300 }),
+          ])
+          await producer.flush()
+          expect(
+            shown()
+              .filter((e) => e.title === "Upgrade complete")
+              .map((e) => e.id),
+          ).toEqual(
+            expect.arrayContaining([
+              `migration-run:${RUN}:done:1`,
+              `migration-run:${SAVINGS_RUN}:done:1`,
+            ]),
+          )
+        })
+      })
+
+      it("reports no completion for a run whose deposit was recovered to Ethereum", async () => {
+        producer.start()
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ phase: "recovered", endTime: 1_200 }),
+        ])
+        await producer.flush()
+        expect(shown().map((e) => e.title)).not.toContain("Upgrade complete")
+      })
+
+      it("counts nothing for a batch whose deposit was recovered to Ethereum", async () => {
+        producer.start()
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          batch("remaining-1", SECOND),
+          sipaDeposit({ phase: "recovered", endTime: 1_200 }),
+        ])
+        await producer.flush()
+        expect(shown().find((e) => e.id === `migration-run:${RUN}`)?.description).toBe(
+          "$10 · 0 of 2 arrived",
+        )
+      })
+
+      it("reports a run it saw pending though its deposit settled before a reload", async () => {
+        producer.start()
+        feed.emit([batch("remaining-0", SIPA_ADDRESS)])
+        await producer.flush()
+        producer.stop()
+        vi.setSystemTime(5_000)
+        const reloaded = new BridgeNotificationProducer(feed, notifications, { liveRows: true })
+        reloaded.start()
+        feed.emit([
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+        ])
+        await reloaded.flush()
+        expect(shown().map((e) => e.title)).toContain("Upgrade complete")
+        reloaded.stop()
+      })
+
+      it("reports a run again once funds that reached the old version later arrive", async () => {
+        producer.start()
+        const first = [
+          batch("remaining-0", SIPA_ADDRESS, "received"),
+          sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+        ]
+        feed.emit(first)
+        await producer.flush()
+        feed.emit([...first, batch("remaining-1", SECOND)])
+        await producer.flush()
+        expect(shown().find((e) => e.pending)?.description).toContain("1 of 2 arrived")
+        feed.emit([
+          ...first,
+          batch("remaining-1", SECOND, "received"),
+          sipaDeposit({ sipaAddress: SECOND, phase: "claimed", endTime: 1_400 }),
+        ])
+        await producer.flush()
+        expect(shown().map((e) => e.description)).toContainEqual(
+          expect.stringContaining("2 transfers"),
+        )
+      })
+
+      describe("read off chain", () => {
+        const inferred = (id: string, recipient: string): ActivityItem => {
+          const item = batch(id, recipient, "received") as { batch: UpgradeBatchItem }
+          return { kind: "upgrade.batch", batch: { ...item.batch, inferred: true } }
+        }
+        const reports = () => shown().filter((e) => e.title === "Upgrade complete")
+
+        it("reports no completion for history discovery claims, though it read as pending", async () => {
+          vi.setSystemTime(5_000)
+          producer.start()
+          feed.emit([
+            inferred("remaining-0", SIPA_ADDRESS),
+            sipaDeposit({ phase: "pendingClaim", endTime: undefined }),
+          ])
+          await producer.flush()
+          expect(shown()).toMatchObject([{ id: `migration-run:${RUN}`, pending: true }])
+          feed.emit([
+            inferred("remaining-0", SIPA_ADDRESS),
+            sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+          ])
+          await producer.flush()
+          feed.emit([
+            inferred("remaining-0", SIPA_ADDRESS),
+            inferred("remaining-1", SECOND),
+            sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+            sipaDeposit({ sipaAddress: SECOND, phase: "claimed", endTime: 1_300 }),
+          ])
+          await producer.flush()
+          expect(reports()).toEqual([])
+        })
+
+        it("keeps one report as discovery adds legs that arrive now", async () => {
+          producer.start()
+          const first = [
+            inferred("remaining-0", SIPA_ADDRESS),
+            sipaDeposit({ phase: "claimed", endTime: 1_200 }),
+          ]
+          feed.emit(first)
+          await producer.flush()
+          feed.emit([
+            ...first,
+            inferred("remaining-1", SECOND),
+            sipaDeposit({ sipaAddress: SECOND, phase: "claimed", endTime: 1_300 }),
+          ])
+          await producer.flush()
+          expect(reports()).toMatchObject([
+            {
+              id: `migration-run:${RUN}:done`,
+              description: expect.stringContaining("2 transfers"),
+            },
+          ])
+        })
+      })
+
+      it("shows nothing for a run with nothing sent", async () => {
+        producer.start()
+        feed.emit([batch("remaining-0", SIPA_ADDRESS, "planned")])
+        await producer.flush()
+        expect(shown()).toEqual([])
+      })
+    })
+
+    it("reports nothing for a backup passkey rotation's funding, which its settings panel follows", async () => {
+      producer.start()
+      feed.emit([
+        sipaDeposit({ phase: "resolved", intent: "user-op", amount: "0", endTime: undefined }),
+        sipaDeposit({
+          sipaAddress: "0x00000000000000000000000000000000000000Bb",
+          phase: "claimed",
+          intent: "user-op",
+          endTime: 1_200,
+        }),
+        withdrawal({ localId: "backup", intent: "backup", phase: "l2_mined", endTime: undefined }),
+        withdrawal({ localId: "backup-done", intent: "backup", phase: "done" }),
+      ])
+      await producer.flush()
+      expect(notifications.list()).toEqual([])
+    })
+
+    it("walks the real feed from the exit's release to the arrival to complete, one live row at a time", async () => {
       resetSingleton(ActivityFeed as unknown as { instance: ActivityFeed | null })
       resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
       resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
@@ -436,22 +763,22 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         await withdrawals.create(exit("awaiting_proven").record as WithdrawalRecord)
         await sipa.upsert(deposit.sipaAddress, { phase: "resolved" }, fallback)
         await real.flush()
-        expect(pending()).toEqual(["$4 · Leaving old network"])
+        expect(pending()).toEqual(["$4 · Releasing to Ethereum"])
 
         // Published and discovered, still unfunded: the exit's row alone says where the funds are.
         await sipa.upsert(deposit.sipaAddress, { phase: "broadcast", amount: "0" }, fallback)
         await real.flush()
-        expect(pending()).toEqual(["$4 · Leaving old network"])
+        expect(pending()).toEqual(["$4 · Releasing to Ethereum"])
 
         await withdrawals.patch("withdraw-local-id", { phase: "done", endTime: 1_100 })
         await sipa.upsert(deposit.sipaAddress, { phase: "sweeping", amount: "4" }, fallback)
         await real.flush()
-        expect(pending()).toEqual(["$4 · Arriving on new network"])
+        expect(pending()).toEqual(["$4 · Receiving"])
 
         await sipa.upsert(deposit.sipaAddress, { phase: "claimed", endTime: 1_200 }, fallback)
         await real.flush()
         expect(pending()).toEqual([])
-        expect(notifications.list().map((e) => e.title)).toContain("Migration complete")
+        expect(notifications.list().map((e) => e.title)).toContain("Upgrade complete")
       } finally {
         real.stop()
       }
@@ -849,7 +1176,6 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         phase: "sweeping",
         endTime: undefined,
         fee: "350000000000000000",
-        fpcFundingCut: "250000000000000000",
       }),
     ])
     await producer.flush()

@@ -2,6 +2,7 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { RemindState } from "../src/features/contacts/useRemind"
 
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -13,6 +14,22 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
+  PrimaryGradientButton: ({
+    title,
+    isDisabled,
+    isLoading,
+    onClick,
+  }: {
+    title: string
+    isDisabled?: boolean
+    isLoading?: boolean
+    onClick: () => void
+  }) => (
+    <button disabled={isDisabled || isLoading} onClick={onClick}>
+      {title}
+      {isLoading && <span aria-label="Loading" />}
+    </button>
+  ),
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
   ),
@@ -107,6 +124,25 @@ describe("RequestDetailModal", () => {
     expect(button("Cancel request")).toBeDefined()
   })
 
+  it("offers Remind beside Cancel on a sent request, with a spinner while it sends", async () => {
+    const onRemind = vi.fn()
+    const view = (remind: RemindState) => (
+      <RequestDetailModal requestId="req-1" remind={remind} onRemind={onRemind} onClose={onClose} />
+    )
+    await act(async () => root.render(view("idle")))
+    await act(async () => button("Remind")!.click())
+    expect(onRemind).toHaveBeenCalledOnce()
+    await act(async () => root.render(view("sending")))
+    expect(button("Remind")!.disabled).toBe(true)
+    expect(button("Remind")!.querySelector("[aria-label=Loading]")).not.toBeNull()
+    await act(async () => root.render(view("failed")))
+    expect(button("Try again")!.disabled).toBe(false)
+    await act(async () => root.render(view("sent")))
+    expect(button("Reminder sent")!.disabled).toBe(true)
+    await act(async () => button("Cancel request")!.click())
+    expect(container.textContent).toContain("Cancel request?")
+  })
+
   it("opens straight on the confirm sheet for the bubble's inline Cancel", async () => {
     await render("confirm")
     expect(container.textContent).toContain("Cancel request?")
@@ -132,7 +168,6 @@ describe("RequestDetailModal", () => {
     await render()
     await act(async () => button("Cancel request")?.click())
     expect(container.textContent).toContain("Cancel request?")
-    expect(container.textContent).toContain("The user will no longer see this request")
 
     await act(async () => button("Cancel request")?.click())
     expect(cancelRequestById).toHaveBeenCalledWith("req-1")

@@ -25,8 +25,9 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
+import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
 import {
   CLAIM_FPC_BATCH_CAPS,
   claimFpcBatchGas,
@@ -55,13 +56,7 @@ const OXIDE_TOKEN_MAIN = join(
   "../../../../vendor/oxide/noir-projects/oxide_token_contract/src/main.nr",
 )
 
-/**
- * The fee-per-gas a deployed policy prices its ceilings at
- * (MAX_FEE_PER_{DA,L2}_GAS in packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts). A deploy that lowers it
- * without the declared-limits side following turns every sponsored tx into the assertion failure
- * these cases exist to prevent.
- */
-const CONFIG_FEE_PER_GAS = 10n ** 13n
+const CONFIG_FEE_PER_GAS = CLAIM_FPC_MAX_FEE_PER_GAS
 /** Testnet, 2026-08-06: worst predicted min fee 2.233e12 x the base wallet's 1.5 padding. */
 const TESTNET_DECLARED_FEE_PER_L2_GAS = 3349589516130n
 
@@ -111,11 +106,11 @@ describe("ClaimFPC gas derivation", () => {
     expect({ daGas: strict.daGas - bare.daGas, l2Gas: strict.l2Gas - bare.l2Gas }).toEqual(gate)
   })
 
-  it("charges a registration subscribe the overhead plus the message gate's own reported gas", () => {
-    // The registration gate consumes an L1->L2 message, so unlike the NameClaim gate it emits one
-    // side effect — the consumption nullifier — and the receipt reports it. The same subscribe
-    // shape as the NameClaim case above, measured on chain, is that much dearer.
+  it("charges a registration subscribe the overhead alone: the gate emits nothing", () => {
+    // The registration gate proves the L1->L2 message exists without consuming it, so like the
+    // NameClaim gate it emits no side effect and reports zero.
     const gate = claimFpcGateGas("registration")
+    expect(gate).toEqual({ daGas: 0, l2Gas: 0 })
     expect(gate).toEqual(claimFpcGateMarginal("registration"))
 
     const { base } = deriveClaimFpcGasBudgets()
@@ -244,6 +239,15 @@ describe("ClaimFPC per-call inventory", () => {
   })
 })
 
+/**
+ * Shapes the sdk sends only on a rail whose policy sponsors any call. Their worst-case per-call
+ * inventory sums above the caps, so `claimSponsoredPaylink` refuses them on a per-call policy
+ * (`ClaimBatchFullError`) and the wallet sends the broadcast and the claim apart.
+ */
+const OPEN_POLICY_ONLY = new Set([
+  "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+])
+
 describe("ClaimFPC flat batch caps", () => {
   it("declares the caps for any batch an open policy sponsors", async () => {
     const policy = await openPolicy()
@@ -262,6 +266,8 @@ describe("ClaimFPC flat batch caps", () => {
     for (const [tableKey, measured] of batchFlavors) {
       expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} daGas`).toBeGreaterThanOrEqual(measured.daGas)
       expect(CLAIM_FPC_BATCH_CAPS.l2Gas, `${tableKey} l2Gas`).toBeGreaterThanOrEqual(measured.l2Gas)
+      // A per-call policy is never asked for these: the sdk splits them into shapes covered here.
+      if (OPEN_POLICY_ONLY.has(tableKey)) continue
       // The worst-case per-call budgets sit above their measured shapes, so covering them is the
       // stronger statement: a per-call policy could be swapped in without moving the caps.
       const inventory = claimFpcBatchGas(callsOf(tableKey))

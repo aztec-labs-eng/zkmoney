@@ -1,41 +1,22 @@
 import { BootGate } from "./BootGate"
 import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type ResolveBootConfigInput, type WebBootConfig } from "./config/env"
+import { profileFetch } from "./config/profilePrefetch"
 import { demoScenario } from "./dev/demoFlag"
-import {
-  isCampaignClaimArrival,
-  receiveHandoffFragment,
-  takeHandoffFragment,
-} from "./bridge/fragment"
-import { reportHandoffReceipt } from "./lib/handoffHealth"
+import { markInAppBrowser } from "./features/identity/inAppHost"
+import { warmBoot } from "./bootWarmup"
+import { setSponsorAccountsResolver } from "./features/onboarding/claimSponsorship"
+import { sessionSponsorAccounts } from "./features/onboarding/sponsorAccounts"
+import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 
-// Before anything reads the URL.
-const handoffFragment = takeHandoffFragment()
-const campaignArrival = isCampaignClaimArrival(window.location)
-let handoffReceived: Promise<void> | undefined
-
-/**
- * The hand-off once per page load, however often the boot runs: a retry must not read a cookie the
- * first run consumed. Best-effort: without it the onboarding falls back to the ceremony.
- */
-function receiveHandoff(rpId: string): Promise<void> {
-  return (handoffReceived ??= (async () => {
-    if (!handoffFragment) {
-      if (campaignArrival) reportHandoffReceipt({ receipt: "plain" })
-      return
-    }
-    const receipt = await receiveHandoffFragment(handoffFragment, {
-      campaignUrl: import.meta.env.VITE_CAMPAIGN_URL,
-      rpId,
-    }).catch(() => ({ receipt: "rejected", rejection: "error" } as const))
-    reportHandoffReceipt(receipt)
-  })())
-}
+void warmBoot(location.pathname)
+markInAppBrowser()
+setSponsorAccountsResolver(sessionSponsorAccounts)
 
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
@@ -58,8 +39,7 @@ async function resolveAndSeed(): Promise<WebBootConfig> {
     ? await resolveBootConfig(
         await previewInput((await import("./dev/demoProfile")).demoBootInput()),
       )
-    : await resolveBootConfig(await previewInput({ bakedProfile }))
-  await receiveHandoff(resolved.config.rpId)
+    : await resolveBootConfig(await previewInput({ bakedProfile, fetchImpl: profileFetch }))
   if (!scenario) return resolved
   const { seedDemo } = await import("./dev/seedDemo")
   // A refusal (this origin holds a real wallet) boots the real app from the real profile.
@@ -68,6 +48,13 @@ async function resolveAndSeed(): Promise<WebBootConfig> {
     : resolveBootConfig(await previewInput({ bakedProfile }))
 }
 
+/** The landing's rate needs only the config, so its read starts with it rather than with the app. */
+async function resolveAndPrefetch(): Promise<WebBootConfig> {
+  const resolved = await resolveAndSeed()
+  prefetchLiveSavingsApy()
+  return resolved
+}
+
 export default function WalletBoot() {
-  return <BootGate resolveBoot={resolveAndSeed} />
+  return <BootGate resolveBoot={resolveAndPrefetch} />
 }

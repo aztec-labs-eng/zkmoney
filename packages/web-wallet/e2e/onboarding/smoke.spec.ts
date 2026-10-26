@@ -43,7 +43,8 @@ test("home boots the PXE against the local stack with no console errors", async 
   // Pin the passkey prompt open — headless Chromium has no authenticator, and an instant
   // rejection would bounce /enter back to /claim before the boot could be observed.
   await page.addInitScript(() => {
-    navigator.credentials.get = () => new Promise(() => {})
+    // Non-configurable, so the page's lock leaves the stand-in where it is.
+    Object.defineProperty(navigator.credentials, "get", { value: () => new Promise(() => {}) })
   })
   await page.goto("/")
   // A seeded identity with no recoverable account lands on /enter, which only
@@ -95,7 +96,7 @@ test("old wallet keys in localStorage are removed at boot and never read", async
   )
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
-  await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 15_000 })
 
   const stored = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))
   await expect
@@ -114,7 +115,7 @@ test("old wallet keys in localStorage are removed at boot and never read", async
 test("visiting the wallet without an identity redirects to the claim page", async ({ page }) => {
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
-  await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 15_000 })
 })
 
 test("a passkey without a completed claim also redirects to the claim page", async ({ page }) => {

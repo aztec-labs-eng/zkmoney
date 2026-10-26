@@ -40,7 +40,6 @@ export async function seedProcessing(kind: string) {
         tokenAddress: MAINNET_USDC,
         tokenDecimals: 6,
         startTime: Date.now() - 30_000,
-        lastScanAt: Date.now(),
       },
     )
     return
@@ -60,14 +59,13 @@ export async function seedProcessing(kind: string) {
       { phase: "sweeping" },
       {
         ...base,
-        amount: "15",
+        amount: "10",
         tokenSymbol: "DAI",
         tokenAddress: DEMO_L1_TOKEN,
         tokenDecimals: 18,
         intent: "registration",
         registrationFee: record.fee ?? "0",
         startTime: Date.now() - 6 * 60_000,
-        lastScanAt: Date.now(),
       },
     )
     return

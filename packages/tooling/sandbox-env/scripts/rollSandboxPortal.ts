@@ -1,22 +1,27 @@
 /**
- * Same-rollup sandbox deployment roll: portal A → portal B on a running chain.
+ * Sandbox deployment roll: portal A → portal B on a running chain. B goes on AZTEC_NODE_URL's rollup;
+ * on another rollup than A's, the profile keeps A's version, so the wallet still reads A through its
+ * node, B gets its own NamePortal, and resolver-service and account-service restart onto B's
+ * rollup.
  *
  * Adopts shared L1 (token / registry / factories) from the pinned entry of the live sandbox
- * manifest, deploys a fresh per-generation stack (portal, pool, l2Token, broadcaster), appends B
- * to `deployments[]`, snapshots A alone as sandbox.historic.json, registers the live mock enclave
- * on B, redeploys ClaimFPC, moves the sandbox pin to B, then replaces the running relayer with two
- * detached ones (historic: finalizes burns on A; current: sweeps into B). Does NOT restart
- * mock-oxide-tee (its keys stay registered on token A).
+ * manifest, deploys a fresh per-generation stack (TeeRegistry, portal factory, portal, l2Token,
+ * broadcaster), appends B to `deployments[]`, snapshots A alone as sandbox.historic.json, registers
+ * the live mock enclave on B's TeeRegistry, redeploys ClaimFPC, moves the sandbox pin to B, then
+ * replaces the running relayer with two detached ones (historic: finalizes burns on A; current:
+ * sweeps into B). Does NOT restart mock-oxide-tee (its keys stay registered on A's TeeRegistry).
  *
  * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the pinned tuple.
  *
- * Usage: pnpm oxide:sandbox:roll-portal [--no-relayers]
+ * Usage: pnpm oxide:sandbox:roll-portal [--no-relayers] [--source-node <A's node>]
  */
 import { execFileSync, spawn } from "child_process"
 import { existsSync, mkdirSync, openSync, readFileSync } from "fs"
-import { resolve } from "path"
+import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { fileBootstrapClaimStore } from "@obsidion/l2-contracts-deployer/fpc"
 import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constants"
 import type { Address } from "viem"
 import { extractSharedAddresses } from "./sharedAddresses.js"
@@ -25,15 +30,21 @@ import {
   DEFAULT_L1_RPC_URL,
   atomicWrite,
   deployLocalOxideSandbox,
+  ensureResolverL2AccountDeployed,
   ensureSandboxResolver,
+  resolverDeploymentEnv,
+  type OxideSandboxOutputs,
+  pcr0Bytes,
 } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
 import { selectDeployment } from "@obsidion/core/oxide"
 import {
   nextSandboxLabel,
   readSandboxManifest,
+  readable,
   sandboxDeployment,
   sandboxManifest,
+  sandboxManifestDocument,
   sandboxPortal,
   sandboxTuple,
   upsertDeployment,
@@ -43,10 +54,17 @@ import {
   CONFIG_SERVICE_DIR,
   RELAYER_DIR,
   RELAYER_ENV_PATH,
+  RESOLVER_ENV_PATH,
+  RESTART_SERVICES_SCRIPT,
+  SANDBOX_DEPLOY_STATE_PATH,
+  SANDBOX_ENV_ROOT,
   SANDBOX_ENVELOPE_PATH,
   SANDBOX_HISTORIC_MANIFEST_PATH,
   SANDBOX_MANIFEST_PATH,
 } from "./sandboxPaths.js"
+
+/** Anvil account #6, which sandbox-up also funds the resolver from. */
+const RESOLVER_FUNDER_KEY = "0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e"
 
 function withDotenvValue(path: string, key: string, value: string): string {
   const lines = existsSync(path) ? readFileSync(path, "utf8").split("\n") : []
@@ -67,21 +85,26 @@ async function main(): Promise<void> {
     // `--no-relayers` negates the `relayers` boolean.
     allowNegative: true,
     options: {
-      manifestPath: { type: "string", default: SANDBOX_MANIFEST_PATH },
-      historicPath: { type: "string", default: SANDBOX_HISTORIC_MANIFEST_PATH },
-      portal: { type: "string" },
-      relayers: { type: "boolean", default: true },
-      help: { type: "boolean", short: "h", default: false },
+      "manifestPath": { type: "string", default: SANDBOX_MANIFEST_PATH },
+      "historicPath": { type: "string", default: SANDBOX_HISTORIC_MANIFEST_PATH },
+      "portal": { type: "string" },
+      "source-node": { type: "string" },
+      "relayers": { type: "boolean", default: true },
+      "help": { type: "boolean", short: "h", default: false },
     },
   })
 
   if (values.help) {
     console.log(`Usage:
-  pnpm oxide:sandbox:roll-portal [--portal <retiring portal>]
+  pnpm oxide:sandbox:roll-portal [--portal <retiring portal>] [--source-node <its node>]
 
 Deploys a new oxide portal stack on the running sandbox (same ERC20), appends it to
 deployments[], writes sandbox.historic.json for a second relayer and moves the sandbox pin
 (OXIDE_PORTAL in oxide-relayer/.env.sandbox) to the new portal.
+
+The new stack goes on AZTEC_NODE_URL's rollup. When that is another rollup than the retiring
+portal's (--source-node, default ${DEFAULT_AZTEC_NODE_URL}), the profile keeps the retiring
+version beside the new one.
 
 Fund a private balance on portal A *before* rolling:
   pnpm oxide:sandbox:fund-sipa --sipa <addr> --amount <tokens>
@@ -97,16 +120,29 @@ Wait until Home shows the notes, then run this.`)
   const live = readSandboxManifest(manifestPath)
   const retiringPortal = values.portal ?? sandboxPortal()
   const retiringTuple = sandboxTuple(live, retiringPortal)
-  const retiring = selectDeployment(live, { portal: retiringPortal })
+  const retiring = selectDeployment(readable(live), { portal: retiringPortal })
 
+  const rollupOf = async (url: string) =>
+    String((await createAztecNodeClient(url).getNodeInfo()).rollupVersion)
+  const crossRollup = (await rollupOf(aztecNodeUrl)) !== retiringTuple.rollupVersion
+  const sourceNodeUrl =
+    values["source-node"] ?? (crossRollup ? DEFAULT_AZTEC_NODE_URL : aztecNodeUrl)
+  if ((await rollupOf(sourceNodeUrl)) !== retiringTuple.rollupVersion) {
+    throw new Error(
+      `${sourceNodeUrl} is not on portal ${retiringTuple.portal}'s rollup; pass its node as --source-node`,
+    )
+  }
+  if (crossRollup) await assertNoPendingClaims()
+
+  const target = crossRollup ? ` on ${aztecNodeUrl}` : ""
   console.log(
-    `Rolling portal ${retiringTuple.portal} → new stack. Fund notes on A before this, or detection is a no-op.`,
+    `Rolling portal ${retiringTuple.portal} → new stack${target}. Fund notes on A before this, or detection is a no-op.`,
   )
 
   atomicWrite(
     historicPath,
     `${JSON.stringify(
-      sandboxManifest([{ ...retiring, portal: retiringTuple.portal }]),
+      sandboxManifestDocument(sandboxManifest([{ ...retiring, portal: retiringTuple.portal }])),
       null,
       2,
     )}\n`,
@@ -114,7 +150,15 @@ Wait until Home shows the notes, then run this.`)
   console.log(`Wrote historic relayer manifest: ${historicPath}`)
 
   const adoptShared = extractSharedAddresses(live, retiringPortal)
-  const outputs = await deployLocalOxideSandbox({ l1RpcUrl, aztecNodeUrl, adoptShared })
+  // B's TeeRegistry admits the image the live enclave attests to. B is a DAI deployment: Sky savings stays on A's,
+  // whose escrow factory is bound to A's DAI portal.
+  const outputs = await deployLocalOxideSandbox({
+    l1RpcUrl,
+    aztecNodeUrl,
+    pcr0: pcr0Bytes(retiringTuple.pcr0),
+    adoptShared,
+    sky: false,
+  })
 
   const resolverGatewayUrl = str(retiring.resolverGatewayUrl)
   if (!resolverGatewayUrl) {
@@ -123,12 +167,12 @@ Wait until Home shows the notes, then run this.`)
   await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
-    portal: outputs.portal as Address,
+    forwardingTable: outputs.forwardingTable as Address,
     resolverGatewayUrl,
     adoptingShared: true,
   })
 
-  const rolledIn = sandboxDeployment(outputs, {
+  const [rolledIn] = sandboxDeployment(outputs, {
     label: nextSandboxLabel(live),
     enclaveUrl: retiringTuple.enclaveUrl,
     pcr0: retiringTuple.pcr0,
@@ -144,8 +188,13 @@ Wait until Home shows the notes, then run this.`)
   })
   const rolled = upsertDeployment(live, rolledIn)
   sandboxTuple(rolled, rolledIn.portal)
-  atomicWrite(manifestPath, `${JSON.stringify(rolled, null, 2)}\n`)
-  atomicWrite(RELAYER_ENV_PATH, withDotenvValue(RELAYER_ENV_PATH, "OXIDE_PORTAL", rolledIn.portal))
+  atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(rolled), null, 2)}\n`)
+  for (const [key, value] of [
+    ["OXIDE_PORTAL", rolledIn.portal],
+    ["AZTEC_NODE_URL", aztecNodeUrl],
+  ] as const) {
+    atomicWrite(RELAYER_ENV_PATH, withDotenvValue(RELAYER_ENV_PATH, key, value))
+  }
   console.log(`Wrote rolled sandbox manifest: ${manifestPath}`)
   console.log(`  current portal ${rolledIn.portal}`)
   console.log(
@@ -191,32 +240,92 @@ Wait until Home shows the notes, then run this.`)
 
   // The served profile pins the entry the deploy envelope names; regenerate it so the wallet boots
   // into B (profiles are read per request — no restart).
-  execFileSync("pnpm", ["generate:sandbox", "--envelope", SANDBOX_ENVELOPE_PATH], {
-    stdio: "inherit",
-    cwd: CONFIG_SERVICE_DIR,
-  })
+  execFileSync(
+    "pnpm",
+    [
+      "generate:sandbox",
+      "--envelope",
+      SANDBOX_ENVELOPE_PATH,
+      ...(crossRollup ? ["--retire-previous"] : []),
+    ],
+    { stdio: "inherit", cwd: CONFIG_SERVICE_DIR },
+  )
 
   const portOffset = Number(env("PORT_OFFSET", "0"))
   const configServiceUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${
     SERVICE_PORTS.configService + portOffset
   }`
   if (values.relayers) {
-    restartRelayers(configServiceUrl, { historic: retiringTuple.portal, current: rolledIn.portal })
+    restartRelayers(configServiceUrl, {
+      historic: { portal: retiringTuple.portal, nodeUrl: sourceNodeUrl },
+      current: { portal: rolledIn.portal, nodeUrl: aztecNodeUrl },
+    })
   } else {
     console.log(`
 Relayers not restarted (--no-relayers). Start them by hand:
-  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json OXIDE_PORTAL=${retiringTuple.portal} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh
-  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_PORTAL=${rolledIn.portal} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh`)
+  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json OXIDE_PORTAL=${retiringTuple.portal} AZTEC_NODE_URL=${sourceNodeUrl} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh
+  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_PORTAL=${rolledIn.portal} AZTEC_NODE_URL=${aztecNodeUrl} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh`)
+  }
+  if (crossRollup) {
+    await moveResolver(outputs, aztecNodeUrl)
+    execFileSync("bash", [RESTART_SERVICES_SCRIPT], { stdio: "inherit" })
   }
   console.log(`
 Reload the web wallet in a fresh tab (a live tab caches the pre-roll FPC record; detection is boot-only).
 Do not restart mock-oxide-tee. Do not re-run oxide:sandbox:deploy.`)
+  if (crossRollup) {
+    console.log(`Drive the new rollup's blocks: AZTEC_NODE_URL=${aztecNodeUrl} pnpm sandbox:drive-blocks
+A later sandbox:up regenerates a one-version profile.`)
+  }
+}
+
+/**
+ * The deployer keys a pending bridge claim by its recipient, and the recipients have one address on
+ * every rollup, so a claim the source rollup left would resume on the destination with a leaf index
+ * that names nothing there. The PasswordFPC bootstrap keeps its own records, a pre-send marker
+ * included, and refuses any made on another rollup.
+ */
+async function assertNoPendingClaims(): Promise<void> {
+  const pending: string[] = []
+  if (existsSync(SANDBOX_DEPLOY_STATE_PATH)) {
+    const { pendingClaims = {} } = JSON.parse(readFileSync(SANDBOX_DEPLOY_STATE_PATH, "utf8"))
+    pending.push(...Object.keys(pendingClaims))
+  }
+  // Throws on a file it cannot read rather than reading it as empty.
+  const bootstrap = await fileBootstrapClaimStore(dirname(SANDBOX_DEPLOY_STATE_PATH)).all()
+  pending.push(...bootstrap.map(({ address }) => `PasswordFPC bootstrap ${address}`))
+  if (pending.length) {
+    throw new Error(
+      `The deployer holds unfinished bridge claims (${pending.join(", ")}) from the source ` +
+        "rollup. Finish them first: " +
+        `pnpm deploy:contracts --version ${CONTRACT_SERVICE_VERSION}`,
+    )
+  }
+}
+
+/** Points resolver-service at B: its broadcaster, subsidy and executor, and a funded L2 account. */
+async function moveResolver(outputs: OxideSandboxOutputs, aztecNodeUrl: string): Promise<void> {
+  for (const [key, value] of Object.entries(resolverDeploymentEnv(outputs, aztecNodeUrl))) {
+    atomicWrite(RESOLVER_ENV_PATH, withDotenvValue(RESOLVER_ENV_PATH, key, value))
+  }
+  await ensureResolverL2AccountDeployed(aztecNodeUrl)
+  execFileSync(
+    "pnpm",
+    [
+      "oxide:sandbox:fund-resolver",
+      "--aztecNodeUrl",
+      aztecNodeUrl,
+      "--l1PrivateKey",
+      RESOLVER_FUNDER_KEY,
+    ],
+    { stdio: "inherit", cwd: SANDBOX_ENV_ROOT },
+  )
 }
 
 /** Kill the pre-roll relayer and start two detached: historic (completes withdrawals on A) + current (completes withdrawals on B). The resolver's SIPA watcher sweeps deposits. */
 function restartRelayers(
   registryUrl: string,
-  portals: { historic: string; current: string },
+  relayers: Record<"historic" | "current", { portal: string; nodeUrl: string }>,
 ): void {
   const logDir = env("SANDBOX_LOG_DIR", "/tmp/webwallet-sandbox-logs")
   mkdirSync(logDir, { recursive: true })
@@ -225,10 +334,11 @@ function restartRelayers(
   } catch {
     // nothing running
   }
-  for (const [name, manifest, portal] of [
-    ["historic", "sandbox.historic.json", portals.historic],
-    ["current", "sandbox.json", portals.current],
-  ]) {
+  for (const [name, manifest] of [
+    ["historic", "sandbox.historic.json"],
+    ["current", "sandbox.json"],
+  ] as const) {
+    const { portal, nodeUrl } = relayers[name]
     const log = openSync(resolve(logDir, `oxide-relayer.${name}.log`), "a")
     const child = spawn("./run.sh", [], {
       cwd: RELAYER_DIR,
@@ -238,6 +348,7 @@ function restartRelayers(
         ...process.env,
         OXIDE_ENV_REGISTRY_URL: `${registryUrl}/oxide/${manifest}`,
         OXIDE_PORTAL: portal,
+        AZTEC_NODE_URL: nodeUrl,
         OXIDE_RELAYER_MODES: "l1-operations",
       },
     })

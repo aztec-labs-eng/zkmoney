@@ -10,6 +10,7 @@ import {
   IconCircle,
   RowChevron,
   SettingsRow,
+  StatusBadge,
   type IconName,
 } from "@obsidion/web-ds"
 import { useConfigValue } from "@obsidion/front-core"
@@ -18,6 +19,9 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
+import { PasskeysModal } from "../PasskeysModal"
+import { useBackupRotation } from "../../features/backupPasskey/backupRotationStore"
+import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
@@ -28,6 +32,8 @@ import { useNonContactRequests } from "../../features/requests/useNonContactRequ
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
+import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
+import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -69,9 +75,20 @@ export function SettingsScreen() {
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
-    "feedback" | "bug" | "contracts" | "allowance" | "limits" | "endpoints" | "recover" | "config"
+    | "feedback"
+    | "bug"
+    | "contracts"
+    | "allowance"
+    | "limits"
+    | "endpoints"
+    | "recover"
+    | "config"
+    | "name"
+    | "passkeys"
   >()
+  const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
+  const backupRotation = useBackupRotation()
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
     allowance.refresh()
@@ -137,7 +154,30 @@ export function SettingsScreen() {
             trailing={
               <>
                 <Trailing>{identity ? `@${identity.handle}` : "—"}</Trailing>
-                <Icon name="lock" size={16} color="var(--text-secondary)" />
+                {tagChangeable ? (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__link"
+                    onClick={() => setModal("name")}
+                  >
+                    Change
+                  </button>
+                ) : (
+                  <Icon name="lock" size={16} color="var(--text-secondary)" />
+                )}
+              </>
+            }
+          />
+          <SettingsRow
+            icon="key"
+            label="Passkeys"
+            onClick={() => setModal("passkeys")}
+            trailing={
+              <>
+                {backupRotation && typeof backupRotation === "object" && (
+                  <StatusBadge label="Pending" badgeStyle="pending" />
+                )}
+                <RowChevron />
               </>
             }
           />
@@ -259,15 +299,39 @@ export function SettingsScreen() {
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
-      {modal === "allowance" && (
-        <WalletAboutLimitsSheet topic="sponsorship" onClose={() => setModal(undefined)} />
+      {modal === "passkeys" && (
+        <PasskeysModal
+          onClose={() => setModal(undefined)}
+          onAction={(action) => {
+            if (action === "sponsorship") setModal("allowance")
+            else if (action === "activity") {
+              setModal(undefined)
+              navigate("/activity")
+            } else {
+              setModal(undefined)
+              openMigrationDialog()
+            }
+          }}
+        />
       )}
-      {modal === "limits" && <WalletAboutLimitsSheet onClose={() => setModal(undefined)} />}
+      {modal === "allowance" && (
+        <WalletAboutLimitsSheet
+          topic="sponsorship"
+          capacity={false}
+          onClose={() => setModal(undefined)}
+        />
+      )}
+      {modal === "limits" && (
+        <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
+      )}
       {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
       )}
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
+      {modal === "name" && identity?.handle && (
+        <ChooseNameSheet tag={identity.handle} onClose={() => setModal(undefined)} />
+      )}
     </div>
   )
 }

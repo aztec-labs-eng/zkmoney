@@ -7,7 +7,7 @@ import {
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { rowTimestamp, usdAtomicFloor } from "../../ui/format"
+import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import type { ActivityEntry } from "../../ui/screens/useActivityEntries"
 import type { SavingsAccount } from "./AccountSwitcher"
 import { savingsEtaCopy } from "./savingsMoveTiming"
@@ -17,9 +17,20 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
   savings: { in: "From Main Account", out: "To Main Account" },
 }
 
-/** Whether the move has its outcome: claimed, recovered from its escrow, or a burn that failed. */
+/** A move an old version's record shows unfinished when that version closed. It can't finish here. */
+export const isStrandedSavingsMove = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+  !!move.retired && burn?.phase !== "failed" && !move.recovered && !move.deposit?.claimed
+
+/** The account a move's deposit lands in. */
+export const savingsMoveDestination = (move: SavingsMoveRecord): SavingsAccount =>
+  move.direction === "in" ? "savings" : "main"
+
+/** Whether the move has its outcome: claimed, recovered, a burn that failed, or stranded on an old version. */
 export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
-  !!move.deposit?.claimed || !!move.recovered || burn?.phase === "failed"
+  !!move.deposit?.claimed ||
+  !!move.recovered ||
+  burn?.phase === "failed" ||
+  isStrandedSavingsMove(move, burn)
 
 /**
  * One state from submit until the destination claims the deposit, like a deposit's row; nothing
@@ -32,12 +43,13 @@ export function savingsMoveStatus(
   if (burn?.phase === "failed") return "Failed"
   if (move.recovered) return "Recovered"
   if (move.deposit?.claimed) return undefined
+  if (isStrandedSavingsMove(move, burn)) return "Needs recovery"
   return savingsMoveLabel(move.direction)
 }
 
 /** Where a recovered move's funds went, for its row and its sheet. */
 export const recoveredTo = (move: SavingsMoveRecord): string | undefined =>
-  move.recovered && `Recovered to ${move.recovered.to.slice(0, 6)}…${move.recovered.to.slice(-4)}`
+  move.recovered && `Recovered to ${shortL1Addr(move.recovered.to)}`
 
 /**
  * The dollars a row shows for a move, as `perspective` sees it. A credit into Savings is what the

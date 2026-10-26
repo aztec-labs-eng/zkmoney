@@ -3,8 +3,7 @@
 # `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
-# A merge to next publishes staging; a dispatch republishes it. Production publishes through Deploy
-# zkMoney from a protected release tag.
+# Dispatch publishes staging. Production uses Deploy zkMoney from a release tag or code-only next dispatch.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
 # submodule, the Aztec toolchain for the statically-imported Noir artifacts, Foundry for the
@@ -19,27 +18,9 @@ name: CD — Web Wallet
 
 on:
   workflow_dispatch:
-  push:
-    branches: [next]
-    # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
-    # the tier mutex for a bundle that would be byte-identical.
-    paths:
-      - packages/web-wallet/**
-      - "packages/metrics-policy/**"
-      - packages/front-core/**
-      - packages/design-system/**
-      - packages/sdk/**
-      - packages/core/**
-      - packages/config-client/**
-      - packages/passkey-web/**
-      - packages/proving-progress/**
-      - packages/contracts/**
-      - pnpm-lock.yaml
-      - .github/workflows/deploy-web-wallet.yml
-      - .github/scripts/web-wallet-publish.sh
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
   AWS_REGION: eu-west-2
 
 permissions:
@@ -47,7 +28,7 @@ permissions:
   contents: read
 
 # Web-layer mutex shared with deploy-new-version's publish job: a wallet publish must never race
-# an `all deploy --web`. Backend rolls hold their own group, so a merge here never queues on one.
+# an `all deploy --web`. Backend rolls hold their own group.
 concurrency:
   group: deploy-web-staging
   cancel-in-progress: false
@@ -62,6 +43,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
@@ -69,9 +54,6 @@ jobs:
 
       # setup-pnpm's `corepack enable` symlinks into node's prefix; a tool-cache node leading PATH
       # keeps that writable on any runner.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
 
       - uses: ./.github/actions/setup-pnpm
 
@@ -114,7 +96,9 @@ jobs:
 
       # A poisoned artifact cache would otherwise surface downstream as a wrong-class-id bundle.
       - name: Assert codegen matches the commit
-        run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
+        run:
+          .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen"
+          packages/contracts/src/artifacts
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -138,13 +122,11 @@ jobs:
           V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
-          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
-                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
-                      V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL; do
+                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
@@ -156,14 +138,14 @@ jobs:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
 
       - uses: ./.github/actions/setup-pnpm
 
@@ -172,21 +154,33 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
 
-      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
-      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
-      - name: Install Foundry
-        run: .github/scripts/install-foundry.sh
+      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored oxide L1
+      # contracts and compiles the refund circuits; ubuntu-latest bakes neither Foundry nor Aztec.
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
 
       # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
       # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
       # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
       - name: Build @obsidion deps
+        env:
+          # A frozen-source migration proves with these; the wallet refuses a stub.
+          OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
+
+      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config.
       - name: Build web wallet
         env:
+          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           # The address source. Everything below it is an optional per-field override of what the
           # served document already carries, so an unset endpoint var is normal, not a gap.
@@ -194,6 +188,9 @@ jobs:
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          # The v5 archive node the migration reads anchor blocks from; its key is a separate secret.
+          VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
+          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
           # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on
@@ -204,17 +201,21 @@ jobs:
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_METRICS_ENVIRONMENT: staging
           VITE_APP_VERSION: ${{ github.sha }}
+          # Contract artifacts ship without their debug data (vite.config.ts).
+          STRIP_CONTRACT_DEBUG: "true"
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           # Optional kill switch: "true" builds with screening off even though the policy vars
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
+          # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
+          VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
+          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
+            ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Both tiers require campaign admission; the build checks the campaign RP.
-          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          # Both tiers require campaign admission.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
-          [ -n "$VITE_CAMPAIGN_URL" ] || { echo "::error::VITE_CAMPAIGN_URL is empty"; exit 1; }
           [ "$VITE_ADMISSION_GATE" = true ] || {
             echo "::error::VITE_ADMISSION_GATE must be true"
             exit 1
@@ -228,7 +229,6 @@ jobs:
           WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
-          WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1

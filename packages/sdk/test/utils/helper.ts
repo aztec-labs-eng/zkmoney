@@ -1,16 +1,16 @@
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Logger } from "@aztec/foundation/log"
-import { type Wallet } from "@aztec/aztec.js/wallet"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { type Account, BaseAccount, NO_FROM } from "@aztec/aztec.js/account"
-import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Logger } from "@aztec-labs/foundation/log"
+import { type Wallet } from "@aztec-labs/aztec.js/wallet"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { Contract, SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { type Account, BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
+import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
+import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
+import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import {
   ContractService,
   getSponsoredFPCInstance,
@@ -28,13 +28,13 @@ import {
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
-import { PXE } from "@aztec/pxe/server"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { PXE } from "@aztec-labs/pxe/server"
+import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TxHash } from "@aztec/stdlib/tx"
-import { waitForTx } from "@aztec/aztec.js/node"
+import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { TxHash } from "@aztec-labs/stdlib/tx"
+import { waitForTx } from "@aztec-labs/aztec.js/node"
 import { sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
 dotenv.config()
 
@@ -372,13 +372,11 @@ export async function advanceChain(
 /** Produces blocks the way the stack allows until an L1→L2 message is consumable. */
 export async function waitForBridgeMessage(
   node: AztecNode,
-  wallet: ObsidionWallet,
-  account: Account,
   messageHash: Fr,
   { timeoutSeconds = 120 }: { timeoutSeconds?: number } = {},
 ): Promise<void> {
   if (!sharedStack()) {
-    await waitForSandboxL1ToL2Message(wallet, account, messageHash, { timeoutSeconds })
+    await waitForSandboxL1ToL2Message(node, messageHash, { timeoutSeconds })
     return
   }
   const deadline = Date.now() + timeoutSeconds * 1000

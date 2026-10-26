@@ -41,30 +41,6 @@ variable "trusted_proxy_ip_set_arn" {
   default     = null
 }
 
-variable "forwarded_ip_proxy" {
-  description = "Trusted proxy source IP set and authenticated viewer-IP header."
-  type = object({
-    source_ip_set_arn = string
-    header_name       = string
-    host              = string
-    uri_regex         = string
-  })
-  default = null
-  validation {
-    condition = var.forwarded_ip_proxy == null ? true : (
-      length(var.forwarded_ip_proxy.source_ip_set_arn) > 0 &&
-      length(var.forwarded_ip_proxy.header_name) > 0 &&
-      var.forwarded_ip_proxy.header_name == lower(var.forwarded_ip_proxy.header_name) &&
-      can(regex("^[a-z0-9-]+$", var.forwarded_ip_proxy.header_name)) &&
-      length(var.forwarded_ip_proxy.host) > 0 &&
-      var.forwarded_ip_proxy.host == lower(var.forwarded_ip_proxy.host) &&
-      length(var.forwarded_ip_proxy.uri_regex) > 0 &&
-      length(var.forwarded_ip_proxy.uri_regex) <= 512
-    )
-    error_message = "forwarded_ip_proxy requires a source IP set ARN, lower-case header and host names, and a nonempty URI regex of at most 512 characters."
-  }
-}
-
 variable "managed_rule_overrides" {
   description = "Managed group name to rule names permanently forced to Count, including after count_mode is disabled."
   type        = map(list(string))
@@ -72,22 +48,32 @@ variable "managed_rule_overrides" {
 }
 
 variable "large_body_route" {
-  description = "The one route exempt from the CommonRuleSet 8 KiB body ceiling. Host is matched exactly, case-insensitively. Null keeps the ceiling everywhere."
+  description = "The one route exempt from the CommonRuleSet 8 KiB body ceiling. Set either an exact host or a host_regex matched against the lower-case host. Null keeps the ceiling everywhere."
   type = object({
-    host      = string
-    method    = string
-    uri_regex = string
+    host       = optional(string)
+    host_regex = optional(string)
+    method     = string
+    uri_regex  = string
   })
   default = null
   validation {
     condition = var.large_body_route == null ? true : (
-      length(var.large_body_route.host) > 0 &&
-      var.large_body_route.host == lower(var.large_body_route.host) &&
+      (var.large_body_route.host == null) != (var.large_body_route.host_regex == null) &&
+      (var.large_body_route.host == null ? true : (
+        length(var.large_body_route.host) > 0 &&
+        var.large_body_route.host == lower(var.large_body_route.host)
+      )) &&
+      (var.large_body_route.host_regex == null ? true : (
+        length(var.large_body_route.host_regex) > 0 &&
+        length(var.large_body_route.host_regex) <= 512 &&
+        can(regexall(var.large_body_route.host_regex, ""))
+      )) &&
       can(regex("^[A-Z]+$", var.large_body_route.method)) &&
       length(var.large_body_route.uri_regex) > 0 &&
-      length(var.large_body_route.uri_regex) <= 512
+      length(var.large_body_route.uri_regex) <= 512 &&
+      can(regexall(var.large_body_route.uri_regex, ""))
     )
-    error_message = "large_body_route requires a lower-case host, an upper-case method and a nonempty URI regex of at most 512 characters."
+    error_message = "large_body_route requires exactly one lower-case host or nonempty host_regex, an upper-case method and a nonempty URI regex. Regexes must be valid and at most 512 characters."
   }
 }
 

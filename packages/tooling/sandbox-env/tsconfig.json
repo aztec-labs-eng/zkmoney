@@ -1,7 +1,7 @@
 {
   // Typecheck only: the scripts run from source through tsx. deploySandboxOxide.ts and the scripts
-  // that import it stay out: it carries type errors and imports @oxide/noir-contracts.js output
-  // that only the sandbox bring-up generates.
+  // that import it stay out: it imports @oxide/noir-contracts.js output that only the sandbox
+  // bring-up generates.
   "compilerOptions": {
     "lib": ["ESNext", "DOM"],
     "target": "ESNext",
@@ -20,7 +20,7 @@
     "scripts/deployContracts.ts",
     "scripts/executeSandboxSwapEscrow.ts",
     "scripts/fundSandboxOxideDeposit.ts",
-    "scripts/pinGenerationsSandbox.ts",
+    "scripts/freezeSandboxPortal.ts",
     "scripts/registerSandboxEnclave.ts",
     "scripts/transferAnvil.ts",
     "scripts/updateRegistryRecordSandbox.ts"

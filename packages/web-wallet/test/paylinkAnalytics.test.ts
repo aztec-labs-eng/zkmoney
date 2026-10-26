@@ -9,7 +9,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Buffer } from "buffer"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   amountBucket,
   ANALYTICS_CONSENT_COPY,
@@ -209,6 +209,13 @@ describe("consent disclosure copy", () => {
       expect(copy).toMatch(/range/i)
       expect(copy).toMatch(/exact amounts/i)
       expect(copy).not.toMatch(/never addresses, tags, amounts/i)
+    }
+  })
+
+  it("names the signup counts as always on, outside the opt-in", () => {
+    for (const copy of [ANALYTICS_CONSENT_COPY, ANALYTICS_SETTINGS_COPY]) {
+      expect(copy).toMatch(/signup steps are always counted/i)
+      expect(copy).not.toMatch(/onboarding progress/i)
     }
   })
 })

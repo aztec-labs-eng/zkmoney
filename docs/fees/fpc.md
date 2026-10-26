@@ -119,39 +119,21 @@ funds and no prior tx. See
 
 ### 1.4 The registration gate
 
-The open rail's gate is the NameClaim gate's structure over a different L1 fact. `NamePortal.notify`
-reads the `NameRegistry`'s `nameOf` and sends an L1→L2 message attesting that an L1 OxideAccount
-holds a name. That message names **no L2 address**, so consuming one admits nobody by itself; the
-gate derives the same OxideAccount from a bootstrap key by CREATE2, consumes the message for it, and
-then requires that key's signature over the L2 address being subscribed. Deriving the owner rather
-than taking it is what stops a caller pointing the content at somebody else's registration; the
-binding signature is what stops an observer of the (public) message subscribing an address of their
-own. The identity the receipt reports is the OxideAccount, so a holder's allowance is one
-subscription per rail however many L2 addresses they point it at.
+`NamePortal.notify` verifies that the registered OxideAccount belongs to its configured factory. The portal sends the account's bootstrap address and registered name to ClaimFPC.
 
-`config.name_portal_address` is the only sender the gate accepts — the content is public and
-`notify` is permissionless, so any other L1 address could emit the same bytes, and pinning the
-sender is the whole difference between that and the registry's own state.
+The gate proves two things, and emits nothing either one could be matched by:
 
-The message layout is
-`abi.encodeWithSignature("name_ownership_verified(address,bytes32)", owner, nameHash)`,
-sha256-compressed to a field, with the published zero secret. Noir and TypeScript pin the same
-cross-language vector.
+- **The prover holds the bootstrap key.** It verifies, with the ECDSA blackbox, a signature made with nonce 1: `r = x(G)`, `s = z + r·k mod n`, over a fixed `z`. That passes exactly when `k` is the key or `-2z/r - key`, and the gate also requires low `s`, which leaves exactly one `k` per key. The subscription identity is a hash of `k`, so it is private and one per key. `k` reveals the key, so it never leaves the prover.
+- **The portal's message exists.** The gate recomputes the message for the key's address and the name and checks it against the L1→L2 tree root, without consuming it. Consuming it would emit a nullifier anyone can compute, because the message secret is a published constant.
 
-**The message is not the limiter.** `notify` is permissionless and repeatable, and an Inbox leaf
-commits its own index, so a second `notify` for the same owner mints a second consumable message.
-The rail's one-subscription-per-identity nullifier is what bounds admission. That repeatability is
-also load-bearing: it is how the rail re-opens after an FPC roll or a rollup migration, and how an
-already-registered account is back-filled.
+`config.name_portal_address` selects the accepted sender. The message content is `sha256ToField(abi.encodePacked(bootstrap, nameHash))`. Noir and TypeScript pin the same 52-byte input and expected hash, and the same key-proof fixtures.
 
-Every witness except the binding signature is public — the leaf index comes from the Inbox's
-`MessageSent` logs, the spending secret is a published constant, and the owner and name are read
-from L1 — and the signature re-derives from the master secret. So a wallet restored from the master
-secret alone rebuilds the whole set by scanning, and the gate needs no account call at all: a
-subscribe on this rail carries `authorize_intents` only when the operation it dispatches needs the
-account's intent authorization. See
-[`_gate_registration`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L319),
-[`name_ownership_content_hash`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/registration.nr#L14),
+**The message is not the limiter.** `notify` is permissionless and repeatable, and the gate never uses a message up. The rail's one-subscription-per-identity nullifier is what bounds admission, so one key gets one subscription per rail. That is also how the rail re-opens after an FPC roll or a rollup migration, and how an already-registered account is back-filled.
+
+The key derives from the master secret, the leaf index comes from the Inbox's `MessageSent` logs, and the name is read from L1. So a wallet restored from the master secret alone rebuilds the whole set by scanning, and the gate needs no account call at all: a subscribe on this rail carries `authorize_intents` only when the operation it dispatches needs the account's intent authorization. See
+[`_gate_registration`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr),
+[`bootstrap_key.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/bootstrap_key.nr),
+[`bootstrapKeyWitness.ts`](../../packages/sdk/src/feePaymentMethod/bootstrapKeyWitness.ts),
 and [`findRegistrationMessage`](../../packages/sdk/src/services/registrationMessage.ts).
 
 The sdk's sandbox suite covers the gate without a deployed portal: it sends the message itself from
@@ -255,7 +237,7 @@ tests are in
 
 ### 1.9 Subscription-gated SIPA self-broadcast
 
-ClaimFPC contains no SIPA code. A self-broadcast is a batch of plain whitelisted calls: the token's `notify_sipa_recipient`, which delivers the private `SIPA` event to the recipient, and one Broadcaster `broadcast_l1_operation_*` per funding token, each carrying that token's deploy-and-sweep L1 operation for the relayer. Both functions are permissionless (no msg_sender gate, no authwit, no nullifier), so their per-call leaves are `BY_ADDRESS` entries on the token and the Broadcaster, like the token's `transfer`, and need no class witness and no signature; the ClaimFPC entrypoint only pays. A first web receive rides `subscribe` with these calls as its dispatched batch — the account itself makes no call, since nothing in the batch needs its authorization; later broadcasts use `sponsor`. The web implementation is in [`sipaGateway.ts`](../../packages/web-wallet/src/features/deposit/sipaGateway.ts); the calls come from the sdk's [`buildSipaSweepBroadcasts`](../../packages/sdk/src/services/sipaIntents.ts) through the ordinary typed contract-call path. The wallet may show an address before this batch can be sponsored: while a registration is still reaching the rollup the `registered` rail cannot bill the account, and the address derives from the account alone, so the deposit screen hands it out and the SIPA sync loop sends the broadcast once the rail admits the account.
+ClaimFPC contains no SIPA code. A self-broadcast is a batch of plain whitelisted calls: the pinned token's `notify_sipa_recipient`, which delivers the private `SIPA` event to the recipient, and the Broadcaster's `broadcast_l1_operation_*` calls carrying one deploy-and-sweep L1 operation per token the forwarding table accepts, two per `broadcast_l1_operation_pair_2k` call where both fit the 2k tier. Both functions are permissionless (no msg_sender gate, no authwit, no nullifier), so their per-call leaves are `BY_ADDRESS` entries on the token and the Broadcaster, like the token's `transfer`, and need no class witness and no signature; the ClaimFPC entrypoint only pays. A first web receive rides `subscribe` with these calls as its dispatched batch — the account itself makes no call, since nothing in the batch needs its authorization; later broadcasts use `sponsor`. The web implementation is in [`sipaGateway.ts`](../../packages/web-wallet/src/features/deposit/sipaGateway.ts); the calls come from the sdk's [`buildSipaSweepBroadcasts`](../../packages/sdk/src/services/sipaIntents.ts) through the ordinary typed contract-call path. The wallet may show an address before this batch can be sponsored: while a registration is still reaching the rollup the `registered` rail cannot bill the account, and the address derives from the account alone, so the deposit screen hands it out and the SIPA sync loop sends the broadcast once the rail admits the account.
 
 `notify_sipa_recipient` is a fixed private shape (the event's commitment, which aztec-nr pushes as a nullifier, and one delivery log), priced exactly (`sipaNotifyEffects`). An L1-operation broadcast enqueues a public call, so a tx carrying one pays the per-tx public overhead and every side effect at the AVM's prices. Every per-call entry therefore prices its own call's side effects at AVM rates, whatever else rides the batch, and a call that enqueues public calls also carries the public surcharge: the public overhead over the private one, AVM startup, the call's execution gas, and the AVM rates on the base's and the gate's effects (`publicCallSurcharge`). A broadcast emits nothing privately, so each committed tier (`broadcast_l1_operation_2k`, `_4k`, `_pair_2k`) is its surcharge alone, read off its measured lone broadcast (`sponsor[broadcaster.broadcast_l1_operation_2k]` and its siblings). `publish_da` runs once per TEE-op batch, so its capsule ceiling is its own entry rather than part of each spend. Entries also budget one tagging handshake (a registry note, its delivery log and an announcement log) per delivery to an address the sending wallet holds no keys for: PXE's default tagging strategy opens one for any such pair without a handshake yet. zk.money registers paylink escrows as wallet accounts, so only a transfer's recipient, a gift's recipient and a new escrow's constrained PaylinkNote count. The first-deposit shape (registration gate, notify and broadcast in one tx, `subscribe[registration,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]`) must reproduce its measured row exactly from the lone broadcast's execution gas — see `firstDepositTxGas` in [`claimFpcGasModel.ts`](../../packages/sdk/src/feePaymentMethod/claimFpcGasModel.ts) and the rows `claimFpcSipaBroadcast.sandbox.test.ts` records.
 
@@ -303,7 +285,8 @@ consumer: the creator's batch gifts a use to the escrow, and a link holder with 
 or registration later spends it on `claim_to_l1` with the escrow as `user`. The same note pays an L2
 `claim` into a fresh account: the escrow stays the `user`, and the batch carries the recipient's own
 `authorize_intents` beside the claim, since `user` only names whose note pays and the
-account call is bound to nothing else. See
+account call is bound to nothing else. A golden ticket's `claim_with_withdrawal` needs no account
+call at all: the escrow burns the registration slice and pays the rest in one call. See
 [`gift_voucher`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr),
 [the rail spec](../../packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts#L130), and the voucher cases in
 [`claimFpc/voucher.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/voucher.sandbox.test.ts).
@@ -361,7 +344,7 @@ as a production fallback. See
 | ClaimFPC fixed depth-6/64-leaf policy                                                                                                                           | [`claim_fpc/src/config.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L10), [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L22) | [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts)                                                                                              |
 | Subscription-gated SIPA self-broadcast is `BY_ADDRESS` calls to the token's `notify_sipa_recipient` and the Broadcaster's L1-operation tiers, consuming one quota use | [`claimFpcConfig.ts`](../../packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts#L376)                                                                                                                             | [`claimFpcSipaBroadcast.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.sandbox.test.ts)                                            |
 | The `registration-broadcast` rail is bounded by its allowance, not its call set: `BY_ANY`, one use, no refill                                                   | [`claimFpcConfig.ts`](../../packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts#L130)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/tooling/l2-contracts-deployer/test/claimFpcPerCallPolicy.test.ts)                                                                                             |
-| The open rail admits only a NamePortal message about an OxideAccount the caller's bootstrap key derives, and only with that key's signature over the L2 address | [`registration.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/registration.nr#L14), [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L332)          | [`claimFpc/registrationRail.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/registrationRail.sandbox.test.ts), [`registrationMessage.test.ts`](../../packages/sdk/test/services/registrationMessage.test.ts)                        |
+| The open rail admits only a prover of a bootstrap key whose NamePortal message exists, once per key, and emits nothing public data can match | [`registration.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/registration.nr#L14), [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L332)          | [`claimFpc/registrationRail.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/registrationRail.sandbox.test.ts), [`registrationMessage.test.ts`](../../packages/sdk/test/services/registrationMessage.test.ts)                        |
 | A subscription survives a lost device: the witness is public L1 data and the note re-syncs from chain                                                           | [`registrationMessage.ts`](../../packages/sdk/src/services/registrationMessage.ts)                                                                                                                   | [`claimFpc/registrationRail.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/registrationRail.sandbox.test.ts)                                                                                                                       |
 | A gift moves exactly one use: the gifter's note loses it, the recipient's single-use note gains it, and the target rail never refills                           | [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr)                                                                                                                     | [`claimFpc/registrationRail.sandbox.test.ts`](../../packages/sdk/test/fpc/claimFpc/registrationRail.sandbox.test.ts)                                                                                                                       |
 | The voucher rail carries the open rail's own policy, never refills and is never subscribed; every open policy commits the gift leaf at the caps                 | [`claimFpcConfig.ts`](../../packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts#L130)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/tooling/l2-contracts-deployer/test/claimFpcPerCallPolicy.test.ts)                                                                                             |

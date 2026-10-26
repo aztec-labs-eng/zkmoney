@@ -64,6 +64,12 @@ function deps(over: Record<string, unknown> = {}) {
   } as never
 }
 
+/** A multicall that answers every SIPA's token balance with `balance`, and no ETH. */
+const balancesOf = (balance: bigint) =>
+  vi.fn(async ({ contracts }: { contracts: { functionName: string }[] }) =>
+    contracts.map((c) => ({ status: "success", result: c.functionName === "balanceOf" ? balance : 0n })),
+  )
+
 describe("probeHistoricResiduals", () => {
   it("reports a balance residual from the pinned historic token service", async () => {
     createMock.mockResolvedValueOnce({ getBalance: async () => 5n })
@@ -72,6 +78,106 @@ describe("probeHistoricResiduals", () => {
     expect(summary!.hasResiduals).toBe(true)
     // Pinned by explicit address — third arg is the historic l2Token.
     expect(createMock.mock.calls[0]![2].toString()).toBe(HISTORIC_L2_TOKEN)
+  })
+
+  it("reports a frozen portal's refundable notes instead of its token balance", async () => {
+    createMock.mockClear()
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        frozenSource: async () => ({
+          notes: 7n,
+          links: 0n,
+          deposits: 0,
+          waiting: 0,
+          waitingAmount: 0n,
+        }),
+      }),
+    )
+    expect(summary).toMatchObject({
+      balance: 7n,
+      frozen: true,
+      incomplete: false,
+      hasResiduals: true,
+    })
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
+  it("keeps a frozen scan with unverified Savings moves complete, without residuals", async () => {
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        frozenSource: async () => ({
+          notes: 0n,
+          links: 0n,
+          deposits: 0,
+          waiting: 0,
+          waitingAmount: 0n,
+          unverifiedMoves: 1,
+        }),
+      }),
+    )
+    expect(summary).toMatchObject({
+      frozen: true,
+      incomplete: false,
+      hasResiduals: false,
+      unverifiedMoves: 1,
+    })
+  })
+
+  it("reads the token balance while the portal is live", async () => {
+    createMock.mockResolvedValueOnce({ getBalance: async () => 5n })
+    const [summary] = await probeHistoricResiduals(deps({ frozenSource: async () => undefined }))
+    expect(summary).toMatchObject({ balance: 5n, frozen: false })
+  })
+
+  it("finds a frozen source holding only an open link, and starts no reclaim for its rows", async () => {
+    createMock.mockClear()
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        frozenSource: async () => ({
+          notes: 0n,
+          links: 20n,
+          deposits: 0,
+          waiting: 0,
+          waitingAmount: 0n,
+        }),
+        rows: [
+          payRow({ txHash: "0xa", tokenAddress: HISTORIC_L2_TOKEN }),
+          // Legacy, pre-roll: attributed by its timestamp.
+          payRow({ txHash: "0xb", untilClaimable: 2e9 }),
+          payRow({ txHash: "0xc", tokenAddress: "0x" + "02".repeat(32) }),
+        ],
+      }),
+    )
+    expect(summary).toMatchObject({
+      balance: 20n,
+      frozen: true,
+      paylinkEscrows: 0,
+      lockedPaylinks: [],
+      paylinkCandidates: [],
+      hasResiduals: true,
+    })
+    expect(summary!.frozenLinks.map((row) => row.txHash)).toEqual(["0xa", "0xb"])
+  })
+
+  it("holds back the reclaims of a source whose frozen read failed", async () => {
+    createMock.mockClear()
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        frozenSource: async () => Promise.reject(new Error("database held")),
+        rows: [payRow({ txHash: "0xa", tokenAddress: HISTORIC_L2_TOKEN })],
+      }),
+    )
+    expect(summary).toMatchObject({ incomplete: true, paylinkEscrows: 0, paylinkCandidates: [] })
+    expect(summary!.frozenLinks.map((row) => row.txHash)).toEqual(["0xa"])
+  })
+
+  it("marks a failed frozen-source read incomplete instead of empty", async () => {
+    createMock.mockClear()
+    const [summary] = await probeHistoricResiduals(
+      deps({ frozenSource: async () => Promise.reject(new Error("node down")) }),
+    )
+    expect(summary).toMatchObject({ balance: 0n, incomplete: true, hasResiduals: false })
+    expect(createMock).not.toHaveBeenCalled()
   })
 
   it("attributes paylink rows by tokenAddress, with timestamp fallback for legacy rows", async () => {
@@ -88,11 +194,12 @@ describe("probeHistoricResiduals", () => {
     expect(summary!.hasResiduals).toBe(true)
   })
 
-  it("a failing balance probe never hides the paylink residuals", async () => {
+  it("reads a failing balance probe as incomplete, never hiding the paylink residuals", async () => {
     createMock.mockRejectedValue(new Error("pxe down"))
     const rows = [payRow({ tokenAddress: HISTORIC_L2_TOKEN })]
     const [summary] = await probeHistoricResiduals(deps({ rows }))
     expect(summary!.balance).toBe(0n)
+    expect(summary!.incomplete).toBe(true)
     expect(summary!.paylinkEscrows).toBe(1)
     expect(summary!.hasResiduals).toBe(true)
   })
@@ -103,7 +210,7 @@ describe("probeHistoricResiduals", () => {
     const getContractEvents = vi.fn(async () => [])
     const [summary] = await probeHistoricResiduals(
       deps({
-        publicClient: { getContractEvents } as never,
+        publicClient: { getContractEvents, multicall: balancesOf(55n) } as never,
         sipaDiscovery: {
           scanRange: async () => ({ fromBlock: 10n, toBlock: 20n }),
           sources: async () => [
@@ -111,26 +218,38 @@ describe("probeHistoricResiduals", () => {
               sipaAddress,
               recipientL2Address: account.getAddress().toString(),
               messageSecret: "0x01",
-              origin: "sipa-event",
+              recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          balance: async () => 55n,
-          claimed: async () => false,
+          consumed: async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => false),
         },
       }),
     )
 
-    expect(summary).toMatchObject({ sweptDeposits: 0, inTransitDeposits: 1, hasResiduals: true })
+    expect(summary).toMatchObject({
+      sweptDeposits: 0,
+      inTransitDeposits: 1,
+      inTransitAmount: 55n,
+      hasResiduals: true,
+    })
     expect(getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({ fromBlock: 10n, toBlock: 20n }),
     )
   })
 
-  it("reports an incomplete probe when the SIPA scan fails without counting it as a residual", async () => {
-    createMock.mockResolvedValue({ getBalance: async () => 0n })
+  it("counts a frozen portal's refundable deposits without the L2 claim check", async () => {
+    const consumed = vi.fn(async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => true))
+    const frozenSource = vi.fn(async (_tuple: unknown, descriptors: () => Promise<unknown[]>) => ({
+      notes: 0n,
+      links: 0n,
+      deposits: (await descriptors()).length + 2,
+      waiting: 1,
+      waitingAmount: 9n,
+    }))
     const [summary] = await probeHistoricResiduals(
       deps({
-        publicClient: { getContractEvents: async () => Promise.reject(new Error("429")) } as never,
+        publicClient: { getContractEvents: async () => [], multicall: balancesOf(55n) } as never,
+        frozenSource,
         sipaDiscovery: {
           scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
           sources: async () => [
@@ -138,11 +257,60 @@ describe("probeHistoricResiduals", () => {
               sipaAddress: "0x" + "77".repeat(20),
               recipientL2Address: account.getAddress().toString(),
               messageSecret: "0x01",
-              origin: "sipa-event",
+              recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          balance: async () => 0n,
-          claimed: async () => false,
+          consumed,
+        },
+      }),
+    )
+    expect(summary).toMatchObject({
+      frozen: true,
+      sweptDeposits: 2,
+      inTransitDeposits: 1,
+      inTransitAmount: 55n,
+      waitingDeposits: 1,
+      waitingAmount: 9n,
+      incomplete: false,
+      hasResiduals: true,
+    })
+    expect(consumed).not.toHaveBeenCalled()
+  })
+
+  it("keeps a source whose only funds wait on L1 finality as a residual", async () => {
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        frozenSource: async () => ({
+          notes: 0n,
+          links: 0n,
+          deposits: 0,
+          waiting: 1,
+          waitingAmount: 9n,
+        }),
+      }),
+    )
+    expect(summary).toMatchObject({ frozen: true, waitingDeposits: 1, hasResiduals: true })
+  })
+
+  it("reports an incomplete probe when the SIPA scan fails without counting it as a residual", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        publicClient: {
+          getContractEvents: async () => Promise.reject(new Error("429")),
+          multicall: balancesOf(0n),
+        } as never,
+        sipaDiscovery: {
+          scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
+          sources: async () => [
+            {
+              sipaAddress: "0x" + "77".repeat(20),
+              recipientL2Address: account.getAddress().toString(),
+              messageSecret: "0x01",
+              recipientCommitment: "0x" + "0c".repeat(32),
+            },
+          ],
+          consumed: async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => false),
         },
       }),
     )

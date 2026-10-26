@@ -10,6 +10,7 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
+import { interceptEvents } from "../support/telemetry"
 
 // The real-components onboarding flow (test plan §1 exit criterion, first half):
 // passkey (PRF) → MSK → L2 account → NameClaim through account-service → the revealed
@@ -39,10 +40,22 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // user handle carries names the claim (the chain stores only its hash), so the sign-in
   // lands home with nothing typed.
   await wipeBrowserData(context, page)
+  // The wipe took the consent answer with the records, and the sign-in below has to report: the
+  // answer alone is seeded back, so the recovery still starts from nothing.
+  await page.addInitScript(() => {
+    window.__zkmWalletSeed = {
+      ...window.__zkmWalletSeed,
+      "obsidion.obsidion_config:analyticsConsent": "true",
+    }
+  })
+  const posted: Record<string, unknown>[] = []
+  await interceptEvents(page, (method, body) => {
+    if (method === "POST") posted.push(body as Record<string, unknown>)
+  })
   // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
   // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
   await page.goto("/")
-  await expect(page.getByTestId("unlock-access")).toBeVisible({
+  await expect(page.getByTestId("create-wallet")).toBeVisible({
     timeout: 180_000,
   })
   await expect(page).toHaveURL(/\/claim$/)
@@ -55,4 +68,18 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // A registered account costs the passkey exactly one signature to sign in.
   expect((await assertionCount(authenticator)) - signedBefore).toBe(1)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
+  // The passkey the e2e build made under suppressed steering claims no context, and the sign-in's
+  // row says so.
+  const signIn = () =>
+    posted.find((e) => {
+      const props = (e.props ?? {}) as Record<string, unknown>
+      return (
+        e.event === "passkey_ceremony" &&
+        e.platform === "web" &&
+        props.flow === "enter" &&
+        props.ceremony === "sign_in"
+      )
+    })
+  await expect.poll(signIn).toBeTruthy()
+  expect(signIn()).toMatchObject({ props: { outcome: "succeeded", made_on: "unknown" } })
 })

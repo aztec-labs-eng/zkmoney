@@ -10,13 +10,12 @@ Step-by-step diagrams of what crosses a network boundary when a user does someth
 | --- | --- | --- |
 | [Wallet boot](#wallet-boot) | A user opens the wallet | Config store, Oxide manifest, Aztec node |
 | [Claim a name](#claim-a-name) | A user picks a `@name` | account-service, Oxide registration contracts |
-| [Campaign name check](#campaign-name-check) | A visitor checks a name on the campaign site | Campaign API, account-service |
 | [Metrics and error reports](#metrics-and-error-reports) | The wallet sends an event or a crash report | svc proxy, zkmoney-api, PostHog |
 | [Address screening](#address-screening) | A user withdraws to an L1 address | svc proxy, Predicate |
 | [Deposit](#deposit) | Someone sends tokens to a user on L1 | Oxide resolver and relayer, Aztec |
 | [Withdrawal](#withdrawal) | A user moves funds back to L1 | Aztec, Oxide enclave and relayer |
 | [JWK refresh](#jwk-refresh) | Every hour, on the hour | oidc-jwk-cron, Aztec node |
-| [Tag link](#tag-link) | Someone opens `alice.zk.money` | Tag redirect, campaign invite API |
+| [Tag link](#tag-link) | Someone opens `alice.zk.money` | Tag redirect, wallet pay page |
 
 `zone` below means the tier's DNS zone (`zk.money` on prod).
 
@@ -73,33 +72,6 @@ sequenceDiagram
 - On dev the domain-owner key is a raw SSM secret, not KMS.
 - `FREEZE=true` in SSM makes every mutating route return 503. See [account-service runbook](../../iac/docs/services.md#account-service).
 - Detail: [`packages/backend/account-service/README.md`](../../packages/backend/account-service/README.md), [Golden ticket](../paylink/golden-ticket.md).
-
-## Campaign name check
-
-The campaign site never calls account-service from the browser. Its API calls it server-side, through a NAT with a fixed IP that the backend WAF trusts for forwarded viewer addresses.
-
-```mermaid
-sequenceDiagram
-  participant V as Visitor
-  participant S as launch.zone CloudFront
-  participant G as API Gateway and authorizer
-  participant L as Campaign API Lambda
-  participant A as account.zone
-  participant DB as Campaign RDS
-
-  V->>S: GET /api/registration/available
-  Note over S: Viewer function adds the origin stamp and x-campaign-viewer-ip
-  S->>G: Forward to api.launch.zone
-  G->>G: Authorizer checks the origin stamp
-  G->>L: Invoke
-  L->>A: GET /domain/available with proxy token and x-obsidion-viewer-ip
-  Note over A: WAF rate-limits per forwarded viewer IP for the campaign NAT only
-  A-->>L: Available or taken
-  L->>DB: Record and rate-limit
-  L-->>V: Result
-```
-
-Detail: [`iac/launch-campaign/README.md`](../../iac/launch-campaign/README.md).
 
 ## Metrics and error reports
 
@@ -162,7 +134,7 @@ sequenceDiagram
   S->>N: Publish the SIPA event and sweep operation
   X->>N: Read the sweep operation
   X->>L1: Deploy and sweep the SIPA into the Portal
-  L1-->>N: L1 to L2 message settles
+  L1-->>N: An L2 block takes in the L1 to L2 message
   U->>N: Detect the SIPA event and simulate store_deposit
   Note over U: Balance shows. The deposit is consumed by a later spend
 ```
@@ -171,18 +143,26 @@ Detail: [SIPA deposits](../bridge/sipa-deposits.md).
 
 ## Withdrawal
 
-A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; anyone can if it does not.
+A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; the owner can, from the burn's recovery events, if it does not.
+
+The wallet starts from the token's L2 address. The manifest only says which tokens exist: the bridge that lists the token names the Portal its immutables are read from. Those immutables give the Portal, the `TeeRegistry`, the portal domain, the name, the symbol and the decimals, and every token call checks the address commits to them. One enclave fleet serves every token of a deployment; the wallet keeps one signer per portal domain and seals each request to that domain.
 
 ```mermaid
 sequenceDiagram
   participant U as Wallet
+  participant O as Oxide manifest
+  participant L1 as Ethereum L1 Portal
+  participant E as Oxide enclave
   participant N as Aztec L2
   participant X as Oxide relayer
-  participant E as Oxide enclave
-  participant L1 as Ethereum L1 Portal
 
-  U->>N: One private tx with the burn and the release broadcast
-  X->>N: Read the release operation
+  U->>O: Which bridge lists this token?
+  O-->>U: Its Portal and the deployment's fleet URL
+  U->>L1: Read the token's immutables off the Portal
+  U->>E: Pin an enclave registered on the immutables' TeeRegistry
+  U->>E: Sign the burn, sealed to the token's portal domain
+  U->>N: One private tx with the burn and its finalization request
+  X->>N: Read the finalization request
   Note over X: Wait until the checkpoint is proven and the message is in the Outbox
   X->>E: Get the enclave co-signature over the proven release
   X->>L1: OxidePortal.withdraw
@@ -226,12 +206,12 @@ Prod only. A single-label host that has no record of its own lands on the tag re
 sequenceDiagram
   participant V as Visitor
   participant T as CloudFront star.zk.money
-  participant I as invite.zk.money
-  participant A as Campaign API
+  participant W as wallet.zk.money
 
-  V->>T: GET alice.zk.money/
-  T-->>V: 302 to invite.zk.money/@alice
-  V->>I: GET /@alice
-  I->>A: GET /invite/@alice with origin stamp
-  A-->>V: Invite page and preview card, or redirect to the launch site
+  V->>T: GET alice.zk.money
+  T-->>V: 302 to wallet.zk.money/pay/alice
+  V->>W: GET /pay/alice
+  W-->>V: Pay page
 ```
+
+A host that is not a tag shape goes to the wallet root. Zone hostnames are reserved tags, so no tag is shadowed by a record of its own.

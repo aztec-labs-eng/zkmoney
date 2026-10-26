@@ -1,5 +1,6 @@
 import type { IStorageAdapter, StorageLock } from "./adapter.js"
 import { REQUEST_STORAGE_KEY } from "./storage-constants.js"
+import type { SipaLinkPreimage } from "../paymentRequest/requestInlineCodec.js"
 
 export type RequestDirection = "outgoing" | "incoming"
 
@@ -47,6 +48,9 @@ export interface PaymentRequest {
   requesterAddress?: string
   /** Self-broadcast L1 SIPA at mint time — rebuilt into the share URL. */
   sipaAddress?: string
+  sipaPreimage?: SipaLinkPreimage
+  /** When the requester last sent the payer a reminder (epoch ms). */
+  remindedAt?: number
 }
 
 interface StoredShape {
@@ -202,6 +206,20 @@ export class RequestStorage {
         return { applied: false }
       }
       all[idx] = { ...row, status: "pending" }
+      await this.write(all)
+      return { applied: true }
+    })
+  }
+
+  /** Records a delivered reminder on a pending outgoing request. */
+  async markReminded(id: string, at: number): Promise<{ applied: boolean }> {
+    return this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      if (idx < 0 || all[idx].direction !== "outgoing" || all[idx].status !== "pending") {
+        return { applied: false }
+      }
+      all[idx] = { ...all[idx], remindedAt: at }
       await this.write(all)
       return { applied: true }
     })

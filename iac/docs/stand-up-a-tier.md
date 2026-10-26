@@ -20,8 +20,6 @@ flowchart LR
   s8 --> s9["9. Smoke test"]
 ```
 
-The launch campaign has its own root and runbook: [Launch campaign](launch-campaign.md). Bring the campaign up before the staging or prod app tier: the app tier's WAF looks up the campaign VPC's NAT gateway at plan time and fails without it.
-
 ## Per-tier values
 
 | | dev | staging | prod |
@@ -79,12 +77,11 @@ In the repository settings, create the environment from the table above and set:
 | Variable | `WEB_WALLET_CONFIG_PROFILE_URL` | `https://cdn.<zone>/profiles/v5/current.json` |
 | Variable | `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID` | `<env>-v5` |
 | Variable | `WEB_WALLET_ACCOUNT_SERVICE_URL` | `https://account.<zone>` |
-| Variable | `WEB_WALLET_CAMPAIGN_URL` | `https://launch.<zone>` |
 | Variable | `WEB_WALLET_ADMISSION_GATE` | `true` |
 | Variable | `WEB_WALLET_GOOGLE_CLIENT_ID`, `WEB_WALLET_PREDICATE_VERIFICATION_HASH`, `WEB_WALLET_PREDICATE_CHAIN` | Tier values. Mainnet refuses to build without Predicate |
-| Secret | `WEB_WALLET_NODE_URL`, `WEB_WALLET_NODE_API_KEY`, `WEB_WALLET_L1_RPC_URL` | Endpoints baked into the wallet build |
+| Secret | `WEB_WALLET_NODE_URL`, `WEB_WALLET_NODE_API_KEY`, `WEB_WALLET_V5_ARCHIVE_NODE_URL`, `WEB_WALLET_L1_RPC_URL` | Endpoints baked into the wallet build; the archive node is where the migration reads the retired v5 rollup |
 
-Set the environment's deployment branch policy: `dev` allows the branches you deploy from; `staging` allows `next`; `production` admits only protected `v*` tags. Prod releases also need the `release-production` environment with required reviewers and the deployer GitHub App's secrets, `DEPLOYER_APP_ID` and `DEPLOYER_APP_PRIVATE_KEY`. `Release Prod` uses that app to push the protected `v*` tag.
+Set the environment's deployment branch policy: `dev` allows the branches you deploy from; `staging` allows `next` and `v6` branches plus `rc-*` tags; `production` admits protected `v*` tags and `next` for code-only dispatches. Prod releases also need the `release-production` environment with required reviewers and the deployer GitHub App's secrets, `DEPLOYER_APP_ID` and `DEPLOYER_APP_PRIVATE_KEY`. `Release Prod` uses that app to push the protected `v*` tag.
 
 ## 4. Seed the secrets
 
@@ -170,7 +167,7 @@ For prod, check out the commit you will release, then run the same layers with `
 pnpm i && pnpm build-contracts && pnpm codegen
 export MANIFEST_AZTEC_VERSION=v5 PAYLINK_DOMAIN=<value> \
   OXIDE_MANIFEST_URL=<value> OXIDE_PORTAL=<value>     # same values as the production environment
-AWS_PROFILE=zkmoney-prod scripts/deployctl all deploy --target prod --bootstrap-generation --promote
+AWS_PROFILE=zkmoney-prod pnpm deployctl all deploy --target prod --bootstrap-generation --promote
 ```
 
 The run deploys the L2 contracts, builds and pushes the images, publishes the first profile, runs migrations and rolls the services. Watch for the services to turn healthy:

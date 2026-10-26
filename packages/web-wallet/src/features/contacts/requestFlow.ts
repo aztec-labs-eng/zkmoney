@@ -4,7 +4,7 @@ import { parseAmount } from "../../ui/format"
  * XMTP announce, and the decline transition. Deps are injected so vitest covers it without a
  * client. Delivery never blocks or invalidates the local row — the store is authoritative.
  */
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { parseUnits } from "viem"
 import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
@@ -50,15 +50,15 @@ export interface AnnounceDeps {
   token: { address: string; symbol?: string; decimals: number }
 }
 
-/** Best-effort announce of a persisted outgoing row. Never throws. */
+/** Best-effort announce of a persisted outgoing row: whether it reached the payer. Never throws. */
 export async function announceOutgoingRequest(
   request: PaymentRequest,
   deps: AnnounceDeps,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const xmtpAddress = await deps.resolveXmtpAddress(request.contactTag)
-    if (!xmtpAddress) return
-    await deps.broadcaster.announce({
+    if (!xmtpAddress) return false
+    const status = await deps.broadcaster.announce({
       recipientXmtpAddress: xmtpAddress,
       requestId: request.id,
       requesterTag: deps.requesterTag,
@@ -70,8 +70,10 @@ export async function announceOutgoingRequest(
       note: request.note,
       expiresAt: request.expiresAt,
     })
+    return status.status === "sent"
   } catch (err) {
     console.warn("[requestFlow] announce failed", err)
+    return false
   }
 }
 

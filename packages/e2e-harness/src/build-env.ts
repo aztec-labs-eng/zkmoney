@@ -15,6 +15,9 @@
  *
  * The desktop flag adds the launcher's settings page (desktop/settingsPage.spec.ts). Everything else
  * it gates needs the launcher's bridge, which no spec injects.
+ *
+ * The prove-tx perf flag prints each transaction's `[Perf][ProveTx]` line, which the specs forward
+ * to the run log beside the ticket prover's laps.
  */
 export const e2eBuildEnv = {
   VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
@@ -25,6 +28,7 @@ export const e2eBuildEnv = {
   VITE_E2E_WALLET_HOOK: "true",
   VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
   VITE_DESKTOP_BUILD: "true",
+  VITE_PROVE_TX_PERF_LOGS: "true",
   // The sandbox launcher pins account-service to 5060; the proxy default is 8060.
   ACCOUNT_SERVICE_TARGET: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
 }

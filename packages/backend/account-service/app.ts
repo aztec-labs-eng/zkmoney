@@ -16,6 +16,9 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { randomUUID } from "node:crypto"
 import { pathToFileURL } from "url"
+import type { Address, Hex } from "viem"
+import { createArtifactCatalog } from "@obsidion/config-client"
+import { ELIGIBILITY_ROOT } from "@obsidion/core/constants"
 
 import {
   fingerprintUrl,
@@ -41,10 +44,23 @@ import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
+import {
+  createEligibilityLeavesRouter,
+  pastUserLeaves,
+  pastUserList,
+  pastUserRoot,
+} from "./src/eligibility/leaves.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
+import { createPastUserRouter } from "./src/eligibility/router.js"
+import { PgEligibilityClaimStore } from "./src/eligibility/PgEligibilityClaimStore.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
+import { PgInviteStore } from "./src/invites/PgInviteStore.js"
+import { createInviteRouter } from "./src/invites/router.js"
+import { INVITE_CREDIT_INTERVAL_MS, runInviteCreditPass } from "./src/invites/creditPass.js"
+import { HttpError } from "./src/httpError.js"
 
 import {
+  createAccountNamedReader,
   createL1PublicClient,
   createNameRegisteredReader,
   createTermsConsumedReader,
@@ -59,11 +75,17 @@ const RETENTION_SWEEP_INTERVAL_MS = 600_000
 const ACCOUNT_ROUTES = new Set([
   "/domain/info",
   "/domain/available",
+  "/domain/draw",
   "/domain/account",
   "/domain/sign",
   "/domain/reservation",
-  "/domain/entitlements",
   "/domain/golden-ticket",
+  "/domain/eligibility/leaves",
+  "/domain/invite",
+  "/domain/invite/attribute",
+  "/domain/invite/status",
+  "/domain/eligibility/claim",
+  "/domain/eligibility/grant",
 ])
 
 function safeAccountRoute(path: string): string {
@@ -179,6 +201,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // Built whether or not tickets are accepted: a redeemed ticket keeps binding its holder's
   // reduced grant after the route is unmounted.
   const goldenTicketStore = new PgGoldenTicketStore(pool)
+  const inviteStore = new PgInviteStore(pool, identityHasher)
+  let inviteeRegistered: ((subject: string) => Promise<boolean>) | undefined
 
   // The sole credential this tier accepts: a bootstrap-key signature over the request preimage.
   const credentialVerifiers: CredentialVerifier[] = config.acceptedCredentials.map(
@@ -193,6 +217,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     : null
 
   let domainService: DomainService | null = null
+  let eligibilityRoot: Hex = ELIGIBILITY_ROOT
   if (config.enabledServices.includes("domain")) {
     const signer = await OperatorSigner.fromKeyMaterial({
       label: "domainOwner",
@@ -222,19 +247,57 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       termsConsumed,
       nameRegistered,
     )
+    const pastUsers = new URL("./data/eligibility/zkmoney-addresses.txt", import.meta.url)
+    // Dev only: extra wallets to test the past-user flow with. Never set on a deployed stack; it
+    // replaces the pinned root with the root of the extended list.
+    const extraPastUsers = (process.env.ELIGIBILITY_EXTRA_ADDRESSES ?? "")
+      .split(",")
+      .map((a) => a.trim())
+      .filter(Boolean)
+    if (extraPastUsers.length > 0) {
+      eligibilityRoot = await pastUserRoot(
+        await pastUserLeaves(await pastUserList(pastUsers, extraPastUsers)),
+      )
+      console.warn(
+        `[eligibility] ${extraPastUsers.length} extra past-user address(es); root ${eligibilityRoot}`,
+      )
+    }
+    app.use("/domain", createEligibilityLeavesRouter(pastUsers, extraPastUsers))
     app.use(
       "/domain",
       createDomainRouter(
         domainService,
         gateDeps,
         limiters,
-        config.entitlementsToken,
         config.goldenTicket && {
           config: config.goldenTicket,
           store: goldenTicketStore,
           chain: aztecNodeChain(config.goldenTicket.nodeUrl, config.goldenTicket.nodeApiKey),
+          reviewedClassIds: config.goldenTicket.artifactManifest
+            ? createArtifactCatalog(config.goldenTicket.artifactManifest).classIds
+            : async () => [],
         },
       ),
+    )
+    const service = domainService
+    const accountNamed = publicClient && createAccountNamedReader(publicClient, config.registry)
+    inviteeRegistered = async (subject) => {
+      if (!accountNamed) throw new HttpError(503, "name registry unavailable")
+      return accountNamed(service.predictAccount(subject as Address))
+    }
+    app.use(
+      "/domain",
+      createInviteRouter(inviteStore, gateDeps, limiters, inviteeRegistered, config.freeze),
+    )
+    app.use(
+      "/domain",
+      createPastUserRouter(gateDeps, limiters.pastUser, {
+        root: eligibilityRoot,
+        store: new PgEligibilityClaimStore(pool),
+        mintGrant: (nameHash, nullifier) => service.mintEarnedGrant(nameHash, nullifier),
+        assertGrantable: (nameHash) => service.assertGrantable(nameHash),
+        revokeGrant: (nameHash, nullifier) => service.revokeEarnedGrant(nameHash, nullifier),
+      }),
     )
   }
 
@@ -251,6 +314,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // reservations. Not started under FREEZE — an incident investigation must not race a timer
   // deleting the rows that distinguish legitimate claims from forged ones.
   let retentionTimer: NodeJS.Timeout | undefined
+  let inviteCreditTimer: NodeJS.Timeout | undefined
+  let inviteCreditPass: Promise<unknown> | undefined
   if (!config.freeze) {
     const sweep = (label: string, run: () => Promise<unknown>) =>
       run().catch((err) =>
@@ -267,17 +332,41 @@ export async function createApp(config: AccountServiceConfig): Promise<{
           ),
         ),
       )
+    // Batches until one comes back empty, so a burst of unused draws cannot outrun the sweep;
+    // the pass cap bounds one tick.
+    const drain = async (batch: () => Promise<number>, passes = 50) => {
+      let total = 0
+      for (let i = 0; i < passes; i++) {
+        const n = await batch()
+        total += n
+        if (n === 0) break
+      }
+      return total
+    }
     retentionTimer = setInterval(() => {
       void sweep("domain-claims", () => claimStore.cleanupExpired())
       void sweep("name-reservations", () => namePolicyStore.cleanupExpiredReservations())
+      void sweep("drawn-names", () => drain(() => namePolicyStore.deleteExpiredDrawnGrants()))
     }, RETENTION_SWEEP_INTERVAL_MS)
     retentionTimer.unref()
+    const registered = inviteeRegistered
+    if (registered) {
+      // One pass at a time: a slow registry read must not stack passes over the same invitees.
+      inviteCreditTimer = setInterval(() => {
+        inviteCreditPass ??= sweep("invite-credit", () =>
+          runInviteCreditPass(inviteStore, registered),
+        ).finally(() => (inviteCreditPass = undefined))
+      }, INVITE_CREDIT_INTERVAL_MS)
+      inviteCreditTimer.unref()
+    }
   }
 
   const shutdown = async () => {
     // Timers first, pools last: anything still holding a client when the pools end would reject
     // on a closed pool.
     if (retentionTimer) clearInterval(retentionTimer)
+    if (inviteCreditTimer) clearInterval(inviteCreditTimer)
+    await inviteCreditPass
     await rateLimitStore?.shutdown()
     await Promise.all([pool.end(), limiterPool.end()])
   }

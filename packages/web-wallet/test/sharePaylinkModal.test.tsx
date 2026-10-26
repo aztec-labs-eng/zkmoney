@@ -54,6 +54,9 @@ vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone 
 afterEach(() => {
   layout.phone = false
 })
+vi.mock("../src/features/requests/requestLinkCreation", () => ({
+  requestLinkOrigin: () => "https://wallet.zk.money",
+}))
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: (...a: unknown[]) => showErrorModal(...a),
   showReportableError: vi.fn(),
@@ -157,7 +160,7 @@ describe("SharePaylinkModal", () => {
     await act(async () => copy?.click())
 
     expect(writeText).toHaveBeenCalledOnce()
-    expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
+    expect(writeText.mock.calls[0][0].startsWith("https://wallet.zk.money/pay/alice#")).toBe(true)
     expect(container.textContent).toContain("Dinner")
     // The amount is the hero, the created date sits under the link, and the status matches the row.
     expect(container.textContent).toContain("$1,250.00")
@@ -193,7 +196,7 @@ describe("SharePaylinkModal", () => {
     expect(share).toHaveBeenCalledWith({
       title: "Payment request",
       text: "Requesting $1,250.00 on zk.money",
-      url: expect.stringContaining(`${location.origin}/request#`),
+      url: expect.stringContaining("https://wallet.zk.money/pay/alice#"),
     })
   })
 
@@ -235,7 +238,56 @@ describe("SharePaylinkModal", () => {
     await act(async () => shareButton?.click())
 
     expect(writeText).toHaveBeenCalledOnce()
-    expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
+    expect(writeText.mock.calls[0][0].startsWith("https://wallet.zk.money/pay/alice#")).toBe(true)
+  })
+
+  it("offers Cancel beside Share on an unpaid link opened from its row", async () => {
+    layout.phone = true
+    const onCancel = vi.fn()
+    await act(async () => {
+      root.render(
+        <SharePaylinkModal
+          request={request}
+          requesterTag="alice"
+          onCancel={onCancel}
+          onClose={() => {}}
+        />,
+      )
+    })
+    const titles = [...container.querySelectorAll("button")].map((b) => b.textContent)
+    expect(titles).toEqual(expect.arrayContaining(["Cancel request", "Share"]))
+    expect(titles).not.toContain("Copy link")
+    await act(async () => {
+      ;[...container.querySelectorAll("button")]
+        .find((b) => b.textContent === "Cancel request")
+        ?.click()
+    })
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it("keeps Cancel on an older link that cannot be shared, and confirms a copied share", async () => {
+    layout.phone = true
+    Object.defineProperty(navigator, "share", { configurable: true, value: undefined })
+    const onCancel = vi.fn()
+    const view = (overrides: Partial<PaymentRequest>) => (
+      <SharePaylinkModal
+        request={{ ...request, ...overrides }}
+        requesterTag="alice"
+        onCancel={onCancel}
+        onClose={() => {}}
+      />
+    )
+    const titles = () => [...container.querySelectorAll("button")].map((b) => b.textContent)
+    await act(async () => root.render(view({ networkId: undefined })))
+    expect(container.textContent).toContain("cannot be shared again")
+    expect(titles()).toContain("Cancel request")
+
+    await act(async () => root.render(view({})))
+    await act(async () => {
+      ;[...container.querySelectorAll("button")].find((b) => b.textContent === "Share")?.click()
+    })
+    expect(writeText).toHaveBeenCalledOnce()
+    expect(titles()).toContain("Copied!")
   })
 
   it("opens link-request details from the activity row, with Share reusing the open path", async () => {
@@ -254,7 +306,7 @@ describe("SharePaylinkModal", () => {
             timestampMs: NOW,
             direction: "in",
           }}
-          reminded={false}
+          remind="idle"
           onDecline={() => {}}
           onSend={() => {}}
           onCancel={onCancel}
@@ -278,11 +330,11 @@ describe("SharePaylinkModal", () => {
     })
     expect(onOpen).toHaveBeenCalledTimes(2)
 
-    // No cancel: the SIPA behind a minted link is already broadcast, so offering to cancel it
-    // would promise a revocation nothing can perform.
-    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
-      "Cancel",
-    )
-    expect(onCancel).not.toHaveBeenCalled()
+    await act(async () => {
+      ;[...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Cancel")
+        ?.click()
+    })
+    expect(onCancel).toHaveBeenCalledWith(request.id)
   })
 })

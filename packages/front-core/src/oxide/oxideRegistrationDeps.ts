@@ -5,10 +5,10 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import { type Address, type Hex, type PublicClient } from "viem"
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { type Address, type Hex, type PublicClient, zeroAddress } from "viem"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   type AuthKeyEntry,
   type R1PublicKeyArg,
@@ -25,25 +25,27 @@ import {
   predictSIPA,
   readAccountMetadataRegistry,
   readNameOf,
+  readR1InstallGas,
+  readRegistrationController,
   readUserAddress,
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
-import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { deploymentScanRange } from "./deploymentScanRange"
-import { readFirstFunding, readSipaBalance, type SipaFundingToken } from "./sipaFunding"
+import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
+import { readResolverOperatorRecords } from "./resolverOperatorRecords"
+import type { SIPADepositStore } from "../core/services/deposits/SIPADepositStore"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
   Network,
   SipaSelfResolver,
-  fetchSipaResolverOperators,
+  deriveSharedSecret,
   readDepositFee,
-  readFpcFundingCut,
+  type SipaRoute,
   readRegistrationSIPAImplementation,
-  readSweepEvents,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
+  type SipaK1Point,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
@@ -56,7 +58,7 @@ import type {
   RegistrationDepositReader,
   RegistrationSipaDeriver,
 } from "./oxideRegistration"
-import { deriveStealthKey, selfSipaResolverKeys } from "./oxideAccountKeys"
+import { deriveStealthKey, selfSipaResolverKeys, type FieldLike } from "./oxideAccountKeys"
 import {
   encodeRegistrationData,
   encodeUserRecord,
@@ -67,7 +69,7 @@ import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 /**
  * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
  * AccountMetadataRegistry: the `ResolverOperatorUpdated` history → the record matching the
- * manifest's portal (+ gateway URL), preferring the known operator EOA among matches.
+ * manifest's forwarding table (+ gateway URL), preferring the known operator EOA among matches.
  * Same selection the SIPA discovery path uses, so signup and discovery always agree on the operator.
  */
 export async function fetchSignupResolverOperator(
@@ -75,20 +77,29 @@ export async function fetchSignupResolverOperator(
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<Address> {
-  const { accountMetadataRegistry, portal } = tuple
-  if (!accountMetadataRegistry || !portal) {
+  return (await fetchSignupResolverRecord(publicClient, tuple, network)).owner as Address
+}
+
+/** The resolver operator record {@link fetchSignupResolverOperator} selects. */
+export async function fetchSignupResolverRecord(
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+  network: Network,
+): Promise<SipaResolverOperatorRecord> {
+  const { accountMetadataRegistry, forwardingTable } = tuple
+  if (!accountMetadataRegistry || !forwardingTable) {
     throw new Error(
-      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / portal) — " +
+      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / forwardingTable) — " +
         "signup needs it to record a live resolver operator",
     )
   }
-  const records = await fetchSipaResolverOperators(
-    publicClient as Parameters<typeof fetchSipaResolverOperators>[0],
-    accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
-    await deploymentScanRange(publicClient, tuple),
+  const records = await readResolverOperatorRecords(
+    publicClient,
+    accountMetadataRegistry as Address,
+    tuple,
   )
   const record = selectManifestResolverOperator(records, {
-    portal,
+    forwardingTable,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
@@ -97,7 +108,7 @@ export async function fetchSignupResolverOperator(
     record.owner,
     `(${records.length} records)`,
   )
-  return record.owner as Address
+  return record
 }
 
 /**
@@ -133,10 +144,12 @@ export function oxideEnvFromTuple(
     namePortalRecipient: Hex
   },
 ): OxideRegistrationEnv {
-  const { registry, entryPoint, ensDomain, token } = tuple
-  if (!registry || !opts.accountFactory || !ensDomain || !token) {
+  const { registry, entryPoint, ensDomain } = tuple
+  // Registrations settle on the fee token's row.
+  const feeToken = sipaIntentToken(tuple, "registration", tuple.token)
+  if (!registry || !opts.accountFactory || !ensDomain || !feeToken) {
     throw new Error(
-      "oxide manifest lacks the registration shared block (registry / accountFactory / ensDomain / token) — " +
+      "oxide manifest lacks the registration shared block (registry / accountFactory / ensDomain / feeToken) — " +
         "deposit registration requires a dev.json-shaped deployment",
     )
   }
@@ -157,7 +170,7 @@ export function oxideEnvFromTuple(
     resolverOperator: opts.resolverOperator,
     rollupVersion: BigInt(tuple.rollupVersion),
     l1ChainId: opts.l1ChainId,
-    feeToken: token as Address,
+    feeToken: feeToken as Address,
     namePortalRecipient: opts.namePortalRecipient,
   }
 }
@@ -173,41 +186,48 @@ function registrationDayNonce(nameHash: Hex): { day: number; nonce: number } {
 }
 
 /**
+ * The salt of a registration address shown before the self-SIPA key: the resolver ECDH over the
+ * wallet's stealth key. Recovery replays it for an address no record holds.
+ */
+export function legacyRegistrationSalt(
+  masterSecret: FieldLike,
+  resolverPublicKey: SipaK1Point,
+  nameHash: Hex,
+): Hex {
+  const { day, nonce } = registrationDayNonce(nameHash)
+  const scalar = deriveStealthKey(masterSecret).scalar
+  return deriveSharedSecret(resolverPublicKey, scalar, day, nonce).toString() as Hex
+}
+
+/**
  * The registration SIPA deriver: it self-resolves from the wallet's own keys and commits the SIPA to
- * `keccak256(registrationData)`, deriving non-resweepable (a registration is one-shot). The manifest
- * resolver's record names the user record's operator; it is fetched once and cached.
+ * `keccak256(registrationData)`, deriving non-resweepable (a registration is one-shot). The user
+ * record names `env.resolverOperator`, the operator `fetchSignupResolverOperator` selected.
  */
 export function createRegistrationSipaDeriver(deps: {
   publicClient: PublicClient
   env: OxideRegistrationEnv
   tuple: OxideEnvTuple
-  network: Network
 }): RegistrationSipaDeriver {
-  const { portal, accountMetadataRegistry } = deps.tuple
-  if (!portal || !accountMetadataRegistry) {
-    throw new Error(
-      "oxide manifest lacks portal / accountMetadataRegistry — registration SIPA derivation needs them",
-    )
-  }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
-  let operatorRecord: SipaResolverOperatorRecord | undefined
-  const getResolverOperator = async (): Promise<SipaResolverOperatorRecord> => {
-    if (operatorRecord) return operatorRecord
-    const records = await fetchSipaResolverOperators(
+  const forwardingTable = requireNonZeroL1Address(
+    deps.tuple.forwardingTable,
+    "forwardingTable",
+  ) as Address
+  // One read serves every derivation this deriver makes.
+  let implementationRead: Promise<Address> | undefined
+  const registrationImplementation = () => {
+    const read = (implementationRead ??= readRegistrationSIPAImplementation(
       deps.publicClient,
-      accountMetadataRegistry as Address,
-      await deploymentScanRange(deps.publicClient, deps.tuple),
-    )
-    operatorRecord = selectManifestResolverOperator(records, {
-      portal,
-      resolverGatewayUrl: deps.tuple.resolverGatewayUrl,
-      ...resolverSelectionPolicy(deps.network),
+      sipaFactory,
+    ))
+    read.catch(() => {
+      if (implementationRead === read) implementationRead = undefined
     })
-    return operatorRecord
+    return read
   }
 
   return async (input) => {
-    const operator = await getResolverOperator()
     const stealth = deriveStealthKey(input.masterSecret)
     const { day, nonce } = registrationDayNonce(input.nameHash)
     const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(input.masterSecret))
@@ -225,7 +245,7 @@ export function createRegistrationSipaDeriver(deps: {
         l2Address: input.l2Address,
         rollupVersion: deps.env.rollupVersion,
         publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
-        resolverOperator: operator.owner as Hex,
+        resolverOperator: deps.env.resolverOperator,
       },
       fee: input.fee,
       beneficiary: input.beneficiary,
@@ -240,11 +260,7 @@ export function createRegistrationSipaDeriver(deps: {
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(intent)
-    const implementation = await readRegistrationSIPAImplementation(
-      deps.publicClient,
-      sipaFactory,
-      portal as Address,
-    )
+    const implementation = await registrationImplementation()
     const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
     const common = {
       implementation,
@@ -261,7 +277,7 @@ export function createRegistrationSipaDeriver(deps: {
               resolution.messageSecret,
             ).toString() as Address,
           }
-        : { ...common, recoveryCommitment }
+        : { ...common, recoveryCommitment, forwardingTable }
     const sipaAddress =
       "recoveryAddress" in sipaArgs
         ? await predictLegacySIPA(deps.publicClient, sipaFactory, sipaArgs)
@@ -273,6 +289,7 @@ export function createRegistrationSipaDeriver(deps: {
             recoveryCommitment,
             deps.env.rollupVersion,
             false,
+            forwardingTable,
           )
     return {
       sipaAddress,
@@ -324,38 +341,32 @@ const REGISTRATION_IMMUTABLES_ABI = [
 ] as const
 
 /**
- * L1 deposit/sweep reads for the detection tick. The `floor` is the bar a registration sweep
- * accepts: the schedule (the signed terms when held, else the immutable one read from the chain)
- * priced against the portal's funding cut, so a deposit the sweep would refuse never reads funded.
- * The schedule, the portal's cut and the implementation's sweep fee are each read once and cached;
+ * The detection tick's deposit reads. The address's balance, sweeps and funding come from its record
+ * in the deposit rail's store, which the rail's observation keeps current; nothing here reads them
+ * from L1. The `floor` is the bar a registration sweep accepts: the schedule (the signed terms when
+ * held, else the immutable one read from the chain), so a deposit the sweep would refuse never reads
+ * funded. The schedule and the implementation's sweep fee are each read once and cached;
  * a failed read drops its cache, and until it lands the floor stays unknown. The floor is a
  * progress signal — the Registry read is the authoritative confirmation.
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
-  /** The blessed RegistrationSIPA implementation, the one a registration address derives from. */
-  registrationImplementation: Address
+  /** The forwarding-table row a registration sweep pays. */
+  registrationRoute: SipaRoute
   /** NameRegistry. Deployments older than the RegistrationController keep the schedule immutables here. */
   registry: Address
-  /** OxidePortal, for the funding cut the floor is priced against. */
-  portal: Address
   /** The blessed RegistrationController, which holds the schedule immutables on deployments that
    *  have one. */
   registrationController?: Address
   /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
-  /** Every token the address may be funded with, the fee token among them. Defaults to the fee token. */
-  fundingTokens?: SipaFundingToken[]
+  /** The rail's records, one per SIPA, the registration address's among them. */
+  store: Pick<SIPADepositStore, "get" | "load">
 }): RegistrationDepositReader {
-  // The fee token first: the one balances are scaled into.
-  const acceptedTokens = (feeToken: Address): [SipaFundingToken, ...SipaFundingToken[]] => {
-    const listed = deps.fundingTokens ?? []
-    const fee = listed.find((t) => t.address.toLowerCase() === feeToken.toLowerCase())
-    return fee
-      ? [fee, ...listed.filter((t) => t !== fee)]
-      : // A lone token scales by 1 whatever its decimals.
-        [{ address: feeToken, symbol: "", decimals: 0 }]
+  const recordOf = async (sipa: Address) => {
+    await deps.store.load()
+    return deps.store.get(sipa)
   }
   const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<RegistrationSchedule | undefined> | undefined
@@ -381,46 +392,44 @@ export function createRegistrationDepositReader(deps: {
         return undefined
       },
     ))
-  let fundingCut: Promise<bigint | undefined> | undefined
-  const portalFundingCut = () =>
-    (fundingCut ??= readFpcFundingCut(deps.publicClient, deps.portal).catch((err) => {
-      fundingCut = undefined
-      logger.warn("portal funding cut read failed; the floor stays unknown", {
+  let sweepFee: Promise<bigint | undefined> | undefined
+  const implementationSweepFee = () =>
+    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationRoute).catch((err) => {
+      sweepFee = undefined
+      logger.warn("registration sweep fee read failed; the floor stays unknown", {
         error: String(err),
       })
       return undefined
     }))
-  let sweepFee: Promise<bigint | undefined> | undefined
-  const implementationSweepFee = () =>
-    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationImplementation).catch(
-      (err) => {
-        sweepFee = undefined
-        logger.warn("registration sweep fee read failed; the floor stays unknown", {
-          error: String(err),
-        })
-        return undefined
-      },
-    ))
   return {
-    readFunding: async (sipa, token) => {
-      const found = await readFirstFunding(deps.publicClient, sipa, acceptedTokens(token))
-      return found ? [{ amount: found.transfer.amount, txHash: found.transfer.txHash }] : []
+    readFunding: async (sipa) => {
+      const record = await recordOf(sipa)
+      return record?.fundingTxHash
+        ? [{ amount: BigInt(record.heldBalance ?? "0"), txHash: record.fundingTxHash }]
+        : []
     },
-    readBalance: (sipa, token) => readSipaBalance(deps.publicClient, sipa, acceptedTokens(token)),
-    readSweeps: async (sipa) =>
-      (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
+    // In fee-token units, the largest across the accepted tokens: what the rail last observed.
+    readBalance: async (sipa) => {
+      const record = await recordOf(sipa)
+      if (record?.heldBalance === undefined) throw new Error(`${sipa} not observed yet`)
+      return BigInt(record.heldBalance)
+    },
+    readSweeps: async (sipa) => {
+      const record = await recordOf(sipa)
+      if (record?.sweeps?.length) return record.sweeps.map((s) => ({ txHash: s.sweepTxHash }))
+      return record?.sweepTxHash ? [{ txHash: record.sweepTxHash }] : []
+    },
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
-      const [schedule, cut, sweep] = await Promise.all([
+      const [schedule, sweep] = await Promise.all([
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
-        portalFundingCut(),
         implementationSweepFee(),
       ])
-      if (schedule === undefined || cut === undefined || sweep === undefined) return undefined
+      if (schedule === undefined || sweep === undefined) return undefined
       if (schedule.fee < sweep) return null
-      return registrationFloor(schedule, cut)
+      return registrationFloor(schedule)
     },
     scheduleFee: () =>
       registrationImmutables().then((schedule) => {
@@ -447,6 +456,11 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
         : null,
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
+    // A registry from before the controller split names none and holds the limits itself.
+    readR1InstallGas: async (registry) => {
+      const controller = await readRegistrationController(client, registry).catch(() => zeroAddress)
+      return readR1InstallGas(client, controller === zeroAddress ? registry : controller)
+    },
     getAuthKeys: (account) => getAuthKeys(client, account),
     readAuthKeys: async (account, max) =>
       (await readAuthKeysBounded(publicClient, account, max)).entries,

@@ -5,12 +5,10 @@ import {
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
-import { SANDBOX_FPC_FUNDING_CUT } from "../scripts/sandboxRegistration.js"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,
   envFile,
-  SANDBOX_ENTITLEMENTS_TOKEN,
 } from "../scripts/sandboxEnvFiles.js"
 
 describe("envFile", () => {
@@ -59,8 +57,8 @@ describe("accountServiceSandboxEnv", () => {
 
   const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
   const terms = (earnedMin: bigint) => ({
-    min: dai(9.5),
-    fee: dai(5),
+    min: dai(3.9),
+    fee: dai(5.5),
     ask: REGISTRATION_ASK_DEPOSIT_TOTAL.standard,
     earnedMin,
     sweepFee: dai(0.5),
@@ -69,17 +67,15 @@ describe("accountServiceSandboxEnv", () => {
 
   it("writes both schedules only when the manifest carries a controller", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_REGISTRATION_MIN")
-    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_ENTITLEMENTS_TOKEN")
 
     const env = accountServiceSandboxEnv({ ...values, registrationTerms: terms(dai(4.4)) })
-    expect(env.ACCOUNT_REGISTRATION_MIN).toBe(String(dai(9.5)))
-    expect(env.ACCOUNT_REGISTRATION_FEE).toBe(String(dai(5)))
+    expect(env.ACCOUNT_REGISTRATION_MIN).toBe(String(dai(3.9)))
+    expect(env.ACCOUNT_REGISTRATION_FEE).toBe(String(dai(5.5)))
     // Both earned amounts come from the deployment, never from what a wallet asks for.
     expect(env.ACCOUNT_REGISTRATION_EARNED_MIN).toBe(String(dai(4.4)))
     expect(env.ACCOUNT_REGISTRATION_EARNED_FEE).toBe(String(dai(0.5)))
     expect(env.ACCOUNT_REGISTRATION_SWEEP_FEE).toBe(String(dai(0.5)))
     expect(env.ACCOUNT_FREE_WAIVER_MAX).toBe("500")
-    expect(env.ACCOUNT_ENTITLEMENTS_TOKEN).toBe(SANDBOX_ENTITLEMENTS_TOKEN)
   })
 
   it("defaults the ticket threshold above the burn the sandbox schedule needs", () => {
@@ -87,9 +83,9 @@ describe("accountServiceSandboxEnv", () => {
     const { burn } = goldenTicketQuote(
       { fee: sandboxSweepFee, min: 0n },
       {
-        withdrawalCut: SANDBOX_FPC_FUNDING_CUT,
-        depositCut: SANDBOX_FPC_FUNDING_CUT,
         bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
+        // The devnext figure, which OXIDE_SANDBOX_WITHDRAWAL_FEE can charge.
+        withdrawalFee: 100_000_000_000_000_000n,
         relayerTip: WITHDRAW_RELAYER_TIP,
         proverTip: 0n,
       },

@@ -10,21 +10,20 @@
  * not this one.
  */
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { L1Actor, L1ToL2Message, L2Actor } from "@aztec/stdlib/messaging"
-import { computeSecretHash } from "@aztec/stdlib/hash"
-import type {
-  InboxMessageSentLog,
-  InboxMessageSource,
-} from "../../src/services/inboxSiblingPath.js"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { L1Actor, L1ToL2Message, L2Actor } from "@aztec-labs/stdlib/messaging"
+import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import {
   REGISTRATION_MESSAGE_SECRET,
   findRegistrationMessage,
   nameOwnershipMessageContent,
+  type RegistrationInbox,
   type RegistrationMessageNode,
 } from "../../src/services/registrationMessage.js"
+
+type InboxMessageSentLog = Awaited<ReturnType<RegistrationInbox["getMessageSentEvents"]>>[number]
 
 const CHAIN_ID = 31337
 const OTHER_CHAIN_ID = 11155111
@@ -41,7 +40,7 @@ const NAME_HASH = Buffer.from(
 const OTHER_OWNER = EthAddress.fromString("0x1111111111111111111111111111111111111111")
 
 /** Pinned in `claim_fpc/src/registration.nr::content_hash_matches_the_typescript_mirror`. */
-const PINNED_CONTENT_HASH = "0x0076965bb2b826b57030fd020a5c87ab48ca8086410dbb797d788534438ae5c6"
+const PINNED_CONTENT_HASH = "0x00430fd1ec5d12a2bc57833acc01e9d48e7127e07fc06e6eaebfd92b5885eb4b"
 
 async function inboxLeaf(over: {
   sender?: EthAddress
@@ -61,7 +60,7 @@ async function inboxLeaf(over: {
   // One leaf per L1 block, at block 1000 + index, so chunk bounds are easy to reason about.
   return {
     l1BlockNumber: 1000n + over.index,
-    args: { index: over.index, checkpointNumber: 1n, leaf: message.hash() },
+    args: { index: over.index, leaf: message.hash() },
   }
 }
 
@@ -69,7 +68,7 @@ async function inboxLeaf(over: {
 function fakeInbox(
   logs: (InboxMessageSentLog & { l1BlockNumber: bigint })[],
   head = 100_000n,
-): InboxMessageSource & { ranges: [bigint, bigint][] } {
+): RegistrationInbox & { ranges: [bigint, bigint][] } {
   const ranges: [bigint, bigint][] = []
   return {
     ranges,
@@ -82,26 +81,25 @@ function fakeInbox(
 }
 
 /**
- * A node that has imported every checkpoint up to `syncedCheckpoint`, and in which the given
- * siloed nullifiers already exist (a consumed message leaves one). It answers no chain id: the
- * target carries it.
+ * A node that has synced the message at leaf 42, whose latest block has inserted it when `imported`.
+ * It answers no chain id: the target carries it.
  */
-function fakeNode(syncedCheckpoint: number, consumed = false): RegistrationMessageNode {
+function fakeNode(imported: boolean): RegistrationMessageNode {
   return {
     getChainId: async () => {
       throw new Error("the node was asked for the chain id")
     },
-    getL1ToL2MessageCheckpoint: async () => 1,
-    getBlockData: async () => ({ checkpointNumber: syncedCheckpoint }),
-    getL1ToL2MessageMembershipWitness: async () => (syncedCheckpoint >= 1 ? [42n, []] : undefined),
-    findLeavesIndexes: async () => [consumed ? { index: 7n } : undefined],
+    getL1ToL2MessageIndex: async () => 42n,
+    getBlockData: async () => ({
+      header: { state: { l1ToL2MessageTree: { nextAvailableLeafIndex: imported ? 43 : 42 } } },
+    }),
   } as never
 }
 
 const target = {
   fpc: FPC,
   namePortal: NAME_PORTAL,
-  owner: OWNER,
+  bootstrap: OWNER,
   nameHash: NAME_HASH,
   rollupVersion: ROLLUP_VERSION,
   l1ChainId: CHAIN_ID,
@@ -126,7 +124,7 @@ describe("name ownership message content", () => {
 describe("finding the registration message in the inbox", () => {
   it("returns the leaf index and hash of the portal's message for this account", async () => {
     const leaf = await inboxLeaf({ index: 42n })
-    const found = await findRegistrationMessage(fakeInbox([leaf]), fakeNode(1), target)
+    const found = await findRegistrationMessage(fakeInbox([leaf]), fakeNode(true), target)
     expect(found?.leafIndex).toBe(42n)
     expect(found?.messageHash.toString()).toBe((leaf.args.leaf as Fr).toString())
   })
@@ -138,21 +136,21 @@ describe("finding the registration message in the inbox", () => {
         sender: EthAddress.fromString("0x00000000000000000000000000000000000eeee2"),
       }),
     ])
-    expect(await findRegistrationMessage(inbox, fakeNode(1), target)).toBeUndefined()
+    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
   })
 
   it("ignores a message addressed to another recipient", async () => {
     const inbox = fakeInbox([
       await inboxLeaf({ index: 42n, recipient: AztecAddress.fromFieldUnsafe(new Fr(0x0f9cn)) }),
     ])
-    expect(await findRegistrationMessage(inbox, fakeNode(1), target)).toBeUndefined()
+    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
   })
 
   it("ignores a message about another L1 account", async () => {
     const inbox = fakeInbox([
       await inboxLeaf({ index: 42n, content: nameOwnershipMessageContent(OTHER_OWNER, NAME_HASH) }),
     ])
-    expect(await findRegistrationMessage(inbox, fakeNode(1), target)).toBeUndefined()
+    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
   })
 
   it("ignores a message about another name of the same account", async () => {
@@ -162,19 +160,19 @@ describe("finding the registration message in the inbox", () => {
         content: nameOwnershipMessageContent(OWNER, Buffer.alloc(32, 0x22)),
       }),
     ])
-    expect(await findRegistrationMessage(inbox, fakeNode(1), target)).toBeUndefined()
+    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
   })
 
   it("ignores a message bound to another rollup version", async () => {
     const inbox = fakeInbox([await inboxLeaf({ index: 42n, version: ROLLUP_VERSION + 1 })])
-    expect(await findRegistrationMessage(inbox, fakeNode(1), target)).toBeUndefined()
+    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
   })
 
   it("binds the L1 sender to the target's chain id, never the node's", async () => {
     const leaf = await inboxLeaf({ index: 42n, chainId: OTHER_CHAIN_ID })
     const inbox = fakeInbox([leaf])
-    expect(await findRegistrationMessage(inbox, fakeNode(1), target)).toBeUndefined()
-    const found = await findRegistrationMessage(inbox, fakeNode(1), {
+    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
+    const found = await findRegistrationMessage(inbox, fakeNode(true), {
       ...target,
       l1ChainId: OTHER_CHAIN_ID,
     })
@@ -187,19 +185,19 @@ describe("finding the registration message in the inbox", () => {
       await inboxLeaf({ index: 41n, sender: EthAddress.ZERO }),
       await inboxLeaf({ index: 42n }),
     ])
-    expect((await findRegistrationMessage(inbox, fakeNode(1), target))?.leafIndex).toBe(42n)
+    expect((await findRegistrationMessage(inbox, fakeNode(true), target))?.leafIndex).toBe(42n)
   })
 
   it("prefers the newest of several messages for the same account", async () => {
     // `notify` is repeatable, and a migration re-emits; the spent original must not shadow it.
     const inbox = fakeInbox([await inboxLeaf({ index: 42n }), await inboxLeaf({ index: 900n })])
-    expect((await findRegistrationMessage(inbox, fakeNode(1), target))?.leafIndex).toBe(900n)
+    expect((await findRegistrationMessage(inbox, fakeNode(true), target))?.leafIndex).toBe(900n)
   })
 
   it("walks back from the head in capped chunks and stops at the floor", async () => {
     const inbox = fakeInbox([await inboxLeaf({ index: 42n })], 20_000n)
     expect(
-      await findRegistrationMessage(inbox, fakeNode(1), target, { fromBlock: 5_000n }),
+      await findRegistrationMessage(inbox, fakeNode(true), target, { fromBlock: 5_000n }),
     ).toBeUndefined()
     // Two chunks cover [5000, 20000]; none reaches below the floor.
     expect(inbox.ranges).toEqual([
@@ -211,7 +209,7 @@ describe("finding the registration message in the inbox", () => {
   it("gives up after the chunk budget", async () => {
     const inbox = fakeInbox([await inboxLeaf({ index: 42n })], 100_000n)
     expect(
-      await findRegistrationMessage(inbox, fakeNode(1), target, { chunkBudget: 2 }),
+      await findRegistrationMessage(inbox, fakeNode(true), target, { chunkBudget: 2 }),
     ).toBeUndefined()
     expect(inbox.ranges).toHaveLength(2)
   })
@@ -220,18 +218,11 @@ describe("finding the registration message in the inbox", () => {
 describe("where a found message stands", () => {
   it("is pending while the rollup has not imported it", async () => {
     const inbox = fakeInbox([await inboxLeaf({ index: 42n })])
-    expect((await findRegistrationMessage(inbox, fakeNode(0), target))?.status).toBe("pending")
+    expect((await findRegistrationMessage(inbox, fakeNode(false), target))?.status).toBe("pending")
   })
 
-  it("is consumable once imported and not yet spent by this FPC", async () => {
+  it("is ready once imported, and stays ready: the gate never consumes it", async () => {
     const inbox = fakeInbox([await inboxLeaf({ index: 42n })])
-    expect((await findRegistrationMessage(inbox, fakeNode(1), target))?.status).toBe("consumable")
-  })
-
-  it("is consumed once the FPC's nullifier for it exists", async () => {
-    const inbox = fakeInbox([await inboxLeaf({ index: 42n })])
-    expect((await findRegistrationMessage(inbox, fakeNode(1, true), target))?.status).toBe(
-      "consumed",
-    )
+    expect((await findRegistrationMessage(inbox, fakeNode(true), target))?.status).toBe("ready")
   })
 })

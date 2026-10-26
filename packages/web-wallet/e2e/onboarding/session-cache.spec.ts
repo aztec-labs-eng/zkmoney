@@ -59,7 +59,7 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   }
   expect(await assertionCount(authenticator)).toBe(before)
 
-  // Log out, then Log in on the /claim page the logout loaded. Its record stores loaded while
+  // Log out, then sign in from the /claim page the logout loaded. Its record stores loaded while
   // signed out, so the sign-in must replace the page (the marker goes) before reaching Home.
   // This tab holds the virtual authenticator.
   const storageId = await readWalletKey(page, "webwallet.storageId")
@@ -67,7 +67,7 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   await page.getByRole("button", { name: "Log out" }).last().click()
   await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
   await page.evaluate(() => Object.assign(window, { signedOutPage: true }))
-  await page.getByRole("button", { name: "Log in", exact: true }).click()
+  await page.getByTestId("have-wallet").click()
   await continueSignIn(page, 120_000)
   await expect(home(page)).toBeVisible({ timeout: 180_000 })
   expect(await page.evaluate(() => "signedOutPage" in window)).toBe(false)

@@ -2,13 +2,12 @@
  * The wallet-bound half of a detection tick, and what tells whether a registration's broadcast
  * mined. Detection itself stays credential-free; these arm only once the wallet is unlocked.
  */
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import type { Address } from "viem"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
 import {
   SIPADepositStore,
-  deriveBootstrapKey,
-  type CampaignClaimSigner,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -23,9 +22,9 @@ import { buildRetrySignDeps, type OnboardingKeys } from "./oxideOnboarding"
 export async function unlockedSessionKeys(
   wallet: ObsidionWallet,
 ): Promise<OnboardingKeys | undefined> {
-  const auth = getAuthService()
-  const [secretKey, authProvider] = await Promise.all([auth.getSecretKey(), auth.getAuthProvider()])
-  if (!secretKey || !authProvider) return undefined
+  const keys = await getAuthService().sessionKeys()
+  if (!keys) return undefined
+  const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()
   return {
     account: await wallet.createObsidionAccount(secretKey, authProvider),
@@ -35,27 +34,16 @@ export async function unlockedSessionKeys(
   }
 }
 
-/** The campaign claim notice's signer: the unlocked session's bootstrap key, for its own account. */
-export function campaignClaimSigner(
-  wallet: ObsidionWallet,
-): (l2Address: string) => Promise<CampaignClaimSigner | null> {
-  return async (l2Address) => {
-    const keys = await unlockedSessionKeys(wallet)
-    if (!keys) return null
-    const owned = keys.account.getAddress().toString().toLowerCase() === l2Address.toLowerCase()
-    return owned ? deriveBootstrapKey(keys.secretKey) : null
-  }
-}
-
 /**
- * Whether the record's broadcast mined: the `SIPA` event it sends this wallet is in the PXE,
- * matched by the salt the deposit rail seeded. Throws when it cannot tell (an unseeded record, a
- * failed event read) so the tick spends nothing.
+ * Whether the record's broadcast mined, from `sinceBlock` on when given (a republish): the `SIPA`
+ * event it sends this wallet is in the PXE, matched by the salt the deposit rail seeded. Throws when
+ * it cannot tell (an unseeded record, a failed event read) so the tick spends nothing.
  */
 export async function registrationBroadcastSeen(
   record: PendingRegistrationRecord,
   config: WebWalletConfig,
   wallet: ObsidionWallet,
+  sinceBlock?: number,
 ): Promise<boolean> {
   const salt = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)?.messageSecret
   if (!salt) throw new Error(`registration deposit ${record.sipaAddress} is not seeded`)
@@ -64,6 +52,7 @@ export async function registrationBroadcastSeen(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
     AztecAddress.fromStringUnsafe(record.l2Address),
+    sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
   )
   const wanted = salt.toLowerCase()
   return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)

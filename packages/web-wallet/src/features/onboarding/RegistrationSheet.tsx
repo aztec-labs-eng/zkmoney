@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { Network, RegistrationKind } from "@obsidion/core/types"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
@@ -13,7 +12,8 @@ import {
   registrationOverLimit,
   useRegistrationFunding,
 } from "./steps/DepositAddress"
-import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
 import { CheckAgainPill, WaitingBlock } from "../deposit/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
@@ -27,7 +27,8 @@ import {
   fundingAssetsLabel,
 } from "./steps/DepositTermsRows"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
-import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useDepositTokens } from "../deposit/loadDepositFacts"
+import { useRowTxAmountCap } from "../token/useTxAmountCap"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
@@ -45,8 +46,8 @@ export interface RegistrationCheck {
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
   tag: string
-  /** Sheet heading. "Activate account" wherever a reservation is waiting on its deposit. */
-  title: string
+  /** Sheet heading, with the wallet badge and tag. Absent where the body names the tag itself. */
+  title?: string
   /** When the name's hold ends, unix ms. */
   reservedUntil?: number
   /** State prose the design has no slot for: expired, wrong chain, queued. */
@@ -56,7 +57,6 @@ export interface RegistrationSheetProps {
     chainLabel: string
     /** The deposit to ask for. Unknown while the schedule it is quoted on is still being settled. */
     total?: bigint
-    fpcCut?: bigint
     fee?: bigint
     sweepFee?: bigint
     /** The least deposit the chain accepts; at or above it the sheet stops asking. */
@@ -66,14 +66,12 @@ export interface RegistrationSheetProps {
     /** The schedule this registration is quoted on. */
     kind: RegistrationKind
     tokenSymbol: string
-    /** Picks what the user may send: the settlement token and anything the sweep swaps into it. */
-    network: Network
     /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
     swapAssets?: string
     tokenDecimals: number
     /** The reserved address, once the claim has returned one. */
     address?: Address
-    /** The address's broadcast has not landed: its status shows under it until the ledger lands it. */
+    /** The address's broadcast has not landed. Shown only once funds wait on it. */
     publishing?: boolean
     token?: Address
     chainId?: number
@@ -87,7 +85,7 @@ export interface RegistrationSheetProps {
     check?: RegistrationCheck
   }
   /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
-   *  absent while the cut that prices it is unread. */
+   *  absent while the figures that price it are unread. */
   settlement?: {
     quote?: PaylinkSignupQuote
     tokenSymbol: string
@@ -100,14 +98,13 @@ export interface RegistrationSheetProps {
   actions?: ReactNode
   /** Withheld while the gate is not dismissible: a queued user has nothing to close back to. */
   onClose?: () => void
-  /** The onboarding card's wide frame, or the wallet's standard sheet sizing. */
-  variant?: "onboarding" | "wallet"
+  onBack?: () => void
 }
 
 /**
  * The one registration sheet (Figma 10788:26927 / 10788:27111). Every surface that shows a
- * reservation opens this: the terms step before the address exists, the pending step after it
- * does, and the Home hero. A fixed sheet whose card scrolls, so the close button always sits in
+ * reservation opens this: the terms step before the address exists and the pending step after it
+ * does. A fixed sheet whose card scrolls, so the close button always sits in
  * the same corner.
  */
 export function RegistrationSheet({
@@ -120,31 +117,28 @@ export function RegistrationSheet({
   notices,
   actions,
   onClose,
-  variant = "onboarding",
+  onBack,
 }: RegistrationSheetProps) {
   return (
-    <OnboardingCard
-      className={
-        variant === "wallet" ? "ww-reg-sheet ww-reg-sheet--wallet" : "ww-modal--create ww-reg-sheet"
-      }
-      onClose={onClose}
-    >
+    <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose} onBack={onBack}>
       <div className="ww-reg-sheet__card">
-        <div className="ww-reg-sheet__head">
-          <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
-            <Icon name="wallet" size={32} color="#fff" />
-          </span>
-          <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
-          <span className="ww-tag-pill">
-            <strong>@{tag}</strong>
-            <span>.zk.money</span>
-          </span>
-          {reservedUntil !== undefined && (
-            <span className="ww-reserved-until">
-              Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}
+        {title && (
+          <div className="ww-reg-sheet__head">
+            <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
+              <Icon name="wallet" size={32} color="#fff" />
             </span>
-          )}
-        </div>
+            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
+            <span className="ww-tag-pill">
+              <strong>@{tag}</strong>
+              <span>.zk.money</span>
+            </span>
+            {reservedUntil !== undefined && (
+              <span className="ww-reserved-until">
+                Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}
+              </span>
+            )}
+          </div>
+        )}
 
         {note && <p className="ww-reg-sheet__note">{note}</p>}
 
@@ -168,7 +162,6 @@ function RegistrationSheetPayment({
   token,
   chainId,
   chainLabel,
-  network,
   received,
   receivedToken,
   funded,
@@ -176,24 +169,25 @@ function RegistrationSheetPayment({
   floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { total, sweepFee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const { total, sweepFee, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const fundingTokens = useDepositTokens("registration")
   const address = reserved
   const free = kind === "earned_tag"
-  // The relayer's sweep fee and the portal's cut are the network's, on every schedule: one figure.
-  const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
   const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining =
     seen !== undefined && total !== undefined && total > seen ? total - seen : undefined
+  // A registration settles on the fee token's row, whichever token funds it.
+  const txAmountCap = useRowTxAmountCap(fundingTokens?.settlement.address)
   const overLimit = registrationOverLimit({
     token,
     chainId,
     decimals: tokenDecimals,
     askAtomic: total,
     scheduleFeeAtomic: terms.fee,
-    fpcCutAtomic: fpcCut,
+    txAmountCap,
   })
 
   // Covered: the machine has what it needs, so the sheet stops asking and reports. A deposit at the
@@ -217,6 +211,12 @@ function RegistrationSheetPayment({
           <Icon name="check-circle" size={20} color="var(--accent-green)" />
           <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
         </div>
+        {/* Funds wait at the address until its broadcast lands. */}
+        {publishing && address && (
+          <div data-testid="registration-address-publishing">
+            <BroadcastStatusRow address={address} fallback={PUBLISHING_NOTE} />
+          </div>
+        )}
         {check && (
           <div className="ww-send-to__note">
             <CheckAgainPill
@@ -231,7 +231,9 @@ function RegistrationSheetPayment({
     )
   }
 
-  const warning = tokenSymbol !== WALLET_TOKEN_SYMBOL && (
+  // A swapped token's arrival sets the opening balance at the market rate.
+  const swapped = fundingTokens?.options.find((t) => t.symbol === tokenSymbol)?.swapped
+  const warning = swapped && (
     <p className="ww-reg-sheet__warn">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
       <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
@@ -264,8 +266,8 @@ function RegistrationSheetPayment({
           ) : free ? (
             <>
               Send at least {due(total)} to activate your account. The tag is free
-              {funding !== undefined && funding > 0n
-                ? `, and ${fmt(funding)} is network funding`
+              {sweepFee !== undefined && sweepFee > 0n
+                ? `, and ${fmt(sweepFee)} is network funding`
                 : ""}
               .
             </>
@@ -276,17 +278,18 @@ function RegistrationSheetPayment({
           <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">
             <span className="ww-reg-sheet__fund-row">
               <span className="ww-reg-sheet__fund-logos">
-                {depositTokensFor(network).map((t) => (
+                {fundingTokens?.offered.map((t) => (
                   <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
                 ))}
               </span>
-              {fundingAssetsLabel(network)}
+              {fundingAssetsLabel(fundingTokens)}
             </span>
             <span className="ww-reg-sheet__fund-row">
               on <img src={ethIcon} alt="" width={20} height={20} /> {chainLabel}
             </span>
             <span className="ww-reg-sheet__fund-note">
-              Other tokens or networks can&apos;t be recovered.
+              Other tokens need manual recovery from Settings. Other networks can&apos;t be
+              recovered.
             </span>
           </span>
         </span>
@@ -297,7 +300,6 @@ function RegistrationSheetPayment({
           <>
             <DepositAddressRow
               address={address}
-              kind={kind}
               note={
                 check && (
                   <WaitingBlock
@@ -319,12 +321,6 @@ function RegistrationSheetPayment({
               capacityHold={registration.hold}
               capacityWarning={registration.capacityWarning}
             />
-            {/* Safe to fund now: the ledger publishes it, and funds wait at the address until then. */}
-            {publishing && (
-              <div data-testid="registration-address-publishing">
-                <BroadcastStatusRow address={address} fallback={PUBLISHING_NOTE} />
-              </div>
-            )}
             <AddressCapacityPanel
               view={registration.view}
               onRetry={registration.capacity.retry}
@@ -365,7 +361,12 @@ function RegistrationSheetPayment({
             capacity: address && <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
           }}
           // Before the claim: no account yet, and the address will come from the active deployment.
-          capacity={address ? sourceFromTarget(registration.capacity) : { kind: "active" }}
+          capacity={
+            address
+              ? sourceFromTarget(registration.capacity)
+              : { kind: "active", token: fundingTokens?.settlement.address }
+          }
+          settlementSymbol={fundingTokens?.settlement.symbol}
           account={!!address}
           onClose={() => setAboutLimits(undefined)}
         />

@@ -30,25 +30,6 @@ data "aws_sns_topic" "prod_us_east_1_alerts" {
   name     = "obsidion-prod-alerts-us-east-1"
 }
 
-# The campaign API reaches account-service through its one public NAT. Discover the live gateway
-# from the campaign VPC rather than pinning an EIP or reading the other root's whole state. Both
-# lookups require exactly one match, so a missing campaign stack or a later move to HA NAT fails the
-# plan instead of silently putting the wrong address into the WAF trust boundary.
-data "aws_vpc" "launch_campaign" {
-  count    = var.environment == "dev" ? 0 : 1
-  provider = aws.us_east_1
-
-  tags = { Name = "launch-campaign-${var.environment}" }
-}
-
-data "aws_nat_gateway" "launch_campaign" {
-  count    = var.environment == "dev" ? 0 : 1
-  provider = aws.us_east_1
-
-  vpc_id = data.aws_vpc.launch_campaign[0].id
-  state  = "available"
-}
-
 # The cloud-console ECS task role that both tiers' reader roles trust (README.md, "cloud-console reader").
 # While null, the checked-in reader settings on the module call create no reader.
 locals {
@@ -97,9 +78,6 @@ module "app_tier" {
   backend_waf_count_mode          = var.backend_waf_count_mode
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
-  backend_forwarded_viewer_proxy_ips = [
-    for gateway in data.aws_nat_gateway.launch_campaign : gateway.public_ip
-  ]
   # The fixed tier egress is allowed by identity before geo evaluation, so prod can enforce the
   # viewer policy without blocking the wallet's /svc proxy (#1632).
   backend_geo_enforce = var.environment == "prod"
@@ -130,13 +108,20 @@ module "app_tier" {
     prod    = false
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
-  enable_web_wallet_previews                  = var.environment == "staging"
-  enable_tag_redirect_distribution            = var.environment == "prod"
-  web_wallet_prod_preview_zone                = var.environment == "staging" ? "preview.zk.money" : null
-  web_wallet_prod_preview_campaign_api_domain = var.environment == "staging" ? "api.launch.zk.money" : null
-  web_wallet_waf_count_mode                   = var.web_wallet_waf_count_mode
-  web_wallet_waf_rate_limit_per_5min          = var.web_wallet_waf_rate_limit_per_5min
-  web_wallet_geo_enforce                      = var.environment == "prod"
+  enable_web_wallet_previews         = var.environment == "staging"
+  enable_tag_redirect_distribution   = var.environment == "prod"
+  web_wallet_prod_preview_zone       = var.environment == "staging" ? "preview.zk.money" : null
+  web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
+  web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
+  web_wallet_geo_enforce             = var.environment == "prod"
+  # Android shells that may use the tier's passkeys (Digital Asset Links on the RP apex). Staging
+  # lists the Android POC's debug signing key; prod's RP is auth.zk.money, served by auth-web.
+  web_wallet_android_apps = var.environment == "staging" ? [
+    {
+      package_name             = "money.zk.android.poc"
+      sha256_cert_fingerprints = ["DB:18:96:84:F2:5A:52:F5:CB:42:C9:E7:9F:01:EB:5D:64:D2:D9:F4:72:66:DC:46:4D:2D:35:B7:7A:EF:C9:51"]
+    },
+  ] : []
 
   # Each tier feeds account-service from its profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.
@@ -185,14 +170,10 @@ module "app_tier" {
   edge_observability_notification_topic_arn = one(data.aws_sns_topic.prod_us_east_1_alerts[*].arn)
 
   config_service_bucket_name = var.config_service_bucket_name
-  # Which document to fetch is an operator knob; which identity the tier accepts is a property of
-  # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
-  # able to catch a tier pointed at the wrong profile. The generation is the deploy's
-  # MANIFEST_AZTEC_VERSION (services fetch profiles/<generation>/current.json); the expected id is
-  # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
-  # here — which is the deliberate redeploy.
-  config_profile_generation  = "v5"
-  config_expected_profile_id = "${var.environment}-v5"
+  # The generation selects profiles/<generation>/current.json and matches the tier's
+  # MANIFEST_AZTEC_VERSION. Pin the expected identity separately so a wrong URL fails at boot.
+  config_profile_generation  = "v6"
+  config_expected_profile_id = "${var.environment}-v6"
 
   # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
   # deployed reader. A tier set to null gets no reader from them.

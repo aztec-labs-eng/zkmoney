@@ -57,9 +57,9 @@ runs:
           packages/sdk/dist
           packages/e2e-harness/dist
           vendor/oxide/l1-contracts/node_modules
-          vendor/oxide/l1-contracts/out
-          vendor/oxide/l1-contracts/lib/nitro-validator/out
+          vendor/oxide/dist/l1_contracts
           vendor/oxide/yarn-project/l1-contracts/src/abis
+          vendor/oxide/yarn-project/oxide-lib-tee/dest
           vendor/oxide/yarn-project/oxide-lib/dest
           vendor/oxide/yarn-project/resolver-lib/dest
           vendor/oxide/yarn-project/tee-enclave/dest
@@ -67,8 +67,9 @@ runs:
           vendor/oxide/yarn-project/refund-proof/dest
           vendor/oxide/yarn-project/oxide-client/dest
           vendor/oxide/yarn-project/experiments/dest
+          vendor/oxide/yarn-project/migration-lib/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
-          vendor/oxide/noir-projects/frozen_deposit_refund/target
+          vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}

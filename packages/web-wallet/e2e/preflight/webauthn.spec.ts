@@ -1,3 +1,4 @@
+import { NATIVE_LOCK_KEY } from "@obsidion/passkey-web"
 import { expect, test, type Page } from "@playwright/test"
 import type { AuthenticatorPosture } from "../support/browser"
 import { addVirtualAuthenticator } from "../support/browser"
@@ -93,6 +94,7 @@ async function createAndGet(page: Page, hints: string[] | undefined) {
 for (const [posture, attachment] of [
   ["laptop", "cross-platform"],
   ["phone", "platform"],
+  ["laptop-local", "platform"],
 ] as [AuthenticatorPosture, string][]) {
   test(`a ${posture} virtual authenticator reports ${attachment}, backup flags and PRF`, async ({
     context,
@@ -101,17 +103,19 @@ for (const [posture, attachment] of [
     await addVirtualAuthenticator(context, page, posture)
     await page.goto("/claim")
     const observed = await createAndGet(page, undefined)
-    // A roaming key holds the only copy of its credential; a phone's passkey syncs.
-    const backedUp = posture === "phone"
+    // A roaming key holds the only copy of its credential; a synced passkey syncs.
+    const backedUp = posture !== "laptop"
     for (const ceremony of [observed.create, observed.get]) {
       expect(ceremony.attachment).toBe(attachment)
       expect(ceremony.backupEligible).toBe(backedUp)
       expect(ceremony.backupState).toBe(backedUp)
     }
     // The whole laptop suite turns on this: the policy classes a roaming authenticator as a
-    // security key only while the browser reports physical transports and nothing else. If
-    // Chromium ever returns an empty list here, every laptop creation fails the backup gate
-    // instead, and this line is the one that says why.
+    // security key while the browser reports physical transports and nothing else, or an empty
+    // list beside an all-zero attested id. The virtual authenticator reports a fixed non-zero id,
+    // so if Chromium ever returns an empty list here every laptop creation fails the backup gate
+    // instead, and this line is the one that says why. A laptop's own manager reports `internal`,
+    // which is what this computer's route expects.
     expect(observed.create.transports).toEqual(posture === "laptop" ? ["usb"] : ["internal"])
     // Both salts come back from an assertion; creation may or may not evaluate PRF, and when it
     // does each result is exactly 32 bytes. The wallet's chained assertion covers a create that
@@ -124,6 +128,50 @@ for (const [posture, attachment] of [
     expect(observed.create.prfFirst === null).toBe(observed.create.prfSecond === null)
   })
 }
+
+test("the page freezes the browser's own passkey functions before any script, and they still work", async ({
+  context,
+  page,
+}) => {
+  await addVirtualAuthenticator(context, page, "phone")
+  await page.goto("/claim")
+  const observed = await page.evaluate((key) => {
+    const describe = (container: object, name: string) => {
+      const desc = Object.getOwnPropertyDescriptor(container, name)
+      return (
+        desc && {
+          writable: desc.writable,
+          configurable: desc.configurable,
+          isFunction: typeof desc.value === "function",
+        }
+      )
+    }
+    return {
+      record: (globalThis as Record<string, unknown>)[key],
+      create: describe(navigator.credentials, "create"),
+      get: describe(navigator.credentials, "get"),
+      statics: [
+        "isUserVerifyingPlatformAuthenticatorAvailable",
+        "isConditionalMediationAvailable",
+        "getClientCapabilities",
+      ].map((name) => describe(PublicKeyCredential, name)),
+    }
+  }, NATIVE_LOCK_KEY)
+  const frozen = { writable: false, configurable: false, isFunction: true }
+  expect(observed.record).toEqual({
+    create: "applied",
+    get: "applied",
+    isUserVerifyingPlatformAuthenticatorAvailable: "applied",
+    isConditionalMediationAvailable: "applied",
+    getClientCapabilities: "applied",
+  })
+  expect(observed.create).toEqual(frozen)
+  expect(observed.get).toEqual(frozen)
+  for (const desc of observed.statics) expect(desc).toEqual(frozen)
+  const ceremonies = await createAndGet(page, undefined)
+  expect(ceremonies.create.attachment).toBe("platform")
+  expect(ceremonies.get.prfFirst).toBe(32)
+})
 
 test("a usb virtual authenticator completes a hinted ceremony", async ({ context, page }) => {
   // Product specs run a hint-suppressed build; this pins that the hint alone does not stall the

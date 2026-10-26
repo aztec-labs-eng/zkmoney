@@ -1,7 +1,9 @@
 import { floorToCents, parseAmount } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { parseUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ContactStorage,
   useAccountContext,
@@ -23,21 +25,25 @@ import {
   requestAmountBucket,
 } from "../../lib/analytics"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
+import { fireRequestOpened } from "../requests/requestOpened"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
-import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { OperationHandOff } from "../operations/OperationHandOff"
-import { runContactPay, type PayStage } from "./contactPay"
+import { RecipientNotUpgradedError, runContactPay, type PayStage } from "./contactPay"
+import { useRecipientUpgraded } from "./useRecipientUpgraded"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { useUserFlowActive } from "../provingGate"
+import { useActionVerdict } from "../actionGate"
 import { findContactEntry } from "./contactsView"
 import { lookUpUnsavedContact } from "./unsavedContact"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking } from "./PayWorking"
+import { sendLimitError } from "../limits/withdrawalLimit"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
- *  link via `/request`); `from` marks entry from the contact detail, which stays as the backdrop
+ *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
  *  and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
  *  (no local row — the fulfilled signal must not require one), the packet's `requesterAddress`
  *  pin, and the note. amount 0 = any-amount link (starts on the amount phase). */
@@ -49,18 +55,15 @@ interface PayScreenState {
     source?: "link"
     requesterAddress?: string
     note?: string
-    /** The request link's own hash, so the payer can switch to the Ethereum route on the landing. */
-    hash?: string
+    /** The pay page's path and hash, so the payer can switch to its Ethereum route. */
+    link?: string
+    /** From a standing `/pay/<tag>` page rather than a minted request. */
+    standing?: boolean
   }
   from?: "detail"
   /** The person the page already loaded, so the flow opens without looking them up again. */
   contact?: Contact
   saved?: boolean
-}
-
-/** What the contact route hands its Send flow: whether the sponsored rail check has cleared. */
-export interface ContactPayOutlet {
-  railReady: boolean
 }
 
 type Phase = "amount" | "confirm" | "working" | "sent"
@@ -94,6 +97,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const [note, setNote] = useState(request?.note ?? "")
   const [stage, setStage] = useState<PayStage>("resolving")
   const [failedOnce, setFailedOnce] = useState(false)
+  const requestSource = request?.standing ? "pay_page" : request?.source ?? "contact"
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
   const left = useRef(false)
@@ -119,13 +123,10 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   }, [idOrTag])
 
   // Funnel top: a fulfilling send is the payer opening a request; a plain send starts at the
-  // contact pick. Fires once per screen entry.
+  // contact pick.
   useEffect(() => {
     if (request) {
-      fireEvent("request_opened", {
-        source: request.source ?? "contact",
-        amount_bucket: requestAmountBucket(request.amount),
-      })
+      fireRequestOpened(requestSource, request.id, request.amount, request.tag)
     } else if (mode === "send") {
       fireEvent("send_contact_selected")
     }
@@ -139,12 +140,32 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = isSend && assetsLoaded && parsed > (walletAsset?.balance ?? 0)
+  const decimals = walletAsset?.decimals ?? DEFAULT_DECIMALS
+  // A request over the limit is one its payer can't send.
+  const limitError = validAmount
+    ? sendLimitError(parseUnits(amount, decimals), decimals)
+    : undefined
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
-  const railReady = useOutletContext<ContactPayOutlet | undefined>()?.railReady ?? true
+  // A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
+  // their chat keeps the history and says why.
+  const upgraded = useRecipientUpgraded(targetTag)
+  useEffect(() => {
+    if (upgraded !== false) return
+    if (routerState?.from === "detail") navigate(-1)
+    else navigate(`/contacts/${idOrTag}`, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- leaves once, on the answer
+  }, [upgraded])
+  // Found at send time, from a fresh manifest the chat's cached read may not agree with: the sheet
+  // says why itself.
+  const [refused, setRefused] = useState(false)
+  const railReady = useActionVerdict("send") === "open"
   const ready = isSend
     ? railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
     : !!tokenService
   const busy = useUserFlowActive()
+  // Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved by
+  // paying their request.
+  const savesPayee = (routerState?.contact ? !routerState.saved : !entry) || !!entry?.autoAdded
   // Abandoning the flow: pop history so the close returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/send")
   // Finishing the flow: replace so the next back reaches the true origin, not the finished flow.
@@ -173,6 +194,16 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     if (isSend && !request) fireEvent("send_amount_confirmed")
     setPhase("confirm")
   }
+
+  // Range only — never the exact amount or tag.
+  const fireSendSubmitted = (props: { duration_ms: number } | { in_flight: true }) =>
+    fireEvent("send_submitted", {
+      ...props,
+      amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
+      // not send_contact_selected) while volume counts keep every send.
+      fulfills_request: !!request,
+    })
 
   const submit = async () => {
     if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
@@ -203,9 +234,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               amountDisplay: amount,
               note: note.trim() || undefined,
               request,
-              // A sender the wallet added from a transfer is approved by paying their request.
-              saveUnsavedRequester:
-                (routerState?.contact ? !routerState.saved : !entry) || !!entry?.autoAdded,
+              saveUnsavedRequester: savesPayee,
             }
           : {
               mode: "request",
@@ -225,18 +254,12 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       )
       outcome.finish()
       // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
-      // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
+      // split rides tx_timing (flow "send").
       if (result.txHash) {
-        fireEvent("send_submitted", {
-          duration_ms: elapsed(),
-          amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-          // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
-          // not send_contact_selected) while volume counts keep every send.
-          fulfills_request: !!request,
-        })
+        fireSendSubmitted({ duration_ms: elapsed() })
         if (request) {
           fireEvent("request_paid", {
-            source: request.source ?? "contact",
+            source: requestSource,
             amount_bucket: requestAmountBucket(parsed),
           })
         }
@@ -258,9 +281,16 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       // no error to report yet.
       if (e instanceof TxInFlightError) {
         outcome.finish()
+        fireSendSubmitted({ in_flight: true })
         return
       }
       outcome.finish()
+      // Nothing was sent and nothing failed: the sheet shows the hint.
+      if (e instanceof RecipientNotUpgradedError) {
+        setRefused(true)
+        setPhase("confirm")
+        return
+      }
       fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
         code: failureCode(e),
@@ -272,11 +302,15 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     }
   }
 
-  if (entry === undefined && !request) return null
+  if ((entry === undefined && !request) || upgraded === false) return null
 
   const notFound = entry === null && !request
+  const checking = upgraded === undefined
+  const blocked = notFound || checking || refused
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
-  const title = isSend ? "Send" : "Request"
+  // Paying a request or a pay page.
+  const paying = isSend && !!request
+  const title = paying ? "Pay" : isSend ? "Send" : "Request"
 
   return (
     <Modal
@@ -307,18 +341,19 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         <>
           <PayModalChrome
             title={title}
-            subtitle={`@${handle}.zk.money`}
+            subtitle={paying ? `@${handle}` : `@${handle}.zk.money`}
             name={handle}
             onClose={back}
             onBack={phase === "confirm" && !request ? () => setPhase("amount") : undefined}
           />
           {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
           {!isSend && <MessagingBanner />}
-          {isSend && <TeeSignerNotice />}
 
           {notFound && <div className="ww-pay__handle">Contact not found.</div>}
+          {checking && <div className="ww-pay__handle">Checking @{handle}…</div>}
+          {refused && <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>}
 
-          {!notFound && phase === "amount" && (
+          {!blocked && phase === "amount" && (
             <PayAmountForm
               amount={amount}
               note={note}
@@ -330,14 +365,16 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
                   : undefined
               }
               overspent={overspent}
+              limitError={limitError}
               validAmount={validAmount}
               onAmount={setAmount}
               onNote={setNote}
               onContinue={toConfirm}
+              submitLabel={paying ? `Pay @${handle}` : undefined}
             />
           )}
 
-          {!notFound && phase === "confirm" && (
+          {!blocked && phase === "confirm" && (
             <PayConfirmForm
               title={title}
               amount={parsed}
@@ -345,20 +382,17 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               ready={ready}
               busy={busy}
               overspent={overspent}
+              limitError={limitError}
               isSend={isSend}
+              payee={paying ? { tag: handle, savesContact: savesPayee } : undefined}
               onConfirm={submit}
             />
           )}
-          {!notFound && phase === "confirm" && request?.source === "link" && request.hash && (
+          {!blocked && phase === "confirm" && request?.source === "link" && request.link && (
             <button
               type="button"
               className="zkm-btn-reset ww-claim-modal__alt"
-              onClick={() =>
-                navigate(
-                  { pathname: "/request", hash: request.hash },
-                  { state: { external: true } },
-                )
-              }
+              onClick={() => navigate(request.link!, { state: { external: true } })}
             >
               Pay with an Ethereum wallet instead
             </button>

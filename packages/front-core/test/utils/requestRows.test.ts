@@ -8,7 +8,10 @@ import {
   buildRequestRows,
   isFromNonContact,
   nonContactInbox,
+  payerAddedToContacts,
   payerForPaidLink,
+  REMIND_INTERVAL_MS,
+  remindedRecently,
   withoutAnsweredRequests,
   withoutPaidLinkReceives,
   type PaidLinkSipaDeposit,
@@ -192,6 +195,20 @@ function sipaDeposit(overrides: Partial<PaidLinkSipaDeposit> = {}): PaidLinkSipa
     ...overrides,
   }
 }
+
+describe("reminders", () => {
+  it("carries when an outgoing contact request was last reminded", () => {
+    const [row] = buildRequestRows([req({ direction: "outgoing", remindedAt: NOW - 1 })], NOW)
+    expect(row.remindedAt).toBe(NOW - 1)
+  })
+
+  it("blocks a reminder for 12 hours after the last one", () => {
+    expect(remindedRecently(undefined, NOW)).toBe(false)
+    expect(remindedRecently(NOW - REMIND_INTERVAL_MS + 1, NOW)).toBe(true)
+    expect(remindedRecently(NOW - REMIND_INTERVAL_MS, NOW)).toBe(false)
+    expect(REMIND_INTERVAL_MS).toBe(12 * 60 * 60 * 1000)
+  })
+})
 
 describe("buildPaidLinkRows", () => {
   it("projects fulfilled outgoing links only, timestamped at the SIPA settlement", () => {
@@ -431,5 +448,20 @@ describe("payerForPaidLink", () => {
     expect(
       payerForPaidLink({ fulfillmentTxHash: undefined }, [receive("alice")], directory([])),
     ).toBeUndefined()
+  })
+})
+
+describe("payerAddedToContacts", () => {
+  it.each([
+    ["a full L2 contact", { displayName: "Alice", contact: alice }, true],
+    [
+      "an auto-added payer",
+      { displayName: "Alice", contact: { ...alice, autoAdded: true } },
+      false,
+    ],
+    ["a payer outside contacts", { displayName: "@bob", contact: undefined }, false],
+    ["no payer (Ethereum)", undefined, false],
+  ])("%s: %s", (_case, payer, added) => {
+    expect(payerAddedToContacts(payer)).toBe(added)
   })
 })

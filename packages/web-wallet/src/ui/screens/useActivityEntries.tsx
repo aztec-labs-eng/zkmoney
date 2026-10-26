@@ -8,6 +8,15 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useActionGuard } from "../../features/actionGate"
+import { isDemoMode } from "../../dev/demoFlag"
+import { formatUnits } from "viem"
+import {
+  DEFAULT_DECIMALS,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+  WALLET_TOKEN_SYMBOL,
+} from "@obsidion/core/constants"
+import type { TokenService } from "@obsidion/sdk"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -21,6 +30,7 @@ import {
   ActivityFeed,
   SIPADepositStore,
   TransactionStorage,
+  UpgradeActivity,
   RequestStorage,
   approvedContactTags,
   buildPaidLinkRows,
@@ -49,6 +59,9 @@ import {
   withoutAnsweredRequests,
   worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
+  type ActivityCsvSources,
+  type ActivityCsvToken,
+  type SavingsCsvSources,
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
@@ -65,10 +78,21 @@ import {
   savingsMoveOfWithdrawal,
   useSavingsPosition,
   useSavingsSource,
+  useEnsName,
   type SavingsMoveRecord,
+  upgradeRecipients,
+  upgradeRunsOf,
+  upgradeRunValue,
+  type UpgradePricing,
+  type UpgradeRun,
+  type OldVersionRefund,
+  type OldVersionWithdrawal,
 } from "@obsidion/front-core"
-import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
+import { ensClient } from "../../lib/ens"
+import { declineRequestById } from "../../features/contacts/requestActions"
+import { REMIND_TITLE, useRemind, type RemindState } from "../../features/contacts/useRemind"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
+import { unlistedCodeRequestIds } from "../../features/receive/receiveCode"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import {
   isStuckSweep,
@@ -76,6 +100,7 @@ import {
   type RecoveryReason,
 } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
+import { settlementDecimals, useDepositTokens } from "../../features/deposit/loadDepositFacts"
 import { bridgeActivityFeed } from "../../features/deposit/sipaProcessing"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -93,8 +118,10 @@ import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
-import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLinkModal"
+import { CancelRequestLinkModal } from "../../features/requests/CancelRequestLinkModal"
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
+import { UpgradeBatchDetailModal } from "./UpgradeBatchDetailModal"
+import { UpgradeRunDetailModal } from "./UpgradeRunDetailModal"
 import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
 import {
   SavingsMoveRow,
@@ -104,20 +131,35 @@ import {
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { useNowMs, useSavingsMoveTiming } from "../../features/savings/savingsMoveTiming"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
+import {
+  oldVersionRefundOffer,
+  useOldVersionWithdrawals,
+  withdrawalSent,
+} from "../../features/withdraw/oldVersionWithdrawals"
+import { l1TxUrl } from "../detailRows"
+import {
+  oldVersionLeftovers,
+  type OldVersionLeftovers,
+} from "../../features/migration/oldVersionLeftovers"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
+import { OldVersionRefundExitModal } from "../../features/withdraw/OldVersionRefundExitModal"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rowTimestamp, shortAddr, usdFigure } from "../format"
+import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { arrivingFunds, type ArrivingFunds } from "./arrivingFunds"
+import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
+import { upgradeRunAccount, upgradeRunToken } from "../../features/migration/upgradeRunAccount"
+import { upgradeRunTitle } from "../../features/migration/upgradeCopy"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
   depositRowAmount,
   depositRowStatusLabel,
+  upgradeRowStatusLabel,
   depositRowSubline,
   STUCK_SUBLINE,
   isPendingActivityRow,
@@ -127,7 +169,7 @@ import {
   type ActivityRowView,
   type SipaDepositIntentRow,
 } from "./activityView"
-import { DepositDetailModal } from "./DepositDetailModal"
+import { DepositDetailModal, TagPurchaseModal } from "./DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
@@ -223,23 +265,31 @@ function WithdrawalRow({
   const offer = withdrawalExitOffer(record)
   const delayed = isWithdrawalDelayed(record) || offer?.reason === "stuck"
   const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
-  // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger.
+  // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger; one
+  // to a backup passkey's deposit address pays for the key.
   const registrationTag = registrationTagForSipa(record.recipient)
   const migration = record.intent === "migration"
+  const backup = record.intent === "backup"
+  const ensName = useEnsName(record.recipient, ensClient)
   return (
     <ActivityListRow
       counterparty={
         migration
-          ? "Migration"
+          ? "Upgrade"
+          : backup
+          ? "Backup passkey"
           : registrationTag
           ? `@${registrationTag}`
-          : record.recipientAlias ?? shortAddr(record.recipient)
+          : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
       }
       counterpartyBadge={
+        // In flight, the status pill says where the exit is.
         migration
           ? record.phase === "done"
-            ? "Left old network"
-            : "Leaving old network"
+            ? "Left old version"
+            : undefined
+          : backup
+          ? "Funding"
           : registrationTag
           ? "Registration"
           : record.source === "paylink"
@@ -262,11 +312,39 @@ function WithdrawalRow({
   )
 }
 
+/** One upgrade: its batches and the deposits they bring, as one row until every one has arrived. */
+function UpgradeRunRow({
+  run,
+  pricing,
+  onOpen,
+}: {
+  run: UpgradeRun
+  pricing: UpgradePricing
+  onOpen: () => void
+}) {
+  const title = upgradeRunTitle[upgradeRunAccount(run.run)]
+  const value = upgradeRunValue(run, pricing)
+  const transfers = run.legs.length === 1 ? "1 transfer" : `${run.legs.length} transfers`
+  return (
+    <ActivityListRow
+      counterparty={title}
+      counterpartyBadge={run.complete ? transfers : `${run.arrived} of ${run.legs.length} arrived`}
+      timestamp={rowTimestamp(run.time)}
+      amount={value === undefined ? "—" : `+${usdFigure(formatUnits(value, DEFAULT_DECIMALS))}`}
+      statusLabel={upgradeRowStatusLabel(run)}
+      avatarIcon="wallet"
+      onClick={onOpen}
+      ariaLabel="Open upgrade details"
+    />
+  )
+}
+
 function DepositRow({
   row,
   processing,
   arriving,
   time,
+  decimals,
   onOpen,
   onExit,
 }: {
@@ -279,6 +357,8 @@ function DepositRow({
   arriving?: { net?: string }
   /** When the row is dated; the record's own time where unset. */
   time?: number
+  /** The decimals of the row the deposit settles on: the units of its record's amounts. */
+  decimals?: number
   /** The deposit projected onto its intent: a plain DepositIntent, or a RegistrationIntent that
    *  keeps the `@name` identity. */
   row: SipaDepositIntentRow
@@ -292,14 +372,12 @@ function DepositRow({
   const migration = row.intent === "migration"
   return (
     <ActivityListRow
-      counterparty={registration ? `@${registration.name}` : migration ? "Migration" : "Deposit"}
+      counterparty={registration ? `@${registration.name}` : migration ? "Upgrade" : "Deposit"}
       counterpartyBadge={
         registration
           ? "Registration"
-          : migration
-          ? isSettledSipaPhase(record.phase)
-            ? "Arrived"
-            : "Arriving on new network"
+          : migration && isSettledSipaPhase(record.phase)
+          ? "Arrived"
           : undefined
       }
       timestamp={subline ?? rowTimestamp(time ?? record.startTime)}
@@ -308,7 +386,7 @@ function DepositRow({
           ? arriving.net
             ? `+${usdFigure(arriving.net)}`
             : ""
-          : depositRowAmount(record, !!offer)
+          : depositRowAmount(record, !!offer, decimals)
       }
       statusLabel={arriving ? "Pending" : depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
@@ -326,6 +404,39 @@ function DepositRow({
 function bridgeItemTime(item: BridgeActivityItem): number {
   if (item.kind === "bridge.sipaDeposit") return item.record.startTime
   return item.record.endTime ?? item.record.startTime
+}
+
+type SipaDepositItem = Extract<BridgeActivityItem, { kind: "bridge.sipaDeposit" }>
+
+/** A deposit row's ID: its address, plus the token when the row is another token the address credited. */
+function depositRowId(item: SipaDepositItem): string {
+  return item.credit
+    ? `${item.record.sipaAddress}:${item.credit.toLowerCase()}`
+    : item.record.sipaAddress
+}
+
+/** The token a deposit row shows: the one it splits out, else the record's own. */
+function depositRowToken(item: SipaDepositItem): string | undefined {
+  return (item.credit ?? item.record.rowToken ?? item.record.tokenAddress)?.toLowerCase()
+}
+
+/**
+ * The row an open deposit detail shows: `address:token` picks that token's row, whether it is split out or the
+ * address's own by now; an address alone, or a token it no longer shows, picks the address's own row.
+ */
+function depositDetailRow(
+  items: readonly ActivityItem[],
+  id: string | null,
+): SipaDepositItem | undefined {
+  const [address, token] = id?.toLowerCase().split(":") ?? []
+  const rows = items.filter(
+    (item): item is SipaDepositItem =>
+      item.kind === "bridge.sipaDeposit" && item.record.sipaAddress.toLowerCase() === address,
+  )
+  return (
+    (token ? rows.find((item) => depositRowToken(item) === token) : undefined) ??
+    rows.find((item) => !item.credit)
+  )
 }
 
 /** What each recovery calls itself, in the words the detail sheet's button uses. */
@@ -366,26 +477,28 @@ type BridgeExit =
   | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
   | { kind: "skyEscrow"; move: SavingsMoveRecord; burn: WithdrawalRecord }
+  | { kind: "oldVersion"; record: OldVersionWithdrawal; refund: OldVersionRefund }
 
-/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Remove/Share on
- *  a link. Remove only drops the local row: nothing can revoke a minted link. */
+/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Cancel/Share on
+ *  a link. Cancelling a link only drops the local row: nothing can revoke a minted link. */
 export function RequestRow({
   row,
-  reminded,
+  remind,
   onDecline,
   onSend,
   onCancel,
   onRemind,
-  onRemove,
   onOpen,
+  compact = false,
 }: {
   row: RequestRowView
-  reminded: boolean
+  /** No action buttons: the row opens its detail. */
+  compact?: boolean
+  remind: RemindState
   onDecline: (id: string) => void
   onSend: (row: RequestRowView) => void
   onCancel: (id: string) => void
   onRemind: (id: string) => void
-  onRemove?: (id: string) => void
   onOpen?: () => void
 }) {
   const isLink = row.kind === "outgoingLink"
@@ -399,13 +512,15 @@ export function RequestRow({
       ? [
           { title: "Cancel", onClick: () => onCancel(row.id) },
           {
-            title: reminded ? "Reminder sent" : "Remind",
+            title: REMIND_TITLE[remind],
             actionStyle: "gradient" as const,
-            onClick: () => !reminded && onRemind(row.id),
+            isLoading: remind === "sending",
+            isDisabled: remind === "sent",
+            onClick: () => onRemind(row.id),
           },
         ]
       : [
-          ...(onRemove ? [{ title: "Remove", onClick: () => onRemove(row.id) }] : []),
+          { title: "Cancel", onClick: () => onCancel(row.id) },
           ...(onOpen
             ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
             : []),
@@ -427,7 +542,7 @@ export function RequestRow({
           />
         ) : undefined
       }
-      actions={actions}
+      actions={compact ? [] : actions}
       onClick={onOpen}
       ariaLabel={onOpen ? "Open request details" : undefined}
     />
@@ -445,6 +560,8 @@ export interface ActivityEntry {
   /** A request nobody has paid yet: Pending only, never Sent or Received, until money moves. */
   unpaidRequest?: boolean
   node: ReactNode
+  /** An unpaid request as a plain row that opens its detail, for the Requests list. */
+  compactNode?: ReactNode
 }
 
 export interface ActivityEntriesState {
@@ -457,11 +574,19 @@ export interface ActivityEntriesState {
   savingsLedger: SavingsLedger | undefined
   /** Funds on their way into Main and Savings, which their balances show before they land. */
   arriving: ArrivingFunds
+  /** What old versions still hold that no balance here shows. */
+  oldVersionLeft: OldVersionLeftovers
+  /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
+  upgradesLoaded: boolean
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
   requestsUnavailable: boolean
   detailModals: ReactNode
+  /** The stored records behind the feed, for the accounting export; undefined until the Main token's metadata is read. */
+  csvSources?: ActivityCsvSources
+  /** The Savings feed's moves and their burns, for its export; undefined like `csvSources`. */
+  savingsCsvSources?: SavingsCsvSources
 }
 
 /**
@@ -512,6 +637,7 @@ export function findBridgeItem(
         (item.record.localId === openWithdrawalId ||
           (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
       (item.kind === "bridge.sipaDeposit" &&
+        !item.credit &&
         (item.record.sipaAddress.toLowerCase() === deposit ||
           (!!txHash && item.record.claimTxHash?.toLowerCase() === txHash))),
   )
@@ -542,18 +668,76 @@ export function savingsMoveExitOffer(
   return canSelfRunSkyEscrow(move, burn, now) ? "run" : null
 }
 
+/** What a registration's signed fee charged for the tag itself: the part above the relayer's sweep fee. */
+function tagPriceOf(record: { registrationFee?: string }): bigint {
+  const fee = BigInt(record.registrationFee ?? 0)
+  const sweepFee = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee
+  return fee > sweepFee ? fee - sweepFee : 0n
+}
+
+/** Demo mode boots no token service; its fixtures are in the wallet token. */
+const DEMO_WALLET_TOKEN: ActivityCsvToken = {
+  symbol: WALLET_TOKEN_SYMBOL,
+  decimals: DEFAULT_DECIMALS,
+}
+
+/** How long a failed read of the Main token's metadata waits before reading again. */
+const WALLET_TOKEN_RETRY_MS = 10_000
+
+/** The Main token's symbol and decimals, which the exports report in. A failed read is retried. */
+function useWalletToken(
+  tokenService: Pick<TokenService, "fetchTokenInformation"> | null | undefined,
+): ActivityCsvToken | undefined {
+  const [token, setToken] = useState<ActivityCsvToken>()
+  useEffect(() => {
+    setToken(undefined)
+    if (!tokenService) return
+    let live = true
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const read = () =>
+      tokenService.fetchTokenInformation().then(
+        ({ symbol, decimals }) => live && setToken({ symbol, decimals }),
+        (err: unknown) => {
+          console.warn("[activity] token metadata unavailable:", err)
+          if (live) retry = setTimeout(read, WALLET_TOKEN_RETRY_MS)
+        },
+      )
+    void read()
+    return () => {
+      live = false
+      clearTimeout(retry)
+    }
+  }, [tokenService])
+  return token
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
-  const { tokenService } = useAssetContext()
+  const { tokenService, activeTokenAddress, balanceReadAt } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
+  const walletToken =
+    useWalletToken(tokenService) ??
+    (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
+  const depositTokens = useDepositTokens()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
+  const { records: oldVersionWithdrawals } = useOldVersionWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
   )
   const savingsSource = useSavingsSource()
   const savingsPosition = useSavingsPosition().position
   const savingsSharePrice = savingsPosition?.sharePrice
+  const upgradePricing: UpgradePricing = {
+    mainToken: depositTokens?.settlement.address,
+    savingsToken: savingsSource?.assetAddress,
+    sharePrice: savingsSharePrice,
+    runToken: (run) =>
+      upgradeRunToken(run, {
+        main: depositTokens?.settlement.address,
+        savings: savingsSource?.assetAddress,
+      }),
+  }
   const savingsTiming = useSavingsMoveTiming()
   const nowMs = useNowMs()
   const savingsEtaFor = useCallback(
@@ -574,21 +758,32 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: depositRecords, hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
+  const oldHoldings = useOldVersionHoldings()
+  const upgrades = UpgradeActivity.get(webStorage)
+  const upgradesHydrated = useSyncExternalStore(
+    useCallback((listener: () => void) => upgrades.onChanged(listener), [upgrades]),
+    () => upgrades.loaded(),
+  )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [transactionsHydrated, setTransactionsHydrated] = useState(false)
   const catchingUp = useSyncCatchingUp()
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
-  const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
   // A record's localId or a group's id (disjoint: `wdraw_...` against 0x hex). Held by id, not by
   // value: the tracker advances the record while the sheet is open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
+  const [upgradeDetailId, setUpgradeDetailId] = useState<string | null>(null)
+  const [upgradeRunId, setUpgradeRunId] = useState<string | null>(null)
+  // The upgrade whose sheet opened the transfer detail on screen, which Back returns to.
+  const [upgradeBackRun, setUpgradeBackRun] = useState<string | null>(null)
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
+  const [tagDetailId, setTagDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
-  const [removeLinkId, setRemoveLinkId] = useState<string | null>(null)
+  const [cancelLinkId, setCancelLinkId] = useState<string | null>(null)
+  const [sentDetailId, setSentDetailId] = useState<string | null>(null)
   const [incomingDetailId, setIncomingDetailId] = useState<string | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
@@ -598,7 +793,12 @@ export function useActivityEntries(): ActivityEntriesState {
   // time crosses those boundaries, and offers neither until the tip has been read.
   const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 
-  useEffect(() => feed.onChanged(setItems), [feed])
+  // Read again once subscribed: a source can load between the first render and this effect.
+  useEffect(() => {
+    const unsubscribe = feed.onChanged(setItems)
+    setItems(feed.list())
+    return unsubscribe
+  }, [feed])
 
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
@@ -608,6 +808,8 @@ export function useActivityEntries(): ActivityEntriesState {
     openPaylink?: string
     openWithdrawalId?: string
     openDepositAddress?: string
+    /** An upgrade's run key: its row's sheet. */
+    openUpgradeRun?: string
     /** Full text of the notification that opened the detail. */
     notice?: string
     /** The row status that makes the notice stale. */
@@ -667,29 +869,27 @@ export function useActivityEntries(): ActivityEntriesState {
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   )
+  const guard = useActionGuard()
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
       // unsaved requester tag, and fulfills the request after the send lands.
-      navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
-        state: {
-          request: {
-            id: row.id,
-            tag: row.contactTag,
-            amount: row.amountValue,
-            note: requestsById.get(row.id)?.note,
+      guard("send", () =>
+        navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
+          state: {
+            request: {
+              id: row.id,
+              tag: row.contactTag,
+              amount: row.amountValue,
+              note: requestsById.get(row.id)?.note,
+            },
           },
-        },
-      }),
-    [navigate, requestsById],
+        }),
+      ),
+    [navigate, requestsById, guard],
   )
-  const onRemind = useCallback(
-    (id: string) => {
-      void remindRequestById(id, tokenService?.tokenAddress?.toString())
-        .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
-        .catch(console.warn)
-    },
-    [tokenService],
+  const { remind: onRemind, stateOf: remindStateOf } = useRemind(
+    tokenService?.tokenAddress?.toString(),
   )
 
   const refunds = useSyncExternalStore(onRefundInFlightChanged, refundInFlightVersion)
@@ -737,7 +937,10 @@ export function useActivityEntries(): ActivityEntriesState {
     navigate,
   ])
   const sipaRecords = useMemo(
-    () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
+    () =>
+      items.flatMap((item) =>
+        item.kind === "bridge.sipaDeposit" && !item.credit ? [item.record] : [],
+      ),
     [items],
   )
   // Requests from non-contacts are listed on their own page (NonContactRequestsScreen). Without a
@@ -745,9 +948,12 @@ export function useActivityEntries(): ActivityEntriesState {
   const contactsCurrent = directory.hydrated && !directory.failed
   const requestRows = useMemo(() => {
     const contactTags = approvedContactTags(directory.contacts)
+    const unlisted = unlistedCodeRequestIds()
     return buildRequestRows(
-      withoutAnsweredRequests(requests, transactions).filter((r) =>
-        contactsCurrent ? !isFromNonContact(r, contactTags) : r.direction !== "incoming",
+      withoutAnsweredRequests(requests, transactions).filter(
+        (r) =>
+          !unlisted.has(r.id.toLowerCase()) &&
+          (contactsCurrent ? !isFromNonContact(r, contactTags) : r.direction !== "incoming"),
       ),
       Date.now(),
       sipaRecords,
@@ -786,6 +992,7 @@ export function useActivityEntries(): ActivityEntriesState {
     const offer = depositDetailOffer(record, processing)
     if (!offer) return
     setDepositDetailId(null)
+    setUpgradeBackRun(null)
     setExit({
       kind: "deposit",
       record,
@@ -852,6 +1059,12 @@ export function useActivityEntries(): ActivityEntriesState {
   // Records with a groupId show as their group, never as plain withdrawal rows.
   const withdrawalGroups = useMemo(() => withdrawalGroupsOf(withdrawalRecords), [withdrawalRecords])
   const groupDetail = withdrawalGroups.find((g) => g.groupId === withdrawalDetailId) ?? null
+  const upgradeDetail =
+    items.flatMap((item) =>
+      item.kind === "upgrade.batch" && `${item.batch.run}/${item.batch.id}` === upgradeDetailId
+        ? [item.batch]
+        : [],
+    )[0] ?? null
 
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
@@ -862,6 +1075,25 @@ export function useActivityEntries(): ActivityEntriesState {
       .filter((r) => r.intent === "migration")
       .map((r) => [r.recipient.toLowerCase(), r] as const),
   )
+  // An upgrade is one row over its batches; their deposits are its legs, not rows of their own.
+  const upgradeRuns = upgradeRunsOf(items)
+  const upgradeArrivals = upgradeRecipients(items)
+  const upgradeRunDetail = upgradeRuns.find((run) => run.run === upgradeRunId) ?? null
+  const upgradeBack = (close: () => void) =>
+    upgradeBackRun
+      ? () => {
+          close()
+          setUpgradeBackRun(null)
+          setUpgradeRunId(upgradeBackRun)
+        }
+      : undefined
+  const openUpgradeRun = routerState?.openUpgradeRun
+  useEffect(() => {
+    if (!openUpgradeRun || !upgradeRuns.some((run) => run.run === openUpgradeRun)) return
+    setUpgradeRunId(openUpgradeRun)
+    setNotice(routerNotice ? { text: routerNotice } : undefined)
+    navigate(".", { replace: true, state: null })
+  }, [openUpgradeRun, upgradeRuns, routerNotice, navigate])
   // Registration addresses a burn from this wallet paid (a payment link's signup): the burn row is
   // the registration's, what left the balance; the feed keeps the deposit leg behind it.
   const burnFundedRegistrations = new Set(
@@ -870,12 +1102,15 @@ export function useActivityEntries(): ActivityEntriesState {
       .map((r) => r.recipient.toLowerCase()),
   )
 
-  const depositDetailItem = items.find(
+  const depositDetailItem = depositDetailRow(items, depositDetailId)
+  const depositDetail = depositDetailItem?.record ?? null
+  const tagDetail = items.find(
     (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
       item.kind === "bridge.sipaDeposit" &&
-      item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
-  )
-  const depositDetail = depositDetailItem?.record ?? null
+      !item.credit &&
+      item.record.sipaAddress.toLowerCase() === tagDetailId?.toLowerCase(),
+  )?.record
+  const tagDetailTag = tagDetail && registrationTagForDeposit(tagDetail.sipaAddress)
   const depositDetailProcessing = depositDetailItem?.processing
   const depositDetailExit = depositDetail
     ? depositDetailOffer(depositDetail, depositDetailProcessing)
@@ -887,6 +1122,26 @@ export function useActivityEntries(): ActivityEntriesState {
         item.kind === "bridge.withdrawal" && item.record.localId === withdrawalDetailId,
     )?.record ?? null
 
+  const requestRowNode = (row: RequestRowView, compact: boolean) => (
+    <RequestRow
+      key={row.id}
+      row={row}
+      compact={compact}
+      remind={remindStateOf(row.id, row.remindedAt)}
+      onDecline={onDecline}
+      onSend={onSend}
+      onCancel={row.kind === "outgoingLink" ? setCancelLinkId : onCancel}
+      onRemind={onRemind}
+      onOpen={
+        row.kind === "outgoingLink"
+          ? () => openLinkDetail(row.id)
+          : row.kind === "incoming"
+          ? () => setIncomingDetailId(row.id)
+          : () => setSentDetailId(row.id)
+      }
+    />
+  )
+
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
       id: row.id,
@@ -895,27 +1150,8 @@ export function useActivityEntries(): ActivityEntriesState {
       pending: true,
       unpaidRequest: true,
       incomingRequest: row.kind === "incoming",
-      node: (
-        <RequestRow
-          key={row.id}
-          row={row}
-          reminded={remindedIds.has(row.id)}
-          onDecline={onDecline}
-          onSend={onSend}
-          onCancel={onCancel}
-          onRemind={onRemind}
-          onRemove={row.kind === "outgoingLink" ? setRemoveLinkId : undefined}
-          onOpen={
-            row.kind === "outgoingLink"
-              ? () => openLinkDetail(row.id)
-              : row.kind === "incoming"
-              ? () => setIncomingDetailId(row.id)
-              : row.contactTag
-              ? () => navigate(`/contacts/${encodeURIComponent(row.contactTag!)}`)
-              : undefined
-          }
-        />
-      ),
+      node: requestRowNode(row, false),
+      compactNode: requestRowNode(row, true),
     })),
     ...paidLinkRows.map((row) => ({
       id: row.id,
@@ -994,6 +1230,59 @@ export function useActivityEntries(): ActivityEntriesState {
         />
       ),
     })),
+    ...upgradeRuns.map(
+      (run): ActivityEntry => ({
+        id: `upgrade-run:${run.run}`,
+        ts: run.time,
+        direction: "in",
+        pending: !run.settled,
+        node: (
+          <UpgradeRunRow
+            key={run.run}
+            run={run}
+            pricing={upgradePricing}
+            onOpen={() => {
+              setNotice(undefined)
+              setUpgradeRunId(run.run)
+            }}
+          />
+        ),
+      }),
+    ),
+    ...oldVersionWithdrawals.map((record): ActivityEntry => {
+      const url = record.refunds.at(-1)?.l1TxHash && l1TxUrl(record.refunds.at(-1)!.l1TxHash!)
+      const stuck = oldVersionRefundOffer(record)
+      return {
+        id: `old-version-withdrawal:${record.id}`,
+        ts: record.startTime,
+        direction: "out",
+        pending: record.phase === "sending",
+        node: (
+          <ActivityListRow
+            key={record.id}
+            counterparty={shortL1Addr(record.to)}
+            counterpartyBadge="Old version"
+            timestamp={stuck ? STUCK_SUBLINE : rowTimestamp(record.startTime)}
+            amount={`-${usdFigure(formatUnits(withdrawalSent(record), DEFAULT_DECIMALS))}`}
+            statusLabel={record.phase === "done" ? undefined : "Releasing"}
+            avatarIcon="arrow.up.right"
+            onClick={() => url && window.open(url, "_blank", "noopener")}
+            ariaLabel="Open the withdrawal on Ethereum"
+            actions={
+              stuck
+                ? [
+                    {
+                      title: "Process manually",
+                      actionStyle: "gradient" as const,
+                      onClick: () => setExit({ kind: "oldVersion", record, refund: stuck }),
+                    },
+                  ]
+                : []
+            }
+          />
+        ),
+      }
+    }),
     // One row for the two burns of a legacy fresh-address withdrawal: worst leg's status, total burned.
     ...withdrawalGroups.map((group): ActivityEntry => {
       const head = group.legs.gas ?? group.records[0]
@@ -1011,7 +1300,7 @@ export function useActivityEntries(): ActivityEntriesState {
         node: (
           <ActivityListRow
             key={group.groupId}
-            counterparty={head.recipientAlias ?? shortAddr(head.recipient)}
+            counterparty={head.recipientAlias ?? shortL1Addr(head.recipient)}
             counterpartyBadge="Fresh address"
             timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(withdrawalGroupTime(group))}
             amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
@@ -1093,8 +1382,10 @@ export function useActivityEntries(): ActivityEntriesState {
         ]
       }
       if (item.kind === "bridge.sipaDeposit") {
+        if (upgradeArrivals.has(item.record.sipaAddress.toLowerCase())) return []
         const burn = migrationBurns.get(item.record.sipaAddress.toLowerCase())
-        // A migration's arrival shows from the burn on, funded or not; unfunded behind a failed
+        const exitTime = burn ? burn.endTime ?? burn.startTime : undefined
+        // A migration's arrival shows from its exit on, funded or not; unfunded behind a failed
         // burn, it never receives anything.
         if (
           ((!burn || burn.phase === "failed") && isUnfundedSipaDeposit(item.record)) ||
@@ -1104,30 +1395,67 @@ export function useActivityEntries(): ActivityEntriesState {
         }
         const pending = !!burn && isUnfundedSipaDeposit(item.record)
         // A migration's arrival sits directly above its exit, pending or funded.
-        const ts = burn
-          ? Math.max(pending ? 0 : bridgeItemTime(item), (burn.endTime ?? burn.startTime) + 1)
-          : bridgeItemTime(item)
+        const ts =
+          exitTime !== undefined
+            ? Math.max(pending ? 0 : bridgeItemTime(item), exitTime + 1)
+            : bridgeItemTime(item)
+        const rowId = depositRowId(item)
+        const token = depositRowToken(item)
+        const openDetail = () => {
+          setNotice(undefined)
+          setDepositDetailId(
+            token ? `${item.record.sipaAddress}:${token}` : item.record.sipaAddress,
+          )
+        }
+        const tag = registrationTagForDeposit(item.record.sipaAddress)
+        // The tag's price came out of the deposit before it reached L2; its own row says where it went.
+        const tagPrice = tagPriceOf(item.record)
+        const tagPurchase =
+          tag && tagPrice && item.record.phase === "claimed" && !item.credit
+            ? [
+                {
+                  id: `${item.record.sipaAddress}:tag`,
+                  ts: ts - 1,
+                  direction: "out" as const,
+                  pending: false,
+                  node: (
+                    <ActivityListRow
+                      key={`${item.record.sipaAddress}:tag`}
+                      counterparty="Tag purchase"
+                      counterpartyBadge={`@${tag}`}
+                      timestamp={rowTimestamp(ts)}
+                      amount={`-${usdFigure(formatUnits(tagPrice, DEFAULT_DECIMALS))}`}
+                      avatarIcon="at"
+                      onClick={() => {
+                        setNotice(undefined)
+                        setTagDetailId(item.record.sipaAddress)
+                      }}
+                      ariaLabel="Open tag purchase details"
+                    />
+                  ),
+                },
+              ]
+            : []
         return [
+          ...tagPurchase,
           {
-            id: item.record.sipaAddress,
+            id: rowId,
             ts,
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
             node: (
               <DepositRow
-                key={item.record.sipaAddress}
-                row={sipaDepositIntentRow(
-                  item.record,
-                  registrationTagForDeposit(item.record.sipaAddress),
-                  !!burn,
-                )}
+                key={rowId}
+                row={sipaDepositIntentRow(item.record, tag, !!burn)}
                 processing={item.processing}
-                arriving={pending ? { net: migrationAmounts(burn)?.netDisplay } : undefined}
-                time={burn ? ts : undefined}
-                onOpen={() => {
-                  setNotice(undefined)
-                  setDepositDetailId(item.record.sipaAddress)
-                }}
+                arriving={
+                  pending
+                    ? { net: burn ? migrationAmounts(burn)?.netDisplay : undefined }
+                    : undefined
+                }
+                time={exitTime !== undefined ? ts : undefined}
+                decimals={settlementDecimals(depositTokens, item.record.tokenAddress)}
+                onOpen={openDetail}
                 onExit={() => openDepositExit(item.record, item.processing)}
               />
             ),
@@ -1203,6 +1531,12 @@ export function useActivityEntries(): ActivityEntriesState {
     entries,
     savingsEntries,
     savingsHydrated,
+    oldVersionLeft: oldVersionLeftovers({
+      moves: savingsMoves,
+      burns: withdrawalRecords,
+      rows,
+      sharePrice: savingsSharePrice,
+    }),
     savingsLedger: ledger,
     arriving: arrivingFunds({
       // The store, not the feed: the feed hides a deposit behind the burn from this wallet that paid it.
@@ -1211,15 +1545,26 @@ export function useActivityEntries(): ActivityEntriesState {
       moves: savingsMoves,
       sharePrice: savingsSharePrice,
       transactions,
+      // Each figure's own read: a claim stays on its way until the figure shown holds it.
+      balanceReadAt: {
+        main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
+        savings: savingsPosition?.sharesReadAt,
+      },
+      upgradeRecipients: upgrades.recipients(),
+      oldVersions: { main: oldHoldings.main, savings: oldHoldings.savings },
     }),
+    upgradesLoaded: upgradesHydrated,
     hydrated:
       depositsHydrated &&
+      upgradesHydrated &&
       withdrawalsHydrated &&
       transactionsHydrated &&
       requestsHydrated &&
       (directory.hydrated || directory.failed) &&
       !catchingUp,
     requestsUnavailable: directory.failed,
+    csvSources: walletToken && { walletToken, transactions, items, requests },
+    savingsCsvSources: walletToken && { walletToken, moves: savingsMoves, burns },
     detailModals: (
       <>
         {registrationDeposit?.modal}
@@ -1248,6 +1593,34 @@ export function useActivityEntries(): ActivityEntriesState {
             exit={withdrawalExit(withdrawalDetail)}
           />
         )}
+        {upgradeDetail && (
+          <UpgradeBatchDetailModal
+            batch={upgradeDetail}
+            onBack={upgradeBack(() => setUpgradeDetailId(null))}
+            onClose={() => {
+              setUpgradeDetailId(null)
+              setUpgradeBackRun(null)
+            }}
+          />
+        )}
+        {upgradeRunDetail && (
+          <UpgradeRunDetailModal
+            run={upgradeRunDetail}
+            title={upgradeRunTitle[upgradeRunAccount(upgradeRunDetail.run)]}
+            pricing={upgradePricing}
+            onViewDeposit={(deposit) => {
+              setUpgradeRunId(null)
+              setUpgradeBackRun(upgradeRunDetail.run)
+              setDepositDetailId(deposit.sipaAddress)
+            }}
+            onViewBatch={(batch) => {
+              setUpgradeRunId(null)
+              setUpgradeBackRun(upgradeRunDetail.run)
+              setUpgradeDetailId(`${batch.run}/${batch.id}`)
+            }}
+            onClose={() => setUpgradeRunId(null)}
+          />
+        )}
         {groupDetail && (
           <FreshWithdrawalDetailModal
             group={groupDetail}
@@ -1257,6 +1630,14 @@ export function useActivityEntries(): ActivityEntriesState {
               setWithdrawalDetailId(record.localId)
             }}
             onClose={() => setWithdrawalDetailId(null)}
+          />
+        )}
+        {tagDetail && tagDetailTag && (
+          <TagPurchaseModal
+            record={tagDetail}
+            tag={tagDetailTag}
+            price={formatUnits(tagPriceOf(tagDetail), DEFAULT_DECIMALS)}
+            onClose={() => setTagDetailId(null)}
           />
         )}
         {depositDetail && (
@@ -1273,7 +1654,11 @@ export function useActivityEntries(): ActivityEntriesState {
                 : undefined
             }
             notice={notice?.text}
-            onClose={() => setDepositDetailId(null)}
+            onBack={upgradeBack(() => setDepositDetailId(null))}
+            onClose={() => {
+              setDepositDetailId(null)
+              setUpgradeBackRun(null)
+            }}
           />
         )}
         {exit?.kind === "deposit" && (
@@ -1302,9 +1687,16 @@ export function useActivityEntries(): ActivityEntriesState {
             record={exit.record}
             deployment={
               exit.savings && obsidionWallet
-                ? () => savingsFinalizeDeployment(obsidionWallet, exit.record)
+                ? () => savingsFinalizeDeployment(exit.record)
                 : undefined
             }
+            onClose={() => setExit(null)}
+          />
+        )}
+        {exit?.kind === "oldVersion" && (
+          <OldVersionRefundExitModal
+            record={exit.record}
+            refund={exit.refund}
             onClose={() => setExit(null)}
           />
         )}
@@ -1348,18 +1740,31 @@ export function useActivityEntries(): ActivityEntriesState {
             eta={savingsEtaFor(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
             onCheckAgain={savingsSource ? settleSavings : undefined}
             exit={savingsMoveExit(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
+            onWithdraw={() => navigate("/withdraw")}
             onClose={() => setSavingsDetailId(null)}
           />
         )}
-        {removeLinkId && (
-          <RemoveRequestLinkModal requestId={removeLinkId} onClose={() => setRemoveLinkId(null)} />
+        {cancelLinkId && (
+          <CancelRequestLinkModal requestId={cancelLinkId} onClose={() => setCancelLinkId(null)} />
         )}
         {requestLinkDetail && (
           <SharePaylinkModal
             request={requestLinkDetail}
             requesterTag={loadWalletIdentity()?.handle ?? ""}
             payer={payerForRequest(requestLinkDetail)}
+            onCancel={() => {
+              setRequestLinkDetail(null)
+              setCancelLinkId(requestLinkDetail.id)
+            }}
             onClose={() => setRequestLinkDetail(null)}
+          />
+        )}
+        {sentDetailId && (
+          <RequestDetailModal
+            requestId={sentDetailId}
+            remind={remindStateOf(sentDetailId, requestsById.get(sentDetailId)?.remindedAt)}
+            onRemind={() => onRemind(sentDetailId)}
+            onClose={() => setSentDetailId(null)}
           />
         )}
         {cancelRequestId && (

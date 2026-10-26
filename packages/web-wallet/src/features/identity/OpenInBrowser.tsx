@@ -1,7 +1,10 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useLocation } from "react-router-dom"
 import {
+  type InAppUpFront,
   OPEN_IN_BROWSER_COPY as COPY,
+  PLAY_STORE_CHROME_URL,
+  UPDATE_CHROME_COPY as UPDATE,
   currentAppDropsOpenLink,
   currentOpenInBrowserHref,
 } from "@obsidion/passkey-web"
@@ -10,6 +13,7 @@ import { useCopy } from "../../ui/hooks"
 import { hasConnectStash } from "../contacts/connectReceive"
 import { pageNameGrantToken } from "../onboarding/nameGrant"
 import { peekClaimStash } from "../paylink/claimStash"
+import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "./inAppCardTelemetry"
 
 const REOPEN = "Open the link you were sent again, in your phone's browser."
 const REOPEN_AFTER_HINT = "Or open the link you were sent again, in your phone's browser."
@@ -42,10 +46,21 @@ export type EscapeRetry = { onClick: () => void; busy: boolean; testId: string }
 
 /**
  * The way out of an app's built-in browser, shown from the start beside the refusal, then the
- * refusal's retry: a pill once Open in browser is the primary action. `path` names the wallet page
- * to open there instead of this one.
+ * refusal's retry: a pill once a way out to the browser leads. `path` names the wallet page
+ * to open there instead of this one. `mode` is the up-front card's (`InAppUpFront`). `telemetry`
+ * counts the way out, once it renders, and its taps; without it nothing is counted.
  */
-export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRetry }) {
+export function OpenInBrowser({
+  path,
+  retry,
+  mode = "leave",
+  telemetry,
+}: {
+  path?: string
+  retry?: EscapeRetry
+  mode?: InAppUpFront
+  telemetry?: InAppCardContext
+}) {
   const { state } = useLocation()
   const way = wayOut(path, state)
   const linkDropped = currentAppDropsOpenLink()
@@ -53,8 +68,13 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
   const [copyFailed, setCopyFailed] = useState(false)
   /** Bumped per copy: any copy that lands clears the failure, only the latest can report one. */
   const latestCopy = useRef(0)
+  const counted = telemetry && way.kind !== "none" ? telemetry : undefined
+  useEffect(() => {
+    if (counted) inAppCardShown(counted)
+  }, [counted?.when, counted?.screen])
 
   const copyLink = async (url: string) => {
+    if (counted) inAppCardTapped(counted, "copy_link")
     const mine = ++latestCopy.current
     setCopyFailed(false)
     const ok = await copy(url)
@@ -66,24 +86,27 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
       {copied ? COPY.copiedStatus : copyFailed ? COPY.copyFailed : ""}
     </p>
   )
+  const copyPill = (url: string) => (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-invite-pill"
+      onClick={() => void copyLink(url)}
+    >
+      {copyLabel}
+    </button>
+  )
 
   return (
     <>
       {way.kind !== "none" && (
         <div className="ww-escape" data-testid="open-in-browser" data-escape={way.kind}>
           {way.kind === "link" && linkDropped ? (
-            // Where the app drops the link, Copy link leads and the app's own menu follows.
             <>
+              <p className="ww-escape__hint">{COPY.xMenuAlone}</p>
+              <p className="ww-escape__hint">{COPY.xCopy}</p>
               <p className="ww-escape__url">{way.url}</p>
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
-                onClick={() => void copyLink(way.url)}
-              >
-                <span className="zkm-primary-btn__label">{copyLabel}</span>
-              </button>
+              {copyPill(way.url)}
               {status}
-              <p className="ww-escape__hint">{COPY.xMenu}</p>
             </>
           ) : way.kind === "link" ? (
             <>
@@ -91,18 +114,13 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
                 className="zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
                 data-testid="open-in-browser-link"
                 href={way.href}
+                onClick={() => counted && inAppCardTapped(counted, "open_link")}
               >
                 <span className="zkm-primary-btn__label">{COPY.open}</span>
               </a>
               <p className="ww-escape__hint">{COPY.hint}</p>
               <p className="ww-escape__url">{way.url}</p>
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable ww-invite-pill"
-                onClick={() => void copyLink(way.url)}
-              >
-                {copyLabel}
-              </button>
+              {copyPill(way.url)}
               {status}
             </>
           ) : (
@@ -112,6 +130,20 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
               )}
               <p className="ww-escape__hint">{way.kind === "hint" ? REOPEN_AFTER_HINT : REOPEN}</p>
             </>
+          )}
+          {mode === "leave-or-update" && (
+            <p className="ww-escape__hint">
+              {UPDATE.maybeBefore}
+              <a
+                className="ww-invite__link"
+                data-testid="update-chrome-maybe"
+                href={PLAY_STORE_CHROME_URL}
+                onClick={() => counted && inAppCardTapped(counted, "update_link")}
+              >
+                {UPDATE.maybeLink}
+              </a>
+              {UPDATE.maybeAfter}
+            </p>
           )}
         </div>
       )}

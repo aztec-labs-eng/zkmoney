@@ -23,6 +23,7 @@ describe("createApp — retention timer", () => {
       reservation: vi
         .spyOn(PgNamePolicyStore.prototype, "cleanupExpiredReservations")
         .mockResolvedValue(0),
+      drawn: vi.spyOn(PgNamePolicyStore.prototype, "deleteExpiredDrawnGrants").mockResolvedValue(0),
     }
   }
 
@@ -35,6 +36,7 @@ describe("createApp — retention timer", () => {
       await vi.advanceTimersByTimeAsync(600_000)
       expect(sweeps.claim).toHaveBeenCalledTimes(1)
       expect(sweeps.reservation).toHaveBeenCalledTimes(1)
+      expect(sweeps.drawn).toHaveBeenCalledTimes(1)
     } finally {
       await shutdown()
     }
@@ -63,6 +65,7 @@ describe("createApp — retention timer", () => {
       await vi.advanceTimersByTimeAsync(600_000 * 3)
       expect(sweeps.claim).not.toHaveBeenCalled()
       expect(sweeps.reservation).not.toHaveBeenCalled()
+      expect(sweeps.drawn).not.toHaveBeenCalled()
     } finally {
       await shutdown()
     }

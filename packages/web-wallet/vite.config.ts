@@ -7,12 +7,15 @@ import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } f
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
+import { bbWasmAsset } from "./bbWasmAsset.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
 import { l1RpcCapability } from "./l1RpcCapability.js"
+import { nativePasskeyLock } from "./nativePasskeyLock.js"
+import { slimArtifactsIfAsked } from "./slimArtifacts.js"
 import { socialPreview } from "./socialPreview.js"
+import { sourceGenerations } from "./sourceGenerations.js"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
-import { assertCampaignEnv } from "./src/config/campaignOrigin"
 
 const require = createRequire(import.meta.url)
 
@@ -35,12 +38,6 @@ function backendProxies(fileEnv: Record<string, string>) {
       target: target("ACCOUNT_SERVICE_TARGET", "http://localhost:8060"),
       changeOrigin: true,
       rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
-    },
-    // Listed before /svc/enclave, which it would otherwise match as a prefix.
-    "/svc/enclave-sky": {
-      target: target("SKY_ENCLAVE_TARGET", "http://localhost:5072"),
-      changeOrigin: true,
-      rewrite: (path: string) => path.replace(/^\/svc\/enclave-sky/, "") || "/",
     },
     "/svc/enclave": {
       target: target("ENCLAVE_TARGET", "http://localhost:5071"),
@@ -109,7 +106,7 @@ const sqliteRuntimeAssets: Plugin = {
       this.emitFile({
         type: "asset",
         fileName: `assets/${file}`,
-        source: readFileSync(require.resolve(`@aztec/sqlite3mc-wasm/vendor/jswasm/${file}`)),
+        source: readFileSync(require.resolve(`@aztec-labs/sqlite3mc-wasm/vendor/jswasm/${file}`)),
       })
     }
   },
@@ -184,28 +181,29 @@ function gateServer(server: { middlewares: Connect.Server }) {
 const buildTarget = process.env.VITE_PROFILER === "true" ? "chrome54" : undefined
 
 export default defineConfig(({ mode }) => {
-  // The campaign facts are checked before anything is baked: a malformed URL, or an armed
-  // admission gate with no campaign, fails here rather than at a user's first entry.
   const env = loadEnv(mode, process.cwd(), "VITE_")
   // Unprefixed keys (ACCOUNT_SERVICE_TARGET, ENCLAVE_TARGET, …) live in `.env.local` for local
   // sandbox; `process.env` still wins so a shell export can override.
   const local = loadEnv(mode, process.cwd(), "")
-  assertCampaignEnv(env)
   return {
     // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
     // builds emit circuit/oracle traces.
     define: {
       "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
-      __BUILD_COMMIT__: JSON.stringify(resolveBuildCommit(env)),
+      "__BUILD_COMMIT__": JSON.stringify(resolveBuildCommit(env)),
     },
     ...(buildTarget ? { build: { target: buildTarget } } : {}),
     plugins: [
       webPasskeyBuildPlugin(env),
       metricsBuildPlugin("wallet"),
       react(),
-      nodePolyfills({ include: ["buffer", "assert", "util"] }),
+      // `path`: `@aztec-labs/ethereum`'s L1 deploy module joins a path at import (see the
+      // `node:module` shim below).
+      nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
       shimResolveFix,
       sqliteRuntimeAssets,
+      bbWasmAsset(),
+      ...slimArtifactsIfAsked(process.env),
       wasmContentType,
       basicAuthGate,
       // Bakes the config profile into the bundle and emits build-target.json.
@@ -213,6 +211,8 @@ export default defineConfig(({ mode }) => {
       desktopSettingsGuard(),
       l1RpcCapability(),
       socialPreview(env),
+      nativePasskeyLock(),
+      sourceGenerations(),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
     // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
@@ -237,10 +237,12 @@ export default defineConfig(({ mode }) => {
         "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
         // The native KZG addon enters via the vendored oxide packages: @oxide/oxide-lib
         // types.js and @oxide/oxide-client import SpongeBlob/Poseidon2Sponge from the
-        // @aztec/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the
+        // @aztec-labs/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the
         // addon. The classes actually used are pure JS; KZG is never called client-side.
-        // Proper fix is upstream: oxide imports from `@aztec/blob-lib/types` (pure subpath).
+        // Proper fix is upstream: oxide imports from `@aztec-labs/blob-lib/types` (pure subpath).
         "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
+        // The L1 deploy module `@oxide/l1-contracts` re-exports calls `createRequire` at import.
+        "node:module": path.resolve(__dirname, "src/shims/node-module.ts"),
       },
     },
   }

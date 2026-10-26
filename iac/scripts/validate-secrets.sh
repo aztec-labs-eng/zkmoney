@@ -12,13 +12,22 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TIER="${TIER:?TIER is required (e.g. TIER=prod) — refusing to guess which tier to validate}"
 REGION="${AWS_REGION:-eu-west-2}"
+SECRET_POLICY="${TIER}"
+[ "${TIER}" != playground ] || SECRET_POLICY=dev
 PROFILE_ARGS=()
 if [ -n "${AWS_PROFILE:-}" ]; then
   PROFILE_ARGS=(--profile "$AWS_PROFILE")
 fi
 
-PATH_PREFIX="/obsidion/${TIER}/"
+PATH_PREFIX="${TARGET_SSM_PREFIX:-/obsidion/${TIER}}/"
 MANIFEST="$SCRIPT_DIR/../secrets/manifest.json"
+if [ "${TIER}" = playground ]; then
+  source_manifest="$MANIFEST"
+  MANIFEST="$(mktemp)"
+  trap 'rm -f "$MANIFEST"' EXIT
+  jq '.entries |= map(select(.path | test("^(oidc-jwk-cron|zkmoney-api)/|^web-wallet/ZKMONEY_METRICS_KEY$") | not))' "$source_manifest" > "$MANIFEST"
+fi
+
 # DATABASE_URL → rds-bootstrap.sh patches it in post-bootstrap.
 DEFERRED_REGEX='/(DATABASE_URL)$'
 
@@ -31,6 +40,10 @@ params_json=$(aws "${PROFILE_ARGS[@]}" ssm get-parameters-by-path \
   --with-decryption \
   --query 'Parameters[].{Name:Name,Value:Value}' \
   --output json)
+
+if [ "$TIER" = playground ]; then
+  params_json="$(jq 'map(select(.Name | test("/(oidc-jwk-cron|zkmoney-api)/|/web-wallet/ZKMONEY_METRICS_KEY$") | not))' <<< "$params_json")"
+fi
 
 present=$(echo "$params_json" | jq -r '.[].Name')
 unseeded_present=$(echo "$params_json" | jq -r '.[] | select(.Value=="REPLACE" or .Value=="") | .Name')
@@ -58,7 +71,7 @@ for name in $unseeded_present; do
 done
 
 while IFS= read -r key; do
-  name="/obsidion/${TIER}/${key}"
+  name="${PATH_PREFIX}${key}"
   if ! grep -qxF "$name" <<< "$present"; then
     if [[ "$name" =~ $DEFERRED_REGEX ]]; then
       deferred+="  - $name (absent, deferred)"$'\n'
@@ -66,7 +79,7 @@ while IFS= read -r key; do
       missing+="  - $name"$'\n'
     fi
   fi
-done < <(jq -r --arg env "$TIER" \
+done < <(jq -r --arg env "$SECRET_POLICY" \
   '.entries[] | select((.tiers | index($env)) and .required) | .path' "$MANIFEST")
 
 # A mirror is conditionally required whenever its source exists, even when the source itself is
@@ -86,7 +99,7 @@ while IFS=$'\x1f' read -r destination_path source_path; do
   elif is_live_value "$destination_value"; then
     mirror_errors+="  - $destination_name (stale: source $source_name is absent)"$'\n'
   fi
-done < <(jq -r --arg env "$TIER" '
+done < <(jq -r --arg env "$SECRET_POLICY" '
   .entries[] | select((.tiers | index($env)) and (.source | startswith("mirror:"))) |
   [.path, (.source | sub("^mirror:"; ""))] | join("\u001f")' "$MANIFEST")
 
@@ -96,7 +109,7 @@ if [ -n "$deferred" ]; then
 fi
 
 if [ -z "$missing" ] && [ -z "$unseeded" ] && [ -z "$mirror_errors" ]; then
-  printf '%s' "$params_json" | node "$SCRIPT_DIR/../../packages/metrics-policy/check.mjs" --ssm-stdin "$TIER"
+  [ "$TIER" = playground ] || printf '%s' "$params_json" | node "$SCRIPT_DIR/../../packages/metrics-policy/check.mjs" --ssm-stdin "$TIER"
   echo "✓ All required ${PATH_PREFIX}* secrets present and seeded (modulo deferred above)."
   exit 0
 fi

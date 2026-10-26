@@ -8,9 +8,10 @@
   "scripts": {
     "prepare": "if [ -z \"$CI\" ] && git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v5.2.0-nightly.20260814 --newVersion v5.2.0",
+    "update-versions": "scripts/update_versions.sh --oldVersion v6.0.0-nightly.20261014 --newVersion v6.0.0",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
+    "bootstrap": "scripts/bootstrap-worktree.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
     "graph:check": "node scripts/check-package-graph.mjs",
@@ -26,7 +27,6 @@
     "build:web-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
     "build:web-wallet": "pnpm --filter '@obsidion/web-wallet...' --filter '!@oxide/*' -r --if-present run build",
     "build:launch-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
-    "build:launch-campaign": "pnpm --filter '@obsidion/launch-campaign-web...' --filter '!@oxide/*' -r --if-present run build",
     "build:backend": "pnpm --filter '{packages/backend/**}...' --filter '!@oxide/*' -r --if-present run build",
     "build:tooling": "pnpm --filter '{packages/tooling/**}...' --filter '!@oxide/*' -r --if-present run build",
     "build:packages": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
@@ -35,7 +35,8 @@
     "sandbox:up": "./scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "./scripts/dev-env/sandbox-down.sh",
     "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
-    "fund:sipa": "pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-sipa"
+    "fund:sipa": "pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-sipa",
+    "deployctl": "packages/tooling/deployctl/bin/deployctl"
   },
   "engines": {
     "node": ">=20.10.0"
@@ -47,7 +48,7 @@
     ],
     "peerDependencyRules": {
       "allowedVersions": {
-        "viem": "npm:@aztec/viem@2.9.16"
+        "viem": "2.57.1"
       }
     },
     "overrides": {
@@ -63,9 +64,6 @@
           "@vercel/build-utils": "14.0.5"
         }
       }
-    },
-    "patchedDependencies": {
-      "@aztec/aztec": "patches/@aztec__aztec.patch"
     }
   },
   "devDependencies": {

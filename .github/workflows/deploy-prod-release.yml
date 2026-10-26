@@ -1,7 +1,6 @@
-# A protected v-tag is the production release event. Both products deploy independently from the
-# same immutable commit, in parallel, through their existing deployment entry points. Those
-# workflows retain manual staging dispatch; an immutable run can be replayed for production
-# recovery without selecting a different ref or input set.
+# A protected v-tag is the production release event. zkMoney deploys from that immutable commit
+# through its deployment entry point, which retains manual staging dispatch; an immutable run can be
+# replayed for production recovery without selecting a different ref or input set.
 
 name: Deploy Production Release
 
@@ -10,7 +9,7 @@ run-name: Deploy ${{ github.ref_name }}
 # Semver-exact: "v*" would also match a scratch tag like v2-spike.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-bootstrap"]
 
 permissions:
   contents: read
@@ -27,19 +26,6 @@ jobs:
       infra: true
       contracts: true
       backend: true
-      web_wallet: true
-    secrets: inherit
-
-  launch-campaign:
-    name: Launch Campaign
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/deploy-new-campaign.yml
-    with:
-      target: prod
-      infra: true
-      backend: true
-      frontend: true
-      dry_run: false
+      bootstrap_generation: ${{ endsWith(github.ref_name, '-bootstrap') }}
+      web_wallet: ${{ !endsWith(github.ref_name, '-bootstrap') }}
     secrets: inherit

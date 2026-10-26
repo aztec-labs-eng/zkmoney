@@ -33,6 +33,10 @@ done
 # Launcher first, so nothing respawns while services die under it.
 pkill -f "start-servers-sandbox.sh" 2>/dev/null && say "stopped service launcher" || true
 
+# The second rollup stops before the source, whose process owns their shared anvil. Its command
+# line puts --port first, so the local-network pattern below misses it.
+for port in 8081 8881; do kill_port "$port" "second rollup"; done
+
 # Pattern-killed processes without a stable listener port.
 pkill -f "oxide-relayer.js"        2>/dev/null && say "stopped oxide relayer" || true
 pkill -f "driveSandboxBlocks.ts"   2>/dev/null && say "stopped L2 block ticker" || true
@@ -63,7 +67,6 @@ if [ "$WIPE" = "1" ]; then
   rm -rf "$SANDBOX_DEPLOY_STATE"
   rm -f "$BACKEND_DIR/account-service/.env.sandbox"
   rm -f "$SANDBOX_ENV_DIR"/{oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox
-  rm -f "$SANDBOX_ENV_DIR/mock-oxide-tee/.env.sky.sandbox"
   rm -f "$SANDBOX_ENV_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3* 2>/dev/null
   rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver* 2>/dev/null
   # sdk test PXE stores key on the rollup address, which is DETERMINISTIC on

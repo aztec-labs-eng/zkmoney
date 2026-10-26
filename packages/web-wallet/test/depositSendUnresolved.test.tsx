@@ -24,10 +24,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
-  readL1TokenBalance: vi.fn(async () => 0n),
-}))
 const feed = vi.hoisted(() => ({
   records: [] as { sipaAddress: string; phase: string; amount: string; sweepTxHash?: string }[],
 }))
@@ -39,7 +35,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
-  wakeDeposit: vi.fn(async () => {}),
   // An open with nothing queued stays resolving.
   depositAddress: vi.fn(() => {
     const address = pool.next.shift()
@@ -51,17 +46,35 @@ const gateway = {
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 const loadDepositDisplayFacts = vi.hoisted(() =>
   vi.fn(async () => ({
-    fee: "0.35",
-    token: "0x00000000000000000000000000000000000000bb",
+    fee: "0.25",
+    token: "0x00000000000000000000000000000000000000bb" as Hex,
     sweepFeeAtomic: 250_000_000_000_000_000n,
-    fpcFundingCutAtomic: 100_000_000_000_000_000n,
+    txAmountCap: 5166n * 10n ** 18n,
   })),
 )
-vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts,
-}))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  const tokens = singleToken("0x00000000000000000000000000000000000000bb", "TEST")
+  return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
+})
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+// A test's own target stands in for the registration's.
+const targeted = vi.hoisted(() => ({
+  target: undefined as import("../src/features/deposit/depositTarget").DepositTarget | undefined,
+}))
+vi.mock("../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
+  const real = await importOriginal<
+    typeof import("../src/features/onboarding/registrationDepositTarget")
+  >()
+  return {
+    useRegistrationDepositTarget: (
+      ...args: Parameters<typeof real.useRegistrationDepositTarget>
+    ) => {
+      const made = real.useRegistrationDepositTarget(...args)
+      return targeted.target ?? made
+    },
+  }
+})
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
@@ -122,8 +135,17 @@ vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
     </div>
   ),
 }))
+const sentFacts = vi.hoisted(() => [] as unknown[])
 vi.mock("../src/features/deposit/sentDepositRecord", () => ({
-  sentDepositRecord: (sent: { address: string }) => ({ sipaAddress: sent.address }),
+  sentDepositRecord: (
+    sent: { address: string },
+    _stored: unknown,
+    _chain: number,
+    facts: unknown,
+  ) => {
+    sentFacts.push(facts)
+    return { sipaAddress: sent.address }
+  },
 }))
 vi.mock("../src/ui/screens/DepositDetailModal", () => ({
   DepositDetailModal: ({
@@ -180,7 +202,7 @@ vi.mock("@obsidion/web-ds", () => ({
 const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 import { seedBootConfig } from "./seedBootConfig"
-import { shortAddr } from "../src/ui/format"
+import { shortL1Addr } from "../src/ui/format"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { testWalletDbs } from "./support/fakeWalletDb"
 import {
@@ -282,6 +304,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   afterEach(async () => {
     dbs.onApply = undefined
     await act(async () => root.unmount())
+    targeted.target = undefined
     container.remove()
   })
 
@@ -429,7 +452,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(approvals.errors).toHaveLength(1)
     expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendHeldError)
     expect(JSON.parse(dbs.db(ROLLUP).state.get(await markerKey())!)).toEqual(other)
-    expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortAddr(SECOND))
+    expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortL1Addr(SECOND))
   })
 
   it("drops a hold saved after its send was refused, so the next send is not held", async () => {
@@ -534,6 +557,25 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).toBeNull()
     await reload()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
+  })
+
+  it("records a send to a target's address at the target's fee, not the plain deposit's", async () => {
+    sentFacts.length = 0
+    const fee = 5n * 10n ** 17n
+    targeted.target = {
+      kind: "registration",
+      address: { address: SECOND as Hex, name: "alice" },
+      fee,
+      floor: fee + 1n,
+      ask: 10n ** 18n,
+      onFunded: () => {},
+      onShown: () => {},
+    }
+    await render()
+    await act(async () => buttonContaining("deposit from your browser")!.click())
+    expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
+    await click("sent")
+    expect(sentFacts.at(-1)).toMatchObject({ sweepFeeAtomic: fee })
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {

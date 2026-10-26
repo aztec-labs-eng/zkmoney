@@ -11,8 +11,32 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 
 say() { echo ">>> $*"; }
 
-# Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture.
-SANDBOX_PORTS=(8080 8083 8545 5001 5002 5060 5070 5071 5072 5090 5097)
+# account-service on the sandbox profile, in a subshell. Needs ACCOUNT_PORT and CONFIG_PORT.
+# The profile triple is passed explicitly, like PORT: the values are static, and a warm sandbox's
+# generated .env.sandbox can predate profile-only boot — sourcing it must not decide whether the
+# service can boot at all.
+# The claim validity window is widened to 24h of chain time: deadlines are signed against the chain
+# clock, which the block ticker warps ~7x wall speed — at the 1h default a registration SIPA funded
+# more than ~8 wall-minutes after its claim sweeps into RegistrationController__TermsExpired forever.
+start_account_service() (
+  cd "$BACKEND_DIR/account-service" || exit 1
+  if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi
+  PORT="$ACCOUNT_PORT" \
+  CONFIG_PROFILE_URL="http://localhost:$CONFIG_PORT/profiles/sandbox.json" \
+  CONFIG_EXPECTED_PROFILE_ID="sandbox" \
+  NETWORK="sandbox" \
+  OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8545}" \
+  OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS="${OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS:-86400}" \
+  "${PNPM[@]:-pnpm}" exec tsx app.ts
+)
+
+start_resolver_service() (
+  cd "$SANDBOX_ENV_DIR/resolver-service" && ./run.sh
+)
+
+# Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture; 8081 and
+# 8881 are the second rollup destinationRollup.sh starts.
+SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097 8081 8881)
 
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
@@ -85,16 +109,4 @@ wait_ports_clear() {
     printf ' %s:%s' "$port" "$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1}')"
   done
   return 1
-}
-
-# The profile's sUSDS asset flags: the Sky deployment, and the escrow factory on the current DAI entry.
-# Empty without Sky. manifest_path.
-savings_profile_args() {
-  [ -f "$1" ] || return 0
-  node -e '
-const deployments = require(process.argv[1]).deployments
-const sky = deployments.find((d) => d.label === "sky")
-const factory = deployments.filter((d) => d.label !== "sky").at(-1)?.skyEscrowFactory
-if (sky && factory) console.log(`--savings-portal ${sky.portal} --sky-escrow-factory ${factory}`)
-' "$1"
 }

@@ -8,18 +8,23 @@
  * contract service every payout lane is dropped.
  */
 
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { BlockNumber } from "@aztec/foundation/branded-types"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
+import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import type { PrivateEvent } from "@aztec/aztec.js/wallet"
+import type { PrivateEvent } from "@aztec-labs/aztec.js/wallet"
 import {
   decodeTransferMeta,
   type PaylinkCreatedMeta,
   type PaylinkPayoutMeta,
 } from "./transferMeta.js"
 import type { ContractService } from "@obsidion/contracts"
-import { paylinkEscrowInstance } from "./paylink/paylinkEscrow.js"
+import {
+  escrowInstancesForKnownClasses,
+  paylinkEscrowInstance,
+  paylinkTypeOf,
+} from "./paylink/paylinkEscrow.js"
 
 /** One decoded `Transfer` event addressed to the scanned account. */
 export interface ScannedTransferEvent {
@@ -39,11 +44,24 @@ export interface ScannedTransferEvent {
   paylinkPayout?: PaylinkPayoutMeta
 }
 
-type EscrowVerifier = Pick<ContractService, "getArtifactForContract"> | undefined
+type EscrowVerifier =
+  | Pick<ContractService, "getArtifactForContract" | "getKnownClassIds">
+  | undefined
 
-export interface WalletSyncSnapshot {
+/** Private balances by token address, read at one PXE anchor. */
+export type WalletBalances = Record<string, bigint>
+
+/**
+ * `readAt` is when each token's read resolved. PXE runs jobs in order, so a read that resolved
+ * before a PXE write resolved does not hold it, and one that resolved after it does.
+ */
+export interface WalletBalanceRead {
+  balances: WalletBalances
+  readAt?: Record<string, number>
+}
+
+export interface WalletSyncSnapshot extends WalletBalanceRead {
   events: ScannedTransferEvent[]
-  balance: bigint
   anchorBlock: number
 }
 
@@ -54,8 +72,8 @@ export interface WalletSyncSource extends TransferEventSource {
     toBlockExclusive: number,
     opts?: { assumeSynced?: boolean },
   ): Promise<WalletSyncSnapshot>
-  /** The balance alone, on one sync. */
-  readBalanceSnapshot(): Promise<{ balance: bigint; anchorBlock: number }>
+  /** The balances alone, on one sync. */
+  readBalanceSnapshot(): Promise<WalletBalanceRead & { anchorBlock: number }>
 }
 
 export interface TransferEventSource {
@@ -118,20 +136,26 @@ export function createTransferEventSource(deps: {
   }
 }
 
-/** Events and balance verified against the same PXE header, without changing event-only callers. */
+/**
+ * Events and balances verified against the same PXE header, without changing event-only callers.
+ * `readBalances` picks the tokens; it runs at the anchor the events were read at.
+ */
 export function createWalletSyncSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
   accountAddress: string
   contractService?: EscrowVerifier
-  readBalance: () => Promise<bigint>
+  readBalances: () => Promise<WalletBalanceRead>
+  /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
+  prepareToken: () => Promise<void>
 }): WalletSyncSource {
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
+      await deps.prepareToken()
       const { events, projection, anchorBlock } = await deps.wallet.getPrivateEventsSnapshot<
         TransferEvent,
-        bigint
+        WalletBalanceRead
       >(
         OxideTokenContract.events.Transfer,
         {
@@ -140,18 +164,18 @@ export function createWalletSyncSource(deps: {
           toBlock: BlockNumber(toBlockExclusive),
           scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
         },
-        deps.readBalance,
+        deps.readBalances,
         opts,
       )
       return {
         events: await decodeEvents(events, deps.contractService),
-        balance: projection,
+        ...projection,
         anchorBlock,
       }
     },
     async readBalanceSnapshot() {
-      const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalance)
-      return { balance: value, anchorBlock }
+      const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances)
+      return { ...value, anchorBlock }
     },
   }
 }
@@ -163,7 +187,7 @@ async function decodeEvents(
   return Promise.all(events.map(decodeEvent).map((e) => verifyPayout(e, contractService)))
 }
 
-/** Keeps the payout lane only when its keys derive the event's `from`. */
+/** Keeps the payout lane only when its keys derive the event's `from`, under any known class. */
 async function verifyPayout(
   event: ScannedTransferEvent,
   contractService: EscrowVerifier,
@@ -172,17 +196,27 @@ async function verifyPayout(
   if (!lane) return event
   const { paylinkPayout: _, ...plain } = event
   if (!contractService) return plain
+  let current: ContractInstanceWithAddress
   try {
-    const escrow = await paylinkEscrowInstance(
+    current = await paylinkEscrowInstance(
       contractService,
       lane.flavor,
       lane.secret,
       lane.fallbackKeyHash,
     )
-    return escrow.address.equals(AztecAddress.fromStringUnsafe(event.from)) ? event : plain
   } catch {
     return plain
   }
+  const payer = AztecAddress.fromStringUnsafe(event.from)
+  if (current.address.equals(payer)) return event
+  // Only an earlier class needs the catalog. Failing to read it fails the tick: dropping the lane
+  // would store a plain receive the cursor then moves past.
+  const escrows = await escrowInstancesForKnownClasses(
+    contractService,
+    paylinkTypeOf(lane.flavor),
+    current,
+  )
+  return escrows.some((escrow) => escrow.address.equals(payer)) ? event : plain
 }
 
 function decodeEvent({ event, metadata }: PrivateEvent<TransferEvent>): ScannedTransferEvent {

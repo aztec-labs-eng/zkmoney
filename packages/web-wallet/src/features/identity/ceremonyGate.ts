@@ -2,25 +2,26 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   type DevicePosture,
-  type PasskeyHint,
+  type LaptopCreation,
   type PhoneReach,
+  type SheetReopen,
+  type SignUpChoice,
   PhoneUnreachableError,
   currentDevicePosture,
   mayStartLaptopCeremony,
-  stepsCopyFor,
+  routeForChoice,
 } from "@obsidion/passkey-web"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { signUpSheetOptions } from "./signUpSheetOptions"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
  * owns. On a laptop the gate holds the screen in an "awaiting action" state and resolves once the
- * user taps Continue; a creation additionally checks the browser can reach a phone and hands back
- * the route the user picked (a phone or a key). A sign-in picks no device — the browser's own
- * account chooser lists whatever holds the passkey — so it just shows a "Sign in" sheet and
- * resolves with no route. A phone resolves at once: its own passkey is the only route the policy
- * accepts there. The exception is an `anchor`ed sign-in (the hand-off), whose assertion runs off the
- * intro rather than a button of its own: the phone holds its "Sign in" sheet too, so the sheet's tap
- * carries the user activation the passkey prompt needs.
+ * user taps Continue; a creation additionally checks the browser can reach a phone and whether
+ * this laptop may create on its own password manager, and hands back the option the user picked
+ * and the route it asks for. A sign-in picks no device — the browser's own account chooser
+ * lists whatever holds the passkey — so it just shows a "Sign in" sheet and resolves with no
+ * route. A phone resolves at once: its own passkey is the only route the policy accepts there.
  *
  * A sign-in that needs a second prompt calls the gate again with that signal: every device holds
  * for one tap on a sheet that says why a second approval is needed.
@@ -30,8 +31,17 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
  */
 export type CeremonyPurpose = "create" | "sign-in"
 
-/** What the gate resolves with: the attempt signal, the route a creation picked, and the reach it probed. */
-export type GateResult = { signal: AbortSignal; route?: SignInRoute; reach: PhoneReach }
+/**
+ * What the gate resolves with: the attempt signal, the option a creation picked and the route it
+ * asks for, and what the probes said. Only a creation carries `creation`.
+ */
+export type GateResult = {
+  signal: AbortSignal
+  choice?: SignUpChoice
+  route?: SignInRoute
+  reach: PhoneReach
+  creation?: LaptopCreation
+}
 
 export type GatePrompt = "phone-steps" | "sign-in" | "approve-again"
 
@@ -40,15 +50,23 @@ export type GateState =
   | { kind: "probing" }
   /**
    * `prompt` is what the screen renders: the "Sign in" sheet, the creation steps, or the tap before
-   * a second prompt. `reach` is what the browser said about reaching another device, so the creation
-   * steps can name a device. `proceed` takes the route a creation picked (a sign-in passes none).
+   * a second prompt. `reach` and `creation` are what the browser said, so the creation steps can
+   * name a device and offer this computer. `openOn` is the option the sheet opens on when the
+   * screen asks for one; `reopened` says why a sheet re-opened after a creation made nothing.
+   * `proceed` takes the option a creation picked (a sign-in passes none).
    */
   | {
       kind: "awaiting-action"
       prompt: GatePrompt
       reach: PhoneReach
-      proceed: (route?: SignInRoute) => void
+      creation: LaptopCreation
+      openOn?: SignUpChoice
+      reopened?: SheetReopen
+      proceed: (choice?: SignUpChoice) => void
     }
+
+/** A pick the screen's own sheet took, with the managers its Supported passkeys listed. */
+export type UnheldPick = { choice: SignUpChoice; supported: readonly string[] }
 
 export type GateOptions = {
   /** What the ceremony is for; a sign-in shows the "Sign in" sheet, a creation the phone steps. Default sign-in. */
@@ -56,27 +74,20 @@ export type GateOptions = {
   /** The attempt whose second passkey prompt this gate precedes. */
   again?: AbortSignal
   /**
-   * Hold the sheet on a phone too, for a ceremony driven off no button of its own (the hand-off).
-   * The tap the sheet waits for is the user activation the passkey prompt
-   * needs; without it the phone browser refuses the assertion.
+   * The option the screen's own creation sheet picked with its tap: the gate still probes (a
+   * below-floor laptop is refused) and holds no sheet of its own while the fresh options still
+   * offer that option with the same managers. Otherwise it holds the sheet on where the pick now
+   * lands, so the user taps again.
    */
-  anchor?: boolean
-  /**
-   * The route the screen's own creation sheet picked with its tap: the gate still probes (a
-   * below-floor laptop is refused) but holds no sheet of its own. A security key is kept; a phone
-   * pick opens on the route the probed reach allows.
-   */
-  unheld?: SignInRoute
+  unheld?: UnheldPick
+  /** Hold the creation sheet on this option: a refusal's way back, or a closed prompt's. */
+  openOn?: SignUpChoice
+  /** Why the sheet re-opens after a creation made nothing. */
+  reopened?: SheetReopen
 }
 
-/** The route a creation opens on without a pick: the phone where one is reachable, else the key. */
-function routeFor(reach: PhoneReach): SignInRoute {
-  return stepsCopyFor(reach).routes.some((r) => r.hint === "hybrid") ? "phone" : "security-key"
-}
-
-/** The route a creation sheet's control opens on, from the hints it passes. */
-export const routeForHints = (hints: readonly PasskeyHint[]): SignInRoute =>
-  hints.includes("hybrid") ? "phone" : "security-key"
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i])
 
 export type CeremonyGate = (options?: GateOptions) => Promise<GateResult>
 
@@ -93,15 +104,34 @@ export function isGateCancelled(err: unknown): boolean {
 
 const IDLE: GateState = { kind: "idle" }
 
+/** What a sign-in, a phone, or a failed probe says about this laptop creating: it doesn't. */
+export const PHONE_CREATION: LaptopCreation = { local: false, chromeTip: false }
+
 /** One gate() call; `reject` points at whatever the call is currently waiting on. */
 type Attempt = { reject: (err: Error) => void }
 
-async function probe(): Promise<PhoneReach> {
+async function probeReach(): Promise<PhoneReach> {
   try {
     return (await getAuthService().probePhoneReach()) ?? "unknown"
   } catch {
     return "unknown"
   }
+}
+
+async function probeCreation(): Promise<LaptopCreation> {
+  try {
+    return (await getAuthService().probeLaptopCreation?.()) ?? PHONE_CREATION
+  } catch {
+    return PHONE_CREATION
+  }
+}
+
+type Probed = { reach: PhoneReach; creation: LaptopCreation }
+
+/** Both probes for one attempt, so a creation sheet never opens on half an answer. */
+async function probe(): Promise<Probed> {
+  const [reach, creation] = await Promise.all([probeReach(), probeCreation()])
+  return { reach, creation }
 }
 
 /**
@@ -146,7 +176,8 @@ export function useCeremonyGate(
 
   /**
    * Hold in `awaiting-action` until the user proceeds; `probeFirst` (a creation only) asks the
-   * browser about a phone first, so the steps can name a device and a below-floor laptop is refused.
+   * browser about a phone and this computer first, so the steps can name a device and a below-floor
+   * laptop is refused.
    */
   const hold = useCallback(
     async (params: {
@@ -154,49 +185,61 @@ export function useCeremonyGate(
       purpose: CeremonyPurpose
       probeFirst: boolean
       /** The screen's own sheet already took the tap: resolve straight after the probe, no sheet. */
-      unheld?: SignInRoute
-    }): Promise<{ route?: SignInRoute; reach: PhoneReach }> => {
+      unheld?: UnheldPick
+      openOn?: SignUpChoice
+      reopened?: SheetReopen
+    }): Promise<Probed & { choice?: SignUpChoice }> => {
       // The waiter is registered before any async work, so a cancel during a probe that never settles
       // still ends the call at once.
       const waiter: Attempt = { reject: () => {} }
       const cancelled = new Promise<never>((_, reject) => (waiter.reject = reject))
       pending.current = waiter
-      let reach: PhoneReach = "unknown"
+      let probed: Probed = { reach: "unknown", creation: PHONE_CREATION }
+      let openOn = params.openOn
       if (params.probeFirst) {
         setState({ kind: "probing" })
-        reach = await Promise.race([probe(), cancelled])
+        probed = await Promise.race([probe(), cancelled])
         if (pending.current !== waiter) throw new GateCancelledError()
-        if (params.purpose === "create" && !mayStartLaptopCeremony(reach)) {
+        if (params.purpose === "create" && !mayStartLaptopCeremony(probed.reach)) {
           pending.current = undefined
           setState(IDLE)
           throw new PhoneUnreachableError()
         }
-        if (params.unheld) {
-          pending.current = undefined
-          setState(IDLE)
-          if (!mounted.current) throw new GateCancelledError()
-          const route = params.unheld === "security-key" ? params.unheld : routeFor(reach)
-          return { route, reach }
+        if (params.unheld && !openOn) {
+          const { choice, supported } = params.unheld
+          const fresh = signUpSheetOptions({ ...probed, preferred: choice })
+          const now = fresh.options.find((o) => o.id === choice)
+          if (now && sameList(now.supported, supported)) {
+            pending.current = undefined
+            setState(IDLE)
+            if (!mounted.current) throw new GateCancelledError()
+            return { ...probed, choice }
+          }
+          // The pick no longer means what the user saw: the sheet again, never another device in
+          // silence. The same option behind other managers is a new pick, so the sheet opens fresh.
+          openOn = now ? signUpSheetOptions(probed).selected : fresh.selected
         }
       }
-      const route = await new Promise<SignInRoute | undefined>((resolve, reject) => {
+      const choice = await new Promise<SignUpChoice | undefined>((resolve, reject) => {
         waiter.reject = reject
         setState({
           kind: "awaiting-action",
           prompt: params.prompt,
-          reach,
-          proceed: (picked) => {
+          ...probed,
+          openOn,
+          reopened: params.reopened,
+          proceed: (choice) => {
             // A button from an earlier render must not release a later call's waiter.
             if (pending.current !== waiter) return
             pending.current = undefined
             setState(IDLE)
-            resolve(picked)
+            resolve(choice)
           },
         })
       })
       // The screen may have gone between the tap and this continuation; its prompt goes with it.
       if (!mounted.current) throw new GateCancelledError()
-      return { route, reach }
+      return { ...probed, choice }
     },
     [],
   )
@@ -215,21 +258,27 @@ export function useCeremonyGate(
       attempt.current = controller
       // A sign-in that owns its own screen's tap (EnterAppScreen, `holdsSignIn: false`) asks nothing
       // here; a phone otherwise resolves at once, its own passkey the only route the policy accepts.
-      // The exception is an anchored ceremony: a hand-off's assertion runs off no button of its own,
-      // so it asks the gate to hold its "Sign in" sheet on the phone too — the sheet's tap is the
-      // fresh user activation the passkey prompt needs, without which the phone browser refuses it.
       const signIn = purpose === "sign-in"
       if (signIn && !holdsSignIn) return { signal: controller.signal, reach: "unknown" }
-      if (posture() !== "laptop" && !(signIn && options?.anchor)) {
-        return { signal: controller.signal, reach: "unknown" }
-      }
-      const { route, reach } = await hold({
+      if (posture() !== "laptop") return { signal: controller.signal, reach: "unknown" }
+      const { choice, reach, creation } = await hold({
         prompt: signIn ? "sign-in" : "phone-steps",
         purpose,
         probeFirst: !signIn,
-        unheld: signIn ? undefined : options?.unheld,
+        ...(signIn
+          ? {}
+          : {
+              unheld: options?.unheld,
+              openOn: options?.openOn,
+              reopened: options?.reopened,
+            }),
       })
-      return { signal: controller.signal, route, reach }
+      return {
+        signal: controller.signal,
+        ...(choice ? { choice, route: routeForChoice(choice) } : {}),
+        reach,
+        ...(signIn ? {} : { creation }),
+      }
     },
     [cancel, hold, holdsSignIn, posture],
   )

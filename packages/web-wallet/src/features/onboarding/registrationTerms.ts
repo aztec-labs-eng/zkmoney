@@ -3,10 +3,9 @@ import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import type { WebWalletConfig } from "../../config/env"
-import { readDepositFee } from "@obsidion/sdk"
-import { registrationSipaImplementation } from "@obsidion/front-core"
+import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
+import { deploymentSipaRoute } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 
 export {
@@ -21,11 +20,12 @@ export {
   signedWithoutSchedule,
   termsUnpriced,
   ticketTagCharge,
+  wireTermsFundLink,
   wireTermsFundTicket,
   type RegistrationOffer,
   type RegistrationQuote,
 } from "./registrationAsk"
-import { registrationOffer, wireTermsFundTicket } from "./registrationAsk"
+import { registrationOffer, wireTermsFundLink, wireTermsFundTicket } from "./registrationAsk"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 export const PAYLINK_TICKET_REFUSED_MESSAGE =
@@ -58,6 +58,13 @@ export interface RegistrationTerms {
   feeWaived?: boolean
   /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
   paylinkFunded?: boolean
+  /** The link pays the signed deposit as quoted: no ticket priced it, so a renewal it covers keeps
+   *  it bound. */
+  paylinkDeposit?: boolean
+  /** The link's note, base units, and its creator's tag: a review names them once the link reads
+   *  as claimed and its note no longer can. */
+  paylinkAmount?: string
+  paylinkSender?: string
   /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
    *  a stashed marker for this link continues the signup, on Home or on the pending step. */
   paylinkId?: string
@@ -148,7 +155,14 @@ function ticketBinding(
   terms: RegistrationTerms,
 ): Pick<
   RegistrationTerms,
-  "paylinkFunded" | "paylinkId" | "paylinkBlocked" | "proverTip" | "speed"
+  | "paylinkFunded"
+  | "paylinkId"
+  | "paylinkDeposit"
+  | "paylinkAmount"
+  | "paylinkSender"
+  | "paylinkBlocked"
+  | "proverTip"
+  | "speed"
 > {
   if (terms.paylinkFunded === false) return {}
   const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
@@ -156,21 +170,39 @@ function ticketBinding(
   const blocked = terms.paylinkBlocked ?? previous?.paylinkBlocked
   const proverTip = terms.proverTip ?? previous?.proverTip
   const speed = terms.speed ?? previous?.speed
+  const amount = terms.paylinkAmount ?? previous?.paylinkAmount
+  const sender = terms.paylinkSender ?? previous?.paylinkSender
   return {
     paylinkFunded: true,
     paylinkId: terms.paylinkId ?? previous?.paylinkId,
+    ...(terms.paylinkDeposit || previous?.paylinkDeposit ? { paylinkDeposit: true } : {}),
     ...(blocked === true ? { paylinkBlocked: true } : {}),
     ...(proverTip !== undefined ? { proverTip } : {}),
     ...(speed !== undefined ? { speed } : {}),
+    ...(amount !== undefined ? { paylinkAmount: amount } : {}),
+    ...(sender !== undefined ? { paylinkSender: sender } : {}),
   }
 }
 
 /** Readable at once; resolves once saved, for a caller that must not move on before then. */
 export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
   const previous = loadRegistrationTerms(terms.account, terms.tag)
-  const { paylinkFunded, paylinkId, paylinkBlocked, proverTip, speed, ...rest } = terms
+  const {
+    paylinkFunded,
+    paylinkId,
+    paylinkDeposit,
+    paylinkAmount,
+    paylinkSender,
+    paylinkBlocked,
+    proverTip,
+    speed,
+    ...rest
+  } = terms
+  void paylinkAmount
+  void paylinkSender
   void paylinkFunded
   void paylinkId
+  void paylinkDeposit
   void paylinkBlocked
   void proverTip
   void speed
@@ -230,7 +262,9 @@ export function rememberReissuedClaim(
 ): { ticketRefused: boolean } {
   const stored = loadRegistrationTerms(record.account, record.tag)
   const funded = registrationOffer(stored).funding === "paylink"
-  const fundable = wireTermsFundTicket(claim.terms)
+  const fundable = stored?.paylinkDeposit
+    ? wireTermsFundLink(claim.terms)
+    : wireTermsFundTicket(claim.terms)
   if (record.fee !== undefined && claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee)) {
     // Terms priced for another fee cannot register this address, so the stored quote stands; a
     // link-funded registration is blocked on them all the same, since its link cannot pay them.
@@ -431,13 +465,23 @@ export const CHAIN_READ_RETRIES = 5
 /** Gap between those retries. Long enough that a struggling RPC is left alone between attempts. */
 export const CHAIN_READ_RETRY_MS = 24_000
 
+/** Where a surface's unread figures stand, for the copy it shows while it waits. */
+export interface ChainReadRetry {
+  /** A retry has fired: the figures have stayed unread past one retry gap. */
+  retrying: boolean
+  /** The retries ran out with the figures still unread. */
+  exhausted: boolean
+  /** Reads again now and starts the retry budget over. */
+  retryNow: () => void
+}
+
 /**
  * A refresh key for the one-shot reads below. They make three attempts and then wait for a trigger;
  * a surface with no Check pill has none, so this supplies one: the key bumps on a slow cadence
  * while `pending` says something is still unread, and stops once nothing is. Each time `pending`
  * turns true again the budget starts over, so the bound is per spell of unread figures.
  */
-export function useChainReadRetry(pending: boolean, retry: () => void): void {
+export function useChainReadRetry(pending: boolean, retry: () => void): ChainReadRetry {
   const [attempts, setAttempts] = useState(0)
   useEffect(() => {
     if (pending) setAttempts(0)
@@ -450,6 +494,14 @@ export function useChainReadRetry(pending: boolean, retry: () => void): void {
     }, CHAIN_READ_RETRY_MS)
     return () => clearTimeout(timer)
   }, [pending, attempts, retry])
+  return {
+    retrying: pending && attempts > 0 && attempts < CHAIN_READ_RETRIES,
+    exhausted: pending && attempts >= CHAIN_READ_RETRIES,
+    retryNow: () => {
+      setAttempts(0)
+      retry()
+    },
+  }
 }
 
 /**
@@ -458,7 +510,7 @@ export function useChainReadRetry(pending: boolean, retry: () => void): void {
  * this deployment cannot take a registration by deposit at all, because it answers zero or because
  * its fee sits under `sweepFee` and no balance at the address would fund the sweep; else the
  * amounts. A zero-priced deployment is null without `sweepFee`; any other schedule stays undefined
- * until that cut lands. `refreshKey` is the caller's way back to a read that gave up: bump it and
+ * until that fee lands. `refreshKey` is the caller's way back to a read that gave up: bump it and
  * the read runs again.
  */
 export function useRegistrationSchedule(
@@ -487,16 +539,10 @@ export function useRegistrationSchedule(
   return schedule.fee < sweepFee ? null : schedule
 }
 
-/** Sweep costs besides the registration fee. */
-export interface SweepDeductions {
-  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
-  fpcCut: bigint
-}
-
 /** What a registration deposit is worth, once the figures that price it are known. */
 export interface RegistrationDepositCredit {
-  /** What the sweep leaves after the registration fee and the portal's cut. Set only for a deposit
-   *  the chain would accept. */
+  /** What the sweep leaves after the registration fee. Set only for a deposit the chain would
+   *  accept. */
   credit?: bigint
   /** True for a deposit under the floor: nothing is credited and the gross is all there is. False
    *  covers both a credited deposit and one nothing has priced yet, which `credit` tells apart. */
@@ -512,14 +558,11 @@ export function registrationDepositCredit(input: {
   gross?: bigint
   floor: bigint | undefined
   feeOwed: bigint | undefined
-  fpcCut: bigint | undefined
 }): RegistrationDepositCredit {
-  const { gross, floor, feeOwed, fpcCut } = input
-  if (gross === undefined || floor === undefined || feeOwed === undefined || fpcCut === undefined)
-    return { short: false }
+  const { gross, floor, feeOwed } = input
+  if (gross === undefined || floor === undefined || feeOwed === undefined) return { short: false }
   if (gross < floor) return { short: true }
-  const spent = feeOwed + fpcCut
-  return { credit: gross > spent ? gross - spent : 0n, short: false }
+  return { credit: gross > feeOwed ? gross - feeOwed : 0n, short: false }
 }
 
 /**
@@ -541,12 +584,7 @@ export function useDepositSkim(
     const publicClient = l1PublicClient(config)
     readWithRetry(async () => {
       const tuple = await getOxideTuple(config)
-      const implementation = await registrationSipaImplementation(
-        publicClient,
-        requireTupleField(tuple, "sipaFactory") as Address,
-        requireTupleField(tuple, "portal") as Address,
-      )
-      return readDepositFee(publicClient, implementation)
+      return readDepositFee(publicClient, deploymentSipaRoute(tuple, OxideSipaIntent.Registration))
     })
       .then((fee) => {
         if (live) setSkim(fee)
@@ -557,38 +595,6 @@ export function useDepositSkim(
     }
   }, [enabled, refreshKey, skim, config.network, config.l1RpcUrl])
   return skim
-}
-
-/**
- * The portal's funding cut for this deployment, the deduction every registration floor is priced
- * against. Undefined until the read lands. The same cut yields the same object, so an effect that
- * depends on it does not re-run on a re-read. `refreshKey` re-runs a read that gave up.
- */
-export function useSweepDeductions(
-  config: WebWalletConfig,
-  token: string | undefined,
-  enabled = Boolean(token),
-  refreshKey = 0,
-): SweepDeductions | undefined {
-  const [deductions, setDeductions] = useState<SweepDeductions>()
-  useEffect(() => {
-    // An immutable already read is not read again on a retry bump.
-    if (!enabled || deductions !== undefined) return
-    let live = true
-    const publicClient = l1PublicClient(config)
-    readWithRetry(async () => {
-      const tuple = await getOxideTuple(config)
-      return fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address)
-    })
-      .then((fpcCut) => {
-        if (live) setDeductions((prev) => (prev?.fpcCut === fpcCut ? prev : { fpcCut }))
-      })
-      .catch((err) => console.warn("portal funding cut read failed", err))
-    return () => {
-      live = false
-    }
-  }, [enabled, token, refreshKey, deductions, config.network, config.l1RpcUrl])
-  return deductions
 }
 
 /** "3 days", "5 hours", "40 minutes" left until `deadlineMs`, or "" once it has passed. */

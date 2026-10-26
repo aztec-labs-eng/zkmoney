@@ -6,12 +6,17 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi, beforeAll } from "vitest"
+import { getAddress } from "viem"
+import { l1AddressParts, shortL1Addr } from "../src/ui/format"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import * as copy from "../src/features/limits/limitsCopy"
+import { LIMIT, LIMIT_USD, grouped } from "./support/publicLimit"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
+// MetaMask's bold ends of the checksummed address.
+const ENDS = [l1AddressParts(ADDRESS).head, l1AddressParts(ADDRESS).tail]
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 
@@ -19,12 +24,12 @@ const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
 // The open's pool read hits: the coin row shows the address with no derivation.
 const depositAddress = vi.fn(async () => ({ address: ADDRESS, name: "alice.oxide.eth" }))
-const wakeDeposit = vi.fn(async () => {})
-const gateway = { depositAddress, wakeDeposit }
+const gateway = { depositAddress, observe: vi.fn() }
 
 const navigate = vi.hoisted(() => vi.fn())
 const fireEvent = vi.hoisted(() => vi.fn())
-const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
+// What the rail observes at the address, in DAI units: the coin it settles in.
+const held = vi.hoisted(() => vi.fn(async () => 0n))
 const layout = vi.hoisted(() => ({ phone: false }))
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({
@@ -48,10 +53,6 @@ vi.mock("../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/analytics")>()),
   fireEvent,
 }))
-vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
-  readL1TokenBalance,
-}))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -60,25 +61,22 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
-vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  depositTokensFor: () => [
-    { symbol: "DAI", decimals: 18, icon: "dai.svg" },
-    { address: USDC, symbol: "USDC", decimals: 6, icon: "usdc.svg" },
-    {
-      address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-      symbol: "USDT",
-      decimals: 6,
-      icon: "usdt.svg",
-    },
-  ],
-  loadDepositDisplayFacts: async () => ({
-    fee: "0.25",
-    token: MANIFEST_TOKEN,
-    sweepFeeAtomic: 150_000_000_000_000_000n,
-    fpcFundingCutAtomic: 100_000_000_000_000_000n,
-  }),
-}))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
+    "./support/depositTokens"
+  )
+  const tokens = mainnetTokens()
+  return mockLoadDepositFacts(
+    importOriginal,
+    () => tokens,
+    async () => ({
+      fee: "0.25",
+      token: MAINNET_DAI,
+      sweepFeeAtomic: 250_000_000_000_000_000n,
+      txAmountCap: 5166n * 10n ** 18n,
+    }),
+  )
+})
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // No WagmiProvider in the test tree: `connect` raises the picker, the tests land the account by hand.
 const l1 = vi.hoisted(() => ({
@@ -133,6 +131,8 @@ const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { getConfig } = await import("../src/config/env")
 const { seedBootConfig } = await import("./seedBootConfig")
+const { provideFakeDepositRail } = await import("./fakeDepositRail")
+const { SIPADepositStore } = await import("@obsidion/front-core")
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
 const copyButton = () => byTestId("deposit-copy") as HTMLButtonElement | null
@@ -146,6 +146,7 @@ describe("DepositScreen with the address sheet", () => {
 
   let container: HTMLDivElement
   let root: Root
+  let observe: ReturnType<typeof provideFakeDepositRail>
 
   const render = () =>
     act(async () => {
@@ -168,7 +169,7 @@ describe("DepositScreen with the address sheet", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    readL1TokenBalance.mockResolvedValue(0n)
+    held.mockResolvedValue(0n)
     capacity.availableAtomic = 40_000n * 10n ** 18n
     capacity.readFails = false
     capacity.epoch += 1
@@ -178,6 +179,8 @@ describe("DepositScreen with the address sheet", () => {
     l1.pickerOpen = false
     layout.phone = false
     localStorage.clear()
+    ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+    observe = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
     localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -197,7 +200,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(container.textContent).toContain("Deposit funds")
     expect(container.textContent).toContain("Which token are you sending?")
     const rows = [...container.querySelectorAll("[data-testid^='deposit-coin-']")]
-    expect(rows.map((r) => r.textContent)).toEqual(["USDCUSDC", "USDTTether", "DAIDAI"])
+    expect(rows.map((r) => r.textContent)).toEqual(["DAIDAI", "USDCUSDC", "USDTTether"])
     const network = container.querySelector(".ww-deposit__network")!
     expect(network.textContent).toBe(`Network${getConfig().l1Chain.name}`)
     for (const point of ["Risk of loss", "Each deposit gets a new address"]) {
@@ -231,13 +234,12 @@ describe("DepositScreen with the address sheet", () => {
     )
     const address = byTestId("deposit-address")!
     expect(address.title).toBe(ADDRESS)
-    expect(address.textContent).toBe(ADDRESS)
-    expect([...address.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["0x7b3E", "d9F0"])
-    expect(address.querySelector("em")!.textContent).toBe("61")
+    expect(address.textContent).toBe(getAddress(ADDRESS))
+    expect([...address.querySelectorAll("strong")].map((b) => b.textContent)).toEqual(ENDS)
     expect(qr()?.innerHTML).toContain(
       `ethereum:${USDC}@${getConfig().l1ChainId}/transfer?address=${ADDRESS}`,
     )
-    expect(byTestId("address-limits")!.textContent).toContain("Up to $2,500 right now")
+    expect(byTestId("address-limits")!.textContent).toContain(`Up to ${LIMIT_USD} right now`)
     expect(copyButton()!.disabled).toBe(false)
   })
 
@@ -269,28 +271,31 @@ describe("DepositScreen with the address sheet", () => {
     await act(async () => land({ address: ADDRESS, name: "alice.oxide.eth" }))
   })
 
-  it("opens the drawer with the four rows, and the DAI note only for a non-DAI token", async () => {
+  it("opens the drawer with the four rows, the swap note for a swap input and the credit note for the row", async () => {
     await render()
     await openCoin("USDC")
     await openDrawer()
     const drawer = byTestId("address-limits")!
     for (const row of [
       "Minimum deposit$1",
-      "Limit right now$2,500 incl. feesCheck again",
-      "Fee$0.25",
+      `Limit right now${LIMIT_USD} incl. feesCheck again`,
+      "Fee0.25 DAI",
       "Deposit arrival time~5 minutes",
     ]) {
       expect(drawer.textContent).toContain(row)
     }
     expect(byTestId("deposit-swap-note")!.textContent).toBe(
-      "Your balance is stored in DAI. Sending another token will automatically convert it to DAI at the current market price, so your balance might differ.",
+      "USDC is swapped to DAI at the market rate, so the DAI credited can differ.",
     )
 
     await closeSheet()
     await openCoin("DAI")
     await openDrawer()
-    expect(byTestId("address-limits")!.textContent).toContain("Fee$0.25")
+    expect(byTestId("address-limits")!.textContent).toContain("Fee0.25 DAI")
     expect(byTestId("deposit-swap-note")).toBeNull()
+    expect(byTestId("deposit-credit-note")!.textContent).toBe(
+      "Each DAI you send is credited as 1 DAI, less the fee.",
+    )
   })
 
   it("copies, says the address was copied, and then waits for the funds", async () => {
@@ -306,7 +311,9 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
     expect(sheet()!.textContent).toContain("Send USDC on Ethereum to the address below.")
     expect(sheet()!.textContent).toContain("Waiting for deposit")
-    expect(byTestId("deposit-balance")!.textContent).toBe("Balance at this address: $0 USDC")
+    expect(byTestId("deposit-balance")!.textContent).toBe(
+      "Balance at this address: $0 USDC · Last checked 2s ago",
+    )
     expect(byTestId("address-limits")).toBeNull()
     expect(byTestId("deposit-address")!.title).toBe(ADDRESS)
 
@@ -335,27 +342,28 @@ describe("DepositScreen with the address sheet", () => {
     expect(byTestId("address-limits")).not.toBeNull()
   })
 
-  it("reads the balance on Check again and on the poll, and counts the seconds since", async () => {
+  it("observes on Check again and on the watch cadence, and counts the seconds since", async () => {
     vi.useFakeTimers()
     await render()
     await openCoin("USDC")
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    expect(readL1TokenBalance).not.toHaveBeenCalled()
+    const passes = observe.mock.calls.length
+    expect(passes).toBeGreaterThan(0)
 
     await act(async () => byTestId("deposit-check-again")!.click())
-    expect(readL1TokenBalance).toHaveBeenCalledWith(USDC, ADDRESS)
+    expect(observe).toHaveBeenCalledTimes(passes + 1)
     expect(byTestId("deposit-balance")!.textContent).toBe(
       "Balance at this address: $0 USDC · Last checked 0s ago",
     )
-    await tick(3000)
-    expect(byTestId("deposit-balance")!.textContent).toContain("Last checked 3s ago")
+    await tick(1000)
+    expect(byTestId("deposit-balance")!.textContent).toContain("Last checked 1s ago")
     expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
 
-    // The screen's own poll, ten seconds after the address was shown, feeds the same line.
-    await tick(7000)
-    expect(readL1TokenBalance).toHaveBeenCalledTimes(2)
-    expect(byTestId("deposit-balance")!.textContent).toContain("Last checked 2s ago")
+    // The watch cadence, four seconds after the sheet opened, feeds the same line.
+    await tick(1000)
+    expect(observe).toHaveBeenCalledTimes(passes + 2)
+    expect(byTestId("deposit-balance")!.textContent).toContain("Last checked 0s ago")
   })
 
   it("spots a balance once, and Close goes Home", async () => {
@@ -364,17 +372,18 @@ describe("DepositScreen with the address sheet", () => {
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    readL1TokenBalance.mockResolvedValue(50n * 10n ** 18n)
+    held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
     expect(sheet()!.textContent).toContain("50 DAI spotted")
     expect(sheet()!.textContent).toContain("should arrive in about 5 minutes")
-    expect(byTestId("deposit-arriving")!.textContent).toBe("50 DAI sent · $49.75 arriving · ~5 min")
+    expect(byTestId("deposit-arriving")!.textContent).toBe(
+      "50 DAI sent · 49.75 DAI arriving · ~5 min",
+    )
     expect(byTestId("deposit-swap-line")).toBeNull()
     expect(sheet()!.textContent).toContain("You can close this screen.")
     expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
     expect(navigate).not.toHaveBeenCalled()
-    expect(wakeDeposit).toHaveBeenCalledWith(ADDRESS)
 
     await act(async () => button("Close")!.click())
     expect(sheet()).toBeNull()
@@ -392,7 +401,7 @@ describe("DepositScreen with the address sheet", () => {
 
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    readL1TokenBalance.mockResolvedValue(50n * 10n ** 6n)
+    held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(sheet()!.textContent).toContain("should arrive in about a few minutes")
     expect(byTestId("deposit-arriving")!.textContent).toBe("50 USDC sent · a few min")
@@ -404,7 +413,7 @@ describe("DepositScreen with the address sheet", () => {
     await openCoin("USDC")
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    readL1TokenBalance.mockResolvedValue(50n * 10n ** 6n)
+    held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
     expect(sheet()!.textContent).toContain("50 USDC spotted")
@@ -443,7 +452,7 @@ describe("DepositScreen with the address sheet", () => {
     capacity.readFails = true
     await render()
     await openCoin("USDC")
-    expect(byTestId("deposit-capacity-note")!.textContent).toBe("Capacity could not be checked.")
+    expect(byTestId("deposit-capacity-note")!.textContent).toBe(copy.CAPACITY_UNAVAILABLE)
     expect(copyButton()!.disabled).toBe(false)
 
     await closeSheet()
@@ -464,7 +473,7 @@ describe("DepositScreen with the address sheet", () => {
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    readL1TokenBalance.mockResolvedValue(50n * 10n ** 18n)
+    held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
     expect(sheet()!.textContent).toContain("50 DAI spotted")
@@ -472,7 +481,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("Waiting for capacity")
     expect(sheet()!.textContent).not.toContain("should arrive in about")
     expect(byTestId("deposit-arriving")!.textContent).toBe(
-      "50 DAI sent · $49.75 arriving · once capacity frees up",
+      "50 DAI sent · 49.75 DAI arriving · once capacity frees up",
     )
   })
 
@@ -490,11 +499,11 @@ describe("DepositScreen with the address sheet", () => {
     expect(byTestId("deposit-copy")).not.toBeNull()
   })
 
-  it("Pay with wallet closes the sheet and funds once the picked wallet lands", async () => {
+  it("the wallet link closes the sheet and funds once the picked wallet lands", async () => {
     await render()
     await openCoin("USDC")
     const pay = byTestId("deposit-pay-with-wallet") as HTMLButtonElement
-    expect(pay.textContent).toBe("Pay with wallet")
+    expect(pay.textContent).toBe("Or connect a wallet to fund")
     expect(pay.disabled).toBe(false)
     await act(async () => pay.click())
     expect(sheet()).toBeNull()
@@ -515,7 +524,7 @@ describe("DepositScreen with the address sheet", () => {
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
 
-    readL1TokenBalance.mockRejectedValueOnce(new Error("rpc down"))
+    held.mockRejectedValueOnce(new Error("rpc down"))
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(byTestId("deposit-balance")!.textContent).toBe(
       "Couldn't check this address. Check your connection and try again.",
@@ -524,8 +533,9 @@ describe("DepositScreen with the address sheet", () => {
 
     // The pill spins for a moment after a press before it takes another.
     await tick(800)
+    const passes = observe.mock.calls.length
     await act(async () => byTestId("deposit-check-again")!.click())
-    expect(readL1TokenBalance).toHaveBeenCalledTimes(2)
+    expect(observe).toHaveBeenCalledTimes(passes + 1)
     expect(byTestId("deposit-balance")!.textContent).toBe(
       "Balance at this address: $0 USDC · Last checked 0s ago",
     )
@@ -537,13 +547,15 @@ describe("DepositScreen with the address sheet", () => {
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    readL1TokenBalance.mockResolvedValue(3_000n * 10n ** 18n)
+    held.mockResolvedValue(BigInt(LIMIT + 100) * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
-    expect(sheet()!.textContent).toContain("3,000 DAI spotted")
-    expect(sheet()!.textContent).toContain("This deposit is over the $2,500 limit")
+    expect(sheet()!.textContent).toContain(`${grouped(LIMIT + 100)} DAI spotted`)
+    expect(sheet()!.textContent).toContain(`This deposit is over the ${LIMIT_USD} limit`)
     expect(sheet()!.textContent).toContain("Over the limit")
-    expect(byTestId("deposit-arriving")!.textContent).toBe("3,000 DAI sent · recovery needed")
+    expect(byTestId("deposit-arriving")!.textContent).toBe(
+      `${grouped(LIMIT + 100)} DAI sent · recovery needed`,
+    )
     expect(sheet()!.textContent).not.toContain("arriving")
     expect(sheet()!.querySelector(".ww-deposit-sheet__status .zkm-spinner-icon")).toBeNull()
     expect(sheet()!.textContent).toContain("Recovery sends the whole amount")
@@ -559,7 +571,7 @@ describe("DepositScreen with the address sheet", () => {
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    readL1TokenBalance.mockResolvedValue(500n * 10n ** 18n)
+    held.mockResolvedValue(500n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
     expect(sheet()!.textContent).toContain("500 DAI spotted")
@@ -567,7 +579,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("can take longer than 5 minutes")
     expect(sheet()!.textContent).toContain("Waiting for capacity")
     expect(byTestId("deposit-arriving")!.textContent).toBe(
-      "500 DAI sent · $499.75 arriving · once capacity frees up",
+      "500 DAI sent · 499.75 DAI arriving · once capacity frees up",
     )
     expect(button("Close")).toBeDefined()
     expect(button("Open Activity")).toBeUndefined()
@@ -588,14 +600,41 @@ describe("DepositScreen with the address sheet", () => {
     )
     const address = byTestId("deposit-address")!
     expect(address.title).toBe(ADDRESS)
-    expect(address.textContent).toBe("0x7b3E…d9F0")
-    expect([...address.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["0x7b3E", "d9F0"])
+    expect(address.textContent).toBe(shortL1Addr(ADDRESS))
+    expect([...address.querySelectorAll("strong")].map((b) => b.textContent)).toEqual(ENDS)
     expect(address.querySelector("em")).toBeNull()
     const rows = [...sheet()!.querySelectorAll(".ww-sheet__fact > span:first-child")].map(
       (n) => n.textContent,
     )
     expect(rows).toEqual(["Network", "Address", "Status"])
+    // An unpublished address reads as any other until funds wait on its broadcast.
+    expect(byTestId("deposit-status")!.textContent).toBe("Awaiting deposit")
+    expect(byTestId("broadcast-status")).toBeNull()
+    expect(sheet()!.querySelector(".ww-deposit-sheet__coin-spin")).toBeNull()
     expect(sheet()!.querySelector(".ww-deposit-sheet__pill")).toBeNull()
+  })
+
+  it("shows the address's broadcast once funds wait on it", async () => {
+    vi.useFakeTimers()
+    let land: (next: {
+      address: string
+      name: string
+      publish?: () => Promise<void>
+    }) => void = () => {}
+    depositAddress.mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    await render()
+    await openCoin("DAI")
+    await act(async () =>
+      land({ address: ADDRESS, name: "alice.oxide.eth", publish: () => new Promise(() => {}) }),
+    )
+    expect(byTestId("broadcast-status")).toBeNull()
+    await act(async () => byTestId("deposit-copy")!.click())
+    await tick(2000)
+    held.mockResolvedValue(10n * 10n ** 18n)
+    await act(async () => byTestId("deposit-check-again")!.click())
+
+    expect(sheet()!.textContent).toContain("10 DAI spotted")
+    expect(byTestId("broadcast-status")).not.toBeNull()
   })
 
   it("renders no QR code on a phone", async () => {

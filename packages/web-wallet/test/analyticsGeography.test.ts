@@ -117,7 +117,7 @@ describe("wallet usage events at the ingest route", () => {
   it("carry the country and region once consent is granted, and nothing after it is revoked", async () => {
     let consent = true
     analytics.bindAnalyticsConsent(() => consent)
-    analytics.fireEvent("wallet_entered", { entry: "direct" })
+    analytics.fireEvent("send_submitted", { flow: "send" })
     analytics.fireEvent("passkey_ceremony", {
       ceremony: "unlock",
       outcome: "succeeded",
@@ -125,7 +125,7 @@ describe("wallet usage events at the ingest route", () => {
     })
     await settle()
     expect(ingest.rows.map((row) => [row.event, geography(row.payload)])).toEqual([
-      ["wallet_entered", { geo_country: "DE", geo_region: "DE-BE" }],
+      ["send_submitted", { geo_country: "DE", geo_region: "DE-BE" }],
       ["passkey_ceremony", { geo_country: "DE", geo_region: "DE-BE" }],
     ])
     expect(ingest.captured.map((event) => geography(event.properties ?? {}))).toEqual([
@@ -166,15 +166,10 @@ describe("wallet usage events at the ingest route", () => {
         outcome: "succeeded",
         flow: "onboarding",
       })
-      analytics.fireSignupEvent({ event: "handoff_received", props: { receipt: "plain" } })
-      analytics.fireSignupEvent({
-        event: "handoff_adopted",
-        props: { key_source: "ceremony", material: "none" },
-      })
     }
     analytics.bindAnalyticsConsent(() => false)
     await settle()
-    expect(ingest.rows).toHaveLength(6)
+    expect(ingest.rows).toHaveLength(2)
     for (const row of ingest.rows) {
       expect(row.platform, row.event).toBe("web-signup")
       expect(geography(row.payload), row.event).toEqual({})

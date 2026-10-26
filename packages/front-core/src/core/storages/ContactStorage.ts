@@ -72,7 +72,8 @@ export interface Contact {
   provenance?: ContactProvenance
   /**
    * Added by the wallet, not the user: from an incoming transfer, or while a send that pays this
-   * person's request is in flight. Its requests count as from a non-contact until the user adds it.
+   * person's request is in flight. Its requests count as from a non-contact until the user adds or
+   * pays it, or it pays one of the user's own requests.
    */
   autoAdded?: boolean
   // L1-only (present iff addressKind === "ethereum-l1")
@@ -650,6 +651,30 @@ export class ContactStorage {
   }
 
   /**
+   * Names an L1 contact only if, inside the write lock, it is still live and unlabeled: a contact
+   * renamed or removed since the caller read it is left as the user left it.
+   */
+  public nameUnlabeledL1Contact(
+    identity: { address: string; provider: string },
+    name: string,
+  ): Promise<boolean> {
+    return this.mutate(async () => {
+      const probe: Contact = {
+        name,
+        address: identity.address,
+        addressKind: "ethereum-l1",
+        l1Wallet: { provider: identity.provider, provenance: "saved-recipient" },
+      }
+      const index = this.entries.findIndex((entry) => sameL1WalletIdentity(entry, probe))
+      const entry = this.entries[index]
+      if (!entry || isDeletedL1(entry) || isUserLabel(entry.name)) return false
+      this.entries[index] = { ...entry, name }
+      await this.saveToStorage()
+      return true
+    })
+  }
+
+  /**
    * User edit of an L1 wallet row (label and/or address), keyed by L1 identity
    * `(provider, originalAddress)`. Rewrites the row in place; when the address
    * changed, the prior address is recorded in `replacedAddresses` so
@@ -845,6 +870,22 @@ export class ContactStorage {
       this.entries.push(entry)
       await this.saveToStorage()
       return entry
+    })
+  }
+
+  /** Makes the wallet-added L2 row at `l2Address` a full contact. Undefined when there is none. */
+  public approveAutoAdded(l2Address: string): Promise<Contact | undefined> {
+    return this.mutate(async () => {
+      const needle = normalizeAddress(l2Address)
+      const index = this.entries.findIndex(
+        (e) =>
+          e.autoAdded && addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === needle,
+      )
+      if (index === -1) return undefined
+      const approved = withoutAutoAdded(this.entries[index])
+      this.entries[index] = approved
+      await this.saveToStorage()
+      return approved
     })
   }
 

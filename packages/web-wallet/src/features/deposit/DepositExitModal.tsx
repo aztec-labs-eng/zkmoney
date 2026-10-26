@@ -1,4 +1,5 @@
 import { Modal } from "../../ui/Modal"
+import { shortL1Addr } from "../../ui/format"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
  * yourself (funds continue into the private balance, the deposit fee comes back) or recover
@@ -63,7 +64,13 @@ import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
 import { heldDepositLine } from "./processingCopy"
 import { PendingLimitsLink } from "../limits/AboutLimitsSheet"
-import { depositTokensFor } from "./loadDepositFacts"
+import {
+  settlementDecimals,
+  settlementSymbol,
+  settlementToken,
+  useDepositTokens,
+} from "./loadDepositFacts"
+import { useRowTxAmountCap } from "../token/useTxAmountCap"
 
 /** Which exit the user is running. */
 type ExitAction = "sweep" | "recover"
@@ -107,8 +114,6 @@ const STRANDED_COPY =
 const UNSWEEPABLE_RECOVER_COPY =
   "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
 
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
-
 /** How long the deposit has been waiting: "12m" under the hour, "3h 05m" over it. */
 export function waitedLabel(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000))
@@ -136,6 +141,9 @@ export function DepositExitModal({
   onClose: () => void
 }) {
   const config = getConfig()
+  const depositTokens = useDepositTokens()
+  const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
+  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { obsidionWallet } = useAztecContext()
@@ -195,7 +203,10 @@ export function DepositExitModal({
   // The paid address — the connected account or the typed destination — is screened like the
   // deposit source and withdrawal recipient are.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
-  const gross = depositAmounts(record).grossDisplay
+  const gross = depositAmounts(
+    record,
+    settlementDecimals(depositTokens, record.tokenAddress),
+  ).grossDisplay
   const amount = stranded
     ? `${stranded.balance} ${stranded.token.symbol}`
     : `${gross} ${record.tokenSymbol}`
@@ -369,14 +380,12 @@ export function DepositExitModal({
             <DepositProcessingNotice
               sipaAddress={record.sipaAddress}
               state={processing}
-              symbol={depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol}
+              symbol={settled}
               help={(detail) => (
                 <PendingLimitsLink
                   sipaAddress={record.sipaAddress}
                   capacityKey={capacityKey}
-                  settlementSymbol={
-                    depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol
-                  }
+                  settlementSymbol={settled}
                   detail={detail}
                 />
               )}
@@ -390,7 +399,11 @@ export function DepositExitModal({
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
-              ? unsweepableCopy(record)
+              ? unsweepableCopy(
+                  record,
+                  txAmountCap,
+                  settlementDecimals(depositTokens, record.tokenAddress),
+                )
               : stranded
               ? STRANDED_COPY
               : permanent
@@ -479,8 +492,14 @@ export function DepositExitModal({
                 />
               </>
             )}
-            <ConfirmationSheetDetailRow label="Deposit address" value={short(record.sipaAddress)} />
-            <ConfirmationSheetDetailRow label={paidLabel} value={target ? short(target) : "—"} />
+            <ConfirmationSheetDetailRow
+              label="Deposit address"
+              value={shortL1Addr(record.sipaAddress)}
+            />
+            <ConfirmationSheetDetailRow
+              label={paidLabel}
+              value={target ? shortL1Addr(target) : "—"}
+            />
             <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
 
@@ -538,7 +557,7 @@ export function DepositExitModal({
                   canSweep
                     ? "Recover to an Ethereum address"
                     : target
-                    ? `Recover to ${short(target)}`
+                    ? `Recover to ${shortL1Addr(target)}`
                     : "Recover"
                 }
                 buttonStyle={canSweep ? "dark" : undefined}
@@ -609,7 +628,7 @@ export function DepositExitModal({
                 ? registration
                   ? `Your name is registering, and what is left of ${amount} after the fee is on its way into your private balance.`
                   : `${amount} is on its way into your private balance. It should arrive within a few minutes.`
-                : `${amount} sent to ${target ? short(target) : "your wallet"}.`}
+                : `${amount} sent to ${target ? shortL1Addr(target) : "your wallet"}.`}
             </p>
           </div>
           {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}

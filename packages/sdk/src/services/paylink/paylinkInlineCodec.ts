@@ -7,10 +7,10 @@
 // raw-byte field encoding, base64url output, fail-closed decode behind a hard size cap.
 
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
-import { Point } from "@aztec/foundation/curves/grumpkin"
+import { Point } from "@aztec-labs/foundation/curves/grumpkin"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
@@ -138,13 +138,15 @@ function readPoint(m: Map<number, unknown>, key: number): Point {
   return Point.fromBuffer(Buffer.from(v))
 }
 
-/** Refuse a link whose escrow was derived against a class this build does not carry. */
+export const LINK_CLASS_REFUSAL = "This link was made with another version of the app"
+
+/** Refuse a link whose escrow was derived against a class other than the instance's. */
 export function assertLinkClass(
   params: Pick<PaylinkParams, "classId">,
   instance: { currentContractClassId: Fr },
 ): void {
   if (!instance.currentContractClassId.equals(params.classId)) {
-    throw new Error("This link was made with another version of the app")
+    throw new Error(LINK_CLASS_REFUSAL)
   }
 }
 

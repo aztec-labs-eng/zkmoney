@@ -61,6 +61,18 @@
     "phase": "ordinary"
   },
   {
+    "id": "onboarding-laptop-creation",
+    "runner": "playwright",
+    "path": "onboarding/laptop-creation.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "onboarding-drawn-tag",
+    "runner": "playwright",
+    "path": "onboarding/drawn-tag.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-earned-tag",
     "runner": "playwright",
     "path": "onboarding/earned-tag.spec.ts",
@@ -116,6 +128,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "savings-balances",
+    "runner": "playwright",
+    "path": "savings/balances.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "sdk-direct-relayer",
     "runner": "vitest",
     "path": "test/sandbox/paylinkSwap.relayer.test.ts",
@@ -131,6 +149,12 @@
     "id": "sdk-sky-savings",
     "runner": "vitest",
     "path": "test/sandbox/skySavings.relayer.test.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "sdk-forwarding-table",
+    "runner": "vitest",
+    "path": "test/sandbox/forwardingTable.relayer.test.ts",
     "phase": "ordinary"
   },
   {

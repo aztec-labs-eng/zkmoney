@@ -36,21 +36,21 @@
  * patch here carries the record's `reorgEpoch`, so a demote racing a tick
  * fences the tick's stale write.
  *
- * Layering: `node.getTxReceipt` and `fetchWithdrawalsWithIds` are node RPC (fine
+ * Layering: `node.getTxReceipt` and `fetchWithdrawalIds` are node RPC (fine
  * in front-core); the L1 CONTRACT read comes only through the injected
  * `WithdrawalFinalizationReader` (sdk layer), so front-core originates no contract
  * call. RPC reads fail loud (logged) and retry next tick; the authoritative
  * `isSpent` path never silently stalls.
  */
 
-import { TxHash, TxStatus } from "@aztec/stdlib/tx"
-import type { AztecNode } from "@aztec/stdlib/interfaces/client"
+import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
+import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 import {
-  fetchWithdrawalsWithIds,
+  fetchWithdrawalIds,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
-  type WithdrawalPortalContext,
 } from "@obsidion/sdk"
 
 import type { Hex } from "viem"
@@ -60,6 +60,7 @@ import { swapEscrowTarget } from "./swapEscrowArgs"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
+import { makeLimiter } from "src/utils/makeLimiter"
 import { isFailedSubmission, trackSubmission } from "../transactions/trackSubmission"
 
 /** Records a live in-process submission owns, so this tracker stands off until it releases. */
@@ -132,6 +133,9 @@ export async function revivePendingWithdrawal(
 
 const DEFAULT_POLL_INTERVAL_MS = 20_000
 
+/** Records stepped at once. A restored device settles its whole history, each with several L1 reads. */
+const STEP_CONCURRENCY = 4
+
 /**
  * When a post-mine record has sat in its current phase longer than this, the UI
  * flips to the non-terminal `delayed` presentation ("taking longer than usual").
@@ -186,16 +190,25 @@ export function isWithdrawalDelayed(
 }
 
 /**
+ * Whether the burn is a link escrow's rather than the account's. It carries no recovery data, so
+ * only a relayer releases it. A golden-ticket registration burn is the account's own.
+ */
+export function isEscrowBurn(record: Pick<WithdrawalRecord, "source" | "intent">): boolean {
+  return record.source === "paylink" && record.intent !== "registration"
+}
+
+/**
  * Whether `record` may be finalized by the user themselves. The portal's `withdraw` is
- * permissionless whatever the prover tip, so anyone can release a proven burn from its published
- * log — but only once the L2 side is done (`finalizing_l1`) and only once the wait has been delayed
- * for a while, since a relayer that lands first will make the call revert.
+ * permissionless whatever the prover tip, so the owner can release a proven burn from its recovery
+ * events — but only once the L2 side is done (`finalizing_l1`) and only once the wait has been
+ * delayed for a while, since a relayer that lands first will make the call revert.
  */
 export function canSelfFinalizeWithdrawal(
   record: WithdrawalRecord,
   now: number = Date.now(),
 ): boolean {
   return (
+    !isEscrowBurn(record) &&
     record.phase === "finalizing_l1" &&
     isWithdrawalDelayed(record, now) &&
     // `l2TxHash` exists means the burn is done on the L2 side.
@@ -231,9 +244,8 @@ export function canRecoverSwap(record: WithdrawalRecord): boolean {
 }
 
 /**
- * Structural view of the Aztec node the tracker needs. Widened to `AztecNode`
- * because `fetchWithdrawalsWithIds` requires the full node; the tracker itself
- * only calls `getTxReceipt` (+ hands the node to the derivation reader).
+ * Structural view of the Aztec node the tracker needs: receipts, and the burn's tx effect for the
+ * `withdrawalId` derivation.
  */
 export type WithdrawalTrackerNode = AztecNode
 
@@ -242,11 +254,10 @@ export interface WithdrawalTrackingServiceOptions {
   node: WithdrawalTrackerNode
   finalizationReader: WithdrawalFinalizationReader
   /**
-   * Portal identity for deriving `withdrawalId`. Mapped from the env tuple at
-   * boot (`l1Portal=tuple.portal`, `l2Portal=tuple.l2Token`, `rollupVersion`,
-   * `l1ChainId`) — a wrong mapping yields a wrong id and `isSpent` never flips.
+   * The boot deployment: its L1 portal, and its L2 token, whose burn DA attests the withdrawal
+   * message hashes `withdrawalId` derives from.
    */
-  portalContext: WithdrawalPortalContext
+  deployment: WithdrawalDeployment
   /**
    * Reader for a record stamped with a `deployment` other than the boot-time one (the live
    * deployment rolled under an in-flight withdrawal). Without it every record reads the boot-time
@@ -258,6 +269,9 @@ export interface WithdrawalTrackingServiceOptions {
    * way a direct withdrawal does, and the swap leg goes unwatched.
    */
   swapEscrowReader?: SwapEscrowReader
+  /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
+   *  reader's default look-back, which misses an older release. */
+  l1BlockAt?: (ms: number) => Promise<bigint | undefined>
   /** Poll cadence (ms). Defaults to 20s. */
   pollIntervalMs?: number
   /** Interval scheduler override for tests. Defaults to global setInterval. */
@@ -284,9 +298,10 @@ export class WithdrawalTrackingService {
   private store: WithdrawalStorage
   private node: WithdrawalTrackerNode
   private finalizationReader: WithdrawalFinalizationReader
-  private portalContext: WithdrawalPortalContext
+  private deployment: WithdrawalDeployment
   private readerForDeployment?: (deployment: WithdrawalDeployment) => WithdrawalFinalizationReader
   private swapEscrowReader?: SwapEscrowReader
+  private l1BlockAt?: (ms: number) => Promise<bigint | undefined>
   /** Per-portal readers built from `readerForDeployment`. */
   private deploymentReaders = new Map<string, WithdrawalFinalizationReader>()
   private pollIntervalMs: number
@@ -294,16 +309,19 @@ export class WithdrawalTrackingService {
   private now: () => number
 
   private intervalHandle: unknown = null
-  /** Non-overlap guard so a slow tick can't stack against the next interval. */
-  private syncing = false
+  /** The pass in flight, so a slow one can't stack against the next interval. */
+  private pass: Promise<void> | null = null
+  /** Asked for during the pass in flight, which may have listed the records too early. */
+  private rerun = false
 
   private constructor(options: WithdrawalTrackingServiceOptions) {
     this.store = options.store
     this.node = options.node
     this.finalizationReader = options.finalizationReader
-    this.portalContext = options.portalContext
+    this.deployment = options.deployment
     this.readerForDeployment = options.readerForDeployment
     this.swapEscrowReader = options.swapEscrowReader
+    this.l1BlockAt = options.l1BlockAt
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     this.scheduler = options.scheduler ?? {
       setInterval: (cb, ms) =>
@@ -341,14 +359,14 @@ export class WithdrawalTrackingService {
     if (!WithdrawalTrackingService.instance) {
       if (!options) {
         throw new Error(
-          "First call to WithdrawalTrackingService.get() requires { store, node, finalizationReader, portalContext }",
+          "First call to WithdrawalTrackingService.get() requires { store, node, finalizationReader, deployment }",
         )
       }
       const invalid: string[] = []
       if (!options.store) invalid.push("store")
       if (!options.node) invalid.push("node")
       if (!options.finalizationReader) invalid.push("finalizationReader")
-      if (!options.portalContext) invalid.push("portalContext")
+      if (!options.deployment) invalid.push("deployment")
       if (invalid.length > 0) {
         throw new Error(
           `First call to WithdrawalTrackingService.get() received invalid options (missing: ${invalid.join(
@@ -390,8 +408,9 @@ export class WithdrawalTrackingService {
   /**
    * Resume watching after app launch. Backfills `phaseEnteredAt` on post-mine
    * records that lack it (so a resumed record's delayed timer starts fresh
-   * rather than firing off `startTime`), then arms the poll loop. Terminal and
-   * pre-mine records are left alone.
+   * rather than firing off `startTime`), then arms the poll loop and starts a
+   * pass without waiting for its first interval. Terminal and pre-mine records
+   * are left alone.
    */
   async resumeAll(): Promise<void> {
     await this.store.load()
@@ -399,6 +418,7 @@ export class WithdrawalTrackingService {
       await this.backfillPhaseEnteredAt(record)
     }
     this.ensureLoop()
+    this.kick()
   }
 
   /**
@@ -429,10 +449,13 @@ export class WithdrawalTrackingService {
 
   private ensureLoop(): void {
     if (this.intervalHandle !== null) return
-    this.intervalHandle = this.scheduler.setInterval(
-      () => void this.syncOnce(),
-      this.pollIntervalMs,
-    )
+    this.intervalHandle = this.scheduler.setInterval(() => {
+      if (!this.pass) this.kick()
+    }, this.pollIntervalMs)
+  }
+
+  private kick(): void {
+    this.syncOnce().catch((err) => logger.warn("[WithdrawalTracking] pass failed:", err))
   }
 
   private async backfillPhaseEnteredAt(record: WithdrawalRecord): Promise<void> {
@@ -449,47 +472,58 @@ export class WithdrawalTrackingService {
   /**
    * One pass over every armed record. Each step is isolated so one record's RPC
    * error (logged loud) doesn't abort the others; the failing record stays
-   * non-terminal and retries next pass.
+   * non-terminal and retries next pass. A call during a pass resolves after a
+   * pass that started after it.
    */
-  async syncOnce(): Promise<void> {
-    if (this.syncing) return
-    this.syncing = true
-    try {
-      await this.store.load()
-      for (const record of this.store.list()) {
-        if (isTerminalPhase(record.phase)) continue
-        if (!record.l2TxHash) continue // pre-mine — the hook owns it
-        try {
-          await this.step(record)
-        } catch (err) {
-          // Fail loud, stay non-terminal, retry next pass. A mined burn is
-          // never failed by a transient read error.
-          logger.warn(`[WithdrawalTracking] tick failed for ${record.l2TxHash}:`, err)
-        }
-      }
-    } finally {
-      this.syncing = false
+  syncOnce(): Promise<void> {
+    if (this.pass) {
+      this.rerun = true
+      return this.pass
     }
+    const pass = (async () => {
+      try {
+        do {
+          this.rerun = false
+          await this.stepAll()
+        } while (this.rerun)
+      } finally {
+        this.pass = null
+      }
+    })()
+    this.pass = pass
+    return pass
   }
 
-  /**
-   * Advance one record one step. Deriving `withdrawalId` gates the rest of the
-   * tick: until the burn's tx effect is indexed we cannot bind the finalization
-   * poll, and the tx is far too fresh to be proven anyway, so deferring the
-   * whole tick is harmless and keeps the record cleanly parked at its phase.
-   */
-  /** Reader + portal context for the deployment `record` burned on; boot-time pair when unstamped. */
+  private async stepAll(): Promise<void> {
+    await this.store.load()
+    const limit = makeLimiter(STEP_CONCURRENCY)
+    await Promise.all(
+      this.store
+        .list()
+        // Pre-mine records without a hash are the hook's.
+        .filter((record) => !isTerminalPhase(record.phase) && record.l2TxHash)
+        .map((record) =>
+          limit(() => this.step(record)).catch((err) => {
+            // Fail loud, stay non-terminal, retry next pass. A mined burn is
+            // never failed by a transient read error.
+            logger.warn(`[WithdrawalTracking] tick failed for ${record.l2TxHash}:`, err)
+          }),
+        ),
+    )
+  }
+
+  /** Reader + L2 token for the deployment `record` burned on; boot-time pair when unstamped. */
   private bindingsFor(record: WithdrawalRecord): {
     reader: WithdrawalFinalizationReader
-    portalContext: WithdrawalPortalContext
+    l2Token: string
   } {
     const deployment = record.deployment
     if (
       !deployment ||
       !this.readerForDeployment ||
-      deployment.portal.toLowerCase() === this.portalContext.l1Portal.toLowerCase()
+      deployment.portal.toLowerCase() === this.deployment.portal.toLowerCase()
     ) {
-      return { reader: this.finalizationReader, portalContext: this.portalContext }
+      return { reader: this.finalizationReader, l2Token: this.deployment.l2Token }
     }
     const key = deployment.portal.toLowerCase()
     let reader = this.deploymentReaders.get(key)
@@ -497,21 +531,21 @@ export class WithdrawalTrackingService {
       reader = this.readerForDeployment(deployment)
       this.deploymentReaders.set(key, reader)
     }
-    return {
-      reader,
-      portalContext: {
-        ...this.portalContext,
-        l1Portal: deployment.portal,
-        l2Portal: deployment.l2Token,
-      },
-    }
+    return { reader, l2Token: deployment.l2Token }
   }
 
+  /**
+   * Advance one record as far as chain allows. Deriving `withdrawalId` gates the
+   * rest of the tick: until the burn's tx effect is indexed we cannot bind the
+   * finalization poll, and the tx is far too fresh to be proven anyway, so
+   * deferring the whole tick is harmless and keeps the record cleanly parked at
+   * its phase.
+   */
   private async step(mutableRecord: WithdrawalRecord): Promise<void> {
     let record = mutableRecord
     const l2TxHash = record.l2TxHash!
     const txHash = TxHash.fromString(l2TxHash)
-    const { reader, portalContext } = this.bindingsFor(record)
+    const { reader, l2Token } = this.bindingsFor(record)
 
     if (record.phase === "submitting") {
       // Mining publishes the hash before sendTx; don't race the live submission.
@@ -533,21 +567,18 @@ export class WithdrawalTrackingService {
     if (!record.withdrawalId) {
       let derivedId: Hex | undefined
       try {
-        const { withdrawals } = await fetchWithdrawalsWithIds(this.node, txHash, portalContext)
-        const withdrawal = withdrawals[0]
+        const [withdrawal] = await fetchWithdrawalIds(
+          this.node,
+          txHash,
+          AztecAddress.fromStringUnsafe(l2Token),
+        )
         derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
         // The sender may have lost its receipt after broadcast. Only an indexed burn and
         // its receipt can advance that durable submitting record to mined.
         if (withdrawal && record.phase === "submitting") {
           const receipt = await this.node.getTxReceipt(txHash)
           if (receipt.blockNumber === undefined) return
-          record = await this.store.markMined(
-            record.localId,
-            l2TxHash,
-            receipt.blockNumber,
-            withdrawal.amount.toString(),
-            withdrawal.relayerTip.toString(),
-          )
+          record = await this.store.markMined(record.localId, l2TxHash, receipt.blockNumber)
         }
       } catch (err) {
         // Burn effect not yet indexed (or transient RPC) — retryable. Surface
@@ -565,22 +596,34 @@ export class WithdrawalTrackingService {
 
     if (record.phase === "l2_mined" || record.phase === "awaiting_proven") {
       const receipt = await this.node.getTxReceipt(txHash)
-      if (isAtLeastProven(receipt.status)) {
-        await this.advancePhase(record, "finalizing_l1")
-      } else if (record.phase === "l2_mined") {
-        await this.advancePhase(record, "awaiting_proven")
+      if (!isAtLeastProven(receipt.status)) {
+        if (record.phase === "l2_mined") await this.advancePhase(record, "awaiting_proven")
+        return
       }
-      return
+      // A burn proven long ago is likely released too, so read L1 in this tick.
+      record = await this.advancePhase(record, "finalizing_l1")
     }
 
     if (record.phase === "finalizing_l1") {
       const withdrawalId = record.withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
       if (!spent) return
-      // Best-effort explorer link — never blocks `done`, omitted when ambiguous.
-      const l1TxHash = await reader.resolveL1TxHash(withdrawalId).catch(() => undefined)
+      // Best-effort explorer link — never blocks `done`, omitted when ambiguous. The search starts
+      // at the burn's time, unless a rebuild stamped its own clock there: a release before that
+      // would be missed, so the reader's own look-back stands.
+      const fromBlock = record.startTimeEstimated
+        ? undefined
+        : await this.l1BlockAt?.(record.startTime).catch(() => undefined)
+      const l1TxHash = await (fromBlock === undefined
+        ? reader.resolveL1TxHash(withdrawalId)
+        : reader.resolveL1TxHash(withdrawalId, { fromBlock })
+      ).catch(() => undefined)
       const phase =
         withdrawalRecipients(record).viaEscrow && this.swapEscrowReader ? "swapping" : "done"
+      const received =
+        phase === "done" && l1TxHash
+          ? await reader.receivedIn?.(l1TxHash, record.recipient)
+          : undefined
       const endTime =
         phase === "done"
           ? (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
@@ -590,6 +633,7 @@ export class WithdrawalTrackingService {
         phaseEnteredAt: this.now(),
         l1TxHash,
         ...(endTime === undefined ? {} : { endTime }),
+        ...(received === undefined ? {} : { receivedAmount: received.toString() }),
         error: undefined,
         reorgEpoch: record.reorgEpoch,
       })
@@ -654,8 +698,11 @@ export class WithdrawalTrackingService {
     }
   }
 
-  private async advancePhase(record: WithdrawalRecord, phase: WithdrawalPhase): Promise<void> {
-    await this.store.patch(record.l2TxHash!, {
+  private async advancePhase(
+    record: WithdrawalRecord,
+    phase: WithdrawalPhase,
+  ): Promise<WithdrawalRecord> {
+    return this.store.patch(record.l2TxHash!, {
       phase,
       phaseEnteredAt: this.now(),
       reorgEpoch: record.reorgEpoch,

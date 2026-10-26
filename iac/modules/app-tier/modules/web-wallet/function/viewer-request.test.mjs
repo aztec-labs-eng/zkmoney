@@ -10,11 +10,22 @@ import vm from "node:vm"
 const CANONICAL = "wallet.staging.zk.money"
 const CREDENTIAL = "Basic dGVzdDpwYXNz"
 
+const RP = "staging.zk.money"
+const ASSET_LINKS = JSON.stringify([
+  {
+    relation: ["delegate_permission/common.get_login_creds"],
+    target: { namespace: "android_app", package_name: "money.zk.android.poc", sha256_cert_fingerprints: ["AA:BB"] },
+  },
+])
+
 /** Renders the function as Terraform would and returns its handler bound to a KVS with `keys`. */
-function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError = null) {
+function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError = null, rp = "", assetLinks = "[]") {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
     .replace("${wallet_hostname}", canonical)
     .replace("${basic_auth_required}", String(basicAuthRequired))
+    .replace("${rp_hostname}", rp)
+    // Terraform passes jsonencode(<json text>): a JS string literal.
+    .replace("${asset_links}", JSON.stringify(assetLinks))
     .replace("import cf from 'cloudfront';", "")
     .replace("import crypto from 'crypto';", "")
   const context = {
@@ -157,13 +168,41 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   }
 })
 
-test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request pass without the credential on hosts serving a wallet", async () => {
+test("RP host: only GET/HEAD /.well-known/assetlinks.json is served, without the credential", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, RP, ASSET_LINKS)
+  const get = await handler(request(RP, "/.well-known/assetlinks.json"))
+  assert.equal(get.statusCode, 200)
+  assert.equal(get.headers["content-type"].value, "application/json")
+  assert.deepEqual(JSON.parse(get.body), JSON.parse(ASSET_LINKS))
+  const head = await handler(request(RP, "/.well-known/assetlinks.json", undefined, "HEAD"))
+  assert.equal(head.statusCode, 200)
+  assert.equal(head.body, "")
+  for (const [uri, method] of [
+    ["/", "GET"],
+    ["/index.html", "GET"],
+    ["/svc/usage/events", "POST"],
+    ["/.well-known/webauthn", "GET"],
+    ["/.well-known/assetlinks.json", "POST"],
+  ]) {
+    assert.equal((await handler(request(RP, uri, CREDENTIAL, method))).statusCode, 404, `${method} ${uri}`)
+  }
+  // The wallet alias keeps its gate and never answers the asset links.
+  assert.equal((await handler(request(CANONICAL, "/.well-known/assetlinks.json"))).statusCode, 401)
+})
+
+test("RP host: without Android apps the apex is not special", async () => {
+  const handler = load({}, CANONICAL, false)
+  assert.equal((await handler(request(RP, "/.well-known/assetlinks.json"))).statusCode, 404)
+})
+
+test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
   const PREVIEW = "wallet-pr-12.staging.zk.money"
   const served = [
     ["/og.png", "/og.png"],
     ["/favicon.png", "/favicon.png"],
     ["/link", "/link.html"],
     ["/request", "/request.html"],
+    ["/pay/river", "/pay.html"],
   ]
   // Gated, key missing, key unreadable: the exemption never reads
   // the credential, so the preview paths serve while every protected path still fails closed.
@@ -221,6 +260,11 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
     "/requests",
     "/request/",
     "/request/x",
+    "/pay",
+    "/pay/",
+    "/pay/river/",
+    "/pay/river/x",
+    "/pay.html",
     "/og.png/",
     "/OG.png",
     "/assets/og.png",
@@ -241,7 +285,8 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
   for (const [host, prefix] of [[CANONICAL, ""], [PREVIEW, "/previews/wallet-pr-12"]]) {
     assert.equal((await handler(request(host, "/link", CREDENTIAL))).uri, `${prefix}/link.html`)
     assert.equal((await handler(request(host, "/request", CREDENTIAL))).uri, `${prefix}/request.html`)
-    for (const path of ["/link/", "/link/x", "/request/x", "/links"]) {
+    assert.equal((await handler(request(host, "/pay/river", CREDENTIAL))).uri, `${prefix}/pay.html`)
+    for (const path of ["/link/", "/link/x", "/request/x", "/links", "/pay", "/pay/river/x"]) {
       assert.equal((await handler(request(host, path, CREDENTIAL))).uri, `${prefix}/index.html`, `${host}${path}`)
     }
     assert.equal((await handler(request(host, "/link.html", CREDENTIAL))).uri, `${prefix}/link.html`)

@@ -74,6 +74,7 @@ function envelopeDoc(): any {
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
       portal: PORTAL,
       timestamp: "2026-08-12T00:00:00.000Z",
+      rollupVersion: "1821665230",
     },
     contracts: {
       adminAccount: { address: ADMIN_ACCOUNT, classId: classIdOf("adminAccount") },
@@ -200,6 +201,20 @@ describe("sandbox profile document", () => {
     await expect(build({ manifest })).rejects.toThrow(/newest sandbox deployment/)
   })
 
+  it("reads a schema 5 manifest, its newest bridge the envelope's", async () => {
+    const [entry] = manifestDoc().deployments
+    const bridge = ({ portal, token, l2Token }: typeof entry) => ({ portal, token, l2Token })
+    const shared = ({ portal: _p, token: _t, l2Token: _l, ...rest }: typeof entry) => rest
+    const older = { ...entry, label: "v3", portal: "0x" + "9".repeat(40) }
+    const manifest = {
+      schemaVersion: "5",
+      deployments: [older, entry].map((d) => ({ ...shared(d), bridges: [bridge(d)] })),
+    }
+    expect(liveVersion(await build({ manifest })).oxide.portal).toBe(PORTAL)
+    manifest.deployments.reverse()
+    await expect(build({ manifest })).rejects.toThrow(/newest sandbox deployment/)
+  })
+
   it("refuses a manifest without the envelope's portal, naming it", async () => {
     const manifest = manifestDoc()
     manifest.deployments[0].portal = "0x" + "9".repeat(40)
@@ -266,6 +281,38 @@ describe("sandbox profile document", () => {
     const profile = await build()
     expect(liveVersion(profile).oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)
     expect(profile.shared.rollupVersion).toBe("1821665230")
+  })
+})
+
+describe("a cutover onto another rollup", () => {
+  const SOURCE_PORTAL = "0x5555555555555555555555555555555555555555"
+
+  async function retired(): Promise<ConfigProfile> {
+    const manifest = manifestDoc()
+    manifest.deployments[0].portal = SOURCE_PORTAL
+    const envelope = envelopeDoc()
+    envelope.oxide.portal = SOURCE_PORTAL
+    return build({ envelope, manifest })
+  }
+
+  it("references the retired snapshot and names the next version current", async () => {
+    const source = await retired()
+    source.shared.previousGenerationProfile =
+      "http://localhost:8083/profiles/sandbox-history-earlier.json"
+    const retiredProfileUrl = "http://localhost:8083/profiles/sandbox-history-0-0-1.json"
+    const profile = await build({
+      retired: source,
+      retiredProfileUrl,
+      endpoints: { ...ENDPOINTS, nodeUrl: "http://localhost:8081" },
+    })
+    expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
+    expect(profile.current).toBe("0.0.2")
+    expect(Object.keys(profile.versions)).toEqual(["0.0.2"])
+    expect(profile.shared.previousGenerationProfile).toBe(retiredProfileUrl)
+  })
+
+  it("requires the immutable snapshot when retiring a profile", async () => {
+    await expect(build({ retired: await retired() })).rejects.toThrow(/immutable profile URL/)
   })
 })
 
@@ -396,40 +443,85 @@ describe("sandbox endpoints", () => {
 
 describe("assets", () => {
   const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
-  const SKY_FACTORY = "0x8888888888888888888888888888888888888888"
-  const withSky = () => {
-    const manifest = manifestDoc()
-    manifest.deployments.push({
-      ...manifest.deployments[0],
-      label: "sky",
-      portal: SKY_PORTAL,
-      l2Token: L2("b"),
-      gitSha: "d".repeat(40),
-    })
-    return manifest
+  const SUSDS = "0x8888888888888888888888888888888888888888"
+  const SKY_FACTORY = "0x9999999999999999999999999999999999999999"
+  /** One schema 5 deployment: the sUSDS bridge, then the envelope's DAI bridge. */
+  const twoBridges = () => {
+    const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
+    return {
+      schemaVersion: "5",
+      deployments: [
+        {
+          ...shared,
+          features: {
+            "fea-sky-v4": {
+              project: "sky",
+              bridges: { sUsds: "brg-susds-v4" },
+              contracts: { skyEscrowFactory: SKY_FACTORY },
+            },
+          },
+          bridges: [
+            { portal: SKY_PORTAL, token: SUSDS, l2Token: L2("b"), gitSha: "d".repeat(40) },
+            { portal, token, l2Token },
+          ],
+        },
+      ],
+    }
   }
+  const readSymbol = vi.fn(async (token: string) => (token === SUSDS ? "sUSDS" : "?"))
 
   it("lists the pinned DAI deployment", async () => {
     expect(liveVersion(await build()).assets).toEqual([{ symbol: "DAI", portal: PORTAL }])
   })
 
-  it("adds the Sky deployment and its escrow factory, which is not a newer DAI deployment", async () => {
-    const version = liveVersion(
-      await build({
-        manifest: withSky(),
-        savings: { portal: SKY_PORTAL, skyEscrowFactory: SKY_FACTORY },
-      }),
-    )
+  it("lists every bridge of the pinned deployment by its token's symbol, and its features' contracts", async () => {
+    const version = liveVersion(await build({ manifest: twoBridges(), readSymbol }))
+    expect(version.oxide.portal).toBe(PORTAL)
     expect(version.assets).toEqual([
       { symbol: "DAI", portal: PORTAL },
       { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: "d".repeat(40) },
     ])
+    expect(readSymbol).toHaveBeenCalledWith(SUSDS)
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 
-  it("refuses a Sky portal the manifest does not list", async () => {
-    await expect(
-      build({ savings: { portal: SKY_PORTAL, skyEscrowFactory: SKY_FACTORY } }),
-    ).rejects.toThrow()
+  it("leaves out the bridges of another deployment", async () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    manifest.deployments = [
+      { ...deployment!, label: "sky", features: {}, bridges: [sky!] },
+      { ...deployment!, features: {}, bridges: [dai!] },
+    ]
+    expect(liveVersion(await build({ manifest })).assets).toEqual([
+      { symbol: "DAI", portal: PORTAL },
+    ])
+  })
+
+  it("refuses other bridges it cannot name", async () => {
+    await expect(build({ manifest: twoBridges() })).rejects.toThrow(/symbols/)
+  })
+
+  /** {@link twoBridges} with a fee token, and the Sky bridge paid in it over its sUSDS underlying. */
+  const legacySky = () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.feeToken = dai!.token
+    deployment!.bridges = [{ ...sky!, underlying: SUSDS, token: dai!.token }, dai!]
+    return manifest
+  }
+
+  it("names a bridge by its underlying's symbol", async () => {
+    const version = liveVersion(await build({ manifest: legacySky(), readSymbol }))
+    expect(version.assets?.map((asset) => asset.symbol)).toEqual(["DAI", "sUSDS"])
+  })
+
+  it("refuses an envelope that pins another bridge than the fee token's", async () => {
+    const envelope = envelopeDoc()
+    envelope.oxide.portal = SKY_PORTAL
+    await expect(build({ envelope, manifest: legacySky(), readSymbol })).rejects.toThrow(
+      /not the fee-token bridge/,
+    )
   })
 })

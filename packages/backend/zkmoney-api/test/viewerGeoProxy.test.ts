@@ -185,7 +185,7 @@ describe("wallet edge to ingest", () => {
 
   it("sends a country alone when CloudFront gives no region", async () => {
     const { "cloudfront-viewer-country-region": _region, ...countryOnly } = CLOUDFRONT_LOCATION
-    await viaEdge("/events", { event: "wallet_entered", ...wallet }, countryOnly)
+    await viaEdge("/events", { event: "deposit_swept", ...wallet }, countryOnly)
     expect(geography(payload())).toEqual({ geo_country: "US" })
   })
 
@@ -194,7 +194,7 @@ describe("wallet edge to ingest", () => {
     ["a repeated country header", { "cloudfront-viewer-country": "FR,US", "x-viewer-geo": "FR" }],
     ["a malformed country", { "cloudfront-viewer-country": "usa" }],
   ])("stores no geography with %s, whatever the viewer sent", async (_, headers) => {
-    await viaEdge("/events", { event: "wallet_entered", ...wallet }, headers)
+    await viaEdge("/events", { event: "deposit_swept", ...wallet }, headers)
     expect(geography(payload())).toEqual({})
     const [sent] = await exported()
     expect(geography(sent.properties)).toEqual({})
@@ -283,13 +283,13 @@ describe("wallet edge to ingest", () => {
       rawPath: "/svc/usage/events",
       headers: CLOUDFRONT_LOCATION,
       requestContext: { http: { method: "POST" } },
-      body: JSON.stringify({ event: "wallet_entered", ...wallet }),
+      body: JSON.stringify({ event: "deposit_swept", ...wallet }),
     })
     expect(direct.statusCode).toBe(403)
     const bypass = await fetch(`${upstream}/events`, {
       method: "POST",
       headers: { "content-type": "application/json", [VIEWER_GEO_HEADER]: "FR-IDF" },
-      body: JSON.stringify({ event: "wallet_entered", ...wallet }),
+      body: JSON.stringify({ event: "deposit_swept", ...wallet }),
     })
     expect(bypass.status).toBe(401)
     expect(inserts).toEqual([])

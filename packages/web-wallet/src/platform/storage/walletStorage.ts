@@ -9,9 +9,13 @@
  * at a time: the active tab's. Without OPFS (Safari Private Browsing) and in demo mode the database
  * is in memory and nothing persistent is touched.
  */
-import { createLogger } from "@aztec/foundation/log"
-import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
-import { AztecSQLiteOPFSStore, listStores, storePoolDirectory } from "@aztec/kv-store/sqlite-opfs"
+import { createLogger } from "@aztec-labs/foundation/log"
+import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
+import {
+  AztecSQLiteOPFSStore,
+  listStores,
+  storePoolDirectory,
+} from "@aztec-labs/kv-store/sqlite-opfs"
 import { openPooledStore } from "./openPooledStore"
 
 /** One write: a value, or `null` for a removal. */
@@ -21,6 +25,7 @@ export type WalletOp = readonly [key: string, value: string | null]
 export interface WalletDb {
   readonly persistent: boolean
   load(): Promise<{ state: Map<string, string> }>
+  get(key: string): Promise<string | undefined>
   /** Applies `ops` as one transaction. */
   apply(ops: readonly WalletOp[]): Promise<void>
   close(): Promise<void>
@@ -49,6 +54,7 @@ const opfsBackend: WalletDbBackend = {
         for await (const [key, value] of state.entriesAsync()) entries.set(key, value)
         return { state: entries }
       },
+      get: (key) => state.getAsync(key),
       apply(ops) {
         return store.transactionAsync(async () => {
           for (const [key, value] of ops) {
@@ -110,6 +116,11 @@ const bootOrderError = () =>
     "wallet storage used while the wallet store is closed — it opens once this tab is the active " +
       "tab, and closes when another tab takes over.",
   )
+
+/** Whether this origin holds a wallet database for any rollup. */
+export async function walletDatabasesExist(): Promise<boolean> {
+  return (await store.backend.list()).length > 0
+}
 
 function openDb(): WalletDb {
   if (!store.db) throw bootOrderError()
@@ -393,22 +404,158 @@ export const walletStorage = {
   },
 }
 
+/** Reads of other databases in flight, by store generation and key. */
+const otherReads = new Map<string, Promise<string[]>>()
+/** Work on other databases runs one at a time, since each holds the databases it opens. */
+let otherWork: Promise<unknown> = Promise.resolve()
+
+function onOtherDatabases<T>(work: () => Promise<T>): Promise<T> {
+  const run = otherWork.then(work, work)
+  otherWork = run.catch(() => {})
+  return run
+}
+
 /**
  * Removes `keys` from every other rollup's database. Opens all of them before touching any, so a
  * failed open removes nothing. A failure after that keeps the removals already committed; a retry
  * finishes the rest.
  */
-export async function removeFromOtherDatabases(keys: readonly string[]): Promise<void> {
-  if (!walletStoreIsPersistent()) return
-  const others = (await store.backend.list()).filter((version) => version !== store.version)
-  const opened: WalletDb[] = []
-  try {
-    for (const version of others) opened.push(await store.backend.open(version, true))
-    const ops = keys.map((key): WalletOp => [key, null])
-    for (const db of opened) await db.apply(ops)
-  } finally {
-    await Promise.all(opened.map((db) => db.close().catch(() => {})))
+export function removeFromOtherDatabases(keys: readonly string[]): Promise<void> {
+  return onOtherDatabases(async () => {
+    if (!walletStoreIsPersistent()) return
+    const others = (await store.backend.list()).filter((version) => version !== store.version)
+    const opened: WalletDb[] = []
+    try {
+      for (const version of others) opened.push(await store.backend.open(version, true))
+      const ops = keys.map((key): WalletOp => [key, null])
+      for (const db of opened) await db.apply(ops)
+    } finally {
+      await Promise.all(opened.map((db) => db.close().catch(() => {})))
+    }
+  })
+}
+
+/**
+ * Removes every key `match` selects from every other rollup's database. A database another document
+ * holds, or one that fails, is skipped and left whole; a later call finishes it.
+ */
+export function removeMatchingFromOtherDatabases(match: (key: string) => boolean): Promise<void> {
+  return onOtherDatabases(async () => {
+    await visitOtherDatabases(
+      async (_, db) => {
+        const { state } = await db.load()
+        const ops = [...state.keys()].filter(match).map((key): WalletOp => [key, null])
+        if (ops.length) await db.apply(ops)
+      },
+      { verb: "edit" },
+    )
+  })
+}
+
+/**
+ * Reads `key` from every other rollup's database: what this browser kept before the wallet moved to
+ * another rollup. A database another document holds, one that fails to read, or one without the key
+ * is skipped; with `strict`, the first two fail the read, so a caller that needs every copy never
+ * reads a partial set as whole. A store that is not persistent has no other databases to read.
+ * Overlapping reads of one key share a result, so neither finds a database the other holds.
+ */
+export function readFromOtherDatabases(
+  key: string,
+  opts: { strict?: boolean } = {},
+): Promise<string[]> {
+  const strict = !!opts.strict
+  const id = `${store.generation}:${strict}:${key}`
+  let read = otherReads.get(id)
+  if (!read) {
+    read = onOtherDatabases(() => readOtherDatabases(key, strict)).finally(() =>
+      otherReads.delete(id),
+    )
+    otherReads.set(id, read)
   }
+  return read
+}
+
+async function readOtherDatabases(key: string, strict: boolean): Promise<string[]> {
+  return (await readKeysFromOthers([key], strict)).map((entries) => entries.get(key)!)
+}
+
+/**
+ * Reads `keys` from every other rollup's database, one map per database that holds any of them,
+ * so values that belong together come from one database. Skips databases as
+ * `readFromOtherDatabases` does.
+ */
+export function readEntriesFromOtherDatabases(
+  keys: readonly string[],
+): Promise<Array<Map<string, string>>> {
+  return onOtherDatabases(() => readKeysFromOthers(keys, false))
+}
+
+async function readKeysFromOthers(
+  keys: readonly string[],
+  strict: boolean,
+): Promise<Array<Map<string, string>>> {
+  const found = await visitOtherDatabases(
+    async (_, db) => {
+      const entries = new Map<string, string>()
+      for (const key of keys) {
+        const value = await db.get(key)
+        if (value !== undefined) entries.set(key, value)
+      }
+      return entries
+    },
+    { strict },
+  )
+  return found.filter((entries) => entries.size > 0)
+}
+
+/** One other rollup's database, loaded whole. */
+export interface OtherDatabase {
+  version: string
+  state: ReadonlyMap<string, string>
+}
+
+/**
+ * Reads every other rollup's database whole, handing each to `read` while it is open. A database
+ * another document holds or one that fails to read is skipped, or with `strict` fails the read, as
+ * `readFromOtherDatabases`. Reads run one at a time with the other work on those databases.
+ */
+export function loadFromOtherDatabases<T>(
+  read: (db: OtherDatabase) => T,
+  opts: { strict?: boolean } = {},
+): Promise<T[]> {
+  return onOtherDatabases(() =>
+    visitOtherDatabases(
+      async (version, db) => read({ version, state: (await db.load()).state }),
+      opts,
+    ),
+  )
+}
+
+/**
+ * Runs `visit` on each other rollup's database while it is open. A database another document holds,
+ * or one that fails, is skipped, or with `strict` fails the call.
+ */
+async function visitOtherDatabases<T>(
+  visit: (version: string, db: WalletDb) => Promise<T>,
+  opts: { strict?: boolean; verb?: string } = {},
+): Promise<T[]> {
+  if (!walletStoreIsPersistent()) return []
+  const others = (await store.backend.list()).filter((version) => version !== store.version)
+  const results: T[] = []
+  for (const version of others) {
+    let db: WalletDb | undefined
+    try {
+      db = await store.backend.open(version, true)
+      results.push(await visit(version, db))
+    } catch (error) {
+      if (opts.strict) throw error
+      if (!isWalletOpenElsewhere(error))
+        console.warn(`[wallet-store] could not ${opts.verb ?? "read"} wallet_${version}:`, error)
+    } finally {
+      await db?.close().catch(() => {})
+    }
+  }
+  return results
 }
 
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */

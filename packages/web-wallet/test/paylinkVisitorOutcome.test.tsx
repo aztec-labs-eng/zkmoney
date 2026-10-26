@@ -43,14 +43,22 @@ vi.mock("../src/features/paylink/paylinkExit", () => ({
   cashOutLink: m.cashOut,
   linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
 }))
-vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
+vi.mock("../src/features/paylink/claimStash", async (importOriginal) => ({
+  receivesToAccount: (await importOriginal<typeof import("../src/features/paylink/claimStash")>())
+    .receivesToAccount,
+  stashClaimLink: vi.fn(),
+}))
 // An open claim window: the Ethereum claim is withheld until the chain clock says so.
 vi.mock("../src/features/paylink/chainTime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/paylink/chainTime")>()),
   usePolledChainSeconds: () => 1_000,
 }))
-vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent, failureCode: () => "unknown" }))
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn(), useLocation: () => ({}) }))
+vi.mock("../src/lib/analytics", () => ({
+  fireEvent: m.fireEvent,
+  fireOnboardingEvent: vi.fn(),
+  failureCode: () => "unknown",
+}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum" }),
@@ -65,6 +73,7 @@ vi.mock("../src/features/notifications/NotificationsMount", () => ({
 vi.mock("../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
+  Shimmer: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Spinner: () => null,
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -99,8 +108,7 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   useSwapSimulation: () => ({
     status: "ready",
     fee: {
-      withdrawalRelayerTip: 100_000_000_000_000_000n,
-      fpcFundingCut: 250_000_000_000_000_000n,
+      withdrawalRelayerTip: 350_000_000_000_000_000n,
       swapRelayerTip: 0n,
       proverTip: 0n,
       floorAtomic: 350_000_000_000_000_000n,
@@ -111,7 +119,11 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
-vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
+vi.mock("../src/ui/format", () => ({
+  shortAddr: (v: string) => v,
+  shortL1Addr: (v: string) => v,
+  usdFigure: (v: string) => v,
+}))
 
 import { PaylinkVisitorScreen } from "../src/features/paylink/PaylinkVisitorScreen"
 
@@ -124,6 +136,7 @@ const record: WithdrawalRecord = {
   source: "paylink",
   amount: "24.9",
   tokenSymbol: "DAI",
+  tokenDecimals: 18,
   startTime: 1_700_000_000_000,
   phase: "submitting",
 }

@@ -46,7 +46,9 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   IconCircle: () => null,
-  PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
+  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
+    <button onClick={onClick}>{title}</button>
+  ),
   Spinner: () => <i data-icon="spinner" />,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="status-badge">{label}</span>,
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
@@ -99,6 +101,8 @@ describe("TxDetailModal", () => {
       .find((row) => row.querySelector("[data-testid='label']")?.textContent === label)
       ?.querySelector("[data-testid='value']")?.textContent
   const links = () => Array.from(container.querySelectorAll("a")).map((a) => a.href)
+  const badge = () => container.querySelector("[data-testid='status-badge']")?.textContent
+  const reason = () => container.querySelector(".ww-status-reason > small")?.textContent
   const seeAll = () => container.querySelector<HTMLButtonElement>(".ww-txd__all")
 
   beforeEach(() => {
@@ -196,16 +200,19 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Failed")
   })
 
-  it("reverted receive: titled by the action, in the feed row's words", async () => {
+  it("reverted receive: titled by the action, Failed with the reorg beneath", async () => {
+    const error = "Reverted by the network. It isn't in your balance."
     await show(
       <TxDetailModal
-        row={{ ...plain, status: "failed", statusLabel: "Not received" }}
+        row={{ ...plain, status: "failed", statusLabel: "Failed", error }}
         onClose={vi.fn()}
       />,
     )
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Receive")
-    expect(value("Status")).toBe("Not received")
+    expect(badge()).toBe("Failed")
+    expect(reason()).toBe(error)
+    expect(labels()).not.toContain("Reason")
   })
 
   it("pending send: -- date and hash, Pending badge, no See all", async () => {
@@ -263,7 +270,7 @@ describe("TxDetailModal", () => {
     const keep = () => container.querySelector(".ww-txd__notice--live")
     const safe = () => container.querySelector(".ww-txd__notice--safe")
     expect(keep()?.textContent).toContain("Keep this tab open until it's finished creation")
-    expect(keep()?.querySelector('[data-icon="spinner"]')).not.toBeNull()
+    expect(keep()?.querySelector('[data-icon="spinner"]')).toBeNull()
     expect(safe()).toBeNull()
     expect(container.textContent).toContain("Copy paylink")
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
@@ -295,8 +302,9 @@ describe("TxDetailModal", () => {
     )
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
-    expect(value("Status")).toBe("Failed")
-    expect(value("Reason")).toBe("The send was interrupted")
+    expect(badge()).toBe("Failed")
+    expect(reason()).toBe("The send was interrupted")
+    expect(labels()).not.toContain("Reason")
     expect(labels()).not.toContain("Link expiry")
     expect(container.querySelectorAll("button:not([aria-label])")).toHaveLength(0)
   })
@@ -315,6 +323,35 @@ describe("TxDetailModal", () => {
     await act(async () => clearRefundInFlight(secret))
     expect(value("Status")).toBe("Unclaimed")
     expect(container.textContent).toContain("Copy paylink")
+  })
+
+  it("creator paylink: copying it closes the sheet, a refused copy keeps it open", async () => {
+    const copyButton = () =>
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Copy paylink")!
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+    const onClose = vi.fn()
+    await getOperationStore().begin({
+      operationId: "op-copy",
+      flow: "paylink-create",
+      summary: "$25",
+      scope: null,
+    })
+    const row = linkRow("pending", { operationId: "op-copy" })
+    await show(<TxDetailModal row={row} onClose={onClose} />)
+    await act(async () => copyButton().click())
+    expect(writeText).toHaveBeenCalledWith(paylink)
+    expect(onClose).toHaveBeenCalledOnce()
+
+    writeText.mockRejectedValue(new Error("denied"))
+    document.execCommand = () => false
+    onClose.mockClear()
+    await show(<></>)
+    await show(<TxDetailModal row={row} onClose={onClose} />)
+    await act(async () => copyButton().click())
+    expect(onClose).not.toHaveBeenCalled()
+    Reflect.deleteProperty(navigator, "clipboard")
+    await getOperationStore().remove("op-copy")
   })
 
   it("creator paylink with a refund in flight: Cancelling, and nothing to tap", async () => {

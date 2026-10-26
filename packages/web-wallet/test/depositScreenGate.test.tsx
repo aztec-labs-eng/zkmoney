@@ -7,8 +7,9 @@ import {
   ScreeningProvider,
   passThroughScreener,
 } from "@obsidion/front-core"
-import type { Hex } from "viem"
+import { formatUnits, type Hex } from "viem"
 import type { DepositAddress } from "../src/features/deposit/sipaGateway"
+import { MAINNET_USDC, tokenOption } from "./support/depositTokens"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -21,7 +22,7 @@ const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
   return { address: "0xdeadbeef", name: "alice.oxide.eth" }
 }
 const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(resolveDefault)
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
+const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 const CREATING = "Creating your address..."
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
@@ -29,8 +30,13 @@ const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
 
 const navigate = vi.hoisted(() => vi.fn())
-const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
+// What the rail observes at the address.
+const held = vi.hoisted(() => vi.fn(async (): Promise<bigint> => 0n))
 const fireEvent = vi.hoisted(() => vi.fn())
+/** Coins offered past the network's own. */
+const extraCoins = vi.hoisted(
+  () => [] as import("../src/features/deposit/loadDepositFacts").DepositTokenOption[],
+)
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../src/features/deposit/capacityStore", async () =>
@@ -39,41 +45,58 @@ vi.mock("../src/features/deposit/capacityStore", async () =>
 vi.mock("../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/analytics")>()),
   fireEvent,
+  fireOnboardingEvent: fireEvent,
 }))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
-  readL1TokenBalance,
-  // The funding sheet reads the wallet's balance on mount; jsdom has no L1 to answer.
-  readL1DepositTokenBalance: async () => ({
-    raw: 10n ** 21n,
-    value: 1000,
-    display: "1000 TEST",
-    symbol: "TEST",
-    decimals: 18,
-  }),
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => aztec,
+  useAccountContext: () => ({ obsidionAccount: { getAddress: () => "0xaztec" } }),
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress, wakeDeposit: vi.fn(async () => {}) }
+const gateway = { depositAddress, observe: vi.fn() }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
-vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts: async () => ({
-    fee: "0.25",
-    token: MANIFEST_TOKEN,
-    sweepFeeAtomic: 150_000_000_000_000_000n,
-    fpcFundingCutAtomic: 100_000_000_000_000_000n,
-  }),
-}))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  const own = singleToken(MANIFEST_TOKEN, "TEST")
+  return mockLoadDepositFacts(
+    importOriginal,
+    () => ({
+      ...own,
+      options: [...own.options, ...extraCoins],
+      offered: [...own.offered, ...extraCoins],
+    }),
+    async () => ({
+      fee: "0.25",
+      token: MANIFEST_TOKEN,
+      sweepFeeAtomic: 250_000_000_000_000_000n,
+      txAmountCap: 5166n * 10n ** 18n,
+    }),
+  )
+})
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+// A test's own target stands in for the registration's, so the screen's handling of a target is
+// tested apart from how a registration makes one.
+const targeted = vi.hoisted(() => ({
+  target: undefined as import("../src/features/deposit/depositTarget").DepositTarget | undefined,
+}))
+vi.mock("../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
+  const real = await importOriginal<
+    typeof import("../src/features/onboarding/registrationDepositTarget")
+  >()
+  return {
+    useRegistrationDepositTarget: (
+      ...args: Parameters<typeof real.useRegistrationDepositTarget>
+    ) => {
+      const made = real.useRegistrationDepositTarget(...args)
+      return targeted.target ?? made
+    },
+  }
+})
 // No WagmiProvider in the test tree; the gate under test never touches the L1 wallet. `connect`
 // raises the picker the way RainbowKit's does, in the same render as the click.
 const l1 = vi.hoisted(() => ({
@@ -128,7 +151,12 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../src/features/broadcasts/broadcasts"
 )
 const { getConfig } = await import("../src/config/env")
+const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
+const { provideFakeDepositRail } = await import("./fakeDepositRail")
+const { SIPADepositStore } = await import("@obsidion/front-core")
 import { seedBootConfig } from "./seedBootConfig"
+import { usdFigure } from "../src/ui/format"
+import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "./support/registrationPrices"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
@@ -141,7 +169,9 @@ describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
   let root: Root
 
-  async function seedPendingClaim() {
+  async function seedPendingClaim(
+    over: { fundedAt?: number; l1ChainId?: number; broadcast?: boolean } = { fundedAt: Date.now() },
+  ) {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     const store = getPendingStore()
@@ -159,6 +189,7 @@ describe("DepositScreen — claiming gate", () => {
         phase: "awaiting_deposit",
         retries: 0,
         startTime: Date.now(),
+        ...over,
       },
     )
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -168,7 +199,7 @@ describe("DepositScreen — claiming gate", () => {
   const render = () =>
     act(async () => {
       root.render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/deposit"]}>
           <ScreeningProvider screener={passThroughScreener}>
             <DepositScreen />
           </ScreeningProvider>
@@ -178,6 +209,7 @@ describe("DepositScreen — claiming gate", () => {
 
   const coinRow = () =>
     container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")
+  const tagRow = () => container.querySelector("[data-testid='deposit-tag-row']")
   const fundSheet = () => document.querySelector("dialog[aria-label='Deposit from wallet']")
 
   /** First visit opens the privacy disclaimer in front of the coin list. */
@@ -189,8 +221,16 @@ describe("DepositScreen — claiming gate", () => {
       gotIt?.click()
     })
 
+  let observe: ReturnType<typeof provideFakeDepositRail>
   beforeEach(() => {
     vi.clearAllMocks()
+    held.mockResolvedValue(0n)
+    ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+    observe = provideFakeDepositRail({
+      addresses: () => ["0xdeadbeef", `0x${"5a".repeat(20)}`, "0xfeedbeef"],
+      held,
+      token: () => MANIFEST_TOKEN as Hex,
+    })
     resetBroadcastsForTests()
     l1.account = null
     l1.pickerOpen = false
@@ -209,6 +249,8 @@ describe("DepositScreen — claiming gate", () => {
     await render()
 
     expect(container.textContent).toContain("still being claimed")
+    expect(container.querySelector("[data-testid='deposit-registration-ask']")).toBeNull()
+    expect(tagRow()).toBeNull()
     expect(depositAddress).not.toHaveBeenCalled()
 
     // Confirmation as detection applies it: the identity write, then the record close whose
@@ -219,6 +261,7 @@ describe("DepositScreen — claiming gate", () => {
     })
 
     expect(container.textContent).not.toContain("still being claimed")
+    expect(tagRow()).toBeNull()
     // Settling reads the pool, which is empty, and derives nothing: generation waits for the coin row.
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
@@ -267,16 +310,25 @@ describe("DepositScreen — claiming gate", () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
+    depositAddress.mockResolvedValueOnce({
+      address: "0xp001ed",
+      name: "alice.oxide.eth",
+      source: "pool",
+    })
     await render()
     expect(depositAddress).toHaveBeenCalledWith(expect.anything(), expect.anything(), "alice", {
       onStage: expect.any(Function),
       publishingLimit: 0,
     })
-    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: true })
+    // The open's pool read is not a derive, and nothing is shown until the sheet opens.
+    const events = () => fireEvent.mock.calls.map(([e]) => e)
+    expect(events()).not.toContain("address_resolve_started")
+    expect(events()).not.toContain("address_resolve_succeeded")
+    expect(events()).not.toContain("deposit_address_shown")
     await act(async () => coinRow()!.click())
     expect(container.textContent).toContain("0xp001ed")
     expect(depositAddress).toHaveBeenCalledTimes(1)
+    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { address_source: "pool" })
   })
 
   it("reports a resolve that fails on the coin row, and resolves again on the next press", async () => {
@@ -338,18 +390,140 @@ describe("DepositScreen — claiming gate", () => {
     await seedPendingClaim()
     await render()
 
-    // The claim hold covers the connected-wallet rail too: the button opens no picker and resolves
-    // no address while the name is still landing.
+    // The claim hold covers the connected-wallet rail too: nothing opens a picker or resolves an
+    // address while the name is still landing.
     expect(container.textContent).toContain("still being claimed")
+    expect(container.querySelector("[data-testid='deposit-connect-link']")).toBeNull()
+    expect(l1.connect).not.toHaveBeenCalled()
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("shows the registration's own address from the coins while the name is owed its deposit", async () => {
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId, broadcast: false })
+    await render()
+    await dismissDisclaimer()
+
+    expect(container.textContent).not.toContain("still being claimed")
+    expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
+      `Deposit at least ${usd(PAID_ASK)} to activate your account.`,
+    )
+    expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
+    expect(fireEvent).toHaveBeenCalledWith("registration_deposit_opened")
+    expect(fireEvent).toHaveBeenCalledWith("deposit_sheet_opened", { registration: true })
+    await act(async () => tagRow()!.querySelector("button")!.click())
+    expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
+    expect(fireEvent).toHaveBeenCalledWith("name_sheet_opened", { screen: "deposit" })
+
+    // No address, and no broadcast, until the drawn tag is kept; keeping it locks the tag.
+    expect(coinRow()).toBeNull()
+    const keep = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Keep @alice",
+    )
+    await act(async () => keep!.click())
+    expect(tagRow()?.textContent).toBe("Your name@alice")
+    await act(async () => coinRow()!.click())
+    expect(container.innerHTML).toContain(`0x${"5a".repeat(20)}`)
+    const shown = fireEvent.mock.calls.map(([e]) => e)
+    expect(shown).toContain("registration_deposit_shown")
+    expect(shown).not.toContain("deposit_address_shown")
+    expect(container.querySelector("[data-testid='activation-sheet']")).toBeNull()
+
     const connect = container.querySelector<HTMLButtonElement>(
       "[data-testid='deposit-connect-link']",
     )
-    expect(connect).not.toBeNull()
-    expect(connect!.disabled).toBe(true)
-
+    expect(connect!.disabled).toBe(false)
     await act(async () => connect!.click())
-    expect(l1.connect).not.toHaveBeenCalled()
+    expect(l1.connect).toHaveBeenCalled()
     expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("goes Home when the registration's funds land, instead of turning into a plain deposit", async () => {
+    const store = await seedPendingClaim({ l1ChainId: getConfig().l1ChainId, broadcast: false })
+    await render()
+    expect(tagRow()).not.toBeNull()
+    expect(navigate).not.toHaveBeenCalledWith("/", { replace: true })
+
+    await act(async () => {
+      await store.upsert(ACCOUNT, { fundedAt: Date.now() })
+    })
+    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("sends an owed registration the deposit screen cannot take to its pending step", async () => {
+    await seedPendingClaim({ l1ChainId: 1 })
+    await render()
+
+    expect(container.textContent).toContain("Registration needs a checkCheck on @alice")
+    expect(coinRow()).toBeNull()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[data-testid='deposit-claiming']")!.click(),
+    )
+    expect(navigate).toHaveBeenCalledWith("/claim/alice")
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("asks the earned price for a drawn tag", async () => {
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await saveRegistrationTerms({ account: ACCOUNT, tag: "alice", deadline: 0, feeWaived: true })
+    await render()
+    expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
+      `Deposit at least ${usd(RANDOM_ASK)} to activate your account.`,
+    )
+  })
+
+  it("asks only for what is left once part of the deposit is at the address", async () => {
+    const seen = RANDOM_ASK / 2n
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "alice",
+      deadline: 0,
+      feeWaived: true,
+      depositAmount: seen.toString(),
+    })
+    await render()
+    expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
+      `${usd(seen)} of ${usd(RANDOM_ASK)} received. Deposit at least ${usd(
+        RANDOM_ASK - seen,
+      )} more to activate your account.`,
+    )
+  })
+
+  it("in the modal, takes what the address holds off the minimum only for the coin it holds", async () => {
+    // The modal opens on the fee token; USDC is swapped into it.
+    extraCoins.push(tokenOption("USDC", MAINNET_USDC, 6, MANIFEST_TOKEN))
+    try {
+      await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+      await saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "alice",
+        deadline: 0,
+        feeWaived: true,
+        depositAmount: (RANDOM_ASK / 2n).toString(),
+      })
+      await act(async () => {
+        root.render(
+          <MemoryRouter initialEntries={["/"]}>
+            <ScreeningProvider screener={passThroughScreener}>
+              <DepositScreen onClose={() => {}} />
+            </ScreeningProvider>
+          </MemoryRouter>,
+        )
+      })
+      const minimum = () =>
+        document.querySelector("[data-testid='deposit-minimum']")?.textContent ?? ""
+      const dollars = (amount: bigint) => usdFigure(formatUnits(amount, 18))
+      expect(minimum()).toBe(dollars(RANDOM_ASK - RANDOM_ASK / 2n))
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
+      )
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
+      )
+      expect(minimum()).toBe(dollars(RANDOM_ASK))
+    } finally {
+      extraCoins.length = 0
+    }
   })
 
   it("stays shut after a boot that found no record to settle the pending identity", async () => {
@@ -375,6 +549,7 @@ describe("DepositScreen — claiming gate", () => {
       address: "0xdeadbeef",
       name: "alice.oxide.eth",
       publish,
+      source: "derived",
     })
     l1.account = ACCOUNT
     await render()
@@ -382,15 +557,15 @@ describe("DepositScreen — claiming gate", () => {
     const generate = coinRow()
     await act(async () => generate!.click())
     expect(publish).toHaveBeenCalledOnce()
-    // The ledger publishes it; the sheet shows the address at once, with where the broadcast stands.
+    // The ledger publishes it; the sheet shows the address at once. Its broadcast shows once funds wait on it.
     expect(container.innerHTML).toContain("0xdeadbeef")
     expect(container.textContent).not.toContain(CREATING)
-    expect(container.querySelector("[data-testid='broadcast-status']")).not.toBeNull()
+    expect(container.querySelector("[data-testid='broadcast-status']")).toBeNull()
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith("address_publish_deferred", { reason: "import" })
     expect(fireEvent).not.toHaveBeenCalledWith("address_publish_failed", expect.anything())
     expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_address_shown")).toEqual([
-      ["deposit_address_shown", { pooled: false }],
+      ["deposit_address_shown", { address_source: "derived" }],
     ])
 
     const fund = [...container.querySelectorAll("button")].find((b) =>
@@ -439,6 +614,37 @@ describe("DepositScreen — claiming gate", () => {
     )
   })
 
+  it("keeps a registration address short of its floor waiting instead of spotting it", async () => {
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    // The earned schedule's minimum is above the 0.1 cut, so its floor is the fee plus the minimum.
+    const floor = RANDOM.fee + RANDOM.min
+    await saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "alice",
+      deadline: 0,
+      fee: String(RANDOM.fee),
+      minDeposit: String(RANDOM.min),
+      feeWaived: true,
+    })
+    vi.useFakeTimers()
+    try {
+      await render()
+      await dismissDisclaimer()
+      await act(async () => coinRow()!.click())
+      held.mockResolvedValue(floor - 1n)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(observe).toHaveBeenCalled()
+      expect(container.textContent).not.toContain("spotted")
+      expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
+      // At the floor the sweep accepts it, so the screen spots it.
+      held.mockResolvedValue(floor)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(fireEvent).toHaveBeenCalledWith("deposit_funded", expect.anything())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("reports the funds once the address it handed out is funded, and Close goes Home", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
@@ -451,10 +657,11 @@ describe("DepositScreen — claiming gate", () => {
 
       // An unfunded address is the steady state — the screen stays put.
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(readL1TokenBalance).toHaveBeenCalledWith(MANIFEST_TOKEN, "0xdeadbeef")
+      expect(observe).toHaveBeenCalled()
+      expect(container.textContent).not.toContain("spotted")
       expect(navigate).not.toHaveBeenCalled()
 
-      readL1TokenBalance.mockResolvedValue(5n)
+      held.mockResolvedValue(5n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(container.textContent).toContain("spotted")
       expect(navigate).not.toHaveBeenCalled()
@@ -472,7 +679,7 @@ describe("DepositScreen — claiming gate", () => {
     }
   })
 
-  it("emits deposit_funded once even when two slow polls settle together", async () => {
+  it("emits deposit_funded once, however many passes see the funds", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -482,14 +689,11 @@ describe("DepositScreen — claiming gate", () => {
       const generate = coinRow()
       await act(async () => generate!.click())
 
-      // Two ticks elapse while both reads hang, then both settle funded at once.
-      const settlers: Array<(b: bigint) => void> = []
-      const hang = () => new Promise<bigint>((resolve) => settlers.push(resolve))
-      readL1TokenBalance.mockImplementationOnce(hang).mockImplementationOnce(hang)
+      held.mockResolvedValue(5n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      held.mockResolvedValue(6n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(settlers).toHaveLength(2)
-      await act(async () => settlers.forEach((s) => s(5n)))
+      expect(observe.mock.calls.length).toBeGreaterThan(1)
 
       expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
       expect(container.textContent).toContain("spotted")
@@ -537,5 +741,125 @@ describe("DepositScreen — claiming gate", () => {
     l1.account = ACCOUNT
     await render()
     expect(fundSheet()).not.toBeNull()
+  })
+})
+
+/**
+ * A registration's target takes the place of a fresh deposit address: it names the fee and the least
+ * to send, and hears when funds land.
+ */
+describe("DepositScreen — a target", () => {
+  beforeAll(seedBootConfig)
+
+  let container: HTMLDivElement
+  let root: Root
+  const onFunded = vi.fn()
+  const fee = 5n * 10n ** 17n
+  const target = (
+    over: Partial<import("../src/features/deposit/depositTarget").DepositTarget> = {},
+  ): import("../src/features/deposit/depositTarget").DepositTarget => ({
+    kind: "registration",
+    address: { address: "0xfeedbeef", name: "alice" },
+    fee,
+    floor: fee + 1n,
+    ask: 10n ** 18n,
+    onFunded,
+    onShown: () => {},
+    ...over,
+  })
+  const render = (shown: ReturnType<typeof target>) =>
+    act(async () => {
+      targeted.target = shown
+      root.render(
+        <MemoryRouter initialEntries={["/"]}>
+          <ScreeningProvider screener={passThroughScreener}>
+            <DepositScreen onClose={() => {}} />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
+  const row = (id: string) => document.querySelector(`[data-testid='${id}']`)?.textContent ?? ""
+  const press = (title: string) =>
+    act(async () =>
+      [...document.querySelectorAll("button")].find((b) => b.textContent === title)!.click(),
+    )
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetBroadcastsForTests()
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    targeted.target = undefined
+    container.remove()
+  })
+
+  it("prices the deposit from the target and shows its address, deriving none", async () => {
+    await render(target())
+    expect(row("deposit-fee")).toContain("0.50 TEST")
+    expect(row("deposit-minimum")).toContain("$1")
+    await press("Continue")
+    expect(document.body.innerHTML).toContain("0xfeedbeef")
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("rounds the floor up in a coin with fewer decimals, so a fee-only balance still waits", async () => {
+    extraCoins.push(tokenOption("USDC", MAINNET_USDC, 6, MANIFEST_TOKEN))
+    vi.useFakeTimers()
+    try {
+      await render(target())
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
+      )
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
+      )
+      await press("Continue")
+      held.mockResolvedValue(fee)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(onFunded).not.toHaveBeenCalled()
+    } finally {
+      extraCoins.length = 0
+      held.mockResolvedValue(0n)
+      vi.useRealTimers()
+    }
+  })
+
+  it("quotes the target's fee in the address sheet's limits too", async () => {
+    await render(target())
+    await press("Continue")
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
+    )
+    expect(row("deposit-fee")).toContain("0.50 TEST")
+  })
+
+  it("spots funds only at the target's floor, and tells the target", async () => {
+    vi.useFakeTimers()
+    try {
+      await render(target())
+      await press("Continue")
+      held.mockResolvedValue(fee)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(onFunded).not.toHaveBeenCalled()
+      held.mockResolvedValue(fee + 1n)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(onFunded).toHaveBeenCalledWith(fee + 1n, 18)
+      expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
+        funding: "external",
+        amount_bucket: expect.anything(),
+        registration: true,
+      })
+    } finally {
+      held.mockResolvedValue(0n)
+      vi.useRealTimers()
+    }
   })
 })

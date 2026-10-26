@@ -57,8 +57,9 @@ your passkey lives.
   [Your Google Password Manager passkey does not appear](/docs/passkeys#google-password-manager).
 - **1Password.** Choose the QR code option and scan it with your phone, where the 1Password app
   holds your passkey. On a Mac, signing the app's Chrome in to Google can bring your 1Password
-  extension with it; unlock it, and it can offer your passkey. If it gives no secret key, see
-  [The 1Password extension gives no secret key](/docs/passkeys#1password-extension).
+  extension with it; unlock it, and it can offer your passkey. If zk.money says it got no secret
+  key, see
+  [1Password on a computer: use the browser extension](/docs/passkeys#1password-extension).
 - **A hardware security key.** Plug it in.
 
 The phone and security-key options work everywhere. On Linux, which has no built-in passkey storage,

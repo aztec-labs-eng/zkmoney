@@ -1,24 +1,52 @@
 import type { PrfSlot } from "@obsidion/core/types"
-import type {
-  PasskeyAssertResult,
-  PasskeyAttachment,
-  PasskeyCeremony,
-  PasskeyCreateResult,
-  PasskeyHint,
+import {
+  type PasskeyAssertResult,
+  type PasskeyAttachment,
+  type PasskeyCeremony,
+  type PasskeyCreateResult,
+  type PasskeyHint,
+  extensionAnswersPasskeys,
 } from "../ceremony/passkeyCeremony.js"
+import { bytesToBase64Url } from "../ceremony/bytes.js"
+import type { BackupAddChoice } from "./backupAddOptions.js"
+import {
+  BACKUP_CANDIDATES,
+  BACKUP_CREATION_HINTS,
+  type BackupCandidates,
+  type BackupPasskeyFacts,
+  backupCreationFacts,
+  backupPrfFrom,
+  backupProviderAllowed,
+} from "./backupAdmission.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./devicePosture.js"
+import type { UserAgentInfo } from "./userAgentInfo.js"
 import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
+import type { LocalManager } from "./laptopCreation.js"
 import { mislabelledAssertion, mislabelledCreation } from "./passkeyCapabilities.js"
 import {
+  BackupPasskeyRefusedError,
   IncompleteCreationError,
+  LaptopPasskeyRefusedError,
   NoPrfError,
+  RelatedOriginPasskeyError,
   SecurityKeyNoPrfError,
   UnsupportedProviderError,
   markPasskeyWritten,
 } from "./passkeyErrors.js"
-import { providerAllowed, providerNameFor, refusalKindFor } from "./passkeyProviders.js"
 import {
+  localManagerFor,
+  localProviderVerdict,
+  providerAllowed,
+  providerNameFor,
+  providerSlugFor,
+  refusalKindFor,
+} from "./passkeyProviders.js"
+import { creationProvenanceFor } from "./provenance.js"
+import { bitwardenLineFor } from "./refusalCopy.js"
+import {
+  LAPTOP_CREATION_HINTS,
+  LAPTOP_LOCAL_HINTS,
   checkAssertionRoute,
   checkCreationRoute,
   creationHintsFor,
@@ -26,16 +54,18 @@ import {
   isSecurityKey,
   offerableTransports,
   requestedAttachment,
+  residentKeyFor,
   signInHintsFor,
   slotForAttachment,
 } from "./slotRule.js"
 
 /**
- * The two ceremony sequences both web fronts run, written once. Every raw result reaches the
- * consumer's `observe` before any check, so a refused ceremony is still recorded; the checks then
- * run in one order: authenticator class, Safari's label correction, route, provider, slot, the
- * chained assertion when the evidence is incomplete, and the gates. The class is read first
- * because the route rule takes it.
+ * The ceremony sequences the web fronts run, written once. Every raw result reaches the consumer's
+ * `observe` before any check, so a refused ceremony is still recorded. The first passkey's checks
+ * run in one order: authenticator class, Safari's label correction, route, provider, the local
+ * route's own provider rule, slot, the chained assertion when the evidence is incomplete (held to
+ * the credential just made and to the same route), and the gates. The class is read first because
+ * the route rule takes it.
  */
 
 export type ObservedCeremony =
@@ -57,6 +87,22 @@ export type PasskeyCreationOptions = {
   userName: string
   /** The route a laptop creation opens on; absent opens on the phone, `null` sends no hints. */
   laptopHints?: readonly PasskeyHint[] | null
+  /**
+   * The browser's claims about its OS and chip, written into the passkey's handle beside the route
+   * this request asks for; absent writes an unknown OS.
+   */
+  userAgent?: UserAgentInfo
+  /**
+   * Create on the laptop's own password manager: ask for this device and admit only a `platform`
+   * answer from one of `managers`. Absent, a laptop is sent to a phone or a key as always. The
+   * value comes from `laptopCreationFor`, probed once for the attempt the sheet showed.
+   * `appleKeyAtCreation` says an Apple answer must bring its key with the creation.
+   */
+  localCreation?: {
+    managers: readonly LocalManager[]
+    appleWithdrawn?: boolean
+    appleKeyAtCreation?: boolean
+  }
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -98,6 +144,24 @@ function answeringProvider(
   return providerNameFor(created.aaguid)
 }
 
+/**
+ * The line a laptop's refusal adds when Bitwarden's extension answered: it ignores every request
+ * field, so only its excluded domains keep it out of the retry. Keyed by id, since a refusal may
+ * drop the name.
+ */
+function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): string | undefined {
+  if (posture !== "laptop" || !bitwarden || !extensionAnswersPasskeys("create")) return undefined
+  const host = globalThis.location?.hostname
+  return host ? bitwardenLineFor(host) : undefined
+}
+
+/** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
+function withBitwardenAdvice(error: unknown, posture: DevicePosture): unknown {
+  if (!(error instanceof RelatedOriginPasskeyError) || !error.bitwarden) return error
+  const advice = bitwardenAdvice(posture, true)
+  return advice ? new RelatedOriginPasskeyError(error.cause, { bitwarden: true, advice }) : error
+}
+
 /** The same response, read as another device's. */
 const asCrossDevice = <T extends { authenticatorAttachment?: PasskeyAttachment }>(
   result: T,
@@ -112,21 +176,34 @@ export async function runPasskeyCreation(
   options: PasskeyCreationOptions,
 ): Promise<PasskeyCreation> {
   const { posture, rpId } = options
-  const hints = creationHintsFor(posture, options.laptopHints)
-  const requested = requestedAttachment(posture)
-  const timeoutMs = creationTimeoutMs(posture)
+  const localManagers = options.localCreation?.managers
+  const local = localManagers !== undefined
+  const hints = creationHintsFor(posture, options.laptopHints, local)
+  const requested = requestedAttachment(posture, local)
+  const timeoutMs = creationTimeoutMs(posture, local)
   const ending = options.signal ? { signal: options.signal } : {}
   const salts = await prfSalts()
-  const reported = await ceremony.create({
-    rpId,
-    rpName: options.rpName,
-    userName: options.userName,
-    authenticatorAttachment: requested,
-    hints,
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...ending,
-    ...salts,
-  })
+  const reported = await ceremony
+    .create({
+      rpId,
+      rpName: options.rpName,
+      userName: options.userName,
+      authenticatorAttachment: requested,
+      hints,
+      residentKey: residentKeyFor(posture, hints),
+      provenance: creationProvenanceFor({
+        posture,
+        userAgent: options.userAgent,
+        requested,
+        laptopHints: options.laptopHints,
+      }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...ending,
+      ...salts,
+    })
+    .catch((error: unknown) => {
+      throw withBitwardenAdvice(error, posture)
+    })
   // The credential exists from here on: every failure below leaves it behind.
   try {
     await options.observe?.({ phase: "created", result: reported })
@@ -139,17 +216,40 @@ export async function runPasskeyCreation(
       misreportsCrossDevice: options.misreportsCrossDevice,
     })
     const created = corrected ? asCrossDevice(reported) : reported
+    const advice = bitwardenAdvice(posture, providerSlugFor(created.aaguid) === "bitwarden")
     checkCreationRoute(
       posture,
       created.authenticatorAttachment,
       securityKey,
       answeringProvider(created, securityKey, options),
+      localManagers,
+      advice,
     )
     if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
       throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
         keyOfferable: true,
+        localManagers,
+        advice,
       })
+    }
+    // A laptop's own passkey must come from a manager the row admits, by a name it reported: the
+    // provider gate lets a missing id through, and nothing else defends this binding.
+    if (localManagers && !securityKey) {
+      const verdict = localProviderVerdict(created.aaguid, localManagers, options.extraProviders)
+      if (verdict === "apple" || verdict === "unnamed") {
+        throw new LaptopPasskeyRefusedError(verdict, localManagers, {
+          appleWithdrawn: options.localCreation?.appleWithdrawn,
+        })
+      }
+      if (verdict === "unsupported") {
+        throw new UnsupportedProviderError("manager", {
+          providerName: providerNameFor(created.aaguid),
+          keyOfferable: true,
+          localManagers,
+          advice,
+        })
+      }
     }
     // Past the route check the attachment is set: reported and admitted, or corrected.
     const slot = slotForAttachment(created.authenticatorAttachment!)
@@ -160,6 +260,19 @@ export async function runPasskeyCreation(
       // The follow-up names the credential but not the device, and a corrected answer's passkey may
       // already have synced to this one, so nothing can keep the follow-up on the phone.
       if (corrected) throw new IncompleteCreationError()
+      // Likewise on this computer's route where the label can't be trusted, or for Apple where the
+      // row says so: a phone may have made the passkey, and the copy just synced here could answer
+      // with this Mac's wrong key.
+      const labelUntrusted = !options.attachmentLabelTrusted || options.misreportsCrossDevice
+      const apple = localManagerFor(created.aaguid) === "apple"
+      const appleNeedsKey = apple && options.localCreation?.appleKeyAtCreation === true
+      if (localManagers && !securityKey && (labelUntrusted || appleNeedsKey)) {
+        if (!apple) throw new IncompleteCreationError("unverified")
+        throw new LaptopPasskeyRefusedError(
+          "apple",
+          localManagers.filter((m) => m !== "apple"),
+        )
+      }
       // Some providers only return PRF on an assertion, some evaluate one salt at creation, and
       // some responses carry no readable flags. The assertion has to stand on its own: nothing
       // from the create result is kept.
@@ -182,7 +295,18 @@ export async function runPasskeyCreation(
         ...salts,
       })
       await options.observe?.({ phase: "chained", result: chained })
-      checkCreationRoute(posture, chained.authenticatorAttachment, securityKey)
+      // The request named one credential, but the browser returns whichever answered: a different
+      // passkey's key material must never be bound to the public key of the one just made.
+      if (chained.credentialId !== created.credentialId) {
+        throw new IncompleteCreationError("other-credential")
+      }
+      checkCreationRoute(
+        posture,
+        chained.authenticatorAttachment,
+        securityKey,
+        undefined,
+        localManagers,
+      )
       evidence = evidenceOf(chained)
     }
 
@@ -193,7 +317,7 @@ export async function runPasskeyCreation(
       chained,
       slot,
       securityKey,
-      prfOutput: readPrfOrRefuseKey(evidence, slot, securityKey),
+      prfOutput: readPrfOrRefuseKey(evidence, slot, securityKey, localManagers, created.aaguid),
     }
   } catch (err) {
     forgetCredential(rpId, reported.credentialId)
@@ -202,24 +326,211 @@ export async function runPasskeyCreation(
 }
 
 /**
- * The key material, or a refusal a key holder can act on. Only a total absence is translated: an
- * unreadable backup flag and a value in the wrong slot keep their own refusals, and a platform
- * passkey keeps `NoPrfError`.
+ * The key material, or a refusal the user can act on. Only a total absence is translated: an
+ * unreadable backup flag and a value in the wrong slot keep their own refusals. A key gets its own
+ * refusal; on this computer's route Apple Passwords gets the Apple refusal, whose retry offers the
+ * row's other managers; any other platform passkey keeps `NoPrfError`, naming the laptop manager
+ * the creation reported.
  */
-function readPrfOrRefuseKey(evidence: Evidence, slot: PrfSlot, securityKey: boolean): Uint8Array {
+function readPrfOrRefuseKey(
+  evidence: Evidence,
+  slot: PrfSlot,
+  securityKey: boolean,
+  localManagers: readonly LocalManager[] | undefined,
+  createdAaguid: string | undefined,
+): Uint8Array {
   try {
-    return prfOutputFor(evidence, slot, securityKey)
+    return prfOutputFor(evidence, slot, securityKey, localManagers)
   } catch (err) {
-    if (!securityKey || !(err instanceof NoPrfError)) throw err
-    throw new SecurityKeyNoPrfError()
+    if (!(err instanceof NoPrfError)) throw err
+    if (securityKey) throw new SecurityKeyNoPrfError()
+    const manager = localManagerFor(createdAaguid)
+    if (localManagers && manager === "apple") {
+      throw new LaptopPasskeyRefusedError(
+        "apple",
+        localManagers.filter((m) => m !== "apple"),
+      )
+    }
+    throw new NoPrfError({ localManagers, manager })
+  }
+}
+
+export type BackupPasskeyCreationOptions = {
+  posture: DevicePosture
+  rpId: string
+  rpName: string
+  userName: string
+  /** The browser's claims: its OS decides the candidates, and the handle records them. */
+  userAgent?: UserAgentInfo
+  /** Where the settings picker said the backup will live; absent sends a phone's request. */
+  choice?: BackupAddChoice
+  /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
+  extraProviders?: readonly string[]
+  /** A test seam; production reads `BACKUP_CANDIDATES`. */
+  candidates?: BackupCandidates
+  /** The challenge the chained assertion signs; asked for only when creation returned no PRF. */
+  challengeForChained: () => Promise<Uint8Array> | Uint8Array
+  observe?: CeremonyObserver
+  /** Ends the creation wherever it is, its follow-up prompt included. */
+  signal?: AbortSignal
+}
+
+export type BackupPasskeyCreation = {
+  created: PasskeyCreateResult
+  /** The assertion that read the PRF when the creation returned none. */
+  chained?: PasskeyAssertResult
+  /** The slot the envelope must record; a later read evaluates the same salt. */
+  slot: PrfSlot
+  prfOutput: Uint8Array
+  securityKey: boolean
+  facts: BackupPasskeyFacts
+}
+
+type BackupRequest = {
+  hints: readonly PasskeyHint[]
+  /** Only Proton Pass's pick reaches the wrapper the page's lock kept aside. */
+  extensionAllowed?: true
+  /** This device's own manager, as the handle and the deadline read it. */
+  local: boolean
+}
+
+/**
+ * The request a pick asks for. "This computer" names a security key so 1Password's extension stands
+ * aside, as a phone's request does; 1Password and Proton Pass name this device alone so the one
+ * picked answers. No pick is a phone's request.
+ */
+function backupRequestFor(choice: BackupAddChoice | undefined): BackupRequest {
+  switch (choice) {
+    case "1password":
+      return { hints: LAPTOP_LOCAL_HINTS, local: true }
+    case "proton":
+      return { hints: LAPTOP_LOCAL_HINTS, extensionAllowed: true, local: true }
+    case "phone":
+    case "phone-or-key":
+      return { hints: LAPTOP_CREATION_HINTS, local: false }
+    case "key":
+      return { hints: ["security-key"], local: false }
+    default:
+      return { hints: BACKUP_CREATION_HINTS, local: true }
+  }
+}
+
+/**
+ * Create a backup passkey and return its PRF output, or refuse it with the credential forgotten.
+ * The request follows the pick, and so does the follow-up read when creation returned no PRF: the
+ * manager that made the passkey is the one asked to read it. The PRF and the user-verified flag
+ * are read from the same response: `hmac-secret` gives an unverified read a different secret.
+ */
+export async function runBackupPasskeyCreation(
+  ceremony: PasskeyCeremony,
+  options: BackupPasskeyCreationOptions,
+): Promise<BackupPasskeyCreation> {
+  const { posture, rpId } = options
+  const ending = options.signal ? { signal: options.signal } : {}
+  const salts = await prfSalts()
+  const request = backupRequestFor(options.choice)
+  const timeoutMs = creationTimeoutMs(posture, request.local)
+  let written: string | undefined
+  // No attachment: asking for this device would hide security keys where hints are ignored.
+  const created = await ceremony
+    .create({
+      rpId,
+      rpName: options.rpName,
+      userName: options.userName,
+      hints: request.hints,
+      residentKey: residentKeyFor(posture, request.hints),
+      ...(request.extensionAllowed ? { extensionAllowed: true } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      provenance: creationProvenanceFor({
+        posture,
+        userAgent: options.userAgent,
+        requested: requestedAttachment(posture, request.local),
+        laptopHints: request.hints,
+      }),
+      onWritten: (id) => {
+        written = id
+      },
+      ...ending,
+      ...salts,
+    })
+    .catch((error: unknown) => {
+      // Saved, then unreadable: no account can use it.
+      if (written) forgetCredential(rpId, written)
+      throw error
+    })
+  try {
+    await options.observe?.({ phase: "created", result: created })
+    const securityKey = isSecurityKey(created)
+    const admitted = backupProviderAllowed(
+      {
+        aaguid: created.aaguid,
+        securityKey,
+        attachment: created.authenticatorAttachment,
+        osFamily: options.userAgent?.osFamily ?? "unknown",
+      },
+      { extraProviders: options.extraProviders, candidates: options.candidates },
+    )
+    const refusal = { providerName: providerNameFor(created.aaguid), userAgent: options.userAgent }
+    if (!admitted) {
+      const candidate = Object.hasOwn(
+        options.candidates ?? BACKUP_CANDIDATES,
+        providerSlugFor(created.aaguid),
+      )
+      throw new BackupPasskeyRefusedError("provider", {
+        ...refusal,
+        overQr: candidate && created.authenticatorAttachment === "cross-platform",
+      })
+    }
+
+    let read = backupPrfFrom(created)
+    let userVerified = created.userVerified
+    let chained: PasskeyAssertResult | undefined
+    if (!read) {
+      const challenge = await options.challengeForChained()
+      const again = securityKey
+        ? {
+            hints: ["security-key"] as const,
+            ...(created.transports?.length ? { transports: created.transports } : {}),
+          }
+        : { hints: posture === "laptop" ? request.hints : undefined }
+      chained = await ceremony.assert({
+        rpId,
+        challenge,
+        credentialIds: [created.credentialId],
+        ...again,
+        ...ending,
+        ...salts,
+      })
+      await options.observe?.({ phase: "chained", result: chained })
+      if (chained.credentialId !== created.credentialId) {
+        throw new BackupPasskeyRefusedError("other-credential")
+      }
+      read = backupPrfFrom(chained)
+      if (!read) throw new BackupPasskeyRefusedError(securityKey ? "key-no-prf" : "no-prf", refusal)
+      userVerified = chained.userVerified
+    }
+    if (userVerified !== true) throw new BackupPasskeyRefusedError("unverified")
+
+    options.signal?.throwIfAborted()
+    return {
+      created,
+      chained,
+      slot: read.slot,
+      prfOutput: read.prfOutput,
+      securityKey,
+      facts: backupCreationFacts(created),
+    }
+  } catch (err) {
+    forgetCredential(rpId, created.credentialId)
+    throw markPasskeyWritten(err)
   }
 }
 
 /**
  * Tell the authenticator this credential is not one of ours, which it is expected to answer by
  * deleting it. A failed creation returns nothing, so no account can name the credential it wrote.
- * Deletion cannot be undone and the browser asks the user nothing, so the one caller passes the id
- * of the creation in hand and nothing else may. Best effort in both directions: browsers without
+ * Deletion cannot be undone and the browser asks the user nothing, so the creation drivers pass the
+ * id of the creation in hand and nothing else may. Best effort in both directions: browsers without
  * the call do nothing, and whether a key acts on it is unverified.
  */
 function forgetCredential(rpId: string, credentialId: string): void {
@@ -237,6 +548,39 @@ function forgetCredential(rpId: string, credentialId: string): void {
     void Promise.resolve(api.signalUnknownCredential({ rpId, credentialId })).catch(() => {})
   } catch {
     // Nothing to do: the refusal stands on its own.
+  }
+}
+
+/**
+ * Ask the authenticator to show `name` on the passkey created under `userHandle`. WebAuthn cannot
+ * change the handle itself, so the name it carries stays the creation's. Best effort: browsers
+ * without the call keep the old label.
+ */
+export function renamePasskey(rpId: string, userHandle: Uint8Array, name: string): void {
+  try {
+    const api = (
+      globalThis as {
+        PublicKeyCredential?: {
+          signalCurrentUserDetails?: (o: {
+            rpId: string
+            userId: string
+            name: string
+            displayName: string
+          }) => Promise<void>
+        }
+      }
+    ).PublicKeyCredential
+    if (typeof api?.signalCurrentUserDetails !== "function") {
+      console.warn("[passkey] rename skipped: this browser has no signalCurrentUserDetails")
+      return
+    }
+    const userId = bytesToBase64Url(userHandle)
+    void Promise.resolve(api.signalCurrentUserDetails({ rpId, userId, name, displayName: name }))
+      .then(() => console.info("[passkey] rename signalled", { rpId, name }))
+      .catch((err: unknown) => console.warn("[passkey] rename refused", err))
+  } catch (err) {
+    // The label is cosmetic; nothing here may fail the caller.
+    console.warn("[passkey] rename failed", err)
   }
 }
 
@@ -258,6 +602,9 @@ export type PasskeyAssertionOptions = {
   /** Admit the laptop's own passkey: open the sheet on this device, send no transport restriction,
    *  and let a `platform` answer through the route check. Default false keeps today's rule. */
   localAllowed?: boolean
+  /** Steer the sheet to another device (the cross-device hints and transports) whatever
+   *  `localAllowed` lets through the route check. */
+  steerToPhone?: boolean
   /** The credentials are a hardware key's, as far as the consumer knows: a security key is named
    *  beside the local route, so the sheet keeps that row and a manager's extension stands aside. */
   securityKey?: boolean
@@ -275,17 +622,13 @@ export async function runPasskeyAssertion(
   ceremony: PasskeyCeremony,
   options: PasskeyAssertionOptions,
 ): Promise<PasskeyAssertResult> {
+  const steersLocal = options.localAllowed && !options.steerToPhone
   const reported = await ceremony.assert({
     rpId: options.rpId,
     challenge: options.challenge,
     credentialIds: options.credentialIds,
-    transports: offerableTransports(options.posture, options.transports, options.localAllowed),
-    hints: signInHintsFor(
-      options.posture,
-      options.laptopHints,
-      options.localAllowed,
-      options.securityKey,
-    ),
+    transports: offerableTransports(options.posture, options.transports, steersLocal),
+    hints: signInHintsFor(options.posture, options.laptopHints, steersLocal, options.securityKey),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })

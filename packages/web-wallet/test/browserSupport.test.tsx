@@ -10,9 +10,9 @@ vi.mock("../src/walletBoot", () => {
 })
 
 const FEATURES: [string, object, string, string, string][] = [
-  ["Promise.withResolvers", Promise, "withResolvers", "/#h=sealed", ""],
+  ["Promise.withResolvers", Promise, "withResolvers", "/", ""],
   ["Web Locks", navigator, "locks", "/link#secret", "#secret"],
-  ["Set.prototype.intersection", Set.prototype, "intersection", "/#h=sealed", ""],
+  ["Set.prototype.intersection", Set.prototype, "intersection", "/", ""],
 ]
 const originals = FEATURES.map(([, target, key]) => Object.getOwnPropertyDescriptor(target, key)!)
 const remove = (target: object, key: string) =>

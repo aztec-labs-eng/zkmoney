@@ -4,224 +4,306 @@ title: Sandbox End-to-End Runbook
 
 # Sandbox end-to-end runbook
 
-How to exercise a wallet feature against the local sandbox — a real Anvil L1, a real Aztec node, the real oxide contract stack and the real backend services — rather than the web wallet's `?demo=` fixtures. Demo mode proves the UI renders; only this stack proves the transaction wiring.
+Run a wallet feature against the local sandbox: real anvil L1, real Aztec node, real oxide contracts and backend services. Demo mode (`?demo=`) only proves the UI renders.
 
-Swap-on-withdraw is the worked example in §6 because it touches every layer at once (browser PXE → L2 burn → portal → L1 escrow → Uniswap). Any other feature reuses §1–§5 and swaps in its own §6.
+Each step names the terminal it runs in:
+
+| Terminal | What runs there |
+| --- | --- |
+| **[A] shell** | Repo root. One-shot commands. They target rollup 1 (:8080) unless the command sets `AZTEC_NODE_URL`. |
+| **[B] wallet** | The wallet dev server. Leave it running. |
+| **[C] rollup 2** | The second rollup's node (§6c only). Leave it running. |
+| **[D] rollup 2 blocks** | Block driver for rollup 2 (§6c only). Leave it running. |
+| **Browser** | <http://localhost:5173> |
 
 ## 1. Prerequisites
 
-### Email paylink withdrawals
-
-Run `CLAIMFPC_GAS_REPORT=1 pnpm test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` from `packages/sdk` to exercise direct/email voucher creation, account-free email cash-out and registered email withdrawal. Both email burns are finalized through the production finalization builder against the real portal and plain withdrawal executor, with exact recipient ERC20 balance deltas asserted. The gas recorder updates the measured table from actual sponsored sends. Run `pnpm test:sandbox test/paylink/email/l1-claim.sandbox.test.ts` separately: its recipient PXE enables real proving and tests a genuine proof for address A against destination B through a low-level interaction that bypasses the SDK guard.
-
-For the browser smoke, use a permitted Google account and a client ID accepted by the link's bound registry. Create a vouchered email link, open it in a browser without a zk.money account, enter an Ethereum address, verify with Google and confirm. Observe the withdrawal reach `done` and compare the recipient's ERC20 balance before/after: the delta must equal escrow amount minus tips. Repeat with a signed-in recipient and an unvouchered email link. A mocked OAuth result, successful unit test or L2 burn log alone does not establish Ethereum delivery.
-
-Also check wrong email, popup cancellation, editing the address after verification, closing during proof generation, and reopening the link after mining. Before final confirmation these must not consume the escrow/voucher; after mining the reopened link must show the saved withdrawal. Keep JWTs and proof material out of logs and screenshots. The existing `pnpm test:e2e:payments` suite covers the surrounding direct-paylink and email-refund flows, but does not automate Google login.
-
 | Tool | Why | Check |
 | --- | --- | --- |
-| Foundry (`anvil`, `cast`) | L1, with the P256 precompile at `0x100` — onboarding reverts `AA23` without it | `anvil --version` |
-| Aztec CLI at the repo's pin | the node, `aztec-nargo`, `@aztec/builder` must all match | `node -p "require('./packages/tooling/sandbox-env/package.json').dependencies['@aztec/aztec.js']"` |
-| Docker | postgres for account-service and zkmoney-api, redis for the resolver's CCIP gateway rate-limiter (which fails closed) | `docker ps` |
-| `jq` | reading the manifest in the verification steps | `jq --version` |
+| Foundry (`anvil`, `cast`) | L1 with the P256 precompile at `0x100`; onboarding reverts `AA23` without it | `anvil --version` |
+| Aztec CLI at the repo's pin | the node, `aztec-nargo` and `@aztec-labs/builder` must match | `node -p "require('./packages/tooling/sandbox-env/package.json').dependencies['@aztec-labs/aztec.js']"` |
+| Docker | postgres for account-service and zkmoney-api; redis for the resolver's rate limiter, which fails closed | `docker ps` |
+| `jq` | reading the manifest and profile | `jq --version` |
 
 ## 2. Bring the stack up
 
-```shell
-cd <repo>
-pnpm sandbox:up
-```
-
-Roughly 5–10 minutes cold (the vendored oxide build dominates), well under a minute warm. Logs land in `/tmp/webwallet-sandbox-logs/`.
-
-`--force-deploy` only works on a chain with no surviving manifest. For a cold redeploy:
-
-```shell
-pnpm sandbox:down --wipe
-pnpm sandbox:up
-```
-
-What comes up:
+1. [A] Fresh chain (5–10 min cold, under 1 min warm; logs in `/tmp/webwallet-sandbox-logs/`):
+   ```shell
+   pnpm sandbox:down --wipe && pnpm sandbox:up
+   ```
+   `--no-ticker` skips the rollup 1 block ticker; specs that drive their own blocks need it.
+2. [B] Start the wallet. `ACCOUNT_SERVICE_TARGET` is required: without it the tag claim fails with Bad Gateway.
+   ```shell
+   cd packages/web-wallet
+   ACCOUNT_SERVICE_TARGET=http://localhost:5060 \
+   VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \
+   VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev
+   ```
 
 | Port | Service | Gates |
 | --- | --- | --- |
 | 8545 | anvil (P256) | everything L1 |
-| 8080 | aztec local network | everything L2 |
-| 8082 | address-registry | contract addresses + the oxide manifest |
+| 8080 | Aztec local network (rollup 1) | everything L2 |
+| 8083 | config-service | the profile (`/profiles/sandbox.json`) and the oxide manifest (`/oxide/sandbox.json`) |
 | 5060 | account-service | onboarding, gasless tag claim |
-| 5070 | resolver-service | SIPA address resolution **and** the broadcast that makes a deposit sweepable |
-| 6379 | resolver redis | the gateway's rate limiter; no redis, no resolves |
-| 5071 | mock TEE enclave | TEE-signed sends, withdrawal finalization |
+| 5070 | resolver-service | SIPA address resolution and the broadcast that makes a deposit sweepable |
+| 6379 | resolver redis | the resolver's rate limiter; no redis, no resolves |
+| 5071 | mock TEE enclave | TEE-signed sends and withdrawal finalization, for every bridge |
 | 5090 | zkmoney-api | analytics ingest |
-| 5097 | sanctions fixture | a one-address OFAC SDN list the relayer and resolver screen against instead of downloading the real 29MB one; set `OXIDE_RELAYER_SDN_URL` / `OXIDE_RESOLVER_SDN_URL` to override |
-| — | oxide-relayer | executes the L1 operations broadcast on L2: SIPA sweeps, withdrawal releases, swap-escrow deploys |
+| 5097 | sanctions fixture | a one-address SDN list for the relayer and resolver (`OXIDE_RELAYER_SDN_URL` / `OXIDE_RESOLVER_SDN_URL` override it) |
+| — | oxide-relayer | executes L1 operations broadcast on L2: SIPA sweeps, withdrawal releases, swap-escrow deploys |
+| 5173 | wallet dev server | [B] |
+| 8081 / 8881 | rollup 2 node / admin (§6c) | [C] |
 
-## 2b. Testing a branch: rebuild before you bring the stack up
+## 2b. Rebuild after switching branches
 
-`sandbox:up` deploys and runs; it does not rebuild the workspace TypeScript. Switching to the branch under test is therefore not enough — the sandbox comes up green against whatever `dist/` was left behind, and the mismatch surfaces far away: a blank page, a `SyntaxError` naming a module you never touched, or vite warning that a sourcemap "points to missing source files".
+`sandbox:up` does not rebuild workspace TypeScript. A stale `dist` shows up as a blank page, a `SyntaxError` in a module you never touched, or vite saying a sourcemap "points to missing source files".
 
-Two build trees go stale, for different reasons.
+1. [A] Rebuild the closures, then restart [B] (`pnpm dev --force` if the warnings survive):
+   ```shell
+   pnpm build:web-deps && pnpm build:tooling
+   ```
+2. [A] Only if the oxide pin moved or an oxide build was interrupted:
+   ```shell
+   rm -f vendor/oxide/dist/l1_contracts/.vendor-sha && node scripts/build-oxide-tee.mjs
+   ```
+3. [A] Frozen-source refunds only (§6b, §6c), once per oxide pin, then step 1. A plain build stubs missing refund circuits, and the wallet refuses to prove with a stub. Compiled circuits survive later plain builds.
+   ```shell
+   pnpm --filter @obsidion/oxide-build build:refund-circuits
+   ```
 
-**The workspace packages.** Nothing in the bring-up rebuilds them, and the web wallet loads `@obsidion/sdk` from `packages/sdk/dist`. Build the chain from the deepest package that changed — each one wipes its own `dist`, but only its own, so building `front-core` alone leaves a stale `sdk` underneath it:
+If the sdk build fails with `TS2307 Cannot find module '@oxide/refund-proof/...'`, run `pnpm install --frozen-lockfile`.
+
+## 3. Check the stack
+
+`sandbox:up` exits non-zero when anything is missing. [A] Re-check at any time:
 
 ```shell
-pnpm --filter @obsidion/sdk build         # core → contracts → sdk
-pnpm --filter @obsidion/front-core build
-```
-
-**The vendored oxide packages.** These rebuild only when `vendor/oxide` moves, keyed on a SHA stamp. Switching branches usually moves the pin, so `pnpm sandbox:up` handles it — but if you interrupted a build mid-way, or changed the pin without running the build, force one full pass:
-
-```shell
-rm -f vendor/oxide/l1-contracts/out/.vendor-sha
-node scripts/build-oxide-tee.mjs
-```
-
-Then restart the vite dev server. It caches resolved dependencies, so use `pnpm dev --force` if the warnings survive a plain restart.
-
-## 3. Assert the stack is actually healthy
-
-`sandbox:up` waits for the services launcher to reach steady state, then prints an endpoint summary and exits non-zero if anything is missing — so a clean exit is already the assertion. Steady state includes one successful resolver `/health` answer, which says the process was up at that instant and nothing more. A resolver that dies at boot fails the launcher within seconds and names itself in `servers.log`. Re-check at any time:
-
-```shell
-for p in 8082/health 5060/health 5070/health 5090/health; do
-  printf '%-16s %s\n' "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:$p)"
+for p in 8083/health 5060/health 5070/health 5090/health; do
+  printf '%-12s %s\n' "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:$p)"
 done
 pgrep -f oxide-relayer.js >/dev/null && echo "relayer      up" || echo "relayer      DOWN"
 ```
 
-All five must be up before you deposit anything. A dead resolver or relayer does not surface in the UI: the deposit is accepted, the address is generated, and the money simply never arrives.
+A dead resolver or relayer never shows in the UI: the deposit is accepted and never arrives.
 
-Sandbox contract addresses live in `packages/backend/address-registry/deployed-contracts.sandbox.json`, which is gitignored and merged over the tracked ledger by address-registry. If the wallet reports no contracts, check that file exists and re-run the deploy — it is idempotent.
-
-## 4. Onboard a wallet
+The manifest has one deployment, label `sandbox`, with two bridges in one forwarding table: Sky savings' sUSDS (`brg-susds-sandbox`), then DAI (`brg-dai-sandbox`), the fee token. Its `features` entry `fea-sky-sandbox` names the Sky withdrawal executor and escrow factory. `OXIDE_SANDBOX_SKY=0 pnpm sandbox:up` deploys DAI alone. [A] Read both rows of the table:
 
 ```shell
-pnpm --dir packages/web-wallet dev
+M=packages/backend/config-service/generated/oxide/sandbox.json
+jq '.deployments[-1] | {label, forwardingTable, feeToken, bridges: [.bridges[] | {bridgeId, token, portal}], features}' $M
+TABLE=$(jq -r '.deployments[-1].forwardingTable' $M)
+for token in $(jq -r '.deployments[-1].bridges[].token' $M); do
+  cast call $TABLE 'rowFor(address,uint8)(address,address,uint128,uint128)' $token 1 --rpc-url http://127.0.0.1:8545
+done
 ```
 
-Go straight to **<http://localhost:5173/claim>** — not `/`. On a fresh sandbox the root URL opens a passkey prompt that offers to *use* a passkey, and there is none yet:
+Each row prints its bridge's portal, the beneficiary (the stand-in FPC funder, anvil #1 `0x70997970…79C8`), the beneficiary fee and the sweep tip: no beneficiary fee on DAI, 0.01 sUSDS (`10000000000000000`) on sUSDS. `pnpm --dir packages/sdk test:paylink-relayer test/sandbox/forwardingTable.relayer.test.ts` checks the same against the live sandbox.
 
-1. Dismiss the passkey prompt if it appears.
-2. Open `http://localhost:5173/claim`.
-3. Enter an unused handle. **Write it down — it is the `--tag` in the next step.**
-4. **Unlock access** → **Create account**.
-5. The browser should now offer to *create and save* a passkey, not to match an existing one.
+## 4. Onboard
 
-## 5. Fund the wallet with DAI
+1. Browser: open `http://localhost:5173/claim/<handle>`. Write the handle down.
+2. **Unlock access** → **Deposit** → create the passkey. On a laptop the browser offers a phone or a security key; either works.
+3. **Continue** → copy the deposit address with the wallet's copy button.
+4. [A] Fund the registration deposit (15 DAI standard; 5 DAI for an earned tag):
+   ```shell
+   pnpm fund:sipa --sipa <deposit address> --amount 15
+   ```
+   It prints `sendEmptyTx` lines while it drives blocks until the sweep; that is expected. What the registration fee leaves is a deposit to the account; a frozen-source migration refunds it like any other.
+5. Browser: **All set!** → **Help improve zk.money** → **No thanks** → Home.
 
-The sandbox's L1 token is a `TestERC20` deployed as `DAI`, 18 decimals — the same asset the wallet calls DAI everywhere. Two ways in:
+## 5. Fund
 
-**From the CLI (no browser wallet, no MetaMask setup) — preferred:**
-
-```shell
-pnpm fund:sipa --tag <your-handle> --amount 1000
-```
-
-This resolves `<handle>.sandbox.oxide` through the registry's CCIP gateway, mints the test DAI, transfers it to the resolved SIPA deposit address, then drives L2 blocks until the relayer has swept it. Because the *resolver* derived the address, it is already watched — the wallet does not need to have published one.
-
-Expect roughly, in order: the resolver logs `broadcast sipa 0x…`, the relayer logs `deposit_sweep_confirmed`, and the wallet credits the deposit less the 0.25 DAI protocol fee. One to two minutes end to end.
-
-**From the UI:** Receive → Deposit from wallet. Sandbox mints on your behalf, but the mint is minter-gated, so the connected browser wallet must be Anvil account #0 (`0xf39F…2266`, key `0xac09…ff80`) on chain 31337.
-
-Verify the credit:
-
-```shell
-TOKEN=$(jq -r '.deployments[-1].token' packages/backend/config-service/generated/oxide/sandbox.json)
-cast call "$TOKEN" 'balanceOf(address)(uint256)' <SIPA_ADDRESS> --rpc-url http://127.0.0.1:8545  # 0 once swept
-```
-
-and confirm the balance in the app.
+1. [A]
+   ```shell
+   pnpm fund:sipa --tag <handle> --amount 100
+   ```
+   It resolves the tag's SIPA, mints test DAI to it and drives blocks until the relayer sweeps it: one to two minutes. The wallet credits the amount less the 0.25 DAI deposit fee.
+2. Alternative, Browser: **Receive** → **Deposit from wallet**, with the browser wallet on anvil account #0 (`0xf39F…2266`), chain 31337. The mint is minter-gated.
 
 ## 6. Worked example: swap-on-withdraw
 
-In the wallet: **Withdraw** → L1 recipient → **Receive as** USDC, USDT or ETH → wait for the live estimate → confirm.
+1. Browser: **Withdraw** → L1 recipient → **Receive as** USDC, USDT or ETH → wait for the estimate → confirm. Use a recipient you don't sign with, such as anvil #1 (`0x70997970C51812dc3A010C7d01b50e0d17dc79C8`). Anvil #0 publishes blocks and is the tipped relayer, so its balance moves for unrelated reasons.
+2. Expect the relayer to run the swap within a couple of 30 s polls of the release.
 
-Sandbox rates, applied to the **swap input** — not the amount you typed:
-
-| Receive as | Rate |
+| Receive as | Sandbox rate, applied to the swap input (amount less the record's `swapRelayerTip`) |
 | --- | --- |
-| USDC, USDT | swap input × 0.99 (the mock 3pool) |
-| ETH | swap input × 0.99 × 1/3000 (the mock 3pool, then the mock router at the $3,000 feed stub) |
+| USDC, USDT | × 0.99 (mock 3pool) |
+| ETH | × 0.99 × 1/3000 (mock 3pool, then the mock router at the $3,000 feed stub) |
 | DAI | 1:1, direct withdrawal, no escrow |
 
-The withdrawal names a counterfactual `SwapEscrow` as its payload's recipient, and the same L2 tx broadcasts the release paired with the escrow's swap operation; deploying that escrow is what runs the swap and pays out on L1. The record's `swapRelayerTip` is the committed tip and `swapEstimatedOut` the simulated output; the e2e (`e2e/bridge/withdraw-swap.spec.ts`) holds L1 to both — the escrow's DAI transfer to the tip recipient must equal the tip, and the recipient's output gain the estimate.
+3. [A] Verify the payout:
+   ```shell
+   RPC=http://127.0.0.1:8545
+   FACTORY=$(jq -r '.deployments[-1].swapEscrowFactoryV2' packages/backend/config-service/generated/oxide/sandbox.json)
+   cast logs --from-block 0 --address "$FACTORY" 'EscrowExecuted(address,address)' --rpc-url $RPC
+   cast run <EXECUTION_TX> --rpc-url $RPC | grep -E 'fallback\{value|transfer\('
+   ```
+   ETH pays with a plain call (`<RECIPIENT>::fallback{value: …}` in the trace); stables show a `Transfer`. The DAI transfer to the tip recipient equals `swapRelayerTip`.
 
-### Finishing the swap by hand (fallback)
-
-Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the committed tip. Confirm that first — `EscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
-
-The relayer can only do that because the sandbox deploy etches a mock ETH/USD feed at the mainnet Chainlink proxy address answering $1 (`etchRelayerPriceFeed` in `deploySandboxOxide.ts`). `l1-operations` enforce a USD gas floor with **no** `--allow-unprofitable` bypass, and the relayer's ChainlinkPriceOracle prices any devnet chain with that mainnet address: without code there every swap operation defers with `evaluation_error`. The wallet prices the tip off the escrow's own feed ($3,000 on the sandbox), so its tip clears the relayer's $1 floor by a wide margin here; on mainnet both read the same Chainlink proxy. A tip below the relayer's floor is deferred as `unprofitable` and re-quoted every poll — it delays the swap, it never fails it, and a self-run (below) still pays out. On a stack deployed before the etch existed, the escape hatch below is how a stuck escrow gets finished.
-
-`deployAndExecute` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production — nothing is stranded, because anyone can run it and keep the tip. In the wallet the same path is the **Run swap manually** button a swap withdrawal's row offers once its escrow has waited five minutes; an escrow whose swap can never fill offers **Recover** instead (see `docs/bridge/withdrawals.md`). The script below is for a sandbox whose browser has no injected L1 wallet.
-
-A no-op tells you the escrow was not funded when you called: `ESCROW_DAI: 0`, no swap, and on the ETH route a negative `SWAP_OUTPUT_DELTA` that is just the gas you spent. Either the release has not landed yet, or the relayer already swept it.
-
-Read the escrow arguments the wallet committed to — in the DevTools console of an e2e build, `await __zkmWalletStorage.read("obsidion.<id>.@obsidion/withdrawals/records")` (the wallet database `wallet_<rollupVersion>` on OPFS holds it) — and take `recipient`, `swapRecoveryCommitment`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. The tip is the record's, not a constant: the escrow address commits to it, so any other value derives a different, unfunded escrow. Then:
+**If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.@obsidion/withdrawals/records")`, then:
 
 ```shell
-cd packages/tooling/sandbox-env
-pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
+pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
 ```
 
-The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`; pass `swapDaiForGas` and `swapMinEthForGas` when the record has them. The script runs the `swapEscrowFactoryV2` factory, so it cannot finish a record without `swapEscrowLayout: "v2"`. Run it through `pnpm exec`: `tsx` is a `@obsidion/sandbox-env` dependency, not a global binary.
+It needs `swapEscrowLayout: "v2"` and prints `SWAP_OUTPUT_DELTA` and `RELAYER_TIP_PAID`. `ESCROW_DAI: 0` means the release has not landed or the relayer already ran it. The automated check is `e2e/bridge/withdraw-swap.spec.ts`.
 
-It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain — and `RELAYER_TIP_PAID: <raw units>`, the DAI the escrow paid the sending account, which is the record's `swapRelayerTip` exactly. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
+## 6b. Worked example: migrate from a frozen portal (one rollup)
 
-### Verify the L1 payout independently
+The wallet refunds its notes and deposits from frozen portal A and settles them on portal B.
 
-Run these from the **repo root** — the manifest path is root-relative, unlike the `cd packages/tooling/sandbox-env` block above.
+1. [A] §2 step 1 (fresh chain) and §2b step 3 (refund circuits).
+2. §4 onboard, §5 fund.
+3. Browser: **Create payment link** → `20` → **Next** → **Confirm** → **Create paylink**. Wait until the balance shows at least $80. The link's spend turns the funding deposit into notes of change.
+4. [A] Leave a deposit on A that nothing spends before the freeze, so it refunds as a frozen deposit:
+   ```shell
+   pnpm fund:sipa --tag <handle> --amount 10
+   ```
+5. [A] Retire A, deploy B, point the wallet at B, and mark B as a deployment the upgrade serves:
+   ```shell
+   OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
+   ```
+6. [A] Freeze A once the funds are in a proven block (`--after-tx <L2 tx hash>` waits on one send):
+   ```shell
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
+   ```
+   A portal freezes only once its rollup is no longer its registry's canonical one, so the script first makes a stand-in rollup canonical there; the nodes keep running their own rollups. A's other bridges (sUSDS) freeze with it, also on a rerun once A is frozen: a live one leaves the wallet unable to check the old funds, and the mock TEE refunds none of theirs. `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it freezes before a checkpoint absorbs the deposit, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
+7. [A] Deploy the migration feature for A on B (§6c step 5's command). You can deploy it before or after the freeze (step 6): the subsidy pays only after A is frozen. A frozen source moves only through it: until the manifest lists it, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and offers no upgrade. The wallet reads the manifest again every 30 s, so no reload is needed once the feature is in.
+8. Browser: reload, or wait for the feature to be read → **Upgrade now** → approve each passkey prompt: the tag moved with the roll, so first the record update, then one per refund batch of the account's own funds (two here: the notes, the deposit); the link's refund needs no prompt. Nothing asks for a deposit. If the tag is already current, there is no record update prompt.
+9. Browser: reload. There is no migration prompt.
 
-Pick an L1 recipient you are not otherwise using — Anvil account #1, `0x70997970C51812dc3A010C7d01b50e0d17dc79C8`, is what the browser e2e uses. Anvil account #0 is unusable as a proof: it publishes L2 blocks, so it spends far more gas per minute than a swap pays out, and on this sandbox it is also the relayer being tipped. Its balance moves for three unrelated reasons at once.
+Expect the tag to settle about two minutes after the last approval, and the refunds to reach B about two minutes after that. B receives the notes, the deposit and the open link's escrow in full: the migration subsidy pays the relayer, and a direct deposit pays no fee.
 
-The authoritative check is the execution itself, and it holds for any recipient:
-
+**Verify the payout independently:** [A]
 ```shell
 RPC=http://127.0.0.1:8545
-FACTORY=$(jq -r '.deployments[-1].swapEscrowFactoryV2' packages/backend/config-service/generated/oxide/sandbox.json)
+M=packages/backend/config-service/generated/oxide
+A=$(jq -r '.deployments[0].bridges[0].portal' $M/sandbox.historic.json)
+FEE_BRIDGE='.deployments[-1] | .feeToken as $fee | .bridges[] | select(.token == $fee)'
+B=$(jq -r "$FEE_BRIDGE | .portal" $M/sandbox.json)
+DAI=$(jq -r "$FEE_BRIDGE | .token" $M/sandbox.json)
+EXECUTOR=$(jq -r '.deployments[-1].features[] | select(.project == "migration") | .contracts.migrationExecutor' $M/sandbox.json)
 
-# Did the swap run at all, and against which escrow?
-cast logs --from-block 0 --address "$FACTORY" 'EscrowExecuted(address,address)' --rpc-url $RPC
-
-# What the escrow actually paid out — the internal transfer, not an inferred balance delta.
-cast run <EXECUTION_TX> --rpc-url $RPC | grep -E 'fallback\{value|transfer\('
+cast logs --from-block 0 --address $A 'Frozen(uint256 indexed,uint256 indexed,bytes32,uint256)' --rpc-url $RPC
+cast logs --from-block 0 --address $A 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
+cast logs --from-block 0 --address $A 'WithdrawalOrRefund(uint8 indexed,bytes32 indexed,address indexed,uint256)' --rpc-url $RPC
+cast logs --from-block 0 --address $B 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
+cast call $DAI 'balanceOf(address)(uint256)' $A --rpc-url $RPC
 ```
-
-The ETH route pays with a plain call, so it emits no log and shows up only in the trace, as `<RECIPIENT>::fallback{value: …}`. The stables show a `Transfer` to the recipient. Either way the DAI leg of the same trace tells you the swap input, which should be your typed amount minus the record's `swapRelayerTip`, and the DAI `Transfer` from the escrow to the tip recipient is that tip to the wei.
-
-With an idle recipient, the balance reads are then a valid cross-check:
-
+`WithdrawalOrRefund`'s first topic is the flow (`1` = frozen-notes refund, `2` = frozen-deposit refund, `3` = unprocessed-deposit refund) and its third the recipient. A deposit's third `Deposit` field is its key; feed it to `node_getL1ToL2MessageCheckpoint` (below) — the checkpoint its message is assigned to, built or not. At or below the freeze checkpoint means a frozen deposit, above it unprocessed:
 ```shell
-IMPL=$(cast call "$FACTORY" 'IMPLEMENTATION()(address)' --rpc-url $RPC)
-USDC=$(cast call "$IMPL" 'USDC()(address)' --rpc-url $RPC)
-USDT=$(cast call "$IMPL" 'USDT()(address)' --rpc-url $RPC)
-
-cast call "$USDC" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url $RPC
-cast call "$USDT" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url $RPC
-cast balance <RECIPIENT> --rpc-url $RPC   # ETH route
+curl -s localhost:8080 -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
+`cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Two relations must hold:
+- Per refund batch, A's refund goes to `$EXECUTOR`, and B's deposit in the same transaction = A's refund: the migration executor deposits the whole amount under the account's commitment.
+- A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
+
+Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
+
+## 6c. Cut over to a second rollup with the source frozen
+
+Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user signs in on rollup 2 with an account still bound to rollup 1, and the wallet refunds A's notes through rollup 1's node.
+
+1. §6b steps 1–4.
+2. [A] Leave a second deposit for the freeze to catch unprocessed. Make it before the cutover, which moves the tag to rollup 2. `--skipBlockAdvance` adds no rollup 1 blocks, which would process it:
+   ```shell
+   pnpm fund:sipa --tag <handle> --amount 10 --skipBlockAdvance
+   cast logs --from-block 0 --address <sipa it printed> 'Sweep(uint256,uint256)' --rpc-url http://127.0.0.1:8545
+   ```
+   The relayer sweeps it within a minute; note the second `Sweep` log's transaction hash.
+3. [C] Start rollup 2, its own L1 deployment on the same anvil:
+   ```shell
+   packages/tooling/sandbox-env/scripts/destinationRollup.sh
+   ```
+4. [A] Roll onto rollup 2, about 90 s:
+   ```shell
+   AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881 \
+   OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
+   ```
+   B and the Obsidion contracts go on rollup 2, with B's own NamePortal. The profile keeps A's version, two relayers run (historic on :8080, current on :8081), and resolver-service and account-service restart onto rollup 2. It refuses to start while the deployer holds a pending bridge claim from rollup 1.
+5. [A] Deploy the migration feature for A on B. It deploys a `MigrationExecutor` from A into B and its `MigrationSubsidy`, funds the subsidy with 1000 DAI, and adds the feature to B's deployment in the served manifest. You can deploy it before or after the freeze (step 6): the subsidy pays only after A is frozen. Run it again to replace the entry; it uses the executor that the manifest lists for A unless you add `--redeploy`:
+   ```shell
+   A=$(jq -r '.deployments[0] | .feeToken as $fee | .bridges[] | select(.token == $fee) | .portal' \
+     packages/backend/config-service/generated/oxide/sandbox.historic.json)
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:migration-feature --source-portal $A
+   ```
+   This step is required: a frozen source moves only through the executor, with no relayer tip, since the subsidy pays the relayer. Without the feature, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and moves none of them; an outdated tag still upgrades on its own. It reads the manifest again every 30 s, so the feature is picked up with no reload. A frozen source never updates the tag: the record update does, with no deposit. The subsidy pays in B's DAI, also for an sUSDS source. For an sUSDS source, add `--destination-portal <B's sUSDS portal>`: the default destination is the pinned DAI portal, and the executor moves funds only between portals of one underlying, so without the flag the script stops with "the executor migrates only between portals of one underlying". `--help` lists the config flags (`--fund`, `--profit`, `--max`, `--min`).
+6. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
+   ```shell
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal --unprocessed-after <sweep tx hash>
+   ```
+7. [D] Drive rollup 2's blocks:
+   ```shell
+   AZTEC_NODE_URL=http://localhost:8081 pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks
+   ```
+8. [A] Check the profile: the current version is on :8081, and A's version on :8080.
+   ```shell
+   curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
+   ```
+9. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, and nothing opens by itself. The banner is **Upgrade to keep using zk.money**, and **Send** opens **Upgrade to send** with its approvals and no fee line: with the tag outdated on this version (the usual case after the cutover), the approvals count the record update too. The Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
+10. Browser: **Upgrade now** → approve each prompt as the dialog counts it (**Approve k of N**): the record update when the tag is outdated, then the notes and each deposit; the link's refund asks none. Nothing asks for a deposit, and the batches pay no relayer tip. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left; a reload offers it too. Once the last approval is proven, **Upgrading...** stays up: keep the tab open while it shows **Keep zk.money open**, until every batch is sent. It then shows **Safe to close the app**, checks off **Withdraw from old wallet**, **Deposit to new wallet** and **Update your account** as the funds move, and ends on **Upgrade complete** once they land; **Go to wallet** returns to Home.
+11. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches; each batch shows its amount, its **Status** and the L2 transaction it was **Sent in**, and no relayer tip or deposit address. Once that row is complete and the banner is gone, **Send** opens the Send screen.
+
+Expect steps 3–6 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
+
+Manual acceptance, in a real Chrome with a real passkey (the automated run's virtual authenticator needs no focus or user activation):
+- **Cancel** the second prompt: **Continue approving (2 of N)** finishes, and no approval is asked twice.
+- Close the dialog during the last proof: nothing is published. The Home banner reopens it, and **Continue upgrade** asks for nothing.
+- Once every batch is sent, the bell's running row ends and the tab may close; a reload finishes the upgrade on its own.
+- Activity shows one Upgrade row listing every batch, the first included, complete once each has arrived.
+- Until the upgrade is done, Deposit, Receive, Send, Withdraw, a payment link and a Savings move each open the sheet titled for the action. Right after a reload they hold on the loading screen for a moment while the check runs.
+
+Verify the payout: §6b's **Verify the payout independently**, unchanged — A and B's L1 state lives on the one anvil both rollups share.
+
+To stop: Ctrl-C [D] and [C], then [A] `pnpm sandbox:down`, which stops both networks. A later `sandbox:up` writes a one-version profile again.
+
+Automated:
+- [A] All of §6c, operator steps included, in a browser (about 11 min):
+  ```shell
+  pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker
+  pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup
+  ```
+  `QA_REFUSE_SECOND=1` refuses the second prompt, `QA_RELOAD_PREPARING=1` reloads while approving, and `QA_CLOSE_PREPARING=1` closes the dialog during the last proof; each run checks that no approval is asked twice.
+- The SDK-level equivalent is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2.
+- `METADATA_V5_SOURCE=1` on the same command migrates from Oxide's v5 release instead. Oxide's v5 source runner starts its own Aztec 5.2.0 rollup on the sandbox's anvil, and the wallet's v5 bundle refunds it in a headless browser. Fetch or build that bundle first ([generation-v5](../packages/generation-v5/README.md)). Only `aztec start --local-network` must run.
+
+## 6d. Email paylink withdrawals
+
+1. [A] `CLAIMFPC_GAS_REPORT=1 pnpm --filter @obsidion/sdk test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal, and asserts exact recipient ERC20 deltas.
+2. [A] `pnpm --filter @obsidion/sdk test:sandbox test/paylink/email/l1-claim.sandbox.test.ts` runs a real proof for address A against destination B.
+3. Browser smoke, with a permitted Google account and a client ID the link's registry accepts: create a vouchered email link, open it signed out, enter an Ethereum address, verify with Google and confirm. The withdrawal reaches `done`, and the recipient's ERC20 delta equals the escrow amount less tips. Repeat signed in, and with an unvouchered link.
+4. Also try: wrong email, closing the popup, editing the address after verifying, closing during proving, reopening the link after mining. Nothing is consumed before the final confirmation, and a reopened mined link shows the saved withdrawal. Keep JWTs and proofs out of logs and screenshots.
 
 ## 7. Tear down
 
+[A]
+
 ```shell
 pnpm sandbox:down            # keeps chain state; a warm re-up is fast
-pnpm sandbox:down --wipe     # drops the manifest, generated .env.sandbox files, relayer sqlite,
-                             # resolver data, postgres volumes and logs
+pnpm sandbox:down --wipe     # also drops the manifest, .env.sandbox files, relayer sqlite, resolver data, postgres volumes and logs
 ```
 
-Teardown exits non-zero when a sandbox port still has a listener, so a shared E2E run reports a stack it could not clean. The check polls for `SANDBOX_PORT_RELEASE_TIMEOUT` seconds (default 10) first, because a killed listener holds its port until the kernel reaps it.
+Teardown exits non-zero while a sandbox port still has a listener. It polls for `SANDBOX_PORT_RELEASE_TIMEOUT` seconds (default 10) first.
 
 ## 8. Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account pays for every SIPA publish (`notify_sipa_recipient` plus its `broadcast_l1_operation_*` calls) from its own fee juice and has run dry | `cd packages/tooling/sandbox-env && pnpm oxide:sandbox:fund-resolver` (idempotent; the bring-up runs it too) |
-| Blank page, or a `SyntaxError` / "sourcemap points to missing source files" naming a module you never touched | stale `dist`/`dest` from another branch or oxide pin | §2b — rebuild, then restart vite with `--force` |
-| Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis for the gateway's rate limiter, which fails closed | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
-| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` has drifted from the vendored relayer CLI | flag rename in `run.sh`; check `runtime/yarn-project/oxide-relayer/src/cli/options.ts` for the current names |
-| `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI floor | raise `--amount`, or pass `--allowBelowFee` to test the floor |
-| `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | re-check the handle from §4, or pass `--sipa <address>` directly |
-| Withdrawal burns but nothing lands on L1; relayer logs `l1_operation_deferred` with `evaluation_error` or `unprofitable` | stack deployed before the relayer price-feed etch (`etchRelayerPriceFeed`) | redeploy (`pnpm sandbox:down --wipe && pnpm sandbox:up`), or execute the escrow by hand per §6 |
-| Deposits and messages hang with no error | nothing is producing L2 blocks | `cd packages/tooling/sandbox-env && pnpm sandbox:drive-blocks` |
-| Onboarding reverts `AA23` | anvil without the P256 precompile at `0x100` | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
-| Services point at dead contracts after a chain restart | stale `sandbox.json` | `pnpm sandbox:down --wipe && pnpm sandbox:up` |
-| Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` every 30s | the sweep reverts with `RegistrationController__TermsExpired()`: claim deadlines are signed against the chain clock, which the ticker warps ~7x wall speed, so the claim expires minutes after onboarding | the launcher now signs claims with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, ≈3.4h wall); on an older stack, restart it and re-onboard — an expired claim's SIPA cannot be swept |
+| "Couldn't claim your tag. Bad Gateway"; vite logs `http proxy error: /domain/sign … ECONNREFUSED` | [B] started without `ACCOUNT_SERVICE_TARGET`, so the proxy targets 8060 | restart [B] with the §2 command |
+| `fund:sipa` keeps sending empty txs and the wallet never credits | funded an address the wallet isn't waiting on | fund the address from the wallet's copy button |
+| Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account ran out of fee juice | [A] `pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-resolver` |
+| Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` | the claim expired (`RegistrationController__TermsExpired()`); the ticker runs the chain clock fast | claims are signed with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`); on an older stack, restart and onboard again |
+| The wallet refuses to prove a refund (stub circuit) | refund circuits not compiled | §2b step 3 |
+| Blank page, or a `SyntaxError` / "sourcemap points to missing source files" | stale `dist` from another branch or pin | §2b |
+| Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
+| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the vendored relayer CLI | rename the flag in `run.sh`; see `runtime/yarn-project/oxide-relayer/src/cli/options.ts` |
+| `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI fee | raise `--amount`, or pass `--allowBelowFee` |
+| `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | check the handle, or pass `--sipa <address>` |
+| Withdrawal burns, nothing lands on L1; relayer logs `l1_operation_deferred` (`evaluation_error` / `unprofitable`) | stack deployed before the relayer price-feed etch | [A] §2 step 1, or run the escrow by hand (§6) |
+| Deposits and messages hang with no error | nothing produces L2 blocks | [A] `pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks` (`AZTEC_NODE_URL=http://localhost:8081` for rollup 2) |
+| Onboarding reverts `AA23` | anvil without the P256 precompile | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
+| Services point at dead contracts after a chain restart | stale generated manifest | [A] §2 step 1 |
+| After login to a v5 source, `Failed to fetch dynamically imported module` for `generations/v5/index.js`; vite warned `The Aztec v5 source generation is not built` | no v5 bundle in this checkout, so the dev server returns the HTML page for the import | fetch or build the bundle, then restart [B] with `REQUIRE_SOURCE_GENERATIONS=true` (the dev server reads the bundle only at startup); see [Local migration setup](../packages/tooling/sandbox-env/README.md#local-migration-setup) |
+| `oxide:sandbox:deploy` fails `ERR_MODULE_NOT_FOUND` for `noir-contracts.js/dest/Broadcaster.js` | the generated Oxide bindings are absent; `build:tooling` does not build them | [A] `pnpm sandbox:up`, whose step 3 builds them |

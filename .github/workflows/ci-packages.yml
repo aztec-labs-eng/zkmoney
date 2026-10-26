@@ -27,13 +27,14 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
 
 jobs:
   tasks:
     name: Declared package tasks
     if: inputs.run_package_tasks
-    runs-on: gantry-aztec-8cpu
+    # On-Demand, not Spot: this required job runs up to 45 min, and a reclaim fails the gate.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     timeout-minutes: 45
 
     steps:
@@ -47,7 +48,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       # The Oxide adapter runs forge and yarn; setup-aztec below brings Foundry only with the
       # contract toolchain.
@@ -121,7 +122,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
@@ -155,5 +156,5 @@ jobs:
       - name: Dist-cache key tests
         run: node --test .github/scripts/dist-cache-keys.test.mjs
 
-      - name: Web-wallet edge and proxy tests
-        run: node --test "iac/modules/app-tier/modules/web-wallet/*/*.test.mjs"
+      - name: App-tier edge and proxy tests
+        run: node --test "iac/modules/app-tier/**/*.test.mjs"

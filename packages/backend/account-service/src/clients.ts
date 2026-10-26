@@ -14,9 +14,10 @@ import {
   http,
   parseAbi,
   zeroAddress,
+  zeroHash,
 } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
-import { readUserAddress } from "@oxide/l1-contracts"
+import { readNameOf, readUserAddress } from "@oxide/l1-contracts"
 
 /** The supported L1 targets: mainnet, Sepolia, and local anvil (plan Q9). */
 export function chainFor(chainId: bigint): Chain {
@@ -63,4 +64,13 @@ export function createNameRegisteredReader(
   registry: Address,
 ): (nameHash: Hex) => Promise<boolean> {
   return async (nameHash) => (await readUserAddress(client, registry, nameHash)) !== zeroAddress
+}
+
+/** Whether `account` holds a name. `nameOf` never clears, and the sweep that registers a name also
+ * takes the first deposit, so a set name proves that deposit. */
+export function createAccountNamedReader(
+  client: PublicClient,
+  registry: Address,
+): (account: Address) => Promise<boolean> {
+  return async (account) => (await readNameOf(client, registry, account)) !== zeroHash
 }

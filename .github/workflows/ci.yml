@@ -8,7 +8,7 @@ name: CI
 
 on:
   push:
-    branches: [main, alpha, next]
+    branches: [main, alpha, next, v6]
   pull_request:
     # ready_for_review is what starts CI on a PR opened as a draft.
     types: [opened, synchronize, reopened, ready_for_review]
@@ -44,7 +44,6 @@ jobs:
       requires_oxide: ${{ steps.plan.outputs.requires_oxide }}
       requires_contract_artifacts: ${{ steps.plan.outputs.requires_contract_artifacts }}
       postgres: ${{ steps.plan.outputs.postgres }}
-      launch_campaign: ${{ steps.plan.outputs.launch_campaign }}
       sandbox: ${{ steps.plan.outputs.sandbox }}
       sandbox_sdk: ${{ steps.plan.outputs.sandbox_sdk }}
       sandbox_fpc: ${{ steps.plan.outputs.sandbox_fpc }}
@@ -58,7 +57,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "22.23.4"
 
       - name: Install pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -97,15 +96,6 @@ jobs:
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
-  # ── Stage 2: Launch campaign web ───────────────────────────────────────────
-  # Depends on @obsidion/core and @obsidion/passkey-web only (its scripts build them; no oxide, no
-  # wallet build chain); carries its own Postgres service for the fresh-start migration run.
-  launch-campaign-tests:
-    name: Launch Campaign Tests
-    needs: plan
-    if: needs.plan.outputs.launch_campaign == 'true'
-    uses: ./.github/workflows/ci-launch-campaign.yml
-
   # ── Stage 2: Full sandbox integration suite ────────────────────────────────
   # The package runner owns every sandbox-free build/test/typecheck task. This workflow contains
   # only the capabilities that need a live chain, anvil, or the full service environment.
@@ -140,7 +130,6 @@ jobs:
     uses: ./.github/workflows/ci-infra.yml
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
-      AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING: ${{ secrets.AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING }}
 
   # ── Stage 2: Desktop launcher fast checks ─────────────────────────────────
   # Syntax + the electron-free smoke test only: the package is not a pnpm workspace 
@@ -159,7 +148,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "22.23.4"
       # --workspaces=false: the repo root declares npm workspaces over packages/*.
       # The smoke test never launches Electron, so skip the ~100MB binary download.
       - name: Install
@@ -183,7 +172,6 @@ jobs:
       - plan
       - package-tasks
       - postgres-tests
-      - launch-campaign-tests
       - sandbox-tests
       - infra-checks
       - desktop-checks
@@ -205,7 +193,6 @@ jobs:
             plan            ${{ needs.plan.result }}
             package-tasks   ${{ needs.package-tasks.result }}
             postgres-tests ${{ needs.postgres-tests.result }}
-            launch-campaign-tests ${{ needs.launch-campaign-tests.result }}
             sandbox-tests  ${{ needs.sandbox-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}

@@ -1,107 +1,44 @@
 import {
   APPROVE_AGAIN_COPY,
-  PHONE_HELP_COPY,
+  type LaptopCreation,
   PHONE_STEPS_COPY,
   SIGN_IN_SHEET_COPY,
-  type PasskeyHint,
+  SIGN_UP_SHEET_COPY,
   type PhoneReach,
+  type SheetReopen,
+  type SignUpChoice,
+  type SignUpOptions,
+  type SignUpSheetLine,
   type StepsHero,
-  currentUserAgentInfoSync,
-  extensionAnswersPasskeys,
-  stepsCopyFor,
 } from "@obsidion/passkey-web"
-import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
-import { routeForHints, type GateState } from "./ceremonyGate"
+import { TipRow } from "../../ui/TipRow"
+import { PHONE_CREATION, type GateState } from "./ceremonyGate"
+import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
+import { SIGN_UP_ICONS, signUpSheetOptions } from "./signUpSheetOptions"
 
-/** A label under the reason for the phone; its tooltip opens above the card while hovered or focused. */
-function TipRow({
-  mark,
-  label,
-  gold,
-  testId,
-  children,
-}: {
-  mark: ReactNode
-  label: string
-  /** A warning row: gold, as the warn box is. */
-  gold?: boolean
-  testId?: string
-  children: ReactNode
-}) {
-  const id = useId()
+/** Under Continue: the help page's list of the passkeys that work. */
+function DocsLink() {
+  const { label, anchor } = PHONE_STEPS_COPY.local.docs
   return (
-    <div className="ww-phone-steps__tiprow" data-testid={testId}>
-      <button
-        type="button"
-        className={
-          gold
-            ? "zkm-btn-reset ww-phone-steps__tiprow-label ww-phone-steps__tiprow-label--gold"
-            : "zkm-btn-reset ww-phone-steps__tiprow-label"
-        }
-        aria-describedby={id}
+    <div className="ww-phone-steps__facts">
+      <a
+        className="ww-phone-steps__docs"
+        data-testid="phone-steps-docs"
+        href={`${PASSKEYS_DOCS_URL}#${anchor}`}
+        target="_blank"
+        rel="noreferrer"
       >
-        {mark}
         {label}
-      </button>
-      <div className="ww-phone-steps__tip" role="tooltip" id={id}>
-        {children}
-      </div>
+      </a>
     </div>
   )
 }
 
-/** The managers and keys that work. */
-function SupportedPasskeys() {
-  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
-  return (
-    <TipRow mark={<Icon name="info-circle" size={14} />} label={label}>
-      <strong>{title}</strong>
-      <ul>
-        {providers.map((name) => (
-          <li key={name}>{name}</li>
-        ))}
-      </ul>
-      <p>{refused}</p>
-    </TipRow>
-  )
-}
-
-/** Why the passkey is the only way in, for a synced passkey and for a key. */
-function PasskeyLoss() {
-  const { label, title, body } = PHONE_STEPS_COPY.loss
-  return (
-    <TipRow gold mark={<Icon name="alert-triangle" size={14} />} label={label}>
-      <strong>{title}</strong>
-      {body.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-    </TipRow>
-  )
-}
-
-/** What to pick when this computer offers to save the passkey: an extension's pop-up, Windows Hello. */
-function ThisComputer({ extension, windows }: { extension: boolean; windows: boolean }) {
-  const { label, title, extension: lines, refused } = PHONE_STEPS_COPY.thisComputer
-  return (
-    <TipRow
-      gold
-      testId="phone-steps-this-computer"
-      mark={<Icon name="alert-triangle" size={14} />}
-      label={label}
-    >
-      <strong>{title}</strong>
-      {extension && lines.map((line) => <p key={line}>{line}</p>)}
-      {windows && <p>{PHONE_HELP_COPY.windows}</p>}
-      <p>{refused}</p>
-    </TipRow>
-  )
-}
-
 /** One sentence the user acts on in the browser's prompt, shown only where it applies. */
-function StepsNote({ testId, children }: { testId: string; children: string }) {
+export function StepsNote({ testId, children }: { testId?: string; children: ReactNode }) {
   return (
     <p className="ww-phone-steps__note" data-testid={testId}>
       <Icon name="info-circle" size={14} />
@@ -165,168 +102,42 @@ function WarningMark() {
   )
 }
 
-/** The gold box on a sign-up step: what losing the passkey, or the key, means. */
-export function PasskeyWarn({
-  alert,
-  testId,
-  children,
+/** What a key means for the wallet, behind a line like the advice above it. */
+export function KeyWarningLine({
+  warning,
 }: {
-  /** Announced to assistive technology when it appears. */
-  alert?: boolean
-  testId?: string
-  children: ReactNode
+  warning: { label: string; note: string; models: string }
 }) {
   return (
-    <div className="ww-passkey-warn" role={alert ? "alert" : undefined} data-testid={testId}>
-      <Icon name="alert-triangle" size={16} color="var(--accent-gold)" />
-      <div className="ww-passkey-warn__body">{children}</div>
-    </div>
+    <TipRow
+      testId="phone-steps-key-warning"
+      className="ww-phone-steps__tiprow"
+      mark={<Icon name="info-circle" size={14} />}
+      label={warning.label}
+    >
+      <strong>{warning.label}</strong>
+      <p>{warning.note}</p>
+      <p>{warning.models}</p>
+    </TipRow>
   )
 }
 
-/**
- * The creation sheet, the campaign's sign-up sheet in the wallet's frame so a passkey is offered the
- * same way on both fronts. The phone variant: the button drawn over a blurred picture of the
- * browser's QR step, so the picture is not taken for the code to scan, and under the card a link
- * that swaps the sheet to its key variant. The key variant: what a key means for the wallet, the
- * button that opens the browser's sheet on the key, and a way back. Only the two buttons open the
- * browser's sheet. Where the browser reports no phone route the key variant is all there is, with
- * no way back. `reach` is required so a new call site cannot silently show a browser the phone route
- * it just said it lacks.
- */
-export function PhoneSteps({
-  onChoose,
-  onCancel,
-  cancelLabel = PHONE_STEPS_COPY.cancelLabel,
-  reach,
-  details,
-  disabled,
-}: {
-  onChoose: (hints: readonly PasskeyHint[]) => void
-  onCancel?: () => void
-  cancelLabel?: string
-  reach: PhoneReach
-  /** What the signup commits to, above both routes: a payment's split. */
-  details?: ReactNode
-  /** Both routes wait: what they would commit to is not priced yet, or cannot be afforded. */
-  disabled?: boolean
-}) {
-  const [keyPicked, setKeyPicked] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-  const swapped = useRef(false)
-  // A swap removes the control that had focus; the variant's primary button takes it.
-  useEffect(() => {
-    if (!swapped.current) return
-    swapped.current = false
-    root.current?.querySelector<HTMLElement>(".ww-phone-steps__primary")?.focus()
-  }, [keyPicked])
-  const pick = (key: boolean) => {
-    swapped.current = true
-    setKeyPicked(key)
+/** Over the picker: why the sheet re-opened or opened where it did, or how to add 1Password. */
+function SheetLine({ line }: { line: SignUpSheetLine }) {
+  if (line.kind === "unfinished" || line.kind === "blocked") {
+    return (
+      <p className="ww-phone-steps__unfinished" role="alert" data-testid={`phone-steps-${line.kind}`}>
+        {line.text}
+      </p>
+    )
   }
-  const reachCopy = stepsCopyFor(reach)
-  const keyOnly = reachCopy === PHONE_STEPS_COPY.noPhone
-  const copy = keyPicked ? PHONE_STEPS_COPY.noPhone : reachCopy
-  const [route, alt] = copy.routes
-  const phone = route.hint === "hybrid"
-  const extension = extensionAnswersPasskeys("create")
-  const windows = currentUserAgentInfoSync().osFamily === "windows"
+  return <StepsNote testId={`phone-steps-${line.kind}`}>{line.text}</StepsNote>
+}
+
+/** The legal line and the cancel pill the sheet ends with. */
+function SheetFoot({ onCancel, cancelLabel }: { onCancel?: () => void; cancelLabel: string }) {
   return (
-    <div
-      ref={root}
-      className="ww-invite-spinner ww-phone-steps ww-phone-steps--create"
-      data-testid="phone-steps"
-    >
-      <span className="ww-phone-steps__badge">
-        <Icon name="key" size={28} color="#fff" />
-      </span>
-      <div className="ww-phone-steps__heading">
-        <p className="ww-phone-steps__hero-title">{copy.title}</p>
-        <p className="ww-phone-steps__sub">{copy.subtitle}</p>
-      </div>
-      {phone ? (
-        <>
-          {details}
-          <div className="ww-phone-steps__preview">
-            <div className="ww-phone-steps__shot">
-              <span className="ww-phone-steps__crop">
-                <img src={qrPreview} alt="" width={304} height={333} />
-              </span>
-              <button
-                type="button"
-                className="zkm-btn-reset ww-phone-steps__show ww-phone-steps__primary"
-                data-testid="phone-steps-continue"
-                disabled={disabled}
-                onClick={() => onChoose([route.hint])}
-              >
-                <span className="ww-phone-steps__pill">{route.label}</span>
-              </button>
-            </div>
-            {/* The Windows line shows twice: under the button here, and in the card's tooltip below. */}
-            {windows && (
-              <StepsNote testId="phone-steps-windows-under-button">
-                {PHONE_HELP_COPY.windows}
-              </StepsNote>
-            )}
-            <div className="ww-phone-steps__why">
-              <p className="ww-phone-steps__why-title">
-                <Icon name="shield-check" size={16} color="var(--accent-green)" />
-                {PHONE_STEPS_COPY.why.title}
-              </p>
-              <p className="ww-phone-steps__why-body">
-                {PHONE_STEPS_COPY.why.body}{" "}
-                <a href={PASSKEYS_DOCS_URL} target="_blank" rel="noreferrer">
-                  {PHONE_STEPS_COPY.why.link}
-                </a>
-                .
-              </p>
-              <SupportedPasskeys />
-              <PasskeyLoss />
-              {(extension || windows) && <ThisComputer extension={extension} windows={windows} />}
-            </div>
-          </div>
-        </>
-      ) : (
-        <>
-          <PasskeyWarn alert>
-            <p>{PHONE_STEPS_COPY.noPhone.note}</p>
-            <p>{PHONE_STEPS_COPY.noPhone.models}</p>
-          </PasskeyWarn>
-          {extension && (
-            <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
-          )}
-          {details}
-          <PrimaryGradientButton
-            title={route.label}
-            testId="phone-steps-continue"
-            className="ww-phone-steps__primary"
-            isDisabled={disabled}
-            onClick={() => onChoose([route.hint])}
-          />
-        </>
-      )}
-      {alt && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-phone-steps__alt"
-          data-testid="phone-steps-security-key"
-          disabled={disabled}
-          onClick={() => pick(true)}
-        >
-          {alt.label}
-        </button>
-      )}
-      {keyPicked && !keyOnly && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-phone-steps__alt"
-          data-testid="phone-steps-back"
-          disabled={disabled}
-          onClick={() => pick(false)}
-        >
-          {PHONE_STEPS_COPY.noPhone.back}
-        </button>
-      )}
+    <>
       <p className="ww-phone-steps__legal">
         This is experimental software. Use at your own risk. By signing up you agree to the{" "}
         <a href={TERMS_URL} target="_blank" rel="noreferrer">
@@ -344,6 +155,154 @@ export function PhoneSteps({
           {cancelLabel}
         </button>
       )}
+    </>
+  )
+}
+
+/** The red line over a running creation: a script zk.money cannot use answers the page. */
+export function ExtensionWarning({ text }: { text: string }) {
+  return (
+    <p className="ww-phone-steps__warning" role="alert" data-testid="phone-steps-extension-warning">
+      {text}
+    </p>
+  )
+}
+
+/**
+ * The laptop sign-up sheet: where the new passkey will live, picked from what `signUpOptionsFor`
+ * offers, the picked option's advice, and one Continue that opens the browser's prompt. The options
+ * are read once the browser has answered and kept for the mount, so nothing moves under a user
+ * looking at them: not an extension that appears later, nor a refusal counted meanwhile. `reach` is
+ * required so a new call site cannot silently offer a browser the phone it just said it lacks.
+ */
+export function PhoneSteps({
+  onChoose,
+  onCancel,
+  cancelLabel = PHONE_STEPS_COPY.cancelLabel,
+  reach,
+  creation = PHONE_CREATION,
+  openOn,
+  reopened,
+  details,
+  disabled,
+  loading,
+  busy,
+  warning,
+  tag,
+}: {
+  /** The option picked, the managers behind it, and the warning the running sheet then shows. */
+  onChoose: (choice: SignUpChoice, supported: readonly string[], warning?: string) => void
+  onCancel?: () => void
+  cancelLabel?: string
+  reach: PhoneReach
+  creation?: LaptopCreation
+  /** The option to open on, where the probes still offer it. */
+  openOn?: SignUpChoice
+  /** Why the sheet re-opens after a creation made nothing. */
+  reopened?: SheetReopen
+  /** What the signup commits to, above the picker: a payment's split. */
+  details?: ReactNode
+  /** Nothing can start: what it would commit to is not priced yet, or cannot be afforded. */
+  disabled?: boolean
+  /** The browser has not yet said what it allows: the heading and a waiting button only. */
+  loading?: boolean
+  /** The chosen option is running: the loading layout under this label. */
+  busy?: string
+  /** Over the running button, while the creation runs with an extension zk.money cannot use. */
+  warning?: string
+  /** Bare tag the passkey is for, shown under the heading. */
+  tag?: string
+}) {
+  const pickerLabel = useId()
+  const sheet = useRef<SignUpOptions>(undefined)
+  if (!loading && !busy && sheet.current === undefined) {
+    sheet.current = signUpSheetOptions({ creation, reach, preferred: openOn, reopened })
+  }
+  const [picked, setPicked] = useState<SignUpChoice>()
+  const tagPill = tag && (
+    <span className="ww-tag-pill ww-tag-pill--sm">
+      <strong>@{tag}</strong>
+      <span>.zk.money</span>
+    </span>
+  )
+  const top = (
+    <>
+      <span className="ww-phone-steps__badge">
+        <Icon name="key" size={28} color="#fff" />
+      </span>
+      <div className="ww-phone-steps__heading">
+        <p className="ww-phone-steps__hero-title">{SIGN_UP_SHEET_COPY.title}</p>
+        {tagPill}
+      </div>
+      {details}
+    </>
+  )
+
+  const classes = "ww-invite-spinner ww-phone-steps ww-phone-steps--create"
+  if (loading || busy || !sheet.current) {
+    return (
+      <div className={classes} data-testid="phone-steps">
+        {top}
+        {busy && warning && <ExtensionWarning text={warning} />}
+        <PrimaryGradientButton
+          title={busy ?? "Checking this browser…"}
+          testId="phone-steps-loading"
+          isLoading
+        />
+        <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />
+      </div>
+    )
+  }
+
+  const { options, selected, line, warning: sheetWarning } = sheet.current
+  const option = options.find((o) => o.id === (picked ?? selected)) ?? options[0]
+  return (
+    <div className={classes} data-testid="phone-steps" data-choice={option.id}>
+      {top}
+      {/* Both lines speak to a Windows or Linux user outside Chrome, so they sit together. */}
+      {creation.chromeTip && (
+        <StepsNote testId="phone-steps-chrome-tip">
+          <span>
+            <strong>{PHONE_STEPS_COPY.chromeTip.lead}</strong>{" "}
+            {PHONE_STEPS_COPY.chromeTip[creation.chromeTip]}
+          </span>
+        </StepsNote>
+      )}
+      {line && <SheetLine line={line} />}
+      {options.length > 1 && (
+        <p className="ww-phone-steps__picker-label" id={pickerLabel}>
+          {SIGN_UP_SHEET_COPY.pickerLabel}
+        </p>
+      )}
+      <SignUpChoiceSelect
+        options={options.map((o) => ({
+          id: o.id,
+          icon: SIGN_UP_ICONS[o.id],
+          label: o.label,
+          description: o.description,
+        }))}
+        selected={option.id}
+        onChange={setPicked}
+        labelledBy={pickerLabel}
+        disabled={disabled}
+      />
+      <div className="ww-phone-steps__advice">
+        {/* The key warning sits outside, so opening its tip is not read as new advice. */}
+        <div className="ww-phone-steps__advice" aria-live="polite" data-testid="phone-steps-advice">
+          {option.advice.map((text) => (
+            <StepsNote key={text}>{text}</StepsNote>
+          ))}
+        </div>
+        {option.keyWarning && <KeyWarningLine warning={option.keyWarning} />}
+      </div>
+      <PrimaryGradientButton
+        title={SIGN_UP_SHEET_COPY.continueLabel}
+        testId="phone-steps-continue"
+        isDisabled={disabled}
+        onClick={() => onChoose(option.id, option.supported, sheetWarning)}
+      />
+      <DocsLink />
+      <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />
     </div>
   )
 }
@@ -442,12 +401,18 @@ export function GateStep({
   onCancel,
   cancelLabel,
   details,
+  tag,
+  onPick,
 }: {
   state: Extract<GateState, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
   /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
+  /** Bare tag the passkey is for. */
+  tag?: string
+  /** The sheet's warning for the run that follows, handed over in the same click as the pick. */
+  onPick?: (warning: string | undefined) => void
 }) {
   if (state.prompt === "approve-again") {
     return (
@@ -467,15 +432,20 @@ export function GateStep({
       />
     )
   }
-  // The phone route also names a security key, which keeps a password manager's extension from
-  // answering here.
   return (
     <PhoneSteps
-      onChoose={(hints) => state.proceed(routeForHints(hints))}
+      onChoose={(choice, _supported, warning) => {
+        onPick?.(warning)
+        state.proceed(choice)
+      }}
       onCancel={onCancel}
       cancelLabel={cancelLabel}
       reach={state.reach}
+      creation={state.creation}
+      openOn={state.openOn}
+      reopened={state.reopened}
       details={details}
+      tag={tag}
     />
   )
 }

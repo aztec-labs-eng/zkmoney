@@ -10,21 +10,19 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 
 | Tier | What deploys it | Gate |
 | --- | --- | --- |
-| staging | A merge to `next` deploys infra, the wallet and the campaign automatically. Backend images and contracts deploy on dispatch. | `staging` GitHub environment branch policy |
-| dev | Dispatch `Deploy zkMoney` or `Deploy Launch Campaign (AWS)` from a branch | `dev` environment branch policy |
-| prod | A `v<semver>` tag created by `Release Prod` | `release-production` reviewers; `production` environment |
+| staging | Dispatch `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
+| dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
+| prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `next` | `release-production` reviewers for tags; `production` environment |
 
 ```mermaid
 flowchart LR
   pr["Pull request"] --> ci["CI checks<br/>ci.yml"]
   ci --> merge["Merge to next"]
-  merge --> stg["Staging CD<br/>infra, wallet, campaign"]
-  merge -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
-  branch["Feature branch"] -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
+  branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
+  branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
   merge --> rel["Release Prod<br/>dispatch on next"]
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
-  tag --> prodcamp["Deploy Launch Campaign<br/>target prod"]
 ```
 
 ## Pull request checks
@@ -35,25 +33,24 @@ For infrastructure, `ci-infra.yml` adds:
 
 | Job | Runs when | Does | Credentials |
 | --- | --- | --- | --- |
-| `check` | Any `iac/**` change | `terraform fmt -check -recursive iac/`, then `init -backend=false` and `validate` on all five roots | none |
+| `check` | Any `iac/**` change | `terraform fmt -check -recursive iac/`, then `init -backend=false` and `validate` on every root but `accounts/prod` | none |
 | `plan-staging-app` | Same | `deployctl infra plan --target staging --pr <n>`; posts the plan as a PR comment | `github-actions-plan-staging` (read-only) |
-| `plan-staging-campaign` | Same | Same for `iac/launch-campaign` | `launch-campaign-ci-plan-staging` (read-only) |
 
 Prod is never planned on a pull request. Its only PR coverage is `check` plus the staging plan, which runs the same code.
 
-## Staging on merge
+## Staging deployments
 
-| Workflow | Name | Triggers on `next` when these change | Does |
+AWS staging deployments are manual. Dispatch `Deploy zkMoney` for all layers, or select a layer-specific workflow below. AWS staging workflows require a source ref allowed by the `staging` GitHub environment; `CD — Backend APIs` additionally requires `next`.
+
+| Workflow | Name | Dispatch selection | Does |
 | --- | --- | --- | --- |
-| `deploy-infra.yml` | CD — App Tier IAC | `iac/zkmoney-app/**`, `iac/modules/**` | Terraform apply of `zkmoney-app` as staging |
-| `deploy-web-wallet.yml` | CD — Web Wallet | Wallet source and its packages | Build the wallet, publish to `wallet.staging.zk.money`, roll the svc proxy Lambda code |
-| `deploy-launch-campaign.yml` | CD — Launch Campaign | Campaign source, `iac/launch-campaign/**`, `iac/modules/**` | Campaign infra apply, Lambda code, migrations, front end |
-
-Backend images and contracts do not deploy on merge. Dispatch `Deploy zkMoney` (all layers) or `CD — Backend APIs` (images only, from `next`).
+| `deploy-infra.yml` | CD — App Tier IAC | Select `staging_app`; optionally `plan_only` | Terraform apply or plan of `zkmoney-app` as staging |
+| `deploy-web-wallet.yml` | CD — Web Wallet | No inputs | Build the wallet, publish to `wallet.staging.zk.money`, roll the svc proxy Lambda code |
+| `deploy-backend.yml` | CD — Backend APIs | Run from `next`; optionally select `services` | Build and roll backend images |
 
 ## Deploy zkMoney
 
-`deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod.
+`deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `next` can select backend, web wallet, or both, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
 
 ```mermaid
 flowchart LR
@@ -70,14 +67,21 @@ flowchart LR
 
 | Input | Default | Effect |
 | --- | --- | --- |
-| `target` | | `dev` or `staging` on dispatch; `prod` only from the tag |
+| `target` | | `dev` or `staging` on dispatch; `prod` from the tag or a code-only dispatch from `next` |
 | `infra`, `contracts`, `backend`, `web_wallet` | all `true` | Pick the layers. A new profile version is published only when both `infra` and `contracts` run |
 | `bootstrap_generation` | `false` | First deploy of a new profile generation (new tier, or a `MANIFEST_AZTEC_VERSION` bump) |
+| `no_previous_generation` | `false` | Fresh tier with no previous generation; only supplied with `bootstrap_generation` |
 | `bootstrap_infra` | `false` | Dev only: create ECS task families before any image exists |
 
 Gates in `prepare` stop the run before anything changes: environment preflight, `iac/scripts/validate-secrets.sh` (every required SSM value is set), and the Oxide manifest check.
 
 `current.json` moves last, and only after the roll succeeds. A failed run leaves the live profile where it was.
+
+Each newly composed profile writes `shared.previousGenerationProfile`, a version-profile URL or `null`, identifying the final profile of the generation it replaced. On a routine deployment, this reference stays fixed. The snapshot step passes it to profile composition as a job output and the `PREVIOUS_GENERATION_PROFILE` environment variable; the CLI exports the same variable. An empty value writes `null`. The reference names a version document, never `current.json`.
+
+V5 starts the supported profile history, so its bootstrap writes `null`. Later-generation bootstraps read the same tier's preceding-generation `current.json` and capture its version-profile URL. A fresh tier must select `no_previous_generation`, or `--no-previous-generation` with `deployctl all deploy --bootstrap-generation`, to write `null`. An unsuccessful lookup stops `snapshot-current` in `prepare`, before Terraform apply or deployment. Routine deployments copy the value from the environment's existing `current.json`; they cannot override it. Older profiles may omit the field and remain valid, with a missing reference treated as `null`. The wallet follows previous-generation URLs to discover migration sources; unavailable history does not block active-profile boot. Object-form references and deployment predecessor fields are unsupported.
+
+Disposable v6 environments with the old profile shape must reset their config-service store before deploying this version. Clear `profiles/v6/` and `artifacts/v6/`, remove `profiles/<target>-v6.json` if present, and invalidate the matching CDN paths. Removing only `current.json` is insufficient: bootstrap requires an empty profile prefix, and retained artifact version files can conflict with the restarted version sequence. Keep v5 profiles and artifacts. Bootstrap with `web_wallet: false`, deriving the v5 reference when that tier has one; use `no_previous_generation` only for a tier with no preceding generation. Publish the wallet after promotion. Reset generated sandbox profiles before exercising cutovers.
 
 ## Backend roll
 
@@ -110,25 +114,13 @@ sequenceDiagram
 
 ## Production release
 
-1. Dispatch **Release Prod** (`release-prod.yml`) from `next` with a `version` (and optionally a `commit` on `next`).
-2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag. No branch moves.
-3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs two jobs in parallel:
-   - `Deploy zkMoney` with `target: prod`, all layers.
-   - `Deploy Launch Campaign (AWS)` with `target: prod`, all layers.
+1. Dispatch **Release Prod** (`release-prod.yml`) from `next` with a `version` (and optionally a `commit` on `next`). Select `bootstrap` for the first deploy of a profile generation.
+2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, or `v<version>-bootstrap` when `bootstrap` is selected. No branch moves.
+3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
+
+Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `next` can deploy the web wallet against the published profile.
 
 `Release Staging` creates an `rc-<version>` marker tag on `next`. Nothing deploys from it.
-
-## Launch campaign
-
-`deploy-new-campaign.yml` (Deploy Launch Campaign (AWS)) runs three layers in order. Each is a reusable workflow.
-
-| Layer | Workflow | Does |
-| --- | --- | --- |
-| infra | `campaign-infra.yml` | Build the three Lambda zips, then Terraform apply `iac/launch-campaign` |
-| backend | `campaign-backend.yml` | Update the API, authorizer, push worker and facts Lambda code; run migrations through a Lambda invoke |
-| frontend | `campaign-frontend.yml` | Build with the environment's `VITE_*` values, check the bundle, publish to S3, invalidate |
-
-Inputs: `target` (dev or staging on dispatch), `infra`, `backend`, `frontend`, `dry_run`. Dev infra applies only after `DEV_CAMPAIGN_CUTOVER_COMPLETE=true` is set in the `launch-campaign-dev` environment.
 
 ## PR previews
 
@@ -153,9 +145,8 @@ sequenceDiagram
 | Label | Backend | Host |
 | --- | --- | --- |
 | `preview-wallet` | staging | `wallet-pr-<n>.staging.zk.money` |
-| `preview-campaign` | staging | `pr-<n>.launch.staging.zk.money` |
-| `preview-full` | staging | Both of the above, wired to each other |
-| `preview-prod` | prod | `wallet-pr-<n>.preview.zk.money` and `launch-pr-<n>.preview.zk.money`, hosted in the staging account |
+| `preview-full` | staging | Same as `preview-wallet` |
+| `preview-prod` | prod | `wallet-pr-<n>.preview.zk.money`, hosted in the staging account |
 | `preview-keep` | | Stops the nightly cleanup from deleting the preview |
 
 `cleanup-previews.yml` runs nightly and deletes previews with no upload for three days. Buckets also expire previews after 14 days. Detail: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#pr-previews).
@@ -170,27 +161,24 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-admin-staging` | staging | Administrator | `environment:staging`, `environment:launch-campaign-staging` | secret `AWS_DEPLOY_ROLE_STAGING`; var `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-staging` |
 | `github-actions-admin-prod` | prod | Administrator | `environment:production`, `environment:launch-campaign-production` | secret `AWS_DEPLOY_ROLE_PROD`; var `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-production` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
-| `launch-campaign-ci-plan-staging` | staging | Read-only, for the campaign plan | `pull_request` | repo secret `AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING` |
-| `launch-campaign-ci-deploy-staging` | staging | Publish campaign previews only | `environment:launch-campaign-staging` | var `AWS_PREVIEW_ROLE_ARN` in `launch-campaign-staging` |
-| `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed previews only (`previews/*`, `campaign/previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
+| `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed wallet previews only (`previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
 
 Rules that keep this safe:
 
-- A pull request can assume only the two read-only plan roles.
+- A pull request can assume only the read-only plan role.
 - The admin roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
 - Preview builds run without credentials. The publish job runs the `next` copy of the workflow.
-- Campaign previews and prod-backed previews publish with narrow roles. Staging wallet previews publish with the staging admin role (`AWS_DEPLOY_ROLE_STAGING`), so their safety rests on the build and publish split alone.
+- Prod-backed previews publish with a narrow role. Staging wallet previews publish with the staging admin role (`AWS_DEPLOY_ROLE_STAGING`), so their safety rests on the build and publish split alone.
 
 ## Manual workflows
 
 | Workflow | Inputs | Use it to |
 | --- | --- | --- |
-| Deploy zkMoney | `target`, layer toggles, `bootstrap_*` | Deploy dev or staging end to end |
+| Deploy zkMoney | `target`, layer toggles, `bootstrap_*` | Deploy dev or staging end to end, or production code layers from `next` |
 | CD — Backend APIs | `services`, `build_only` | Build and roll staging backend images from `next` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | CD — Web Wallet | none | Republish the staging wallet |
-| Deploy Launch Campaign (AWS) | `target`, layer toggles, `dry_run` | Deploy the campaign to dev or staging |
-| Release Prod | `version`, `commit` | Cut a production release |
+| Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
 | Add OIDC aud (staging) | `aud` | Register a new OAuth client id on the staging `OidcKeyRegistry` |
 | Cleanup Expired Previews | none | Run the preview sweep now |
 
@@ -198,4 +186,3 @@ Rules that keep this safe:
 
 - No workflow checks `/health` after a deploy. Check by hand: [Operations](../../iac/docs/operations.md#check-a-tier-is-healthy).
 - `CD — App Tier IAC` and a dispatched `Deploy zkMoney` for staging can both apply `iac/zkmoney-app` at once. The second waits two minutes on the state lock, then fails. Re-run it.
-- A change to only the svc proxy Lambda code (`iac/modules/app-tier/modules/web-wallet/lambda/**`) does not trigger `CD — Web Wallet`; it ships with the next wallet publish.

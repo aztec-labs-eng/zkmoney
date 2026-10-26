@@ -2,23 +2,23 @@ import type { PaylinkWindow } from "@obsidion/core/types"
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
-import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
-import { TxHash } from "@aztec/stdlib/tx"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
-import { NO_FROM } from "@aztec/aztec.js/account"
+import { buildTransferMeta, buildTransferMetaForSend } from "../../src/services/transferMeta.js"
+import { TxHash } from "@aztec-labs/stdlib/tx"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Buffer } from "buffer"
 import { readFileSync } from "fs"
 import { resolve } from "path"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
-import type { NoirCompiledContract } from "@aztec/stdlib/noir"
-import type { ContractArtifact } from "@aztec/aztec.js/abi"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
 import { DEFAULT_CONTRACTS, hashAndTruncate } from "../../src/index.js"
 import type { ContractName, ContractService } from "../../src/index.js"
-import { ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 
 describe("PaylinkService Encryption and URL Tests", () => {
   const mockPaylinkParams = {
@@ -102,9 +102,15 @@ describe("PaylinkService Encryption and URL Tests", () => {
         instance: { address: escrow },
         depositTxHash: txHash ? TxHash.fromString(txHash) : undefined,
       } as never)
+      // The token's registration reaches the PXE and its L1 portal; this test reads events only.
+      vi.spyOn(
+        service as unknown as { registerToken: () => Promise<void> },
+        "registerToken",
+      ).mockResolvedValue()
       const result = await service.readDepositMeta({
         secret: Fr.random(),
         paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+        fallbackKeyHash: Fr.ZERO,
         classId: Fr.ZERO,
         chainId: 31337,
         rollupVersion: 1,
@@ -150,6 +156,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
     const resolved = await service.resolveLink({
       secret: Fr.random(),
       paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+      fallbackKeyHash: Fr.ZERO,
       classId: Fr.ZERO,
       chainId: 31337,
       rollupVersion: 1,
@@ -160,6 +167,48 @@ describe("PaylinkService Encryption and URL Tests", () => {
       contractAddress: noteToken,
       scopes: [escrow],
     })
+  })
+
+  it.each([
+    ["a valid tag", "river", "river"],
+    ["a tag failing the tag charset", "River Stone!", undefined],
+  ])("resolves a link's sender tag and creator with %s", async (_case, tag, expected) => {
+    const escrow = await AztecAddress.random()
+    const creator = await AztecAddress.random()
+    // The strict builder writes any ASCII tag, so the read side's own check is what drops a bad one.
+    const meta = buildTransferMeta({ memo: "lunch", senderTag: tag })
+    const service = new PaylinkService(
+      {
+        getPrivateEvents: vi
+          .fn()
+          .mockResolvedValue([{ event: { to: escrow, from: creator, meta } }]),
+      } as never,
+      null as never,
+      {} as never,
+      null as never,
+    )
+    vi.spyOn(service, "reconstructPaylinkContract").mockResolvedValue({
+      instance: { address: escrow },
+    } as never)
+    const internals = service as unknown as {
+      readEscrowNote: () => Promise<unknown>
+      registerToken: (token: AztecAddress) => Promise<void>
+    }
+    vi.spyOn(internals, "readEscrowNote").mockResolvedValue({
+      tokenAddress: await AztecAddress.random(),
+      hash: Fr.ZERO,
+    })
+    vi.spyOn(internals, "registerToken").mockResolvedValue()
+    const resolved = await service.resolveLink({
+      secret: Fr.random(),
+      paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+      classId: Fr.ZERO,
+      chainId: 31337,
+      rollupVersion: 1,
+    })
+    expect(resolved.memo).toBe("lunch")
+    expect(resolved.senderTag).toBe(expected)
+    expect(resolved.from).toBe(creator.toString())
   })
 
   describe("serverless link (generate + parse)", () => {

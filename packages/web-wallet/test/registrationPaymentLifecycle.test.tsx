@@ -1,6 +1,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { beforeEach, afterEach, expect, it, vi } from "vitest"
+import { shortL1Addr } from "../src/ui/format"
 const h = vi.hoisted(() => ({
   writeContract: vi.fn(),
   receipt: vi.fn(),
@@ -72,9 +73,16 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  const tokens = singleToken("0x00000000000000000000000000000000000000dd")
+  return mockLoadDepositFacts(importOriginal, () => tokens)
+})
 import { DepositAddressRow, DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
 import { clearWalletPrompt } from "../src/features/deposit/walletPrompt"
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
+import { CAPACITY_UNAVAILABLE } from "../src/features/limits/limitsCopy"
+import { LIMIT_USD } from "./support/publicLimit"
 
 const DAI = 10n ** 18n
 const BUCKET = {
@@ -97,6 +105,7 @@ function fundingStore() {
         rateAtomicPerSecond: DAI,
         globalLimitAtomic: 50_000n * DAI,
         availableAtomic: bucket.availableAtomic,
+        txAmountCapAtomic: 10_000n * DAI,
       }
     },
     policy: { maxHeadAgeMs: Infinity },
@@ -348,9 +357,9 @@ it("keeps an over-limit address on screen but does not offer it to copy", () => 
   act(() => root.render(<DepositAddressRow address={target.address} overLimit="public" />))
   const copy = el.querySelector<HTMLButtonElement>(".ww-send-to__copy")!
   expect(copy.disabled).toBe(true)
-  expect(copy.textContent).toContain(target.address.slice(0, 8))
+  expect(copy.textContent).toContain(shortL1Addr(target.address))
   const notice = el.querySelector("[data-testid='registration-over-limit']")?.textContent
-  expect(notice).toContain("over the $2,500 limit")
+  expect(notice).toContain(`over the ${LIMIT_USD} limit`)
 })
 it("reads the address's bucket again right before the wallet prompt", async () => {
   await pay()
@@ -368,11 +377,11 @@ it("sends nothing when that last read no longer fits, and says why", async () =>
   expect(button().disabled).toBe(false)
 })
 it("holds a new payment while capacity doesn't confirm it, with the reason beside it", async () => {
-  target.funding = { required: REQUIRED, canFund: false, reason: "Capacity could not be checked." }
+  target.funding = { required: REQUIRED, canFund: false, reason: CAPACITY_UNAVAILABLE }
   act(() => root.render(<DepositPayBlock {...target} />))
   expect(button().disabled).toBe(true)
   expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
-    "Capacity could not be checked.",
+    CAPACITY_UNAVAILABLE,
   )
   await pay()
   expect(h.writeContract).not.toHaveBeenCalled()
@@ -381,7 +390,7 @@ it("rechecks a sent payment without a capacity read, even once capacity is uncon
   h.receipt.mockRejectedValueOnce(new Error("RPC timeout"))
   await pay()
   const reads = bucket.reads
-  target.funding = { required: REQUIRED, canFund: false, reason: "Capacity could not be checked." }
+  target.funding = { required: REQUIRED, canFund: false, reason: CAPACITY_UNAVAILABLE }
   act(() => root.render(<DepositPayBlock {...target} />))
   expect(button().disabled).toBe(false)
   await pay()

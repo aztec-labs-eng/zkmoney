@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TRANSFER_META_LEN, emptyTransferMeta } from "@obsidion/core/constants"
 import {
   buildTransferMeta,
@@ -39,6 +39,21 @@ const ascii = (s: string): number[] => [...Buffer.from(s, "ascii")]
 describe("transferMeta", () => {
   it("pins the guaranteed memo budget", () => {
     expect(TRANSFER_MEMO_MAX_BYTES).toBe(111)
+  })
+
+  it("decodes a memo without direction overrides or stacked marks", () => {
+    expect(
+      decodeTransferMeta(
+        buildTransferMeta({
+          memo:
+            "ko " +
+            String.fromCharCode(0x202e) +
+            "olleh" +
+            "q" +
+            String.fromCharCode(0x301, 0x302, 0x303, 0x304, 0x305),
+        }),
+      ).memo,
+    ).toBe("ko olleh" + "q" + String.fromCharCode(0x301, 0x302, 0x303))
   })
 
   it("round-trips every subset of requestId, tags and memo, from Fr[] and bigint[]", () => {

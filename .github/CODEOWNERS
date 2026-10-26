@@ -32,7 +32,6 @@
 /packages/desktop-download-web/ @just-mitch
 /packages/e2e-harness/ @randyquaye
 /packages/front-core/ @porco-rosso-j @Cheetah0x
-/packages/launch-campaign-web/ @michaelelliot @madztheo
 /packages/metrics-policy/ @madztheo @randyquaye
 /packages/passkey-web/ @porco-rosso-j @madztheo
 /packages/proving-progress/ @porco-rosso-j

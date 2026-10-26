@@ -79,6 +79,11 @@ variable "origin_verify_enabled" {
   type        = bool
 }
 
+variable "waf_enabled" {
+  type    = bool
+  default = true
+}
+
 variable "waf_description" {
   description = "CloudFront WAF ACL description. Per-root only because the live tiers already carry different strings and WAFv2 updates on description change; unify at will. No parentheses — WAFv2 validates description against a charset that excludes them."
   type        = string
@@ -95,13 +100,6 @@ variable "backend_waf_rate_limit_per_5min" {
   description = "Approximate per-IP request ceiling over 300 seconds, shared by account-service and zkmoney-api."
   type        = number
   default     = 5000
-  nullable    = false
-}
-
-variable "backend_forwarded_viewer_proxy_ips" {
-  description = "Public IPv4 addresses of trusted server-side proxies that send x-obsidion-viewer-ip."
-  type        = list(string)
-  default     = []
   nullable    = false
 }
 
@@ -184,6 +182,11 @@ variable "account_service_test_mode" {
   }
 }
 
+variable "account_service_memory" {
+  type    = number
+  default = 2048
+}
+
 variable "account_service_cpu" {
   description = "Fargate CPU units for account-service."
   type        = number
@@ -192,9 +195,10 @@ variable "account_service_cpu" {
 variable "account_service_autoscale" {
   description = "Replica bounds and CPU target for account-service."
   type = object({
-    min        = number
-    max        = number
-    target_cpu = number
+    min                = number
+    max                = number
+    target_cpu         = number
+    cpu_policy_enabled = optional(bool, true)
   })
 }
 
@@ -277,6 +281,16 @@ variable "web_wallet_basic_auth_required" {
   type        = bool
   default     = true
   nullable    = false
+}
+
+variable "web_wallet_android_apps" {
+  description = "Android apps that may use the tier's wallet passkeys. Non-empty, the zone apex (the passkey RP ID) is published on the wallet distribution and serves their /.well-known/assetlinks.json. Not for prod, whose apex is the site and whose RP is auth.zk.money."
+  type = list(object({
+    package_name             = string
+    sha256_cert_fingerprints = list(string)
+  }))
+  default  = []
+  nullable = false
 }
 
 variable "web_wallet_waf_count_mode" {
@@ -363,12 +377,6 @@ variable "edge_observability_notification_topic_arn" {
 
 variable "web_wallet_prod_preview_zone" {
   description = "Delegated zone for prod-backed wallet previews hosted by this tier (e.g. `preview.zk.money`): a second preview host with its own bucket, distribution, wildcard certificate and KVS, whose /svc/* is this tier's svc-proxy. Null = none."
-  type        = string
-  default     = null
-}
-
-variable "web_wallet_prod_preview_campaign_api_domain" {
-  description = "Hostname of the prod campaign API (e.g. `api.launch.zk.money`), the /api/* origin for the prod-backed campaign previews (launch-pr-<n>) on the prod-preview host. Required with web_wallet_prod_preview_zone."
   type        = string
   default     = null
 }

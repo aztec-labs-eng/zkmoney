@@ -1,3 +1,4 @@
+import type { Address } from "viem"
 import type { SavingsMove } from "../../../oxide/savingsMoves"
 import type { SavingsMoveStorage } from "./SavingsMoveStorage"
 
@@ -16,23 +17,30 @@ export interface SavingsPosition {
   /** Yearly yield from Sky's savings rate; absent where the vault publishes none. */
   apy?: number
   readAt: number
+  /** When the balance store last wrote the shares, ms; a claim counts as on its way until then. */
+  sharesReadAt?: number
 }
+
+/** The vault's side of a position: what a share redeems for and the rate, read on L1. */
+export type SavingsPrice = Pick<SavingsPosition, "sharePrice" | "apy" | "readAt">
 
 /** What a move costs and leaves, priced on L1 before the burn. Base units throughout. */
 export interface SavingsQuote {
   direction: SavingsDirection
   /** What the source burns: DAI moving in, sUSDS shares moving out. */
   amount: bigint
+  /** The L1 token every other figure is in: DAI, which both releases pay out. */
+  unit: Address
   /** The DAI value of `amount`. */
   value: bigint
+  /** The DAI the source's withdrawal executor takes from the burn: Main's fee moving in, none moving out. */
+  withdrawalFee: bigint
+  /** Who receives `withdrawalFee`. */
+  feeBeneficiary?: Address
   /** The DAI the release pays the relayer. */
   releaseTip: bigint
-  /** The source portal's cut, in the source token. */
-  sourceCut: bigint
   /** The DAI the escrow pays whoever runs it. */
   escrowTip: bigint
-  /** The destination portal's cut on the escrow's deposit, in DAI. */
-  arrivalCut: bigint
   /** DAI the release leaves at the escrow. */
   escrowFunding: bigint
   /** DAI that lands, or the DAI value of the shares that do. */
@@ -49,16 +57,20 @@ export interface SavingsMoveRecord extends SavingsMove {
   /** The quote's DAI value and what it said would land; absent on a move adopted from a rescan. */
   value?: string
   net?: string
-  /** What a move adopted from a rescan should land, priced from its burn: it has no quote. */
-  expectedNet?: string
   /** What the last settle pass found, for a row to show while the move is pending. */
   lastCheck?: { at: number; message: string }
+  /** Carried from a retired rollup's database, where the record ended. */
+  retired?: true
 }
 
 /** What a front composes over its deployments; `useSavings` reads it. */
 export interface SavingsSource {
+  /** L1 asset whose shares the vault prices. */
+  assetAddress?: string
   moves: SavingsMoveStorage
-  read(): Promise<SavingsPosition>
+  /** Where the wallet's sync writes the shares held: Main's balance store, under the Savings token. */
+  balance: { scope: string; tokenAddress: string }
+  readPrice(): Promise<SavingsPrice>
   quote(direction: SavingsDirection, amount: bigint): Promise<SavingsQuote>
   /** Burns into a Sky escrow and records the move. The relayer runs the rest; `settle` claims it. */
   move(

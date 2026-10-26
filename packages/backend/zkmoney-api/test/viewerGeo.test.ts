@@ -9,7 +9,7 @@ import { createErrorReportsRouter } from "../src/routes/errorReports.js"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
-  HANDOFF_EVENT_PROPS,
+  ONBOARDING_EVENT_PROPS,
   VIEWER_GEO_HEADER,
   VIEWER_GEO_PROPS,
   WALLET_USAGE_EVENTS,
@@ -121,7 +121,7 @@ describe("eligible events", () => {
       "campaign_landing_view",
       "campaign_wallet_handoff",
       "campaign_reserved",
-      ...HANDOFF_EVENT_PROPS.keys(),
+      ...ONBOARDING_EVENT_PROPS.keys(),
     ]) {
       expect(WALLET_USAGE_EVENTS.has(event), event).toBe(false)
     }
@@ -171,6 +171,23 @@ describe("POST /events with the proxy's geography header", () => {
     })
   })
 
+  it("gives the backup passkey events geography, and keeps their id out of the export", async () => {
+    for (const event of ["backup_passkey_add", "backup_passkey_sign_in"]) {
+      query.mockClear()
+      const props = {
+        outcome: "succeeded",
+        provider: "other",
+        aaguid: "11111111-2222-3333-4444-555555555555",
+      }
+      await post({ event, ...wallet, props }, "US-CA")
+      expect(stored()).toEqual({ ...props, ...US_CA })
+    }
+    for (const sent of await exported()) {
+      expect(sent.properties).toMatchObject({ outcome: "succeeded", provider: "other", ...US_CA })
+      expect(sent.properties).not.toHaveProperty("aaguid")
+    }
+  })
+
   it("stores a country alone, and nothing without a valid header", async () => {
     await post({ event: "pxe_boot_completed", ...wallet }, "GB")
     expect(geoOf(stored())).toEqual({ geo_country: "GB" })
@@ -187,10 +204,10 @@ describe("POST /events with the proxy's geography header", () => {
 
   it("replaces geography a client put in its props, and drops it without a header", async () => {
     const forged = { geo_country: "FR", geo_region: "FR-IDF", viewport: "lg" }
-    await post({ event: "wallet_entered", ...wallet, props: forged }, "US-CA")
+    await post({ event: "deposit_swept", ...wallet, props: forged }, "US-CA")
     expect(stored()).toEqual({ viewport: "lg", ...US_CA })
     query.mockClear()
-    await post({ event: "wallet_entered", ...wallet, props: forged })
+    await post({ event: "deposit_swept", ...wallet, props: forged })
     expect(stored()).toEqual({ viewport: "lg" })
     const sent = await exported()
     expect(sent.map((e) => geoOf(e.properties))).toEqual([US_CA, {}])
@@ -264,7 +281,7 @@ describe("POST /events with the proxy's geography header", () => {
     expect(stored()).toEqual({ path: "/claim" })
   })
 
-  it.each([...HANDOFF_EVENT_PROPS.keys()])(
+  it.each([...ONBOARDING_EVENT_PROPS.keys()])(
     "stores %s at the hour with no geography, whatever the envelope",
     async (event) => {
       await post({ event, ...wallet, props: { geo_country: "FR" } }, "US-CA")

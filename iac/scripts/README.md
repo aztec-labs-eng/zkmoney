@@ -21,7 +21,7 @@ Operator scripts for the jobs Terraform does not do: running Terraform per tier,
 ## tf.sh
 
 ```text
-iac/scripts/tf.sh <dev|staging|prod> <launch-campaign|zkmoney-app> <terraform args...>
+iac/scripts/tf.sh <dev|staging|prod> <zkmoney-app> <terraform args...>
 ```
 
 - Picks the state bucket and key, and passes them on `init`.
@@ -33,7 +33,6 @@ iac/scripts/tf.sh <dev|staging|prod> <launch-campaign|zkmoney-app> <terraform ar
 ```sh
 iac/scripts/tf.sh staging zkmoney-app init
 iac/scripts/tf.sh staging zkmoney-app plan
-iac/scripts/tf.sh prod launch-campaign output -raw site_url
 iac/scripts/tf.sh dev zkmoney-app state list
 ```
 

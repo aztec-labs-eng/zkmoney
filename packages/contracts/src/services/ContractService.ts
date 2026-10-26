@@ -1,20 +1,20 @@
 import { resolveInstanceArtifact } from "./classArtifactCatalog.js"
 //purpose of this class is to get all of the artifacts when they are needed within the app.
 
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { ContractBase, Contract } from "@aztec/aztec.js/contracts"
-import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { ContractBase, Contract } from "@aztec-labs/aztec.js/contracts"
+import { BaseWallet } from "@aztec-labs/wallet-sdk/base-wallet"
 import {
   CompleteAddress,
   computePartialAddress,
   getContractClassFromArtifact,
   ContractInstanceWithAddress,
   ContractInstancePreimageWithAddress,
-} from "@aztec/stdlib/contract"
-import { deriveKeys } from "@aztec/stdlib/keys"
-import { ContractArtifact } from "@aztec/stdlib/abi"
+} from "@aztec-labs/stdlib/contract"
+import { deriveKeys } from "@aztec-labs/stdlib/keys"
+import { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
 import type {
   ContractServiceConfig,
@@ -29,7 +29,7 @@ import type {
 import { pinnedEntryPolicy, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient } from "./OxideEnvRegistryClient.js"
-import type { PXE } from "@aztec/pxe/client/lazy"
+import type { PXE } from "@aztec-labs/pxe/client/lazy"
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object") Object.values(value).forEach(deepFreeze)
@@ -53,12 +53,31 @@ function cloneMeta(contract: string, meta: Record<string, unknown>): Record<stri
  */
 export class OxideTupleUnresolvedError extends Error {}
 
+/** Where an address-anchored lookup reads the instance: a wallet on another rollup passes its own. */
+export interface ContractChain {
+  node: AztecNode
+  pxe?: PXE
+}
+
+/** A class id per artifact object: hashing a class takes tens of ms, and a link read asks repeatedly. */
+const classIds = new WeakMap<ContractArtifact, Promise<string>>()
+function classIdOf(artifact: ContractArtifact): Promise<string> {
+  let id = classIds.get(artifact)
+  if (!id) {
+    id = getContractClassFromArtifact(artifact).then((contractClass) => contractClass.id.toString())
+    classIds.set(artifact, id)
+    id.catch(() => classIds.delete(artifact))
+  }
+  return id
+}
+
 /**
  * Simplified service for managing contract artifacts and instances
  */
 export class ContractService {
   /** Test-injected artifact substitutions (overrideArtifact); consulted on every resolution path. */
   private artifactOverrides = new Map<ContractName, ContractArtifact>()
+  private knownClassIds = new Map<ContractName, Promise<string[]>>()
   private node: AztecNode
   private pxe: PXE
   private network: Network
@@ -78,8 +97,8 @@ export class ContractService {
   private oxideClient: OxideEnvRegistryClient | null = null
   // Singleton instance
   private static instance: ContractService | null = null
-  /** One registration per account at a time: a second caller for the same address awaits the first. */
-  private readonly accountRegistrations = new Map<string, Promise<void>>()
+  /** One registration per account and PXE at a time: a second caller awaits the first. */
+  private readonly accountRegistrations = new WeakMap<PXE, Map<string, Promise<void>>>()
 
   /**
    * Get or create the singleton instance.
@@ -137,20 +156,6 @@ export class ContractService {
   public static resetInstance(): void {
     ContractService.instance?.oxideClient?.dispose()
     ContractService.instance = null
-  }
-
-  /**
-   * Adopt an externally-built instance as the singleton. The generation seam:
-   * on a v4-canonical device the platform builds the v4 ContractService (from
-   * the frozen v4 sdk, with v4 artifacts + node/PXE) and installs it here, so
-   * every `getInstance()` caller in the current stack — TokenService /
-   * ServiceBase registration, useAsset, etc. — operates on v4 data instead of
-   * loading v5 artifacts against a v4 node (which fails the bb VK size check).
-   * Idempotent-ish: a later `getInstance(...)` with args won't recreate while
-   * this is set.
-   */
-  public static adoptInstance(instance: ContractService): void {
-    ContractService.instance = instance
   }
 
   private constructor(
@@ -502,9 +507,10 @@ export class ContractService {
 
   private async getContractInstanceFromPXE(
     address: AztecAddress,
+    pxe: PXE = this.pxe,
   ): Promise<ContractInstancePreimageWithAddress | undefined> {
     try {
-      const contractInstance = await this.pxe.getContractInstance(address)
+      const contractInstance = await pxe.getContractInstance(address)
       if (contractInstance) {
         return contractInstance
       }
@@ -516,9 +522,10 @@ export class ContractService {
 
   private async getContractInstanceFromNode(
     address: AztecAddress,
+    node: AztecNode = this.node,
   ): Promise<ContractInstanceWithAddress | undefined> {
     try {
-      const contractInstance = await this.node.getContract(address)
+      const contractInstance = await node.getContract(address)
       if (contractInstance) {
         return contractInstance
       }
@@ -534,11 +541,14 @@ export class ContractService {
    * upgrades; a privately deployed instance (a user account) exists only in the PXE, which
    * stores the original class — the wallet never upgrades those.
    */
-  private async instanceClassId(address: AztecAddress): Promise<string | undefined> {
-    const published = await this.getContractInstanceFromNode(address)
+  private async instanceClassId(
+    address: AztecAddress,
+    chain: ContractChain,
+  ): Promise<string | undefined> {
+    const published = await this.getContractInstanceFromNode(address, chain.node)
     if (published) return published.currentContractClassId.toString()
-    if (!this.pxe) return undefined
-    const local = await this.getContractInstanceFromPXE(address)
+    if (!chain.pxe) return undefined
+    const local = await this.getContractInstanceFromPXE(address, chain.pxe)
     return local?.originalContractClassId.toString()
   }
 
@@ -550,12 +560,13 @@ export class ContractService {
    */
   private async tryGetArtifactFromPXE(
     address: AztecAddress,
+    pxe: PXE | undefined = this.pxe,
   ): Promise<ContractArtifact | undefined> {
     // No PXE reads as "PXE does not know the instance".
-    if (!this.pxe) return undefined
-    const contractInstance = await this.getContractInstanceFromPXE(address)
+    if (!pxe) return undefined
+    const contractInstance = await this.getContractInstanceFromPXE(address, pxe)
     if (!contractInstance) return undefined
-    return this.pxe.getContractArtifact(contractInstance.originalContractClassId)
+    return pxe.getContractArtifact(contractInstance.originalContractClassId)
   }
 
   /**
@@ -567,8 +578,10 @@ export class ContractService {
   private async fetchArtifact(options: {
     contractName?: ContractName
     address?: AztecAddress
+    chain?: ContractChain
   }): Promise<ContractArtifact> {
     const { contractName, address } = options
+    const chain = options.chain ?? { node: this.node, pxe: this.pxe }
 
     // 1. Try to resolve contract name from address (if not provided)
     let resolvedName = contractName
@@ -593,28 +606,27 @@ export class ContractService {
     // 3. An explicit address asks for the INSTANCE's artifact, so the PXE probe outranks the
     //    bundle — mid-transition the bundle is already the incoming class.
     if (address && !this.options.resolveClassArtifact) {
-      const pxeArtifact = await this.tryGetArtifactFromPXE(address)
+      const pxeArtifact = await this.tryGetArtifactFromPXE(address, chain.pxe)
       if (pxeArtifact) return pxeArtifact
     }
 
     if (this.options.resolveClassArtifact) {
-      const instanceClassId = address ? await this.instanceClassId(address) : undefined
+      const instanceClassId = address ? await this.instanceClassId(address, chain) : undefined
       if (address && !instanceClassId) throw new Error("Historical contract instance is missing")
       const classId =
         instanceClassId ??
         (resolvedName ? this.config?.contracts[resolvedName]?.classId : undefined)
       if (!classId) throw new Error("Historical artifact lookup requires a pinned contract class")
       if (address) {
-        const cached = await this.tryGetArtifactFromPXE(address)
-        if (cached && (await getContractClassFromArtifact(cached)).id.toString() === classId)
-          return cached
+        const cached = await this.tryGetArtifactFromPXE(address, chain.pxe)
+        if (cached && (await classIdOf(cached)) === classId) return cached
       }
       return this.artifactForClass(classId, resolvedName)
     }
 
     // 4. The bundled artifact, which every name resolves against — throws when none is bundled.
     if (resolvedName) {
-      return getHardcodedArtifact(resolvedName, this.options)
+      return getHardcodedArtifact(resolvedName)
     }
 
     throw new Error(
@@ -634,16 +646,53 @@ export class ContractService {
     contractName?: ContractName,
   ): Promise<ContractArtifact> {
     if (contractName) {
-      const bundled = await getHardcodedArtifact(contractName, this.options)
-      if ((await getContractClassFromArtifact(bundled)).id.toString() === classId) return bundled
+      const override = this.artifactOverrides.get(contractName)
+      if (override && (await classIdOf(override)) === classId) return override
+      const bundled = await getHardcodedArtifact(contractName)
+      if ((await classIdOf(bundled)) === classId) return bundled
     }
     if (!this.options.resolveClassArtifact) {
       throw new Error(`No artifact for contract class ${classId}`)
     }
     const artifact = await this.options.resolveClassArtifact(classId)
-    if ((await getContractClassFromArtifact(artifact)).id.toString() !== classId)
+    if ((await classIdOf(artifact)) !== classId)
       throw new Error(`Historical artifact differs from class ${classId}`)
     return artifact
+  }
+
+  /** {@link artifactForClass}, for an instance this service holds nothing for, such as a paylink escrow. */
+  public getArtifactForClass(
+    classId: string,
+    contractName: ContractName,
+  ): Promise<ContractArtifact> {
+    return this.artifactForClass(classId, contractName)
+  }
+
+  /**
+   * Every class `contractName` has had here, lowercased: the bundled class, the configured one, and
+   * each class the reviewed artifact manifest holds under the artifact's name. Addresses that differ
+   * only by class, like paylink escrows, need all of them.
+   */
+  public getKnownClassIds(contractName: ContractName): Promise<string[]> {
+    let known = this.knownClassIds.get(contractName)
+    if (!known) {
+      known = this.listKnownClassIds(contractName)
+      this.knownClassIds.set(contractName, known)
+      known.catch(() => this.knownClassIds.delete(contractName))
+    }
+    return known
+  }
+
+  private async listKnownClassIds(contractName: ContractName): Promise<string[]> {
+    const override = this.artifactOverrides.get(contractName)
+    const bundled = await getHardcodedArtifact(contractName)
+    const ids = [
+      ...(override ? [await classIdOf(override)] : []),
+      await classIdOf(bundled),
+      this.config?.contracts[contractName]?.classId,
+      ...((await this.options.listClassIds?.(bundled.name)) ?? []),
+    ]
+    return [...new Set(ids.filter((id): id is string => !!id).map((id) => id.toLowerCase()))]
   }
 
   /**
@@ -660,9 +709,10 @@ export class ContractService {
   public async getArtifactForContract(
     contract: ContractName,
     knownAddress?: AztecAddress,
+    chain?: ContractChain,
   ): Promise<ContractArtifact> {
     if (knownAddress) {
-      return this.fetchArtifact({ contractName: contract, address: knownAddress })
+      return this.fetchArtifact({ contractName: contract, address: knownAddress, chain })
     }
 
     // Check if already cached
@@ -688,6 +738,7 @@ export class ContractService {
    */
   public overrideArtifact(contract: ContractName, artifact: ContractArtifact): void {
     this.artifactOverrides.set(contract, artifact)
+    this.knownClassIds.delete(contract)
     this.storage.setArtifactCache(contract, Promise.resolve(artifact))
   }
 
@@ -749,35 +800,38 @@ export class ContractService {
     }
   }
 
-  /**
-   * Register a user account contract
-   */
+  /** Register a user account contract in `pxe`, the PXE of the wallet that runs the account. */
   public registerUserAccount(
     instance: ContractInstanceWithAddress,
     secretKey: Fr,
-    contractName?: ContractName,
+    contractName: ContractName | undefined,
+    pxe: PXE,
   ): Promise<void> {
+    let registrations = this.accountRegistrations.get(pxe)
+    if (!registrations) this.accountRegistrations.set(pxe, (registrations = new Map()))
+    const pending = registrations
     const key = instance.address.toString()
-    const inFlight = this.accountRegistrations.get(key)
+    const inFlight = pending.get(key)
     if (inFlight) return inFlight
-    const run = this.doRegisterUserAccount(instance, secretKey, contractName).finally(() => {
-      if (this.accountRegistrations.get(key) === run) this.accountRegistrations.delete(key)
+    const run = this.doRegisterUserAccount(instance, secretKey, contractName, pxe).finally(() => {
+      if (pending.get(key) === run) pending.delete(key)
     })
-    this.accountRegistrations.set(key, run)
+    pending.set(key, run)
     return run
   }
 
   private async doRegisterUserAccount(
     instance: ContractInstanceWithAddress,
     secretKey: Fr,
-    contractName?: ContractName,
+    contractName: ContractName | undefined,
+    pxe: PXE,
   ): Promise<void> {
     console.log("registerUserAccount...")
     try {
       const address = instance.address
 
       // Check if contract instance is already registered in PXE
-      const existingInstance = await this.getContractInstanceFromPXE(address)
+      const existingInstance = await pxe.getContractInstance(address)
 
       if (!existingInstance) {
         // The instance in hand is the anchor. A user account is deployed privately, so the node
@@ -787,7 +841,7 @@ export class ContractService {
           contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
         )
 
-        await registerContractInPXE(this.pxe, instance, artifact)
+        await registerContractInPXE(pxe, instance, artifact)
 
         console.log(
           `Successfully registered obsidion account contract at ${address
@@ -796,7 +850,7 @@ export class ContractService {
         )
       }
 
-      const registeredAccounts = await this.pxe.getRegisteredAccounts()
+      const registeredAccounts = await pxe.getRegisteredAccounts()
       if (!registeredAccounts.some((acc: CompleteAddress) => acc.address.equals(address))) {
         // Register the account with the private key
         const partialAddress = await computePartialAddress(instance)
@@ -812,7 +866,7 @@ export class ContractService {
         }
 
         const keys = await deriveKeys(secretKey)
-        await this.pxe.registerAccount(
+        await pxe.registerAccount(
           {
             masterNullifierHidingSecretKey: keys.masterNullifierHidingSecretKey,
             masterIncomingViewingSecretKey: keys.masterIncomingViewingSecretKey,

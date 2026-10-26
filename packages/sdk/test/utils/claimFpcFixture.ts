@@ -4,33 +4,35 @@
  * OxideAccountFactory shapes) plus deploy-and-fund of the FPC itself.
  */
 
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { Fr } from "@aztec/aztec.js/fields"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { createEthereumChain } from "@aztec/ethereum/chain"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
-import { InboxAbi } from "@aztec/l1-artifacts/InboxAbi"
-import { computeSecretHash } from "@aztec/stdlib/hash"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { computeSaltedInitializationHash, type ContractInstance } from "@aztec/stdlib/contract"
-import { createLogger } from "@aztec/foundation/log"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
+import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { createEthereumChain } from "@aztec-labs/ethereum/chain"
+import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
+import { FunctionSelector, loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { InboxAbi } from "@aztec-foundation/l1-artifacts/InboxAbi"
+import { computeSecretHash } from "@aztec-labs/stdlib/hash"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { computeSaltedInitializationHash, type ContractInstance } from "@aztec-labs/stdlib/contract"
+import { createLogger } from "@aztec-labs/foundation/log"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   concatHex,
   domainSeparator,
   encodeAbiParameters,
   keccak256,
+  parseEventLogs,
   toBytes,
   toHex,
   type Hex,
 } from "viem"
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
+import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForBridgeMessage } from "./helper.js"
 import { claimFpcPasswordHash } from "../../src/feePaymentMethod/claimFpcRefuel.js"
@@ -58,6 +60,7 @@ import {
   padClaimFpcRails,
   railByName,
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
+import { bootstrapKeyProof } from "../../src/feePaymentMethod/bootstrapKeyWitness.js"
 import {
   REGISTRATION_MESSAGE_SECRET,
   nameOwnershipMessageContent,
@@ -129,20 +132,25 @@ export function makeTestRegistrant(nameHash?: Uint8Array): TestRegistrant {
 }
 
 /**
- * The registration gate's witness: the message's public witnesses plus the registrant's binding
- * over `user`. `signBindingWith` swaps in another key's signature while keeping the registrant's
- * pubkey, which is how a test reaches the binding assert instead of failing on the message.
+ * The registration gate's witness: the registrant's key proof plus the message's leaf index.
+ * `proveWith` swaps in another key's witness while keeping the registrant's pubkey, which is how a
+ * test reaches the key assert instead of failing on the message.
  */
-export async function registrationGate(
-  user: AztecAddress,
+export function registrationGate(
   registrant: TestRegistrant,
-  message: { leafIndex: bigint; secret?: Fr },
-  opts?: { signBindingWith?: Hex },
-): Promise<ClaimFpcGateWitness> {
+  message: { leafIndex: bigint },
+  opts?: { proveWith?: Hex },
+): ClaimFpcGateWitness {
+  const proof = bootstrapKeyProof(BigInt(registrant.bootstrapPk))
+  const keyWitness = opts?.proveWith
+    ? bootstrapKeyProof(BigInt(opts.proveWith)).keyWitness
+    : proof.keyWitness
   return {
     kind: "registration",
-    ...(await bindingFor(user, registrant, opts?.signBindingWith)),
-    secret: message.secret ?? REGISTRATION_MESSAGE_SECRET,
+    nameHash: registrant.nameHash,
+    bootstrapPubKeyX: proof.bootstrapPubKeyX,
+    bootstrapPubKeyY: proof.bootstrapPubKeyY,
+    keyWitness,
     leafIndex: new Fr(message.leafIndex),
   }
 }
@@ -173,11 +181,11 @@ export async function sendRegistrationMessage(
   l1: ReturnType<typeof testL1Client>,
   inbox: Hex,
   fpc: AztecAddress,
-  registrant: Pick<TestRegistrant, "oxideAccount" | "nameHash">,
+  registrant: Pick<TestRegistrant, "bootstrapPk" | "nameHash">,
   opts: { rollupVersion: number; secret?: Fr },
 ): Promise<{ leafIndex: bigint; messageHash: Fr }> {
   const content = nameOwnershipMessageContent(
-    EthAddress.fromString(registrant.oxideAccount),
+    EthAddress.fromString(privateKeyToAccount(registrant.bootstrapPk).address),
     Buffer.from(registrant.nameHash),
   )
   const secretHash = await computeSecretHash(opts.secret ?? REGISTRATION_MESSAGE_SECRET)
@@ -186,13 +194,6 @@ export async function sendRegistrationMessage(
     content.toString() as Hex,
     secretHash.toString() as Hex,
   ] as const
-  const { result } = await l1.simulateContract({
-    address: inbox,
-    abi: InboxAbi,
-    functionName: "sendL2Message",
-    args,
-    account: l1.account!,
-  })
   const txHash = await l1.writeContract({
     address: inbox,
     abi: InboxAbi,
@@ -201,8 +202,15 @@ export async function sendRegistrationMessage(
     account: l1.account!,
     chain: l1.chain,
   })
-  await l1.waitForTransactionReceipt({ hash: txHash })
-  return { messageHash: Fr.fromHexString(result[0]), leafIndex: result[1] }
+  const receipt = await l1.waitForTransactionReceipt({ hash: txHash })
+  // Read the leaf from the receipt: a message or checkpoint landing first changes its index and hash.
+  const [sent] = parseEventLogs({
+    abi: InboxAbi,
+    logs: receipt.logs.filter((log) => log.address.toLowerCase() === inbox.toLowerCase()),
+    eventName: "MessageSent",
+  })
+  if (!sent) throw new Error(`Inbox MessageSent missing from L1 tx ${txHash}`)
+  return { messageHash: Fr.fromHexString(sent.args.hash), leafIndex: sent.args.message.index }
 }
 
 /** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
@@ -263,7 +271,7 @@ function sigToRS(sig: Hex): Uint8Array {
 }
 
 /**
- * What both gates rest on: the registrant's bootstrap pubkey, and its signature over
+ * What the NameClaim gate rests on: the registrant's bootstrap pubkey, and its signature over
  * keccak("OBSIDION_L2_BINDING_V1" || l2_address_be32) — signed raw, so the digest is the message.
  */
 async function bindingFor(
@@ -298,16 +306,19 @@ export async function makeNameClaimWitness(
   user: AztecAddress,
   nameHash: Uint8Array,
   bootstrapPk: Hex,
+  deployed?: { nameRegistry: Hex; accountFactory: Hex; domainOwnerKey: Hex },
 ): Promise<{ witness: NameClaimWitness; identity: SyntheticOxideIdentity }> {
-  const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
+  const domainOwner = privateKeyToAccount(deployed?.domainOwnerKey ?? DOMAIN_OWNER_PK)
   const bootstrap = privateKeyToAccount(bootstrapPk)
-  const oxideAccount = predictOxideAccount(bootstrap.address)
+  const oxideAccount = deployed
+    ? predictAccountAddressLocally(deployed.accountFactory, bootstrap.address)
+    : predictOxideAccount(bootstrap.address)
 
   const nonce = Fr.random().toBuffer()
   const deadlineValue = BigInt(Math.floor(Date.now() / 1000) + 3600)
   const deadline = toBytes(toHex(deadlineValue, { size: 32 }))
 
-  const claimSig = await domainOwner.signTypedData({
+  const claimData = {
     domain: {
       name: "Oxide AccountRegistry",
       version: "1",
@@ -329,7 +340,19 @@ export async function makeNameClaimWitness(
       nonce: BigInt(toHex(nonce)),
       deadline: deadlineValue,
     },
-  })
+  } as const
+  const claimSig = await domainOwner.signTypedData(
+    deployed
+      ? buildNameClaimTypedData({
+          chainId: L1_CHAIN,
+          nameRegistry: deployed.nameRegistry,
+          nameHash: toHex(nameHash),
+          userAddress: oxideAccount,
+          nonce: BigInt(toHex(nonce)),
+          deadline: deadlineValue,
+        })
+      : claimData,
+  )
 
   const [dX, dY] = pubkeyXY(domainOwner)
   const [bX, bY] = pubkeyXY(bootstrap)
@@ -387,13 +410,35 @@ export async function makeTestClaimFpcConfig(
     claimSecret?: Fr
     /** The only L1 sender a registration gate accepts; defaults to `testNamePortalAccount()`. */
     namePortalAddress?: Hex
+    deployedIdentity?: {
+      nameRegistry: Hex
+      accountFactory: Hex
+      accountImplementation: Hex
+      domainOwnerKey: Hex
+    }
   },
 ): Promise<TestClaimFpcConfig> {
-  const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
+  const identity = opts?.deployedIdentity
+  const domainOwner = privateKeyToAccount(identity?.domainOwnerKey ?? DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
   const [xHi, xLo] = bytes32ToFieldPair(ownerX)
   const [yHi, yLo] = bytes32ToFieldPair(ownerY)
-  const [hi, lo] = bytes32ToFieldPair(registryDomainSeparator())
+  const [hi, lo] = bytes32ToFieldPair(
+    identity
+      ? toBytes(
+          domainSeparator({
+            domain: buildNameClaimTypedData({
+              chainId: L1_CHAIN,
+              nameRegistry: identity.nameRegistry,
+              nameHash: `0x${"00".repeat(32)}`,
+              userAddress: identity.accountFactory,
+              nonce: 0n,
+              deadline: 0n,
+            }).domain,
+          }),
+        )
+      : registryDomainSeparator(),
+  )
   const artifact = await getClaimFPCArtifact()
 
   const rails: ClaimFpcRailPolicy[] = []
@@ -416,8 +461,10 @@ export async function makeTestClaimFpcConfig(
     domain_owner_pub_key_y_lo: yLo,
     registry_domain_separator_hi: hi,
     registry_domain_separator_lo: lo,
-    factory_address: new Fr(BigInt(FACTORY_ADDRESS)),
-    implementation_address: new Fr(BigInt(IMPLEMENTATION_ADDRESS)),
+    factory_address: new Fr(BigInt(identity?.accountFactory ?? FACTORY_ADDRESS)),
+    implementation_address: new Fr(
+      BigInt(identity?.accountImplementation ?? IMPLEMENTATION_ADDRESS),
+    ),
     // An EOA: this sender has to be able to put a real message in the Inbox.
     name_portal_address: new Fr(BigInt(opts?.namePortalAddress ?? testNamePortalAccount().address)),
     max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
@@ -535,20 +582,13 @@ export async function setupClaimFPC(
       params: [hdAccount.address, `0x${(10n ** 20n).toString(16)}`],
     } as never)
   const portalManager = await L1FeeJuicePortalManager.new(node, l1Client, createLogger("FeeJuice"))
-  const feeJuiceContract = FeeJuiceContract.at(
-    (await node.getProtocolContractAddresses()).feeJuice,
-    wallet,
-  )
+  const feeJuiceContract = FeeJuiceContract.withWallet(wallet)
   const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
   // Sandbox mines only on txs, so a fixed empty-tx count races the inbox lag —
   // this helper keeps nudging blocks until the message is ready.
-  await waitForBridgeMessage(
-    node,
-    wallet,
-    deployerAccount,
-    Fr.fromHexString(bridgeResult.messageHash),
-    { timeoutSeconds: 120 },
-  )
+  await waitForBridgeMessage(node, Fr.fromHexString(bridgeResult.messageHash), {
+    timeoutSeconds: 120,
+  })
   await feeJuiceContract.methods
     .claim(
       fpcAddress,

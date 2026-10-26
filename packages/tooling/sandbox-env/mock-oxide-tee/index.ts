@@ -1,4 +1,4 @@
-import { BackendType, Barretenberg } from "@aztec/bb.js"
+import { BackendType, Barretenberg } from "@aztec-foundation/bb.js"
 import { startEnclave } from "@oxide/tee-enclave/start.js"
 
 function requireEnv(name: string): string {

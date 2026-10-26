@@ -13,19 +13,33 @@ import { readPortalChainIdentity } from "@obsidion/sdk"
 import { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "@obsidion/core/oxide"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { ReactNode } from "react"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from "react"
+import { useLocation } from "react-router-dom"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
+import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
+import { createExternalState } from "../lib/externalState"
+import { provingDevice } from "../lib/provingDevice"
+import { barretenbergWasm } from "../platform/bbWasmPath"
 import { isActiveTab } from "../platform/storage/activeTab"
 import { reloadPage } from "../platform/storage/walletStorage"
 
-type BootStatus = "booting" | "ready" | "error"
+/** `idle`: the boot waits for a screen that needs it (`bootWaitsForDemand`). */
+type BootStatus = "idle" | "booting" | "ready" | "error"
 
 export type BootErrorKind =
   | "mismatch"
@@ -50,11 +64,14 @@ interface PxeBootState {
   bootError?: BootError
   /** Retry a failed boot, by reloading the page. */
   retryBoot: () => void
+  /** Start an idle boot. */
+  demandBoot: () => void
 }
 
 const PxeBootContext = createContext<PxeBootState>({
   bootStatus: "booting",
   retryBoot: () => {},
+  demandBoot: () => {},
 })
 
 export function usePxeBoot() {
@@ -83,12 +100,22 @@ function assertProfileAgrees(config: WebWalletConfig, identity: ChainIdentity): 
   throw new ProfileRollupSkewError(skew.profile, skew.l1)
 }
 
-/** The node did not answer `getNodeInfo()`; the transport error rides as `cause`. */
+/** The node did not answer a request; the transport error rides as `cause`. */
 class NodeUnreachableError extends Error {
   constructor(cause: unknown) {
-    super("node did not answer getNodeInfo", { cause })
+    super("node did not answer", { cause })
     this.name = "NodeUnreachableError"
   }
+}
+
+function isNodeFetchFailure(e: unknown): boolean {
+  const rpcError = e instanceof Error ? e.cause : undefined
+  return (
+    typeof rpcError === "object" &&
+    rpcError !== null &&
+    "data" in rpcError &&
+    rpcError.data instanceof Error
+  )
 }
 
 function identityFromNode(info: NodeIdentityInfo): ChainIdentity {
@@ -186,15 +213,49 @@ function bootOnce(
     await initializePXE({
       node,
       proverEnabled: getConfig().proverEnabled,
+      // The boot's bb.js, so the first proof downloads it no second time.
+      bbWasmPath: barretenbergWasm().wasmPath,
       store,
       chainIdentity: identity,
+    }).catch((e: unknown) => {
+      throw isNodeFetchFailure(e) ? new NodeUnreachableError(e) : e
     })
     fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - bootStartedAt),
       attempts,
+      ...provingDevice(),
     })
   })()
   return bootPromise
+}
+
+const DOWNLOAD_RELOADS_KEY = "pxeBoot.downloadReloads"
+const MAX_DOWNLOAD_RELOADS = 2
+const MODULE_DOWNLOAD_FAILURE =
+  /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/
+
+function isModuleDownloadFailure(e: unknown): boolean {
+  if (e instanceof AggregateError) return e.errors.some(isModuleDownloadFailure)
+  return e instanceof TypeError && MODULE_DOWNLOAD_FAILURE.test(e.message)
+}
+
+function takeDownloadReload(): boolean {
+  try {
+    const reloads = Number(sessionStorage.getItem(DOWNLOAD_RELOADS_KEY)) || 0
+    if (reloads >= MAX_DOWNLOAD_RELOADS) return false
+    sessionStorage.setItem(DOWNLOAD_RELOADS_KEY, String(reloads + 1))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function clearDownloadReloads(): void {
+  try {
+    sessionStorage.removeItem(DOWNLOAD_RELOADS_KEY)
+  } catch {
+    return
+  }
 }
 
 /** The default L1 RPC carries its provider key in the path; a URL the user typed is theirs to see. */
@@ -210,7 +271,7 @@ function shownL1Rpc(config: WebWalletConfig): string {
 const isCorrupt = (e: unknown): boolean =>
   e instanceof SqliteCorruptionError || (e instanceof AggregateError && e.errors.some(isCorrupt))
 
-/** Titles name the endpoint at fault — the node, or the L1 RPC — so the user knows which to change. */
+/** A title names the endpoint at fault, when the boot knows it, so the user knows which to change. */
 export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeIdentityMismatchError) {
     // The chain id is the network's constant, which L1 need not have answered.
@@ -267,8 +328,8 @@ export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeUnreachableError) {
     return {
       kind: "unreachable",
-      title: `The node at ${getConfig().nodeUrl} did not answer`,
-      message: "Check the URL and your connection, then retry.",
+      title: "zk.money cannot reach the network",
+      message: "Check your internet connection, then retry.",
     }
   }
   if (isCorrupt(e)) {
@@ -327,6 +388,18 @@ export type PxeBootTarget =
       attempts: number
     }
 
+/** The pay page, and the older request-link entry. */
+export const isPayPath = (pathname: string): boolean =>
+  /^\/(?:pay\/[^/]+|request)\/?$/.test(pathname)
+
+/**
+ * A signed-out visitor on a pay page shows nothing the PXE serves, so the boot waits until a screen
+ * needs it. Reads the wallet database, so only once it is open.
+ */
+export function bootWaitsForDemand(pathname = location.pathname): boolean {
+  return isPayPath(pathname) && !loadWalletIdentity()
+}
+
 /**
  * Kicks off PXE init on the store the active tab opened. MUST sit inside ObsidionCoreProvider but
  * OUTSIDE ObsidionAppProvider: the app provider renders null until the contract service exists,
@@ -343,7 +416,10 @@ export function PxeBootProvider({
   children: ReactNode
 }) {
   const { currentNetwork, initializePXE } = useAztecContext()
-  const [state, setState] = useState<Omit<PxeBootState, "retryBoot">>({ bootStatus: "booting" })
+  const [demanded, setDemanded] = useState(() => pxeBoot.kind === "demo" || !bootWaitsForDemand())
+  const [state, setState] = useState<Omit<PxeBootState, "retryBoot" | "demandBoot">>({
+    bootStatus: demanded ? "booting" : "idle",
+  })
 
   useEffect(() => {
     // Demo mode opens no store and boots no PXE — its fixtures are already in storage.
@@ -353,14 +429,19 @@ export function PxeBootProvider({
     }
     // initializePXE silently no-ops until AztecProvider has loaded the network
     // from storage — wait for it or the boot "succeeds" with no wallet.
-    if (!currentNetwork) return
+    if (!currentNetwork || !demanded) return
+    setState((s) => (s.bootStatus === "idle" ? { bootStatus: "booting" } : s))
     let cancelled = false
     bootOnce(initializePXE, node, pxeBoot)
       // A tab another tab took over while this one booted publishes nothing: it is reloading, and
       // closed the store under the PXE, so a failure is expected.
-      .then(() => !cancelled && isActiveTab() && setState({ bootStatus: "ready" }))
+      .then(() => {
+        clearDownloadReloads()
+        if (!cancelled && isActiveTab()) setState({ bootStatus: "ready" })
+      })
       .catch((e: unknown) => {
         if (cancelled || !isActiveTab()) return
+        if (isModuleDownloadFailure(e) && takeDownloadReload()) return void reloadPage()
         reportBootFailure(e, pxeBoot)
         setState({ bootStatus: "error", bootError: describeBootError(e) })
       })
@@ -368,18 +449,42 @@ export function PxeBootProvider({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- boot once the network is known
-  }, [currentNetwork])
+  }, [currentNetwork, demanded])
 
   // A failed boot may have half-built the wallet's services, which live for the page.
   const retryBoot = useCallback(() => void reloadPage(), [])
+  const demandBoot = useCallback(() => setDemanded(true), [])
 
   return (
-    <PxeBootContext.Provider value={{ ...state, retryBoot }}>{children}</PxeBootContext.Provider>
+    <PxeBootContext.Provider value={{ ...state, retryBoot, demandBoot }}>
+      {children}
+    </PxeBootContext.Provider>
   )
+}
+
+/** Inside the router: demands the boot on any route where it does not wait. */
+export function BootDemand() {
+  const { pathname } = useLocation()
+  const { bootStatus, demandBoot } = usePxeBoot()
+  useEffect(() => {
+    if (bootStatus === "idle" && !bootWaitsForDemand(pathname)) demandBoot()
+  }, [bootStatus, pathname, demandBoot])
+  return null
 }
 
 const mountedSplashes: { inShell: boolean }[] = []
 let bootScreenShown = false
+/** The app has drawn its first screen, so a screen standing in for it must go. */
+const firstScreen = createExternalState(false)
+
+export function useFirstScreenShown(): boolean {
+  return useSyncExternalStore(firstScreen.subscribe, firstScreen.get)
+}
+
+const rootShowsText = () => {
+  const root = document.getElementById("root")
+  return (root?.innerText ?? root?.textContent ?? "").trim() !== ""
+}
 let splashWatch: number | undefined
 let splashLeaving: ReturnType<typeof setTimeout> | undefined
 
@@ -412,14 +517,27 @@ function showSplash(): void {
  */
 function releaseSplash(): void {
   const since = performance.now()
+  // Once this commit has settled, before it paints: a screen that replaced the last copy takes over
+  // from a stand-in at once, so the two never show together. The stand-in hid the boot screen, so
+  // it ends with no fade.
+  queueMicrotask(() => {
+    if (mountedSplashes.length > 0 || !rootShowsText()) return
+    if (document.getElementById("pre-boot")?.hasChildNodes()) {
+      cancelAnimationFrame(splashWatch ?? 0)
+      bootScreenShown = true
+      delete document.body.dataset.booting
+      delete document.body.dataset.bootLeaving
+    }
+    firstScreen.set(true)
+  })
   const watch = () => {
-    const root = document.getElementById("root")
-    const shown = (root?.innerText ?? root?.textContent ?? "").trim() !== ""
+    const shown = rootShowsText()
     if (!shown && performance.now() - since < SPLASH_MAX_WAIT_MS) {
       splashWatch = requestAnimationFrame(watch)
       return
     }
     bootScreenShown = true
+    firstScreen.set(true)
     document.body.dataset.bootLeaving = ""
     splashLeaving = setTimeout(() => {
       delete document.body.dataset.booting

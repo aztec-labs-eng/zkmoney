@@ -14,7 +14,7 @@ For how the pieces fit together at runtime, read [System architecture](../docs/a
 | Campaign region | `eu-west-2` | `us-east-1` | `us-east-1` |
 | DNS zone | `dev.zk.money` | `staging.zk.money` | `zk.money` |
 | Aztec network | testnet | testnet | mainnet |
-| Deploys from | dispatch from any allowed branch | merge to `next`, or dispatch | `v<semver>` release tag only |
+| Deploys from | dispatch from any allowed branch | dispatch from an allowed ref | `v<semver>` release tag (optional `-bootstrap` suffix), or code-only dispatch from `next` |
 
 CloudFront certificates and CloudFront WAFs always live in `us-east-1`, whatever the tier's region.
 
@@ -28,11 +28,12 @@ A root is a directory you run `terraform` in. Each has its own state.
 | [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles, cloud-console roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
 | [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI role, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
-| [`launch-campaign`](launch-campaign/README.md) | The launch campaign: API Lambdas, RDS, site and invite CDNs | `<tier bucket>` / `iac/envs/<env>/launch-campaign/terraform.tfstate` | CI, or `tf.sh` |
 
 Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`. All state is in `eu-west-2`, encrypted, and locked with S3 lockfiles (no DynamoDB).
 
-The two app roots take one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
+The app root takes one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
+
+Playground supports multiple isolated test deployments on an independent foundation. See [Playground deployments](../docs/named-deployments.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
 
 ## Set up your workstation
 
@@ -82,7 +83,7 @@ Tools: Terraform `>= 1.10` (CI pins `1.10.5`), AWS CLI v2, the [Session Manager 
 
 ## Run Terraform
 
-Use [`scripts/tf.sh`](scripts/README.md#tfsh) for the two app roots. It picks the state bucket, keeps each tier's `.terraform` data apart (`.terraform-<env>`), sets `AWS_PROFILE=zkmoney-<env>` unless you set one, and adds `-var environment=<env>`.
+Use [`scripts/tf.sh`](scripts/README.md#tfsh) for the app root. It picks the state bucket, keeps each tier's `.terraform` data apart (`.terraform-<env>`), sets `AWS_PROFILE=zkmoney-<env>` unless you set one, and adds `-var environment=<env>`.
 
 ```sh
 iac/scripts/tf.sh staging zkmoney-app init        # once per tier
@@ -93,16 +94,15 @@ iac/scripts/tf.sh staging zkmoney-app output -raw bastion_instance_id
 
 Account roots are plain `terraform` with a hard-coded backend. See each account README.
 
-`scripts/deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
+`pnpm deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
 
 ```sh
-scripts/deployctl infra plan --target staging              # plan iac/zkmoney-app
-scripts/deployctl infra plan --target staging --root launch-campaign
-scripts/deployctl infra deploy --target staging --dry-run  # same as plan
+pnpm deployctl infra plan --target staging              # plan iac/zkmoney-app
+pnpm deployctl infra deploy --target staging --dry-run  # same as plan
 ```
 
 > [!IMPORTANT]
-> CI applies `zkmoney-app` on every merge to `next` that touches it. A local staging apply races that job; only the S3 lock separates them. Prefer CI, and use a local apply for bring-up and break-glass work.
+> Dispatch `CD — App Tier IAC` with `staging_app` selected, or `Deploy zkMoney` with `infra` selected, to apply staging. A local staging apply can race a dispatched run; only the S3 lock separates them. Prefer CI, and use a local apply for bring-up and break-glass work.
 
 ## I want to…
 
@@ -116,7 +116,6 @@ scripts/deployctl infra deploy --target staging --dry-run  # same as plan
 | Run account-service, zkmoney-api or the JWK cron | [Service runbooks](docs/services.md) |
 | Add a new backend service | [Add a backend service](docs/services.md#add-a-backend-service) |
 | Operate the wallet CDN, `/svc` proxy or PR previews | [Web wallet hosting](docs/web-wallet-hosting.md) |
-| Operate the launch campaign | [Launch campaign runbook](docs/launch-campaign.md) |
 | Seed, rotate or add a secret | [Secrets](secrets/README.md) |
 | Find a script | [Scripts](scripts/README.md) |
 | Find or add a Terraform module | [Modules](modules/README.md) |
@@ -128,7 +127,6 @@ iac/
   accounts/          one root per AWS account: zones, DNSSEC, CI roles (workstation only)
     dev/ staging/ prod/
   zkmoney-app/       the app tier root (thin: one module call + per-tier ternaries)
-  launch-campaign/   the campaign root
   modules/
     app-tier/        what a tier is; its private submodules live in app-tier/modules/
     lib/             generic single-purpose building blocks

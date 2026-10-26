@@ -17,16 +17,11 @@ Every name is a Route 53 alias to a CloudFront distribution. The app tier create
 | `api.zk.money` | `api.dev.zk.money` | `api.staging.zk.money` | zkmoney-api | ALB, then ECS port 5070 | `obsidion-<env>-cloudfront` |
 | `cdn.zk.money` | `cdn.dev.zk.money` | `cdn.staging.zk.money` | Config profiles | S3 | none |
 | `addresses.zk.money` | `addresses.dev.zk.money` | `addresses.staging.zk.money` | Frozen address files | S3 | none |
-| `*.zk.money` | none | none | Tag redirect to `invite.zk.money/@<tag>` | CloudFront Function only | none |
+| `*.zk.money` | none | none | Tag redirect to `wallet.zk.money/pay/<tag>`; `launch.` and `invite.` redirect to the wallet, carrying an invite as `?invite=` | CloudFront Function only | none |
 | none | none | `wallet-pr-<n>.staging.zk.money` | Wallet PR previews on staging's backend | S3 `previews/` | none |
-| none | none | `wallet-pr-<n>.preview.zk.money`, `launch-pr-<n>.preview.zk.money` | PR previews on **prod's** backend, hosted in the staging account | S3, plus the prod campaign API | `obsidion-staging-web-wallet-prod-previews` |
-| `launch.zk.money` | `launch.dev.zk.money` | `launch.staging.zk.money` | Campaign site | S3, plus the campaign API | `launch-campaign-<env>-cloudfront` |
-| `invite.zk.money` | `invite.dev.zk.money` | `invite.staging.zk.money` | Campaign invite links | Campaign API | same |
-| `api.launch.zk.money` | `api.launch.dev.zk.money` | `api.launch.staging.zk.money` | Campaign API (stamped requests only) | API Gateway | none |
-| `cdn.launch.zk.money` | `cdn.launch.dev.zk.money` | `cdn.launch.staging.zk.money` | Campaign OG images | S3 | none |
-| none | none | `pr-<n>.launch.staging.zk.money` | Campaign PR previews | S3 `previews/` | same as site |
+| none | none | `wallet-pr-<n>.preview.zk.money` | Wallet PR previews on **prod's** backend, hosted in the staging account | S3, plus `/svc/*` to staging's proxy Lambda | `obsidion-staging-web-wallet-prod-previews` |
 
-More specific records win over a wildcard, so `wallet.`, `api.` and the others never land on a wildcard distribution. The campaign hosts are covered in [`iac/launch-campaign/README.md`](../../iac/launch-campaign/README.md).
+More specific records win over a wildcard, so `wallet.`, `api.` and the others never land on a wildcard distribution.
 
 Hosts outside AWS: `paylink.zk.money`, `auth.zk.money` and `docs.zk.money` are Vercel CNAMEs in [`iac/accounts/prod/dns.tf`](../../iac/accounts/prod/dns.tf).
 
@@ -97,11 +92,10 @@ Full serving rules: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#se
 
 | Control | Where it applies | How to change it |
 | --- | --- | --- |
-| WAF managed rules and per-IP rate limits | Wallet, account, api, campaign, prod-backed previews | `iac/modules/app-tier/waf.tf`, `iac/launch-campaign/waf.tf` |
+| WAF managed rules and per-IP rate limits | Wallet, account, api, prod-backed previews | `iac/modules/app-tier/waf.tf` |
 | Geo blocking (CU, GB, IR, KP, parts of UA, US-NY) | Blocks on prod; counts on dev and staging | `iac/modules/lib/geo-policy` |
 | Basic-auth curtain | Wallet and previews when the KVS key exists | Write or delete the KVS key, see [Operations](../../iac/docs/operations.md#open-or-close-the-basic-auth-gate) |
 | Origin lock | ALB: prefix list on every tier, plus header on dev and prod. svc proxy: header on every tier | Rotate by tainting the `random_password` |
-| Campaign origin stamp | Campaign API rejects requests without the KVS `origin-secret` | [Campaign runbook](../../iac/docs/launch-campaign.md) |
 
 Distributions without a WAF: `cdn.`, `addresses.`, the tag redirect, and staging's `wallet-pr-<n>` previews.
 
@@ -155,6 +149,5 @@ Other facts:
 | Hosted zones and DNSSEC | Account roots: [`iac/accounts/*`](../../iac/README.md#terraform-roots) |
 | `*.<zone>` certificate for the ALB (`eu-west-2`) and CloudFront (`us-east-1`) | `iac/modules/app-tier/dns.tf` |
 | Service records (`wallet.`, `account.`, `api.`, `cdn.`, `addresses.`, wildcards) | `iac/modules/app-tier`, gated by `publish_dns` |
-| Campaign records and certificates | `iac/launch-campaign/dns.tf` |
 
 `zk.money` delegates `staging`, `preview` and `oxide` with NS records in `iac/accounts/prod/dns.tf`. The `dev` delegation is not in Terraform.

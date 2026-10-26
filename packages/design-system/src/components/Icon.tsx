@@ -8,6 +8,8 @@ export type IconName =
   | "arrow-up"
   | "arrow-down-circle"
   | "arrow-up-circle"
+  | "download"
+  | "print"
   | "arrowshape-right"
   | "arrowshape-left"
   | "reply"
@@ -17,6 +19,7 @@ export type IconName =
   | "backspace"
   | "bank"
   | "bell"
+  | "bolt"
   | "bug"
   | "calendar-x"
   | "chat-bubble"
@@ -30,6 +33,7 @@ export type IconName =
   | "clock"
   | "clock-outline"
   | "history-clock"
+  | "refresh"
   | "earn"
   | "calculator"
   | "copy"
@@ -155,6 +159,8 @@ const SF_ALIASES: Record<string, IconName> = {
   "magnifyingglass": "search",
   "paperplane.fill": "send",
   "square.and.arrow.up": "share",
+  "square.and.arrow.down": "download",
+  "printer": "print",
   "share": "share",
   "trash.fill": "trash",
   "tray.and.arrow.down.fill": "tray-deposit",
@@ -219,6 +225,13 @@ const ICONS: Record<IconName, IconDef> = {
   },
   "arrow-down": { stroke: true, content: <path d="M12 5v14M6 13l6 6 6-6" /> },
   "arrow-up": { stroke: true, content: <path d="M12 19V5M6 11l6-6 6 6" /> },
+  "download": { stroke: true, content: <path d="M12 4v11M7 10l5 5 5-5M5 19h14" /> },
+  "print": {
+    stroke: true,
+    content: (
+      <path d="M7 9V4h10v5M7 14h10v6H7zM7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2" />
+    ),
+  },
   "arrow-down-circle": {
     content: (
       <path
@@ -291,6 +304,9 @@ const ICONS: Record<IconName, IconDef> = {
       />
     ),
   },
+  "bolt": {
+    content: <path d="M13 10H20L11 23V14H4L13 1V10Z" />,
+  },
   "bug": {
     content: (
       <path d="M6.05636 8.30049C6.11995 8.19854 6.18609 8.09835 6.25469 8H17.7453C17.8139 8.09835 17.88 8.19854 17.9436 8.30049L19.9641 7.13397L20.9641 8.86602L18.7512 10.1436C18.9134 10.7348 19 11.3573 19 12V13H22V15H19C19 15.9534 18.8094 16.8623 18.4642 17.6907L20.9641 19.134L19.9641 20.866L17.4383 19.4077C16.3533 20.7447 14.7853 21.6737 13 21.9291V14H11V21.9291C9.21467 21.6737 7.64665 20.7447 6.56171 19.4077L4.0359 20.866L3.0359 19.134L5.5358 17.6907C5.19061 16.8623 5 15.9534 5 15H2V13H5V12C5 11.3573 5.08661 10.7348 5.2488 10.1436L3.0359 8.86602L4.0359 7.13397L6.05636 8.30049ZM8 6C8 3.79086 9.79086 2 12 2C14.2091 2 16 3.79086 16 6H8Z" />
@@ -358,6 +374,11 @@ const ICONS: Record<IconName, IconDef> = {
   "earn": {
     content: (
       <path d="M3.90145 17.8636L7.81249 13.9526L10.6409 16.781L15.212 12.2099L17.0049 14.0028V9.00281H12.0049L13.7978 10.7957L10.6409 13.9526L7.81249 11.1241L2.86662 16.07C2.31276 14.8274 2.00488 13.4511 2.00488 12.0028C2.00488 6.47996 6.48204 2.00281 12.0049 2.00281C17.5277 2.00281 22.0049 6.47996 22.0049 12.0028C22.0049 17.5257 17.5277 22.0028 12.0049 22.0028C8.67116 22.0028 5.71844 20.3715 3.90145 17.8636Z" />
+    ),
+  },
+  "refresh": {
+    content: (
+      <path d="M5.46257 4.43262C7.21556 2.91688 9.5007 2 12 2C17.5228 2 22 6.47715 22 12C22 14.1361 21.3302 16.1158 20.1892 17.7406L17 12H20C20 7.58172 16.4183 4 12 4C9.84982 4 7.89777 4.84827 6.46023 6.22842L5.46257 4.43262ZM18.5374 19.5674C16.7844 21.0831 14.4993 22 12 22C6.47715 22 2 17.5228 2 12C2 9.86386 2.66979 7.88416 3.8108 6.25944L7 12H4C4 16.4183 7.58172 20 12 20C14.1502 20 16.1022 19.1517 17.5398 17.7716L18.5374 19.5674Z" />
     ),
   },
   "history-clock": {

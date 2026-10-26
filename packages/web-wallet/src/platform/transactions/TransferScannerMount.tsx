@@ -1,14 +1,16 @@
 /**
  * TransferScannerMount — side-effect-only component (inside WalletGate) running the wallet's chain
- * sync: the `WalletSyncCoordinator` that ingests incoming transfers and writes the balance on each
- * synced tick, and the one-shot rescan that rebuilds withdrawal records this browser never had
- * from the account's own `Withdraw` events. Independent of XMTP. Exactly one tab scans transfers
- * at a time: the visible tab holds the `transfer-scan` Web Lock while scanning, so two tabs can
- * never interleave TransactionStorage's read-modify-write or advance the shared cursor past each
- * other's rows (browsers without Web Locks fall back to scanning per-tab). Pauses while the tab is
- * hidden; re-acquires on visibility return.
+ * sync: the `WalletSyncCoordinator` that ingests incoming transfers and writes the balances on each
+ * synced tick (Main's, and Savings' shares once Savings' deployment resolves), and the one-shot
+ * rescan that rebuilds Main's withdrawal records this browser never had from the account's own
+ * recovery events (`WebSavingsProvider` rebuilds Savings' with its moves), and the one-shot import
+ * of the activity this browser kept for the account on retired rollups. Independent of XMTP.
+ * Exactly one tab scans transfers at a time: the visible tab holds the `transfer-scan` Web Lock
+ * while scanning, so two tabs can never interleave TransactionStorage's read-modify-write or
+ * advance the shared cursor past each other's rows (browsers without Web Locks fall back to
+ * scanning per-tab). Pauses while the tab is hidden; re-acquires on visibility return.
  *
- * The withdrawal rescan waits for the boot balance (see `bootPriority`).
+ * The withdrawal rescan and the historic import each wait for their boot stage (see `bootPriority`).
  *
  * Also owns the request-fulfillment reconciler: receive rows are inserted here, and the reconciler
  * listens to that in-process insert event (plus a store sweep for the receive-before-request
@@ -17,6 +19,7 @@
  */
 
 import { useEffect } from "react"
+import type { TokenService, WalletBalances } from "@obsidion/sdk"
 import {
   balanceScope,
   BalanceStorage,
@@ -38,6 +41,8 @@ import {
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { importHistoricActivityOnce } from "../../features/migration/historicActivityImport"
+import { upgradeFirst } from "../../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../../features/savings/savingsGateway"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
@@ -45,8 +50,8 @@ import { createContactsByL2 } from "../xmtp/adapters"
 
 const TRANSFER_SCAN_LOCK = "transfer-scan"
 
-/** How long a failed Savings rescan waits before it tries again. */
-export const SAVINGS_RESCAN_RETRY_MS = 30_000
+/** How long a failed Savings lookup waits before it tries again. */
+export const SAVINGS_LOOKUP_RETRY_MS = 30_000
 
 export function TransferScannerMount(): null {
   const { tokenService } = useAssetContext()
@@ -54,53 +59,111 @@ export function TransferScannerMount(): null {
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
 
+  // Built for the account the page runs on: its balance is read and cached under its address.
   useEffect(() => {
     const identity = loadWalletIdentity()
     const networkId = getActiveNetworkId()
-    if (!tokenService || !obsidionWallet || !identity || !networkId || !currentNetwork) return
+    if (
+      !tokenService ||
+      !obsidionWallet ||
+      !obsidionAccount ||
+      !identity ||
+      !networkId ||
+      !currentNetwork
+    )
+      return
 
     const transactionStore = TransactionStorage.get(webStorage)
-    const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get(), transactionStore)
+    const stopReconciler = startRequestFulfillmentReconciler(
+      RequestStorage.get(),
+      transactionStore,
+      ContactStorage.get(),
+    )
 
     let disposed = false
     let building = false
     let built: { acquire: () => void; release: () => void } | undefined
 
-    // Burns from every token the wallet holds. Main's runs first and on its own; a fresh device's
-    // moves back from Savings are burns of the Savings token, scanned after it once Savings'
-    // deployment resolves.
-    const rescanned = (label: string) => (err: unknown) =>
-      console.warn(
-        `[TransferScannerMount] ${label} withdrawal rescan failed (retried on next mount)`,
-        err,
+    // Savings' token, looked up at its boot stage: its shares are read beside Main's balance. A
+    // failed lookup is tried again by the next ask.
+    let savingsLookup: ReturnType<typeof savingsRescanToken> | undefined
+    const savingsToken = (account: NonNullable<typeof obsidionAccount>) => {
+      if (savingsLookup) return savingsLookup
+      const lookup = bootPriority
+        .whenReady("savings")
+        .then(() => savingsRescanToken(obsidionWallet, account))
+      lookup.catch(() => savingsLookup === lookup && (savingsLookup = undefined))
+      return (savingsLookup = lookup)
+    }
+
+    void bootPriority
+      .whenReady("historicActivity")
+      .then(() => (disposed ? undefined : importHistoricActivityOnce()))
+      .catch((err: unknown) =>
+        console.warn(
+          "[TransferScannerMount] historic activity import failed (retried next boot)",
+          err,
+        ),
       )
-    const main = bootPriority
-      .whenBalanceSettled()
+
+    void bootPriority
+      .whenReady("withdrawalRescan")
       .then(() => (disposed ? undefined : rescanWithdrawals(obsidionWallet, [{ tokenService }])))
-    main.catch(rescanned("Main"))
-    // A Savings lookup or scan that failed is tried again until it answers.
-    let savingsRetry: ReturnType<typeof setTimeout> | undefined
-    const scanSavings = (account: NonNullable<typeof obsidionAccount>) =>
-      void Promise.all([savingsRescanToken(obsidionWallet, account), main.catch(() => {})])
-        .then(([savings]) =>
-          savings && !disposed ? rescanWithdrawals(obsidionWallet, [savings]) : undefined,
-        )
-        .catch((err: unknown) => {
-          rescanned("Savings")(err)
-          if (!disposed)
-            savingsRetry = setTimeout(() => scanSavings(account), SAVINGS_RESCAN_RETRY_MS)
+      .catch((err: unknown) =>
+        console.warn(
+          "[TransferScannerMount] withdrawal rescan failed (the Savings replay retries it)",
+          err,
+        ),
+      )
+
+    // Read beside Main's balance at every synced anchor, keyed by token address.
+    const alsoRead = new Map<string, TokenService>()
+    let trackRetry: ReturnType<typeof setTimeout> | undefined
+    const trackSavings = (account: NonNullable<typeof obsidionAccount>) =>
+      void savingsToken(account)
+        .then((savings) => {
+          if (!savings || disposed) return
+          alsoRead.set(savings.tokenService.tokenAddress.toString(), savings.tokenService)
+          return WalletSyncCoordinator.refreshBalance()
         })
-    if (obsidionAccount) scanSavings(obsidionAccount)
+        .catch((err: unknown) => {
+          console.warn("[TransferScannerMount] Savings balance not read yet, retrying", err)
+          if (!disposed)
+            trackRetry = setTimeout(() => trackSavings(account), SAVINGS_LOOKUP_RETRY_MS)
+        })
+    trackSavings(obsidionAccount)
 
     const build = async (): Promise<void> => {
       if (disposed || built || building) return
       building = true
       try {
+        await upgradeFirst.v6MayStart()
+        if (disposed) return
         const token = await tokenService.fetchTokenInformation()
         if (disposed) return
         const coordinator = new WalletSyncCoordinator({
           source: createWalletSyncSource({
-            readBalance: () => tokenService.readBalanceAssumingSynced(),
+            readBalances: async () => {
+              const balances: WalletBalances = {}
+              const readAt: Record<string, number> = {}
+              const stamp = (address: string, balance: bigint) => {
+                balances[address] = balance
+                readAt[address] = Date.now()
+              }
+              stamp(token.address, await tokenService.readBalanceAssumingSynced(obsidionAccount))
+              // Another token's failed read leaves Main's balance standing; the next tick retries it.
+              for (const [address, service] of alsoRead) {
+                try {
+                  stamp(address, await service.readBalanceAssumingSynced())
+                } catch (err) {
+                  console.warn(`[TransferScannerMount] balance of ${address} unread`, err)
+                }
+              }
+              return { balances, readAt }
+            },
+            prepareToken: async () => {
+              await tokenService.getTokenContract()
+            },
             wallet: obsidionWallet,
             tokenAddress: token.address,
             accountAddress: identity.address,
@@ -116,7 +179,7 @@ export function TransferScannerMount(): null {
             store: BalanceStorage.get(webStorage),
             scope: balanceScope(
               currentNetwork.type,
-              tokenService.account.getCompleteAddress().toString(),
+              obsidionAccount.getCompleteAddress().toString(),
             ),
             tokenAddress: token.address,
           },
@@ -188,12 +251,12 @@ export function TransferScannerMount(): null {
 
     return () => {
       disposed = true
-      clearTimeout(savingsRetry)
+      clearTimeout(trackRetry)
       document.removeEventListener("visibilitychange", onVisibility)
       built?.release()
       stopReconciler()
     }
-  }, [tokenService, obsidionWallet, currentNetwork, contractService])
+  }, [tokenService, obsidionWallet, obsidionAccount, currentNetwork, contractService])
 
   return null
 }

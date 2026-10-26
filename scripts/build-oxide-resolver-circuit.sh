@@ -38,8 +38,8 @@ fi
 echo "== verifying resolver_circuit pin (vendor $VENDOR_SHA) =="
 
 # The verifier is only reproducible under the bb the pin was MADE with: repin.sh takes it from
-# @oxide/resolver-proof's @aztec/bb.js — the version that proves at runtime — and a different major
-# emits a different verifier template, so any other bb reports a divergence that isn't one.
+# @oxide/resolver-proof's @aztec/bb.js — the version that proves at runtime — and any other bb version
+# can emit a different verifier template, so it reports a divergence that isn't one.
 # resolver-proof is deliberately not a pnpm workspace member here (nothing in the wallet imports it),
 # so that bb usually isn't installed; skip loudly then. Verifying with the wrong bb would fail closed
 # on a non-problem and take the whole stack down with it, which is strictly worse than not verifying.
@@ -60,12 +60,19 @@ if [[ -z "$BB_DIR" || ! -f "$BB_DIR/dest/node/bin/index.js" ]]; then
   exit 0
 fi
 BB_VERSION="$(node -p "require('$BB_DIR/package.json').version")"
+# Without oxide's own install, resolution falls through to the wallet's hoisted bb.js.
+PINNED_BB="$(node -p "require('$VENDOR/yarn-project/resolver-proof/package.json').dependencies['@aztec/bb.js']")"
+if [[ "$BB_VERSION" != "$PINNED_BB" ]]; then
+  echo "== SKIP: resolver_circuit pin unverified — resolved @aztec/bb.js $BB_VERSION, resolver-proof pins $PINNED_BB. =="
+  echo "   To verify here: yarn install in $VENDOR/yarn-project, or set BB_DIR to that bb.js package dir."
+  exit 0
+fi
 echo "   using @aztec/bb.js $BB_VERSION (resolver-proof's pin)"
 
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
 FRESH_VERIFIER="$SCRATCH/PinnedResolverVerifier.sol"
-# Same flags as repin.sh's write_verifier() and l1-contracts/bootstrap.sh's generate_verifier().
+# Same flags as repin.sh's write_verifier().
 node --no-warnings "$BB_DIR/dest/node/bin/index.js" write_solidity_verifier --scheme ultra_honk -k "$VK_PATH" -o "$FRESH_VERIFIER"
 
 if ! diff -q "$FRESH_VERIFIER" "$PINNED_VERIFIER" > /dev/null; then

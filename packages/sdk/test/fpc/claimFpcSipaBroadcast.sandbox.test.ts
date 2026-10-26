@@ -25,11 +25,11 @@
  *     identical events downstream.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { ExecutionPayload } from "@aztec/stdlib/tx"
+import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import {
   buildSipaDeployAndSweepOperation,
@@ -46,9 +46,8 @@ import {
   epochDay,
   fetchSipaEvents,
   getBroadcasterArtifact,
+  OxideSipaIntent,
   readDepositFee,
-  readDepositMessageKey,
-  readSweepEvents,
   type SelfResolvedSipa,
 } from "../../src/index.js"
 import {
@@ -87,6 +86,7 @@ import {
   testNamePortalAccount,
   type TestRegistrant,
 } from "../utils/claimFpcFixture.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
 
 const NONCE = 4242
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n
@@ -128,7 +128,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       nonce,
       publicClient: sandbox.oxideStack.publicClient,
       sipaFactory,
-      portal: sandbox.oxideStack.l1Deployment.tokenPortal,
+      forwardingTable: sandbox.oxideStack.l1Deployment.forwardingTable,
       rollupVersion: sandbox.rollupVersion,
     })
   }
@@ -274,10 +274,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       registrant,
       { rollupVersion: nodeInfo.rollupVersion },
     )
-    await waitForSandboxL1ToL2Message(wallet, admin, message.messageHash, {
-      timeoutSeconds: 120,
-      feePaymentMethod: sponsoredFeePaymentMethod,
-    })
+    await waitForSandboxL1ToL2Message(wallet.node, message.messageHash, { timeoutSeconds: 120 })
     messageLeafIndex = message.leafIndex
   }, SETUP_TIMEOUT)
 
@@ -294,7 +291,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
           policy: sponsoredRail.policy,
           user: user.getAddress(),
           innerCalls: await publishCalls(resolved),
-          gate: await registrationGate(user.getAddress(), registrant, {
+          gate: registrationGate(registrant, {
             leafIndex: messageLeafIndex,
           }),
         }),
@@ -510,11 +507,13 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       // Both receipts are asserted: `waitForTransactionReceipt` resolves on a REVERTED tx too, and
       // a sweep sent to an address that never got its clone is a no-op call that also succeeds — so
       // without these, every L1-side failure lands as an unexplained "no Sweep events".
+      const { sipaArgs } = resolved
+      if ("recoveryAddress" in sipaArgs) throw new Error("Resolved a legacy-protocol SIPA")
       const deployHash = await relayerWallet.sendTransaction({
         account: relayerWallet.account!,
         chain: relayerWallet.chain,
         to: sipaFactory,
-        data: encodeDeploySIPA(resolved.sipaArgs),
+        data: encodeDeploySIPA(sipaArgs),
       })
       const deployReceipt = await publicClient.waitForTransactionReceipt({ hash: deployHash })
       expect(deployReceipt.status).toBe("success")
@@ -541,8 +540,12 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)
       expect(sweeps[0]!.blockNumber).toBe(sweepReceipt.blockNumber)
-      // The sweep forwards amount minus the deposit implementation's fee (paid to the relayer).
-      const fee = await readDepositFee(publicClient, l1Deployment.depositSIPAImplementation)
+      // The sweep forwards amount minus the table's deposit fee (paid to the relayer).
+      const fee = await readDepositFee(publicClient, {
+        forwardingTable: l1Deployment.forwardingTable,
+        token: l1Deployment.testToken,
+        intent: OxideSipaIntent.Deposit,
+      })
       expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - fee)
 
       const messageKey = await readDepositMessageKey(
@@ -552,10 +555,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         sweeps[0]!.index,
       )
       expect(messageKey).not.toBeNull()
-      await waitForSandboxL1ToL2Message(sandbox.wallet, admin, messageKey!, {
-        timeoutSeconds: 300,
-        feePaymentMethod: sandbox.sponsoredFeePaymentMethod,
-      })
+      await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
 
       const balanceBefore = await sandbox.tokenService.getBalance(user)
       await sandbox.tokenContract

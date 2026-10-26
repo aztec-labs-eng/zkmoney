@@ -1,10 +1,10 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
-import type { RegistrationKind } from "@obsidion/core/types"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   addressShareDecision,
-  depositTokenValuation,
   fixedAmountLimits,
+  NOMINAL_USD_VALUATION,
   isCapacityAffirmative,
   type PortalCapacityStore,
   type RequiredCredit,
@@ -19,7 +19,8 @@ import {
 import { getConfig, l1ChainFor } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showErrorModal, showReportableError } from "../../../errors/errorModal"
-import { shortAddr } from "../../../ui/format"
+import { shortL1Addr } from "../../../ui/format"
+import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
 import { useCopy } from "../../../ui/hooks"
 import { Modal } from "../../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
@@ -30,7 +31,8 @@ import {
   isWrongNetwork,
   useL1Wallet,
 } from "../../deposit/l1Wallet"
-import { depositTokensFor, type DepositTokenOption } from "../../deposit/loadDepositFacts"
+import { useDepositTokensRead, type DepositTokenOption } from "../../deposit/loadDepositFacts"
+import { DepositTokensStatus } from "../../deposit/DepositCoinModal"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -62,11 +64,6 @@ import {
 } from "./DepositTermsRows"
 import connectIcon from "../../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
-
-/** `0x4a88F2...3d6A9f`. The full address rides the copy button's label and title. */
-function shorten(address: Address): string {
-  return `${address.slice(0, 8)}...${address.slice(-6)}`
-}
 
 type OverLimit = "public" | "protocol"
 
@@ -148,15 +145,13 @@ export function registrationOverLimit(input: {
   decimals: number
   askAtomic?: bigint
   scheduleFeeAtomic?: bigint
-  fpcCutAtomic?: bigint
+  txAmountCap?: bigint
 }): OverLimit | undefined {
-  const { token, chainId, decimals, askAtomic, scheduleFeeAtomic, fpcCutAtomic } = input
-  const valuation =
-    token && chainId !== undefined
-      ? depositTokenValuation({ chainId, portalToken: token, token })
-      : undefined
+  const { token, chainId, decimals, askAtomic, scheduleFeeAtomic, txAmountCap } = input
+  // The ask is in the fee token, which the table always accepts.
+  const valuation = token && chainId !== undefined ? NOMINAL_USD_VALUATION : undefined
   return fixedAmountLimits(
-    { kind: "registration", decimals, askAtomic, scheduleFeeAtomic, fpcCutAtomic },
+    { kind: "registration", decimals, askAtomic, scheduleFeeAtomic, txAmountCap },
     valuation,
   )?.over
 }
@@ -167,15 +162,12 @@ export function registrationOverLimit(input: {
  */
 export function DepositAddressRow({
   address,
-  kind,
   note,
   overLimit,
   capacityHold: hold,
   capacityWarning,
 }: {
   address: Address
-  /** The schedule the deposit this row asks for was quoted on; rides the funnel event. */
-  kind?: RegistrationKind
   /** Under the row: the live check of the address. */
   note?: ReactNode
   /** The ask is over a per-deposit limit: the address stays visible but is not offered to copy. */
@@ -193,8 +185,8 @@ export function DepositAddressRow({
     if (held) setWarning(false)
   }, [held])
   useEffect(() => {
-    reportRegistrationDepositShown(address, kind)
-  }, [address, kind])
+    reportRegistrationDepositShown(address)
+  }, [address])
   return (
     <>
       <div className="ww-send-to">
@@ -207,7 +199,10 @@ export function DepositAddressRow({
           onClick={() => (capacityWarning ? setWarning(true) : copy(address))}
         >
           <span className="ww-send-to__label">Send to</span>
-          <span className="ww-send-to__value">{shorten(address)}</span>
+          <span className="ww-send-to__value">
+            <Blockie address={address} />
+            <L1AddressText address={address} cut />
+          </span>
           <span className="ww-send-to__icon" aria-live="polite">
             {copied ? (
               <Icon name="check-circle" size={16} color="var(--accent-green)" />
@@ -326,9 +321,19 @@ function ConnectedWalletPay({
   const state = payment?.state ?? "idle"
   // The last check refused this payment; nothing was sent.
   const [refusal, setRefusal] = useState<string>()
-  // First entry is the fee token; a non-mainnet network lists only it.
-  const tokens = depositTokensFor(getConfig().network)
-  const [picked, setPicked] = useState<DepositTokenOption>(tokens[0])
+  // The fee token, and the tokens the sweep swaps into it. Nothing is paid before they are read.
+  const tokensRead = useDepositTokensRead("registration")
+  const registrationTokens = tokensRead.tokens
+  const feeToken = registrationTokens?.settlement ?? {
+    address: token,
+    symbol: "",
+    decimals: tokenDecimalsForNetwork(getConfig().network),
+    icon: ethIcon,
+    settlesIn: token,
+    swapped: false,
+  }
+  const tokens = registrationTokens?.offered ?? [feeToken]
+  const [picked, setPicked] = useState<DepositTokenOption>()
   const [confirming, setConfirming] = useState(false)
   const prompt = useWalletPrompt()
   const stalled = useWalletPromptStall(state === "sending")
@@ -339,12 +344,11 @@ function ConnectedWalletPay({
     setConfirming(false)
   }
   const held = heldToken
-    ? tokens.find((t) => (t.address ?? token).toLowerCase() === heldToken.toLowerCase())
+    ? tokens.find((t) => t.address.toLowerCase() === heldToken.toLowerCase())
     : undefined
-  const pick = held ?? picked
-  // By symbol: off mainnet the list is rebuilt each render.
-  const swapped = pick.symbol !== tokens[0].symbol
-  const amount = pickedAmount(total, tokens[0].decimals, pick)
+  const pick = held ?? picked ?? feeToken
+  const swapped = pick.swapped
+  const amount = pickedAmount(total, feeToken.decimals, pick)
 
   const pay = async () => {
     const current = payments.get(key)
@@ -366,7 +370,7 @@ function ConnectedWalletPay({
       if (config.l1ChainId !== chainId) throw new Error("Switch to the registration network first.")
       const publicClient = l1PublicClient(config)
       if (!hash) {
-        const balance = await readL1DepositTokenBalance(l1.account!, pick.address ?? token)
+        const balance = await readL1DepositTokenBalance(l1.account!, pick.address)
         if (balance.raw < amount) {
           setPayment(key, undefined)
           setRefusal(
@@ -386,7 +390,7 @@ function ConnectedWalletPay({
         setPayment(key, { state: "sending" })
         const { walletClient, account, chain } = await getL1Clients(chainId, l1.account!)
         hash = await walletClient.writeContract({
-          address: pick.address ?? token,
+          address: pick.address,
           abi: erc20Abi,
           functionName: "transfer",
           args: [address, amount],
@@ -445,18 +449,18 @@ function ConnectedWalletPay({
       ? "Connect your wallet"
       : total === 0n
       ? "Wallet connected"
-      : `Pay ${formatDepositDue(total, tokens[0].decimals)} from ${l1.walletName ?? "wallet"}`
+      : `Pay ${formatDepositDue(total, feeToken.decimals)} from ${l1.walletName ?? "wallet"}`
   const subtitle = !l1.account
     ? "Use Rainbow, MetaMask, Rabby, or WalletConnect"
     : total === 0n
     ? "Send any amount to the address above"
-    : shortAddr(l1.account)
+    : shortL1Addr(l1.account)
   // A payment already sent can still be rechecked; only a new one is held.
   const disabled =
     state !== "check" &&
     (state !== "idle" ||
       !!overLimit ||
-      (!!l1.account && (!cleared || total === 0n || !funding.canFund)))
+      (!!l1.account && (!cleared || total === 0n || !funding.canFund || !registrationTokens)))
   const reason =
     state === "holding"
       ? WALLET_HOLDING
@@ -505,6 +509,9 @@ function ConnectedWalletPay({
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
         )}
       </button>
+      {l1.account && !registrationTokens && state === "idle" && (
+        <DepositTokensStatus failed={tokensRead.failed} onRetry={tokensRead.retry} />
+      )}
       {!confirming && stallNote}
       {reason && (
         <p className="ww-capacity__reason" role="status" data-testid="registration-pay-reason">
@@ -521,12 +528,12 @@ function ConnectedWalletPay({
         </button>
       )}
       {/* Once the transfer is broadcast the row tracks it; the modal is only the ask. */}
-      {confirming && l1.account && state in PAY_STAGE_LABEL && (
+      {confirming && l1.account && registrationTokens && state in PAY_STAGE_LABEL && (
         <PayConfirmModal
-          from={`${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`}
+          from={`${l1.walletName ?? "Wallet"} · ${shortL1Addr(l1.account)}`}
           to={address}
           total={total}
-          feeToken={tokens[0]}
+          feeToken={feeToken}
           tokens={held ? [held] : tokens}
           pick={pick}
           onPick={setPicked}
@@ -688,7 +695,10 @@ function PayConfirmModal({
           </div>
           <div className="ww-deposit__fact">
             <span>To</span>
-            <b title={to}>{shorten(to)}</b>
+            <b title={to}>
+              <Blockie address={to} />
+              {shortL1Addr(to)}
+            </b>
           </div>
           <hr className="ww-divider" />
           <div className="ww-deposit__fact">

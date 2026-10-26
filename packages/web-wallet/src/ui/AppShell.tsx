@@ -1,14 +1,13 @@
 import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
-import { ShareTagModal } from "../features/contacts/ShareTagModal"
-import { RegistrationDepositPrompt } from "../features/onboarding/RegistrationDepositPrompt"
+import { AnalyticsConsentPrompt } from "../features/onboarding/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
-import { openActivationPrompt } from "../features/onboarding/activationPrompt"
+import { useActionGuard, type WalletAction } from "../features/actionGate"
+import { useTagUnpicked } from "../features/onboarding/tagPick"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
-import { hasWalletEntry } from "../features/identity/admission"
 import { isLogoutBlockedByRegistration } from "../features/onboarding/webRegistration"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
@@ -24,10 +23,17 @@ import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
 import { useNotificationsPanelOpen } from "./NotificationsPanel"
 import { NotificationsBell } from "./NotificationsBell"
-import { ContactStorage, useAccountContext, useAztecContext } from "@obsidion/front-core"
+import {
+  ContactStorage,
+  nameL1ContactsByEns,
+  useAccountContext,
+  useAztecContext,
+} from "@obsidion/front-core"
+import { ensClient } from "../lib/ens"
 import { isDemoMode } from "../dev/demoFlag"
-import { NON_CONTACT_REQUESTS_PATH } from "../features/requests/nonContactView"
+import { REQUESTS_PATH } from "../features/requests/nonContactView"
 import { useSavingsAvailable } from "../features/savings/savingsGateway"
+import { UpgradeKeepOpenBanner } from "../features/migration/UpgradeIntro"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
@@ -38,9 +44,17 @@ import "./shell.css"
  */
 export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
-    <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
+    <ShellRoot>
       {notice}
       <Outlet />
+    </ShellRoot>
+  )
+}
+
+export function ShellRoot({ children }: { children: ReactNode }) {
+  return (
+    <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
+      {children}
     </ZkMoneyRoot>
   )
 }
@@ -50,19 +64,17 @@ type NavItem = { label: string; icon: PhoneIconName; path: string }
 const NAV_MAIN: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
   { label: "Savings", icon: "earn", path: "/savings" },
-  { label: "Contacts", icon: "person", path: "/contacts" },
   { label: "Deposit", icon: "coins", path: "/deposit" },
   { label: "Send", icon: "send", path: "/send" },
-  { label: "Receive", icon: "arrow-down", path: "/receive" },
+  { label: "Requests", icon: "payments-arrows", path: REQUESTS_PATH },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_PHONE: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
   { label: "Savings", icon: "earn", path: "/savings" },
-  { label: "Contacts", icon: "person", path: "/contacts" },
   { label: "Deposit", icon: "coins", path: "/deposit" },
-  { label: "Receive", icon: "arrow-down", path: "/receive" },
+  { label: "Requests", icon: "payments-arrows", path: REQUESTS_PATH },
   { label: "Send", icon: "send", path: "/send" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
@@ -70,28 +82,36 @@ const NAV_PHONE: NavItem[] = [
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order. */
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/contacts" && path !== "/activity" && path !== "/savings",
+  ({ path }) => path !== "/activity" && path !== "/savings",
 )
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
-/** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
-const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
+/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
+const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
+/** Nav items that start an action. */
+const NAV_ACTIONS: Record<string, WalletAction> = {
+  "/deposit": "deposit",
+  "/send": "send",
+  [REQUESTS_PATH]: "requests",
+  "/withdraw": "withdraw",
+}
 
 function activePath(pathname: string): string {
+  // Receive and Contacts have no nav item: Requests is the way in.
   if (
+    pathname.startsWith("/receive") ||
     pathname.startsWith("/contacts") ||
     pathname.startsWith("/connect") ||
-    pathname === NON_CONTACT_REQUESTS_PATH
+    pathname.startsWith(REQUESTS_PATH)
   ) {
-    return "/contacts"
+    return REQUESTS_PATH
   }
   for (const p of [
     "/savings",
     "/activity",
     "/settings",
     "/deposit",
-    "/receive",
     "/withdraw",
     "/send",
     "/links",
@@ -104,13 +124,13 @@ function activePath(pathname: string): string {
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
 type ShellActions = {
   openMenu: ShellAction
-  openShareTag: ShellAction
+  openReceive: ShellAction
   openScanner: ShellAction
   scannerAvailable: boolean
 }
 const ShellActionsContext = createContext<ShellActions | null>(null)
 
-/** Page headers use the same menu and Share entry points as the shell. */
+/** Page headers use the same menu, Receive and Scan entry points as the shell. */
 export function useShellActions(): ShellActions {
   const actions = useContext(ShellActionsContext)
   if (!actions) throw new Error("Shell actions require SidebarLayout")
@@ -129,6 +149,9 @@ export function SidebarLayout({
   const location = useLocation()
   const identity = loadWalletIdentity()
   const awaitingActivation = useRegistrationDepositOwed()
+  const guard = useActionGuard()
+  // An unpicked drawn tag is never shown: no account button and no share.
+  const unpicked = useTagUnpicked()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
@@ -154,7 +177,6 @@ export function SidebarLayout({
     !!identity?.handle &&
     !identity.pending &&
     !!loadOnboardedIdentity() &&
-    hasWalletEntry() &&
     getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
@@ -172,7 +194,6 @@ export function SidebarLayout({
         currentIdentity.pending ||
         currentIdentity.address !== identity?.address ||
         currentIdentity.handle !== identity.handle ||
-        !hasWalletEntry() ||
         !(await getAuthService().getSecretKey())
       ) {
         return { kind: "error", message: "Unlock your registered wallet to scan a code." }
@@ -201,15 +222,14 @@ export function SidebarLayout({
     },
     [setNotificationsOpen],
   )
-  const openShareTag = useCallback<ShellAction>(
-    (event) => {
-      const opener = captureOpener(event?.currentTarget)
-      setOpen(false)
-      setNotificationsOpen(false)
-      scanShare.open("share", opener)
-    },
-    [setNotificationsOpen, scanShare.open],
-  )
+  const openReceive = useCallback<ShellAction>(() => {
+    setOpen(false)
+    setNotificationsOpen(false)
+    if (awaitingActivation) navigate("/deposit")
+    // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
+    else if (!unlocked) navigate("/receive")
+    else guard("receive", () => navigate("/receive"))
+  }, [awaitingActivation, navigate, setNotificationsOpen, guard, unlocked])
   const openScanner = useCallback<ShellAction>(
     (event) => {
       if (!scannerAvailable) return
@@ -221,8 +241,8 @@ export function SidebarLayout({
     [scannerAvailable, setNotificationsOpen, scanShare.open],
   )
   const shellActions = useMemo(
-    () => ({ openMenu, openShareTag, openScanner, scannerAvailable }),
-    [openMenu, openShareTag, openScanner, scannerAvailable],
+    () => ({ openMenu, openReceive, openScanner, scannerAvailable }),
+    [openMenu, openReceive, openScanner, scannerAvailable],
   )
 
   useEffect(() => {
@@ -231,10 +251,23 @@ export function SidebarLayout({
   useEffect(() => {
     if (notificationsOpen) setOpen(false)
   }, [notificationsOpen])
+  useEffect(() => nameL1ContactsByEns(ensClient), [])
+  // The phone header sticks once the page scrolls past its top padding.
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    const scroller = main.current
+    if (!phone || !scroller) return
+    const update = () => setStuck(scroller.scrollTop > 8)
+    update()
+    scroller.addEventListener("scroll", update, { passive: true })
+    return () => scroller.removeEventListener("scroll", update)
+  }, [phone])
 
   const go = (item: NavItem) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) openActivationPrompt()
+    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) return navigate("/deposit")
+    const action = NAV_ACTIONS[item.path]
+    if (action && unlocked) guard(action, () => navigate(item.path))
     else navigate(item.path)
   }
 
@@ -274,14 +307,14 @@ export function SidebarLayout({
     </span>
   )
 
-  // Phone menu head: the identity pill carries Share @tag and the one-tap way home.
-  const drawerAccount = phone && unlocked && identity && (
+  // Phone menu head: the identity pill carries Receive and the one-tap way home.
+  const drawerAccount = phone && unlocked && identity && !unpicked && (
     <div className="ww-sidebar__account">
       <button
         type="button"
         className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
-        aria-label="Share @tag"
-        onClick={openShareTag}
+        aria-label="Receive code"
+        onClick={openReceive}
       >
         <PhoneIcon name="qr-code" color="#fff" />
       </button>
@@ -304,12 +337,12 @@ export function SidebarLayout({
       <div className="ww-sidebar__head">
         {drawerAccount || <BrandLockup />}
         <div className="ww-sidebar__head-actions">
-          {!drawerAccount && (
+          {!drawerAccount && !unpicked && (
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
-              aria-label="Share @tag"
-              onClick={openShareTag}
+              aria-label="Receive code"
+              onClick={openReceive}
             >
               {phone ? (
                 <PhoneIcon name="qr-code" color="#fff" />
@@ -353,7 +386,7 @@ export function SidebarLayout({
     </nav>
   )
 
-  const account = identity && !phone && (
+  const account = !unpicked && identity && !phone && (
     <button
       type="button"
       className="zkm-btn-reset ww-account"
@@ -399,30 +432,33 @@ export function SidebarLayout({
           .join(" ")}
       >
         <div className="ww-shell__glow" aria-hidden />
-        <RegistrationDepositPrompt />
-        {phone
-          ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
-          : navigation}
+        {phone ? (
+          <MobileMenu open={open} onClose={() => setOpen(false)}>
+            {navigation}
+          </MobileMenu>
+        ) : (
+          navigation
+        )}
         <main ref={main} className="ww-main">
           <div className="ww-content">
             {!pageHeader && (
-              <div className="ww-shell-header">
+              <div className="ww-shell-header" data-stuck={(phone && stuck && !notificationsOpen) || undefined}>
                 <div className="ww-topbar">
                   {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
+                  {phone && !unlocked && <BrandLockup />}
                   <div className="ww-topbar__actions">
                     {unlocked && <NotificationsBell />}
-                    {!phone && (
+                    {!phone && !unpicked && (
                       <button
                         type="button"
                         className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-                        aria-label="Share @tag"
-                        onClick={openShareTag}
+                        aria-label="Receive code"
+                        onClick={openReceive}
                       >
                         <Icon name="qr-code" size={24} />
                       </button>
                     )}
                     {!phone && account}
-                    {phone && !unlocked && <BrandLockup />}
                     {phone && (
                       <button
                         type="button"
@@ -440,30 +476,26 @@ export function SidebarLayout({
                 </div>
               </div>
             )}
+            <UpgradeKeepOpenBanner />
             <Outlet />
           </div>
         </main>
         {tabBar}
+        {unlocked && <AnalyticsConsentPrompt />}
         {logoutPrompt === "blocked" && (
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}
         {logoutPrompt === "confirm" && (
           <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}
-        {scanShare.session?.surface === "share" && (
-          <ShareTagModal
-            key={scanShare.session.id}
-            onClose={() => scanShare.close(scanShare.session!.id)}
-            onScan={
-              scannerAvailable ? () => scanShare.switchTo(scanShare.session!.id, "scan") : undefined
-            }
-          />
-        )}
         {scanShare.session?.surface === "scan" && (
           <ScannerModal
             key={scanShare.session.id}
             onClose={() => scanShare.close(scanShare.session!.id)}
-            onShare={() => scanShare.switchTo(scanShare.session!.id, "share")}
+            onShare={() => {
+              scanShare.close(scanShare.session!.id)
+              openReceive()
+            }}
             resolvePayload={(payload) => scanShare.resolve(scanShare.session!.id, payload)}
             onDestination={(destination) =>
               scanShare.destination(scanShare.session!.id, destination)

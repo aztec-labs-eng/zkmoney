@@ -10,16 +10,18 @@ module "web_wallet" {
 
   bucket_name = "${local.name_prefix}-web-wallet"
   aliases     = ["wallet.${var.service_domain_zone}"]
-  # The edge cert is exactly *.<zone>, so preview hosts are single-label: wallet-pr-<n>.<zone>.
+  # The edge cert's wildcard is *.<zone>, so preview hosts are single-label: wallet-pr-<n>.<zone>.
   preview_wildcard_alias = var.enable_web_wallet_previews ? "*.${var.service_domain_zone}" : null
   acm_certificate_arn    = aws_acm_certificate_validation.edge.certificate_arn
   secrets_path_prefix    = module.secrets["web-wallet"].path_prefix
   runtime_secret_arns    = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
   basic_auth_required    = var.web_wallet_basic_auth_required
-  web_acl_arn            = module.waf_web_wallet[0].web_acl_arn
+  web_acl_arn            = one(module.waf_web_wallet[*].web_acl_arn)
+  rp_hostname            = length(var.web_wallet_android_apps) > 0 ? var.service_domain_zone : null
+  android_apps           = var.web_wallet_android_apps
 
-  svc_proxy_subnet_ids         = module.core.private_subnet_ids
+  svc_proxy_subnet_ids         = local.core.private_subnet_ids
   svc_proxy_security_group_ids = [aws_security_group.svc_proxy[0].id]
 }
 
@@ -30,7 +32,7 @@ resource "aws_security_group" "svc_proxy" {
 
   name        = "${local.name_prefix}-svc-proxy"
   description = "web-wallet /svc proxy Lambda"
-  vpc_id      = module.core.vpc_id
+  vpc_id      = local.core.vpc_id
 
   egress {
     from_port   = 0
@@ -72,9 +74,23 @@ resource "aws_route53_record" "web_wallet" {
   }
 }
 
+# The passkey RP host, where Credential Manager reads the Android apps' asset links.
+resource "aws_route53_record" "web_wallet_rp" {
+  count = var.publish_dns && var.enable_web_wallet && length(var.web_wallet_android_apps) > 0 ? 1 : 0
+
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = var.service_domain_zone
+  type    = "A"
+
+  alias {
+    name                   = module.web_wallet[0].distribution_domain
+    zone_id                = "Z2FDTNDATAQYW2" # CloudFront's global hosted-zone ID (constant)
+    evaluate_target_health = false
+  }
+}
+
 # ─── Prod-backed previews ────────────────────────────────────────────────────
-# PR bundles built against prod's backend (wallet and campaign), hosted here under a delegated zone: never
-# prod's passkey RP. One distribution serves both apps — a wildcard alias belongs to one distribution.
+# Wallet PR bundles built against prod's backend, hosted under a delegated zone with a separate passkey RP.
 
 locals {
   web_wallet_prod_previews_enabled = var.enable_web_wallet && var.web_wallet_prod_preview_zone != null
@@ -131,9 +147,7 @@ module "web_wallet_prod_previews" {
   acm_certificate_arn     = aws_acm_certificate_validation.web_wallet_prod_previews[0].certificate_arn
   svc_proxy_origin_domain = module.web_wallet[0].svc_proxy_origin_domain
   svc_proxy_origin_verify = module.web_wallet[0].svc_proxy_origin_verify
-  web_acl_arn             = module.waf_web_wallet_prod_previews[0].web_acl_arn
-  # Campaign previews (launch-pr-<n>) share the host; their API is prod's.
-  campaign_api_origin_domain = var.web_wallet_prod_preview_campaign_api_domain
+  web_acl_arn             = one(module.waf_web_wallet_prod_previews[*].web_acl_arn)
 }
 
 resource "aws_route53_record" "web_wallet_prod_previews" {

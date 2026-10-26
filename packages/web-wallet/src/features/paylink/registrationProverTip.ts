@@ -1,15 +1,12 @@
 /**
  * The speed a ticket registration's burn takes. Registration needs no tip, so Faster, the default,
  * tips only when that buys a faster withdrawal and the note still covers the burn with it. A surface
- * showing the split commits the choice, and the claim burns what was committed.
+ * showing the split commits the choice, and the claim burns what was committed. A signup that goes
+ * ahead before the quote answers commits Standard.
  */
 import { useEffect, useRef } from "react"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import {
-  goldenTicketCoverage,
-  type GoldenTicketCuts,
-  type WithdrawalSpeedupNode,
-} from "@obsidion/front-core"
+import { goldenTicketCoverage, type WithdrawalSpeedupNode } from "@obsidion/front-core"
 import {
   useSpeedChoice,
   useSpeedOutcome,
@@ -29,6 +26,11 @@ export interface RegistrationSpeed {
   outcome: SpeedOutcome
   /** The tip the split commits; undefined while the quote, the schedule or the note are unread. */
   proverTip?: bigint
+  /**
+   * Commits Standard with no tip when nothing is committed yet, for a surface that goes ahead
+   * before the quote answers. The choice moves to Standard too, so a later quote keeps it.
+   */
+  settle: () => void
 }
 
 /**
@@ -40,8 +42,8 @@ export function useRegistrationSpeed({
   node,
   noteAmount,
   schedule,
-  cuts,
-  initialSpeed = "faster",
+  withdrawalFee,
+  initialSpeed,
   onCommit,
   commitKey,
   load,
@@ -50,7 +52,8 @@ export function useRegistrationSpeed({
   node?: WithdrawalSpeedupNode
   noteAmount?: bigint
   schedule?: RegistrationSchedule
-  cuts?: GoldenTicketCuts
+  /** The source executor's withdrawal fee. */
+  withdrawalFee?: bigint
   initialSpeed?: WithdrawalSpeed
   onCommit: (tip: bigint, speed: WithdrawalSpeed) => void
   commitKey?: string
@@ -59,18 +62,18 @@ export function useRegistrationSpeed({
   const choice = useSpeedChoice({
     active,
     node,
+    amount: noteAmount,
     initialSpeed,
     answerWithinMs: REGISTRATION_OFFER_TIMEOUT_MS,
     load,
   })
   const offer = choice.offer
   const covers =
-    offer && noteAmount !== undefined && schedule && cuts
-      ? goldenTicketCoverage(noteAmount, schedule, cuts, offer.proverTip).covers
+    offer && noteAmount !== undefined && schedule && withdrawalFee !== undefined
+      ? goldenTicketCoverage(noteAmount, schedule, offer.proverTip, withdrawalFee).covers
       : undefined
   const outcome = useSpeedOutcome(choice, covers, REGISTRATION_TIP_BLOCKED_COPY)
-  const unread =
-    !schedule || !cuts || choice.loading || (offer !== undefined && noteAmount === undefined)
+  const unread = !schedule || choice.loading || (offer !== undefined && noteAmount === undefined)
   const tip = unread ? undefined : outcome.proverTip
   const committed = useRef<bigint>(undefined)
   useEffect(() => {
@@ -79,5 +82,11 @@ export function useRegistrationSpeed({
     onCommit(tip, choice.speed)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- commits each decision once per target
   }, [active, tip, choice.speed, commitKey])
-  return { choice, outcome, proverTip: active ? tip : committed.current }
+  const settle = () => {
+    if (!active || tip !== undefined) return
+    choice.setSpeed("standard")
+    committed.current = 0n
+    onCommit(0n, "standard")
+  }
+  return { choice, outcome, proverTip: active ? tip : committed.current, settle }
 }

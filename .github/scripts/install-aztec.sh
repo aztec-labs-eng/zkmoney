@@ -3,7 +3,7 @@
 # carries it. A version mismatch warns rather than fails: an AZTEC_VERSION bump has
 # to be able to deploy before the AMI is rebaked.
 #
-# Usage: AZTEC_VERSION=5.2.0 install-aztec.sh
+# Usage: AZTEC_VERSION=6.0.0 install-aztec.sh
 
 set -euo pipefail
 
@@ -14,6 +14,13 @@ baked="$(basename "$(readlink -f "${HOME}/.aztec/current" 2>/dev/null)" 2>/dev/n
 
 if [ "${baked}" = "${AZTEC_VERSION}" ]; then
   echo "::notice::aztec ${AZTEC_VERSION} already installed"
+  exit 0
+fi
+
+# The AMI can bake several versions so branches on different pins all skip the install.
+if [ -d "${HOME}/.aztec/versions/${AZTEC_VERSION}" ]; then
+  echo "::notice::aztec ${AZTEC_VERSION} already installed — switching from ${baked:-none}"
+  "${HOME}/.aztec/bin/aztec-up" use "${AZTEC_VERSION}"
   exit 0
 fi
 

@@ -61,6 +61,9 @@ Users create accounts during the campaign, so the passkey ceremony moves into th
   `recoverERC20`.
 - **Free names.** The first Y names skip the fee via an operator-signed waiver issued beside the
   claim; the user still deposits their own minimum, so they land funded with no fee paid.
+- **Drawn names.** A wallet with no passkey yet asks the claim server for a random name. The server
+  mints a grant for it, and the sign that follows is priced free of the tag fee outside the cap on
+  earned names; only a grant the server drew creates that price. An unspent draw expires and frees.
 
 ## Specification
 

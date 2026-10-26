@@ -8,7 +8,7 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId, onActiveStorageIdChange } from "../../platform/storage/activeStorage"
 import { createExternalState } from "../../lib/externalState"
-import { runUserFlow } from "../provingGate"
+import { runUserFlow, trackBackgroundProve } from "../provingGate"
 import { flowCopy } from "./operationCopy"
 
 /** Named as the analytics `flow` prop, so events about an operation forward as they are. */
@@ -57,58 +57,104 @@ export interface OperationHandle {
  * Run `run` as one user operation, behind the single-flight gate: it is `local` until the flow's
  * record holds the hash, and settles when `run` resolves. A failure before proving began, or a
  * cancel, sent nothing, so the record goes. A `TxInFlightError` leaves it `sent` for the chain; any
- * other failure is definite, and fails it even once sent.
+ * other failure is definite, and fails it even once sent. The record begins ahead of the gate, so
+ * the bell lists the operation while a background proof finishes first.
  */
 export function runOperation<T>(
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
 ): Promise<T> {
+  const store = getOperationStore()
+  const begun = store.begin({ ...input, scope: getActiveStorageId() })
+  // Awaited inside the gate; this only keeps a failed write from reading as unhandled meanwhile.
+  begun.catch(() => {})
   return runUserFlow(async () => {
-    const store = getOperationStore()
-    const { operationId } = input
-    await store.begin({ ...input, scope: getActiveStorageId() })
-    // On chain but unsettled. A hash the flow's record failed to save still takes it to `sent`.
-    const toChain = async (txHash: string | undefined) => {
-      if (txHash && store.get(operationId)?.state === "local")
-        await store.markSent(operationId, txHash).catch(console.warn)
-    }
-    let inFlight: { txHash: string | undefined } | undefined
-    try {
-      const result = await run({
-        operationId,
-        describe: (summary) => void store.describe(operationId, summary).catch(console.warn),
-        leaveToChain: (txHash) => void (inFlight = { txHash }),
-      })
-      if (inFlight) await toChain(inFlight.txHash)
-      else await store.settle(operationId, txHashOf?.(result)).catch(console.warn)
-      return result
-    } catch (err) {
-      const record = store.get(operationId)
-      const message = err instanceof Error ? err.message : String(err)
-      if (err instanceof TxInFlightError) {
-        await toChain(err.txHash)
-      } else if (record?.state === "sent") {
-        // The flow saw the chain turn it down: its message is the specific one.
-        await store.fail(operationId, message).catch(console.warn)
-      } else if (record?.state === "local") {
-        // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
-        // flow's screen reports it, and the record goes. Once the screen has handed off, the
-        // record is the only report left.
-        if (
-          isFlowCancelled(err) ||
-          (record.provingStartedAt === undefined && record.handedOffAt === undefined)
-        ) {
-          await store.remove(operationId).catch(console.warn)
-        } else {
-          await store.fail(operationId, message).catch(console.warn)
-        }
-      }
-      throw err
-    } finally {
-      store.release(operationId)
-    }
+    await begun
+    return operate(store, input.operationId, run, txHashOf)
   })
+}
+
+/**
+ * Run `run` as one user operation that is NOT behind the gate: the bell lists it and it keeps the
+ * tab, as {@link runOperation} does, but it raises no user flow. Use it for a long flow that sends
+ * each transaction as its own gated step, such as an upgrade's send pass that waits for chain
+ * events: a user flow held for that time would stop every background proof. `run` may call
+ * {@link runUserFlow} for its own prompts, and may send through {@link runBackgroundOperation}
+ * outside of that call. It ends as a user operation would.
+ */
+export async function runListedOperation<T>(
+  input: OperationInput,
+  run: (op: OperationHandle) => Promise<T>,
+): Promise<T> {
+  const store = getOperationStore()
+  await store.begin({ ...input, scope: getActiveStorageId() })
+  return operate(store, input.operationId, run)
+}
+
+/**
+ * Run `run` as one automatic operation no user started, such as an upgrade's transaction step: it
+ * waits its turn on the background proving reservation, and its record is background, so nothing
+ * lists it and leaving the page loses nothing. It ends as a user operation would.
+ */
+export function runBackgroundOperation<T>(
+  input: OperationInput,
+  run: (op: OperationHandle) => Promise<T>,
+): Promise<T> {
+  const store = getOperationStore()
+  return trackBackgroundProve(async () => {
+    await store.begin({ ...input, scope: getActiveStorageId(), background: true })
+    return operate(store, input.operationId, run)
+  })
+}
+
+/** Runs a begun operation's flow and ends its record by how the flow ended. */
+async function operate<T>(
+  store: OperationStore,
+  operationId: string,
+  run: (op: OperationHandle) => Promise<T>,
+  txHashOf?: (result: T) => string | undefined,
+): Promise<T> {
+  // On chain but unsettled. A hash the flow's record failed to save still takes it to `sent`.
+  const toChain = async (txHash: string | undefined) => {
+    if (txHash && store.get(operationId)?.state === "local")
+      await store.markSent(operationId, txHash).catch(console.warn)
+  }
+  let inFlight: { txHash: string | undefined } | undefined
+  try {
+    const result = await run({
+      operationId,
+      describe: (summary) => void store.describe(operationId, summary).catch(console.warn),
+      leaveToChain: (txHash) => void (inFlight = { txHash }),
+    })
+    if (inFlight) await toChain(inFlight.txHash)
+    else await store.settle(operationId, txHashOf?.(result)).catch(console.warn)
+    return result
+  } catch (err) {
+    const record = store.get(operationId)
+    const message = err instanceof Error ? err.message : String(err)
+    if (err instanceof TxInFlightError) {
+      await toChain(err.txHash)
+    } else if (record?.state === "sent") {
+      // The flow saw the chain turn it down: its message is the specific one.
+      await store.fail(operationId, message).catch(console.warn)
+    } else if (record?.state === "local") {
+      // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
+      // flow's screen reports it, and the record goes. Once the screen has handed off, the
+      // record is the only report left.
+      if (
+        isFlowCancelled(err) ||
+        (record.provingStartedAt === undefined && record.handedOffAt === undefined)
+      ) {
+        await store.remove(operationId).catch(console.warn)
+      } else {
+        await store.fail(operationId, message).catch(console.warn)
+      }
+    }
+    throw err
+  } finally {
+    store.release(operationId)
+  }
 }
 
 /** This scope's operations that have not ended, newest first. */

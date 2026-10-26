@@ -14,7 +14,6 @@ import {
   expectRegistrationSheet,
   hasSettledIdentity,
   pendingRegistrationRecord as pendingRecord,
-  revealedDepositAddress,
 } from "../support/onboarding"
 
 /**
@@ -25,11 +24,11 @@ import {
  *                                  spent, and the wizard lands on the claim-retry modal, not a
  *                                  dead end
  *   checkpoint 2: retry          → the in-modal retry signs the claim against the healed endpoint,
- *                                  which mints the `awaiting_deposit` record and the deposit
- *                                  address it carries, and the deferred SIPA broadcast lands
- *                                  (`broadcast: true`)
- *   crash                        → a reload re-enters the pending step on the durable record
- *                                  alone, re-revealing the SAME deposit address
+ *                                  which mints the `awaiting_deposit` record and enters the wallet;
+ *                                  the activation card's deposit screen lands the deferred SIPA
+ *                                  broadcast (`broadcast: true`)
+ *   crash                        → a fresh load keeps the durable record and the SAME deposit
+ *                                  address
  *   checkpoints 3–5              → the L1 deposit is observed hands-free by credential-less
  *                                  detection (custody), the relayer's sweep registers the name,
  *                                  and only the Registry read closes the record; home renders the
@@ -39,11 +38,10 @@ import {
  * session, store, boot detection, retry flow, detection loop — runs unmodified against the live
  * sandbox stack.
  *
- * Not walked: a re-broadcast from a RELOADED tab (passkey reuse + re-sign under the pending step's
- * manual retry). The recovered-account path does not register the account contract class with the
- * fresh tab's PXE, so the broadcast tx lands on L2 but the client throws ("Contract class not
- * found when getting class id preimage") and never stamps `broadcast` — the machine spins. Walk it
- * here once that registration gap is fixed.
+ * Not walked: a first broadcast from a RELOADED tab. The recovered-account path does not register
+ * the account contract class with the fresh tab's PXE, so the broadcast tx lands on L2 but the
+ * client throws ("Contract class not found when getting class id preimage") and never stamps
+ * `broadcast`. Walk it here once that registration gap is fixed.
  */
 test("registration checkpoints: a fault at every phase boundary still converges", async ({
   context,
@@ -53,11 +51,17 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   const handle = suiteHandle("cp")
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
+  // The shell's analytics question would cover the exit lanes' sign-in.
+  await page.addInitScript(() => {
+    window.__zkmWalletSeed = {
+      ...window.__zkmWalletSeed,
+      "obsidion.obsidion_config:analyticsAsked": "true",
+    }
+  })
 
   // ── Checkpoint 1: the claim endpoint is down. The SIPA address commits to the fee, and the fee
   //    is the claim's signed-terms fee, so no address exists until the claim lands: the session
-  //    must leave NOTHING behind — no record, nothing spent, no address a payer could send to —
-  //    and the wizard must land on the claim-retry modal, not a dead end.
+  //    must leave NOTHING behind and land on the claim-retry modal, not a dead end.
   await page.route("**/domain/sign", (route) => route.abort("connectionrefused"))
 
   await page.goto(`/claim/${handle}`)
@@ -71,35 +75,33 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   expect(await pendingRecord(page)).toBeNull()
 
   // ── Checkpoint 2: the endpoint heals and the in-modal retry (keys still in memory, no second
-  //    passkey prompt) signs the claim, which is what mints the record and the deposit address it
-  //    carries, and the deferred SIPA broadcast lands. The click is retried — repeat cycles are
-  //    safe by design: in-window claims replay free and the deposit address never changes.
+  //    passkey prompt) signs the claim, which mints the record and enters the wallet. The click is
+  //    retried: in-window claims replay free and the deposit address never changes.
   await page.unroute("**/domain/sign")
   const claimRetry = page.getByRole("button", { name: "Claim @tag" })
+  const deposit = page.getByTestId("activation-deposit")
   await expect(async () => {
-    if ((await pendingRecord(page))?.broadcast !== true) {
-      await claimRetry.click({ timeout: 5_000 }).catch(() => {})
-      await page.waitForTimeout(10_000)
-    }
-    expect((await pendingRecord(page))?.broadcast).toBe(true)
-  }).toPass({ timeout: 180_000, intervals: [5_000] })
+    if (await claimRetry.isVisible()) await claimRetry.click()
+    await expect(deposit).toBeVisible({ timeout: 30_000 })
+  }).toPass({ timeout: 180_000 })
+  // Home's activation card keeps the claimed tag and opens the deposit screen, which broadcasts.
+  await deposit.click()
+  await expect
+    .poll(async () => (await pendingRecord(page))?.broadcast, { timeout: 180_000 })
+    .toBe(true)
   const cp1 = (await pendingRecord(page))!
   expect(cp1.tag).toBe(handle)
   expect(cp1.phase).toBe("awaiting_deposit")
   expect(cp1.fundedAt).toBeUndefined()
   expect(cp1.sipaAddress).toMatch(/^0x[0-9a-fA-F]{40}$/)
-  const revealed = await revealedDepositAddress(page, 60_000)
-  expect(revealed.toLowerCase()).toBe(cp1.sipaAddress.toLowerCase())
 
-  // ── Crash: reload the tab. The wizard must re-enter the pending step on the durable record
-  //    alone and re-reveal the SAME deposit address, with the live status check armed.
-  await page.reload()
-  await expectRegistrationSheet(page, handle, 120_000)
-  // Same address, read off the copy control: the row itself shows it abbreviated.
-  await expect(
-    page.getByRole("button", { name: `Copy deposit address ${cp1.sipaAddress}` }),
-  ).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole("button", { name: "Check again" })).toBeVisible()
+  // ── Crash: reopen the wallet in a fresh document. The record must survive with the SAME
+  //    deposit address. The reads above see the in-memory store, so wait for its writes to land.
+  await page.evaluate(() => window.__zkmWalletStorage?.flush())
+  await page.goto("/")
+  const reloaded = await pendingRecord(page)
+  expect(reloaded?.sipaAddress).toBe(cp1.sipaAddress)
+  expect(reloaded?.broadcast).toBe(true)
 
   // ── Checkpoints 3→5: fund the deposit; no further user action, and no credentials — the
   //    reloaded tab holds no keys, so custody, entry, and the close are detection-driven.

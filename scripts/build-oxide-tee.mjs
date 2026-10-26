@@ -8,18 +8,17 @@
 // We compile each directly with the locally-hoisted tsc instead.
 //
 // Builds the full subset needed by oxide-client::submit():
-//   1. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec/l1-artifacts
+//   1. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec-foundation/l1-artifacts
 //      whose sources @oxide/l1-contracts and OxidePortal.sol consume via remappings).
-//   2. `forge build` inside vendor/oxide/l1-contracts/lib/nitro-validator/
-//      (produces CertManager.json + NitroValidator.json that gen_abis.mjs reads).
-//   3. `forge build` inside vendor/oxide/l1-contracts/ (OxidePortal artifacts).
+//   2. The pinned Solidity repositories under vendor/oxide/l1-contracts/.deps/.
+//   3. `forge build` inside vendor/oxide/l1-contracts/ (writes
+//      vendor/oxide/dist/l1_contracts/artifacts/).
 //   4. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
 //      (emits src/abis/*.ts from the Foundry JSON).
-//   5. Stub the three refund-circuit artifacts under
-//      `vendor/oxide/noir-projects/{frozen_notes_refund,frozen_deposit_refund,unprocessed_deposit_refund}/target/`
-//      — needed only because oxide-client's index re-exports modules that
-//      JSON-import these. The frozen-archive refund path isn't exercised here;
-//      runtime values are unused.
+//   5. The three refund circuits under
+//      `vendor/oxide/noir-projects/{frozen_notes_refund,frozen_deposits_refund,unprocessed_deposit_refund}/target/`,
+//      which @oxide/refund-proof JSON-imports. A plain build stubs missing ones;
+//      `OXIDE_REFUND_CIRCUITS=required` compiles them with the pinned Aztec toolchain.
 //   6. tsc-build each yarn-project/ package in topological order.
 //
 // Steps 1-5 are gated by sentinel files so subsequent runs short-circuit;
@@ -43,7 +42,7 @@ const REPO_ROOT = resolve(HERE, "..")
 const VENDOR_ROOT = resolve(REPO_ROOT, "vendor/oxide")
 const YARN_PROJECT = resolve(VENDOR_ROOT, "yarn-project")
 const L1_CONTRACTS = resolve(VENDOR_ROOT, "l1-contracts")
-const NITRO = resolve(L1_CONTRACTS, "lib/nitro-validator")
+const L1_DIST = resolve(VENDOR_ROOT, "dist/l1_contracts")
 
 // The ABI .ts files gen_abis.mjs writes — derived from its own TARGETS map so
 // the sentinel never under-covers when oxide adds a contract. gen_abis.mjs
@@ -69,29 +68,24 @@ const ABI_DIR = resolve(YARN_PROJECT, "l1-contracts/src/abis")
 // Sentinel files that mark each upstream-build step as done.
 const SENTINELS = {
   yarnInstall: resolve(L1_CONTRACTS, "node_modules/.yarn-state.yml"),
-  nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
-  l1Forge: resolve(L1_CONTRACTS, "out/OxidePortal.sol/OxidePortal.json"),
-  frozenNotesRefundArtifact: resolve(
-    VENDOR_ROOT,
-    "noir-projects/frozen_notes_refund/target/frozen_notes_refund.json",
-  ),
-  frozenDepositRefundArtifact: resolve(
-    VENDOR_ROOT,
-    "noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json",
-  ),
-  unprocessedDepositRefundArtifact: resolve(
-    VENDOR_ROOT,
-    "noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json",
-  ),
+  l1Forge: resolve(L1_DIST, "artifacts/OxidePortal.sol/OxidePortal.json"),
 }
 
-// Topological order: leaves first. oxide-lib has no @oxide/* deps; everything
-// else depends on it (attestation verification now lives at oxide-lib/src/attestation/).
+const NOIR_PROJECTS = resolve(VENDOR_ROOT, "noir-projects")
+const REFUND_CIRCUITS = [
+  "frozen_notes_refund",
+  "frozen_deposits_refund",
+  "unprocessed_deposit_refund",
+]
+
+// Build oxide-lib-tee before oxide-lib, which re-exports its shared protocol types.
 // resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
 // experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
+// migration-lib holds the source-runner protocol and has no @oxide/* deps.
 const PACKAGES = [
+  "oxide-lib-tee",
   "oxide-lib",
   "resolver-lib",
   "tee-enclave",
@@ -99,6 +93,7 @@ const PACKAGES = [
   "refund-proof",
   "oxide-client",
   "experiments",
+  "migration-lib",
 ]
 
 function newestMtime(dir) {
@@ -120,14 +115,21 @@ function run(cmd, args, cwd) {
 
 // The forge/ABI sentinels are existence-based and the tsc step below is mtime-based, so a vendor
 // pin bump would otherwise leave stale L1 artifacts (and gen_abis crashing on interfaces the
-// stale `out/` lacks). Stamp the submodule SHA; on mismatch, invalidate the forge outputs,
+// stale artifacts lack). Stamp the submodule SHA; on mismatch, invalidate the forge outputs,
 // generated ABIs and every package's `dest/` so they rebuild against the new pin.
 // A container build has no repo to ask — `.dockerignore` excludes `.git` — and no
 // stale artifacts either, since the stage starts clean. So a missing SHA means
 // "nothing to invalidate", not a build failure. `OXIDE_VENDOR_SHA` supplies it
 // where git is unavailable but the stamp is still wanted.
-const VENDOR_SHA_STAMP = resolve(L1_CONTRACTS, "out/.vendor-sha")
+const VENDOR_SHA_STAMP = resolve(L1_DIST, ".vendor-sha")
 const exportManifest = resolve(REPO_ROOT, "EXPORT-MANIFEST.json")
+// The public export omits test-only packages such as migration-lib.
+const exportedPackages = existsSync(exportManifest)
+  ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePackages
+  : undefined
+const BUILT_PACKAGES = exportedPackages
+  ? PACKAGES.filter((pkg) => exportedPackages.includes(`@oxide/${pkg}`))
+  : PACKAGES
 const vendorSha =
   process.env.OXIDE_VENDOR_SHA?.trim() ||
   (existsSync(exportManifest) ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePin : "") ||
@@ -147,8 +149,10 @@ if (
   (!existsSync(VENDOR_SHA_STAMP) || readFileSync(VENDOR_SHA_STAMP, "utf8").trim() !== vendorSha)
 ) {
   console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs, ABIs and dest/`)
-  rmSync(resolve(L1_CONTRACTS, "out"), { recursive: true, force: true })
-  rmSync(resolve(NITRO, "out"), { recursive: true, force: true })
+  // The pin can move the l1-contracts dependencies (e.g. the l1-artifacts that forge remaps to).
+  rmSync(SENTINELS.yarnInstall, { force: true })
+  rmSync(L1_DIST, { recursive: true, force: true })
+  rmSync(resolve(L1_CONTRACTS, ".cache"), { recursive: true, force: true })
   rmSync(ABI_DIR, { recursive: true, force: true })
   // tsc emits into dest/ without pruning it, so a module the old pin had and the new one dropped
   // survives as an orphan importing symbols the regenerated modules no longer export — and the
@@ -157,19 +161,18 @@ if (
   for (const pkg of PACKAGES) {
     rmSync(resolve(YARN_PROJECT, pkg, "dest"), { recursive: true, force: true })
   }
+  for (const circuit of REFUND_CIRCUITS) {
+    rmSync(resolve(NOIR_PROJECTS, circuit, "target"), { recursive: true, force: true })
+  }
 }
 
 if (!existsSync(SENTINELS.yarnInstall)) {
-  console.error("vendor/oxide/l1-contracts: yarn install (pulls @aztec/l1-artifacts)")
+  console.error("vendor/oxide/l1-contracts: yarn install (pulls @aztec-foundation/l1-artifacts)")
   run("yarn", ["install"], L1_CONTRACTS)
 }
 
-if (!existsSync(SENTINELS.nitroForge)) {
-  console.error("vendor/oxide/l1-contracts/lib/nitro-validator: forge build")
-  run("forge", ["build"], NITRO)
-}
-
 if (!existsSync(SENTINELS.l1Forge)) {
+  run("bash", ["fetch_solidity_deps.sh"], L1_CONTRACTS)
   console.error("vendor/oxide/l1-contracts: forge build")
   run("forge", ["build"], L1_CONTRACTS)
 }
@@ -185,19 +188,35 @@ if (!allAbisExist) {
 // nothing to compare against later, so writing a stamp would only be misleading.
 if (vendorSha) writeFileSync(VENDOR_SHA_STAMP, `${vendorSha}\n`)
 
-// Stub the three refund-circuit artifacts that @oxide/refund-proof
-// JSON-imports (frozen_notes_refund, frozen_deposit_refund,
-// unprocessed_deposit_refund). Runtime values are unused here — the
-// frozen-archive refund path isn't exercised by the wallet.
-for (const stub of [
-  SENTINELS.frozenNotesRefundArtifact,
-  SENTINELS.frozenDepositRefundArtifact,
-  SENTINELS.unprocessedDepositRefundArtifact,
-]) {
-  if (!existsSync(stub)) {
-    console.error(`Stubbing ${stub} (frozen-archive path; unused here)`)
-    mkdirSync(dirname(stub), { recursive: true })
-    writeFileSync(stub, "{}\n")
+// Only a frozen-source refund executes these circuits, so a plain build stubs missing ones and
+// needs no Aztec toolchain. `required` compiles them, replacing stubs and output from another pin.
+const isCompiledCircuit = (path) => {
+  try {
+    return typeof JSON.parse(readFileSync(path, "utf8")).bytecode === "string"
+  } catch {
+    return false
+  }
+}
+const refundCircuitsRequired = process.env.OXIDE_REFUND_CIRCUITS === "required"
+for (const circuit of REFUND_CIRCUITS) {
+  const target = resolve(NOIR_PROJECTS, circuit, "target")
+  const artifact = resolve(target, `${circuit}.json`)
+  const stamp = resolve(target, ".vendor-sha")
+  if (refundCircuitsRequired) {
+    const pinned =
+      !vendorSha || (existsSync(stamp) && readFileSync(stamp, "utf8").trim() === vendorSha)
+    if (isCompiledCircuit(artifact) && pinned) continue
+    console.error(`vendor/oxide/noir-projects: compile ${circuit}`)
+    run("./bootstrap.sh", [circuit], NOIR_PROJECTS)
+    if (!isCompiledCircuit(artifact)) {
+      console.error(`ERROR: ${circuit} compiled to no circuit bytecode`)
+      process.exit(1)
+    }
+    if (vendorSha) writeFileSync(stamp, `${vendorSha}\n`)
+  } else if (!existsSync(artifact)) {
+    console.error(`Stubbing ${artifact} (OXIDE_REFUND_CIRCUITS=required compiles it)`)
+    mkdirSync(target, { recursive: true })
+    writeFileSync(artifact, "{}\n")
   }
 }
 
@@ -217,16 +236,16 @@ if (!tsc) {
   process.exit(1)
 }
 
-// Write a sibling tsconfig.build.json that extends the vendored tsconfig but
+// Write a sibling tsconfig.wallet-build.json that extends the vendored tsconfig but
 // excludes *.test.ts. The vendored packages don't ship @types/jest at the
 // pnpm-workspace level (oxide's CI yarn-install does), so test files trip
 // "Cannot find name 'describe'". The override is idempotent and lives inside
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
 //
 // EXTRA_EXCLUDES drops files that pull in an @oxide package we deliberately
-// don't build. oxide-client's broadcaster.ts and sipa_events.ts import the
+// don't build. oxide-client's broadcaster.ts, sipa_events.ts and token.ts import the
 // generated @oxide/noir-contracts.js bindings, and the barrel index.ts
-// re-exports them, so all three drop out. Consumers import oxide-client's
+// re-exports them, so all four drop out. Consumers import oxide-client's
 // bindings-free subpaths (broadcaster_calls.js, sipa_event_calls.js,
 // withdraw_escrows/swap.js, …), never the barrel.
 //
@@ -236,12 +255,12 @@ if (!tsc) {
 // (and that in turn forbids emit). Excluding the whole directory keeps them out of a
 // build that emits, and covers any worker oxide adds later.
 const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/broadcaster.ts", "src/sipa_events.ts", "src/index.ts"],
+  "oxide-client": ["src/broadcaster.ts", "src/sipa_events.ts", "src/token.ts", "src/index.ts"],
   "tee-enclave": ["src/testing/**"],
 }
 
 function writeBuildConfig(pkgDir, pkg) {
-  const overridePath = resolve(pkgDir, "tsconfig.build.json")
+  const overridePath = resolve(pkgDir, "tsconfig.wallet-build.json")
   writeFileSync(
     overridePath,
     JSON.stringify(
@@ -256,7 +275,7 @@ function writeBuildConfig(pkgDir, pkg) {
   return overridePath
 }
 
-for (const pkg of PACKAGES) {
+for (const pkg of BUILT_PACKAGES) {
   const dir = resolve(YARN_PROJECT, pkg)
   const dest = resolve(dir, "dest")
   const src = resolve(dir, "src")

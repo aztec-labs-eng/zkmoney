@@ -31,7 +31,6 @@ locals {
       lookup(var.managed_rule_blocks, name, []),
     )
   }
-  # After RateLimitPerIp, so the forwarded-viewer proxy exemption at 99 covers these buckets too.
   route_rate_rules = [for i, name in keys(var.route_rate_limits) : merge(var.route_rate_limits[name], {
     name     = name
     priority = 101 + i
@@ -251,15 +250,31 @@ resource "aws_wafv2_web_acl" "this" {
               statement {
                 and_statement {
                   statement {
-                    byte_match_statement {
-                      positional_constraint = "EXACTLY"
-                      search_string         = rule.value.host
-                      field_to_match {
-                        single_header { name = "host" }
+                    dynamic "byte_match_statement" {
+                      for_each = rule.value.host == null ? [] : [rule.value.host]
+                      content {
+                        positional_constraint = "EXACTLY"
+                        search_string         = byte_match_statement.value
+                        field_to_match {
+                          single_header { name = "host" }
+                        }
+                        text_transformation {
+                          priority = 0
+                          type     = "LOWERCASE"
+                        }
                       }
-                      text_transformation {
-                        priority = 0
-                        type     = "LOWERCASE"
+                    }
+                    dynamic "regex_match_statement" {
+                      for_each = rule.value.host_regex == null ? [] : [rule.value.host_regex]
+                      content {
+                        regex_string = regex_match_statement.value
+                        field_to_match {
+                          single_header { name = "host" }
+                        }
+                        text_transformation {
+                          priority = 0
+                          type     = "LOWERCASE"
+                        }
                       }
                     }
                   }
@@ -297,205 +312,6 @@ resource "aws_wafv2_web_acl" "this" {
       visibility_config {
         cloudwatch_metrics_enabled = true
         metric_name                = "${var.name}-oversize-body"
-        sampled_requests_enabled   = var.sampled_requests_enabled
-      }
-    }
-  }
-  # A server-side proxy is one source address to WAF, but it carries an authenticated viewer
-  # address for the application. Scope forwarded-IP trust to that source set: public callers can
-  # forge the header without changing their generic source-IP bucket. MATCH groups malformed values
-  # into one defensive bucket; the following rule handles the missing-header case AWS skips.
-  dynamic "rule" {
-    for_each = var.forwarded_ip_proxy == null ? [] : [var.forwarded_ip_proxy]
-    content {
-      name     = "RateLimitForwardedViewerIp"
-      priority = 90
-      action {
-        dynamic "count" {
-          for_each = local.rate_count ? [1] : []
-          content {}
-        }
-        dynamic "block" {
-          for_each = local.rate_count ? [] : [1]
-          content {}
-        }
-      }
-      statement {
-        rate_based_statement {
-          limit                 = var.rate_limit_per_5min
-          aggregate_key_type    = "FORWARDED_IP"
-          evaluation_window_sec = 300
-          forwarded_ip_config {
-            fallback_behavior = "MATCH"
-            header_name       = rule.value.header_name
-          }
-          scope_down_statement {
-            and_statement {
-              statement {
-                ip_set_reference_statement {
-                  arn = rule.value.source_ip_set_arn
-                }
-              }
-              statement {
-                byte_match_statement {
-                  positional_constraint = "EXACTLY"
-                  search_string         = rule.value.host
-                  field_to_match {
-                    single_header { name = "host" }
-                  }
-                  text_transformation {
-                    priority = 0
-                    type     = "LOWERCASE"
-                  }
-                }
-              }
-              statement {
-                regex_match_statement {
-                  regex_string = rule.value.uri_regex
-                  field_to_match {
-                    uri_path {}
-                  }
-                  text_transformation {
-                    priority = 0
-                    type     = "NONE"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${var.name}-forwarded-viewer-rate-limit"
-        sampled_requests_enabled   = var.sampled_requests_enabled
-      }
-    }
-  }
-  # ForwardedIPConfig does not evaluate a request at all when its header is absent. Refuse that
-  # configuration failure in enforcement mode instead of allowing the proxy around both rate
-  # buckets. In count mode the miss remains observable while staging traffic continues.
-  dynamic "rule" {
-    for_each = var.forwarded_ip_proxy == null ? [] : [var.forwarded_ip_proxy]
-    content {
-      name     = "RequireForwardedViewerIp"
-      priority = 91
-      action {
-        dynamic "count" {
-          for_each = local.rate_count ? [1] : []
-          content {}
-        }
-        dynamic "block" {
-          for_each = local.rate_count ? [] : [1]
-          content {}
-        }
-      }
-      statement {
-        and_statement {
-          statement {
-            ip_set_reference_statement {
-              arn = rule.value.source_ip_set_arn
-            }
-          }
-          statement {
-            byte_match_statement {
-              positional_constraint = "EXACTLY"
-              search_string         = rule.value.host
-              field_to_match {
-                single_header { name = "host" }
-              }
-              text_transformation {
-                priority = 0
-                type     = "LOWERCASE"
-              }
-            }
-          }
-          statement {
-            regex_match_statement {
-              regex_string = rule.value.uri_regex
-              field_to_match {
-                uri_path {}
-              }
-              text_transformation {
-                priority = 0
-                type     = "NONE"
-              }
-            }
-          }
-          statement {
-            not_statement {
-              statement {
-                size_constraint_statement {
-                  comparison_operator = "GT"
-                  size                = 0
-                  field_to_match {
-                    single_header { name = rule.value.header_name }
-                  }
-                  text_transformation {
-                    priority = 0
-                    type     = "NONE"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${var.name}-forwarded-viewer-required"
-        sampled_requests_enabled   = var.sampled_requests_enabled
-      }
-    }
-  }
-  # Terminate only after geo, managed rules, the forwarded viewer rate rule, and its identity gate
-  # have run. This is the exemption from RateLimitPerIp; putting it at priority 0 would bypass all
-  # of those checks.
-  dynamic "rule" {
-    for_each = var.forwarded_ip_proxy == null ? [] : [var.forwarded_ip_proxy]
-    content {
-      name     = "AllowForwardedViewerProxy"
-      priority = 99
-      action {
-        allow {}
-      }
-      statement {
-        and_statement {
-          statement {
-            ip_set_reference_statement {
-              arn = rule.value.source_ip_set_arn
-            }
-          }
-          statement {
-            byte_match_statement {
-              positional_constraint = "EXACTLY"
-              search_string         = rule.value.host
-              field_to_match {
-                single_header { name = "host" }
-              }
-              text_transformation {
-                priority = 0
-                type     = "LOWERCASE"
-              }
-            }
-          }
-          statement {
-            regex_match_statement {
-              regex_string = rule.value.uri_regex
-              field_to_match {
-                uri_path {}
-              }
-              text_transformation {
-                priority = 0
-                type     = "NONE"
-              }
-            }
-          }
-        }
-      }
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${var.name}-forwarded-viewer-proxy"
         sampled_requests_enabled   = var.sampled_requests_enabled
       }
     }

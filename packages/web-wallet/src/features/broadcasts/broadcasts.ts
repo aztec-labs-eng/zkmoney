@@ -15,7 +15,13 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { getOperationStore } from "../operations/operations"
-import { onUserFlowsIdle, trackBackgroundProve, userFlowActive } from "../provingGate"
+import {
+  backgroundProveReserved,
+  onBackgroundProvesEnded,
+  onUserFlowsIdle,
+  trackBackgroundProve,
+  userFlowActive,
+} from "../provingGate"
 import { broadcastState } from "./broadcastState"
 
 /** How long a broadcast waits for an unlock or a claim server before asking again. */
@@ -76,6 +82,34 @@ export async function oweRegistrationBroadcast(
 }
 
 /**
+ * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
+ * `republishSince`, for an address paid again: only a landing at or past that block settles the job.
+ */
+export async function oweRotationBroadcast(
+  owner: string,
+  sipaAddress: string,
+  republishSince?: number,
+): Promise<void> {
+  await getBroadcastLedger().enqueue({
+    address: sipaAddress.toLowerCase(),
+    kind: "deposit",
+    scope: getActiveStorageId(),
+    source: { type: "rotation", owner },
+    ...(republishSince === undefined ? {} : { republishSince }),
+  })
+}
+
+/**
+ * Resolves once the address's broadcast landed, through however many failed attempts; rejects once
+ * the job is gone without landing.
+ */
+export async function broadcastLanded(address: string): Promise<void> {
+  while (!(await broadcastSettled(address))) {
+    if (!getBroadcastLedger().get(address)) throw new Error("the address's broadcast was dropped")
+  }
+}
+
+/**
  * Resolves true once the address's broadcast landed, false once an attempt at it fails or the job
  * ends without one.
  */
@@ -87,14 +121,28 @@ export function broadcastSettled(address: string): Promise<boolean> {
       const job = ledger.get(address)
       failures ??= job?.failures ?? 0
       const outcome =
-        job?.state === "landed"
-          ? true
-          : !job || job.failures > failures
-          ? false
-          : undefined
+        job?.state === "landed" ? true : !job || job.failures > failures ? false : undefined
       if (outcome === undefined) return
       off()
       resolve(outcome)
+    }
+    const off = ledger.onListChanged(check)
+    void ledger.load().then(check)
+  })
+}
+
+/**
+ * Resolves once no attempt at the address's broadcast is proving or sent: it landed, failed, waits
+ * for its turn, or is gone.
+ */
+export function broadcastAttemptEnded(address: string): Promise<void> {
+  const ledger = getBroadcastLedger()
+  return new Promise((resolve) => {
+    const check = () => {
+      const state = ledger.get(address)?.state
+      if (state === "proving" || state === "sent") return
+      off()
+      resolve()
     }
     const off = ledger.onListChanged(check)
     void ledger.load().then(check)
@@ -112,9 +160,12 @@ export function startBroadcasts(
     executors,
     txState: (txHash) => broadcastState(wallet, txHash),
     // Checked in the same synchronous block that registers the proof, so a user flow raised
-    // during the attempt's reads makes it wait instead of colliding with it.
+    // during the attempt's reads makes it wait instead of colliding with it. An attempt never waits
+    // its turn behind another background proof: it reads as proving, and a user flow may wait on it.
     runExclusive: async (_job, attempt) => {
       if (userFlowActive()) throw new BroadcastDeferred(Date.now(), "Waiting for your transaction")
+      if (backgroundProveReserved())
+        throw new BroadcastDeferred(Date.now(), "Waiting for another transaction")
       let txHash!: Awaited<ReturnType<typeof attempt>>
       await trackBackgroundProve(async () => {
         txHash = await attempt()
@@ -122,21 +173,27 @@ export function startBroadcasts(
       return txHash
     },
     scope: getActiveStorageId,
-    busy: userFlowActive,
+    busy: () => userFlowActive() || backgroundProveReserved(),
     describe: (job) =>
       job.kind === "pool"
         ? undefined
-        : { flow: "deposit", summary: "Deposit address", background: true },
+        : {
+            flow: "deposit",
+            summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
+            background: true,
+          },
   })
   let stopped = false
   let stop: (() => void) | undefined
   const offIdle = onUserFlowsIdle(() => scheduler.kick())
+  const offEnded = onBackgroundProvesEnded(() => scheduler.kick())
   void scheduler.recover().then(() => {
     if (!stopped) stop = scheduler.start()
   })
   return () => {
     stopped = true
     offIdle()
+    offEnded()
     stop?.()
   }
 }

@@ -8,14 +8,23 @@ const state = vi.hoisted(() => ({
   unlocked: true,
   handle: "alice" as string | undefined,
   pending: false,
+  owed: false,
   blocked: false,
   onboarded: true,
-  admitted: true,
   launcher: false,
   phone: true,
   listeners: new Set<() => void>(),
   markAllRead: vi.fn(),
   logout: vi.fn(),
+  /** Actions that must wait for the upgrade, and every action a press asked for. */
+  upgrade: new Set<string>(),
+  asked: [] as string[],
+}))
+vi.mock("../src/features/actionGate", () => ({
+  useActionGuard: () => (action: string, run: () => void) => {
+    state.asked.push(action)
+    if (!state.upgrade.has(action)) run()
+  },
 }))
 // Savings reads the booted profile, which this suite never boots.
 vi.mock("../src/features/savings/savingsGateway", () => ({
@@ -24,14 +33,15 @@ vi.mock("../src/features/savings/savingsGateway", () => ({
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
-vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
-  RegistrationDepositPrompt: () => null,
-}))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
-  useRegistrationDepositOwed: () => false,
+  openRegistration: () => null,
+  useRegistrationTagChangeable: () => false,
+  useNameClaimPending: () => false,
+  useRegistrationDepositOwed: () => state.owed,
 }))
 vi.mock("@obsidion/front-core", () => ({
   INTERRUPTED_ERRORS: {},
+  nameL1ContactsByEns: () => () => {},
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
   useAztecContext: () => ({ obsidionWallet: undefined }),
   useAppNotifications: () => ({
@@ -41,6 +51,7 @@ vi.mock("@obsidion/front-core", () => ({
     markAllRead: state.markAllRead,
   }),
   useCachedRecords: () => ({ records: [] }),
+  useConfigValue: () => ({ value: true, setValue: async () => {} }),
   WithdrawalStorage: { get: () => null },
 }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -64,7 +75,6 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () =>
     state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
 }))
-vi.mock("../src/features/identity/admission", () => ({ hasWalletEntry: () => state.admitted }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => new Uint8Array([1]) }),
 }))
@@ -101,13 +111,6 @@ vi.mock("../src/features/contacts/TagSearchBar", () => ({
     />
   ),
 }))
-vi.mock("../src/features/contacts/ShareTagModal", () => ({
-  ShareTagModal: ({ onScan }: { onScan?: () => void }) => (
-    <div role="dialog" aria-label="Share @tag">
-      {onScan && <button onClick={onScan}>Scan instead</button>}
-    </div>
-  ),
-}))
 vi.mock("../src/ui/LogoutModal", () => ({
   LogoutModal: ({ onConfirm }: { onConfirm: () => void }) => (
     <div role="dialog" aria-label="Log out">
@@ -130,12 +133,12 @@ let host: HTMLDivElement
 let root: Root
 function Page() {
   const navigate = useNavigate()
-  const { openMenu, openShareTag, openScanner, scannerAvailable } = useShellActions()
+  const { openMenu, openReceive, openScanner, scannerAvailable } = useShellActions()
   return (
     <>
       <button onClick={() => navigate("/contacts")}>Go to contacts</button>
       <button onClick={openMenu}>Page menu</button>
-      <button onClick={openShareTag}>Page Share</button>
+      <button onClick={openReceive}>Page Receive</button>
       {scannerAvailable && <button onClick={openScanner}>Page Scan</button>}
     </>
   )
@@ -177,6 +180,16 @@ const render = (
                 </>
               }
             />
+            <Route
+              path="activity"
+              element={
+                <>
+                  {autoFocusContacts && <input aria-label="Activity search" autoFocus />}
+                  <Page />
+                </>
+              }
+            />
+            <Route path="receive" element={<p>Receive page</p>} />
             <Route path="*" element={<Page />} />
           </Route>
         </Routes>
@@ -184,14 +197,16 @@ const render = (
     )
   })
 beforeEach(() => {
+  state.upgrade = new Set()
+  state.asked = []
   state.savings = false
   state.phone = true
   state.unlocked = true
   state.handle = "alice"
   state.pending = false
+  state.owed = false
   state.blocked = false
   state.onboarded = true
-  state.admitted = true
   state.launcher = false
   state.listeners.clear()
   state.markAllRead.mockClear()
@@ -240,9 +255,8 @@ describe("phone shell", () => {
     ).toEqual([
       "Home",
       ...(savings ? ["Savings"] : []),
-      "Contacts",
       "Deposit",
-      ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
+      ...(phone ? ["Requests", "Send"] : ["Send", "Requests"]),
       "Withdraw",
       "Activity",
       "Settings",
@@ -275,7 +289,7 @@ describe("phone shell", () => {
     expect(tabs.map((b) => b.textContent)).toEqual([
       "Home",
       "Deposit",
-      "Receive",
+      "Requests",
       "Send",
       "Withdraw",
     ])
@@ -283,6 +297,36 @@ describe("phone shell", () => {
     expect(host.querySelector(".ww-shell--tabbar")).not.toBeNull()
     act(() => tabs[3].click())
     expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Send")
+  })
+  it("sends a money route to Deposit while the name waits for its deposit", () => {
+    state.owed = true
+    render()
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
+    act(() => tabs[3].click())
+    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Deposit")
+  })
+  it("asks to upgrade before a money route, Requests or Receive, and opens every other route", () => {
+    state.upgrade = new Set(["deposit", "requests", "send", "withdraw", "receive"])
+    render()
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
+    for (const tab of tabs) act(() => tab.click())
+    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Home")
+    click("Open menu")
+    click("Receive code")
+    expect(host.textContent).not.toContain("Receive page")
+    expect(state.asked).toEqual(["deposit", "requests", "send", "withdraw", "receive"])
+  })
+  it("leaves a locked wallet's money routes to their own gates", () => {
+    state.upgrade = new Set(["send", "receive"])
+    state.unlocked = false
+    state.phone = false
+    render()
+    const send = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent === "Send",
+    )!
+    act(() => send.click())
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe("Send")
+    expect(state.asked).toEqual([])
   })
   it("keeps the tab bar off desktop", () => {
     state.phone = false
@@ -301,18 +345,18 @@ describe("phone shell", () => {
     expect(document.documentElement.style.overflow).toBe("clip")
     expect(document.activeElement).toBe(button("Open menu"))
   })
-  it("releases the menu before Share mounts", () => {
+  it("releases the menu before Receive opens", () => {
     render()
     click("Open menu")
-    click("Share @tag")
+    click("Receive code")
     expect(menu()).toBeNull()
     expect(document.documentElement.style.overflow).toBe("")
-    expect(host.querySelector('[role="dialog"][aria-label="Share @tag"]')).not.toBeNull()
+    expect(host.textContent).toContain("Receive page")
   })
-  it("keeps working Contacts navigation until its page header opts in", () => {
+  it("keeps working menu navigation until its page header opts in", () => {
     render()
     click("Open menu")
-    click("Contacts")
+    click("Activity")
     expect(menu()).toBeNull()
     expect(host.querySelector('input[aria-label="Search @tag"]')).not.toBeNull()
     click("Open menu")
@@ -337,8 +381,8 @@ describe("phone shell", () => {
   it("preserves focus requested by the destination page", () => {
     render("/", [], true)
     click("Open menu")
-    click("Contacts")
-    expect(document.activeElement).toBe(host.querySelector('[aria-label="Contacts search"]'))
+    click("Activity")
+    expect(document.activeElement).toBe(host.querySelector('[aria-label="Activity search"]'))
   })
   it("cleans up across the breakpoint and keeps desktop Contacts search", () => {
     render("/contacts", ["/contacts"])
@@ -390,7 +434,7 @@ describe("phone shell", () => {
     render()
     expect(host.querySelector('input[aria-label="Search @tag"]')).toBeNull()
   })
-  it.each(["Open menu", "Page Share"])(
+  it.each(["Open menu", "Page Receive"])(
     "marks notifications read when %s closes the panel",
     (action) => {
       render()
@@ -475,7 +519,7 @@ describe("phone shell", () => {
     await act(async () =>
       root.render(
         <StrictMode>
-          <MobileMenu onClose={close}>
+          <MobileMenu open onClose={close}>
             <button aria-label="Close menu" />
             <dialog aria-label="Nested test" />
           </MobileMenu>
@@ -495,6 +539,54 @@ describe("phone shell", () => {
   })
 })
 
+describe("MobileMenu close animation", () => {
+  let finish: () => void
+  const proto = HTMLDialogElement.prototype as unknown as { getAnimations?: () => unknown[] }
+  beforeEach(() => {
+    const finished = new Promise<void>((resolve) => (finish = resolve))
+    proto.getAnimations = () => [{ finished }]
+  })
+  afterEach(() => {
+    delete proto.getAnimations
+    vi.useRealTimers()
+  })
+  const show = (open: boolean) =>
+    act(() =>
+      root.render(
+        <MobileMenu open={open} onClose={() => {}}>
+          <button aria-label="Close menu" />
+        </MobileMenu>,
+      ),
+    )
+
+  it("stays mounted, marked closing, until its slide out ends", async () => {
+    show(true)
+    show(false)
+    expect(menu()?.hasAttribute("data-closing")).toBe(true)
+    await act(async () => finish())
+    expect(menu()).toBeNull()
+  })
+
+  it("stays open when reopened mid-close, even once that slide ends", async () => {
+    show(true)
+    show(false)
+    show(true)
+    expect(menu()?.hasAttribute("data-closing")).toBe(false)
+    await act(async () => finish())
+    expect(menu()?.open).toBe(true)
+  })
+
+  it("closes after a second when the slide never reports its end", () => {
+    vi.useFakeTimers()
+    show(true)
+    show(false)
+    act(() => vi.advanceTimersByTime(999))
+    expect(menu()).not.toBeNull()
+    act(() => vi.advanceTimersByTime(1))
+    expect(menu()).toBeNull()
+  })
+})
+
 describe("phone scanner entry guards", () => {
   it("opens from a page opt-in only, never from the menu, and returns focus to its trigger", () => {
     render("/", [], false, true)
@@ -505,11 +597,8 @@ describe("phone scanner entry guards", () => {
     expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
     click("Close scanner")
     expect(document.activeElement).toBe(button("Page Scan"))
-    click("Page Share")
-    click("Scan instead")
-    expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
   })
-  it.each(["phone", "unlocked", "onboarded", "admitted", "handle", "pending", "launcher"] as const)(
+  it.each(["phone", "unlocked", "onboarded", "handle", "pending", "launcher"] as const)(
     "does not expose Scan when %s fails its gate",
     (gate) => {
       if (gate === "handle") state.handle = undefined
@@ -519,9 +608,8 @@ describe("phone scanner entry guards", () => {
       if (state.phone) click("Open menu")
       expect(button("Scan QR code")).toBeUndefined()
       expect(button("Page Scan")).toBeUndefined()
-      click("Page Share")
-      expect(host.querySelector('[role="dialog"][aria-label="Share @tag"]')).not.toBeNull()
-      expect(button("Scan instead")).toBeUndefined()
+      click("Page Receive")
+      expect(host.textContent).toContain("Receive page")
     },
   )
   it("closes an active scanner when the wallet locks", () => {

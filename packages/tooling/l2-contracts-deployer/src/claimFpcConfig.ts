@@ -25,10 +25,10 @@
 import { createHash } from "crypto"
 import { readFileSync } from "node:fs"
 import { KMSClient, GetPublicKeyCommand } from "@aws-sdk/client-kms"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { FunctionSelector, type ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import {
@@ -65,16 +65,14 @@ import {
  * rate — the shared batch caps for the `ByAny` entry, the sdk's inventory gas for a per-call one —
  * so the worst case per batch is that gas x this knob.
  *
- * A sponsored batch declares the same gas as its limits (`claimFpcSponsoredFee`) and lets the
- * wallet price the fee-per-gas — the worst-case predicted min fee plus the base wallet's 1.5x
- * padding. The policy assert therefore reduces to a comparison of the two fee-per-gas figures:
- * sponsorship keeps working while `padded min fee <= 1e13` and pauses above it until the fee falls
- * or a redeploy raises the knob. That pause IS the drain brake under a sustained spike, and the
- * config is immutable by design.
+ * A sponsored batch declares the same gas as its limits and this knob as its fee-per-gas
+ * (`claimFpcSponsoredFee`), so the policy assert holds. Sponsorship keeps working while the network
+ * min fee is at most the knob and pauses above it until the fee falls or a redeploy raises the knob.
+ * That pause IS the drain brake under a sustained spike, and the config is immutable by design.
  *
  * Reference (api.clustec.xyz/networks/{testnet,mainnet}/fees/stats + node getPredictedMinFees,
- * 2026-08-06): testnet L2 base fee ~1.95e12 fj per mana, worst predicted slot ~2.23e12, so a
- * sponsored tx declares ~3.35e12 — 1e13 leaves ~3x. DA base fee is 0 on both networks; DA gets the
+ * 2026-08-06): testnet L2 base fee ~1.95e12 fj per mana, worst predicted slot ~2.23e12, so 1e13
+ * leaves ~4.5x. DA base fee is 0 on both networks; DA gets the
  * same figure so a future nonzero DA price is pre-covered.
  */
 const MAX_FEE_PER_DA_GAS = CLAIM_FPC_MAX_FEE_PER_GAS
@@ -291,6 +289,7 @@ export async function buildClaimFpcPerCallEntries(
     mPaylinkDeposit,
     mPaylinkClaim,
     mPaylinkClaimToL1,
+    mPaylinkClaimWithWithdrawal,
     mPaylinkEmailClaimToL1,
     mPaylinkEmailClaim,
   } = deriveClaimFpcGasBudgets(claimFpcOverheadGas())
@@ -338,6 +337,13 @@ export async function buildClaimFpcPerCallEntries(
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "claim_to_l1"),
       max_fee: pricedFee(mPaylinkClaimToL1),
+    },
+    // A golden ticket's claim: the escrow burns the registration slice and pays the rest.
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkClassId,
+      selector: await selectorField(artifacts.paylinkDirect, "claim_with_withdrawal"),
+      max_fee: pricedFee(mPaylinkClaimWithWithdrawal),
     },
     {
       kind: KIND_BY_CLASS,

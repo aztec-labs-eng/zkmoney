@@ -1,9 +1,0 @@
-{
-  "name": "@obsidion/ci-launch-campaign",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Graph-only owner for the launch-campaign environment capability.",
-  "dependencies": {
-    "@obsidion/launch-campaign-web": "workspace:*"
-  }
-}
