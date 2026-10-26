@@ -1785,7 +1785,8 @@ export function MigrationDetectionMount() {
       />
     )
   }
-  if (flowRun && !(!runActive && (runStopped || abandoned.current))) {
+  // A stopped run leaves at once: the abort can take a while to unwind.
+  if (flowRun && !abandoned.current && !(!runActive && runStopped)) {
     const waitReason = metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined
     const preparing = (signing = false) => (
       <UpgradePreparing
