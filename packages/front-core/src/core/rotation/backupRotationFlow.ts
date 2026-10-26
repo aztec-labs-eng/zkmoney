@@ -813,7 +813,10 @@ async function sendNextChunk(
   const claimed = await save(deps, record, (c) =>
     sameRuns(c, record) ? runsWith(c, at, { state: "claimed", claim }) : null,
   )
-  /** Writes `fields` on the chunk while this send still holds it, over the other chunks as they read now. */
+  /**
+   * Writes `fields` on the chunk, and `runFields` on its run, while this send still holds the chunk,
+   * over the rest as it reads now.
+   */
   const patchHeld = (fields: Partial<MoveChunkRecord>, runFields?: Partial<MoveRun>) =>
     save(deps, claimed, (c) =>
       c.move?.runs.at(-1)?.chunks[at]?.claim?.id === claim.id
@@ -823,11 +826,10 @@ async function sendNextChunk(
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await patchHeld({ state: "submitted", claim: undefined, txHash: txHash as Hex, expiresAtMs })
   }
-  let declined = false
   try {
     await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash)
   } catch (err) {
-    declined = deps.move.declined(err)
+    const declined = deps.move.declined(err)
     // A chunk that got its hash is past the claim; the write over it declines.
     await patchHeld(
       { state: "planned", claim: undefined },
@@ -878,8 +880,7 @@ export async function retryMove(
       await save(deps, record, (c) => {
         if (!moveDeclined(c)) return null
         const runs = c.move!.runs
-        const { declined: _, ...latest } = runs.at(-1)!
-        return { move: { runs: [...runs.slice(0, -1), latest] } }
+        return { move: { runs: [...runs.slice(0, -1), { ...runs.at(-1)!, declined: undefined }] } }
       }),
     )
   }

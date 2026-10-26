@@ -15,7 +15,6 @@ import {
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
-  isPasskeyCancelled,
   runBackupPasskeyCreation,
   type BackupAddChoice,
 } from "@obsidion/passkey-web"
@@ -75,7 +74,7 @@ import {
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
-import type { BackupAddDeps } from "./backupPasskeyAdd"
+import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
 import { publishRotationAddress, republishRotationAddress } from "./rotationPublish"
@@ -621,14 +620,7 @@ export async function buildBackupFlowDeps(input: {
           fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
         })
       },
-      declined: (err) => {
-        // An error whose fields throw when read is a failure, not a decline.
-        try {
-          return isPasskeyCancelled(err)
-        } catch {
-          return false
-        }
-      },
+      declined: passkeyDeclined,
     },
   }
 }

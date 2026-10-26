@@ -16,13 +16,13 @@ import {
   type FlowResult,
   type FlowWait,
 } from "@obsidion/front-core"
-import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
+import { passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { shortAddr, tokenFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
-import { BackupStepError, LeftoverPasskeyError } from "./backupPasskeyAdd"
+import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backupPasskeyAdd"
 import {
   approveCopy,
   attentionCopy,
@@ -85,16 +85,7 @@ function failureLine(error: unknown): string {
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong
   if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
-  return declined(error) ? panelCopy.declined : panelCopy.unverifiable
-}
-
-function declined(error: unknown): boolean {
-  try {
-    return isPasskeyCancelled(error)
-  } catch {
-    // An error whose fields throw when read is still a failure.
-    return false
-  }
+  return passkeyDeclined(error) ? panelCopy.declined : panelCopy.unverifiable
 }
 
 function Named({ line: [before, name, after] }: { line: NamedLine }) {
@@ -299,7 +290,14 @@ export function BackupPasskeyPanel({
         if (!stale) setResume({ wait: result.wait, again: false })
       },
       (err) => {
-        if (stale || alreadyShown(err)) return
+        if (stale) return
+        // A step moved the record under this resume without changing its key: nothing else would
+        // resume it, so ask again later.
+        if (err instanceof RotationFlowError && err.code === "phase") {
+          setResume({ again: true })
+          return
+        }
+        if (alreadyShown(err)) return
         warnFailure("resume failed", err)
         setResume({ error: errorLine(err), again: true })
       },
@@ -310,8 +308,9 @@ export function BackupPasskeyPanel({
   }, [deps, resumable, key, resumeRun])
 
   // A step waiting on the chain, a resume that failed, and a park the chain alone can lift are asked
-  // again after a while, never during a step the user started; the funding and a declined prompt
-  // wait for the user. A declined wait the record no longer shows was lifted by a retry.
+  // again after a while, but not during a user's step, whose writes a resume would race. The funding
+  // and a declined prompt wait for the user; the record says if a decline stands, as a retry lifts it
+  // without a resume.
   const wait = resume?.wait
   const parked = record.attention === "route" || record.attention === "stranded"
   const declinedMove = moveDeclined(record)
@@ -329,7 +328,7 @@ export function BackupPasskeyPanel({
   // prompt the way a closed one does.
   const stepLine =
     stepError &&
-    (stepError.approving && declined(stepError.error) ? (
+    (stepError.approving && passkeyDeclined(stepError.error) ? (
       <Named line={approveCopy.declined(approver)} />
     ) : (
       errorLine(stepError.error)

@@ -545,6 +545,44 @@ describe("BackupPasskeyPanel", () => {
     expect((await made.store.get(OWNER))?.phase).toBe("done")
   })
 
+  it("keeps watching the move when a retry overtakes the resume its own phase change started", async () => {
+    const made = makeFlowDeps()
+    // The retry plans first; the resume plans once the retry's send is out, so its write is refused.
+    let retryPlans!: () => void
+    let resumePlans!: () => void
+    let sends!: () => void
+    const retryPlanned = new Promise<void>((resolve) => (retryPlans = resolve))
+    const resumePlanned = new Promise<void>((resolve) => (resumePlans = resolve))
+    const sending = new Promise<void>((resolve) => (sends = resolve))
+    let shapes = 0
+    ;(made.deps.move.shape as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      const call = ++shapes
+      if (call === 1) await retryPlanned
+      if (call === 2) await resumePlanned
+      return made.world.shape
+    })
+    const send = made.deps.move.send as ReturnType<typeof vi.fn>
+    const live = send.getMockImplementation()!
+    send.mockImplementationOnce(async (...args: Parameters<typeof live>) => {
+      resumePlans()
+      await sending
+      return live(...args)
+    })
+    await made.store.put({
+      ...rerooted(),
+      phase: "attention",
+      attention: "move",
+      suspended: "rerooted",
+    })
+    await render(made, false)
+    await click("Try again")
+    retryPlans()
+    await flush(10)
+    sends()
+    await settleMove(made)
+    expect((await made.store.get(OWNER))?.phase).toBe("done")
+  })
+
   it("starts over from a conflict by dropping the record", async () => {
     const { store } = await mount(createdRecord({ phase: "conflict" }))
     await click("Start over")
