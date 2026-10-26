@@ -3675,6 +3675,29 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     expect(pending()).toBe(false)
   })
 
+  it("releases the v6 sync only from the probe that runs, through StrictMode's effect replay", async () => {
+    const { upgradeFirst } = await import("../src/features/migration/upgradeFirst")
+    const released = vi.spyOn(upgradeFirst, "probeAnswered")
+    let answer = (_: unknown) => {}
+    h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await act(async () => {
+      root.render(
+        <React.StrictMode>
+          <QueryClientProvider client={client}>
+            <MemoryRouter>
+              <MigrationDetectionMount />
+            </MemoryRouter>
+          </QueryClientProvider>
+        </React.StrictMode>,
+      )
+    })
+    expect(released).not.toHaveBeenCalled()
+
+    await act(async () => answer(null))
+
+    expect(released).toHaveBeenCalledOnce()
+  })
+
   describe("1 Choose while the check runs", () => {
     const choose = () => document.querySelector('[data-testid="cutover-choose"]')
     const card = () => document.querySelector('[data-testid="cutover-balance"]')!
@@ -3794,6 +3817,17 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       await act(async () => answer({ ...found, historic: [], residuals: [] }))
 
       expect(choose()).toBeNull()
+    })
+
+    it("orders boot by this browser's last answer before the stale record", async () => {
+      const { upgradeFirst } = await import("../src/features/migration/upgradeFirst")
+      const order = vi.spyOn(upgradeFirst, "recordChecked")
+      walletStorage.setItem(`webwallet.upgradeMovesFunds/${BOOTED_PORTAL.toLowerCase()}/0xabc`, "0")
+      h.recordStale.mockResolvedValue(true)
+
+      await reboot()
+
+      expect(order.mock.calls[0]).toEqual([false])
     })
 
     it("leaves Home up behind a stale record once a check here offered only the record update", async () => {
