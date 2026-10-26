@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// VENDORED from oxide@85546a6f `yarn-project/end-to-end/src/test_utils/tee/local_enclave.ts`.
+// VENDORED from oxide@804921b9 `yarn-project/end-to-end/src/test_utils/tee/local_enclave.ts`.
 //
 // `@oxide/end-to-end` is test-internal and not in this workspace, so obsidion cannot import
 // `LocalEnclave` from it. Re-sync this file on the next oxide bump.
@@ -12,8 +12,8 @@ import type {
 } from "@oxide/oxide-client/types.js"
 import type {
   EnclaveIdentity,
-  FrozenDepositRefundFinalizationInput,
-  FrozenDepositRefundFinalizationOutput,
+  FrozenDepositsRefundFinalizationInput,
+  FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   P256PublicKey,
@@ -67,10 +67,10 @@ export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return this.signer.signFrozenNotesRefundFinalization(input)
   }
 
-  signFrozenDepositRefundFinalization(
-    input: FrozenDepositRefundFinalizationInput,
-  ): Promise<FrozenDepositRefundFinalizationOutput> {
-    return this.signer.signFrozenDepositRefundFinalization(input)
+  signFrozenDepositsRefundFinalization(
+    input: FrozenDepositsRefundFinalizationInput,
+  ): Promise<FrozenDepositsRefundFinalizationOutput> {
+    return this.signer.signFrozenDepositsRefundFinalization(input)
   }
 
   signUnprocessedDepositRefundFinalization(

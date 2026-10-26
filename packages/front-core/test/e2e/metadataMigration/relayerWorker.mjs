@@ -47,7 +47,7 @@ const teeSigner = {
   }),
   signWithdrawalFinalization: (input) => signer.signWithdrawalFinalization(input),
   signFrozenNotesRefundFinalization: (input) => signer.signFrozenNotesRefundFinalization(input),
-  signFrozenDepositRefundFinalization: (input) => signer.signFrozenDepositRefundFinalization(input),
+  signFrozenDepositsRefundFinalization: (input) => signer.signFrozenDepositsRefundFinalization(input),
   signUnprocessedDepositRefundFinalization: (input) =>
     signer.signUnprocessedDepositRefundFinalization(input),
 }
