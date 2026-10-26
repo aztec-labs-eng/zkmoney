@@ -231,6 +231,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "identity:unlock",
     // Sign out to pick another passkey from the unlock pane (UnlockGate).
     "identity:choose-passkey",
+    // Process manually on an upgrade's record update no relayer sent.
+    "migration:self-record-update",
     "paylink:cancel",
     "paylink:claim",
     // Claim to an Ethereum address: the signed-in claim and the no-account cash-out.

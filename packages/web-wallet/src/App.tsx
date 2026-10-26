@@ -78,6 +78,7 @@ import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
+import { RecordUpdateExitHost } from "./features/migration/RecordUpdateExitModal"
 import { CutoverLogoutMount } from "./features/cutover/account"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
@@ -335,6 +336,7 @@ function WalletGate() {
         <Outlet />
         {/* Last so the upgrade dialog stacks above route-level sheets. */}
         <MigrationDetectionMount />
+        <RecordUpdateExitHost />
         <CutoverLogoutMount />
       </WebSavingsProvider>
     </UnlockGate>

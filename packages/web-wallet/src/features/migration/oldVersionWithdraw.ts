@@ -24,6 +24,8 @@ export interface WithdrawableSource {
   open(tipRecipient?: Address): ReturnType<typeof createWebMetadataMigration>
   /** This version's registration run, which claims the account's name here. */
   registration(): ReturnType<typeof createWebMetadataMigration>
+  /** Where the registration run is saved. */
+  registrationKey: string
 }
 
 const withdrawable = createExternalState<readonly WithdrawableSource[]>([])

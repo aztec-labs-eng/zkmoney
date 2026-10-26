@@ -472,6 +472,34 @@ export class MetadataMigrationService {
     })
   }
 
+  /**
+   * Whether the plan's record update ran on L1: `failed` when its account call failed or another
+   * operation took its nonce, so it can never run.
+   */
+  async recordUpdateStatus(raw: string): Promise<"pending" | "succeeded" | "failed"> {
+    const plan = await this.restore(raw)
+    if (!plan.recordUpdate) throw new Error("This upgrade sends no record update")
+    const { update } = await restoreRecordUpdate(plan.recordUpdate, this.recordContext)
+    const read = () =>
+      readRecordUpdateResult(this.options.client, update, { fromBlock: BigInt(plan.fromBlock) })
+    let result = await read()
+    // An update that lands between the reader's log and nonce reads shows in its logs on a reread.
+    if (result.status === "not-run" && result.nonceUsed) result = await read()
+    if (result.status === "not-run") return result.nonceUsed ? "failed" : "pending"
+    return result.status
+  }
+
+  /**
+   * The plan's record update as one L1 call anyone can send: the EntryPoint runs the signed
+   * operation at zero fees, so the sender pays only gas. Checked against the chain first.
+   */
+  async recordUpdateCall(raw: string): Promise<{ to: Address; data: Hex }> {
+    const plan = await this.restore(raw)
+    if (!plan.recordUpdate) throw new Error("This upgrade sends no record update")
+    const { operation } = await this.fresh(plan)
+    return { to: operation.target.toString() as Address, data: toHex(operation.calldata) }
+  }
+
   private async attestation(fromBlock: bigint) {
     const o = this.options
     const info = await o.wallet.node.getNodeInfo()

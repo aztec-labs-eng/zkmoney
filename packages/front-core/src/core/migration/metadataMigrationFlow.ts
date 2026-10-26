@@ -38,6 +38,10 @@ export interface MetadataMigrationRecord {
   draft?: string
   bootstrapTx?: string
   bootstrapStatus?: MigrationTxState
+  /** When `bootstrapTx` was sent, in ms since the epoch. */
+  bootstrapSentAt?: number
+  /** The destination record was the upgrade's at the last observation. */
+  metadataSettled?: boolean
   subscriptionTx?: string
   subscriptionStatus?: MigrationTxState
   allowance: "unspent" | "unknown" | "spent" | "registered"
@@ -272,6 +276,7 @@ export async function advanceMetadataMigration(
     await save({
       bootstrapStatus: observed.bootstrapStatus,
       subscriptionStatus: observed.subscriptionStatus,
+      metadataSettled: observed.metadataSettled,
       allowance: observed.recurringSponsorship
         ? "registered"
         : observed.bootstrapSpent
@@ -373,6 +378,7 @@ export async function advanceMetadataMigration(
           draft: undefined,
           bootstrapTx: undefined,
           bootstrapStatus: undefined,
+          bootstrapSentAt: undefined,
           stale: undefined,
         })
         replacing = false
@@ -388,6 +394,7 @@ export async function advanceMetadataMigration(
             await save({
               bootstrapTx: txHash,
               bootstrapStatus: "unknown",
+              bootstrapSentAt: Date.now(),
               allowance: observed.recurringSponsorship ? "registered" : "unknown",
             })
             saved(operationId, txHash)

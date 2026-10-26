@@ -14,6 +14,8 @@ The wallet derives the destination `UserRecord` from its own keys: destination a
 
 The update is one zero-fee user operation of the registered account: Oxide's record update writes the record and notifies the destination ClaimFPC through the NamePortal, in one call batch through the EntryPoint. It pays no fee and no relayer payout, so it needs no funds; only a relayer that runs operations without profit sends it. The account has at most one outstanding user operation: only the registration run signs one, under its run lock. Once the update is published, the wallet reads its result on L1. An update that failed, or whose nonce another operation used, or whose record no longer holds before any refund is sent, stops the run.
 
+A landed broadcast spent its sponsorship, so the update is never broadcast again. When no relayer has run it within the wait a swap gets before Run swap manually, the upgrade's page, and the zk.money withdrawal's while it claims the name, offer Process manually: the user's L1 wallet sends the signed operation to the EntryPoint and pays the gas. Anyone can send it, since it pays no fee and its signature does not name the sender.
+
 ## Consent
 
 One of the account's installed passkeys signs the record update's user operation before the plan is saved. An account with no installed passkey cannot upgrade; registration always installs one. The approval holds only over the record state it was given for: if the record changes before the update is published, the wallet prepares again and asks again, and the same holds when the account's nonce moves.

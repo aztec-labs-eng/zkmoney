@@ -179,7 +179,13 @@ export function WithdrawChoice(props: {
 }
 
 /** W6 and W7: the zk.money route proves here, then relayers send it. */
-export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: bigint }) {
+export function ZkProgress(props: {
+  stage: ZkMoneyExitStage
+  to: string
+  total: bigint
+  /** Offered once no relayer sent the account's update: the user sends it. */
+  onProcessManually?: () => void
+}) {
   const to = shortL1Addr(props.to)
   const sending = props.stage === "sending"
   const elapsed = useElapsed(sending)
@@ -210,7 +216,9 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: 
       title={copy.title}
       body={slow ? upgradingCopy.longerBody : sending ? copy.onItsWay(to) : copy.body}
       banner={
-        slow
+        props.onProcessManually
+          ? { tone: "warn", ...upgradingCopy.stalled }
+          : slow
           ? { tone: "warn", ...upgradingCopy.longer }
           : sending
           ? { tone: "ok", ...upgradingCopy.safe }
@@ -220,6 +228,13 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: 
       steps={steps}
       footer={sending ? upgradingCopy.sentFooter : upgradingCopy.footer}
       notify={sending}
+      action={
+        props.onProcessManually && {
+          label: upgradingCopy.processManually,
+          onClick: props.onProcessManually,
+          testId: "cutover-process-manually",
+        }
+      }
     />
   )
 }

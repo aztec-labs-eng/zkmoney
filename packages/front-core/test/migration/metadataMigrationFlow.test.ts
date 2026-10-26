@@ -787,6 +787,22 @@ describe("shared metadata migration", () => {
     await drive()
     expect(stored().phase).toBe("awaitingMessages")
   })
+
+  it("saves when the bootstrap was sent and whether the record update settled", async () => {
+    const { drive, observed, stored } = fixture()
+    vi.useFakeTimers({ now: 1_000 })
+    try {
+      await drive()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(stored()).toMatchObject({ bootstrapSentAt: 1_000, metadataSettled: false })
+    observed.bootstrapStatus = "included"
+    observed.bootstrapSpent = true
+    observed.metadataSettled = true
+    await drive()
+    expect(stored()).toMatchObject({ phase: "awaitingMessages", metadataSettled: true })
+  })
 })
 
 it.each([

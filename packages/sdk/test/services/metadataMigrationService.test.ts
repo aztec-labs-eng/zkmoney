@@ -8,11 +8,13 @@ const chain = vi.hoisted(() => ({
   /** A subscription note whose allowance may be spent; defaults to having uses left. */
   subscribed: undefined as boolean | undefined,
   result: vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined),
+  check: vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined),
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
   readMetadataDestinationState: async () => (chain.recordCurrent ? "0xcurrent" : "0xstale"),
   restoreRecordUpdate: async (raw: string) => JSON.parse(raw),
+  checkRecordUpdate: chain.check,
 }))
 vi.mock("@oxide/l1-contracts", async (original) => ({
   ...(await original<typeof import("@oxide/l1-contracts")>()),
@@ -61,6 +63,7 @@ beforeEach(() => {
   chain.uses = 1
   chain.subscribed = undefined
   chain.result.mockReset()
+  chain.check.mockReset()
 })
 
 function service(recordCurrent: boolean) {
@@ -311,5 +314,56 @@ describe("a saved plan", () => {
     await expect(f.service.observe({ plan: raw, bootstrapTx })).rejects.toBeInstanceOf(
       StalePlanError,
     )
+  })
+
+  describe("its record update, sent by the user", () => {
+    it.each([
+      [{ status: "not-run", nonceUsed: false }, "pending"],
+      [{ status: "failed", txHash: "0x01", revertReason: "0x" }, "failed"],
+      [{ status: "succeeded", ...ran, recordHeld: true }, "succeeded"],
+      [{ status: "succeeded", ...ran, recordHeld: false }, "succeeded"],
+    ])("reads %o as %s", async (result, expected) => {
+      chain.result.mockResolvedValue(result)
+      const f = observing()
+      expect(await f.service.recordUpdateStatus(await f.plan())).toBe(expected)
+      expect(chain.result).toHaveBeenCalledWith(f.client, update, { fromBlock: 100n })
+    })
+
+    it("reads a nonce another operation took as failed, after reading again", async () => {
+      chain.result.mockResolvedValue({ status: "not-run", nonceUsed: true })
+      const f = observing()
+      expect(await f.service.recordUpdateStatus(await f.plan())).toBe("failed")
+      expect(chain.result).toHaveBeenCalledTimes(2)
+    })
+
+    it("reads an update that landed between the log and nonce reads as succeeded", async () => {
+      chain.result
+        .mockResolvedValueOnce({ status: "not-run", nonceUsed: true })
+        .mockResolvedValueOnce({ status: "succeeded", ...ran, recordHeld: true })
+      const f = observing()
+      expect(await f.service.recordUpdateStatus(await f.plan())).toBe("succeeded")
+    })
+
+    it("is the checked operation as one call", async () => {
+      chain.check.mockResolvedValue({
+        operation: {
+          target: { toString: () => "0x00000000000000000000000000000000000000e8" },
+          calldata: Buffer.from("abcd", "hex"),
+        },
+      })
+      const f = observing()
+      expect(await f.service.recordUpdateCall(await f.plan())).toEqual({
+        to: "0x00000000000000000000000000000000000000e8",
+        data: "0xabcd",
+      })
+      expect(chain.check).toHaveBeenCalledWith(f.client, expect.anything(), { update })
+    })
+
+    it("does not exist on a plan whose record was current", async () => {
+      const f = observing()
+      const raw = await f.plan({ recordUpdate: undefined })
+      await expect(f.service.recordUpdateStatus(raw)).rejects.toThrow("sends no record update")
+      await expect(f.service.recordUpdateCall(raw)).rejects.toThrow("sends no record update")
+    })
   })
 })

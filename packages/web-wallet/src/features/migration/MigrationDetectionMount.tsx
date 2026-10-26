@@ -92,6 +92,8 @@ import { upgradeVerdict } from "../actionGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { PayWorking } from "../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "./UpgradeIntro"
+import { openRecordUpdateExit } from "./RecordUpdateExitModal"
+import { useStalledRecordUpdate } from "./recordUpdateSelfSend"
 import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "./approvalGate"
 import {
   UpgradeChoose,
@@ -786,6 +788,19 @@ export function MigrationDetectionMount() {
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitingPortals, refresh])
+  // This version's registration run, which updates the account's record.
+  const openRegistration = useCallback(
+    () =>
+      createWebMetadataMigration({
+        wallet: obsidionWallet!,
+        account: obsidionAccount!,
+        contractService: contractService!,
+        toTokenService: tokenService!,
+        historic: current!,
+        current: current!,
+      }),
+    [obsidionWallet, obsidionAccount, contractService, tokenService, current],
+  )
   // Withdraw refunds a frozen source to L1 instead, while no upgrade run holds its funds.
   const withdrawable = useMemo(
     () =>
@@ -822,15 +837,8 @@ export function MigrationDetectionMount() {
                   tipRecipient,
                 })
               },
-              registration: () =>
-                createWebMetadataMigration({
-                  wallet: obsidionWallet,
-                  account: obsidionAccount,
-                  contractService,
-                  toTokenService: tokenService,
-                  historic: current,
-                  current,
-                }),
+              registration: openRegistration,
+              registrationKey: webMetadataMigrationKey(current, current, obsidionAccount),
             }))
         : [],
     // `following` is what `followed` reads.
@@ -848,6 +856,7 @@ export function MigrationDetectionMount() {
       residuals,
       following,
       destinationOf,
+      openRegistration,
     ],
   )
   useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
@@ -1250,6 +1259,12 @@ export function MigrationDetectionMount() {
     : settled
     ? "none"
     : "checking"
+  // The account's update no relayer sent while the upgrade runs.
+  const stalledUpdate = useStalledRecordUpdate(
+    state === "running" && metadataFlow && current && obsidionAccount
+      ? webMetadataMigrationKey(current, current, obsidionAccount)
+      : undefined,
+  )
   // A stop while the run is going is one it is trying again: the user sees only the one it ends on.
   const retrying = (runActive || sourceFollowed) && metadataRecord?.phase === "needsAttention"
   const runPhase =
@@ -1773,6 +1788,9 @@ export function MigrationDetectionMount() {
       : upgradeProgress(runPhase, flowApprovals, updating)
   if (flowRun) ringShown.current = Math.max(ringShown.current, drawn.percent)
   const ring = flowRun ? { ...drawn, percent: ringShown.current } : drawn
+  const onProcessManually = stalledUpdate
+    ? () => openRecordUpdateExit({ record: stalledUpdate, registration: openRegistration })
+    : undefined
   if (celebrate) {
     return (
       <UpgradeDone
@@ -1828,6 +1846,7 @@ export function MigrationDetectionMount() {
         steps={steps}
         waitReason={waitReason}
         updateOnly={updateOnly}
+        onProcessManually={onProcessManually}
       />
     )
   }
@@ -1839,6 +1858,7 @@ export function MigrationDetectionMount() {
         steps={steps}
         waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
         updateOnly={updateOnly}
+        onProcessManually={onProcessManually}
       />
     )
   }

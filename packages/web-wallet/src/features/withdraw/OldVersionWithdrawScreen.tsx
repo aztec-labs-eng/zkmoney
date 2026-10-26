@@ -29,6 +29,8 @@ import {
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
+import { openRecordUpdateExit } from "../migration/RecordUpdateExitModal"
+import { useStalledRecordUpdate } from "../migration/recordUpdateSelfSend"
 import { isFlowCancelled, runOperation } from "../operations/operations"
 import {
   type FrozenExitDone,
@@ -116,6 +118,11 @@ export function OldVersionWithdrawScreen() {
   const [feeFailed, setFeeFailed] = useState(false)
   const [zkStage, setZkStage] = useState<ZkMoneyExitStage>()
   const [zkDone, setZkDone] = useState<{ sent: bigint; left: bigint; hash?: Hex; to: Address }>()
+  // The zk.money route first updates the account, which a relayer sends.
+  const registration = opened.current[0]
+  const stalledUpdate = useStalledRecordUpdate(
+    zkStage === "preparing" ? registration?.registrationKey : undefined,
+  )
   const zkRoute = route === "zk-money"
   const shareUsd = (shares: bigint) =>
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
@@ -299,7 +306,23 @@ export function OldVersionWithdrawScreen() {
         onClose={home}
       />
     )
-  if (zkStage && to) return <ZkProgress stage={zkStage} to={to} total={moving ?? total} />
+  if (zkStage && to)
+    return (
+      <ZkProgress
+        stage={zkStage}
+        to={to}
+        total={moving ?? total}
+        onProcessManually={
+          stalledUpdate && registration
+            ? () =>
+                openRecordUpdateExit({
+                  record: stalledUpdate,
+                  registration: registration.registration,
+                })
+            : undefined
+        }
+      />
+    )
   if (done)
     return (
       <WithdrawDone

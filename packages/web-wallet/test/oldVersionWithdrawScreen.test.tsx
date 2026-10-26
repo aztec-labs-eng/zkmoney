@@ -4,10 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
   zk: { fee: vi.fn(), run: vi.fn() },
-  source: { source: { portal: "0xold" }, savings: false, open: async () => ({}) },
+  source: {
+    source: { portal: "0xold" },
+    savings: false,
+    open: async () => ({}),
+    registration: async () => ({}),
+    registrationKey: "registration-run",
+  },
   extra: [] as unknown[],
   l1: { connect: vi.fn() },
   networkReady: true,
+  stalled: undefined as unknown,
+  stalledKey: vi.fn(),
+  openExit: vi.fn(),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
@@ -79,6 +88,15 @@ vi.mock("../src/features/withdraw/frozenExitRun", () => ({
   runFrozenExit: vi.fn(),
 }))
 vi.mock("../src/features/withdraw/zkMoneyExit", () => ({ zkMoneyExit: () => m.zk }))
+vi.mock("../src/features/migration/recordUpdateSelfSend", () => ({
+  useStalledRecordUpdate: (key: string | undefined) => {
+    m.stalledKey(key)
+    return key ? m.stalled : undefined
+  },
+}))
+vi.mock("../src/features/migration/RecordUpdateExitModal", () => ({
+  openRecordUpdateExit: m.openExit,
+}))
 vi.mock("../src/features/cutover/networkReady", () => ({ useNetworkReady: () => m.networkReady }))
 
 const { OldVersionWithdrawScreen } = await import(
@@ -167,6 +185,35 @@ describe("withdrawing an old version's funds", () => {
     await act(async () => finish({ sent: 965n * 10n ** 16n, left: 0n }))
     expect(text()).toContain("Withdrawal complete")
     expect(text()).toContain("$9.65 is in")
+  })
+
+  it("offers Process manually while its account update waits on a relayer", async () => {
+    m.zk = {
+      fee: vi.fn(async () => TIPS),
+      run: vi.fn(
+        (_sources, _to, onStage: (stage: string) => void) =>
+          new Promise(() => onStage("preparing")),
+      ),
+    }
+    m.stalled = { id: "registration-run", phase: "awaitingMessages" }
+    try {
+      await render()
+      expect(m.stalledKey).not.toHaveBeenCalledWith("registration-run")
+      await press("Continue")
+      await type(ADDRESS)
+      await tick()
+      await press("Continue")
+      await press("Confirm with passkey")
+      expect(m.stalledKey).toHaveBeenLastCalledWith("registration-run")
+      expect(text()).toContain("No relayer has sent your account update yet")
+      await press("Process manually")
+      expect(m.openExit).toHaveBeenCalledWith({
+        record: m.stalled,
+        registration: m.source.registration,
+      })
+    } finally {
+      m.stalled = undefined
+    }
   })
 
   it("offers to read the fee again when its quote fails", async () => {

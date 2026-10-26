@@ -273,6 +273,8 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   }
   return {
     service,
+    /** The account's L1 OxideAccount. */
+    owner,
     /** The source, for a withdrawal of its funds to L1 in place of the upgrade. */
     source,
     controller: new MetadataMigrationController(storage, steps, o.key, o.lock, gate),

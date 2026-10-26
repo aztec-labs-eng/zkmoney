@@ -253,34 +253,53 @@ export function UpgradeMoving(props: {
   /** Why the run waits, in the user's terms. */
   waitReason?: string
   updateOnly?: boolean
+  /** Offered once no relayer sent the account's update: the user sends it. */
+  onProcessManually?: () => void
 }) {
   const { percent } = props.ring
   const elapsed = useElapsed(true)
   const longer = elapsed !== undefined && elapsed > SLOW_AFTER_MS
+  // The wait is a relayer's, not Ethereum's.
+  const busy = longer && !props.onProcessManually
   return (
     <ProgressScreen
       account={account()}
       testId="cutover-upgrading"
       percent={percent}
-      caption={longer ? upgradingCopy.longerRing : undefined}
+      caption={longer || props.onProcessManually ? upgradingCopy.longerRing : undefined}
       tip={upgradingCopy.tip}
       spin
       title={upgradingCopy.title}
       body={
         props.waitReason ??
-        (longer
+        (busy
           ? upgradingCopy.longerBody
           : props.updateOnly
           ? upgradingCopy.updateBody
           : upgradingCopy.body)
       }
       banner={
-        longer ? { tone: "warn", ...upgradingCopy.longer } : { tone: "ok", ...upgradingCopy.safe }
+        props.onProcessManually
+          ? { tone: "warn", ...upgradingCopy.stalled }
+          : longer
+          ? { tone: "warn", ...upgradingCopy.longer }
+          : { tone: "ok", ...upgradingCopy.safe }
       }
       header={moving(props)}
-      steps={runSteps(props.steps, props.waitReason, props.updateOnly)}
+      steps={runSteps(
+        props.steps,
+        props.waitReason ?? (props.onProcessManually ? upgradingCopy.longerRing : undefined),
+        props.updateOnly,
+      )}
       footer={upgradingCopy.sentFooter}
       notify
+      action={
+        props.onProcessManually && {
+          label: upgradingCopy.processManually,
+          onClick: props.onProcessManually,
+          testId: "cutover-process-manually",
+        }
+      }
     />
   )
 }

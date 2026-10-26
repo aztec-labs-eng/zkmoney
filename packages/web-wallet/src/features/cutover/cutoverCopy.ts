@@ -85,6 +85,12 @@ export const upgradingCopy = {
   },
   longerBody: "Ethereum is busy right now",
   longerRing: "Longer than usual",
+  /** No relayer sent the account's update, and the user can send it. */
+  stalled: {
+    title: "Taking longer than expected",
+    body: "No relayer has sent your account update yet. You can send it yourself.",
+  },
+  processManually: "Process manually",
   stillConfirming: (minutes: number) => `Still confirming · ${minutes} min so far`,
   notify: "Notify me when ready",
   notified: "We'll notify you",

@@ -52,6 +52,7 @@ it("makes the loaded Savings position available to the upgrade dialog", async ()
     WebSavingsProvider: Savings,
     Outlet: Empty,
     MigrationDetectionMount: Upgrade,
+    RecordUpdateExitHost: Empty,
     CutoverLogoutMount: Empty,
   }
   const Gate = new Function(...Object.keys(bindings), `${outputText}; return Gate`)(
