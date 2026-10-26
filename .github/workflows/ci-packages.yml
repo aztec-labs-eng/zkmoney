@@ -6,6 +6,9 @@ on:
       plan:
         type: string
         required: true
+      cache_plan:
+        type: string
+        required: true
       run_package_tasks:
         type: boolean
         required: true
@@ -28,6 +31,12 @@ concurrency:
 
 env:
   AZTEC_VERSION: 6.0.0
+  CI_CACHE_URL: ${{ vars.CI_CACHE_URL }}
+  CI_CACHE_CONTEXT: ${{ vars.CI_CACHE_CONTEXT }}
+  CI_CACHE_ENV_KEYS: ${{ vars.CI_CACHE_ENV_KEYS }}
+  CI_CACHE_MODE: ${{ vars.CI_CACHE_MODE || 'observe' }}
+  CI_CACHE_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  CI_CACHE_PUBLISH_DIR: .context/ci-cache-publish
 
 jobs:
   tasks:
@@ -36,6 +45,9 @@ jobs:
     # On-Demand, not Spot: this required job runs up to 45 min, and a reclaim fails the gate.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -100,10 +112,40 @@ jobs:
         if: inputs.requires_contract_artifacts
         run: node .github/scripts/noir-cache.mjs save
 
+      - name: Read cached build outputs
+        uses: ./.github/actions/ci-cache
+
+      - name: Restore PR task receipts
+        if: github.event_name == 'pull_request' && env.CI_CACHE_CONTEXT != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .context/ci-cache-pr
+          key: ci-pr-v1-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{
+            github.run_attempt }}
+          restore-keys: ci-pr-v1-${{ github.event.pull_request.number }}-
+
       - name: Execute package plan
         env:
           CI_PLAN_JSON: ${{ inputs.plan }}
+          CI_CACHE_PLAN_JSON: ${{ inputs.cache_plan }}
         run: pnpm ci:run-plan
+
+      - name: Stage completed package cache objects
+        if: >-
+          success() && env.CI_CACHE_CONTEXT != '' && (github.event_name == 'pull_request' ||
+          (env.CI_CACHE_URL != '' && ((github.event_name == 'push' &&
+          contains(fromJSON('["refs/heads/main","refs/heads/next","refs/heads/alpha"]'),
+          github.ref)) || (github.event_name == 'schedule' && github.ref_name ==
+          github.event.repository.default_branch))))
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ci-cache-package-${{ github.run_attempt }}
+          path: .context/ci-cache-publish
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
 
   repo-checks:
     name: Repository invariants
@@ -134,6 +176,9 @@ jobs:
 
       - name: Planner and runner invariants
         run: node --test scripts/ci-plan.test.mjs
+
+      - name: CI cache invariants
+        run: pnpm --filter @obsidion/ci-runner test
 
       # Asserts on core's compiled output, so the leaf is built first.
       - name: Core isolation

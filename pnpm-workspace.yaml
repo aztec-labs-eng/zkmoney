@@ -25,7 +25,7 @@ packages:
   - packages/desktop-download-web
   - packages/design-system
   - packages/e2e-harness
-  # Operator and developer tooling: the contract deployer and the local sandbox environment.
+  # Operator and developer tooling.
   - packages/tooling/*
   # Graph-only CI capability owners. They have no runtime code or tasks; their dependencies state
   # which package changes can invalidate each environment-backed suite.

@@ -14,13 +14,14 @@ const globalFiles = new Set([
   "pnpm-workspace.yaml",
   "tsconfig.json",
 ])
-const globalPrefixes = ["patches/", "test/fixtures/"]
+const globalPrefixes = ["patches/", "test/fixtures/", "packages/tooling/ci-runner/"]
 // The planner, its executor and the graph guard decide what every selected task runs, so a change
 // to one of them is exercised across the whole package graph.
 const plannerFiles = new Set([
   "scripts/check-package-graph.mjs",
   "scripts/ci-plan.mjs",
   "scripts/run-ci-plan.mjs",
+  "scripts/ci-cache.ts",
 ])
 // GitHub automation only runs the repository invariants: it never widens package or environment
 // selection, and CODEOWNERS review protects it instead. Developer tooling with no product output
@@ -78,7 +79,7 @@ const externalPackageInputs = [
 ]
 
 // Graph-only owners: an environment-backed suite runs when its owner is affected.
-const capabilityOwners = {
+export const capabilityOwners = {
   postgres: "@obsidion/ci-postgres",
   sandboxSdk: "@obsidion/ci-sandbox-sdk",
   sandboxFpc: "@obsidion/ci-sandbox-fpc",

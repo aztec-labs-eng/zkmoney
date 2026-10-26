@@ -239,7 +239,10 @@ test("known developer tooling and self-triggering harnesses are repository-only"
 })
 
 test("root manifests and the planner select the whole graph without external fail-open", () => {
-  for (const file of ["pnpm-lock.yaml", "package.json", "patches/x.patch", "scripts/ci-plan.mjs"]) {
+  for (const file of [
+    "pnpm-lock.yaml", "package.json", "patches/x.patch", "scripts/ci-plan.mjs",
+    "scripts/ci-cache.ts", "packages/tooling/ci-runner/src/cache.ts",
+  ]) {
     const p = plan([file])
     assert.deepEqual(p.workspaceGlobalFiles, [file])
     assert.equal(p.affectedPackages.length, graph.length, file)

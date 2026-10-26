@@ -15,7 +15,7 @@ function taskCommand(tasks, script) {
       ...tasks.flatMap(({ package: packageName }) => ["--filter", packageName]),
       "-r",
       "--workspace-concurrency=4",
-      "--aggregate-output",
+      "--stream",
       "--if-present",
       "run",
       script,
@@ -25,7 +25,7 @@ function taskCommand(tasks, script) {
 
 export function commandsForPlan(plan) {
   if (plan.version !== 6) throw new Error(`unsupported CI plan version: ${plan.version}`)
-  return taskOrder.map((script) => taskCommand(plan.tasks?.[script] ?? [], script)).filter(Boolean)
+  return taskOrder.map((script) => taskCommand(plan.tasks?.[script] ?? [], script)).filter((command) => command !== undefined)
 }
 
 const quote = (value) => (/^[A-Za-z0-9_./:@=-]+$/.test(value) ? value : JSON.stringify(value))
@@ -55,14 +55,29 @@ function readPlan(options) {
   throw new Error("provide --plan <path> or CI_PLAN_JSON")
 }
 
-function main() {
+async function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
     console.log("Usage: node scripts/run-ci-plan.mjs [--plan <path>] [--dry-run]")
     return
   }
 
-  const commands = commandsForPlan(readPlan(options))
+  const plan = readPlan(options)
+  if (!options.dryRun && process.env.CI_CACHE_PLAN_JSON) {
+    const { runCachedFromEnv } = await import("./ci-cache.ts")
+    await runCachedFromEnv(plan, async (execution) => {
+      for (const invocation of commandsForPlan(execution)) {
+        console.log(`\n> ${formatCommand(invocation)}`)
+        execFileSync(invocation.command, invocation.args, {
+          cwd: resolve(fileURLToPath(new URL("..", import.meta.url))),
+          env: { ...process.env, CI: "true" },
+          stdio: "inherit",
+        })
+      }
+    })
+    return
+  }
+  const commands = commandsForPlan(plan)
   if (commands.length === 0) {
     console.log("CI package plan has no declared tasks")
     return
@@ -81,10 +96,8 @@ function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main()
-  } catch (error) {
+  main().catch((error) => {
     console.error(`run-ci-plan: ${error instanceof Error ? error.message : String(error)}`)
     process.exitCode = 1
-  }
+  })
 }

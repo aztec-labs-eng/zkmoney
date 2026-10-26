@@ -1,0 +1,31 @@
+{
+  "outputs": {
+    "@obsidion/oxide-build": [
+      "vendor/oxide/dist/l1_contracts",
+      "vendor/oxide/yarn-project/l1-contracts/src/abis",
+      "vendor/oxide/yarn-project/oxide-lib-tee/dest",
+      "vendor/oxide/yarn-project/oxide-lib/dest",
+      "vendor/oxide/yarn-project/resolver-lib/dest",
+      "vendor/oxide/yarn-project/tee-enclave/dest",
+      "vendor/oxide/yarn-project/l1-contracts/dest",
+      "vendor/oxide/yarn-project/refund-proof/dest",
+      "vendor/oxide/yarn-project/oxide-client/dest",
+      "vendor/oxide/yarn-project/experiments/dest",
+      "vendor/oxide/yarn-project/migration-lib/dest",
+      "vendor/oxide/noir-projects/frozen_notes_refund/target",
+      "vendor/oxide/noir-projects/frozen_deposits_refund/target",
+      "vendor/oxide/noir-projects/unprocessed_deposit_refund/target"
+    ]
+  },
+  "generatedInputs": [
+    "vendor/oxide/yarn-project/oxide-lib-tee/tsconfig.wallet-build.json",
+    "vendor/oxide/yarn-project/oxide-lib/tsconfig.wallet-build.json",
+    "vendor/oxide/yarn-project/resolver-lib/tsconfig.wallet-build.json",
+    "vendor/oxide/yarn-project/tee-enclave/tsconfig.wallet-build.json",
+    "vendor/oxide/yarn-project/l1-contracts/tsconfig.wallet-build.json",
+    "vendor/oxide/yarn-project/refund-proof/tsconfig.wallet-build.json",
+    "vendor/oxide/yarn-project/oxide-client/tsconfig.wallet-build.json",
+    "vendor/oxide/yarn-project/experiments/tsconfig.wallet-build.json",
+    "vendor/oxide/yarn-project/migration-lib/tsconfig.wallet-build.json"
+  ]
+}

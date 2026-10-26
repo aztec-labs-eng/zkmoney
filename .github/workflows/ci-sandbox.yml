@@ -16,9 +16,11 @@ on:
         options: [shared, canary]
         default: shared
   workflow_call:
-    # One input per environment-backed job. build-contracts has none — it produces the artifact every other job
-    # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
+    # Inputs contain the cache-filtered capability plan. Manual dispatch always runs fresh.
     inputs:
+      cache_filtered:
+        type: boolean
+        default: false
       e2e_mode:
         type: string
         default: shared
@@ -49,6 +51,9 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
+    if: >-
+      (github.event_name == 'workflow_dispatch' && !inputs.cache_filtered) || inputs.run_sdk ||
+      inputs.run_fpc || inputs.run_e2e || inputs.run_front_core
     # Noir compilation is CPU-bound and the test jobs wait on it. On-Demand, not Spot: a reclaim
     # here fails every sandbox job behind it.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
@@ -133,7 +138,7 @@ jobs:
     # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     timeout-minutes: 20
-    if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
+    if: (github.event_name == 'workflow_dispatch' && !inputs.cache_filtered) || inputs.run_sdk
 
     strategy:
       fail-fast: false
@@ -192,8 +197,7 @@ jobs:
       - name: Run sandbox tests
         run: >-
           cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
-          --exclude 'test/fpc/**'
-          --exclude '**/*.live.test.ts'
+          --exclude 'test/fpc/**' --exclude '**/*.live.test.ts'
 
       - name: Stop background processes
         if: always()
@@ -211,7 +215,8 @@ jobs:
     # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     timeout-minutes: ${{ matrix.v5 == '1' && 120 || 30 }}
-    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    if:
+      (github.event_name == 'workflow_dispatch' && !inputs.cache_filtered) || inputs.run_front_core
     strategy:
       fail-fast: false
       matrix:
@@ -372,7 +377,7 @@ jobs:
     runs-on: gantry-aztec-8cpu
     # This is a workflow budget for the short, Spot-friendly job, not a Gantry runner lease.
     timeout-minutes: 14
-    if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
+    if: (github.event_name == 'workflow_dispatch' && !inputs.cache_filtered) || inputs.run_fpc
     strategy:
       fail-fast: false
       matrix:
@@ -384,7 +389,8 @@ jobs:
             sdk: "fpc/claimFpc/"
             deployer: ""
           - name: tee + refuel
-            sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend fpc/transferBench"
+            sdk:
+              "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend fpc/transferBench"
             deployer: ""
           - name: helpers + bench
             benchmark: "fpc/claimFpcBench"
@@ -551,7 +557,8 @@ jobs:
     needs: [build-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    if:
+      (github.event_name == 'workflow_dispatch' && !inputs.cache_filtered) || inputs.run_front_core
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -594,7 +601,7 @@ jobs:
   e2e-suites:
     name: E2E Suite Map
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: (github.event_name == 'workflow_dispatch' && !inputs.cache_filtered) || inputs.run_e2e
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
     steps:
@@ -613,7 +620,7 @@ jobs:
     # The dedicated On-Demand Aztec class uses the same baked toolchain as the Spot class while
     # preventing a non-checkpointable shard from being reclaimed after execution has started.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: (github.event_name == 'workflow_dispatch' && !inputs.cache_filtered) || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
