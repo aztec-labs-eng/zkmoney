@@ -264,7 +264,7 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
     # Compile the Noir contract with VERSION environment variable.
     # Retry to absorb transient github.com 5xx during nargo's git fetch of
     # Aztec / Noir dependencies (see `with_retry` header above).
-    if [[ " ${NIX_BUILT[*]} " == *" $CONTRACT_NAME "* ]]; then
+    if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
       echo "Compiled with Nix: $CONTRACT_DIR/target"
     else
       # shellcheck disable=SC2046
