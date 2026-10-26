@@ -80,7 +80,8 @@ import {
 } from "./freezeWatch"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
-import { loadMigrationFee, migrationAmounts } from "./migrationFee"
+import { migrationAmounts } from "@obsidion/front-core"
+import { loadMigrationFee } from "./migrationFee"
 import {
   isFlowCancelled,
   runListedOperation,

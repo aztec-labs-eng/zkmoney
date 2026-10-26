@@ -1,6 +1,6 @@
 /**
- * The activity row, the deposit sheets and the bell's live row name a waiting deposit's reason in one vocabulary and
- * on one clock. The same feed item drives the real notification producer and the row helper here.
+ * The deposit sheets and the bell's live row name a waiting deposit's reason in one vocabulary and on one clock.
+ * The feed row's half is the engine's `selectFeed` subline.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -14,7 +14,6 @@ import {
   type SIPADepositRecord,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { depositRowSubline, STUCK_SUBLINE } from "../src/ui/screens/activityView"
 import { processingCopy } from "../src/features/deposit/processingCopy"
 
 const NOW = 1_800_000_000_000
@@ -131,10 +130,9 @@ describe("a waiting deposit's reason", () => {
     return notifications.list().find((n) => n.pending && !n.dismissedAt)?.description
   }
 
-  it("reads the same on the row, the sheet and the bell once stated", async () => {
+  it("reads the same on the sheet and the bell once stated", async () => {
     for (const [kind, state] of Object.entries(states).filter(([kind]) => kind !== "unavailable")) {
       const copy = SIPA_PROCESSING_COPY[kind as keyof typeof states]
-      expect(depositRowSubline(state, STUCK, true)).toBe(copy.short)
       expect(sipaReasonShown(state, STUCK)).toBe(true)
       expect(processingCopy(state, "DAI").headline).toBe(copy.headline)
       expect(await bell(STUCK, state)).toBe(`$100 · ${copy.short}`)
@@ -143,7 +141,6 @@ describe("a waiting deposit's reason", () => {
 
   it("states a blocker at once on every surface", async () => {
     for (const kind of ["capacity", "ceiling", "operation-cap"] as const) {
-      expect(depositRowSubline(states[kind], FRESH, false)).toBe(SIPA_PROCESSING_COPY[kind].short)
       expect(sipaReasonShown(states[kind], FRESH)).toBe(true)
       expect(await bell(FRESH, states[kind])).toBe(`$100 · ${SIPA_PROCESSING_COPY[kind].short}`)
     }
@@ -151,16 +148,9 @@ describe("a waiting deposit's reason", () => {
 
   it("labels no fresh healthy deposit as delayed on any surface", async () => {
     for (const kind of ["processing", "checking", "unavailable"] as const) {
-      expect(depositRowSubline(states[kind], FRESH, false)).toBeUndefined()
       expect(sipaReasonShown(states[kind], FRESH)).toBe(false)
       expect(await bell(FRESH, states[kind])).toBe("$100 · Receiving")
     }
-  })
-
-  it("keeps the stuck wording where no reason is known", () => {
-    expect(depositRowSubline(undefined, STUCK, true)).toBe(STUCK_SUBLINE)
-    expect(depositRowSubline(undefined, FRESH, false)).toBeUndefined()
-    expect(depositRowSubline(states.unavailable, STUCK, true)).toBe(STUCK_SUBLINE)
   })
 
   it("keeps the phase wording on the bell for an unavailable reason", async () => {

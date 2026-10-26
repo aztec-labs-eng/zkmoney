@@ -20,9 +20,10 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 }))
 
 const { notificationRoute } = await import("../src/ui/NotificationsPanel")
-const { bridgeDetailTarget, detailNoticeFor, findBridgeItem, savingsMoveExitOffer } = await import(
-  "../src/ui/screens/useActivityEntries"
+const { bridgeDetailTarget, findBridgeItem, savingsMoveExitOffer } = await import(
+  "@obsidion/front-core"
 )
+const { detailNoticeFor } = await import("../src/ui/activity/ActivityDetailHost")
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
 
@@ -155,14 +156,16 @@ describe("notification target -> activity detail", () => {
     const withdrawal = (record: object) => ({ kind: "bridge.withdrawal", record }) as never
     expect(
       bridgeDetailTarget(withdrawal({ localId: "m1", skyMove: { direction: "out" } })),
-    ).toEqual({
-      savings: "m1",
-    })
+    ).toEqual({ kind: "savings", id: "m1" })
     expect(bridgeDetailTarget(withdrawal({ localId: "w2", groupId: "g1" }))).toEqual({
-      withdrawal: "g1",
+      kind: "withdrawal",
+      id: "g1",
     })
-    expect(bridgeDetailTarget(withdrawal({ localId: "w3" }))).toEqual({ withdrawal: "w3" })
-    expect(bridgeDetailTarget(items[1] as never)).toEqual({ deposit: SIPA })
+    expect(bridgeDetailTarget(withdrawal({ localId: "w3" }))).toEqual({
+      kind: "withdrawal",
+      id: "w3",
+    })
+    expect(bridgeDetailTarget(items[1] as never)).toEqual({ kind: "deposit", address: SIPA })
   })
 
   it("resolves a reorg notice's tx hash to the bridge row it was taken from", () => {

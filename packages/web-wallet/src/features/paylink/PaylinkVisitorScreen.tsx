@@ -21,7 +21,7 @@ import { operationIdOf } from "../operations/operationEntries"
 import { TabLine } from "../operations/TabLine"
 import { releaseNote } from "../withdraw/waitingNote"
 import { SwapExitModal } from "../withdraw/SwapExitModal"
-import { swapExitReasonFor, type SwapExitReason } from "../withdraw/swapRecovery"
+import { swapExitReasonFor, type SwapExitReason } from "@obsidion/front-core"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import {

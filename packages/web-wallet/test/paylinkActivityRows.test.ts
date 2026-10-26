@@ -9,7 +9,6 @@ import { PaylinkActionEnum } from "@obsidion/sdk"
 import { TxInFlightError, type Activity, type PaylinkTransaction, type Transaction } from "@obsidion/front-core"
 import { getActivity } from "../src/platform/storage/activity"
 import { walletStorage } from "../src/platform/storage/walletStorage"
-import { creatorLinkAction } from "../src/features/paylink/creatorLinkActions"
 import {
   failPaylinkRow,
   finishPaylinkRow,
@@ -21,7 +20,6 @@ import {
   startPaylinkRow,
   type SponsoredPaylinkDeps,
 } from "../src/features/paylink/sponsoredPaylink"
-import { buildActivityRows, isPendingActivityRow } from "../src/ui/screens/activityView"
 import { PaylinkClaimReconciler } from "@obsidion/front-core"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
@@ -45,12 +43,6 @@ const deps = {
   account: { getAddress: () => ({ toString: () => ACCOUNT }) },
 } as unknown as SponsoredPaylinkDeps
 
-const emptyDirectory = {
-  contacts: [],
-  lookup: () => undefined,
-  lookupByAddress: () => undefined,
-}
-
 /** The rows once every background write has landed. */
 async function savedRows() {
   await walletStorage.flush()
@@ -64,7 +56,7 @@ describe("paylink activity rows", () => {
     store = getActivity()
   })
 
-  it("create: pending synth row → success row with hash + link, visible in the activity view", async () => {
+  it("create: pending synth row → success row with hash + link", async () => {
     const { operationId } = await startPaylinkRow(
       deps,
       "paylink-create",
@@ -90,10 +82,6 @@ describe("paylink activity rows", () => {
     expect(row.txHash).toBe(TX_HASH)
     expect(row.paylink).toBe("https://wallet.example/link#frag")
     expect(row.untilClaimable).toBe(1234)
-
-    const [view] = buildActivityRows([row], emptyDirectory)
-    expect(view.counterparty).toBe("Sent via paylink")
-    expect(view.amount).toBe("-$25.00")
   })
 
   it("create (email flavor): row carries flavor 'email' and the locked recipient", async () => {
@@ -135,10 +123,6 @@ describe("paylink activity rows", () => {
     expect(claim.kind).toBe("paylink-claim")
     expect(create.isClaimed).toBe(true)
     expect(create.paylink).toBeUndefined()
-
-    const [view] = buildActivityRows([claim], emptyDirectory)
-    expect(view.counterparty).toBe("Received via paylink")
-    expect(view.amount).toBe("+$25.00")
   })
 
   it.each([
@@ -184,21 +168,6 @@ describe("paylink activity rows", () => {
 
       // The refund transaction is readable off the create row, which is the only row left.
       expect(create.refundTxHash).toBe(refundHash)
-
-      // The escrow left and came back, so the round trip is one row, not two.
-      expect(buildActivityRows([back], emptyDirectory)).toHaveLength(0)
-      // And the create row's own status pill follows its flag, so no CTA survives.
-      const [createView] = buildActivityRows([create], emptyDirectory)
-      expect(createView.paylinkStatus).toBe("refunded")
-      expect(createView.statusLabel).toBe("Cancelled")
-      expect(createView.refundTxHash).toBe(refundHash)
-      expect(
-        creatorLinkAction(createView.paylinkRow!, {
-          nowSec: 9999,
-          liveStatus: "refunded",
-          account: ACCOUNT,
-        }),
-      ).toBeNull()
     },
   )
 
@@ -210,12 +179,8 @@ describe("paylink activity rows", () => {
       usd(5),
     )
     await failPaylinkRow(operationId, new Error("prove failed"))
-    const [row] = (await savedRows())
+    const [row] = await savedRows()
     expect(row.status).toBe("failed")
-    // No expiry was ever saved: the failed row must not sit under Pending until one passes.
-    const [view] = buildActivityRows([row], emptyDirectory)
-    expect(view.statusLabel).toBe("Failed")
-    expect(isPendingActivityRow(view)).toBe(false)
   })
 
   // ULT-876: past the submit boundary the tx may still land, so a rejection is not a failed row —
@@ -236,7 +201,7 @@ describe("paylink activity rows", () => {
       message: rejection.message,
       cause: rejection,
     })
-    const [row] = (await savedRows())
+    const [row] = await savedRows()
     expect(row.status).not.toBe("failed")
   })
 
@@ -250,7 +215,7 @@ describe("paylink activity rows", () => {
     const rejection = new Error("prove failed")
     const submission = { survived: async () => null }
     expect(await paylinkFailure(operationId, rejection, submission, {} as never)).toBe(rejection)
-    const [row] = (await savedRows())
+    const [row] = await savedRows()
     expect(row.status).toBe("failed")
   })
 

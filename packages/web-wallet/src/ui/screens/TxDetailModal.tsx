@@ -42,9 +42,10 @@ import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import {
   creatorLinkAction,
+  getActiveNetworkId,
   isOtherRollupLink,
   type CreatorLinkAction,
-} from "../../features/paylink/creatorLinkActions"
+} from "@obsidion/front-core"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
@@ -154,7 +155,7 @@ export function TxDetailModal({
             : null,
         refundStatus: row.refundStatus,
         refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret ?? ""),
-        retired: isOtherRollupLink(row.paylinkRow),
+        retired: isOtherRollupLink(row.paylinkRow, getActiveNetworkId()),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })
     : undefined

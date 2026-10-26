@@ -11,6 +11,7 @@ import {
   type SavingsPosition,
   savingsEarned,
   savingsEarningsPending,
+  selectHome,
   selectHomeMain,
   useAssetContext,
   useSavings,
@@ -50,12 +51,14 @@ import { BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
 import { HomeActions, type HomeAction } from "./HomeActions"
 import { HomeTransactions } from "./HomeTransactions"
-import { useActivityEntries } from "./useActivityEntries"
+import { ActivityDetailHost, useActivityHost } from "../activity/ActivityDetailHost"
+import { ActivityRow, SavingsActivityRow } from "../activity/ActivityRow"
 import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../features/migration/OldVersionLeftoversNotice"
+import { oldVersionLeftovers } from "../../features/migration/oldVersionLeftovers"
 import { useUpgradeLock } from "../../features/migration/upgradeLock"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import iosApp from "../../assets/home/ios-app.webp"
@@ -237,6 +240,14 @@ function TickingUsd({
 }
 
 export function HomeScreen() {
+  return (
+    <ActivityDetailHost>
+      <Home />
+    </ActivityDetailHost>
+  )
+}
+
+function Home() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
     const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
@@ -280,18 +291,15 @@ export function HomeScreen() {
   const onSavings = account === "savings"
   const apy = savings.position?.apy
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
-  const {
-    entries,
-    savingsEntries,
-    savingsHydrated,
-    savingsLedger,
-    arriving,
-    oldVersionLeft,
-    upgradesLoaded,
-    hydrated,
-    requestsUnavailable,
-    detailModals,
-  } = useActivityEntries()
+  const { feed } = useActivityHost()
+  const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
+  const { items: savingsItems, hydrated: savingsHydrated, ledger: savingsLedger } = feed.savings
+  // What old versions still hold that no balance here shows.
+  const oldVersionLeft = oldVersionLeftovers({
+    moves: savingsItems,
+    items: feed.items,
+    sharePrice: savings.position?.sharePrice,
+  })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
   const { shown: mainShown, known: mainKnown } = selectHomeMain(balance, {
     arriving: arriving.main,
@@ -393,8 +401,7 @@ export function HomeScreen() {
     () => setClaimAsked(false),
   )
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
-  const requestEntries = entries.filter((entry) => entry.incomingRequest)
-  const feedEntries = entries.filter((entry) => !entry.incomingRequest)
+  const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
   const receive: HomeAction = {
     title: "Receive",
@@ -548,15 +555,16 @@ export function HomeScreen() {
       <UpgradeBanner />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
-        savingsHydrated && savingsEntries.length === 0 ? (
+        savingsHydrated && savingsItems.length === 0 ? (
           <div className="ww-home__cta">
             <SavingsArt />
             <PrimaryGradientButton title="Add to Savings" onClick={() => openMove("in")} />
           </div>
         ) : (
           <HomeTransactions
-            entries={savingsEntries}
+            items={savingsItems}
             hydrated={savingsHydrated}
+            row={(item) => <SavingsActivityRow item={item} />}
             onViewAll={() => navigate("/activity?account=savings")}
           />
         )
@@ -568,14 +576,14 @@ export function HomeScreen() {
             <OldVersionLeftoversNotice left={oldVersionLeft} />
           )}
           {hydrated &&
-            requestEntries.map((e) => (
-              <div key={e.id} className="ww-home__request">
-                {e.node}
+            requestItems.map((item) => (
+              <div key={item.id} className="ww-home__request">
+                <ActivityRow item={item} />
               </div>
             ))}
           {/* Funds an upgrade still moves are the account's: no invitation to deposit over them. */}
           {hydrated &&
-          feedEntries.length === 0 &&
+          feedItems.length === 0 &&
           !frozen &&
           !oldHoldings.pending &&
           oldHoldings.total === 0n ? (
@@ -585,8 +593,9 @@ export function HomeScreen() {
             </div>
           ) : (
             <HomeTransactions
-              entries={feedEntries}
+              items={feedItems}
               hydrated={hydrated}
+              row={(item) => <ActivityRow item={item} />}
               onViewAll={() => navigate("/activity")}
             />
           )}
@@ -690,7 +699,6 @@ export function HomeScreen() {
       </div>
 
       {claim.modal}
-      {detailModals}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}

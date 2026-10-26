@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest"
-import { buildChatMessages } from "../../../src/core/paymentsChat"
 import { createMemoryKv } from "../../../src/engine/kv"
 import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../../../src/xmtp/receiverTypes"
@@ -298,12 +297,7 @@ describe("TransferEventScanner", () => {
     async (contactTag) => {
       const h = harness({ contactTag, events: [event({ from: ME, to: ALICE })] })
       await h.pass()
-      const messages = buildChatMessages(
-        { id: "alice", name: "Alice", tag: "alice", address: ALICE },
-        { transactions: [...h.rows.values()] },
-      )
-      expect(messages).toHaveLength(1)
-      expect(messages[0]).toMatchObject({ role: "sent-confirmed", amount: "-$5.00" })
+      // The contact chat matches a send by the address it went to.
       expect(h.adds[0]?.to).toBe(ALICE)
     },
   )
