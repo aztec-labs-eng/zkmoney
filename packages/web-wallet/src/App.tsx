@@ -30,7 +30,7 @@ import {
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
-import { backupPasskeySettingsEnabled, proveTxPerfLogsEnabled } from "./config/features"
+import { proveTxPerfLogsEnabled } from "./config/features"
 import { fleetUrl } from "./config/oxideTuple"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -329,7 +329,8 @@ function WalletGate() {
       {!isDemoMode() && <PaylinkClaimMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
-      {backupPasskeySettingsEnabled && !isDemoMode() && <BackupRotationMount />}
+      {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
+      {!isDemoMode() && <BackupRotationMount />}
       <WebSavingsProvider>
         <Outlet />
         {/* Last so the upgrade dialog stacks above route-level sheets. */}
