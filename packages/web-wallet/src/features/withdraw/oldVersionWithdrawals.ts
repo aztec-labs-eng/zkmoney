@@ -49,7 +49,8 @@ export function setProducingOldVersionWithdrawal(id: string | undefined) {
 
 /**
  * The refund the user may send themselves: the first one no relayer ran within the wait a swap gets
- * before Run swap manually. A refund needs no proof, so its relayer runs it once its broadcast lands.
+ * before Run swap manually. A refund needs no L2 network proof, so its relayer runs it once its
+ * broadcast lands.
  */
 export function oldVersionRefundOffer(record: OldVersionWithdrawal, now = Date.now()) {
   if (record.phase !== "sending" || record.id === producing) return undefined
