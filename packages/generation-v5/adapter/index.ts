@@ -174,13 +174,18 @@ const l1Chain = (id: number): Chain =>
  */
 function holdableNode(node: AztecNode) {
   let held: L2TipId | undefined
+  // Once the held block is finalized, every capped tip is the held one, so the node is not asked.
+  let settled = false
   const cap = (tip: L2TipId) => (held && tip.block.number > held.block.number ? held : tip)
   const proxy = new Proxy(node, {
     get(target, key, receiver) {
       if (key === "getChainTips")
         return async () => {
+          if (held && settled)
+            return { proposed: held.block, checkpointed: held, proven: held, finalized: held }
           const tips = await target.getChainTips()
           if (!held) return tips
+          settled = tips.finalized.block.number >= held.block.number
           return {
             proposed: tips.proposed.number > held.block.number ? held.block : tips.proposed,
             checkpointed: cap(tips.checkpointed),
@@ -190,13 +195,18 @@ function holdableNode(node: AztecNode) {
         }
       if (key === "getBlockNumber")
         return async (tip?: L2BlockTag) => {
+          if (held && settled) return held.block.number
           const number = await target.getBlockNumber(tip)
           return held && number > held.block.number ? held.block.number : number
         }
       return Reflect.get(target, key, receiver)
     },
   })
-  return { node: proxy, hold: (tip: L2TipId | undefined) => void (held = tip) }
+  const hold = (tip: L2TipId | undefined) => {
+    held = tip
+    settled = false
+  }
+  return { node: proxy, hold }
 }
 
 export const open: SourceGenerationModule["open"] = async (params) => {
