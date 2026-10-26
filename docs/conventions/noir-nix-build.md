@@ -4,7 +4,7 @@ title: Compiling Noir contracts with Nix
 
 # Compiling Noir contracts with Nix
 
-`ENABLE_NIX=1 pnpm build-contracts` compiles every Noir package, contracts and circuits, with Nix, in Docker, instead of with the host's `aztec compile` and `aztec-nargo compile`. A package whose inputs Nix has already built on this machine is reused instead of compiled, and with `NIMBUS_CACHE` set so is one any machine pushed to that Nimbus cache. Codegen, the injectable-artifact transform, the circuits' verification-key pins and the copy into `packages/contracts/src/artifacts` run on the host as without the flag. Without the flag nothing changes.
+`ENABLE_NIX=1 pnpm build-contracts` compiles every Noir package, contracts and circuits, with Nix, in Docker, instead of with the host's `aztec compile` and `aztec-nargo compile`. A package whose inputs Nix has already built on this machine is reused instead of compiled, and with `NIMBUS_CACHE` set so is one any machine pushed to that Nimbus cache. Codegen, the injectable-artifact transform, the circuits' verification-key pins and the copy into `packages/contracts/src/artifacts` run on the host as without the flag. Without the flag nothing changes, and `pnpm bootstrap` with it saves nothing to the per-package artifact cache that bootstraps without it restore from.
 
 The code is `packages/contracts/nix/`; `scripts/build_contracts.sh` routes packages to it.
 
