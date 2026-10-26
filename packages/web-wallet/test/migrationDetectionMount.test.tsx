@@ -3819,6 +3819,17 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
+    it("orders boot by this browser's last answer before the stale record", async () => {
+      const { upgradeFirst } = await import("../src/features/migration/upgradeFirst")
+      const order = vi.spyOn(upgradeFirst, "recordChecked")
+      walletStorage.setItem(`webwallet.upgradeMovesFunds/${BOOTED_PORTAL.toLowerCase()}/0xabc`, "0")
+      h.recordStale.mockResolvedValue(true)
+
+      await reboot()
+
+      expect(order.mock.calls[0]).toEqual([false])
+    })
+
     it("leaves Home up behind a stale record once a check here offered only the record update", async () => {
       h.recordStale.mockResolvedValue(true)
       withTokenService()

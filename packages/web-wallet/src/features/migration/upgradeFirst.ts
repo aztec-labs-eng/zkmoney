@@ -27,7 +27,7 @@ export class UpgradeFirst {
   private readonly stale = deferred<boolean>()
   private readonly probed = deferred<void>()
 
-  /** The record check answered; a failed check answers false. */
+  /** Whether the old versions go first: the first answer holds; a failed check answers false. */
   recordChecked(stale: boolean): void {
     this.stale.resolve(stale)
   }

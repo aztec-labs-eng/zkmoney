@@ -47,6 +47,14 @@ describe("UpgradeFirst", () => {
     expect(await settled(v6)).toBe(true)
   })
 
+  it("keeps the first answer, so this browser's last check outranks the record", async () => {
+    const gate = new UpgradeFirst()
+    gate.recordChecked(false)
+    gate.recordChecked(true)
+
+    expect(await settled(gate.v6MayStart())).toBe(true)
+  })
+
   it.each([
     ["the record check never answers", () => {}, RECORD_CHECK_WAIT_MS],
     [

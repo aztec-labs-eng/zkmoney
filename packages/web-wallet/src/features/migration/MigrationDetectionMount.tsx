@@ -310,6 +310,9 @@ export function MigrationDetectionMount() {
     if (!obsidionAccount) return
     let live = true
     setRecordStale(false)
+    // As 1 Choose does, the boot order takes this browser's last answer over the record.
+    const answered = upgradeMovedFunds(obsidionAccount.getAddress().toString())
+    if (answered !== undefined) upgradeFirst.recordChecked(answered)
     webAccountRecordStale(obsidionAccount)
       .then((stale) => {
         console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
