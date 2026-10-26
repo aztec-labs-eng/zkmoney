@@ -51,6 +51,12 @@
 .ww-cutover__column[data-center] {
   justify-content: center;
 }
+/* Desktop's way back: a round button at the column's top-left (Figma 426:1941). */
+.ww-cutover__back {
+  position: absolute;
+  top: 40px;
+  left: 16px;
+}
 .ww-cutover__footer {
   position: relative;
   display: flex;
@@ -584,39 +590,39 @@
   font-weight: 700;
 }
 
-/* Options (the withdraw chooser, Figma 394:2165) */
-.ww-cutover__option {
+/* Options (the withdraw chooser, Figma 426:1941). Doubled with the reset, which is loaded after
+   this file in the app and would otherwise strip the card. */
+.zkm-btn-reset.ww-cutover__option {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
   box-sizing: border-box;
-  padding: 16px;
+  padding: 18px;
   border-radius: var(--radius-16);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(253, 253, 253, 0.08);
   background: rgba(255, 255, 255, 0.04);
   text-align: left;
   color: var(--text-secondary);
 }
-.ww-cutover__option[aria-checked="true"] {
+.zkm-btn-reset.ww-cutover__option[aria-checked="true"] {
   border-color: var(--purple-500);
   background: linear-gradient(90deg, rgba(156, 4, 255, 0.1), rgba(6, 147, 255, 0.1));
 }
-.ww-cutover__option[aria-disabled="true"] {
+.zkm-btn-reset.ww-cutover__option[aria-disabled="true"] {
   opacity: 0.45;
 }
 .ww-cutover__radio {
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 2px;
+  width: 22px;
+  height: 22px;
   box-sizing: border-box;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.3);
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
 }
 .ww-cutover__option[aria-checked="true"] .ww-cutover__radio {
-  border-color: var(--purple-400);
-  background: radial-gradient(circle, var(--purple-400) 45%, transparent 50%);
+  border: 2px solid var(--purple-400);
+  background: radial-gradient(circle, var(--purple-400) 42%, transparent 48%);
 }
 .ww-cutover__option-text {
   display: flex;
@@ -625,33 +631,43 @@
   min-width: 0;
 }
 .ww-cutover__option-text b {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
+  line-height: 1.3;
   color: var(--text-primary);
 }
 .ww-cutover__option-text span {
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 .ww-cutover__option-text small {
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
   color: var(--cutover-muted);
 }
 .ww-cutover__option-text small[data-tone="active"] {
   color: var(--cutover-active);
 }
+/* The strip under the options that says why the routes differ (Figma 409:36121). */
 .ww-cutover__why {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--cutover-muted);
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 2px 4px;
+  border-radius: var(--radius-4);
+  background: var(--surface-card);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
   text-align: left;
 }
 .ww-cutover__why svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 3px;
 }
 .ww-cutover__fact {
   display: inline-flex;
