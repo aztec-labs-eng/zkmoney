@@ -262,12 +262,12 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
     # Calculate the depth from packages/contracts/contracts to this folder
     DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
 
-    # Compile the Noir contract with VERSION environment variable.
-    # Retry to absorb transient github.com 5xx during nargo's git fetch of
-    # Aztec / Noir dependencies (see `with_retry` header above).
     if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
       echo "Compiled with Nix: $CONTRACT_DIR/target"
     else
+      # Compile the Noir contract with VERSION environment variable.
+      # Retry to absorb transient github.com 5xx during nargo's git fetch of
+      # Aztec / Noir dependencies (see `with_retry` header above).
       # shellcheck disable=SC2046
       with_retry env VERSION=$VERSION aztec compile $(compile_args "$CONTRACT_NAME")
     fi

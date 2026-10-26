@@ -32,7 +32,7 @@ let
       owner = lib.elemAt path 1;
       repo = repoName;
       inherit (dep) tag;
-      # Only aztec-nr and the protocol circuits it builds on are read from aztec-packages.
+      # Every aztec-packages dependency lies under noir-projects/.
       sparseCheckout = lib.optional (repoName == "aztec-packages") "noir-projects";
     };
 

@@ -35,7 +35,7 @@ Derivations are evaluated for `x86_64-linux` on every machine, and `docker.sh` r
 
 The derivation runs the toolchain's own `aztec compile` from the npm release aztec-up installs, with the nargo release aztec-up installs (the same binary). Evaluation fails when the pins drift apart: nargo must be the version Aztec's `versions` file names for the release, `package-lock.json` must resolve the pinned `@aztec/aztec`, and the root `update-versions` script must target it. The toolchain fetches are named after their versions, so a bump that misses a hash fails the fetch instead of reusing the previous release's download.
 
-The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here. For every contract the class id `@aztec/stdlib` computes matches the host build's.
+The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here, and the host's leftover `target/*.json.bak` files, which nothing reads. For every contract the class id `@aztec/stdlib` computes matches the host build's.
 
 ## Docker
 
@@ -45,7 +45,7 @@ The Nix sandbox needs namespaces only a privileged container gets, so the contai
 
 ## Nimbus
 
-Setting `NIMBUS_CACHE` opts into that Nimbus cache, which `NIMBUS_ENDPOINT`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` locate and open; the build stops if one of them is unset. With `NIMBUS_CACHE` unset or empty the others are ignored and never reach the container, so `NIMBUS_CACHE= ENABLE_NIX=1 pnpm build-contracts` skips Nimbus for one build. Nix then also substitutes from that cache, checking signatures against the public key, and the build pushes the contract outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `DISABLE_NIMBUS_PUSH=1` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered, and a download that fails after a hit is compiled here instead.
+Setting `NIMBUS_CACHE` opts into that Nimbus cache, which `NIMBUS_ENDPOINT`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` locate and open; the build stops if one of them is unset. Nix then also substitutes from that cache, checking signatures against the public key, and the build pushes the contract outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `DISABLE_NIMBUS_PUSH=1` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered, and a download that fails after a hit is compiled here instead. With `NIMBUS_CACHE` unset or empty the other three are ignored and never reach the container, so `NIMBUS_CACHE= ENABLE_NIX=1 pnpm build-contracts` skips Nimbus for one build.
 
 The npm dependencies are one fetch because one fetch per tarball means ~1,100 store paths, so ~1,100 `.narinfo` lookups per substituter on every cold build, under which the Nimbus cache answered HTTP 520 or stalled.
 
