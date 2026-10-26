@@ -6,6 +6,7 @@ import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { fireEvent } from "../../lib/analytics"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
+import { useOxideTuple } from "./useOxideTuple"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -135,6 +136,7 @@ function FreshAddressHowTo() {
 export function WithdrawMethodScreen() {
   const available = useFreshAddressAvailable()
   const etherfi = useEtherfiAvailable()
+  const assistant = !!useOxideTuple()?.callExecutor
   const navigate = useNavigate()
   // The branches report their own open; the picker reports once it shows on its own.
   const atPicker = useMatch("/withdraw") !== null
@@ -192,6 +194,20 @@ export function WithdrawMethodScreen() {
                 <span className="ww-withdraw__tags">
                   <span className="ww-withdraw__tag" data-tone="warning">
                     {ETHERFI_ASSETS_COPY}
+                  </span>
+                </span>
+              </MethodOption>
+            )}
+            {assistant && (
+              <MethodOption
+                icon={<Icon name="message" size={22} color="#fff" />}
+                title="Withdraw with the assistant"
+                body="Say what to do with the funds on Ethereum. A local model proposes one call; the wallet checks it and the withdrawal enforces the result."
+                onOpen={() => navigate("/withdraw/assistant")}
+              >
+                <span className="ww-withdraw__tags">
+                  <span className="ww-withdraw__tag" data-tone="warning">
+                    Sandbox experiment
                   </span>
                 </span>
               </MethodOption>

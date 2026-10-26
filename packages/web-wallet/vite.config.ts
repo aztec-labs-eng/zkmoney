@@ -45,6 +45,13 @@ function backendProxies(fileEnv: Record<string, string>) {
       // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
       rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
     },
+    // The assistant's local model (oxide's ai_call experiment): an OpenAI-compatible server such as
+    // Ollama, which serves no CORS headers. The app dials /svc/llm/v1 by default.
+    "/svc/llm": {
+      target: target("AI_CALL_LLM_TARGET", "http://127.0.0.1:11434"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/llm/, ""),
+    },
     // Predicate serves no CORS headers, so the app dials it same-origin. External HTTPS API with no
     // localhost stand-in — default is their production tier, which serves every chain (Sepolia
     // included) and is where our API keys are issued; each tier only accepts its own keys (the

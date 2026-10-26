@@ -63,11 +63,21 @@ export interface WithdrawalOptions {
     executor?: Address
     withdrawalFee: bigint
   }
+  /**
+   * A withdraw-and-execute call (oxide's `ai_call` experiment): the burn pays `executor` under
+   * `userPayload`, and its finalization request carries `userPayload`.
+   */
+  call?: {
+    executor: EthAddress
+    userPayload: Buffer
+  }
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
 export interface PlannedPayout {
   plainWithdrawal: PlainWithdrawalContext
+  /** The executor the burn pays, when it is not `plainWithdrawal.executor`: a call withdrawal's. */
+  executor?: EthAddress
   /** The user payload the burn commits to: the recipient it pays and the relayer tip. */
   userPayload: Buffer
   /** Where the burn tx broadcasts the finalization request, so a relayer can release the burn. */
@@ -79,7 +89,7 @@ export interface PlannedPayout {
 }
 
 export interface PlannedWithdrawal
-  extends Omit<PlannedPayout, "userPayload" | "finalizationRequest" | "memo"> {
+  extends Omit<PlannedPayout, "executor" | "userPayload" | "finalizationRequest" | "memo"> {
   operation: WithdrawOperation
 }
 
@@ -125,6 +135,18 @@ export async function planPayout(
   const portal = EthAddress.fromString(tuple.portal)
   const finalizationRequest = { broadcaster, portal, payoutToken: dai }
   const plainWithdrawal = { executor, fee }
+
+  if (options.call) {
+    if (options.escrow || options.swap) throw new Error("A call withdrawal pays no escrow")
+    return {
+      executor: options.call.executor,
+      plainWithdrawal,
+      userPayload: options.call.userPayload,
+      finalizationRequest,
+      memo: Buffer.alloc(0),
+      broadcasts: [],
+    }
+  }
 
   if (options.escrow) {
     const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky } = options.escrow
@@ -217,7 +239,7 @@ export function nestedWithdrawal(
   return {
     kind: "withdraw",
     from: burn.from,
-    executor: payout.plainWithdrawal.executor,
+    executor: payout.executor ?? payout.plainWithdrawal.executor,
     userPayload: payout.userPayload,
     amount: burn.amount,
     proverTip: burn.proverTip,
@@ -234,7 +256,8 @@ export async function planWithdrawal(
   burn: PlannedBurn & { authwitNonce?: Fr },
   options: WithdrawalOptions,
 ): Promise<PlannedWithdrawal> {
-  const { plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } = await planPayout(
+  const { executor, plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } =
+    await planPayout(
     wallet,
     service,
     token,
@@ -245,7 +268,7 @@ export async function planWithdrawal(
     operation: {
       kind: "withdraw",
       from: burn.from,
-      executor: plainWithdrawal.executor,
+      executor: executor ?? plainWithdrawal.executor,
       userPayload,
       amount: burn.amount,
       proverTip: burn.proverTip ?? 0n,

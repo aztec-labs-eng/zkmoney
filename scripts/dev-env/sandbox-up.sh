@@ -335,6 +335,13 @@ if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
 fi
 say "oxide sandbox stack OK"
 
+# The AI call demo beside it: the CallExecutor experiment, a mock router, a toggle swap and two vaults. A no-op while
+# the executor is live.
+say "deploying the AI call demo"
+(cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy-ai-call) > "$LOG_DIR/ai-call-deploy.log" 2>&1 || {
+  echo "AI call demo deploy failed (see $LOG_DIR/ai-call-deploy.log)"; exit 1; }
+say "AI call demo OK"
+
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
 if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
   say "generating ADMIN_SECRET_KEY into packages/tooling/sandbox-env/.env"

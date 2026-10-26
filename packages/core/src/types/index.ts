@@ -265,6 +265,9 @@ export interface OxideEnvTuple {
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
    *  tip is priced by simulating the relayer's exact `execute` call against it. */
   operationExecutor?: string
+  /** L1 `CallExecutor` of oxide's `ai_call` experiment: a withdrawal through it runs one checked L1 call.
+   *  Sandbox only. */
+  callExecutor?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */

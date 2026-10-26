@@ -358,6 +358,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
     features: parseFeatures(entry.features),
     operationExecutor: optionalString(entry.operationExecutor),
+    callExecutor: optionalString(entry.callExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),

@@ -113,6 +113,14 @@ These designs are not implemented. Do not treat them as current product behavior
 | `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
 | `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
 
+## Experiments
+
+Sandbox-only demos of oxide experiments. They are not product behavior.
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `contributor` | [`experiments/ai-call-demo-log.md`](experiments/ai-call-demo-log.md) | Running log of the AI call demo: an assistant panel that plans a withdraw-and-execute call through oxide's `CallExecutor` experiment, how to run it on the sandbox, and findings. |
+
 ## Notion upstream and contribution rule
 
 Some documents come from the ZKPassport Notion workspace's “zk.money protocol docs” hub, and design work may continue there. The copy committed in this repository is authoritative for this codebase and must stay accurate to the implementation. If you do not have Notion access, edit the repository document and note in the PR that someone must sync the change to Notion. Do not leave the repository copy stale.

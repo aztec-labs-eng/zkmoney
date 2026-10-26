@@ -64,6 +64,7 @@ const OXIDE_CHAIN = {
   swapEscrowFactoryV2: "L1",
   skyEscrowFactory: "L1",
   operationExecutor: "L1",
+  callExecutor: "L1",
   certManager: "L1",
   nitroValidator: "L1",
   frozenNotesRefundVerifier: "L1",

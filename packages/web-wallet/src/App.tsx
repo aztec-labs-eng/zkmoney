@@ -71,6 +71,7 @@ import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
+import { AssistantScreen } from "./features/aiCall/AssistantScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
@@ -588,6 +589,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                             <Route element={<WithdrawMethodScreen />}>
                                               <Route index element={null} />
                                               <Route path="existing" element={<WithdrawScreen />} />
+                                              <Route path="assistant" element={<AssistantScreen />} />
                                               <Route
                                                 path="etherfi"
                                                 element={<WithdrawEtherfiScreen />}
