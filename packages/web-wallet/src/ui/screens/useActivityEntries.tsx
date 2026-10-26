@@ -70,7 +70,8 @@ import {
   type SipaProcessingState,
   type Transaction,
   type WithdrawalRecord,
-  useSyncCatchingUp,
+  syncCatchUp,
+  useStore,
   WITHDRAWAL_PHASE_COPY,
   savingsLedger,
   type SavingsLedger,
@@ -767,7 +768,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [transactionsHydrated, setTransactionsHydrated] = useState(false)
-  const catchingUp = useSyncCatchingUp()
+  const catchingUp = useStore(syncCatchUp.status)
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [detail, setDetail] = useState<ActivityRowView | null>(null)

@@ -29,7 +29,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({}),
   useAssetContext: () => ({}),
   useContactsDirectory: () => ({ contacts: [] }),
-  useSyncCatchingUp: () => false,
   RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
 }))
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({

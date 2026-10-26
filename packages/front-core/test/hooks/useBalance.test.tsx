@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { renderHook } from "@testing-library/react"
 import type { Asset } from "../../src/types/tokens"
+import { syncCatchUp } from "../../src/engine/catchUp"
 
 const assetContext = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 
@@ -9,7 +10,6 @@ vi.mock("src/contexts", () => ({
 }))
 
 const { useBalance } = await import("../../src/hooks/useBalance")
-const { globalEventEmitter } = await import("../../src/core/services/GlobalEventEmitter")
 const { bootPriority } = await import("../../src/core/services/transactions/bootPriority")
 
 const asset = (over: Partial<Asset>): Asset => ({
@@ -38,7 +38,7 @@ describe("useBalance", () => {
   it("shows a boot balance as syncing until it settles, then never again", async () => {
     const live = asset({ address: "0xlive", balance: 12 })
     const ctx = { assets: [live], liveAssetsLoaded: true, activeTokenAddress: "0xlive" }
-    const end = globalEventEmitter.beginSyncCatchUp()
+    const end = syncCatchUp.begin()
     expect(render(ctx)).toMatchObject({ balanceKnown: true, balanceSyncing: true })
     // A cached figure can be high, so while syncing only a live read counts.
     expect(render({ ...ctx, liveAssetsLoaded: false }).balanceKnown).toBe(false)
@@ -50,7 +50,7 @@ describe("useBalance", () => {
     bootPriority.movesReplayed()
     await bootPriority.whenReady("paylinkRescan")
     expect(render(ctx).balanceSyncing).toBe(false)
-    const again = globalEventEmitter.beginSyncCatchUp()
+    const again = syncCatchUp.begin()
     expect(render(ctx).balanceSyncing).toBe(false)
     again()
   })

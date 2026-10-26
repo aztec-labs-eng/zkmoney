@@ -18,7 +18,7 @@ import {
   type ConfirmationListener,
 } from "./services"
 import type { ReorgNodeLike } from "./services/chain/receiptTypes"
-import { TransactionStorage } from "./storages"
+import { TransactionStorage } from "./storages/TransactionStorage"
 
 export interface CreateReorgMonitorOptions {
   wallet: Pick<ObsidionWallet, "node" | "pxe">
