@@ -4,13 +4,12 @@ import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { ManualExitSheet } from "./ManualExitSheet"
 import { selfRefundOldVersion } from "./oldVersionSelfRefund"
-import { DESKTOP_EXPLAINER, EXPLAINER } from "./WithdrawalExitModal"
 
-const LEAD = "No relayer has sent this withdrawal from the old version. "
+const EXPLAINER =
+  "No relayer has sent this withdrawal from the old version. You can send it yourself instead of waiting for one to pick it up. The funds go to the address the withdrawal already named. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
 
 export function OldVersionRefundExitModal({
   record,
@@ -29,12 +28,7 @@ export function OldVersionRefundExitModal({
       label="Withdrawal recovery"
       title="Withdrawal taking too long"
       doneTitle="Withdrawal released"
-      explainer={
-        <>
-          {LEAD}
-          {isDesktopL1SubmitActive() ? DESKTOP_EXPLAINER : EXPLAINER}
-        </>
-      }
+      explainer={EXPLAINER}
       facts={
         <>
           <ConfirmationSheetDetailRow label="Amount" value={amount} />

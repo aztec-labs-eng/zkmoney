@@ -26,11 +26,11 @@ import { selfFinalize } from "./selfFinalize"
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
 const PAYLINK_LEAD = "The link's funds have already left Aztec. "
 
-export const EXPLAINER =
+const EXPLAINER =
   "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
 
 // The desktop helper page picks its account after the calldata is built, so the tip goes to the recipient.
-export const DESKTOP_EXPLAINER =
+const DESKTOP_EXPLAINER =
   "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas; the funds, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
 
 // A swap withdrawal burned to a counterfactual escrow, so this transaction releases DAI THERE, not
