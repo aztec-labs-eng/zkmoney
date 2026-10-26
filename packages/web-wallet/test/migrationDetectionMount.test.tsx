@@ -1028,6 +1028,49 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       expect(detectedModal()?.textContent).toContain("93%")
     })
 
+    it("never moves the steps back while the check after the last run's arrival answers", async () => {
+      const registrationRun = registration({
+        phase: "needsApproval",
+        error: "needs you",
+        bootstrapTx: undefined,
+      })
+      const oldVersionRun = { ...oldRun }
+      both(registrationRun, oldVersionRun)
+      const { sending, send } = await sendingRuns()
+      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
+        .service
+      let arrive!: () => void
+      h.runMetadata.mockImplementation(
+        async (c: Controller, opts: RunOptions & { prepareOnly?: boolean }) => {
+          if (opts.observeOnly && c.historic.portal === old.portal) {
+            await new Promise<void>((resolve) => (arrive = resolve))
+            return { plan: "signed", phase: "done" }
+          }
+          if (opts.observeOnly || opts.promptless) return untilAborted(opts.signal)
+          if (opts.prepareOnly) return { plan: "signed", phase: "broadcasting" }
+          if (c.historic.portal === current.portal) {
+            send(current.portal, "done")
+            return sending[current.portal]
+          }
+          send(old.portal, "arriving")
+          return sending[old.portal]
+        },
+      )
+      await render()
+      await continueStopped()
+      h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
+      service.needsMigration = () => new Promise(() => {})
+      // Both runs saved as done, as the real runs save them.
+      Object.assign(registrationRun, { phase: "done" })
+      Object.assign(oldVersionRun, { phase: "done" })
+      await act(async () => arrive())
+      expect(upgradeSteps()).toEqual([
+        ["Update your account", "done"],
+        ["Withdraw from old wallet", "done"],
+        ["Deposit to new wallet", "active"],
+      ])
+    })
+
     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
       both(registration(), { ...oldRun, phase: "waiting" })
       let release!: () => void
