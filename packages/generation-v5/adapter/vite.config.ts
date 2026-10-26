@@ -28,16 +28,13 @@ function installedVersion(name: string, subpath: string): string {
   throw new Error(`No package.json for ${name}`)
 }
 
-// vite-plugin-node-polyfills#81: its bare shim specifiers do not resolve from other workspace
-// packages' dist files under pnpm.
-const shimResolveFix: Plugin = {
-  name: "node-polyfills-shim-resolve-fix",
-  resolveId(source, _importer, options) {
-    if ((options as { scan?: boolean } | undefined)?.scan) return undefined
-    if (/^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.test(source))
-      return require.resolve(source).replace(/dist\/index\.cjs$/, "dist/index.js")
-  },
-}
+// Resolve every injected shim to the same ESM file across workspace importers.
+const shimAliases = Object.fromEntries(
+  ["buffer", "global", "process"].map((name) => {
+    const specifier = `vite-plugin-node-polyfills/shims/${name}`
+    return [specifier, require.resolve(specifier).replace(/dist\/index\.cjs$/, "dist/index.js")]
+  }),
+)
 
 // The sqlite3mc loader asks for these at runtime, relative to its worker chunk.
 const sqliteRuntimeAssets: Plugin = {
@@ -76,13 +73,17 @@ export default defineConfig({
     "__AZTEC_VERSION__": JSON.stringify(installedVersion("@aztec/aztec.js", "fields")),
   },
   plugins: [
-    nodePolyfills({ include: ["buffer", "assert", "util"] }),
-    shimResolveFix,
+    nodePolyfills({
+      include: ["buffer", "assert", "util"],
+      globals: { Buffer: "build", global: "build", process: "build" },
+      overrides: { buffer: shimAliases["vite-plugin-node-polyfills/shims/buffer"] },
+    }),
     sqliteRuntimeAssets,
     fixedPaths,
   ],
   resolve: {
     alias: {
+      ...shimAliases,
       "@crate-crypto/node-eth-kzg": path.resolve(wallet, "src/shims/node-eth-kzg.ts"),
       "@aztec/ethereum/contracts": sdkRequire.resolve("@aztec/ethereum/contracts"),
     },
