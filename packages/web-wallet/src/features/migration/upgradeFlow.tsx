@@ -1,5 +1,5 @@
 /** The upgrade's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI). */
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { usdAtomicFloor } from "../../ui/format"
@@ -25,6 +25,7 @@ import {
 } from "../cutover/parts"
 import { cutoverAccount } from "../cutover/account"
 import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
+import { ChooseTransactions } from "../cutover/ChooseTransactions"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
 import type { UpgradeRing } from "../cutover/upgradeProgress"
@@ -119,6 +120,7 @@ export function UpgradeChoose(props: {
 }) {
   const shown = amounts(props.balance)
   const { waiting } = props
+  const [transactionsOpen, setTransactionsOpen] = useState(false)
   return (
     <>
       <CutoverPage
@@ -149,10 +151,20 @@ export function UpgradeChoose(props: {
           label={chooseCopy.balance}
           {...shown}
           note={waiting ? chooseCopy.waitingNote : props.paylinks ? chooseCopy.note : undefined}
+          noteAction={
+            !waiting && props.paylinks
+              ? {
+                  label: chooseCopy.seeTransactions,
+                  testId: "cutover-see-transactions",
+                  onClick: () => setTransactionsOpen(true),
+                }
+              : undefined
+          }
           stamp={waiting ? chooseCopy.waitingStamp : chooseCopy.stamp}
         />
         <Pills items={PILLS} />
       </CutoverPage>
+      {transactionsOpen && <ChooseTransactions onClose={() => setTransactionsOpen(false)} />}
       {props.overlay}
     </>
   )
