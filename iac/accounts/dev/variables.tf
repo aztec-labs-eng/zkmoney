@@ -10,7 +10,7 @@ variable "service_domain_zone" {
 }
 
 variable "github_repo" {
-  description = "GitHub repository allowed to assume the dev deploy role."
+  description = "GitHub repository allowed to assume the dev CI roles."
   type        = string
   default     = "aztec-labs-eng/obsidion-wallet"
 }

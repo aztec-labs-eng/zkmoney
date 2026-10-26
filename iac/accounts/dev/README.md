@@ -10,6 +10,7 @@ Account-level setup for the dev AWS account: the `dev.zk.money` and `plyg.zk.mon
 | Region | `eu-west-2` |
 | Hosted zones | `dev.zk.money`, `plyg.zk.money` (`prevent_destroy`, no DNSSEC) |
 | GitHub OIDC provider | `token.actions.githubusercontent.com` (`prevent_destroy`) |
+| CI cache | Private encrypted S3 bucket, scoped reader/writer roles, 14-day result/artifact retention |
 | State | `zkmoney-tfstate-dev` / `iac/envs/dev/accounts/terraform.tfstate` |
 | Applied by | A workstation only. CI runs `fmt` and `validate` |
 
@@ -17,6 +18,8 @@ Account-level setup for the dev AWS account: the `dev.zk.money` and `plyg.zk.mon
 | --- | --- | --- |
 | `github-actions-admin-dev` (AdministratorAccess, 2 h sessions) | `environment:dev`, `environment:launch-campaign-dev` | `Deploy zkMoney` and `Deploy Launch Campaign (AWS)` for dev |
 | `github-actions-admin-plyg` (AdministratorAccess, 2 h sessions) | `environment:playground` | `Deploy Playground` and `Deploy Playground Shared` |
+| `github-actions-ci-cache-reader` | This repository's PR and branch subjects | CI cache reads |
+| `github-actions-ci-cache-writer` | Branch subjects `main`, `next`, `alpha` | CI cache publication |
 
 ## Apply
 
@@ -30,6 +33,10 @@ AWS_PROFILE=zkmoney-dev terraform apply
 ```
 
 ## After apply
+
+The `ci_cache_repository_variables` output supplies the cache URL, region, role ARNs, and initial `observe` mode. Set these as repository variables, then set `CI_CACHE_CONTEXT` to the immutable runner/toolchain/fixture revision. Run protected-branch CI in observe mode and verify planner/worker keys and publication before enabling `reuse`. See [CI result reuse](../../../docs/conventions/ci-cache.md).
+
+Production release workflows do not consume this CI result/artifact cache. Its roles exclude release-tag and production-environment subjects. Failure markers have no expiration rule; the two 14-day rules cover only `results/` and `artifacts/`.
 
 | Output | Put it in |
 | --- | --- |
