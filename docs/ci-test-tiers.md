@@ -123,8 +123,6 @@ The PR tier's web E2E smoke runs the canaries plus this selection. A selection t
 
 On a full run with a diff, such as a push to `next`, the `E2E coverage miss check` job compares the selection with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. A rerun counts only each suite's latest result. When a suite has no result, the summary says the comparison is incomplete. The job is outside `gate`.
 
-On a full run with a diff, such as a push to `next`, the `E2E coverage miss check` job compares the selection with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. The job is outside `gate`.
-
 Merge this selection only after it meets the [enforcement rule](#enforcement-rule) and the fallback rate leaves a saving worth taking. Until the merge queue exists, the miss check and the nightly run are the only protection against a miss.
 
 ### Selection guards
