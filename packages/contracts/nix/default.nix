@@ -13,6 +13,7 @@ let
     lib
     repo
     lock
+    aztecToolchain
     aztecNpmDeps
     gitKey
     closure
@@ -65,7 +66,7 @@ let
   aztec = pkgs.buildNpmPackage {
     pname = "aztec-toolchain";
     version = aztecVersion;
-    src = ./aztec-toolchain;
+    src = aztecToolchain;
     inherit nodejs;
     npmDeps = aztecNpmDeps lock.aztecToolchainNpmDeps;
     npmFlags = [ "--ignore-scripts" ];

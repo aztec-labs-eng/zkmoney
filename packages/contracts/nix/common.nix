@@ -34,9 +34,16 @@ let
   manifest =
     root: dir: builtins.fromTOML (builtins.readFile (root + "/${if dir == "" then "" else "${dir}/"}Nargo.toml"));
   dependencies = root: dir: lib.attrValues ((manifest root dir).dependencies or { });
+
+  # Only the two manifests, so a stray node_modules or .DS_Store there never reaches a key.
+  aztecToolchain = builtins.path {
+    name = "aztec-toolchain";
+    path = ./aztec-toolchain;
+    filter = path: _: lib.elem (baseNameOf path) [ "package.json" "package-lock.json" ];
+  };
 in
 {
-  inherit pkgs lib;
+  inherit pkgs lib aztecToolchain;
   repo = ../../..;
   lock = lib.importJSON ./lock.json;
 
@@ -47,7 +54,7 @@ in
     hash:
     pkgs.fetchNpmDeps {
       name = "aztec-toolchain-npm-deps-${builtins.hashFile "sha256" ./aztec-toolchain/package-lock.json}";
-      src = ./aztec-toolchain;
+      src = aztecToolchain;
       inherit hash;
     };
 
