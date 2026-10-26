@@ -92,6 +92,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   GradientSpinner: () => null,
   ProgressSpinner: () => null,
+  Shimmer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label} {value}
@@ -125,7 +126,23 @@ vi.mock("../src/features/migration/createWebMetadataMigration", () => {
   })
   return {
     createWebMetadataMigration: create,
-    createWebMetadataMigrationQuietly: (params: unknown) => create(params),
+    // As the real one: a manifest that can't be read is read again, with each failure reported.
+    createWebMetadataMigrationQuietly: async (
+      params: unknown,
+      signal: AbortSignal,
+      _retryMs?: number,
+      onUnavailable?: () => void,
+    ) => {
+      for (;;) {
+        try {
+          return await create(params)
+        } catch (error) {
+          if ((error as Error).name !== "ManifestUnavailableError" || signal.aborted) throw error
+          onUnavailable?.()
+          await new Promise((resolve) => setTimeout(resolve, 60_000))
+        }
+      }
+    },
     webMetadataMigrationKey: (current: { portal: string }, historic: { portal: string }) =>
       h.keyFor?.(historic.portal) ??
       (historic.portal.toLowerCase() === current.portal.toLowerCase()
@@ -320,6 +337,12 @@ const continueButton = () =>
   [...document.querySelectorAll("button")].find((b) =>
     b.textContent?.startsWith("Continue approving"),
   )
+/** The Upgrading page's steps, as title and state. */
+const upgradeSteps = () =>
+  [...document.querySelectorAll('[data-testid="cutover-steps"] li')].map((li) => [
+    li.querySelector("b")?.textContent,
+    li.getAttribute("data-state"),
+  ])
 /** Continues a stopped run, through 2 Sign when S1 starts it again. */
 async function continueStopped() {
   const start = !!button("Start again")
@@ -789,6 +812,59 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       await continueStopped()
       // One approval of three: the ring's share of the approvals.
       expect(detectedModal()?.textContent).toContain("11%")
+    })
+
+    it("shows the account's update first, then the old version's withdrawal, as the queue sends", async () => {
+      both(registration({ phase: "needsApproval", error: "needs you", bootstrapTx: undefined }))
+      const sending: Record<string, Record<string, unknown>> = {}
+      const listeners: (() => void)[] = []
+      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
+        .service
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: {
+          historic,
+          load: async () => {},
+          getSnapshot: () => sending[historic.portal] ?? null,
+          subscribe: (listener: () => void) => {
+            listeners.push(listener)
+            return () => {}
+          },
+        },
+        service,
+      }))
+      const send = (portal: string, phase: string) => {
+        sending[portal] = { phase, plan: "signed" }
+        for (const listener of listeners) listener()
+      }
+      let registered!: () => void
+      h.runMetadata.mockImplementation(
+        async (c: Controller, opts: RunOptions & { prepareOnly?: boolean }) => {
+          if (opts.observeOnly || opts.promptless) return untilAborted(opts.signal)
+          if (opts.prepareOnly) return { plan: "signed", phase: "broadcasting" }
+          if (c.historic.portal === old.portal) {
+            send(old.portal, "recovering")
+            return untilAborted(opts.signal)
+          }
+          send(current.portal, "subscribing")
+          await new Promise<void>((resolve) => (registered = resolve))
+          send(current.portal, "arriving")
+          return sending[current.portal]
+        },
+      )
+      await render()
+      await continueStopped()
+      expect(upgradeSteps()).toEqual([
+        ["Update your account", "active"],
+        ["Withdraw from old wallet", "pending"],
+        ["Deposit to new wallet", "pending"],
+      ])
+      expect(detectedModal()?.textContent).toContain("Updating")
+      await act(async () => registered())
+      expect(upgradeSteps()).toEqual([
+        ["Update your account", "done"],
+        ["Withdraw from old wallet", "active"],
+        ["Deposit to new wallet", "pending"],
+      ])
     })
 
     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
@@ -1696,8 +1772,8 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     probe({ balance: 10n ** 17n })
     await render()
     await act(async () => openMigrationDialog())
-    expect(listModal()?.textContent).toContain("Still checking")
-    expect(listModal()?.textContent).not.toContain("Nothing is left")
+    expect(document.querySelector('[data-testid="cutover-choose"]')).not.toBeNull()
+    expect(document.body.textContent).not.toContain("Nothing is left")
   })
 
   it("removes the row and offers Move funds once a waiting deposit can move", async () => {
@@ -2243,6 +2319,17 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await startUpgrade()
   }
 
+  it("starts an upgrade that only moves funds at the withdrawal: the account is already updated", async () => {
+    runTo(null, false)
+    await move()
+    expect(upgradeSteps()).toEqual([
+      ["Update your account", "done"],
+      ["Withdraw from old wallet", "active"],
+      ["Deposit to new wallet", "pending"],
+    ])
+    expect(detectedModal()?.textContent).toContain("Withdrawing")
+  })
+
   it("asks to keep zk.money open before and once a run starts, and saves what the start was quoted", async () => {
     quote.mockResolvedValue({
       movable: 20n * 10n ** 18n,
@@ -2713,6 +2800,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await render()
     expect(detectedModal()?.textContent).toContain("Finish your upgrade")
     expect(detectedModal()?.textContent).toContain("Did not complete")
+    expect(upgradeSteps()).toEqual([
+      ["Update your account", "done"],
+      ["Withdraw from old wallet", "done"],
+      ["Deposit to new wallet", "active"],
+    ])
     await act(async () => button("Resume")!.click())
     expect(h.runMetadata).toHaveBeenCalled()
     expect(detectedModal()?.textContent).not.toContain("Finish your upgrade")
@@ -3128,7 +3220,8 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       probe(source)
       await render()
       expect(upgradeStatus().state).toBe("checking")
-      expect(upgradeButton()).toBeUndefined()
+      expect(upgradeSheet()).toBeNull()
+      expect(button("Upgrade now")!.disabled).toBe(true)
     } finally {
       saved.mockRestore()
     }
@@ -3437,6 +3530,161 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     await renderWithHome()
 
     expect(pending()).toBe(false)
+  })
+
+  describe("1 Choose while the check runs", () => {
+    const choose = () => document.querySelector('[data-testid="cutover-choose"]')
+    const card = () => document.querySelector('[data-testid="cutover-balance"]')!
+    /** The total and both halves show their skeletons, not figures. */
+    const loading = () =>
+      card().querySelectorAll("[aria-hidden]").length === 3 && !/[$…]/.test(card().textContent!)
+    const record = (amount: bigint) =>
+      BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(funded.tuple.portal, "0xabc"),
+        funded.tuple.l2Token,
+        amount,
+      )
+    const found = { current, historic: [funded.tuple], residuals: [funded], pendingWithdrawals: 0 }
+    const waiting = { ...funded, balance: 0n, waitingDeposits: 1, waitingAmount: 5n }
+    /** Boots again with the probe still running. */
+    async function reboot() {
+      act(() => root.unmount())
+      root = createRoot(container)
+      let answer = (_: unknown) => {}
+      h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      await render({ request: false })
+      return answer
+    }
+    afterEach(async () => {
+      await record(0n)
+      walletStorage.removeItem(`webwallet.upgradeMovesFunds/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
+    })
+
+    it("stands in from boot when the last check offered funds to move, loading until it offers", async () => {
+      withTokenService()
+      session()
+      await record(10n ** 18n)
+      h.probe.mockResolvedValue(found)
+      await render({ request: false })
+      expect(upgradeStatus().state).toBe("offered")
+
+      const answer = await reboot()
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).not.toBeNull()
+      expect(loading()).toBe(true)
+      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Withdraw funds instead")!.disabled).toBe(true)
+
+      await act(async () => answer(found))
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(loading()).toBe(false)
+      expect(card().textContent).toContain("$1.00")
+      expect(button("Upgrade now")!.disabled).toBe(false)
+      expect(button("Withdraw funds instead")!.disabled).toBe(false)
+    })
+
+    it("stands in once the probe finds funds to move, while it reads what moves", async () => {
+      withTokenService()
+      session()
+      let quoted = () => {}
+      quote.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            quoted = () => resolve({ movable: 10n ** 18n, stranded: 0n, waiting: 0n })
+          }),
+      )
+      h.probe.mockResolvedValue(found)
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).not.toBeNull()
+      expect(loading()).toBe(true)
+      expect(button("Upgrade now")!.disabled).toBe(true)
+
+      await act(async () => quoted())
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(button("Upgrade now")!.disabled).toBe(false)
+    })
+
+    it("leaves Home up from boot when the last check found only funds no upgrade moves", async () => {
+      withTokenService()
+      session()
+      await record(5n)
+      h.probe.mockResolvedValue({ ...found, residuals: [waiting] })
+      await render({ request: false })
+      expect(upgradeStatus().state).not.toBe("offered")
+
+      await reboot()
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("leaves Home up from boot with no check answered before", async () => {
+      await record(10n ** 18n)
+
+      await reboot()
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("leaves Home up from boot once an upgrade has started", async () => {
+      withTokenService()
+      session()
+      h.probe.mockResolvedValue(found)
+      await render({ request: false })
+      await acquireUpgradeLock("0xabc", 10n ** 18n)
+
+      try {
+        await reboot()
+
+        expect(choose()).toBeNull()
+      } finally {
+        walletStorage.removeItem("webwallet.upgradeLock/0xabc")
+      }
+    })
+
+    it("leaves Home up while the manifest can't be read at boot", async () => {
+      withTokenService()
+      session()
+      h.probe.mockResolvedValue(found)
+      await render({ request: false })
+      act(() => root.unmount())
+      root = createRoot(container)
+      h.probe.mockRejectedValue(new ManifestUnavailableError("down"))
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("leaves Home up while a later check can't read the manifest", async () => {
+      withTokenService()
+      h.metadataSession.mockRejectedValue(new ManifestUnavailableError("down"))
+      h.probe.mockResolvedValue(found)
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("leaves Home up when the probe finds nothing an upgrade moves", async () => {
+      withTokenService()
+      session()
+      h.probe.mockResolvedValue({ ...found, residuals: [waiting] })
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).not.toBe("offered")
+      expect(choose()).toBeNull()
+    })
   })
 })
 

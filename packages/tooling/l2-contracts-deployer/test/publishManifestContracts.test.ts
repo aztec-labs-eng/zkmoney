@@ -29,6 +29,8 @@ const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
 const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
+const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
+const SKY_SHA = "5".repeat(40)
 
 const envelope = (overrides: Record<string, unknown> = {}) => ({
   network: NETWORK,
@@ -95,8 +97,23 @@ beforeEach(() => {
   // any aws call at all would mean the publish reached past the boundary under test.
   stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
   stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
-  // Staging declares no other assets, so the publish has no reason to read the Oxide manifest.
-  stub(join(dir, "bin", "curl"), 'echo "unexpected curl: $*" >&2\nexit 1')
+  // The publish reads the manifest to pin the target's assets: the DAI entry as the deploy read it,
+  // and a Sky entry for a target that lists sUSDS.
+  const manifest = join(dir, "staging.v4.json")
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      schemaVersion: "4",
+      deployments: [
+        { label: "v12", portal: PORTAL, updatedAt: TIMESTAMP },
+        { label: "v12-sky", portal: SKY_PORTAL, gitSha: SKY_SHA },
+      ],
+    }),
+  )
+  stub(
+    join(dir, "bin", "curl"),
+    `[ "\${@: -1}" = "${MANIFEST_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
+  )
 })
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }))

@@ -2,7 +2,7 @@
 // is unreachable or the consumer forces it), verify identity, resolve the version `current` names,
 // compare the bundled zkJWT vkey hash.
 
-import type { ContractServiceConfig } from "@obsidion/core/types"
+import type { ContractServiceConfig, SourceArtifactManifest } from "@obsidion/core/types"
 import {
   ConfigProfileError,
   type ConfigProfileErrorCode,
@@ -85,6 +85,8 @@ export interface WalletProfileBoot {
 
 export interface WalletSourceRollup extends RetiredRollupVersion {
   contracts: ContractServiceConfig
+  /** A previous generation's artifact manifest; a version of the active generation shares its own. */
+  artifacts?: SourceArtifactManifest
 }
 
 export interface WalletSourceRollupIssue {
@@ -221,6 +223,12 @@ async function resolvePreviousGenerations(
         sourceRollups.push({
           ...retired,
           contracts: toContractServiceConfig(sourceProfile, source.versionId),
+          artifacts: {
+            profileUrl: currentUrl,
+            profileId: sourceProfile.profileId,
+            versionId: source.versionId,
+            expectedSha256: source.version.artifactManifestSha256,
+          },
         })
       }
 

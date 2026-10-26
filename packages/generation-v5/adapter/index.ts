@@ -6,6 +6,7 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import { InboxContract } from "@aztec/ethereum/contracts"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
+import { createArtifactCatalog } from "@obsidion/config-client"
 import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -32,6 +33,7 @@ import {
 } from "@obsidion/front-core"
 import {
   computeStealthRecipientHash,
+  createClassArtifactResolver,
   createWithdrawEventSource,
   ContractService,
   createNode,
@@ -93,22 +95,30 @@ const artifactStorage = {
 let bound: { contracts: string; node?: AztecNode } | undefined
 
 /**
- * Binds this bundle's ContractService singleton to the source version's contracts. A session
- * rebinds it with its node and PXE, so the bundle serves one source node at a time.
+ * Binds this bundle's ContractService singleton to the source version's contracts and, when given,
+ * its artifact manifest, which names the retired classes a payment link escrow may still carry. A
+ * session rebinds it with its node and PXE, so the bundle serves one source node at a time.
  */
 function bindContracts(
-  o: Pick<SourceGenerationOpenParams, "network" | "contracts">,
+  o: Pick<SourceGenerationOpenParams, "network" | "contracts" | "artifacts">,
   chain?: { node: AztecNode; pxe: ObsidionWallet["pxe"] },
 ) {
+  // One source version has one manifest, so an address lookup without `artifacts` keeps a session's
+  // catalog.
   const contracts = JSON.stringify(o.contracts)
   if (bound && bound.contracts === contracts && (!chain || bound.node === chain.node)) return
   if (bound?.node && chain && bound.node !== chain.node)
     throw new Error("The v5 generation serves one source node at a time")
+  const catalog = o.artifacts && createArtifactCatalog(o.artifacts)
   ContractService.resetInstance()
   ContractService.getInstance(artifactStorage, chain?.node, chain?.pxe, o.network as never, {
     source: "profile",
     config: o.contracts as ContractServiceConfig,
     oxideEnvProfile: null,
+    ...(catalog && {
+      listClassIds: catalog.classIds,
+      resolveClassArtifact: createClassArtifactResolver(catalog.resolvePin),
+    }),
   })
   bound = { contracts, node: chain?.node }
 }

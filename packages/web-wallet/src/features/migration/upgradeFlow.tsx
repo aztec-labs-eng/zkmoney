@@ -1,6 +1,5 @@
 /** The upgrade's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI). */
 import type { ReactNode } from "react"
-import type { MetadataMigrationPhase } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { usdAtomicFloor } from "../../ui/format"
@@ -28,7 +27,7 @@ import { cutoverAccount } from "../cutover/account"
 import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
-import { upgradeProgress } from "../cutover/upgradeProgress"
+import type { UpgradeRing } from "../cutover/upgradeProgress"
 
 /** Where a run step stands. */
 export type StepState = "done" | "active" | "todo" | "failed"
@@ -39,14 +38,21 @@ export interface UpgradeBalance {
   savings?: bigint
 }
 
-const usd = (amount: bigint | undefined) => (amount === undefined ? "…" : usdAtomicFloor(amount))
+const usd = (amount: bigint | undefined) =>
+  amount === undefined ? undefined : usdAtomicFloor(amount)
 
-function figures({ main, savings }: UpgradeBalance) {
+/** Undefined while not read, for a card that shows them loading. */
+function amounts({ main, savings }: UpgradeBalance) {
   return {
     total: usd(main === undefined ? undefined : main + (savings ?? 0n)),
     spendable: usd(main),
     savings: usd(main === undefined ? undefined : savings ?? 0n),
   }
+}
+
+function figures(balance: UpgradeBalance) {
+  const { total = "…", spendable = "…", savings = "…" } = amounts(balance)
+  return { total, spendable, savings }
 }
 
 const account = cutoverAccount
@@ -87,9 +93,11 @@ export function UpgradeChoose(props: {
   onWithdraw?: () => void
   /** The network has no proven checkpoint yet, so the upgrade waits until about `until`. */
   waiting?: { until: string }
+  /** The check that offers the upgrade is still running, so neither choice can start yet. */
+  checking?: boolean
   overlay?: ReactNode
 }) {
-  const shown = figures(props.balance)
+  const shown = amounts(props.balance)
   const { waiting } = props
   return (
     <>
@@ -100,12 +108,16 @@ export function UpgradeChoose(props: {
           <div className="ww-cutover__actions">
             <PrimaryGradientButton
               title={chooseCopy.upgrade}
-              isDisabled={!!waiting}
+              isDisabled={!!waiting || !!props.checking}
               testId="cutover-upgrade"
               onClick={props.onUpgrade}
             />
             {props.onWithdraw && (
-              <TextButton testId="cutover-withdraw" onClick={props.onWithdraw}>
+              <TextButton
+                testId="cutover-withdraw"
+                disabled={props.checking}
+                onClick={props.onWithdraw}
+              >
                 {chooseCopy.withdraw}
               </TextButton>
             )}
@@ -150,9 +162,8 @@ export function UpgradeSign(props: {
 /** 3 Upgrading while the run proves on this device, with the working beat over it. */
 export function UpgradePreparing(props: {
   balance: UpgradeBalance
-  phase?: MetadataMigrationPhase
-  /** Approvals given so far, of how many. */
-  approvals?: { approved: number; total: number }
+  ring: UpgradeRing
+  steps: [StepState, StepState, StepState]
   /** The run waits for this approval's tap. */
   ask?: { number: number; total: number } | null
   /** The browser's passkey prompt is open. */
@@ -168,7 +179,7 @@ export function UpgradePreparing(props: {
   onStay: () => void
   onLeave: () => void
 }) {
-  const { percent, caption } = upgradeProgress(props.phase, props.approvals)
+  const { percent, caption } = props.ring
   return (
     <ProgressScreen
       account={account()}
@@ -179,7 +190,7 @@ export function UpgradePreparing(props: {
       body={upgradingCopy.body}
       banner={{ tone: "warn", ...upgradingCopy.keepOpen }}
       header={{ label: upgradingCopy.moving, value: figures(props.balance).total }}
-      steps={runSteps(["active", "todo", "todo"], props.waitReason)}
+      steps={runSteps(props.steps, props.waitReason)}
       footer={upgradingCopy.footer}
       overlay={
         props.leaving ? (
@@ -202,12 +213,12 @@ export function UpgradePreparing(props: {
 /** 4 Upgrading once the sends no longer need this tab. */
 export function UpgradeMoving(props: {
   balance: UpgradeBalance
-  phase?: MetadataMigrationPhase
+  ring: UpgradeRing
   steps: [StepState, StepState, StepState]
   /** Why the run waits, in the user's terms. */
   waitReason?: string
 }) {
-  const { percent, caption } = upgradeProgress(props.phase)
+  const { percent, caption } = props.ring
   const elapsed = useElapsed(true)
   const longer = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   return (
@@ -278,7 +289,7 @@ export function UpgradeLeft(props: {
           <Title>{stoppedCopy.title}</Title>
           <Lead>{stoppedCopy.body}</Lead>
         </div>
-        <BalanceCard label={stoppedCopy.balance} {...figures(props.balance)} />
+        <BalanceCard label={stoppedCopy.balance} {...amounts(props.balance)} />
         <div className="ww-cutover__card ww-cutover__facts">
           {stoppedCopy.facts.map((fact) => (
             <Fact key={fact}>{fact}</Fact>
@@ -297,8 +308,8 @@ export function UpgradeLeft(props: {
 
 /** S2: the run started moving funds, and a later step stopped (Figma 401:2054 / 425:2030). */
 export function UpgradeFinish(props: { balance: UpgradeBalance; onResume: () => void }) {
-  const steps = runSteps(["done", "failed", "todo"])
-  steps[0]!.status = finishCopy.started
+  const steps = runSteps(["done", "done", "failed"])
+  steps[1]!.status = finishCopy.started
   return (
     <ProgressScreen
       account={account()}

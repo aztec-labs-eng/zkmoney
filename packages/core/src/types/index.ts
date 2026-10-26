@@ -574,6 +574,7 @@ export type {
 export type {
   SourceSavingsMove,
   SourceAccountKeys,
+  SourceArtifactManifest,
   SourceExecutorCall,
   SourceGenerationModule,
   SourceGenerationOpenParams,

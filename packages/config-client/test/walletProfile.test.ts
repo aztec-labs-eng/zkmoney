@@ -176,6 +176,7 @@ describe("previous-generation profiles", () => {
 
   it("walks previous-generation URLs", async () => {
     const v5 = singleVersionProfile(stagingDoc(), "staging-v5", "0.0.2", "https://v5-node.example")
+    v5.versions["0.0.2"].artifactManifestSha256 = "a".repeat(64)
     const v6 = singleVersionProfile(v5, "staging-v6", "0.1.0", "https://v6-node.example")
     v6.shared.previousGenerationProfile = V5_URL
     const current = singleVersionProfile(v6, "staging-v7", "0.1.0", "https://v7-node.example")
@@ -199,6 +200,13 @@ describe("previous-generation profiles", () => {
     expect(boot.sourceRollups[0]?.contracts.contracts.claimFpc?.address).toBe(
       v6.versions[v6.current].contracts.claimFpc.address,
     )
+    // The generation's bundle reads retired classes, a payment link's among them, from this manifest.
+    expect(boot.sourceRollups[1]?.artifacts).toEqual({
+      profileUrl: V5_URL,
+      profileId: "staging-v5",
+      versionId: "0.0.2",
+      expectedSha256: "a".repeat(64),
+    })
   })
 
   it("preserves every portal pin when historical generations share a node", async () => {

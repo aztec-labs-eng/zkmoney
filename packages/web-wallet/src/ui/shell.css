@@ -2063,9 +2063,10 @@
     opacity: 1;
   }
 }
-/* Each route's page fades in as it mounts. Opacity only: a transform would trap its fixed overlays. */
+/* Each route's page fades in as it mounts. Opacity only: a transform would trap its fixed overlays.
+   A cutover page covers the page under it, so it shows opaque at once: a fade would show that page. */
 @media (prefers-reduced-motion: no-preference) {
-  .ww-content > :not(.ww-shell-header) {
+  .ww-content > :not(.ww-shell-header, .ww-cutover) {
     animation: ww-fade-in 0.18s ease;
   }
 }
