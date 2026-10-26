@@ -25,16 +25,19 @@ const run = (args: string[], cwd: string, env: Record<string, string> = {}) =>
     env: { PATH: process.env.PATH!, HOME: tmpdir(), ...env },
   })
 
-describe("build_contracts.sh with ENABLE_NIX=1", () => {
+describe("build_contracts.sh", () => {
   let fixture: string
   const spec = () => join(fixture, "spec.json")
+  const log = () => join(fixture, "log")
+  const goldenTicket = "packages/contracts/circuits/golden_ticket/target"
 
   const write = (path: string, content: string) => {
     mkdirSync(dirname(join(fixture, path)), { recursive: true })
     writeFileSync(join(fixture, path), content)
   }
 
-  // A checkout whose nix/build.sh records the spec and stops the script before codegen.
+  // A checkout whose toolchain, VK generator and nix/build.sh are stubs that log their calls; build.sh also records
+  // the spec and writes the outputs Nix would for golden_ticket.
   beforeAll(() => {
     fixture = mkdtempSync(join(tmpdir(), "build-contracts-"))
     run(["-c", "git init -q"], fixture)
@@ -59,36 +62,70 @@ describe("build_contracts.sh with ENABLE_NIX=1", () => {
       "vendor/oxide/noir-projects/oxide_token_contract/Nargo.toml",
       '[package]\ntype = "contract"\n',
     )
+    write(`${goldenTicket}/vk/vk`, "tracked")
     write(
-      "packages/contracts/nix/build.sh",
-      `#!/usr/bin/env bash\nprintf '%s' "$1" >"${spec()}"\nexit 3\n`,
+      "packages/sdk/scripts/generate-vk.mjs",
+      'import { appendFileSync } from "node:fs"\n' +
+        'appendFileSync(process.env.LOG, ["generate-vk", ...process.argv.slice(2)].join(" ") + "\\n")\n',
     )
-    chmodSync(join(fixture, "packages/contracts/nix/build.sh"), 0o755)
+    const stubs = {
+      "bin/aztec": 'echo "aztec $*" >>"$LOG"',
+      "bin/aztec-nargo":
+        'echo "aztec-nargo $*" >>"$LOG"; mkdir -p target; echo {} >"target/${PWD##*/}.json"',
+      "packages/contracts/nix/build.sh": `printf '%s' "$1" >"$SPEC"; cd ${goldenTicket}; echo {} >golden_ticket.json; echo vk >golden_ticket.vk`,
+    }
+    for (const [path, body] of Object.entries(stubs)) {
+      write(path, `#!/usr/bin/env bash\n${body}\n`)
+      chmodSync(join(fixture, path), 0o755)
+    }
   })
   afterAll(() => rmSync(fixture, { recursive: true, force: true }))
 
   const build = (env: Record<string, string>) => {
     rmSync(spec(), { force: true })
-    return run([buildContracts], fixture, { ENABLE_NIX: "1", ...env })
+    rmSync(log(), { force: true })
+    const result = run([buildContracts], fixture, {
+      PATH: `${join(fixture, "bin")}:${process.env.PATH}`,
+      LOG: log(),
+      SPEC: spec(),
+      SKIP_CONTRACTS_DIST_REBUILD: "1",
+      ...env,
+    })
+    const calls = existsSync(log()) ? readFileSync(log(), "utf8").trimEnd().split("\n") : []
+    return { ...result, calls }
   }
+  const nix = (env: Record<string, string> = {}) => build({ ENABLE_NIX: "1", ...env })
 
-  it.each(["CI", "GITHUB_ACTIONS"])("refuses when %s is set", (flag) => {
-    const result = build({ [flag]: "true" })
+  it("compiles on the host and derives the VK there without ENABLE_NIX", () => {
+    const result = build({})
+    expect(result.status, result.stderr).toBe(0)
+    expect(existsSync(spec())).toBe(false)
+    expect(result.calls.filter((call) => !call.startsWith("aztec codegen")).sort()).toEqual([
+      "aztec compile --silence-warnings",
+      "aztec compile --silence-warnings --inliner-aggressiveness 0",
+      "aztec-nargo compile",
+      "aztec-nargo compile",
+      `generate-vk --in ./target/golden_ticket.json --out ${fixture}/packages/core/src/constants/index.ts --circuit golden_ticket`,
+    ])
+  })
+
+  it.each(["CI", "GITHUB_ACTIONS"])("refuses ENABLE_NIX=1 when %s is set", (flag) => {
+    const result = nix({ [flag]: "true" })
     expect(result.status).toBe(1)
     expect(result.stdout).toContain("ENABLE_NIX=1 is for development machines")
     expect(existsSync(spec())).toBe(false)
   })
 
-  it("refuses a VERSION other than the pinned one", () => {
-    const result = build({ VERSION: "v9.9.9" })
+  it("refuses ENABLE_NIX=1 with a VERSION other than the pinned one", () => {
+    const result = nix({ VERSION: "v9.9.9" })
     expect(result.status).toBe(1)
     expect(result.stdout).toContain("compiles with the pinned Aztec v1.2.3, not VERSION=v9.9.9")
     expect(existsSync(spec())).toBe(false)
   })
 
   it("hands Nix every package, with a contract's compile arguments and a pinned circuit's vk flag", () => {
-    const result = build({ VERSION: "1.2.3" })
-    expect(result.status, result.stderr).toBe(3)
+    const result = nix({ VERSION: "1.2.3" })
+    expect(result.status, result.stderr).toBe(0)
     const packages = JSON.parse(readFileSync(spec(), "utf8")) as { dir: string }[]
     expect(packages.sort((a, b) => a.dir.localeCompare(b.dir))).toEqual([
       { dir: "packages/contracts/circuits/circuit" },
@@ -99,6 +136,16 @@ describe("build_contracts.sh with ENABLE_NIX=1", () => {
         args: ["--silence-warnings", "--inliner-aggressiveness", "0"],
       },
     ])
+  })
+
+  it("pins Nix's VK without compiling on the host, and removes it, leaving the fixtures", () => {
+    const result = nix()
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.calls.filter((call) => !call.startsWith("aztec codegen"))).toEqual([
+      `generate-vk --in ./target/golden_ticket.json --out ${fixture}/packages/core/src/constants/index.ts --circuit golden_ticket --vk ./target/golden_ticket.vk`,
+    ])
+    expect(existsSync(join(fixture, `${goldenTicket}/golden_ticket.vk`))).toBe(false)
+    expect(readFileSync(join(fixture, `${goldenTicket}/vk/vk`), "utf8")).toBe("tracked")
   })
 })
 
