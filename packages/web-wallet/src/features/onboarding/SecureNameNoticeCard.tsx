@@ -15,7 +15,7 @@ import {
   isStuckSweep,
   SIPA_PROCESSING_COPY,
   STUCK_SWEEP_MS,
-  sipaDepositInflightLabel,
+  depositPhaseCopy,
   sipaReasonShown,
   depositDetailOffer,
   depositOwed,
@@ -93,7 +93,7 @@ function railLabel(): string | null {
   if (!deposit) return null
   return shown
     ? SIPA_PROCESSING_COPY[shown.reason.kind].short
-    : sipaDepositInflightLabel(deposit) ?? null
+    : depositPhaseCopy(deposit).live ?? null
 }
 
 /** A stated reason or a stuck sweep has no known end, so the hero promises no short wait. */

@@ -13,7 +13,6 @@ import { pause } from "../migration/freezeWatch"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import {
   getOldVersionWithdrawalStore,
-  notifyOldVersionWithdrawal,
   pendingRefundIds,
   settleOldVersionWithdrawal,
   withdrawalSent,
@@ -156,10 +155,7 @@ export function zkMoneyExit(): ZkMoneyExit {
                   },
                 ],
               })
-              const saved = sent++
-                ? await records.update(base.id, add)
-                : await records.put(add(base))
-              if (saved) await notifyOldVersionWithdrawal(saved)
+              await (sent++ ? records.update(base.id, add) : records.put(add(base)))
             },
           })
           left += usd(ws, result.stranded + result.waiting)

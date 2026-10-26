@@ -99,7 +99,7 @@ const REORG_DETECT_MS = 240_000
 /** How often to poke the chain while waiting for it to notice something. */
 const NUDGE_INTERVAL_MS = 15_000
 
-/** What ReorgNotificationProducer would mint for an outcome (its unit suite pins the real mapping). */
+/** The id `reorgEvent` keys an outcome under (its unit suite pins the real mapping). */
 const notificationIdFor = (o: ConfirmationOutcome): string | null => {
   switch (o.type) {
     case "failed":

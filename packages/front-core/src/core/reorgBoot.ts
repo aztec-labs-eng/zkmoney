@@ -1,17 +1,15 @@
 /**
  * Boot wiring for the reorg layer, shared by every client: one ReorgMonitor over the wallet's
- * node and every txHash-bearing store. Outcomes default to the in-app reorg notification
- * producer. The caller owns the lifecycle (start/stop on foreground/visibility, the boot pass).
+ * node and every txHash-bearing store. Outcomes go to the caller's listener, which reports them in
+ * the bell. The caller owns the lifecycle (start/stop on foreground/visibility, the boot pass).
  */
 
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { IStorageAdapter } from "./storages/adapter"
 import {
-  AppNotificationStore,
   bootPriority,
   ReorgMonitor,
-  ReorgNotificationProducer,
   SIPADepositStore,
   WithdrawalStorage,
   WithdrawalTrackingService,
@@ -24,8 +22,7 @@ export interface CreateReorgMonitorOptions {
   wallet: Pick<ObsidionWallet, "node" | "pxe">
   storage: IStorageAdapter
   activity: Activity
-  /** Defaults to the in-app reorg notification producer over `AppNotificationStore.get(storage)`. */
-  onOutcome?: ConfirmationListener
+  onOutcome: ConfirmationListener
 }
 
 export function createReorgMonitor({
@@ -48,13 +45,6 @@ export function createReorgMonitor({
     },
   }
 
-  const handleOutcome: ConfirmationListener =
-    onOutcome ??
-    ((outcome) =>
-      ReorgNotificationProducer.getOrCreate({
-        notificationStore: AppNotificationStore.get(storage),
-      }).handleOutcome(outcome))
-
   const monitor = new ReorgMonitor({
     node: receiptNode,
     transactionStorage: activity,
@@ -69,7 +59,7 @@ export function createReorgMonitor({
     kickPxeSync: async () => {
       if (bootPriority.isReady("reorgSync")) await wallet.pxe.sync()
     },
-    onOutcome: handleOutcome,
+    onOutcome,
   })
   return monitor
 }

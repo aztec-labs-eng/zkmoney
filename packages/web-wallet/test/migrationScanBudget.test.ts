@@ -173,6 +173,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/platform/storage/activity", () => ({
   getActivity: () => ({ rows: { get: () => [] } }),
 }))
+vi.mock("../src/features/notifications/notifications", () => ({ getNotifications: () => ({}) }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   PendingPaylinkMigrationService: class {
@@ -181,7 +182,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     retire = async () => undefined
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
-  AppNotificationStore: { get: () => ({}) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: "pk" }),
   deriveRefundableSipaSources: h.sources,

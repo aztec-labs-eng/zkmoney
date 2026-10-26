@@ -7,7 +7,6 @@ import { useEffect, useMemo } from "react"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 import {
-  AppNotificationStore,
   OldVersionWithdrawalStorage,
   useAztecContext,
   useCachedRecords,
@@ -18,7 +17,6 @@ import { broadcastState } from "../broadcasts/broadcastState"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { noteRefundedSavingsMoves } from "../savings/savingsMoveStore"
 
 let store: OldVersionWithdrawalStorage | undefined
@@ -38,35 +36,6 @@ export const pendingRefundIds = (records: readonly OldVersionWithdrawal[]) =>
       r.refunds.filter((f) => !f.l1TxHash && !f.dropped).flatMap((f) => f.ids),
     ),
   )
-
-const BELL = {
-  sending: { title: "Withdrawing to Ethereum", icon: "arrow.up.right", severity: "info" },
-  done: { title: "Withdrawn to Ethereum", icon: "checkmark.circle.fill", severity: "success" },
-  failed: { title: "Withdrawal didn't go through", icon: "xmark.circle.fill", severity: "error" },
-} as const
-
-/** The bell's entry for `record`: pending while it sends, then done or failed. */
-export async function notifyOldVersionWithdrawal(record: OldVersionWithdrawal) {
-  const notifications = AppNotificationStore.get(webStorage)
-  await notifications.load()
-  const bell = BELL[record.phase]
-  await notifications.upsert({
-    id: `old-version-withdrawal:${record.id}`,
-    sourceId: record.id,
-    producer: "withdraw",
-    domain: "transaction",
-    title: bell.title,
-    description:
-      record.phase === "failed"
-        ? "Nothing moved. You can withdraw again."
-        : `${usdAtomicFloor(withdrawalSent(record))} to ${shortL1Addr(record.to)}`,
-    timestampMs: record.phase === "sending" ? record.startTime : Date.now(),
-    systemIcon: bell.icon,
-    severity: bell.severity,
-    pending: record.phase === "sending",
-    target: { type: "withdraw.oldVersion", id: record.id },
-  })
-}
 
 const LOG_RANGE = 10_000n
 
@@ -130,7 +99,6 @@ export async function settleOldVersionWithdrawal(
       phase: open ? "sending" : refunds.some((refund) => refund.l1TxHash) ? "done" : "failed",
     }
   })
-  if (next && next.phase !== "sending") await notifyOldVersionWithdrawal(next)
   return next
 }
 

@@ -53,7 +53,7 @@ export type NewPaylinkPayoutTx = {
 
 /** Payload for `upsertScanned`. */
 export type NewIncomingTokenTx = {
-  /** Defaults to `receive`; a scanned `send` row never emits `incomingTransfer`. */
+  /** Defaults to `receive`. */
   action?: "send" | "receive"
   txHash: string
   from: string
