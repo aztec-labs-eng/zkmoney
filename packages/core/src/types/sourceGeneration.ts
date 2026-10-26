@@ -23,6 +23,15 @@ export interface SourceAccountKeys {
   passkey: SourcePasskey
 }
 
+/** A profile version's reviewed artifact manifest, as `createArtifactCatalog` locates it. */
+export interface SourceArtifactManifest {
+  profileUrl: string
+  profileId: string
+  versionId: string
+  /** The manifest's sha256. Without it the version names no reviewed classes. */
+  expectedSha256?: string
+}
+
 export interface SourceGenerationOpenParams {
   account: SourceAccountKeys
   /** A node of the source rollup. */
@@ -34,6 +43,11 @@ export interface SourceGenerationOpenParams {
   network: string
   /** The source profile version's `ContractServiceConfig`. */
   contracts: unknown
+  /**
+   * The source profile version's artifact manifest: every class its contracts have had, with each
+   * class's artifact. A payment link's escrow keeps the class it was created under.
+   */
+  artifacts?: SourceArtifactManifest
   proverEnabled: boolean
 }
 
