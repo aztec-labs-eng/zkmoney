@@ -10,7 +10,7 @@ type RecordSigner = (userOpHash: Hex, expectedStateHash: Hex) => Promise<unknown
 
 const h = vi.hoisted(() => ({
   services: [] as Array<{ signRecordUpdate: RecordSigner }>,
-  recordUpdateNeeded: vi.fn(async () => true),
+  recordNamesOtherAccount: vi.fn(async () => true),
 }))
 
 vi.mock("@obsidion/sdk", () => ({
@@ -27,7 +27,7 @@ vi.mock("@obsidion/sdk", () => ({
   }),
   metadataMigrationContext: async () => ({}),
   readNameClaimLog: vi.fn(),
-  recordUpdateNeeded: h.recordUpdateNeeded,
+  recordNamesOtherAccount: h.recordNamesOtherAccount,
   SipaSelfResolver: class {
     userPublicKey = "0xpk"
   },
@@ -142,26 +142,15 @@ describe("the migration session's approvals", () => {
 })
 
 describe("the account record check", () => {
-  it("compares the owner's L1 record with the record the upgrade writes", async () => {
+  it("asks whether the owner's record names this account on the destination rollup", async () => {
     const stale = await accountRecordStale({
       account: { getAddress: () => "0xl2" } as never,
       current: { portal: "0xportal" } as never,
-      network: "sandbox" as never,
       secretKey: {} as never,
       client: {} as never,
     })
 
     expect(stale).toBe(true)
-    expect(h.recordUpdateNeeded).toHaveBeenCalledWith(
-      expect.objectContaining({
-        owner: "0xowner",
-        record: {
-          l2Address: "0xl2",
-          rollupVersion: "7",
-          publicKey: "0xpk",
-          resolverOperator: "0xop",
-        },
-      }),
-    )
+    expect(h.recordNamesOtherAccount).toHaveBeenCalledWith({}, "0x1", "0xowner", "0xl2", "7")
   })
 })

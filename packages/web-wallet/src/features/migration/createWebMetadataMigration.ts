@@ -51,7 +51,7 @@ export const webMetadataMigrationKey = (
 ) =>
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
 
-/** Whether the account's L1 record still waits for its upgrade. L1 reads only, so it answers before the probe. */
+/** `accountRecordStale` with this session's key and the pinned deployment. */
 export async function webAccountRecordStale(account: ObsidionAccount): Promise<boolean> {
   const config = getConfig()
   const [keys, current, metadataCurrent] = await Promise.all([
@@ -63,7 +63,6 @@ export async function webAccountRecordStale(account: ObsidionAccount): Promise<b
     account,
     current,
     metadataCurrent,
-    network: config.network,
     secretKey: keys.secretKey,
     client: l1MulticallClient(config),
   })

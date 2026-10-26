@@ -160,18 +160,6 @@ interface Plan {
   recordUpdate?: string
 }
 
-/** Whether `owner` has a name whose L1 record is not `record`. Two L1 reads, no PXE. */
-export async function recordUpdateNeeded(
-  o: Pick<RecordUpdateContext, "client" | "destination" | "owner" | "record">,
-): Promise<boolean> {
-  const name = await readNameOf(o.client, o.destination.nameRegistry, o.owner)
-  if (/^0x0+$/.test(name)) return false
-  return (
-    (await readMetadataStateHash(o.client, o.destination.controller, o.owner)) !==
-    userRecordStateHash(o.record)
-  )
-}
-
 /** Contract adapter used by the shared front-core durable driver. No L1 writes or relayer requests. */
 export class MetadataMigrationService {
   private prepared?: { plan: string; batch: Awaited<ReturnType<typeof prepareMigrationBootstrap>> }
@@ -200,7 +188,13 @@ export class MetadataMigrationService {
   }
 
   async needsMigration(): Promise<boolean> {
-    return recordUpdateNeeded(this.options)
+    const o = this.options
+    const name = await readNameOf(o.client, o.destination.nameRegistry, o.owner)
+    if (/^0x0+$/.test(name)) return false
+    return (
+      (await readMetadataStateHash(o.client, o.destination.controller, o.owner)) !==
+      userRecordStateHash(o.record)
+    )
   }
 
   /** Whether this run moves only funds: another run updates the record, or the source moves only funds. */
