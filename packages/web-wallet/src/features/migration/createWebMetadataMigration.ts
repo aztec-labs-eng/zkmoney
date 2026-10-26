@@ -286,12 +286,14 @@ export async function createWebMetadataMigration(params: {
 
 /**
  * {@link createWebMetadataMigration}, tried again while the manifest cannot be read: a network error
- * never shows, and the caller stays in its checking or waiting state. `signal` stops it.
+ * never shows, and the caller stays in its checking or waiting state. `onUnavailable` hears of each
+ * failed read. `signal` stops it.
  */
 export async function createWebMetadataMigrationQuietly(
   params: Parameters<typeof createWebMetadataMigration>[0],
   signal: AbortSignal,
   retryMs = FREEZE_POLL_MS,
+  onUnavailable?: () => void,
 ): ReturnType<typeof createWebMetadataMigration> {
   for (;;) {
     try {
@@ -299,6 +301,7 @@ export async function createWebMetadataMigrationQuietly(
     } catch (error) {
       if (!(error instanceof ManifestUnavailableError) || signal.aborted) throw error
       console.warn("[migration] the manifest could not be read; trying again:", error)
+      onUnavailable?.()
       await pause(retryMs, signal)
     }
   }

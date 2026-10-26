@@ -126,7 +126,23 @@ vi.mock("../src/features/migration/createWebMetadataMigration", () => {
   })
   return {
     createWebMetadataMigration: create,
-    createWebMetadataMigrationQuietly: (params: unknown) => create(params),
+    // As the real one: a manifest that can't be read is read again, with each failure reported.
+    createWebMetadataMigrationQuietly: async (
+      params: unknown,
+      signal: AbortSignal,
+      _retryMs?: number,
+      onUnavailable?: () => void,
+    ) => {
+      for (;;) {
+        try {
+          return await create(params)
+        } catch (error) {
+          if ((error as Error).name !== "ManifestUnavailableError" || signal.aborted) throw error
+          onUnavailable?.()
+          await new Promise((resolve) => setTimeout(resolve, 60_000))
+        }
+      }
+    },
     webMetadataMigrationKey: (current: { portal: string }, historic: { portal: string }) =>
       h.keyFor?.(historic.portal) ??
       (historic.portal.toLowerCase() === current.portal.toLowerCase()
@@ -3443,7 +3459,10 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
   describe("1 Choose while the check runs", () => {
     const choose = () => document.querySelector('[data-testid="cutover-choose"]')
-    const figures = () => document.querySelector('[data-testid="cutover-balance"]')!.textContent
+    const card = () => document.querySelector('[data-testid="cutover-balance"]')!
+    /** The total and both halves show their skeletons, not figures. */
+    const loading = () =>
+      card().querySelectorAll("[aria-hidden]").length === 3 && !/[$…]/.test(card().textContent!)
     const record = (amount: bigint) =>
       BalanceStorage.get(webStorage).updateBalance(
         oldVersionScope(funded.tuple.portal, "0xabc"),
@@ -3451,27 +3470,42 @@ describe("MigrationDetectionMount — old-version holdings", () => {
         amount,
       )
     const found = { current, historic: [funded.tuple], residuals: [funded], pendingWithdrawals: 0 }
-    afterEach(() => record(0n))
+    const waiting = { ...funded, balance: 0n, waitingDeposits: 1, waitingAmount: 5n }
+    /** Boots again with the probe still running. */
+    async function reboot() {
+      act(() => root.unmount())
+      root = createRoot(container)
+      let answer = (_: unknown) => {}
+      h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      await render({ request: false })
+      return answer
+    }
+    afterEach(async () => {
+      await record(0n)
+      walletStorage.removeItem(`webwallet.upgradeMovesFunds/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
+    })
 
-    it("stands in for Home from boot on what this device recorded, loading until it offers", async () => {
+    it("stands in from boot when the last check offered funds to move, loading until it offers", async () => {
       withTokenService()
       session()
       await record(10n ** 18n)
-      let answer = (_: unknown) => {}
-      h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-
+      h.probe.mockResolvedValue(found)
       await render({ request: false })
+      expect(upgradeStatus().state).toBe("offered")
+
+      const answer = await reboot()
 
       expect(upgradeStatus().state).toBe("checking")
       expect(choose()).not.toBeNull()
-      expect(figures()).not.toContain("$")
+      expect(loading()).toBe(true)
       expect(button("Upgrade now")!.disabled).toBe(true)
       expect(button("Withdraw funds instead")!.disabled).toBe(true)
 
       await act(async () => answer(found))
 
       expect(upgradeStatus().state).toBe("offered")
-      expect(figures()).toContain("$1.00")
+      expect(loading()).toBe(false)
+      expect(card().textContent).toContain("$1.00")
       expect(button("Upgrade now")!.disabled).toBe(false)
       expect(button("Withdraw funds instead")!.disabled).toBe(false)
     })
@@ -3492,6 +3526,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
       expect(upgradeStatus().state).toBe("checking")
       expect(choose()).not.toBeNull()
+      expect(loading()).toBe(true)
       expect(button("Upgrade now")!.disabled).toBe(true)
 
       await act(async () => quoted())
@@ -3500,23 +3535,38 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(button("Upgrade now")!.disabled).toBe(false)
     })
 
-    it("leaves Home up with nothing recorded before the probe answers", async () => {
-      await record(0n)
-      h.probe.mockReturnValue(new Promise(() => {}))
-
+    it("leaves Home up from boot when the last check found only funds no upgrade moves", async () => {
+      withTokenService()
+      session()
+      await record(5n)
+      h.probe.mockResolvedValue({ ...found, residuals: [waiting] })
       await render({ request: false })
+      expect(upgradeStatus().state).not.toBe("offered")
+
+      await reboot()
 
       expect(upgradeStatus().state).toBe("checking")
       expect(choose()).toBeNull()
     })
 
-    it("leaves Home up once an upgrade has started", async () => {
+    it("leaves Home up from boot with no check answered before", async () => {
       await record(10n ** 18n)
+
+      await reboot()
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("leaves Home up from boot once an upgrade has started", async () => {
+      withTokenService()
+      session()
+      h.probe.mockResolvedValue(found)
+      await render({ request: false })
       await acquireUpgradeLock("0xabc", 10n ** 18n)
-      h.probe.mockReturnValue(new Promise(() => {}))
 
       try {
-        await render({ request: false })
+        await reboot()
 
         expect(choose()).toBeNull()
       } finally {
@@ -3525,8 +3575,24 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     })
 
     it("leaves Home up while the manifest can't be read at boot", async () => {
-      await record(10n ** 18n)
+      withTokenService()
+      session()
+      h.probe.mockResolvedValue(found)
+      await render({ request: false })
+      act(() => root.unmount())
+      root = createRoot(container)
       h.probe.mockRejectedValue(new ManifestUnavailableError("down"))
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("leaves Home up while a later check can't read the manifest", async () => {
+      withTokenService()
+      h.metadataSession.mockRejectedValue(new ManifestUnavailableError("down"))
+      h.probe.mockResolvedValue(found)
 
       await render({ request: false })
 
@@ -3537,8 +3603,6 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     it("leaves Home up when the probe finds nothing an upgrade moves", async () => {
       withTokenService()
       session()
-      await record(10n ** 18n)
-      const waiting = { ...funded, balance: 0n, waitingDeposits: 1, waitingAmount: 5n }
       h.probe.mockResolvedValue({ ...found, residuals: [waiting] })
 
       await render({ request: false })

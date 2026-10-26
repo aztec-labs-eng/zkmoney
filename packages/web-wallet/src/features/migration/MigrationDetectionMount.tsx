@@ -147,10 +147,12 @@ import {
 import { getPendingStore } from "../onboarding/webRegistration"
 import {
   markOldHoldingsRead,
+  markUpgradeMovesFunds,
   oldHoldingsRead,
   oldVersionScope,
   releaseOldHoldingsWait,
   setOldVersionDestinations,
+  upgradeMovedFunds,
   useOldVersionHoldings,
 } from "./oldVersionBalance"
 import {
@@ -217,7 +219,8 @@ export function MigrationDetectionMount() {
   const [scanned, setScanned] = useState(false)
   // The boot probe answered, with or without history.
   const [probed, setProbed] = useState(false)
-  // The boot probe could not read the manifest, so it reads it again with nothing shown.
+  // A check could not read the manifest. It reads it again with nothing shown, so 1 Choose waits
+  // for the offer.
   const [manifestUnread, setManifestUnread] = useState(false)
   // A check of the old versions failed; `checks` runs them all again.
   const [checkFailed, setCheckFailed] = useState(false)
@@ -678,6 +681,8 @@ export function MigrationDetectionMount() {
               ...(r?.frozen ? { recoveryOnly: true } : {}),
             },
             reading.signal,
+            FREEZE_POLL_MS,
+            () => setManifestUnread(true),
           )
           if (!(await session.holdings())) unread = true
           if (quoting) next.set(portal, await session.service.quote())
@@ -900,6 +905,8 @@ export function MigrationDetectionMount() {
           current: ask.current,
         },
         reading.signal,
+        FREEZE_POLL_MS,
+        () => setManifestUnread(true),
       )
       const needed = await session.service.needsMigration()
       if (!cancelled) setRegistrationAnswer({ ask, needed })
@@ -980,6 +987,7 @@ export function MigrationDetectionMount() {
   // and the old versions' funds follow it in one queue.
   const registers = !!source && source.portal.toLowerCase() === current?.portal.toLowerCase()
   const followers = registers ? fundsOnly.map((r) => r.tuple) : []
+  const funded = !registers || followers.length > 0
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // The user's pass only prepares, and each send is a background operation.
@@ -1222,6 +1230,12 @@ export function MigrationDetectionMount() {
     [state, runPhase, registration, keepOpen],
   )
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
+  // What an answered check found, so the next boot shows 1 Choose before its probe answers.
+  useEffect(() => {
+    if (!obsidionAccount || !metadataFlow) return
+    if (state === "offered" || state === "finishing" || state === "none")
+      markUpgradeMovesFunds(obsidionAccount.getAddress().toString(), state === "offered" && funded)
+  }, [obsidionAccount, metadataFlow, state, funded])
   // A run the user started here ends: a stop asks for the user, an upgraded account shows 5 Done, and
   // a declined prompt 2 Sign again. A run still arriving stays the user's until one of these.
   const runStopped =
@@ -1823,16 +1837,16 @@ export function MigrationDetectionMount() {
   }
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
-  const funded = !registers || followers.length > 0
   // While the check runs, 1 Choose stands in, its figures loading, once funds to move are likely:
-  // before the probe answers, what this device recorded on old versions; after, what it found.
+  // before the probe answers, from what the last answered check here offered; after, from what it found.
   const expected =
     state === "checking" &&
+    !manifestUnread &&
     !!obsidionAccount &&
     lock.state === "pending" &&
     (probed
       ? metadataFlow && residuals.some((r) => movableState(r) !== false)
-      : !manifestUnread && oldHoldings.recordedMain + oldHoldings.recordedSavings > 0n)
+      : upgradeMovedFunds(obsidionAccount.getAddress().toString()))
   const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
   if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
