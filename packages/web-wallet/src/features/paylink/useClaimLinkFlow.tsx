@@ -83,6 +83,7 @@ import {
 import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 import { useActionGuard, useActionVerdict } from "../actionGate"
+import { balanceMovingCopy } from "../backupPasskey/backupPasskeyCopy"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -926,6 +927,7 @@ export function useClaimLinkFlow(
         countdown={countdown}
         loading={loading}
         mustUpgrade={claimVerdict === "upgrade"}
+        waiting={claimVerdict === "moving" ? balanceMovingCopy.message : undefined}
         onRetryRead={offerRetry ? retryRead : undefined}
         onClose={dismiss}
         onClaim={() => guard("claim", () => void claim())}

@@ -193,5 +193,6 @@ function unknownReason(reason: never): never {
 export const balanceMovingCopy = {
   title: "Moving your balance",
   message:
-    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
+    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes. Open Passkeys in Settings to finish it.",
+  action: "Open Passkeys",
 }

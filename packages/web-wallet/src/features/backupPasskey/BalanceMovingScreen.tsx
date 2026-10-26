@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { Card } from "@obsidion/web-ds"
+import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { balanceMovingCopy } from "./backupPasskeyCopy"
 
 /** Shown in place of a sponsored action while a backup passkey rotation moves the balance. */
@@ -21,6 +21,10 @@ export function BalanceMovingScreen() {
           <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
             {balanceMovingCopy.message}
           </span>
+          <PrimaryGradientButton
+            title={balanceMovingCopy.action}
+            onClick={() => navigate("/settings", { state: { open: "passkeys" } })}
+          />
           <button
             type="button"
             className="zkm-btn-reset ww-invite__link"

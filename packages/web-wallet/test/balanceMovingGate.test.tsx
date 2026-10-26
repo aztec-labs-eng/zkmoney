@@ -1,6 +1,6 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import type { BackupRotationRecord } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { signedRecord, storedRotation, TWO_KEY, word } from "./support/backupAdd"
@@ -169,6 +169,27 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     )
     expect(paused()).toBe(true)
     expect(host.textContent).not.toContain("pay flow")
+  })
+
+  it("leads to the passkeys panel that runs the move", async () => {
+    await save(moving())
+    function Settings() {
+      return <div>settings open on {(useLocation().state as { open?: string } | null)?.open}</div>
+    }
+    await render(
+      <MemoryRouter initialEntries={["/withdraw"]}>
+        <Routes>
+          <Route path="settings" element={<Settings />} />
+          <Route element={<ActionGate action="withdraw" />}>
+            <Route path="withdraw" element={<div>withdraw screen</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(host.textContent).toContain("Open Passkeys in Settings to finish it.")
+    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Open Passkeys")
+    await act(async () => open!.click())
+    expect(host.textContent).toContain("settings open on passkeys")
   })
 
   it("says why at the press and starts nothing", async () => {

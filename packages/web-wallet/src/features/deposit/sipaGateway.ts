@@ -123,11 +123,13 @@ import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import {
+  WAITING_FOR_BALANCE_MOVE,
   WAITING_FOR_REGISTRATION,
   WAITING_FOR_UNLOCK,
   WAIT_MS,
   getBroadcastLedger,
 } from "../broadcasts/broadcasts"
+import { balanceMovingNow } from "../backupPasskey/backupRotationStore"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { getL1Clients } from "./l1Wallet"
@@ -1220,6 +1222,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         this.bind(wallet)
         const keys = await this.unlockedKeys(wallet)
         if (!keys) throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_UNLOCK)
+        // The broadcast pays with the note a backup passkey's balance move spends.
+        if (await balanceMovingNow(keys.account.getAddress().toString()))
+          throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_BALANCE_MOVE)
         const tuple = await getOxideTuple(this.config)
         const contractService = ContractService.getInstance()
         let sponsor: ClaimSponsorContext

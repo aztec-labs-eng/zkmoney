@@ -1,6 +1,6 @@
 import { leavePage } from "../../platform/storage/walletStorage"
 import { useEffect, useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
   GradientInitialAvatar,
@@ -69,6 +69,7 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
+  const opening = (useLocation().state as { open?: "passkeys" } | null)?.open
   const config = getConfig()
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
@@ -85,7 +86,8 @@ export function SettingsScreen() {
     | "config"
     | "name"
     | "passkeys"
-  >()
+    | undefined
+  >(opening)
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()

@@ -77,6 +77,15 @@ export function useBalanceMoving(address: string | undefined): boolean {
   return balanceMoving(useSyncExternalStore(records.subscribe, records.get, records.get), address)
 }
 
+/** {@link balanceMoving} over a fresh read, for callers outside React; an unreadable store holds nothing. */
+export async function balanceMovingNow(address: string): Promise<boolean> {
+  try {
+    return balanceMoving(await getBackupRotationStore().list(), address)
+  } catch {
+    return false
+  }
+}
+
 /** Test seam: drops the page's store so the next read builds one over the current storage. */
 export function resetBackupRotationStoreForTests(): void {
   store = undefined
