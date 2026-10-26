@@ -69,7 +69,6 @@ import { OldVersionRefundExitModal } from "../../features/withdraw/OldVersionRef
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
-import { useOldVersionWithdrawals } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
 import { writeClipboard } from "../hooks"
 import { usdFigure } from "../format"
@@ -211,8 +210,6 @@ export function ActivityDetailHost({ children }: { children: ReactNode }) {
   const savingsSource = useSavingsSource()
   const sharePrice = useSavingsPosition().position?.sharePrice
   const depositTokens = useDepositTokens()
-  // A closed tab resumes checking its old-version withdrawals wherever the feed renders.
-  useOldVersionWithdrawals()
   const upgradePricing: UpgradePricing = {
     mainToken: depositTokens?.settlement.address,
     savingsToken: savingsSource?.assetAddress,

@@ -26,8 +26,7 @@ import {
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
 import { isFlowCancelled, runOperation } from "../operations/operations"
-import { getActivity } from "../../platform/storage/activity"
-import { getRequests } from "../../platform/storage/requests"
+import { session } from "../../platform/session"
 import {
   getXmtpSender,
   getXmtpUiState,
@@ -177,7 +176,7 @@ async function sendResolved(
   ])
 
   onStage("proving")
-  const activity = getActivity()
+  const { activity } = session()
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
   await activity.insertPending({
     id: operationId,
@@ -282,7 +281,7 @@ export async function requestFromContact(
     )
   }
 
-  await getRequests().add({
+  await session().requests.add({
     id: requestId,
     contactTag: args.tag,
     amount: Number(args.amountDisplay),

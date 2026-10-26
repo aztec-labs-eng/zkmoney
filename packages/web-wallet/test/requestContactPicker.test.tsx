@@ -12,7 +12,7 @@ vi.mock("@obsidion/front-core", () => ({
   useStore: (store: { get(): unknown }) => store.get(),
   normalizeTag: (s: string) => s.trim().replace(/^@/, "").toLowerCase() || null,
 }))
-vi.mock("../src/ui/activity/feedSources", () => ({ contactActivity: () => ({ get: () => ({}) }) }))
+vi.mock("../src/platform/session", () => ({ useSession: () => ({ contactActivity: { get: () => ({}) } }) }))
 vi.mock("../src/features/contacts/recentPeople", () => ({ recentPeople: (c: unknown[]) => c }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "river" }),

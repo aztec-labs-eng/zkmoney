@@ -81,6 +81,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   const tokenService = useStore(tokenServiceStore)
   // The service whose token row's decimals were checked against its immutables.
   const [decimalsCheckedStore] = useState(() => memoryStore<TokenService | null>(null))
+  const decimalsCheckedFor = useStore(decimalsCheckedStore)
   const [teeSigner, setTeeSignerState] = useState<RegisteredTeeSigner | undefined>(undefined)
   // Last connect failure; cleared by the next successful connect so the UI can say why payments
   // are unavailable while the retry loop runs.
@@ -331,6 +332,8 @@ export const useAsset = (options?: UseAssetOptions) => {
     teeSignerError,
 
     balances,
+    /** The active token row's decimals were checked against its immutables. */
+    decimalsChecked: !!tokenService && decimalsCheckedFor === tokenService,
     /** Sync the chain view now; the balance lands through `balances`. */
     loadAssets: WalletSyncCoordinator.refresh,
   }

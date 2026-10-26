@@ -4,10 +4,10 @@
  * terminal status), and those rows surface in the activity view.
  */
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/sdk"
 import { TxInFlightError, type Activity, type PaylinkTransaction, type Transaction } from "@obsidion/front-core"
-import { getActivity } from "../src/platform/storage/activity"
+import { activeAccount, closeSession, openSession } from "../src/platform/session"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   failPaylinkRow,
@@ -46,15 +46,17 @@ const deps = {
 /** The rows once every background write has landed. */
 async function savedRows() {
   await walletStorage.flush()
-  return getActivity().rows.get()
+  return store.rows.get()
 }
 
-describe("paylink activity rows", () => {
-  let store: Activity
+let store: Activity
 
-  beforeEach(() => {
-    store = getActivity()
-  })
+beforeEach(() => {
+  store = openSession(activeAccount()).activity
+})
+afterEach(closeSession)
+
+describe("paylink activity rows", () => {
 
   it("create: pending synth row → success row with hash + link", async () => {
     const { operationId } = await startPaylinkRow(

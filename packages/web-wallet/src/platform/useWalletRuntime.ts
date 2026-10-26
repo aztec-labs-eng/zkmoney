@@ -9,6 +9,7 @@ import {
   createTransferScan,
   createWalletSyncSource,
   getActiveNetworkId,
+  oldVersionWithdrawalTask,
   startRuntime,
   useAccountContext,
   useAssetContext,
@@ -20,6 +21,7 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
+import { broadcastState } from "../features/broadcasts/broadcastState"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import {
@@ -28,8 +30,10 @@ import {
 } from "../features/migration/historicActivityImport"
 import { upgradeFirst } from "../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../features/savings/savingsGateway"
+import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals } from "../features/withdraw/withdrawGateway"
-import { getAccountKv, getActivity } from "./storage/activity"
+import { oldVersionWithdrawalRecords } from "../ui/activity/feedSources"
+import { useSession } from "./session"
 import { webStorage } from "./storage/WebStorageAdapter"
 import { createContactsByL2 } from "./xmtp/adapters"
 
@@ -43,15 +47,16 @@ const documentVisible: ReadonlyStore<boolean> = {
 
 /**
  * Runs the wallet's background tasks while the account is unlocked over a ready PXE: the transfer
- * scan, the rescan of Main's withdrawals (Savings' are rebuilt with its moves), the Savings lookup
- * and the one-shot import of the activity this browser kept for the account on retired rollups.
- * They stop on lock or teardown.
+ * scan, the rescan of Main's withdrawals (Savings' are rebuilt with its moves), the Savings lookup,
+ * old-version withdrawals' refund checks and the one-shot import of the activity this browser kept
+ * for the account on retired rollups. They stop on lock or teardown.
  */
 export function useWalletRuntime(enabled: boolean): void {
   const { tokenService } = useAssetContext()
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
+  const { activity, kv } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -59,8 +64,6 @@ export function useWalletRuntime(enabled: boolean): void {
     if (!enabled || !tokenService || !obsidionWallet || !obsidionAccount) return
     if (!identity || !networkId || !currentNetwork) return
 
-    const activity = getActivity()
-    const kv = getAccountKv()
     const scan = createTransferScan({
       context: {
         accountAddress: identity.address,
@@ -138,6 +141,11 @@ export function useWalletRuntime(enabled: boolean): void {
           scan,
           refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
         }),
+        oldVersionWithdrawalTask({
+          records: oldVersionWithdrawalRecords(),
+          settle: (id) =>
+            settleOldVersionWithdrawal(id, (hash) => broadcastState(obsidionWallet, hash)),
+        }),
       ],
       {
         kv,
@@ -149,5 +157,14 @@ export function useWalletRuntime(enabled: boolean): void {
       runtime.stop()
       scan.dispose()
     }
-  }, [enabled, tokenService, obsidionWallet, obsidionAccount, currentNetwork, contractService])
+  }, [
+    enabled,
+    tokenService,
+    obsidionWallet,
+    obsidionAccount,
+    currentNetwork,
+    contractService,
+    activity,
+    kv,
+  ])
 }

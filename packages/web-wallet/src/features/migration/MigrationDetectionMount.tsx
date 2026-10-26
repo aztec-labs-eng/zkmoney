@@ -82,7 +82,7 @@ import {
   watchForFreeze,
 } from "./freezeWatch"
 import { itemNote, lockedUntil, money } from "./residualNotes"
-import { getNotifications } from "../notifications/notifications"
+import { useSession } from "../../platform/session"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
 import { dataKey, migrationAmounts } from "@obsidion/front-core"
@@ -206,6 +206,7 @@ export function MigrationDetectionMount() {
   const { obsidionAccount } = useAccountContext()
   const { tokenService, loadAssets, balances } = useAssetContext()
   const { contractService } = useContractServiceContext()
+  const { notifications } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -1217,7 +1218,6 @@ export function MigrationDetectionMount() {
   const scanComplete = scanned && !scanFailed && !checkingMovable && !chainTimeUnknown
   useEffect(() => {
     if (!scanComplete) return
-    const notifications = getNotifications()
     if (stuck.length === 0)
       return void bestEffort("unknown", notifications.retract(RESIDUALS_NOTIFICATION_ID))
     // Unchanged items keep their time, so a row the user dismissed stays dismissed.
@@ -1232,7 +1232,7 @@ export function MigrationDetectionMount() {
     )
     // `stuck` is read whenever its data changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scanComplete, stuckKey])
+  }, [scanComplete, stuckKey, notifications])
 
   // The run the dialog shows goes on without the user, from before its saved record is read.
   const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0
@@ -1410,7 +1410,6 @@ export function MigrationDetectionMount() {
     SENT.has(metadataRecord?.phase ?? "preparing")
   const needsYou = waiting ?? (state === "failed" ? "failed" : undefined)
   useEffect(() => {
-    const notifications = getNotifications()
     if (!needsYou) {
       if (movedOn && notifications.has(RUN_NOTIFICATION_ID))
         void bestEffort("unknown", notifications.retract(RUN_NOTIFICATION_ID))
@@ -1429,7 +1428,7 @@ export function MigrationDetectionMount() {
         data: { stop },
       }),
     )
-  }, [needsYou, movedOn])
+  }, [needsYou, movedOn, notifications])
 
   // Past the hand-off the migration outlives the modal: its activity rows and the bell report it.
   const left = useRef(false)

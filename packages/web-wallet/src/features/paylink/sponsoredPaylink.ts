@@ -85,7 +85,7 @@ import {
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getAccountKv, getActivity } from "../../platform/storage/activity"
+import { session } from "../../platform/session"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -270,7 +270,7 @@ export async function startPaylinkRow(
   // One id for the row and the wallet call both: the submit boundary's hash is matched by it.
   const operationId = opts?.operationId ?? nextOperationId(kind)
   const now = Date.now()
-  await getActivity().insertPending({
+  await session().activity.insertPending({
     id: operationId,
     operationId,
     action,
@@ -311,7 +311,7 @@ function linkSummary(amount: string | number | null | undefined): string {
 /** The row's `onTxHash`: the hash is saved before the node takes the tx, so a reload finds it. */
 function saveRowTxHash(operationId: string) {
   return async (txHash: string): Promise<void> => {
-    await getActivity().setHash(operationId, txHash)
+    await session().activity.setHash(operationId, txHash)
   }
 }
 
@@ -328,12 +328,12 @@ type PaylinkRowFields = Partial<
 >
 
 function patchPaylinkRow(operationId: string, fields: PaylinkRowFields): void {
-  getActivity().patch(operationId, (row) => ({ ...row, ...fields }) as Transaction)
+  session().activity.patch(operationId, (row) => ({ ...row, ...fields }) as Transaction)
 }
 
 /** Saves a prepared link on its row before signing, so a funded link keeps its refund details. */
 export function savePreparedLink(operationId: string, fields: PaylinkRowFields): Promise<void> {
-  return getAccountKv().batch(() => patchPaylinkRow(operationId, fields))
+  return session().kv.batch(() => patchPaylinkRow(operationId, fields))
 }
 
 export function finishPaylinkRow(
@@ -342,11 +342,11 @@ export function finishPaylinkRow(
   paylinkFields?: PaylinkRowFields,
 ): void {
   if (paylinkFields) patchPaylinkRow(operationId, paylinkFields)
-  getActivity().settle(operationId, txHash)
+  session().activity.settle(operationId, txHash)
 }
 
 export function failPaylinkRow(operationId: string, error: unknown): void {
-  const activity = getActivity()
+  const { activity } = session()
   // A closed passkey prompt before submit sent nothing: the row goes.
   if (isPasskeyCancelled(error) && !activity.latest(operationId)?.txHash) {
     activity.remove(operationId)
@@ -390,7 +390,7 @@ function createRowMatcher(secret: string, flavor: LinkFlavor, account?: string) 
 
 /** When this account created the link, flip its PAY row to claimed. */
 export function markCreateRowClaimed(secret: string, flavor: LinkFlavor, account: string): void {
-  const activity = getActivity()
+  const { activity } = session()
   const match = createRowMatcher(secret, flavor, account)
   activity.apply(match, {
     type: "claimed",
@@ -412,7 +412,7 @@ export function markCreateRowRefunded(
   refundTxHash?: string,
   refundKind?: PaylinkRecovery,
 ): void {
-  getActivity().apply(createRowMatcher(secret, flavor, account), {
+  session().activity.apply(createRowMatcher(secret, flavor, account), {
     type: "refunded",
     refundTxHash,
     refundKind,
@@ -431,8 +431,8 @@ export function saveRefundSubmitted(
   refundTxHash: string,
   refundKind: PaylinkRecovery,
 ): Promise<void> {
-  const activity = getActivity()
-  return getAccountKv().batch(() => {
+  const { activity, kv } = session()
+  return kv.batch(() => {
     activity.apply((row) => row.id === operationId, { type: "sent", txHash: refundTxHash })
     activity.apply(createRowMatcher(secret, flavor, account), {
       type: "refundSubmitted",
@@ -455,7 +455,9 @@ export function creatorRowFor(fragment: string): PaylinkTransaction | null {
   }
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-  const row = getActivity().rows.get().find(createRowMatcher(params.secret.toString(), flavor))
+  const row = session()
+    .activity.rows.get()
+    .find(createRowMatcher(params.secret.toString(), flavor))
   return (row as PaylinkTransaction | undefined) ?? null
 }
 

@@ -1,8 +1,7 @@
 import * as actual from "../../../src/features/contacts/contactPay"
 import { ContactStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { getActivity } from "../../../src/platform/storage/activity"
-import { getRequests } from "../../../src/platform/storage/requests"
+import { session } from "../../../src/platform/session"
 import { fixtureState, inOperation, operation } from "./control"
 import { field, TOKEN_INFO, TX_HASH, ROLLUP } from "./data"
 export * from "../../../src/features/contacts/contactPay"
@@ -10,7 +9,7 @@ let sequence = 0
 export const requestFromContact: typeof actual.requestFromContact = async (deps, args) => {
   if (!fixtureState()) return actual.requestFromContact(deps, args)
   await operation("request")
-  await getRequests().add({
+  await session().requests.add({
     id: field((++sequence + 16).toString(16)), contactTag: args.tag, direction: "outgoing", status: "pending",
     kind: "contact", amount: Number(args.amountDisplay), amountAtomic: parseUnits(args.amountDisplay, 18).toString(),
     asset: "DAI", createdAt: Date.now(), note: args.note, tokenAddress: TOKEN_INFO.address, tokenDecimals: 18, networkId: ROLLUP,
@@ -22,7 +21,7 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
     await requestFromContact(args.deps, { tag: args.tag, requesterTag: args.senderTag, amountDisplay: args.amountDisplay, note: args.note })
     return {}
   }
-  const store = getActivity()
+  const store = session().activity
   const entry = (await ContactStorage.get().getEntries()).find((entry) => entry.tag === args.tag)
   const id = `capture-send-${++sequence}`
   let rowCreated = false

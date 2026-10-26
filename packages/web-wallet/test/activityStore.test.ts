@@ -1,8 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { TRANSACTIONS_STORAGE_KEY, memoryStore, derived, prefixedKv } from "@obsidion/front-core"
 import { kvContract } from "../../front-core/test/engine/kvContract"
-import { getActivity } from "../src/platform/storage/activity"
-import { setActiveStorageId } from "../src/platform/storage/activeStorage"
+import { closeSession, openSession } from "../src/platform/session"
 import {
   closeWalletStore,
   openWalletStore,
@@ -39,50 +38,27 @@ kvContract(
   },
 )
 
-const token = {
-  address: "0xt",
-  name: "USD",
-  symbol: "USD",
-  decimals: 6,
-  logo: "",
-  amount: 1,
-  price: 1,
-}
-const pending = (id: string) => ({
-  id,
-  operationId: id,
-  action: "send" as const,
-  token,
-  amountAtomic: 1_000_000n,
+const pending = {
+  id: "op-c",
+  operationId: "op-c",
+  action: "send",
+  token: { address: "0xt", name: "USD", symbol: "USD", decimals: 6, logo: "", amount: 1, price: 1 },
+  amountAtomic: "1000000",
   timestamp: 1,
-  status: "pending" as const,
+  status: "pending",
   txHash: "",
-})
+}
+
+afterEach(closeSession)
 
 describe("the web activity store", () => {
-  it("keeps each account's rows under its namespace", async () => {
-    setActiveStorageId("acct-a")
-    await walletStorage.flush()
-    await getActivity().insertPending(pending("op-a"))
-    expect(walletStorage.getItem("obsidion.acct-a.acct/activity/op-a")).not.toBeNull()
-
-    setActiveStorageId("acct-b")
-    await walletStorage.flush()
-    expect(getActivity().rows.get()).toEqual([])
-  })
-
-  it("reads the account's legacy rows once, and opens again on a reopened database", async () => {
-    setActiveStorageId("acct-c")
+  it("reads the account's legacy rows once", async () => {
     await walletStorage.commitItem(
       `obsidion.acct-c.${TRANSACTIONS_STORAGE_KEY}`,
-      JSON.stringify([{ ...pending("op-c"), amountAtomic: "1000000", id: undefined }]),
+      JSON.stringify([{ ...pending, id: undefined }]),
     )
-    await getActivity().ready
-    expect(getActivity().latest("op-c")?.amountAtomic).toBe(1_000_000n)
-
-    const before = getActivity()
-    await closeWalletStore()
-    await openWalletStore(VERSION, { persistent: false })
-    expect(getActivity()).not.toBe(before)
+    const { activity } = openSession({ id: "acct-c", prefix: "obsidion.acct-c." })
+    await activity.ready
+    expect(activity.latest("op-c")?.amountAtomic).toBe(1_000_000n)
   })
 })

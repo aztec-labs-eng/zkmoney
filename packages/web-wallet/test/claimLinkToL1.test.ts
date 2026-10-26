@@ -3,7 +3,7 @@
  * withdrawal: the burn pays the planned escrow, the sdk pairs its swap with the release in the same
  * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
@@ -124,6 +124,7 @@ vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError } = await import("@obsidion/front-core")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { getOperationStore } = await import("../src/features/operations/operations")
 const { reportPaylinkClaims } = await import("../src/features/paylink/paylinkClaimReport")
@@ -546,7 +547,9 @@ describe("a link's submit boundary", () => {
   beforeEach(async () => {
     localStorage.clear()
     await getWithdrawalStore().clearAll()
+    openSession(activeAccount())
   })
+  afterEach(closeSession)
 
   it.each(flows)("$name holds its hash when the node takes it", async (flow) => {
     const { key, sdk, at, result, send } = flow

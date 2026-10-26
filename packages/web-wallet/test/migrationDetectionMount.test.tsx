@@ -52,7 +52,7 @@ const notes = vi.hoisted(() => ({
   },
   bell: undefined as unknown as import("@obsidion/front-core").Notifications,
 }))
-vi.mock("../src/features/notifications/notifications", async () => {
+vi.mock("../src/platform/session", async () => {
   const core = await import("@obsidion/front-core")
   const { notificationText } = await import("../src/ui/notificationText")
   const bell = core.createNotifications(core.createMemoryKv())
@@ -93,7 +93,7 @@ vi.mock("../src/features/notifications/notifications", async () => {
   }
   bell.retract = async (id) => notes.store.remove(id)
   notes.bell = bell
-  return { getNotifications: () => bell }
+  return { useSession: () => ({ notifications: bell }) }
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()

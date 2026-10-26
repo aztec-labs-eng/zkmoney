@@ -27,7 +27,7 @@ import { getConfig } from "../../config/env"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getActiveStorageId, withSessionLock } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getActivity } from "../../platform/storage/activity"
+import { session } from "../../platform/session"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
 /** The escrows of the source's links, registered in the source chain's wallet. */
@@ -72,13 +72,13 @@ export async function markRefundedSourceLinks(o: {
     paylinkRows: () =>
       sourceLinkRows({
         ...o,
-        rows: async () => [...getActivity().rows.get()],
+        rows: async () => [...session().activity.rows.get()],
       }),
   })
   if (!refunded.length) return
   await withSessionLock(async () => {
     if (getActiveStorageId() !== o.storageId) throw new SessionChangedError()
-    const activity = getActivity()
+    const { activity } = session()
     for (const txHash of refunded) markPaylinkMigrated(txHash, activity)
   })
 }
@@ -125,5 +125,5 @@ export async function sourceLinkRows(o: {
  */
 async function browserRows(): Promise<Transaction[]> {
   const others = await webStorage.readOtherDatabases(storedActivity)
-  return [...getActivity().rows.get(), ...(others.flat() as Transaction[])]
+  return [...session().activity.rows.get(), ...(others.flat() as Transaction[])]
 }

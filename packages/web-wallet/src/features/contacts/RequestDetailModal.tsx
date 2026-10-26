@@ -14,7 +14,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
-import { findRequest } from "../../platform/storage/requests"
+import { useSession } from "../../platform/session"
 import { cancelRequestById } from "./requestActions"
 import { REMIND_TITLE, type RemindState } from "./useRemind"
 
@@ -99,6 +99,8 @@ export function RequestDetailModal({
   const [row, setRow] = useState<PaymentRequest>()
   const [step, setStep] = useState<"detail" | "confirm" | "cancelled">(initialStep)
   const [busy, setBusy] = useState(false)
+  const { requests } = useSession()
+  const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
 
   useEffect(() => {
     const found = findRequest(requestId)
