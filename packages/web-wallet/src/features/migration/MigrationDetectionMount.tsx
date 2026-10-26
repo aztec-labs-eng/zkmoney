@@ -278,6 +278,9 @@ export function MigrationDetectionMount() {
   const [errorClosed, setErrorClosed] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
   const [celebrate, setCelebrate] = useState(false)
+  // Whether the run the user started here moves no funds, fixed at its start: a funded run's
+  // sources read empty once its funds land, before Done shows.
+  const [startedUpdateOnly, setStartedUpdateOnly] = useState(false)
   const navigate = useNavigate()
   // The withdrawal opens from 1 Choose, so the upgrade's screens step aside for it.
   const withdrawing = useLocation().pathname.startsWith("/withdraw")
@@ -988,6 +991,15 @@ export function MigrationDetectionMount() {
   const registers = !!source && source.portal.toLowerCase() === current?.portal.toLowerCase()
   const followers = registers ? fundsOnly.map((r) => r.tuple) : []
   const funded = !registers || followers.length > 0
+  // The upgrade only updates the account: no old version's funds are offered, still being checked,
+  // held by a stopped run or moving in a run that goes on.
+  const oldVersion = (portal: string) => portal.toLowerCase() !== current?.portal.toLowerCase()
+  const movesNoFunds =
+    metadataFlow &&
+    fundsOnly.length === 0 &&
+    !checkingMovable &&
+    !(resumeSource && oldVersion(resumeSource.portal)) &&
+    ![...following].some(([portal, n]) => n > 0 && oldVersion(portal))
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // The user's pass only prepares, and each send is a background operation.
@@ -1439,6 +1451,7 @@ export function MigrationDetectionMount() {
     grantApproval()
     setFlowRun(metadataFlow)
     setUpdatesAccount(registers || updateFollowed)
+    setStartedUpdateOnly(movesNoFunds)
     setSignOpen(false)
     setErrorClosed(false)
     setUpgradeCount(undefined)
@@ -1700,14 +1713,17 @@ export function MigrationDetectionMount() {
     runActive && queueRecords ? queueRecords.map((record) => record?.phase) : [runPhase],
     !(flowRun ? updatesAccount : updateFollowed),
   )
+  const updateOnly = flowRun || celebrate ? startedUpdateOnly : movesNoFunds
+  const updating = updateOnly || steps[0] === "active"
   const ring =
     runActive && queueRecords
-      ? queueProgress(queueRecords, flowApprovals, steps[0] === "active")
-      : upgradeProgress(runPhase, flowApprovals, steps[0] === "active")
+      ? queueProgress(queueRecords, flowApprovals, updating)
+      : upgradeProgress(runPhase, flowApprovals, updating)
   if (celebrate) {
     return (
       <UpgradeDone
         balance={balance}
+        updateOnly={updateOnly}
         onClose={() => {
           setCelebrate(false)
           navigate("/")
@@ -1727,6 +1743,7 @@ export function MigrationDetectionMount() {
         waitReason={waitReason}
         leaving={leaving}
         sending={prepared}
+        updateOnly={updateOnly}
         onStay={() => setLeaving(false)}
         onLeave={() => {
           abandoned.current = true
@@ -1750,7 +1767,15 @@ export function MigrationDetectionMount() {
     }
     if (preparingShown || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
       return preparing()
-    return <UpgradeMoving balance={balance} ring={ring} steps={steps} waitReason={waitReason} />
+    return (
+      <UpgradeMoving
+        balance={balance}
+        ring={ring}
+        steps={steps}
+        waitReason={waitReason}
+        updateOnly={updateOnly}
+      />
+    )
   }
   if (metadataFlow && state === "running" && !runActive && !actionAsked && !residualsAsked) {
     return (
@@ -1759,6 +1784,7 @@ export function MigrationDetectionMount() {
         ring={ring}
         steps={steps}
         waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
+        updateOnly={updateOnly}
       />
     )
   }
@@ -1771,6 +1797,7 @@ export function MigrationDetectionMount() {
           : { approved: 0, total: summary?.approvals ?? 1 }
       }
       disabled={busy || figurePending || sourceFollowed || !networkReady}
+      updateOnly={updateOnly}
       onSign={() => {
         setRequested(false)
         void onMigrate()
@@ -1858,7 +1885,7 @@ export function MigrationDetectionMount() {
         waiting={networkWait}
         checking={expected}
         onUpgrade={() => setSignOpen(true)}
-        onWithdraw={() => navigate("/withdraw")}
+        onWithdraw={updateOnly ? undefined : () => navigate("/withdraw")}
         overlay={!expected && (signOpen || requested) && sign}
       />
     )

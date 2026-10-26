@@ -50,7 +50,8 @@ export function ProgressScreen({
   title: string
   body: string
   banner?: ProgressBanner
-  header: DetailRow
+  /** What the run moves; absent when it moves no funds. */
+  header?: DetailRow
   steps: Step[]
   /** The footer line. */
   footer?: string
