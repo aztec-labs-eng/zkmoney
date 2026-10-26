@@ -4071,14 +4071,47 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(upgradeButton()!.disabled).toBe(false)
     })
 
-    it("closes 2 Sign opened while it checks when the probe finds nothing to move", async () => {
+    it("keeps 2 Sign opened while it checks up through a pending registration check", async () => {
+      withTokenService()
       h.recordStale.mockResolvedValue(true)
+      let needs = (_: boolean) => {}
+      h.metadataSession.mockResolvedValue({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: {
+          needsMigration: () => new Promise<boolean>((resolve) => (needs = resolve)),
+          consentApprovals: async () => 1,
+        },
+      })
+      const answer = await reboot()
+      await act(async () => button("Upgrade now")!.click())
+
+      await act(async () => answer({ ...found, historic: [], residuals: [] }))
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(upgradeSheet()).not.toBeNull()
+      expect(upgradeButton()!.disabled).toBe(true)
+
+      await act(async () => needs(true))
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(upgradeSheet()).not.toBeNull()
+    })
+
+    it("closes 2 Sign opened while it checks when the check finds nothing to do", async () => {
+      withTokenService()
+      h.recordStale.mockResolvedValue(true)
+      h.metadataSession.mockResolvedValue({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: { needsMigration: async () => false },
+      })
+      h.railPending = false
       const answer = await reboot()
       await act(async () => button("Upgrade now")!.click())
       expect(upgradeSheet()).not.toBeNull()
 
       await act(async () => answer({ ...found, historic: [], residuals: [] }))
 
+      expect(upgradeStatus().state).toBe("none")
       expect(upgradeSheet()).toBeNull()
       expect(choose()).toBeNull()
     })

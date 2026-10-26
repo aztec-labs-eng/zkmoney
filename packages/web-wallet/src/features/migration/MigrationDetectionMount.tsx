@@ -1978,18 +1978,20 @@ export function MigrationDetectionMount() {
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
   const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
-  if ((choose || expected) && !withdrawing && !actionAsked) {
+  // 2 Sign opened while the check runs stays up until it answers.
+  const checking = expected || (signOpen && state === "checking")
+  if ((choose || checking) && !withdrawing && !actionAsked) {
     return (
       <UpgradeChoose
-        balance={expected ? (quoted ? balance : probeBalance) : balance}
+        balance={checking ? (quoted ? balance : probeBalance) : balance}
         paylinks={paylinks}
         waiting={networkWait}
-        checking={expected}
+        checking={checking}
         onUpgrade={() => setSignOpen(true)}
         onWithdraw={
           updateOnly && withdrawable.length === 0 ? undefined : () => navigate("/withdraw")
         }
-        overlay={(signOpen || (!expected && requested)) && sign}
+        overlay={(signOpen || (!checking && requested)) && sign}
       />
     )
   }
