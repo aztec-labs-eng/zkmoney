@@ -907,25 +907,34 @@ export function MigrationDetectionMount() {
   const fundsOnly = metadataFlow ? residuals.filter((r) => movableState(r) === true) : []
   // A source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some((r) => movableState(r) === undefined)
-  const scanFailed = residuals.some((r) => r.incomplete) || !!quoted?.failed
+  const probeIncomplete = residuals.some((r) => r.incomplete)
+  const scanFailed = probeIncomplete || !!quoted?.failed
   // Only a complete inventory with nothing to move or resume falls through to the registration
   // update, so an unreadable source never reads as an empty one.
   const nothingToMove =
     scanned && recordChecked && !scanFailed && !checkingMovable && !migratable && !resumeSource
-  // The registration check this inventory asks for; none when there is nothing to move.
+  // The registration check for this scan. Its answer does not depend on the quotes, so it runs
+  // alongside them; it counts only once they find nothing to move.
   const registrationAsk = useMemo(
     () =>
-      nothingToMove &&
+      scanned &&
+      recordChecked &&
+      !probeIncomplete &&
+      !resumeSource &&
       metadataFlow &&
       obsidionWallet &&
       obsidionAccount &&
       current &&
       tokenService &&
       contractService
-        ? { obsidionWallet, obsidionAccount, current, tokenService, contractService }
+        ? { obsidionWallet, obsidionAccount, current, tokenService, contractService, scanRevision }
         : undefined,
     [
-      nothingToMove,
+      scanned,
+      recordChecked,
+      probeIncomplete,
+      resumeSource,
+      scanRevision,
       metadataFlow,
       obsidionWallet,
       obsidionAccount,
@@ -935,7 +944,7 @@ export function MigrationDetectionMount() {
     ],
   )
   // The account still has to update its registration on this version. Undefined until this
-  // inventory's own check answers, so an earlier answer never stands in.
+  // scan's own check answers, so an earlier answer never stands in.
   const registrationNeeded =
     nothingToMove && metadataFlow
       ? registrationAnswer?.ask === registrationAsk
