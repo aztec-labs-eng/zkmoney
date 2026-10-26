@@ -1,13 +1,13 @@
 /**
- * Request-row actions shared by the contact chat and the activity feed, wired to the web
- * singletons. Decline signals the requester over
+ * Request-row actions shared by the contact chat and the activity feed, over the session's
+ * requests. Decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
 import { getActiveNetworkId, resolveAssetConstants } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { findRequest, getRequests } from "../../platform/storage/requests"
+import { session } from "../../platform/session"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
@@ -18,9 +18,10 @@ export async function resolveXmtpAddress(tag: string): Promise<string | null> {
 }
 
 export async function declineRequestById(id: string): Promise<boolean> {
-  const row = findRequest(id)
+  const { requests } = session()
+  const row = requests.view.get().find((r) => r.id === id)
   const declined = await declineIncomingRequest(id, {
-    store: getRequests(),
+    store: requests,
     broadcaster: getRequestBroadcaster(),
     resolveXmtpAddress,
     // The rollup address published at boot — the wire value peers compare on receive.
@@ -36,7 +37,7 @@ export async function declineRequestById(id: string): Promise<boolean> {
 }
 
 export async function cancelRequestById(id: string): Promise<boolean> {
-  const { applied } = await getRequests().cancel(id)
+  const { applied } = await session().requests.cancel(id)
   return applied
 }
 
@@ -45,7 +46,7 @@ export async function cancelRequestById(id: string): Promise<boolean> {
  * `tokenAddress` comes from the asset context.
  */
 export async function remindRequestById(id: string, tokenAddress?: string): Promise<boolean> {
-  const store = getRequests()
+  const store = session().requests
   // Demo mounts no XMTP; the reminder is acknowledged without a delivery.
   if (import.meta.env.DEV && isDemoMode()) {
     await store.markReminded(id, Date.now())

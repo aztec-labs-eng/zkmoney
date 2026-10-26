@@ -105,6 +105,9 @@ const { getOperationStore, getOperationsInProgress } = await import(
   "../src/features/operations/operations"
 )
 const { trackBackgroundProve } = await import("../src/features/provingGate")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 const account = `0x${"aa".repeat(20)}`
 const l2Address = `0x${"bb".repeat(32)}` as const

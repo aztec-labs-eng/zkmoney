@@ -3,18 +3,13 @@ import { useCallback, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   bestEffort,
-  derived,
   notificationsStamped,
   selectNotifications,
   useStore,
   type NotificationEntry,
-  type NotificationEvent,
-  type NotificationState,
   type OperationRecord,
-  type ReadonlyStore,
 } from "@obsidion/front-core"
 import { createExternalState } from "../lib/externalState"
-import { wallClock } from "../lib/clock"
 import { fmt } from "../lib/fmt"
 import { getActiveStorageId } from "../platform/storage/activeStorage"
 import { rowTimestamp } from "./format"
@@ -24,11 +19,8 @@ import copy from "./notifications.copy"
 import { notificationText } from "./notificationText"
 import { flowCopy } from "../features/operations/operationCopy"
 import { openMigrationDialog } from "../features/migration/migrationDialog"
-import {
-  getNotifications,
-  notificationRecords,
-  notificationSources,
-} from "../features/notifications/notifications"
+import type { Bell } from "../features/notifications/notifications"
+import { useSession } from "../platform/session"
 import { operationIdOf } from "../features/operations/operationEntries"
 import { openTicketClaimReview } from "../features/paylink/claimPrompt"
 import { pendingTicketRegistration } from "../features/paylink/ticketContinuation"
@@ -170,21 +162,6 @@ export interface NotificationScope {
   operation: (operationId: string) => boolean
 }
 
-interface Bell {
-  sources: ReturnType<ReturnType<typeof notificationSources>["get"]>
-  state: ReadonlyMap<string, NotificationState>
-  events: ReadonlyMap<string, NotificationEvent>
-  now: number
-}
-
-let bellStore: ReadonlyStore<Bell> | undefined
-
-const bell = () =>
-  (bellStore ??= derived(
-    [notificationSources(), notificationRecords, wallClock] as const,
-    (sources, records, now) => ({ sources, ...records, now }),
-  ))
-
 /**
  * What the bell lists: this scope's running operations, and the entries read off the records and
  * events, newest first. Actions route an operation's entry to its record.
@@ -205,35 +182,39 @@ export function useNotificationList(scope?: NotificationScope) {
     },
     [scope],
   )
-  const { running, entries, state, stamped } = useStore(bell(), select)
+  const { bell, notifications } = useSession()
+  const { running, entries, state, stamped } = useStore(bell, select)
   const loaded = useStore(operationsLoaded)
-  const dismiss = useCallback((id: string) => {
-    const operationId = operationIdOf(id)
-    if (!operationId) return void bestEffort("unknown", getNotifications().dismiss([id]))
-    void getOperationStore().dismiss(operationId).catch(console.warn)
-  }, [])
+  const dismiss = useCallback(
+    (id: string) => {
+      const operationId = operationIdOf(id)
+      if (!operationId) return void bestEffort("unknown", notifications.dismiss([id]))
+      void getOperationStore().dismiss(operationId).catch(console.warn)
+    },
+    [notifications],
+  )
   /**
    * Opening an entry: an operation's is marked read, and so are the old-version funds row and a
    * waiting upgrade's, which stay while those do. Any other is cleared.
    */
-  const opened = useCallback((entry: NotificationEntry) => {
-    const operationId = operationIdOf(entry.id)
-    if (operationId) void getOperationStore().markRead([operationId]).catch(console.warn)
-    else if (entry.target.type === "migration.residuals" || entry.target.type === "migration.run")
-      void bestEffort("unknown", getNotifications().markRead([entry.id]))
-    else if (!entry.pending) void bestEffort("unknown", getNotifications().dismiss([entry.id]))
-  }, [])
+  const opened = useCallback(
+    (entry: NotificationEntry) => {
+      const operationId = operationIdOf(entry.id)
+      if (operationId) void getOperationStore().markRead([operationId]).catch(console.warn)
+      else if (entry.target.type === "migration.residuals" || entry.target.type === "migration.run")
+        void bestEffort("unknown", notifications.markRead([entry.id]))
+      else if (!entry.pending) void bestEffort("unknown", notifications.dismiss([entry.id]))
+    },
+    [notifications],
+  )
   const markAllRead = useCallback(() => {
     const unread = scope
       ? entries.filter((e) => !e.read).map((e) => e.id)
       : [...entries.filter((e) => !e.read).map((e) => e.id), ...state.keys()]
-    void bestEffort(
-      "unknown",
-      getNotifications().markRead(unread.filter((id) => !operationIdOf(id))),
-    )
+    void bestEffort("unknown", notifications.markRead(unread.filter((id) => !operationIdOf(id))))
     const ops = unread.map(operationIdOf).filter((id) => id !== undefined)
     if (ops.length) void getOperationStore().markRead(ops).catch(console.warn)
-  }, [scope, entries, state])
+  }, [scope, entries, state, notifications])
   // Running operations and live rows stay: their work has not ended.
   const clearAll = useCallback(() => {
     for (const e of entries) if (!e.pending) dismiss(e.id)

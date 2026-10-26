@@ -170,10 +170,9 @@ const h = vi.hoisted(() => ({
   balance: { current: 0n },
 }))
 
-vi.mock("../src/platform/storage/activity", () => ({
-  getActivity: () => ({ rows: { get: () => [] } }),
+vi.mock("../src/platform/session", () => ({
+  session: () => ({ activity: { rows: { get: () => [] } }, notifications: {} }),
 }))
-vi.mock("../src/features/notifications/notifications", () => ({ getNotifications: () => ({}) }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   PendingPaylinkMigrationService: class {

@@ -9,8 +9,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { NotificationEntry, NotificationEvent } from "@obsidion/front-core"
-import { getNotifications } from "../src/features/notifications/notifications"
-import { getActivity } from "../src/platform/storage/activity"
+import { activeAccount, closeSession, openSession, session } from "../src/platform/session"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import { useMigrationDialogRequest } from "../src/features/migration/migrationDialog"
 import { NotificationsBell } from "../src/ui/NotificationsBell"
@@ -39,8 +38,8 @@ const residuals: NotificationEvent = {
 }
 
 /** Records an event as its writer would; the bell's writer stamps it. */
-const report = (event: NotificationEvent) => act(async () => getNotifications().record(event))
-const state = (id: string) => getNotifications().state.get().get(id)
+const report = (event: NotificationEvent) => act(async () => session().notifications.record(event))
+const state = (id: string) => session().notifications.state.get().get(id)
 const rows = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLButtonElement>(".ww-notifications__row"),
 ]
@@ -53,14 +52,13 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
+  openSession(activeAccount())
 })
 
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  const notifications = getNotifications()
-  for (const id of [...notifications.state.get().keys(), ...notifications.events.get().keys()])
-    notifications.retract(id)
+  closeSession()
 })
 
 const panel = (scope?: Parameters<typeof NotificationsPanel>[0]["scope"]) =>
@@ -106,7 +104,7 @@ describe("NotificationsPanel", () => {
     expect(requests).toBe(before + 1)
     expect(state(residuals.id)).toMatchObject({ readAt: expect.any(Number) })
     expect(state(residuals.id)?.dismissedAt).toBeUndefined()
-    await act(async () => getNotifications().dismiss([residuals.id]))
+    await act(async () => session().notifications.dismiss([residuals.id]))
     expect(rows(container)).toHaveLength(0)
   })
 
@@ -139,7 +137,7 @@ describe("the bell", () => {
     expect(toast()).toBeNull()
     await report(contact("0xnew"))
     expect(toast()).not.toBeNull()
-    await act(async () => getNotifications().dismiss(["contact:added:0xnew"]))
+    await act(async () => session().notifications.dismiss(["contact:added:0xnew"]))
     expect(toast()).toBeNull()
   })
 })
@@ -179,7 +177,7 @@ describe("the bell over records", () => {
   it("never toasts an entry its records listed before it mounted, though its stamp lands later", async () => {
     const scan = (txHash: string, action: "send" | "receive") =>
       act(async () => {
-        getActivity().upsertScanned({
+        session().activity.upsertScanned({
           action,
           txHash,
           from: "alice",
@@ -199,7 +197,6 @@ describe("the bell over records", () => {
         })
         await walletStorage.flush()
       })
-    getNotifications()
     testWalletDbs().onApply = (_version, ops) => {
       if (ops.some(([key]) => key.includes("/notificationState/"))) throw new Error("disk full")
     }

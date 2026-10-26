@@ -136,11 +136,9 @@ export function replacedRegistrations(): PendingRegistrationRecord[] {
   return decodeReplaced(walletStorage.getItem(REPLACED_KEY))
 }
 
-let replaced: ReadonlyStore<Sourced<PendingRegistrationRecord[]>> | undefined
-
 /** The replaced registrations, read again on every write. */
 export function replacedRegistrationRecords(): ReadonlyStore<Sourced<PendingRegistrationRecord[]>> {
-  return (replaced ??= legacyStore(
+  return legacyStore(
     {
       read: replacedRegistrations,
       subscribe: (onChange) =>
@@ -149,7 +147,7 @@ export function replacedRegistrationRecords(): ReadonlyStore<Sourced<PendingRegi
         }),
     },
     [],
-  ))
+  )
 }
 
 /**

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { createClock } from "../../src/engine/clock"
 import type { SipaProcessingSource } from "../../src/core/services/bridge/BridgeActivityFeed"
 import { processingStates, legacyRecords } from "../../src/engine/recordSource"
-import { memoryStore, switched } from "../../src/engine/store"
+import { memoryStore } from "../../src/engine/store"
 
 afterEach(() => vi.useRealTimers())
 
@@ -18,21 +18,6 @@ describe("createClock", () => {
     vi.advanceTimersByTime(5_000)
     expect(seen).toEqual([2_000, 3_000])
     expect(clock.get()).toBe(8_000)
-  })
-})
-
-describe("switched", () => {
-  it("follows the store its source names", () => {
-    const a = memoryStore(1)
-    const b = memoryStore(2)
-    const current = memoryStore(a.readonly)
-    const value = switched(current.readonly, (store) => store)
-    const seen: number[] = []
-    value.subscribe(() => seen.push(value.get()))
-    current.set(b.readonly)
-    a.set(10)
-    b.set(20)
-    expect(seen).toEqual([2, 20])
   })
 })
 
@@ -58,15 +43,8 @@ describe("processingStates", () => {
   const deposits = () =>
     memoryStore({ records: [{ sipaAddress: "0xAA" }] as never[], hydrated: true })
 
-  it("uses a source that appears while watched", () => {
-    const source = memoryStore<SipaProcessingSource | undefined>(undefined)
-    const states = processingStates(deposits().readonly, source.readonly)
-    const seen: number[] = []
-    states.subscribe(() => seen.push(states.get().size))
-    expect(states.get().size).toBe(0)
-    source.set({ stateFor: () => waiting as never, subscribe: () => () => {} })
-    expect(states.get().get("0xaa")).toBe(waiting)
-    expect(seen).toEqual([1])
+  it("lists nothing without an observer", () => {
+    expect(processingStates(deposits().readonly, undefined).get().size).toBe(0)
   })
 
   it("reads the source again on each change it signals, and stops listening once unwatched", () => {
@@ -76,7 +54,7 @@ describe("processingStates", () => {
       stateFor: () => state as never,
       subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
     }
-    const states = processingStates(deposits().readonly, memoryStore(observer).readonly)
+    const states = processingStates(deposits().readonly, observer)
     state = waiting
     const off = states.subscribe(() => {})
     expect(states.get().get("0xaa")).toBe(waiting)

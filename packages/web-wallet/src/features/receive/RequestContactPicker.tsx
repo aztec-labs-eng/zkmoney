@@ -3,7 +3,7 @@ import { normalizeTag, useContactsDirectory, useStore } from "@obsidion/front-co
 import { ContactRow, TextField, avatarColors } from "@obsidion/web-ds"
 import { filterContacts } from "../contacts/contactsView"
 import { recentPeople } from "../contacts/recentPeople"
-import { contactActivity } from "../../ui/activity/feedSources"
+import { useSession } from "../../platform/session"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 
 const RECENT_COUNT = 4
@@ -21,7 +21,7 @@ export function RequestContactPicker({
   onRequest: (tag: string) => void
 }) {
   const { contacts } = useContactsDirectory()
-  const sources = useStore(contactActivity())
+  const sources = useStore(useSession().contactActivity)
   const [query, setQuery] = useState("")
   const ownTag = loadWalletIdentity()?.handle
 

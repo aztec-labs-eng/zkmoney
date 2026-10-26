@@ -57,6 +57,7 @@ export const BOOT_ORDER = {
   messaging: "notes",
   /** The resolver payment watcher: L1 polls and address derivation, no PXE work. */
   resolverPayments: "notes",
+  oldVersionWithdrawals: "notes",
   withdrawalRescan: "restore",
   paylinkRescan: "settled",
   migrationProbe: "notes",

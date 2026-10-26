@@ -1,19 +1,15 @@
 /**
  * The record of each "Withdraw to Ethereum" run from old versions. Activity and the bell show it,
  * pending until the old portals ran every refund or L2 dropped its broadcast. A closed tab resumes
- * the check wherever Activity renders.
+ * the check in the wallet runtime.
  */
-import { useEffect, useMemo } from "react"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 import {
   OldVersionWithdrawalStorage,
-  useAztecContext,
-  useCachedRecords,
   type BroadcastTxState,
   type OldVersionWithdrawal,
 } from "@obsidion/front-core"
-import { broadcastState } from "../broadcasts/broadcastState"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -100,32 +96,4 @@ export async function settleOldVersionWithdrawal(
     }
   })
   return next
-}
-
-const POLL_MS = 15_000
-
-/** The records, newest first. While one is sending, it checks L1 for its refunds. */
-export function useOldVersionWithdrawals() {
-  const { records, hydrated } = useCachedRecords(useMemo(getOldVersionWithdrawalStore, []))
-  const { obsidionWallet } = useAztecContext()
-  const sending = records
-    .filter((r) => r.phase === "sending")
-    .map((r) => r.id)
-    .join(",")
-  useEffect(() => {
-    if (!sending) return
-    const check = () =>
-      sending
-        .split(",")
-        .forEach((id) =>
-          settleOldVersionWithdrawal(
-            id,
-            obsidionWallet ? (hash) => broadcastState(obsidionWallet, hash) : undefined,
-          ).catch((e) => console.warn("[withdraw] old-version refund check failed", e)),
-        )
-    check()
-    const timer = setInterval(check, POLL_MS)
-    return () => clearInterval(timer)
-  }, [sending, obsidionWallet])
-  return { records, hydrated }
 }
