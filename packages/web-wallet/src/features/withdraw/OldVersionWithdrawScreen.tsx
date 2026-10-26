@@ -36,7 +36,7 @@ import {
   type FrozenFunds,
   type FrozenSourceFunds,
 } from "./frozenExitParts"
-import { frozenExitSummary, runFrozenExit } from "./frozenExitRun"
+import { frozenExitSummary, runFrozenExit, type FrozenExitRead } from "./frozenExitRun"
 import { reviewCopy, withdrawDoneCopy, withdrawingCopy } from "../cutover/cutoverCopy"
 import { useNetworkReady } from "../cutover/networkReady"
 import { notifyIfArmed } from "../cutover/notify"
@@ -53,39 +53,38 @@ const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({
   waiting: a.waiting + b.waiting,
 })
 
-/** What every source refunds now and what waits, Main and Savings apart. */
+type SourceRead = { ws: WithdrawableSource; read: FrozenExitRead; symbol: string }
+
+/** Each source's candidates, read once to its tip: every figure on the screen comes from them. */
 async function scanSources(sources: readonly WithdrawableSource[]) {
-  const read = (ws: WithdrawableSource) =>
-    openOldVersionExit(ws).then(async (exit) => ({
-      ...(await frozenExitSummary(exit.runtime)),
-      symbol: exit.symbol,
-    }))
+  const read = async (ws: WithdrawableSource): Promise<SourceRead> => {
+    const exit = await openOldVersionExit(ws)
+    return { ws, read: await exit.runtime.candidates({ fresh: true }), symbol: exit.symbol }
+  }
   const [main, savings] = await Promise.all([
     Promise.all(sources.filter((s) => !s.savings).map(read)),
     Promise.allSettled(sources.filter((s) => s.savings).map(read)),
   ])
   const savingsRead = savings.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))
-  const total = main.reduce(add, NONE)
+  const sum = (reads: SourceRead[]) => reads.map((r) => frozenExitSummary(r.read)).reduce(add, NONE)
+  const total = sum(main)
   // This version keeps no record of the old version's links, so the refund's count stands.
   const funds: FrozenFunds = { main: total, openLinks: total.links }
-  if (savingsRead.length) funds.savings = savingsRead.reduce(add, NONE)
+  if (savingsRead.length) funds.savings = sum(savingsRead)
   if (savingsRead.length < savings.length) funds.savingsFailed = true
-  return { funds, savingsSymbol: savingsRead[0]?.symbol ?? "sUSDS" }
+  return {
+    funds,
+    savingsSymbol: savingsRead[0]?.symbol ?? "sUSDS",
+    reads: [...main, ...savingsRead],
+  }
 }
 
 /** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
-async function refundGasUsd(sources: readonly WithdrawableSource[]) {
+async function refundGasUsd(reads: readonly SourceRead[]) {
   const config = getConfig()
   const subsidy = (await getOxideTuple(config)).withdrawalSubsidy
   if (!subsidy) return undefined
-  // One unread source would make a total that leaves out its refunds, so any failure drops the figure.
-  const plans = await Promise.all(
-    sources.map(async (ws) => {
-      const { runtime } = await openOldVersionExit(ws)
-      return planFrozenSelfRefunds(await runtime.candidates({})).map((batch) => batch.kind)
-    }),
-  )
-  const kinds = plans.flat()
+  const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))
   if (!kinds.length) return undefined
   return (await estimateFrozenSelfRefundCost(l1PublicClient(config), subsidy as Address, kinds)).usd
 }
@@ -133,28 +132,38 @@ export function OldVersionWithdrawScreen() {
     let live = true
     setScanned(undefined)
     setFailed(false)
+    // A quote from before the last run must not price the next one.
+    setQuote(undefined)
+    setFeeFailed(false)
+    setGasUsd(undefined)
     scanSources(opened.current)
-      .then((next) => live && setScanned(next))
+      .then(({ reads, ...next }) => {
+        if (!live) return
+        setScanned(next)
+        // Both routes refund every source, so an unread one leaves neither priced.
+        if (next.funds.savingsFailed) return setFeeFailed(true)
+        zk.fee(reads)
+          .then((q) => live && setQuote(q))
+          .catch((e) => {
+            if (!live) return
+            setFeeFailed(true)
+            showReportableError(e, "withdraw:zk-money-fee")
+          })
+        // The estimate is optional: without it the screens name the gas without a figure.
+        refundGasUsd(reads)
+          .then((usd) => live && setGasUsd(usd))
+          .catch((e) => console.warn("withdraw: gas estimate failed", e))
+      })
       .catch((e) => {
         if (!live) return
         setFailed(true)
+        setFeeFailed(true)
         showReportableError(e, "withdraw:old-version-scan")
       })
     return () => {
       live = false
     }
-  }, [scan])
-  // The estimate is optional: without it the screens name the gas without a figure.
-  useEffect(() => {
-    let live = true
-    setGasUsd(undefined)
-    refundGasUsd(opened.current)
-      .then((usd) => live && setGasUsd(usd))
-      .catch((e) => console.warn("withdraw: gas estimate failed", e))
-    return () => {
-      live = false
-    }
-  }, [scan])
+  }, [zk, scan])
   // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
   useEffect(() => {
     if (!funds || done) return
@@ -174,23 +183,6 @@ export function OldVersionWithdrawScreen() {
   useEffect(() => {
     if (done || zkDone) return noteOldVersionWithdrawn
   }, [done, zkDone])
-  useEffect(() => {
-    let live = true
-    // A quote from before the last run must not price the next one.
-    setQuote(undefined)
-    setFeeFailed(false)
-    zk.fee(opened.current)
-      .then((next) => live && setQuote(next))
-      .catch((e) => {
-        if (!live) return
-        setFeeFailed(true)
-        showReportableError(e, "withdraw:zk-money-fee")
-      })
-    return () => {
-      live = false
-    }
-  }, [zk, scan])
-
   // The desktop helper page picks its account after the refund is proven, so the user names it and
   // the helper refuses any other payer.
   const typedAddress = (zkRoute ? typed : destination).trim()
