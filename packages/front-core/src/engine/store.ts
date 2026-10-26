@@ -86,6 +86,32 @@ export function memoryStore<T>(initial: T): Store<T> {
   return { ...readonly, set, update: (change) => set(change(value)), readonly }
 }
 
+/** The value of whichever store `current` names now, following it when `current` changes. */
+export function switched<S, T>(
+  current: ReadonlyStore<S>,
+  pick: (source: S) => ReadonlyStore<T>,
+): ReadonlyStore<T> {
+  return {
+    get: () => pick(current.get()).get(),
+    subscribe(listener) {
+      let inner = pick(current.get())
+      let off = inner.subscribe(listener)
+      const offCurrent = current.subscribe(() => {
+        const next = pick(current.get())
+        if (next === inner) return
+        off()
+        inner = next
+        off = inner.subscribe(listener)
+        listener()
+      })
+      return () => {
+        offCurrent()
+        off()
+      }
+    },
+  }
+}
+
 type Values<S extends readonly ReadonlyStore<unknown>[]> = {
   [K in keyof S]: S[K] extends ReadonlyStore<infer V> ? V : never
 }
@@ -125,11 +151,13 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
   return {
     get,
     subscribe(listener) {
-      if (listeners.size === 0) {
+      const first = listeners.size === 0
+      // Listening first: a source that catches up as it is subscribed reaches this listener.
+      listeners.add(listener)
+      if (first) {
         notified = get()
         detach = sources.map((source) => source.subscribe(onSource))
       }
-      listeners.add(listener)
       return () => {
         if (!listeners.delete(listener) || listeners.size > 0) return
         for (const off of detach) off()

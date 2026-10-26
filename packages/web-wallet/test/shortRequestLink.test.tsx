@@ -17,7 +17,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ obsidionWallet: wallet }),
   useAccountContext: () => ({ obsidionAccount: account }),
   useContractServiceContext: () => ({ contractService: {} }),
-  RequestStorage: { get: () => ({ setShortLink: h.setShortLink }) },
+}))
+vi.mock("../src/platform/storage/requests", () => ({
+  getRequests: () => ({ setShortLink: h.setShortLink }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),

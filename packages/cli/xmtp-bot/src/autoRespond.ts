@@ -5,7 +5,6 @@
  */
 
 import type { IncomingRequestInput } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
-import type { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
 import type { AztecWallet } from "./aztec.ts"
 import type { NodeXmtpClient } from "./pipeline/nodeXmtpClient.ts"
 import type { InboxPipeline } from "./pipeline/mount.ts"
@@ -18,7 +17,6 @@ export interface AutoRespondOptions {
   xmtp: NodeXmtpClient
   pipeline: InboxPipeline
   storage: FileStorageAdapter
-  requests: RequestStorage
   /** The bot's own tag label (wire senderTag on the fulfillment transfer message). */
   tag: string
   networkId: string
@@ -97,12 +95,12 @@ export async function handleIncomingRequest(
   // formatUnits keeps 1e18-scale values exact where float math would drift.
   const { formatUnits } = await import("viem")
   const human = formatUnits(amount, opts.wallet.tokenDecimals)
+  // The send's meta carries the request id, which is what reads the request as paid.
   const { txHash } = await opts.wallet.transferToTag({
     recipientL2Address: resolution.l2Address,
     amount: human,
     requestId: input.requestId,
   })
-  await opts.requests.applyStatus(input.requestId, "fulfilled", txHash)
 
   log.raw({
     kind: "request-paid",

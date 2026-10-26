@@ -53,10 +53,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
       const [balance, contacts, pending] = await Promise.all([
         wallet.getBalance(),
         pipeline.contacts.getEntries().then((e) => e.length),
-        pipeline.requests
-          .list()
-          .then((rows) => rows.filter((r) => r.status === "pending").length)
-          .catch(() => 0),
+        pipeline.requests.view.get().filter((r) => r.status === "pending").length,
       ])
       log.raw({ kind: "status", event, balance: balance.toString(), contacts, pendingRequests: pending })
     } catch (err) {
@@ -83,7 +80,6 @@ export async function runListen(opts: ListenOptions): Promise<void> {
             xmtp,
             pipeline,
             storage,
-            requests: pipeline.requests,
             tag: identity.persisted.tag,
             networkId,
             autoPayMax,
