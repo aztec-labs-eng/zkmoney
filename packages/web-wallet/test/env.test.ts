@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Network } from "@obsidion/sdk"
-import { DEFAULT_FPC_REFUEL_THRESHOLD, MAINNET_CLAIM_FPC_FLOAT } from "@obsidion/core/constants"
+import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getConfig, loadConfig } from "../src/config/env"
 
@@ -112,9 +112,13 @@ describe("loadConfig", () => {
       VITE_PREDICATE_CHAIN: "ethereum-mainnet",
     }
 
-    it("refuels below the mainnet float on mainnet, and the default elsewhere", () => {
-      expect(loadConfig(screenedMainnet).fpcRefuelThreshold).toBe(MAINNET_CLAIM_FPC_FLOAT)
-      expect(loadConfig(testnetEnv).fpcRefuelThreshold).toBe(DEFAULT_FPC_REFUEL_THRESHOLD)
+    it("refuels below the network's ClaimFPC refuel threshold", () => {
+      expect(loadConfig(screenedMainnet).fpcRefuelThreshold).toBe(
+        CLAIM_FPC_FUNDING[Network.MAINNET].refuelBelow,
+      )
+      expect(loadConfig(testnetEnv).fpcRefuelThreshold).toBe(
+        CLAIM_FPC_FUNDING[Network.TESTNET].refuelBelow,
+      )
     })
 
     it("honors an explicit threshold in whole FJ", () => {

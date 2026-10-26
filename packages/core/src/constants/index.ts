@@ -418,12 +418,15 @@ export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META
 export const MAX_TX_LIFETIME_MS = 86_400 * 1000
 export const CLOCK_SKEW_MARGIN_MS = 30_000
 
-/** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
- * its own L2 ops. Matches the contract deploy's minimum funding threshold. */
-export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
-
-/** Mainnet ClaimFPC float: the deploy seeds this much, and wallets refuel whenever the balance is below it. */
-export const MAINNET_CLAIM_FPC_FLOAT = 1000n * 10n ** 18n
+/** ClaimFPC fee juice per network (wei). The deploy bridges `initial` into a ClaimFPC below
+ * `refuelBelow`; after that, wallets top it up with a skim `refuel` tx whenever it is below
+ * `refuelBelow`. Testnet's is small so the refuel race runs on staging; sandbox has no skim pool, so
+ * its e2e suites spend the initial balance. */
+export const CLAIM_FPC_FUNDING: Record<Network, { initial: bigint; refuelBelow: bigint }> = {
+  [Network.SANDBOX]: { initial: 1000n * 10n ** 18n, refuelBelow: 100n * 10n ** 18n },
+  [Network.TESTNET]: { initial: 100n * 10n ** 18n, refuelBelow: 100n * 10n ** 18n },
+  [Network.MAINNET]: { initial: 5000n * 10n ** 18n, refuelBelow: 1500n * 10n ** 18n },
+}
 
 /** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
  * SSM (`deploy/CLAIM_FPC_PASSWORD`). */

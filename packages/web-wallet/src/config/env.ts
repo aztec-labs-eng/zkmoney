@@ -22,9 +22,8 @@ import {
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import {
-  DEFAULT_FPC_REFUEL_THRESHOLD,
+  CLAIM_FPC_FUNDING,
   l1ChainIdForNetwork,
-  MAINNET_CLAIM_FPC_FLOAT,
   PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
@@ -313,9 +312,7 @@ export function loadConfig(
     // Whole fee-juice units (1 FJ = 1e18 wei).
     fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
       ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n
-      : network === Network.MAINNET
-      ? MAINNET_CLAIM_FPC_FLOAT
-      : DEFAULT_FPC_REFUEL_THRESHOLD,
+      : CLAIM_FPC_FUNDING[network].refuelBelow,
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
