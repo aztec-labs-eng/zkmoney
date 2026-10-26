@@ -487,6 +487,23 @@ describe("Add contact for an unknown sender", () => {
     expect(deleteButton()).not.toBeNull()
   })
 
+  it("does not let a late nickname save change the person opened next", async () => {
+    const write = deferred<void>()
+    m.addEntry.mockReturnValue(write.promise)
+    await goTo(STRANGER.address)
+    await clickAdd()
+    await typeName("Landlord")
+    await act(async () => button("Add").click())
+    expect(button("Adding…")).toBeDefined()
+    await goTo("bob")
+    expect(title()).toBe("@bob")
+
+    await act(async () => write.resolve())
+    expect(title()).toBe("@bob")
+    expect(unsavedStrip()).not.toBeNull()
+    expect(container.textContent).not.toContain("Adding…")
+  })
+
   it("refuses an address as the name", async () => {
     await goTo(STRANGER.address)
     await clickAdd()

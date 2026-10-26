@@ -162,6 +162,8 @@ export function ContactDetailScreen() {
     setAdding(false)
     setAddError("")
     setRenaming(false)
+    setSavingAlias(false)
+    setRenameError("")
     setConfirmingDelete(false)
     setRequestDraft(undefined)
     ;(async () => {
@@ -295,6 +297,8 @@ export function ContactDetailScreen() {
 
   const saveRename = async () => {
     if (!entry || savingAlias) return
+    const visit = routeVisit.current
+    const sameVisit = () => routeVisit.current === visit
     setSavingAlias(true)
     setRenameError("")
     try {
@@ -305,6 +309,7 @@ export function ContactDetailScreen() {
           address: entry.address,
           name: alias,
         })
+        if (!sameVisit()) return
         setEntry(updated)
       } else {
         // A 0x… name reads as a messaging address saved before the tag resolved, so it would
@@ -319,23 +324,22 @@ export function ContactDetailScreen() {
         }
         // Blank goes back to the tag, which is what every zk.money contact saves under.
         const renamed = { ...entry, name: alias.trim() || entry.tag! }
-        if (saved) {
-          await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
-        } else {
-          await ContactStorage.get().addEntry(renamed)
-          setSaved(true)
-        }
+        if (saved) await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
+        else await ContactStorage.get().addEntry(renamed)
+        if (!sameVisit()) return
+        setSaved(true)
         setEntry(renamed)
       }
       setRenaming(false)
     } catch (e) {
+      if (!sameVisit()) return
       if (e instanceof Error && e.message === "Duplicate entry - name") {
         setRenameError("Another contact already has this name.")
       } else {
         showReportableError(e, saved ? "contact:rename" : "contact:add")
       }
     } finally {
-      setSavingAlias(false)
+      if (sameVisit()) setSavingAlias(false)
     }
   }
 
