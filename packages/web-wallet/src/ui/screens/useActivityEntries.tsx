@@ -166,6 +166,7 @@ import {
   linkFragmentOf,
   sipaDepositIntentRow,
   txNoteFor,
+  withNicknames,
   type ActivityRowView,
   type SipaDepositIntentRow,
 } from "./activityView"
@@ -898,9 +899,9 @@ export function useActivityEntries(): ActivityEntriesState {
   const refunds = useSyncExternalStore(onRefundInFlightChanged, refundInFlightVersion)
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
-    return buildActivityRows(visible, directory, chainNow)
+    return buildActivityRows(visible, withNicknames(directory), chainNow)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-  }, [transactions, requests, directory.contacts, chainNow, refunds])
+  }, [transactions, requests, directory.contacts, directory.nicknames, chainNow, refunds])
   useEffect(() => {
     if (!openTxHash && !openPaylink) return
     const row = rows.find((r) =>

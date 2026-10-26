@@ -9,6 +9,7 @@ import {
   getActiveNetworkId,
   globalEventEmitter,
   contactRowFromEntry,
+  isNicknameContactEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
   updateSavedL1WalletContact,
@@ -52,7 +53,12 @@ import { ChatBubble } from "./ChatBubble"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
-import { buildActivityRows, txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
+import {
+  buildActivityRows,
+  txNoteFor,
+  withNicknames,
+  type ActivityRowView,
+} from "../../ui/screens/activityView"
 import {
   buildContactChat,
   chatMessageSource,
@@ -80,7 +86,7 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
  *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
  *  that is not saved opens here too, with Add contact in place of delete, and so does an unknown
- *  sender's address, with its history only. */
+ *  sender's address. Add contact saves an unknown sender under a name the user gives it. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
   const guard = useActionGuard()
@@ -242,6 +248,12 @@ export function ContactDetailScreen() {
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return
+    if (!entry.tag) {
+      setRenameError("")
+      setAlias("")
+      setRenaming(true)
+      return
+    }
     const visit = routeVisit.current
     const sameVisit = () => routeVisit.current === visit
     setAdding(true)
@@ -274,7 +286,7 @@ export function ContactDetailScreen() {
   const startRename = () => {
     if (!entry || !saved) return
     const isL1 = entry.addressKind === "ethereum-l1"
-    if (!isL1 && !entry.tag) return
+    if (!isL1 && !entry.tag && !isNicknameContactEntry(entry)) return
     setConfirmingDelete(false)
     setRenameError("")
     setAlias(isL1 ? l1AliasDraft(entry) : l2ContactLabel(entry) ?? "")
@@ -301,9 +313,18 @@ export function ContactDetailScreen() {
           setRenameError("Use a name, not an address.")
           return
         }
+        if (!entry.tag && !alias.trim()) {
+          setRenameError("Enter a name.")
+          return
+        }
         // Blank goes back to the tag, which is what every zk.money contact saves under.
         const renamed = { ...entry, name: alias.trim() || entry.tag! }
-        await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
+        if (saved) {
+          await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
+        } else {
+          await ContactStorage.get().addEntry(renamed)
+          setSaved(true)
+        }
         setEntry(renamed)
       }
       setRenaming(false)
@@ -311,7 +332,7 @@ export function ContactDetailScreen() {
       if (e instanceof Error && e.message === "Duplicate entry - name") {
         setRenameError("Another contact already has this name.")
       } else {
-        showReportableError(e, "contact:rename")
+        showReportableError(e, saved ? "contact:rename" : "contact:add")
       }
     } finally {
       setSavingAlias(false)
@@ -402,7 +423,7 @@ export function ContactDetailScreen() {
     if (source.kind === "withdrawal")
       return setWithdrawalDetail({ record: source.record, amount: m.amount })
     if (!entry) return
-    const row = buildActivityRows([source.transaction], directory)[0]
+    const row = buildActivityRows([source.transaction], withNicknames(directory))[0]
     if (!row) return
     setTxDetail({
       row: {
@@ -470,9 +491,10 @@ export function ContactDetailScreen() {
   const isL1 = entry.addressKind === "ethereum-l1"
   const handle = entry.tag ?? entry.name
   const header = isL1 ? l1ContactHeader(entry) : l2ContactHeader(entry)
-  const avatarKey = isL1 ? header.title : handle
+  const nickname = isNicknameContactEntry(entry)
+  const avatarKey = isL1 ? header.title : nickname ? entry.address : handle
   const avatarName = isL1 ? header.title : l2ContactLabel(entry) ?? handle
-  const renamable = saved && (isL1 || Boolean(entry.tag))
+  const renamable = saved && (isL1 || Boolean(entry.tag) || nickname)
   const ownHandle = loadWalletIdentity()?.handle ?? "me"
   // Payment rails need a completed handshake (payable L2 address) and a tag registered on the
   // current zk.money. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
@@ -532,11 +554,11 @@ export function ContactDetailScreen() {
       {!saved && (
         <div className="ww-chat__unsaved">
           <span>Not in your contacts</span>
-          {!notUpgraded && entry.tag && (
+          {!notUpgraded && (
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__unsaved-add"
-              disabled={adding}
+              disabled={adding || renaming}
               onClick={() => void addToContacts()}
             >
               {adding ? "Adding…" : "Add contact"}
@@ -578,7 +600,8 @@ export function ContactDetailScreen() {
               )}
               <ChatBubble
                 message={m}
-                leftName={avatarKey}
+                leftName={nickname ? avatarName : avatarKey}
+                leftColorKey={avatarKey}
                 rightName={ownHandle}
                 actions={requestActions(m)}
                 onOpen={() => openMessage(m)}
@@ -736,7 +759,9 @@ export function ContactDetailScreen() {
 
         {renaming && (
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, marginBottom: 12 }}>Rename contact</div>
+            <div style={{ fontWeight: 700, marginBottom: 12 }}>
+              {saved ? "Rename contact" : "Add contact"}
+            </div>
             <TextField
               label="Name"
               placeholder="Contact name"
@@ -748,7 +773,9 @@ export function ContactDetailScreen() {
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
               {isL1
                 ? "Leave blank to show the address instead."
-                : `Leave blank to show @${handle} instead.`}
+                : entry.tag
+                ? `Leave blank to show @${handle} instead.`
+                : "Only you see this name."}
             </div>
             {renameError && (
               <p role="alert" className="ww-chat__unsaved-error">
@@ -765,7 +792,7 @@ export function ContactDetailScreen() {
                 Cancel
               </button>
               <PrimaryGradientButton
-                title={savingAlias ? "Saving…" : "Save"}
+                title={saved ? (savingAlias ? "Saving…" : "Save") : savingAlias ? "Adding…" : "Add"}
                 style={{ flex: 1 }}
                 isDisabled={savingAlias}
                 onClick={() => void saveRename()}

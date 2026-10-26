@@ -262,7 +262,7 @@ export function TxDetailModal({
           ) : (
             <GradientInitialAvatar
               name={avatarName}
-              colors={avatarColors(row.contact?.id ?? avatarName)}
+              colors={avatarColors(row.contact?.id ?? row.counterpartyAddress ?? avatarName)}
               size={52}
             />
           )

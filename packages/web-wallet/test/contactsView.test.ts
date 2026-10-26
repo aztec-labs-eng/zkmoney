@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Contact, ContactRow, InlineResolveResult } from "@obsidion/front-core"
 import {
   addressKindLabel,
+  contactDisplayName,
   filterContacts,
   findContactEntry,
   freshResolutionConfirms,
@@ -179,6 +180,12 @@ describe("renamed zk.money contacts", () => {
       title: "Harry B",
       subtitle: "@harry.zk.money",
     })
+  })
+
+  it("names a nickname contact by its name", () => {
+    expect(contactDisplayName({ name: "Landlord", tag: "", addressKind: "aztec-l2" })).toBe(
+      "Landlord",
+    )
   })
 
   it("heads a contact with no tag by its name over its address", () => {

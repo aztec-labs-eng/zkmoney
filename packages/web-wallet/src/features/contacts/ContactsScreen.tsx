@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   recentContacts,
+  truncateMiddle,
   useContactsDirectory,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
@@ -45,7 +46,8 @@ function ContactGroup({ label, contacts, phone, notUpgraded }: {
             tag={c.tag}
             name={c.name}
             isL1={c.addressKind === "ethereum-l1"}
-            colors={avatarColors(c.tag)}
+            address={c.tag ? undefined : truncateMiddle(c.address, 15)}
+            colors={avatarColors(c.tag || c.id)}
             avatarStyle={phone ? { fontSize: 28, fontWeight: 500 } : undefined}
             trailing={
               notUpgraded.has(c.tag.toLowerCase()) ? (
@@ -69,14 +71,15 @@ function ContactGroup({ label, contacts, phone, notUpgraded }: {
  *  sends the cursor there. */
 export function ContactsScreen() {
   const navigate = useNavigate()
-  const { contacts } = useContactsDirectory()
+  const { contacts: payable, nicknames } = useContactsDirectory()
+  const contacts = useMemo(() => [...payable, ...nicknames], [payable, nicknames])
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
   const back = useBack(REQUESTS_PATH)
   const sources = useContactActivity(phone)
-  const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
+  const recent = useMemo(() => recentContacts(payable, sources), [payable, sources])
   const notUpgraded = useNotUpgradedTags(
-    useMemo(() => contacts.filter((c) => c.addressKind === "aztec-l2").map((c) => c.tag), [contacts]),
+    useMemo(() => payable.filter((c) => c.addressKind === "aztec-l2").map((c) => c.tag), [payable]),
   )
 
   return (

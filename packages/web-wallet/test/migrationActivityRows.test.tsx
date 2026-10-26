@@ -28,7 +28,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({}),
   useAssetContext: () => ({}),
-  useContactsDirectory: () => ({ contacts: [] }),
+  useContactsDirectory: () => ({ contacts: [], nicknames: [] }),
   useSyncCatchingUp: () => false,
   RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
 }))

@@ -6,6 +6,7 @@ import { isZeroAddress, shortenAddressSm } from "../utils"
 export interface ContactRow {
   id: string
   name: string
+  /** Empty for a nickname contact (`isNicknameContactEntry`). */
   tag: string
   address: string
   addressKind: "aztec-l2" | "ethereum-l1"
@@ -30,18 +31,31 @@ export function isPaymentContactEntry(entry: Contact): boolean {
   return addressKind === "ethereum-l1" || (addressKind === "aztec-l2" && !!entry.tag)
 }
 
+/** An L2 sender the user saved by address under a name of their own. Sends and requests need a tag,
+ *  so it is not a payment contact. A tagless row named by a 0x messaging address is a handshake
+ *  that has not resolved yet. */
+export function isNicknameContactEntry(entry: Contact): boolean {
+  return (
+    (entry.addressKind ?? "aztec-l2") === "aztec-l2" &&
+    !entry.tag &&
+    !!entry.address &&
+    !isZeroAddress(entry.address) &&
+    !/^0x[0-9a-f]+$/i.test(entry.name.trim())
+  )
+}
+
 export function contactRowFromEntry(entry: Contact): ContactRow {
   const isL1 = (entry.addressKind ?? "aztec-l2") === "ethereum-l1"
-  // The payment directory only carries L1 wallets and tagged L2 contacts (see
-  // `isPaymentContactEntry`, which gates this map). Pending handshake rows are
-  // filtered out upstream, so a non-L1 entry here is always a routable L2
-  // contact — collapse the kind accordingly.
+  // Callers map only payment and nickname contacts. Pending handshake rows are
+  // filtered out upstream, so a non-L1 entry here is always an L2 address —
+  // collapse the kind accordingly. A nickname contact has no tag and is keyed
+  // by its address.
   const addressKind: "aztec-l2" | "ethereum-l1" = isL1 ? "ethereum-l1" : "aztec-l2"
-  const tag = isL1 ? shortenAddressSm(entry.address) : entry.tag!
+  const tag = isL1 ? shortenAddressSm(entry.address) : entry.tag ?? ""
   const provider = entry.l1Wallet?.provider ?? "unknown"
 
   return {
-    id: isL1 ? `l1:${provider}:${entry.address.toLowerCase()}` : entry.tag!,
+    id: isL1 ? `l1:${provider}:${entry.address.toLowerCase()}` : entry.tag ?? entry.address,
     name: entry.name,
     tag,
     address: entry.address,
@@ -61,6 +75,8 @@ const CONTACTS_RETRY_MS = 5_000
  */
 export function useContactsDirectory() {
   const [contacts, setContacts] = useState<ContactRow[]>([])
+  /** Nickname contacts. Kept out of `contacts`, which every payment picker reads. */
+  const [nicknames, setNicknames] = useState<ContactRow[]>([])
   /** Before the first read completes, an empty `contacts` does not mean there are no contacts. */
   const [hydrated, setHydrated] = useState(false)
   /** The last read failed. `contacts` keeps the last good read; the hook retries. */
@@ -76,6 +92,7 @@ export function useContactsDirectory() {
       const entries = await ContactStorage.get().getEntries()
       if (!current()) return
       setContacts(entries.filter(isPaymentContactEntry).map(contactRowFromEntry))
+      setNicknames(entries.filter(isNicknameContactEntry).map(contactRowFromEntry))
       setHydrated(true)
       setFailed(false)
     } catch (error) {
@@ -129,5 +146,5 @@ export function useContactsDirectory() {
     [contacts],
   )
 
-  return { contacts, hydrated, failed, refresh, lookup, lookupByAddress }
+  return { contacts, nicknames, hydrated, failed, refresh, lookup, lookupByAddress }
 }

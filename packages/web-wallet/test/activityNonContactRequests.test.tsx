@@ -63,6 +63,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     return {
       ...directory,
       contacts,
+      nicknames: [],
       lookup: (tag: string) => contacts.find((c) => c.tag === tag),
     }
   },

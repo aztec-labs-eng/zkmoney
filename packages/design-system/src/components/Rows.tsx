@@ -84,6 +84,8 @@ export interface ContactRowProps {
   /** L1 wallet label, or the name a user gave an L2 contact (shown over its full tag). */
   name?: string
   isL1?: boolean
+  /** Truncated L2 address of a contact saved without a tag. It shows under `name` in place of a tag. */
+  address?: string
   colors?: readonly [string, string]
   onClick?: () => void
   /** Optional avatar presentation; the default size and style remain unchanged. */
@@ -94,7 +96,7 @@ export interface ContactRowProps {
 }
 
 /** Contact list row: gradient initial avatar, gradient handle, muted subtitle, trailing chevron. */
-export function ContactRow({ tag, name, isL1 = false, colors, onClick, avatarStyle, trailing, className }: ContactRowProps) {
+export function ContactRow({ tag, name, isL1 = false, address, colors, onClick, avatarStyle, trailing, className }: ContactRowProps) {
   const handle = tag.replace(/^@/, "").split(".")[0]
   const label = name?.trim()
   // An L2 contact saves under its tag, or its messaging address before the tag resolves.
@@ -102,7 +104,8 @@ export function ContactRow({ tag, name, isL1 = false, colors, onClick, avatarSty
     ? !!label && label !== "External Wallet"
     : !!label && label !== handle && !/^0x[0-9a-f]+$/i.test(label)
   const title = hasLabel ? label! : isL1 ? tag : `@${handle}`
-  const subtitle = isL1 ? (hasLabel ? tag : "Ethereum wallet") : hasLabel ? `@${handle}.zk.money` : "zk.money"
+  const subtitle =
+    address ?? (isL1 ? (hasLabel ? tag : "Ethereum wallet") : hasLabel ? `@${handle}.zk.money` : "zk.money")
   const initialSource = hasLabel ? label! : tag.replace(/^@/, "")
   return (
     <button type="button" className={["zkm-btn-reset zkm-contact-row", className].filter(Boolean).join(" ")} onClick={onClick}>

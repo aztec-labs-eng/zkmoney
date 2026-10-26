@@ -13,11 +13,17 @@ const person = (tag: string, byte: string): Person => ({
 const ADA = person("ada", "aa")
 const NEWFRIEND = person("newfriend", "bb")
 const BOB = person("bob", "cc")
+const STRANGER = {
+  name: "Unknown sender",
+  address: `0x${"dd".repeat(32)}`,
+  addressKind: "aztec-l2",
+}
 
 const m = vi.hoisted(() => ({
   entries: [] as unknown[],
   lookUp: vi.fn(),
   save: vi.fn(),
+  addEntry: vi.fn(),
   phone: false,
   /** Actions that must wait for the upgrade, and every action a press asked for. */
   upgrade: new Set<string>(),
@@ -35,16 +41,24 @@ vi.mock("../src/features/actionGate", () => ({
 vi.mock("@obsidion/front-core", async () => ({
   ...(await import("../../front-core/src/utils/validate")),
   ...(await import("../../front-core/src/utils/amountInput")),
-  ContactStorage: { get: () => ({ getEntries: async () => m.entries, onChange: () => () => {} }) },
+  ContactStorage: {
+    get: () => ({
+      getEntries: async () => m.entries,
+      onChange: () => () => {},
+      addEntry: m.addEntry,
+    }),
+  },
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
   getActiveNetworkId: () => "net",
   globalEventEmitter: { onTransactionsUpdated: () => {}, offTransactionsUpdated: () => {} },
   contactRowFromEntry: (e: Person) => ({ id: e.tag, name: e.name, tag: e.tag }),
   isPaymentContactEntry: () => true,
+  isNicknameContactEntry: (e: { tag?: string }) => !e.tag,
   isUserLabel: () => false,
   normalizeTag: (s: string) => s.trim().replace(/^@/, "").toLowerCase() || null,
   shortenAddressSm: (a: string) => a.slice(0, 6),
+  truncateMiddle: (a: string) => a.slice(0, 6),
   resolveAssetConstants: () => ({ DAI: { decimals: 18, symbol: "DAI" } }),
   updateSavedL1WalletContact: vi.fn(),
   useAssetContext: () => ({ tokenService: undefined }),
@@ -83,7 +97,9 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   Spinner: () => null,
-  TextField: () => null,
+  TextField: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
+    <input aria-label="Name" value={value} onChange={(e) => onChange(e.target.value)} />
+  ),
   TwoPartyAmountCard: ({ amount, className }: { amount: React.ReactNode; className?: string }) => (
     <div data-card className={className}>
       {amount}
@@ -98,6 +114,7 @@ vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => m.phone }))
 vi.mock("../src/ui/screens/activityView", () => ({
   buildActivityRows: () => [],
   txNoteFor: () => undefined,
+  withNicknames: (directory: unknown) => directory,
 }))
 vi.mock("../src/ui/screens/DepositDetailModal", () => ({ DepositDetailModal: () => null }))
 vi.mock("../src/ui/screens/TxDetailModal", () => ({ TxDetailModal: () => null }))
@@ -182,9 +199,10 @@ const clickAdd = async () => {
   await act(async () => button.click())
 }
 const goTo = async (tag: string) => act(async () => navigate(`/contacts/${tag}`))
-const unsaved = new Map([
+const unsaved = new Map<string, unknown>([
   [NEWFRIEND.tag, NEWFRIEND],
   [BOB.tag, BOB],
+  [STRANGER.address, STRANGER],
 ])
 
 beforeEach(async () => {
@@ -435,5 +453,46 @@ describe("Inline request card", () => {
 
     await typeAmount("1.235")
     expect(scrollIntoView).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("Add contact for an unknown sender", () => {
+  const nameInput = () => container.querySelector<HTMLInputElement>('input[aria-label="Name"]')!
+  const button = (text: string) =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === text)!
+  const typeName = async (value: string) =>
+    act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      setter.call(nameInput(), value)
+      nameInput().dispatchEvent(new Event("input", { bubbles: true }))
+    })
+
+  it("saves the address under the name the user gives it", async () => {
+    m.addEntry.mockResolvedValue(undefined)
+    await goTo(STRANGER.address)
+    expect(title()).toBe("Unknown sender")
+    await clickAdd()
+    expect(container.textContent).toContain("Only you see this name.")
+    expect(m.save).not.toHaveBeenCalled()
+
+    await act(async () => button("Add").click())
+    expect(alertText()).toBe("Enter a name.")
+    expect(m.addEntry).not.toHaveBeenCalled()
+
+    await typeName("Landlord")
+    await act(async () => button("Add").click())
+    expect(m.addEntry).toHaveBeenCalledWith({ ...STRANGER, name: "Landlord" })
+    expect(title()).toBe("Landlord")
+    expect(unsavedStrip()).toBeNull()
+    expect(deleteButton()).not.toBeNull()
+  })
+
+  it("refuses an address as the name", async () => {
+    await goTo(STRANGER.address)
+    await clickAdd()
+    await typeName("0xabc")
+    await act(async () => button("Add").click())
+    expect(alertText()).toBe("Use a name, not an address.")
+    expect(m.addEntry).not.toHaveBeenCalled()
   })
 })

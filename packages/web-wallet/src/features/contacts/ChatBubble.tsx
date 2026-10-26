@@ -8,6 +8,7 @@ import { bubbleViewOf } from "./contactChat"
 export function ChatBubble({
   message,
   leftName,
+  leftColorKey = leftName,
   rightName,
   actions,
   onOpen,
@@ -15,6 +16,8 @@ export function ChatBubble({
   message: ChatMessage
   /** Avatar seed for incoming bubbles (the contact). */
   leftName: string
+  /** Avatar color seed for incoming bubbles, when it differs from `leftName`. */
+  leftColorKey?: string
   /** Avatar seed for outgoing bubbles (the user). */
   rightName: string
   /** Open-request buttons, left→right; the last is the gradient primary unless `secondary`. */
@@ -32,7 +35,11 @@ export function ChatBubble({
   const avatarName = right ? rightName : leftName
   return (
     <div className="ww-chat__row" data-side={view.side}>
-      <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarName)} size={40} />
+      <GradientInitialAvatar
+        name={avatarName}
+        colors={avatarColors(right ? rightName : leftColorKey)}
+        size={40}
+      />
       <div className="ww-bubble" data-side={view.side} data-error={view.error || undefined}>
         <div
           className="ww-bubble__body"

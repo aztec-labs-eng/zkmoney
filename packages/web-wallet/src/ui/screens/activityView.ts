@@ -421,3 +421,10 @@ export function depositRowSubline(
 
 /** What a row still waiting on a relayer or a finalizer says in the timestamp slot. */
 export const STUCK_SUBLINE = "Taking longer than usual"
+
+/** A directory for naming transfer counterparties: payment contacts plus nickname contacts. */
+export function withNicknames(
+  directory: TxContactDirectory & { nicknames: ContactRow[] },
+): TxContactDirectory {
+  return { contacts: [...directory.contacts, ...directory.nicknames], lookup: directory.lookup }
+}

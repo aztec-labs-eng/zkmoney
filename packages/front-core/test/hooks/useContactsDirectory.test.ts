@@ -32,6 +32,7 @@ vi.mock("../../src/core", async (importOriginal) => {
 
 import {
   contactRowFromEntry,
+  isNicknameContactEntry,
   isPaymentContactEntry,
   useContactsDirectory,
 } from "../../src/hooks/useContactsDirectory"
@@ -82,7 +83,36 @@ describe("isPaymentContactEntry", () => {
   })
 })
 
+describe("isNicknameContactEntry", () => {
+  it("keeps a tagless L2 contact the user named", () => {
+    expect(isNicknameContactEntry({ name: "Landlord", address: L2_ADDRESS })).toBe(true)
+  })
+
+  it("filters out tagged, L1, zero-address, and messaging-address rows", () => {
+    expect(isNicknameContactEntry({ name: "Theo", address: L2_ADDRESS, tag: "theo" })).toBe(false)
+    expect(
+      isNicknameContactEntry({
+        name: "Cold wallet",
+        address: L1_ADDRESS,
+        addressKind: "ethereum-l1",
+        l1Wallet: { provider: "rainbow", provenance: "saved-recipient" },
+      }),
+    ).toBe(false)
+    expect(isNicknameContactEntry({ name: "Mint", address: `0x${"00".repeat(32)}` })).toBe(false)
+    expect(isNicknameContactEntry({ name: L1_ADDRESS, address: L2_ADDRESS })).toBe(false)
+  })
+})
+
 describe("contactRowFromEntry", () => {
+  it("keys a nickname contact by its address, with no tag", () => {
+    expect(contactRowFromEntry({ name: "Landlord", address: L2_ADDRESS })).toMatchObject({
+      id: L2_ADDRESS,
+      name: "Landlord",
+      tag: "",
+      addressKind: "aztec-l2",
+    })
+  })
+
   it("carries the autoAdded flag of a sender added from a transfer", () => {
     const entry = { name: "jo", address: `0x${"0a".repeat(32)}`, tag: "jo" }
     expect(contactRowFromEntry({ ...entry, autoAdded: true }).autoAdded).toBe(true)
@@ -246,6 +276,7 @@ describe("useContactsDirectory", () => {
     const { result } = renderHook(() => useContactsDirectory())
     await waitFor(() => expect(result.current.contacts).toHaveLength(1))
     expect(result.current.contacts[0].tag).toBe("theo")
+    expect(result.current.nicknames.map((c) => c.name)).toEqual(["NoTag"])
   })
 
   it("lookupByAddress finds L2 rows case-insensitively and excludes L1 rows", async () => {
