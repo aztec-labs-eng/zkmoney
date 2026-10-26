@@ -2536,6 +2536,41 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
   })
 
+  it("keeps Moving at the figure the upgrade started with once the funds land", async () => {
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    markOldHoldingsRead("0xabc")
+    await BalanceStorage.get(webStorage).updateBalance(
+      oldVersionScope(source.portal, "0xabc"),
+      source.l2Token,
+      20n * 10n ** 18n,
+    )
+    const header = () =>
+      document.querySelector('[data-testid="cutover-upgrading"] .ww-cutover__steps-head b')
+        ?.textContent
+    try {
+      prepares()
+      runTo({ phase: "arriving", plan: "p" })
+      runTo(null, false)
+      await move()
+      await act(async () => openMigrationDialog())
+      expect(header()).toBe("$20.00")
+
+      // The old version's record still holds the funds until the next check reads it.
+      h.balance = { walletBalance: "20.00", balanceKnown: true }
+      await render({ request: false })
+      expect(header()).toBe("$20.00")
+    } finally {
+      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      walletStorage.removeItem("webwallet.identity")
+      walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(source.portal, "0xabc"),
+        source.l2Token,
+        0n,
+      )
+    }
+  })
+
   // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
   it("keeps zk.money open at arriving, on 3 and every screen, until the run lets go", async () => {
     let finish!: (record: RunRecord) => void
