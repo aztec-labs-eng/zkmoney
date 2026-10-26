@@ -114,4 +114,8 @@ lock() {
     "$(nix eval --json -f "$nix_dir/lock.nix" gitDeps --argstr dirs "$dirs" --argstr found "$(found)")"
 }
 
-"$@"
+# As the container's PID 1, bash ignores a signal it has no handler for, so Ctrl-C would leave the build running.
+# PID 1 exiting ends every process in the container.
+trap 'exit 130' INT TERM
+"$@" &
+wait "$!"
