@@ -115,6 +115,9 @@ jobs:
       - name: Read cached build outputs
         id: cache
         uses: ./.github/actions/ci-cache
+        with:
+          read-role: ${{ vars.CI_CACHE_READ_ROLE }}
+          region: ${{ vars.CI_CACHE_REGION }}
 
       - name: Restore PR task receipts
         if: >-

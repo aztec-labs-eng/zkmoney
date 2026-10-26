@@ -84,6 +84,9 @@ jobs:
       - name: Read CI cache
         id: cache
         uses: ./.github/actions/ci-cache
+        with:
+          read-role: ${{ vars.CI_CACHE_READ_ROLE }}
+          region: ${{ vars.CI_CACHE_REGION }}
 
       - name: Init oxide for cache inventory
         id: oxide
@@ -170,6 +173,9 @@ jobs:
         uses: ./.github/actions/ci-cache
         with:
           mode: ${{ github.event_name == 'pull_request' && 'read' || 'write' }}
+          read-role: ${{ vars.CI_CACHE_READ_ROLE }}
+          write-role: ${{ vars.CI_CACHE_WRITE_ROLE }}
+          region: ${{ vars.CI_CACHE_REGION }}
       - name: Restore PR task receipts
         if: github.event_name == 'pull_request' && steps.cache.outputs.enabled == 'true'
         continue-on-error: true

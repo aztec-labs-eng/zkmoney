@@ -4,6 +4,12 @@ inputs:
   mode:
     description: Cache access mode (read or write).
     default: read
+  read-role:
+    description: Read-only cache role ARN.
+  write-role:
+    description: Shared cache publication role ARN.
+  region:
+    description: S3 bucket region.
 outputs:
   enabled:
     description: Whether the requested cache access is available.
@@ -15,8 +21,8 @@ runs:
       shell: bash
       env:
         MODE: ${{ inputs.mode }}
-        READ_ROLE: ${{ vars.CI_CACHE_READ_ROLE }}
-        WRITE_ROLE: ${{ vars.CI_CACHE_WRITE_ROLE }}
+        READ_ROLE: ${{ inputs.read-role }}
+        WRITE_ROLE: ${{ inputs.write-role }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
         set -euo pipefail
@@ -45,7 +51,7 @@ runs:
       uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
       with:
         role-to-assume: ${{ steps.policy.outputs.role }}
-        aws-region: ${{ vars.CI_CACHE_REGION || 'eu-west-2' }}
+        aws-region: ${{ inputs.region || 'eu-west-2' }}
         retry-max-attempts: 2
 
     - id: ready
