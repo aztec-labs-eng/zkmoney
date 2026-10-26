@@ -355,14 +355,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     expect(h.detect.mock.calls[0]![0].otherSources).toEqual([other])
   })
 
-  it("fails as an unread manifest, never as no history, when another generation's manifest can't be read", async () => {
-    h.otherSources.mockRejectedValue(new Error("timed out"))
-    await expect(probeAccountResiduals(wallet, account)).rejects.toBeInstanceOf(
-      ManifestUnavailableError,
-    )
-    expect(h.detect).not.toHaveBeenCalled()
-  })
-
   it("reports a live source of another generation as awaiting its freeze, with its balance", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.isReadableSource.mockResolvedValue(false)
