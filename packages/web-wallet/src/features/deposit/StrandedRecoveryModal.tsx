@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { isAddress, type Address } from "viem"
-import { GradientText, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
+import { GradientText, GradientToggle, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { useResource } from "@obsidion/front-core"
 import { useSession } from "../../platform/session"
 import { Modal } from "../../ui/Modal"
@@ -12,12 +12,15 @@ import { readStrandedToken } from "./sipaRecovery"
  * deposit's own row does not offer: a token sent after the deposit settled, or one no sweep accepts.
  */
 export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
+  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
   const [sipa, setSipa] = useState("")
   const [token, setToken] = useState("")
+  const [previousVersion, setPreviousVersion] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string>()
   const [found, setFound] = useState<Awaited<ReturnType<typeof readStrandedToken>>>()
-  const networkId = useResource(useSession().wallet)?.networkId
+  const networkId = obsidionWallet?.networkId
 
   if (found) {
     return (
@@ -31,13 +34,21 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
     )
   }
 
-  const valid = isAddress(sipa) && isAddress(token) && !!networkId
+  const active =
+    obsidionWallet && obsidionAccount
+      ? { wallet: obsidionWallet, account: obsidionAccount }
+      : undefined
+  const valid = isAddress(sipa) && isAddress(token) && !!networkId && (!previousVersion || active)
   const check = async () => {
     if (!networkId) return
     setChecking(true)
     setError(undefined)
     try {
-      setFound(await readStrandedToken(sipa as Address, token as Address, networkId))
+      setFound(
+        await readStrandedToken(sipa as Address, token as Address, networkId, {
+          previousVersion: previousVersion ? active : undefined,
+        }),
+      )
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -75,6 +86,10 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
           onChange={setToken}
           error={invalid(token)}
         />
+        <label className="ww-pay__protect">
+          <span>Address from the previous version (v5)</span>
+          <GradientToggle isOn={previousVersion} onChange={setPreviousVersion} />
+        </label>
         {error && (
           <p className="ww-feedback__error" role="alert" data-testid="stranded-error">
             {error}

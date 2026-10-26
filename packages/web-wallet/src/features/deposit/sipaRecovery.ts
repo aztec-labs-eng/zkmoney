@@ -68,6 +68,7 @@ import { getL1Clients } from "./l1Wallet"
 import { EmptyDepositError } from "./depositReadErrors"
 import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
+import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { recoveryProbeTokens } from "./loadDepositFacts"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
@@ -495,6 +496,10 @@ export async function readStrandedToken(
   sipa: Address,
   token: Address,
   networkId: string,
+  opts: {
+    /** Also look on the previous Aztec generation, as this account. */
+    previousVersion?: Parameters<typeof findPreviousVersionDeposit>[1]
+  } = {},
 ): Promise<StrandedToken> {
   const config = getConfig()
   const stored = async () => (await session().sipaDeposits.get(sipa)) ?? null
@@ -506,12 +511,22 @@ export async function readStrandedToken(
   const rederived =
     (await stored()) !== null ||
     (await rederiveRegistrationDeposit(config, networkId, sipa).then(ok, failed))
+  if (!(await stored()) && opts.previousVersion) {
+    await findPreviousVersionDeposit(sipa, opts.previousVersion).catch((error: unknown) => {
+      console.warn("[sipaRecovery] previous version lookup failed:", error)
+      throw new Error(
+        "Couldn't read the previous version. Check its node in Settings and try again.",
+      )
+    })
+  }
   const record = await stored()
   if (!record) {
     throw new Error(
-      healed && rederived
-        ? "This wallet has no deposit at that address. Open the wallet that made the address and try there."
-        : "Couldn't check this wallet's registration addresses. Check your connection and try again.",
+      !(healed && rederived)
+        ? "Couldn't check this wallet's registration addresses. Check your connection and try again."
+        : opts.previousVersion
+        ? "This wallet has no deposit at that address on this or the previous version."
+        : "This wallet has no deposit at that address. Open the wallet that made the address and try there.",
     )
   }
   if (record.l1ChainId !== config.l1ChainId) {

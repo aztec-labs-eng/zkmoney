@@ -14,8 +14,6 @@ import {
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
-  retiredDatabaseOf,
-  sourceTagResolver,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -42,7 +40,8 @@ import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
-import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
+import { readSourceHistory } from "./sourceHistoryReplay"
+import { sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
 
 /** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
@@ -331,26 +330,19 @@ export async function probeAccountResiduals(
         }/${tuple.l2Token.toLowerCase()}/tags`
         const replay = importHistoricActivityOnce(storageId, {
           key,
-          read: async () => {
-            const { entries, short } = await session.history({
-              ...(await sourceSipaScanParams({
-                tuple,
-                publicClient,
-                masterSecret: msk,
-                scanHead,
-              })),
-              accountTag: handle ?? session.address,
-              linkBase: `${location.origin}/link#`,
+          read: () =>
+            readSourceHistory({
+              session,
+              tuple,
+              publicClient,
+              masterSecret: msk,
+              scanHead,
+              handle,
               // A settled source still names the portal of a Savings move made through it.
               deployments: [...historic, ...settled].filter(
                 (t) => t.rollupVersion === tuple.rollupVersion,
               ),
-              resolveTag: sourceTagResolver(publicClient, tuple, scanHead),
-            })
-            if (short.length)
-              console.warn(`[migration] ${tuple.portal} read short: ${short.join(", ")}`)
-            return retiredDatabaseOf(tuple.rollupVersion, entries, short.length > 0)
-          },
+            }),
         }).catch((error) =>
           console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
         )
