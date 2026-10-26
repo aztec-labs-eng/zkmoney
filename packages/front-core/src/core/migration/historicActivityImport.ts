@@ -205,6 +205,17 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
   }
 }
 
+/**
+ * `sipa`'s deposit record in a retired database, in any phase, stamped with that database's network.
+ * Null when absent or when its network cannot be told: an unstamped record would join this rollup's sync.
+ */
+export function retiredSipaDeposit(db: RetiredDatabase, sipa: string): SipaDeposit | null {
+  const snapshot = snapshotOf(db)
+  const record = snapshot.deposits.find((r) => r.sipaAddress.toLowerCase() === sipa.toLowerCase())
+  const networkId = record?.networkId ?? snapshot.networkId
+  return record && networkId ? { ...record, networkId } : null
+}
+
 const isRecord = (value: unknown): value is object => typeof value === "object" && value !== null
 
 function parseJson(raw: string | undefined, label: string): unknown {
