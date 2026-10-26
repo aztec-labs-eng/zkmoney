@@ -710,7 +710,8 @@ function useWalletToken(
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
-  const { tokenService, activeTokenAddress, balanceReadAt } = useAssetContext()
+  const { tokenService, balances } = useAssetContext()
+  const mainReadAt = useStore(balances.view, (v) => v.readAt)
   const { obsidionWallet } = useAztecContext()
   const walletToken =
     useWalletToken(tokenService) ??
@@ -1531,7 +1532,7 @@ export function useActivityEntries(): ActivityEntriesState {
       transactions,
       // Each figure's own read: a claim stays on its way until the figure shown holds it.
       balanceReadAt: {
-        main: activeTokenAddress ? balanceReadAt[activeTokenAddress.toLowerCase()] : undefined,
+        main: mainReadAt,
         savings: savingsPosition?.sharesReadAt,
       },
       upgradeRecipients: upgrades.recipients(),

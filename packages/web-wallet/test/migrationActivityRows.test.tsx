@@ -7,6 +7,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { balancesOf } from "./support/balances"
 import {
   SIPADepositStore,
   UpgradeActivity,
@@ -27,7 +28,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({}),
-  useAssetContext: () => ({}),
+  useAssetContext: () => ({ balances: balancesOf() }),
   useContactsDirectory: () => ({ contacts: [] }),
   RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
 }))

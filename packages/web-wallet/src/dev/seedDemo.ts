@@ -108,7 +108,7 @@ async function seedIdentity(rpId: string): Promise<void> {
   await saveWalletIdentity({ handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
 }
 
-/** Token row + scoped balance record — the pair `useAsset` hydrates the home figure from. */
+/** Token row + scoped balance record — the pair the balances store reads the home figure from. */
 async function seedBalance(networkType: string, balance: bigint): Promise<void> {
   const adapter = new WebStorageAdapter()
   await TokenStorage.get(adapter).addToken({

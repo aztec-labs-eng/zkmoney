@@ -11,8 +11,10 @@ import {
   type SavingsPosition,
   savingsEarned,
   savingsEarningsPending,
-  useBalance,
+  selectHomeMain,
+  useAssetContext,
   useSavings,
+  useStore,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
@@ -237,11 +239,9 @@ function TickingUsd({
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
-    const timer = setTimeout(
-      () => void healRegistrationDeposits(getConfig()).catch(() => {}),
-      4_000,
-    )
-    void discoverRegistrationDeposits(getConfig()).catch(() => {})
+    const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
+    const timer = setTimeout(() => void healRegistrationDeposits(getConfig()).catch(warn), 4_000)
+    void discoverRegistrationDeposits(getConfig()).catch(warn)
     return () => clearTimeout(timer)
   }, [])
 
@@ -255,9 +255,7 @@ export function HomeScreen() {
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
   const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
 
-  const { walletAsset, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
-  // Exact, so funds on their way fold into it without moving a cent.
-  const mainAtomic = walletAsset?.balanceAtomic ?? 0n
+  const balance = useStore(useAssetContext().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
   const address = loadWalletIdentity()?.address
@@ -294,10 +292,13 @@ export function HomeScreen() {
     requestsUnavailable,
     detailModals,
   } = useActivityEntries()
-  const mainKnown =
-    lock.checked && (frozen || (balanceKnown && !oldHoldings.pending && upgradesLoaded))
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const mainShown = frozen ? lock.main : mainAtomic + arriving.main
+  const { shown: mainShown, known: mainKnown } = selectHomeMain(balance, {
+    arriving: arriving.main,
+    lock: { checked: lock.checked, held: frozen, main: frozen ? lock.main : undefined },
+    oldVersionsPending: oldHoldings.pending,
+    upgradesLoaded,
+  })
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
@@ -369,7 +370,7 @@ export function HomeScreen() {
     ? !oldHoldings.pending && (savingsFrozen || savings.hydrated)
     : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
-  const syncing = balanceShown && balanceSyncing
+  const syncing = balanceShown && balance.syncing
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
@@ -470,19 +471,15 @@ export function HomeScreen() {
             {syncing && (
               <LiquidGlassPill
                 label={
-                  balanceSyncProgress === null
+                  balance.progress === null
                     ? "Syncing deposits"
-                    : `Syncing deposits - ${Math.round(balanceSyncProgress * 100)}%`
+                    : `Syncing deposits - ${Math.round(balance.progress * 100)}%`
                 }
                 customIcon={
-                  balanceSyncProgress === null ? (
+                  balance.progress === null ? (
                     <Spinner size={12} color="currentColor" />
                   ) : (
-                    <ProgressSpinner
-                      progress={balanceSyncProgress}
-                      size={12}
-                      color="currentColor"
-                    />
+                    <ProgressSpinner progress={balance.progress} size={12} color="currentColor" />
                   )
                 }
                 iconLeading
@@ -709,7 +706,7 @@ export function HomeScreen() {
           apy={apy}
           balances={{
             savings: savings.position?.value,
-            main: balanceKnown ? mainAtomic : undefined,
+            main: balance.known ? balance.main?.atomic ?? 0n : undefined,
           }}
           onMove={(amount) => openMove("in", String(amount))}
           onClose={() => setSheet(null)}
