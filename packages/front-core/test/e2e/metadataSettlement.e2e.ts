@@ -10,7 +10,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
-import { SIPAAbi, setResolverOperator } from "@oxide/l1-contracts"
+import { SIPAAbi, getBootstrapOwner, setResolverOperator } from "@oxide/l1-contracts"
 import { MigrationExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import { readRecordUpdateResult } from "@oxide/oxide-client/record_update.js"
 import {
@@ -45,7 +45,14 @@ import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/sou
 import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
 import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { buildClaimSponsorPayload } from "../../../sdk/src/feePaymentMethod/index.js"
+import {
+  buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
+} from "../../../sdk/src/feePaymentMethod/index.js"
+import {
+  findRegistrationMessage,
+  registrationInbox,
+} from "../../../sdk/src/services/registrationMessage.js"
 import { claimFpcSponsoredFee } from "../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js"
 import { readPortalDeposits } from "../../../sdk/src/services/sipaChain.js"
 import {
@@ -96,7 +103,9 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * sponsored transaction. The relayer and the controller restart during settlement. The record update costs the
  * account nothing, and every source's funds land in full.
  *
- * `compatible` keeps the destination record; `absent` starts from an empty destination registry. `frozen-source`
+ * `compatible` keeps the destination record; `absent` starts from an empty destination registry. `subscribed-first` is
+ * `compatible` with the wallet's deposit-address ledger subscribing the account on the registered rail first, while the
+ * run waits its turn on the prover to send its own subscription. `frozen-source`
  * freezes a second portal on the same rollup once its two notes and an unspent deposit are proven, and before a
  * checkpoint absorbs one more deposit; it spends the first deposit on L2 after the freeze. A frozen source moves only
  * funds: the destination deploys a migration executor for it, and after the record update a funds-only run refunds
@@ -125,7 +134,7 @@ const MODES = SOURCE_NODE_URL
   ? (["v5-frozen"] as const)
   : process.env.METADATA_FROZEN_SOURCE === "1"
   ? (["frozen-source", "frozen-deposits"] as const)
-  : (["compatible", "absent"] as const)
+  : (["compatible", "absent", "subscribed-first"] as const)
 /** Anvil account 3: the destination record's resolver operator. */
 const DESTINATION_RESOLVER_KEY =
   "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
@@ -444,6 +453,64 @@ describe("metadata migration through the real relayer", () => {
         // The record update pays no payout, so only a relayer without the profit floor runs it.
         allowUnprofitable: true,
       })
+      const deposits = {
+        ...context,
+        node: wallet.node,
+        recipient: user.getAddress(),
+        recoveryAccount: owner,
+      }
+      // The deposit-address ledger's pool fill, once the registration lands: a registration-gated
+      // subscription that broadcasts one deposit address.
+      const ledgerSubscribe = async () => {
+        const info = await wallet.node.getNodeInfo()
+        const message = await findRegistrationMessage(
+          registrationInbox(publicClient, info.l1ContractAddresses.inboxAddress),
+          wallet.node,
+          {
+            fpc: fpc.fpcAddress,
+            namePortal: EthAddress.fromString(d.namePortal),
+            bootstrap: EthAddress.fromString(await getBootstrapOwner(publicClient, owner)),
+            nameHash: Buffer.from(toBytes(nameHash)),
+            rollupVersion: info.rollupVersion,
+            l1ChainId: Number(destination.chainId),
+          },
+        )
+        const innerCalls = await migrationDepositCalls(
+          deposits,
+          await resolveMigrationDeposit(deposits, 4, 5),
+        )
+        await wallet.sendTx(
+          await buildClaimSubscribePayload({
+            ...registered,
+            innerCalls,
+            gate: {
+              kind: "registration",
+              nameHash: toBytes(nameHash),
+              ...bootstrapKeyProof(BigInt(bootstrapKey)),
+              leafIndex: new Fr(message!.leafIndex),
+            },
+          }),
+          {
+            from: NO_FROM,
+            sendMessagesAs: user.getAddress(),
+            additionalScopes: [user.getAddress()],
+            fee: claimFpcSponsoredFee(registeredRail.policy, innerCalls),
+          },
+        )
+      }
+      let ledgerSubscribed = false
+      // The run's send waits its turn on the prover behind the ledger's, which lands first.
+      const exclusive = async <T>(step: (operationId?: string) => Promise<T>): Promise<T> => {
+        if (
+          mode === "subscribed-first" &&
+          !ledgerSubscribed &&
+          controller.getSnapshot()?.phase === "subscribing"
+        ) {
+          ledgerSubscribed = true
+          await ledgerSubscribe()
+        }
+        return step()
+      }
       let controller = new MetadataMigrationController(storage, service, "migration")
       await controller.advance(true)
       expect(controller.getSnapshot()?.error).toBeUndefined()
@@ -454,13 +521,18 @@ describe("metadata migration through the real relayer", () => {
       // The relayer runs the record update; its name notification leads to the subscription.
       const debug = createAztecNodeDebugClient(AZTEC_NODE_URL)
       await until(async () => {
-        const record = await controller.advance()
+        const record = await controller.advance(false, undefined, { exclusive })
         if (record?.phase === "needsAttention") throw new Error(record.error)
-        if (record?.subscriptionTx) return true
+        if (record?.subscriptionTx || record?.allowance === "registered") return true
         // Blocks that take in the notification's L1-to-L2 message.
         await debug.warpL2TimeAtLeastBy(1).catch(() => {})
         return undefined
       }, 600_000)
+      if (mode === "subscribed-first") {
+        expect(ledgerSubscribed).toBe(true)
+        // The ledger's subscription serves the run, which sends none of its own.
+        expect(controller.getSnapshot()?.subscriptionTx).toBeUndefined()
+      }
       const plan = JSON.parse(controller.getSnapshot()!.plan!) as {
         fromBlock: string
         recordUpdate: string
@@ -644,12 +716,6 @@ describe("metadata migration through the real relayer", () => {
         }
       }
       // A further transaction through the registered rail proves the recurring allowance.
-      const deposits = {
-        ...context,
-        node: wallet.node,
-        recipient: user.getAddress(),
-        recoveryAccount: owner,
-      }
       const innerCalls = await migrationDepositCalls(
         deposits,
         await resolveMigrationDeposit(deposits, 2, 3),

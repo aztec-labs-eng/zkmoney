@@ -1786,8 +1786,13 @@ export function MigrationDetectionMount() {
     )
   }
 
-  // Savings the upgrade already moved count too: the old holdings no longer show them.
-  const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
+  // Savings the upgrade already moved count too: the old holdings no longer show them. While the
+  // lock is held, its figure stands: arrivals land before the old holdings are read again.
+  const held = lock.state === "held" ? lock : undefined
+  const balance = {
+    main: held?.main ?? heldMain,
+    savings: held?.savings ?? heldSavings ?? savings.position?.value,
+  }
   // Before the quotes, the probe's figure: fees aside, and without deposits still waiting, as `lost`
   // leaves them out. A deposit or Savings source it cannot value leaves it loading.
   const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsFunds(r))
