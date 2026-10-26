@@ -213,16 +213,16 @@ describe("finding the registration message in the inbox", () => {
     expect(inbox.ranges).toEqual([[5_000n, 20_000n]])
   })
 
-  it("reads a refused window in chunks from the head down to the floor", async () => {
+  it("reads a refused window in chunks covering it down to the floor", async () => {
     const inbox = fakeInbox([await inboxLeaf({ index: 42n })], 30_000n, 10_000n)
     const found = await findRegistrationMessage(inbox, fakeNode(true), target, { fromBlock: 0n })
     expect(found?.leafIndex).toBe(42n)
-    expect(inbox.ranges).toEqual([
-      [0n, 30_000n],
-      [21_001n, 30_000n],
-      [12_001n, 21_000n],
-      [3_001n, 12_000n],
+    expect(inbox.ranges[0]).toEqual([0n, 30_000n])
+    expect(inbox.ranges.slice(1).sort((a, b) => Number(a[0] - b[0]))).toEqual([
       [0n, 3_000n],
+      [3_001n, 12_000n],
+      [12_001n, 21_000n],
+      [21_001n, 30_000n],
     ])
   })
 

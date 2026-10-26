@@ -78,6 +78,8 @@ export function registrationInbox(
 // chunks under that cap, within a budget.
 const SCAN_CHUNK_BLOCKS = 9_000n
 const SCAN_CHUNK_BUDGET = 30
+/** Chunks in flight when a window with a floor is read in chunks. */
+const SCAN_CHUNK_CONCURRENCY = 6
 /** Blocks a scan re-reads below where the last one stopped, so a reorged log is found again. */
 const SCAN_REORG_OVERLAP_BLOCKS = 128n
 
@@ -133,6 +135,24 @@ export async function findRegistrationMessage(
     }
     return undefined
   }
+  // Every chunk of the window, a few at a time: the window is read whole, so there is no early exit to keep.
+  const readChunks = async (floor: bigint, head: bigint) => {
+    const ranges: [bigint, bigint][] = []
+    for (let to = head; to >= floor; to -= SCAN_CHUNK_BLOCKS) {
+      const from = to - SCAN_CHUNK_BLOCKS + 1n > floor ? to - SCAN_CHUNK_BLOCKS + 1n : floor
+      ranges.push([from, to])
+    }
+    const logs: Awaited<ReturnType<RegistrationInbox["getMessageSentEvents"]>> = []
+    let next = 0
+    const worker = async () => {
+      while (next < ranges.length) {
+        const [from, to] = ranges[next++]!
+        logs.push(...(await inbox.getMessageSentEvents(from, to)))
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(SCAN_CHUNK_CONCURRENCY, ranges.length) }, worker))
+    return newest(logs)
+  }
 
   const head = BigInt(await inbox.client.getBlockNumber())
   let log
@@ -156,10 +176,10 @@ export async function findRegistrationMessage(
         log = newest(await inbox.getMessageSentEvents(from, head))
       } catch {
         // Over the RPC's range or result cap: read it in chunks.
-        log = await walk(from, head, Infinity)
+        log = await readChunks(from, head)
       }
     } else {
-      log = await walk(from, head, Infinity)
+      log = await readChunks(from, head)
     }
     if (!log) scannedThrough.set(key, head)
   }
