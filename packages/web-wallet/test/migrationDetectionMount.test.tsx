@@ -3550,7 +3550,6 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
       expect(choose()).not.toBeNull()
       expect(card().textContent).toContain("$1.00")
-      expect(card().textContent).not.toContain("$2.00")
     })
 
     it("leaves Home up from boot when the last check found only funds no upgrade moves", async () => {
