@@ -8,7 +8,7 @@ import {
   SERVICE_PORTS,
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { feeTokenBridge, oxideManifestGroups, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -16,6 +16,7 @@ import {
   formatProfileIssues,
   parseConfigProfile,
 } from "@obsidion/config-client"
+import { createPublicClient, erc20Abi, http, type Address } from "viem"
 import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 
 /**
@@ -72,10 +73,12 @@ export interface SandboxProfileInputs {
   /** Parsed sandbox oxide manifest. */
   manifest: unknown
   endpoints: SandboxEndpoints
-  /** A Sky deployment beside the DAI one: its portal in the manifest, and the escrow factory it lacks. */
-  savings?: { portal: string; skyEscrowFactory: string }
-  /** A profile whose versions stay beside the new current one: the deployments a cutover retired. */
+  /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
+  readSymbol?: (token: string) => Promise<string>
+  /** The profile a cutover retired. */
   retired?: ConfigProfile
+  /** Immutable local snapshot of `retired`. */
+  retiredProfileUrl?: string
   now?: () => Date
   warn?: (message: string) => void
 }
@@ -135,23 +138,27 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   }
 
   const portal = envelope.oxide.portal
-  const { tuple } = extractPinnedOxideEnvTuple(input.manifest, { portal })
+  const { deployment, pinned: pinnedBridge } = pinnedOxideDeployment(input.manifest, { portal })
+  const tuple = pinnedBridge.tuple
   const pinOf = (gitSha: string) =>
     /^[0-9a-f]{40}$/.test(gitSha) && !/^0{40}$/.test(gitSha) ? gitSha : undefined
   const expectedGitSha = pinOf(tuple.gitSha)
-  const savingsTuple =
-    input.savings &&
-    extractPinnedOxideEnvTuple(input.manifest, { portal: input.savings.portal }).tuple
-  // The Sky deployment is another asset, not a newer DAI one.
-  const newest = (input.manifest as { deployments?: { portal?: unknown }[] }).deployments
-    ?.filter((entry) => String(entry.portal).toLowerCase() !== savingsTuple?.portal.toLowerCase())
-    .at(-1)?.portal
-  if (typeof newest !== "string" || newest.toLowerCase() !== portal.toLowerCase()) {
+  const samePortal = (a: unknown, b: string) => String(a).toLowerCase() === b.toLowerCase()
+  const newest = oxideManifestGroups(input.manifest).at(-1)
+  if (!newest?.some((entry) => samePortal(entry.portal, portal))) {
     throw new Error(
       `sandbox profile: the deploy envelope describes ${portal} but the newest sandbox deployment is ` +
         `${String(
-          newest,
+          newest?.[0]?.label,
         )} — the contract deploy after the roll did not complete; re-run the deploy`,
+    )
+  }
+  // The envelope's portal is the fee token's bridge; the deployment's other bridges are the other assets.
+  const feeBridge = feeTokenBridge(deployment)
+  if (feeBridge && !samePortal(feeBridge.portal, portal)) {
+    throw new Error(
+      `sandbox profile: the deploy envelope describes ${portal}, not the fee-token bridge ` +
+        `${feeBridge.portal} of deployment ${deployment.label} — re-run the deploy`,
     )
   }
   if (Date.parse(tuple.timestamp) !== Date.parse(envelope.oxide.timestamp)) {
@@ -198,20 +205,37 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     if (SKIPPED_ENVELOPE_ENTRIES.has(key) || key in CONTRACTS) continue
     warn(`sandbox profile: envelope contract "${key}" has no profile entry`)
   }
-  if (input.savings) contracts.skyEscrowFactory = { address: input.savings.skyEscrowFactory }
+  for (const feature of deployment.features ?? []) {
+    for (const [name, address] of Object.entries(feature.contracts)) contracts[name] = { address }
+  }
   const pinned = (entry: { portal: string; gitSha: string }) => {
     const sha = pinOf(entry.gitSha)
     return { portal: entry.portal, ...(sha ? { expectedGitSha: sha } : {}) }
   }
+  const others = deployment.bridges.filter((bridge) => bridge !== pinnedBridge)
+  if (others.length > 0 && !input.readSymbol) {
+    throw new Error(
+      "sandbox profile: the deployment has other bridges and no reader for their symbols",
+    )
+  }
   const assets = [
     { symbol: WALLET_TOKEN_SYMBOL, ...pinned({ portal, gitSha: tuple.gitSha }) },
-    ...(savingsTuple ? [{ symbol: "sUSDS", ...pinned(savingsTuple) }] : []),
+    ...(await Promise.all(
+      others.map(async (bridge) => ({
+        symbol: await input.readSymbol!(bridge.underlying),
+        ...pinned(bridge.tuple),
+      })),
+    )),
   ]
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
+  if (input.retired && !input.retiredProfileUrl) {
+    throw new Error("a retired sandbox profile requires its immutable profile URL")
+  }
   const versionId = input.retired
     ? nextVersionId(Object.keys(input.retired.versions))
     : SANDBOX_VERSION_ID
+  const previousGenerationProfile = input.retiredProfileUrl ?? null
   const document = {
     profileId: SANDBOX_PROFILE_ID,
     network: Network.SANDBOX,
@@ -222,10 +246,10 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       // "local" would point messaging at an address no launcher binds.
       xmtpEnv: "dev",
       rollupVersion: tuple.rollupVersion,
+      previousGenerationProfile,
     },
     current: versionId,
     versions: {
-      ...input.retired?.versions,
       [versionId]: {
         schemaVersion: "1",
         // The deploy's own commit — never HEAD, which a warm relaunch would misattribute.
@@ -296,14 +320,11 @@ function parseArgs(argv: string[]): {
   envelopePath: string
   manifestPath: string
   outDir: string
-  savings?: { portal: string; skyEscrowFactory: string }
   retirePrevious: boolean
 } {
   let envelopePath: string | undefined
   let manifestPath = DEFAULT_MANIFEST_PATH
   let outDir = DEFAULT_OUTPUT_DIR
-  let savingsPortal: string | undefined
-  let skyEscrowFactory: string | undefined
   let retirePrevious = false
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -311,31 +332,37 @@ function parseArgs(argv: string[]): {
     if (arg === "--envelope") envelopePath = argv[++i]
     else if (arg === "--manifest") manifestPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
-    else if (arg === "--savings-portal") savingsPortal = argv[++i]
-    else if (arg === "--sky-escrow-factory") skyEscrowFactory = argv[++i]
     else if (arg === "--retire-previous") retirePrevious = true
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!envelopePath) throw new Error("--envelope <path> is required: the sandbox deploy's envelope")
-  if (!savingsPortal !== !skyEscrowFactory)
-    throw new Error("--savings-portal and --sky-escrow-factory name one Sky deployment together")
-  const savings =
-    savingsPortal && skyEscrowFactory ? { portal: savingsPortal, skyEscrowFactory } : undefined
-  return { envelopePath, manifestPath, outDir, savings, retirePrevious }
+  return { envelopePath, manifestPath, outDir, retirePrevious }
 }
 
 async function main() {
-  const { envelopePath, manifestPath, outDir, savings, retirePrevious } = parseArgs(
-    process.argv.slice(2),
-  )
+  const { envelopePath, manifestPath, outDir, retirePrevious } = parseArgs(process.argv.slice(2))
   // The file layer requires `<profileId>.json`, so the name is never an operator's choice.
   const path = join(outDir, `${SANDBOX_PROFILE_ID}.json`)
+  const endpoints = sandboxEndpoints()
+  const l1 = createPublicClient({ transport: http(endpoints.l1RpcUrl) })
+  const retired = retirePrevious ? parseConfigProfile(readJson(path, "sandbox profile")) : undefined
+  const historyFile = retired
+    ? `sandbox-history-${retired.current.replaceAll(".", "-")}.json`
+    : undefined
+  const historyPath = historyFile ? join(outDir, historyFile) : undefined
+  const portOffset = Number(process.env.PORT_OFFSET || "0")
+  const configServiceHost = process.env.OXIDE_SANDBOX_HOST_URL || "http://localhost"
+  const retiredProfileUrl = retired
+    ? `${configServiceHost}:${SERVICE_PORTS.configService + portOffset}/profiles/${historyFile}`
+    : undefined
+  if (retired && historyPath) writeProfileFile(historyPath, retired)
   const profile = await buildSandboxProfile({
     envelope: readJson(envelopePath, "deployment manifest envelope"),
     manifest: readJson(manifestPath, "sandbox oxide manifest"),
-    endpoints: sandboxEndpoints(),
-    savings,
-    ...(retirePrevious ? { retired: parseConfigProfile(readJson(path, "sandbox profile")) } : {}),
+    endpoints,
+    readSymbol: (token) =>
+      l1.readContract({ address: token as Address, abi: erc20Abi, functionName: "symbol" }),
+    ...(retired ? { retired, retiredProfileUrl } : {}),
   })
   writeProfileFile(path, profile)
   console.log(`wrote ${profile.profileId} profile → ${path} (expires ${profile.expiresAt})`)

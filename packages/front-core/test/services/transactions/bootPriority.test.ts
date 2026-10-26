@@ -40,7 +40,7 @@ describe("BootPriority", () => {
   it("settles the balance only once notes and deposits have both settled", async () => {
     const boot = new BootPriority({ catchUp: catchUpSource() })
     let released = false
-    void boot.whenReady("migrationProbe").then(() => (released = true))
+    void boot.whenReady("paylinkRescan").then(() => (released = true))
 
     boot.depositsReplayed()
     await vi.advanceTimersByTimeAsync(0)
@@ -56,7 +56,7 @@ describe("BootPriority", () => {
     let notes = false
     let balance = false
     void boot.whenReady("deposits").then(() => (notes = true))
-    void boot.whenReady("migrationProbe").then(() => (balance = true))
+    void boot.whenReady("paylinkRescan").then(() => (balance = true))
     boot.notesSynced()
     await vi.advanceTimersByTimeAsync(0)
     expect(notes).toBe(true)
@@ -100,7 +100,7 @@ describe("BootPriority", () => {
   it("settles deposits on its own backstop after notes", async () => {
     const boot = new BootPriority({ depositsWaitMs: 1_000, catchUp: catchUpSource() })
     let balance = false
-    void boot.whenReady("migrationProbe").then(() => (balance = true))
+    void boot.whenReady("paylinkRescan").then(() => (balance = true))
     boot.notesSynced()
     await vi.advanceTimersByTimeAsync(999)
     expect(balance).toBe(false)
@@ -159,7 +159,7 @@ describe("BootPriority", () => {
     let restored = false
     let balance = false
     void boot.whenReady("savingsMoves").then(() => (restored = true))
-    void boot.whenReady("migrationProbe").then(() => (balance = true))
+    void boot.whenReady("paylinkRescan").then(() => (balance = true))
 
     boot.notesSynced()
     await vi.advanceTimersByTimeAsync(0)
@@ -175,6 +175,37 @@ describe("BootPriority", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(balance).toBe(true)
     expect(boot.isBalanceSyncing()).toBe(false)
+  })
+
+  it("keeps a boot sync open past the deposits backstop until the replays end", async () => {
+    const catchUp = catchUpSource()
+    const boot = new BootPriority({ depositsWaitMs: 1_000, catchUp })
+    catchUp.set(true)
+    let balance = false
+    void boot.whenReady("paylinkRescan").then(() => (balance = true))
+    boot.notesSynced()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(balance).toBe(true)
+    expect(boot.isBalanceSyncing()).toBe(true)
+    expect(catchUp.ownHolds()).toBe(1)
+
+    boot.depositsReplayed()
+    boot.movesReplayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(boot.isBalanceSyncing()).toBe(false)
+    expect(catchUp.ownHolds()).toBe(0)
+  })
+
+  it("closes a boot sync whose replays never end on its own backstop after notes", async () => {
+    const catchUp = catchUpSource()
+    const boot = new BootPriority({ depositsWaitMs: 1_000, syncWaitMs: 3_000, catchUp })
+    catchUp.set(true)
+    boot.notesSynced()
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(boot.isBalanceSyncing()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(boot.isBalanceSyncing()).toBe(false)
+    expect(catchUp.ownHolds()).toBe(0)
   })
 
   it("closes a boot sync whose balance never settles after the bound, for good", async () => {
@@ -220,7 +251,7 @@ describe("BootPriority", () => {
   it("bounds each stage's wait separately, without settling the balance", async () => {
     const boot = new BootPriority({ waitMs: 1_000, catchUp: catchUpSource() })
     let released = false
-    void boot.whenReady("migrationProbe").then(() => (released = true))
+    void boot.whenReady("paylinkRescan").then(() => (released = true))
     await vi.advanceTimersByTimeAsync(900)
     boot.notesSynced()
     await vi.advanceTimersByTimeAsync(999)

@@ -50,11 +50,7 @@ const isDocumentation = (path) =>
     documentationPrefixes.some((prefix) => path.startsWith(prefix)))
 
 const externalTargets = [
-  {
-    name: "iac",
-    prefix: "iac/",
-    paths: ["scripts/deployctl"],
-  },
+  { name: "iac", prefix: "iac/" },
   { name: "desktop", prefix: "packages/web-wallet-desktop/" },
 ]
 

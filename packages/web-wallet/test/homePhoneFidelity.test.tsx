@@ -19,9 +19,14 @@ const state = vi.hoisted(() => ({
   savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
   growing: false,
   arriving: { main: 0n, savings: 0n },
-  walletBalance: "0",
+  walletBalance: 0n,
   oldHoldings: { total: 0n, pending: false },
-  lock: { state: "pending", checked: true } as { state: string; main?: bigint; checked: boolean },
+  lock: { state: "pending", checked: true } as {
+    state: string
+    main?: bigint
+    savings?: bigint
+    checked: boolean
+  },
   /** Actions that must wait for the upgrade, and every action a press asked for. */
   upgrade: new Set<string>(),
   asked: [] as string[],
@@ -50,7 +55,7 @@ vi.mock("../src/features/actionGate", () => ({
   useActionVerdict: (action: string) => (state.upgrade.has(action) ? "upgrade" : "open"),
 }))
 vi.mock("@obsidion/front-core", () => ({
-  useBalance: () => ({ walletBalance: state.walletBalance, balanceKnown: true }),
+  useBalance: () => ({ walletAsset: { balanceAtomic: state.walletBalance }, balanceKnown: true }),
   useSavings: () => state.savings,
   useSavingsPosition: () => ({
     position: state.savings.position,
@@ -196,7 +201,6 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
   useDepositSkim: () => undefined,
-  useSweepDeductions: () => undefined,
   commitRegistrationProverTip: () => {},
   useRegistrationTerms: () => null,
   committedProverTip: () => 0n,
@@ -252,6 +256,12 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
       savingsLedger: state.savingsLedger,
       arriving: state.arriving,
       upgradesLoaded: true,
+      oldVersionLeft: {
+        savings: 0n,
+        deposited: { main: false, savings: false },
+        links: 0n,
+        linkCount: 0,
+      },
       hydrated: true,
     }
   },
@@ -274,7 +284,7 @@ beforeEach(() => {
   state.savingsLedger = undefined
   state.savingsEntries = []
   state.arriving = { main: 0n, savings: 0n }
-  state.walletBalance = "0"
+  state.walletBalance = 0n
   state.oldHoldings = { total: 0n, pending: false }
   state.lock = { state: "pending", checked: true }
   state.upgrade = new Set()
@@ -877,7 +887,7 @@ describe("Home over an upgrade", () => {
 
   it("holds Main as it stood when the upgrade started, whatever has arrived since", async () => {
     state.lock = { state: "held", main: 101n * WAD, checked: true }
-    state.walletBalance = "40"
+    state.walletBalance = 40n * WAD
     state.arriving = { main: 61n * WAD, savings: 0n }
 
     await renderHome(false)
@@ -886,9 +896,45 @@ describe("Home over an upgrade", () => {
     expect(host.textContent).not.toContain("Deposit funds")
   })
 
+  it("shows old Savings in Savings before the upgrade", async () => {
+    state.savings = {
+      available: true,
+      hydrated: true,
+      position: { shares: 0n, value: 0n, sharePrice: WAD, readAt: 1 },
+      moves: [],
+    }
+    state.oldHoldings = { total: 99n * WAD, pending: false }
+    state.arriving = { main: 59n * WAD, savings: 40n * WAD }
+
+    await renderHome(false, "/savings")
+
+    expect(host.querySelector('[data-testid="savings-balance"]')?.textContent).toBe("$40.00")
+  })
+
+  it("holds Savings during the upgrade without adding arrivals twice", async () => {
+    state.lock = { state: "held", main: 59n * WAD, savings: 40n * WAD, checked: true }
+    state.savings = {
+      available: true,
+      hydrated: true,
+      position: { shares: 30n * WAD, value: 30n * WAD, sharePrice: WAD, readAt: 1 },
+      moves: [],
+    }
+    state.arriving = { main: 0n, savings: 10n * WAD }
+
+    await renderHome(false, "/savings")
+
+    expect(host.querySelector('[data-testid="savings-balance"]')?.textContent).toBe("$40.00")
+    state.savings = {
+      ...state.savings,
+      position: { shares: 40n * WAD, value: 40n * WAD, sharePrice: WAD, readAt: 2 },
+    }
+    await renderHome(false, "/savings")
+    expect(host.querySelector('[data-testid="savings-balance"]')?.textContent).toBe("$40.00")
+  })
+
   it("shows no figure for an upgrade an older build started", async () => {
     state.lock = { state: "held", checked: true }
-    state.walletBalance = "40"
+    state.walletBalance = 40n * WAD
 
     await renderHome(false)
 
@@ -908,5 +954,22 @@ describe("Home over an upgrade", () => {
 
     expect(balance()).toBe("$0.00")
     expect(host.textContent).toContain("Deposit funds")
+  })
+})
+
+describe("Home's Main figure", () => {
+  const CENT = 10n ** 16n
+  const balance = () => host.querySelector('[data-testid="wallet-balance"]')?.textContent
+
+  it("stays on the cent as funds on their way fold into the balance", async () => {
+    state.walletBalance = 288_849n * (CENT / 100n)
+    state.arriving = { main: 17_951n * (CENT / 100n), savings: 0n }
+    await renderHome(false)
+    expect(balance()).toBe("$30.68")
+
+    state.walletBalance = 3_068n * CENT
+    state.arriving = { main: 0n, savings: 0n }
+    await renderHome(false)
+    expect(balance()).toBe("$30.68")
   })
 })

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
-import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   type LinkKey,

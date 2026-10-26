@@ -1,17 +1,17 @@
-import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { Fr } from "@aztec/aztec.js/fields"
-import { DomainSeparator } from "@aztec/constants"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
-import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { computeSharedTaggingSecret } from "@aztec/stdlib/logs"
+import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { DomainSeparator } from "@aztec-labs/constants"
+import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import { sha512ToGrumpkinScalar } from "@aztec-labs/foundation/crypto/sha512"
+import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { computeSharedTaggingSecret } from "@aztec-labs/stdlib/logs"
 import {
   CompleteAddress,
   ContractInstanceWithAddress,
   computePartialAddress,
-} from "@aztec/stdlib/contract"
-import { KeyValidationRequest } from "@aztec/stdlib/kernel"
+} from "@aztec-labs/stdlib/contract"
+import { KeyValidationRequest } from "@aztec-labs/stdlib/kernel"
 import {
   PublicKeys,
   computeAppSecretKey,
@@ -23,7 +23,7 @@ import {
   hashPublicKey,
   type KeyPrefix,
   type PublicKey,
-} from "@aztec/stdlib/keys"
+} from "@aztec-labs/stdlib/keys"
 import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@obsidion/contracts"
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import {
@@ -283,8 +283,8 @@ export async function computeEscrowTagSecret(args: {
 
 /**
  * Register a link-borne escrow tag secret so this PXE discovers the escrow's token note. Adding a
- * source clears the contract-sync cache, so every contract re-syncs against it -- a claim pays one
- * extra sweep, which is why this is called on claim paths only.
+ * source clears the contract-sync cache, so every contract re-syncs against it -- each new source
+ * costs one extra sweep, which is why only paths that read the escrow's note call this.
  */
 export async function registerEscrowTagSecret(args: {
   wallet: ObsidionWallet
@@ -299,7 +299,7 @@ export async function registerEscrowTagSecret(args: {
     }) => Promise<void>
   }
   if (typeof pxe.registerTaggingSecretSource !== "function") {
-    throw new Error("PXE.registerTaggingSecretSource() is missing — requires @aztec/pxe >= v5")
+    throw new Error("PXE.registerTaggingSecretSource() is missing — requires @aztec-labs/pxe >= v5")
   }
   await pxe.registerTaggingSecretSource({
     kind: "arbitrary-secret",

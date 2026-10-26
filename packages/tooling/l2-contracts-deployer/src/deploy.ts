@@ -1,5 +1,5 @@
 /**
- * Contract deployment on top of the declarative framework at `@aztec/aztec/deploy`.
+ * Contract deployment on top of the declarative framework at `@aztec-labs/aztec/deploy`.
  *
  * This module owns what the framework does not: network defaults and secrets, the step graph
  * (contracts, fee-juice funding, seeding actions), and — when the pipeline hands it a path — the
@@ -19,16 +19,14 @@
  * salt 0.
  */
 
-import { readFileSync } from "fs"
 import { loadDeploymentJwks } from "./deployOidc.js"
-import { createRequire } from "module"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import type { ContractBase } from "@aztec/aztec.js/contracts"
-import type { Wallet } from "@aztec/aztec.js/wallet"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
-import { runDeployment } from "@aztec/aztec/deploy"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractBase } from "@aztec-labs/aztec.js/contracts"
+import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
+import { runDeployment } from "@aztec-labs/aztec/deploy"
 import type {
   Ctx,
   DeploymentSpec,
@@ -36,7 +34,7 @@ import type {
   GeneratedContractClass,
   StepSpec,
   Steps,
-} from "@aztec/aztec/deploy"
+} from "@aztec-labs/aztec/deploy"
 import {
   DEFAULT_CONTRACTS,
   Network,
@@ -58,7 +56,7 @@ import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
   L1_CHAIN_ID,
-  MAINNET_CLAIM_FPC_FLOAT,
+  CLAIM_FPC_FUNDING,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
   TESTNET_NODE_URL,
@@ -90,9 +88,10 @@ import {
 } from "./manifestSlice.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
+import { deploymentSlotSeed } from "./deploymentScope.js"
 import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
-import { ensureFunderBeneficiary, resolveDomainOwnerSigner } from "./registrationBeneficiary.js"
+import { ensureFunderBeneficiary } from "./registrationBeneficiary.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
@@ -105,7 +104,7 @@ const NETWORK_DEFAULTS = {
     l1ChainId: L1_CHAIN_ID.LOCAL,
   },
   testnet: {
-    nodeUrl: TESTNET_NODE_URL,
+    nodeUrl: process.env.NODE_URL_TESTNET || TESTNET_NODE_URL,
     l1RpcUrl: process.env.L1_RPC_URL_TESTNET || L1_RPC_URL.SEPOLIA,
     l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
@@ -121,27 +120,16 @@ const NETWORK_DEFAULTS = {
 // tight drain bound. Drain protection rests on each FPC's own gate.
 const FPC_MAX_FEE = 1000000000000000000000n // 1e21
 
-// FPC float: bridged into each FPC when its public balance drops below the threshold.
-const FPC_FEE_JUICE_AMOUNT = process.env.FPC_FEE_JUICE_AMOUNT
-  ? BigInt(process.env.FPC_FEE_JUICE_AMOUNT)
-  : 1000n * 10n ** 18n
-const FPC_MIN_BALANCE = process.env.FPC_MIN_BALANCE
-  ? BigInt(process.env.FPC_MIN_BALANCE)
-  : 100n * 10n ** 18n
-
-// ClaimFPC float off sandbox: skim refuels are the funding path past bootstrap, so testnet gets a
-// deliberately small float — it drains within hours of real use, which is what exercises the refuel
-// race on staging. Mainnet gets a launch-sized float. The threshold sits under the float so re-runs
-// skip instead of stacking a float each run. Sandbox keeps the fat defaults — its e2e suites spend
-// from the deployed FPC and have no skim pool to refuel from.
-const TESTNET_CLAIM_FPC_FEE_JUICE_AMOUNT = 100n * 10n ** 18n
-const CLAIM_FPC_MIN_BALANCE = 10n * 10n ** 18n
+// PasswordFPC and sponsorFPC fee juice, bridged into each when its balance drops below the
+// threshold. ClaimFPC's is `CLAIM_FPC_FUNDING`.
+const FPC_FEE_JUICE_AMOUNT = 1000n * 10n ** 18n
+const FPC_MIN_BALANCE = 100n * 10n ** 18n
 
 const MAX_KEYS_PER_ISSUER = 10
 
-/** Per-slot address space: the deploy salt is a pure function of the registry slot. */
+/** Deterministic contract salt for a slot within the selected deployment. */
 export function slotSalt(version: string): Fr {
-  return sha256ToField([Buffer.from(`obsidion-deploy-slot:${version}`)])
+  return sha256ToField([Buffer.from(deploymentSlotSeed(version))])
 }
 
 /** Adapts a codegen'd contract class (whose `.at` takes the artifact) to the framework's shape. */
@@ -251,21 +239,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // The previous generation's envelope, parsed and shape-checked before any chain call.
   const seedEnvelope = manifestHandoff ? readSeedEnvelope(manifestHandoff.slicePath) : undefined
 
-  // patches/@aztec__aztec.patch is load-bearing: without its universal hunk the ClaimFPC step
-  // publishes deployer-bound at the wrong address, and without its fee-policy hunk the run
-  // bridges fee juice to the admin. Fail before any tx when either is absent.
-  const deployDist = createRequire(import.meta.url)
-    .resolve("@aztec/aztec/deploy")
-    .replace(/index\.js$/, "")
-  if (!readFileSync(`${deployDist}runner.js`, "utf8").includes("universalDeploy")) {
-    throw new Error("@aztec/aztec is unpatched — reinstall so patches/@aztec__aztec.patch applies")
-  }
-  if (!readFileSync(`${deployDist}fees.js`, "utf8").includes("payment-method")) {
-    throw new Error(
-      "@aztec/aztec lacks the payment-method fee policy — reinstall so patches/@aztec__aztec.patch applies",
-    )
-  }
-
   const { network, version } = options
   const env = resolveEnv(options)
   const isSandbox = network === Network.SANDBOX
@@ -315,6 +288,15 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
     network,
   )
+  if (process.env.TARGET_DEPLOYMENT) {
+    const info = await createNode(env.nodeUrl, AZTEC_NODE_API_KEY).getNodeInfo()
+    if (
+      String(info.rollupVersion) !== oxideTuple.rollupVersion ||
+      info.l1ChainId !== env.l1ChainId
+    ) {
+      throw new Error("Aztec node does not serve the deployment's selected chain and rollup")
+    }
+  }
   const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
   // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
@@ -330,6 +312,13 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
     )
   }
+  // Registrations settle fees only to a listed beneficiary, and only the NameRegistry owner lists
+  // one. An unlisted funder stops the deploy here, before any transaction or envelope write.
+  await ensureFunderBeneficiary({
+    l1RpcUrl: env.l1RpcUrl,
+    nameRegistry: oxideRegistry as Address,
+    fpcFunder: oxideTuple.fpcFunder,
+  })
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
   // What a per-call rail's policy names on this network — the product surface it commits entries
   // for (claimFpcConfig.ts). Every deployment resolves it, since the shape is a deploy-time choice.
@@ -388,9 +377,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   // ─── The step graph ───
 
-  const l1 = isSandbox
-    ? {}
-    : { l1FunderKey: env.l1FunderKey, l1RpcUrl: env.l1RpcUrl, l1ChainId: env.l1ChainId }
+  const l1 = {
+    l1FunderKey: env.l1FunderKey,
+    l1RpcUrl: env.l1RpcUrl,
+    l1ChainId: env.l1ChainId,
+  }
 
   const oidcRegistryAt = (ctx: Ctx) =>
     OidcKeyRegistryContract.at(ctx.contract("oidcKeyRegistry"), oidcKeyRegistryArtifact, ctx.wallet)
@@ -410,18 +401,16 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       initializerArgs: (r) => [r.account("admin"), r.account("admin")],
     },
     // Universal deploy at a fixed salt: the address must be deterministic across slots and
-    // environments (see the counterfactual pin check above). `universal` is honored by
-    // patches/@aztec__aztec.patch — the admin still sends and pays, but the address preimage
-    // omits the deployer — and rides a type assertion until the framework grows the flag.
+    // environments (see the counterfactual pin check above). The admin sends and pays.
     "claimFpc": {
       kind: "contract",
       mode: "publish",
       contract: generated(claimFpcArtifact, ClaimFPCContract.at),
-      deployer: (r) => r.account("admin"),
+      universal: true,
+      from: (r) => r.account("admin"),
       salt: claimFpcSalt,
       initializerArgs: () => [claimFpcPwHash],
-      universal: true,
-    } as StepSpec,
+    },
     "claimFpc:configure": {
       kind: "action",
       from: (r) => r.account("admin"),
@@ -450,12 +439,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     "fund:claimFpc": {
       kind: "fund",
       recipient: (r) => r.contract("claimFpc"),
-      threshold: isSandbox ? FPC_MIN_BALANCE : CLAIM_FPC_MIN_BALANCE,
-      amount: isSandbox
-        ? FPC_FEE_JUICE_AMOUNT
-        : network === Network.MAINNET
-        ? MAINNET_CLAIM_FPC_FLOAT
-        : TESTNET_CLAIM_FPC_FEE_JUICE_AMOUNT,
+      threshold: CLAIM_FPC_FUNDING[network].refuelBelow,
+      amount: CLAIM_FPC_FUNDING[network].initial,
       from: (r) => r.account("admin"),
       ...l1,
     },
@@ -568,7 +553,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     local: isSandbox,
     label: `${network}/${version}`,
     salt: slotSalt(version),
-    // Per network: the state file only keys on its directory, and one slot exists per network.
     stateDir: resolveDeployStateDir(network),
     accounts: { admin: { secret: env.adminSecretKey, salt: Fr.ZERO } },
     steps,
@@ -614,11 +598,4 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   }
 
   await runDeployment(spec)
-  await ensureFunderBeneficiary({
-    l1RpcUrl: env.l1RpcUrl,
-    l1ChainId: env.l1ChainId,
-    nameRegistry: oxideRegistry as Address,
-    fpcFunder: oxideTuple.fpcFunder,
-    signer: () => resolveDomainOwnerSigner({}),
-  })
 }

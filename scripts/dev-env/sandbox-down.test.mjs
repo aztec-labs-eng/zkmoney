@@ -50,7 +50,8 @@ test("a port still held when the budget runs out is reported", async () => {
   const result = await waitPortsClear(2, held.port)
   await held.release()
   assert.equal(result.status, 1)
-  assert.equal(result.stdout, ` ${held.port}:node`)
+  // lsof names the holder by its main thread, which Node 24 calls "MainThread".
+  assert.match(result.stdout, new RegExp(`^ ${held.port}:\\S+$`))
   assert.ok(Date.now() - started >= 2000, "gave up before the budget ran out")
 })
 

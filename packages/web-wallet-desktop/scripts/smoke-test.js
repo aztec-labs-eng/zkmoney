@@ -137,19 +137,17 @@ async function main() {
       assert.equal(committed.localPort, 5173)
       assert.ok(committed.proxies["/svc/enclave"])
       assert.ok(committed.proxies["/svc/account"])
-      // Savings' co-signer has its own enclave, matching vite's /svc/enclave-sky proxy.
-      assert.deepEqual(matchProxy("/svc/enclave-sky/rpc", committed.proxies), {
-        prefix: "/svc/enclave-sky",
-        target: "http://localhost:5072",
-      })
-      assert.equal(matchProxy("/svc/enclave/rpc", committed.proxies).target, "http://localhost:5071")
-      // The override retargets Main's enclave only.
+      // Every token's co-signer is the one fleet behind /svc/enclave.
+      assert.equal(committed.proxies["/svc/enclave-sky"], undefined)
+      assert.equal(
+        matchProxy("/svc/enclave/rpc", committed.proxies).target,
+        "http://localhost:5071",
+      )
       process.env.OBSIDION_ENCLAVE_TARGET = "http://127.0.0.1:9999"
       const overridden = loadConfig(configFixture)
-      assert.equal(matchProxy("/svc/enclave/rpc", overridden.proxies).target, "http://127.0.0.1:9999")
       assert.equal(
-        matchProxy("/svc/enclave-sky/rpc", overridden.proxies).target,
-        "http://localhost:5072",
+        matchProxy("/svc/enclave/rpc", overridden.proxies).target,
+        "http://127.0.0.1:9999",
       )
     } finally {
       if (enclaveOverride === undefined) delete process.env.OBSIDION_ENCLAVE_TARGET
@@ -669,6 +667,7 @@ async function main() {
     }
     assert.throws(() => l1Bridge.create({ tx: { ...validTx, to: "nope" }, display: validDisplay }))
     assert.throws(() => l1Bridge.create({ tx: { ...validTx, chainId: 0 }, display: validDisplay }))
+    assert.throws(() => l1Bridge.create({ tx: { ...validTx, from: "nope" }, display: validDisplay }))
     assert.throws(() => l1Bridge.create({ tx: validTx, display: { title: "x", lines: [["one"]] } }))
 
     const createResponse = await request(port, hostname, "/desktop/l1-submit", {
@@ -1040,6 +1039,15 @@ async function main() {
     assert.match(approvedClick.document.body.innerHTML, /Sent/)
     assert.doesNotMatch(approvedClick.document.body.innerHTML, /arrive/)
     assert.equal(l1Bridge.get(approvedId).state, "submitted")
+
+    // a pinned payer: any other account is refused before the wallet is asked anything else
+    const pinnedId = l1Bridge.create({
+      tx: { ...validTx, from: "0x" + "11".repeat(20) },
+      display: validDisplay,
+    }).id
+    const pinnedClick = await clickSend(pinnedId)
+    assert.deepEqual(pinnedClick.walletCalls, ["eth_requestAccounts"])
+    assert.match(pinnedClick.status, /^Switch your wallet to 0x1111/)
 
     // refusal: no send, the button stays disabled, the reason is shown as one sentence
     const refusedId = recheckRecord()

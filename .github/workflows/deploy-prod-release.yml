@@ -9,7 +9,7 @@ run-name: Deploy ${{ github.ref_name }}
 # Semver-exact: "v*" would also match a scratch tag like v2-spike.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-bootstrap"]
 
 permissions:
   contents: read
@@ -26,5 +26,6 @@ jobs:
       infra: true
       contracts: true
       backend: true
-      web_wallet: true
+      bootstrap_generation: ${{ endsWith(github.ref_name, '-bootstrap') }}
+      web_wallet: ${{ !endsWith(github.ref_name, '-bootstrap') }}
     secrets: inherit

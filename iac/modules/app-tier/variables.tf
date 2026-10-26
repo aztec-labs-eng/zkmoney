@@ -79,6 +79,11 @@ variable "origin_verify_enabled" {
   type        = bool
 }
 
+variable "waf_enabled" {
+  type    = bool
+  default = true
+}
+
 variable "waf_description" {
   description = "CloudFront WAF ACL description. Per-root only because the live tiers already carry different strings and WAFv2 updates on description change; unify at will. No parentheses — WAFv2 validates description against a charset that excludes them."
   type        = string
@@ -177,6 +182,11 @@ variable "account_service_test_mode" {
   }
 }
 
+variable "account_service_memory" {
+  type    = number
+  default = 2048
+}
+
 variable "account_service_cpu" {
   description = "Fargate CPU units for account-service."
   type        = number
@@ -185,9 +195,10 @@ variable "account_service_cpu" {
 variable "account_service_autoscale" {
   description = "Replica bounds and CPU target for account-service."
   type = object({
-    min        = number
-    max        = number
-    target_cpu = number
+    min                = number
+    max                = number
+    target_cpu         = number
+    cpu_policy_enabled = optional(bool, true)
   })
 }
 

@@ -21,7 +21,7 @@ Each step names the terminal it runs in:
 | Tool | Why | Check |
 | --- | --- | --- |
 | Foundry (`anvil`, `cast`) | L1 with the P256 precompile at `0x100`; onboarding reverts `AA23` without it | `anvil --version` |
-| Aztec CLI at the repo's pin | the node, `aztec-nargo` and `@aztec/builder` must match | `node -p "require('./packages/tooling/sandbox-env/package.json').dependencies['@aztec/aztec.js']"` |
+| Aztec CLI at the repo's pin | the node, `aztec-nargo` and `@aztec-labs/builder` must match | `node -p "require('./packages/tooling/sandbox-env/package.json').dependencies['@aztec-labs/aztec.js']"` |
 | Docker | postgres for account-service and zkmoney-api; redis for the resolver's rate limiter, which fails closed | `docker ps` |
 | `jq` | reading the manifest and profile | `jq --version` |
 
@@ -48,7 +48,7 @@ Each step names the terminal it runs in:
 | 5060 | account-service | onboarding, gasless tag claim |
 | 5070 | resolver-service | SIPA address resolution and the broadcast that makes a deposit sweepable |
 | 6379 | resolver redis | the resolver's rate limiter; no redis, no resolves |
-| 5071 | mock TEE enclave | TEE-signed sends, withdrawal finalization |
+| 5071 | mock TEE enclave | TEE-signed sends and withdrawal finalization, for every bridge |
 | 5090 | zkmoney-api | analytics ingest |
 | 5097 | sanctions fixture | a one-address SDN list for the relayer and resolver (`OXIDE_RELAYER_SDN_URL` / `OXIDE_RESOLVER_SDN_URL` override it) |
 | — | oxide-relayer | executes L1 operations broadcast on L2: SIPA sweeps, withdrawal releases, swap-escrow deploys |
@@ -86,6 +86,19 @@ pgrep -f oxide-relayer.js >/dev/null && echo "relayer      up" || echo "relayer 
 ```
 
 A dead resolver or relayer never shows in the UI: the deposit is accepted and never arrives.
+
+The manifest has one deployment, label `sandbox`, with two bridges in one forwarding table: Sky savings' sUSDS (`brg-susds-sandbox`), then DAI (`brg-dai-sandbox`), the fee token. Its `features` entry `fea-sky-sandbox` names the Sky withdrawal executor and escrow factory. `OXIDE_SANDBOX_SKY=0 pnpm sandbox:up` deploys DAI alone. [A] Read both rows of the table:
+
+```shell
+M=packages/backend/config-service/generated/oxide/sandbox.json
+jq '.deployments[-1] | {label, forwardingTable, feeToken, bridges: [.bridges[] | {bridgeId, token, portal}], features}' $M
+TABLE=$(jq -r '.deployments[-1].forwardingTable' $M)
+for token in $(jq -r '.deployments[-1].bridges[].token' $M); do
+  cast call $TABLE 'rowFor(address,uint8)(address,address,uint128,uint128)' $token 1 --rpc-url http://127.0.0.1:8545
+done
+```
+
+Each row prints its bridge's portal, the beneficiary (the stand-in FPC funder, anvil #1 `0x70997970…79C8`), the beneficiary fee and the sweep tip: no beneficiary fee on DAI, 0.01 sUSDS (`10000000000000000`) on sUSDS. `pnpm --dir packages/sdk test:paylink-relayer test/sandbox/forwardingTable.relayer.test.ts` checks the same against the live sandbox.
 
 ## 4. Onboard
 
@@ -147,7 +160,7 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    ```shell
    pnpm fund:sipa --tag <handle> --amount 10
    ```
-5. [A] Retire A, deploy B, point the wallet at B, and publish B's metadata-update SIPA:
+5. [A] Retire A, deploy B, point the wallet at B, and mark B as a deployment the upgrade serves:
    ```shell
    OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
@@ -155,19 +168,22 @@ The wallet refunds its notes and deposits from frozen portal A and settles them 
    ```shell
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal
    ```
-   `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it closes the deposit's Inbox tree, freezes before a checkpoint absorbs it, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
-7. Browser: reload → **Upgrade now** → approve the passkey once for the metadata update and once per refund batch (three here: the metadata update, the notes, the deposit).
-8. Browser: reload. There is no migration prompt.
+   A portal freezes only once its rollup is no longer its registry's canonical one, so the script first makes a stand-in rollup canonical there; the nodes keep running their own rollups. A's other bridges (sUSDS) freeze with it, also on a rerun once A is frozen: a live one leaves the wallet unable to check the old funds, and the mock TEE refunds none of theirs. `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it freezes before a checkpoint absorbs the deposit, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so §6c is where to leave one unprocessed.
+7. [A] Deploy the migration feature for A on B (§6c step 5's command). You can deploy it before or after the freeze (step 6): the subsidy pays only after A is frozen. A frozen source moves only through it: until the manifest lists it, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and offers no upgrade. The wallet reads the manifest again every 30 s, so no reload is needed once the feature is in.
+8. Browser: reload, or wait for the feature to be read → **Upgrade now** → approve each passkey prompt: the tag moved with the roll, so first the record update, then one per refund batch of the account's own funds (two here: the notes, the deposit); the link's refund needs no prompt. Nothing asks for a deposit. If the tag is already current, there is no record update prompt.
+9. Browser: reload. There is no migration prompt.
 
-Expect the upgrade to settle about two and a half minutes after **Upgrade now**, and the funds to reach B about two minutes later. B receives the notes and the deposit less one relayer tip per refund batch, the metadata fee and a deposit fee per remainder. The open link stays on A; the dialog lists it under "Also there".
+Expect the tag to settle about two minutes after the last approval, and the refunds to reach B about two minutes after that. B receives the notes, the deposit and the open link's escrow in full: the migration subsidy pays the relayer, and a direct deposit pays no fee.
 
 **Verify the payout independently:** [A]
 ```shell
 RPC=http://127.0.0.1:8545
 M=packages/backend/config-service/generated/oxide
-A=$(jq -r '.deployments[0].portal' $M/sandbox.historic.json)
-B=$(jq -r '.deployments[-1].portal' $M/sandbox.json)
-DAI=$(jq -r '.deployments[-1].token' $M/sandbox.json)
+A=$(jq -r '.deployments[0].bridges[0].portal' $M/sandbox.historic.json)
+FEE_BRIDGE='.deployments[-1] | .feeToken as $fee | .bridges[] | select(.token == $fee)'
+B=$(jq -r "$FEE_BRIDGE | .portal" $M/sandbox.json)
+DAI=$(jq -r "$FEE_BRIDGE | .token" $M/sandbox.json)
+EXECUTOR=$(jq -r '.deployments[-1].features[] | select(.project == "migration") | .contracts.migrationExecutor' $M/sandbox.json)
 
 cast logs --from-block 0 --address $A 'Frozen(uint256 indexed,uint256 indexed,bytes32,uint256)' --rpc-url $RPC
 cast logs --from-block 0 --address $A 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
@@ -175,15 +191,14 @@ cast logs --from-block 0 --address $A 'WithdrawalOrRefund(uint8 indexed,bytes32 
 cast logs --from-block 0 --address $B 'Deposit(bytes32 indexed,uint256,bytes32,uint256)' --rpc-url $RPC
 cast call $DAI 'balanceOf(address)(uint256)' $A --rpc-url $RPC
 ```
-`WithdrawalOrRefund`'s first topic is the flow (`1` = frozen-notes refund, `2` = frozen-deposit refund, `3` = unprocessed-deposit refund). A deposit's third `Deposit` field is its key; feed it to `node_getL1ToL2MessageCheckpoint` (below) — the checkpoint its message is assigned to, built or not. At or below the freeze checkpoint means a frozen deposit, above it unprocessed:
+`WithdrawalOrRefund`'s first topic is the flow (`1` = frozen-notes refund, `2` = frozen-deposit refund, `3` = unprocessed-deposit refund) and its third the recipient. A deposit's third `Deposit` field is its key; feed it to `node_getL1ToL2MessageCheckpoint` (below) — the checkpoint its message is assigned to, built or not. At or below the freeze checkpoint means a frozen deposit, above it unprocessed:
 ```shell
 curl -s localhost:8080 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"node_getL1ToL2MessageCheckpoint","params":["<KEY>"],"id":1}'
 ```
-`cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Three relations must hold:
-- Per refund batch, B's deposit = A's refund minus the relayer tip, minus the metadata fee for the first batch or the deposit fee for each later one.
-- A's DAI balance = everything A ever deposited minus everything A ever refunded (open links, plus deposits waiting on an open Inbox tree).
-- No SIPA with `swept() == true` still holds a balance — a stuck swept deposit shows up here.
+`cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Two relations must hold:
+- Per refund batch, A's refund goes to `$EXECUTOR`, and B's deposit in the same transaction = A's refund: the migration executor deposits the whole amount under the account's commitment.
+- A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
 
 Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
 
@@ -208,23 +223,30 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal
    ```
    B and the Obsidion contracts go on rollup 2, with B's own NamePortal. The profile keeps A's version, two relayers run (historic on :8080, current on :8081), and resolver-service and account-service restart onto rollup 2. It refuses to start while the deployer holds a pending bridge claim from rollup 1.
-5. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
+5. [A] Deploy the migration feature for A on B. It deploys a `MigrationExecutor` from A into B and its `MigrationSubsidy`, funds the subsidy with 1000 DAI, and adds the feature to B's deployment in the served manifest. You can deploy it before or after the freeze (step 6): the subsidy pays only after A is frozen. Run it again to replace the entry; it uses the executor that the manifest lists for A unless you add `--redeploy`:
+   ```shell
+   A=$(jq -r '.deployments[0] | .feeToken as $fee | .bridges[] | select(.token == $fee) | .portal' \
+     packages/backend/config-service/generated/oxide/sandbox.historic.json)
+   pnpm --filter @obsidion/sandbox-env oxide:sandbox:migration-feature --source-portal $A
+   ```
+   This step is required: a frozen source moves only through the executor, with no relayer tip, since the subsidy pays the relayer. Without the feature, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and moves none of them; an outdated tag still upgrades on its own. It reads the manifest again every 30 s, so the feature is picked up with no reload. A frozen source never updates the tag: the record update does, with no deposit. The subsidy pays in B's DAI, also for an sUSDS source. For an sUSDS source, add `--destination-portal <B's sUSDS portal>`: the default destination is the pinned DAI portal, and the executor moves funds only between portals of one underlying, so without the flag the script stops with "the executor migrates only between portals of one underlying". `--help` lists the config flags (`--fund`, `--profit`, `--max`, `--min`).
+6. [A] Freeze A on rollup 1. It prints that the second deposit froze unprocessed:
    ```shell
    pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal --unprocessed-after <sweep tx hash>
    ```
-6. [D] Drive rollup 2's blocks:
+7. [D] Drive rollup 2's blocks:
    ```shell
    AZTEC_NODE_URL=http://localhost:8081 pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks
    ```
-7. [A] Check the profile: the current version is on :8081, and A's version on :8080.
+8. [A] Check the profile: the current version is on :8081, and A's version on :8080.
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-8. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes and deposits, with the **Faster zk.money available** banner, and nothing opens by itself. Press **Send**: the upgrade sheet opens titled **Upgrade to send**, with its network fee and its approvals, and the Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
-9. Browser: **Upgrade now** → approve each passkey prompt as the dialog counts it (**Approve k of N**): the metadata update, the notes, and each deposit. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left. Once the last approval is proven, the dialog closes into the bell; keep the tab open until the bell's running row ends, when every batch is sent.
-10. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches. Once that row is complete and the banner is gone, **Send** opens the Send screen.
+9. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, and nothing opens by itself. The banner is **Upgrade to keep using zk.money**, and **Send** opens **Upgrade to send** with its approvals and no fee line: with the tag outdated on this version (the usual case after the cutover), the approvals count the record update too. The Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
+10. Browser: **Upgrade now** → approve each prompt as the dialog counts it (**Approve k of N**): the record update when the tag is outdated, then the notes and each deposit; the link's refund asks none. Nothing asks for a deposit, and the batches pay no relayer tip. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left; a reload offers it too. Once the last approval is proven, **Upgrading...** stays up: keep the tab open while it shows **Keep zk.money open**, until every batch is sent. It then shows **Safe to close the app**, checks off **Withdraw from old wallet**, **Deposit to new wallet** and **Update your account** as the funds move, and ends on **Upgrade complete** once they land; **Go to wallet** returns to Home.
+11. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches; each batch shows its amount, its **Status** and the L2 transaction it was **Sent in**, and no relayer tip or deposit address. Once that row is complete and the banner is gone, **Send** opens the Send screen.
 
-Expect steps 3–5 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
+Expect steps 3–6 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
 
 Manual acceptance, in a real Chrome with a real passkey (the automated run's virtual authenticator needs no focus or user activation):
 - **Cancel** the second prompt: **Continue approving (2 of N)** finishes, and no approval is asked twice.
@@ -245,6 +267,7 @@ Automated:
   ```
   `QA_REFUSE_SECOND=1` refuses the second prompt, `QA_RELOAD_PREPARING=1` reloads while approving, and `QA_CLOSE_PREPARING=1` closes the dialog during the last proof; each run checks that no approval is asked twice.
 - The SDK-level equivalent is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2.
+- `METADATA_V5_SOURCE=1` on the same command migrates from Oxide's v5 release instead. Oxide's v5 source runner starts its own Aztec 5.2.0 rollup on the sandbox's anvil, and the wallet's v5 bundle refunds it in a headless browser. Fetch or build that bundle first ([generation-v5](../packages/generation-v5/README.md)). Only `aztec start --local-network` must run.
 
 ## 6d. Email paylink withdrawals
 
@@ -282,3 +305,5 @@ Teardown exits non-zero while a sandbox port still has a listener. It polls for 
 | Deposits and messages hang with no error | nothing produces L2 blocks | [A] `pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks` (`AZTEC_NODE_URL=http://localhost:8081` for rollup 2) |
 | Onboarding reverts `AA23` | anvil without the P256 precompile | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale generated manifest | [A] §2 step 1 |
+| After login to a v5 source, `Failed to fetch dynamically imported module` for `generations/v5/index.js`; vite warned `The Aztec v5 source generation is not built` | no v5 bundle in this checkout, so the dev server returns the HTML page for the import | fetch or build the bundle, then restart [B] with `REQUIRE_SOURCE_GENERATIONS=true` (the dev server reads the bundle only at startup); see [Local migration setup](../packages/tooling/sandbox-env/README.md#local-migration-setup) |
+| `oxide:sandbox:deploy` fails `ERR_MODULE_NOT_FOUND` for `noir-contracts.js/dest/Broadcaster.js` | the generated Oxide bindings are absent; `build:tooling` does not build them | [A] `pnpm sandbox:up`, whose step 3 builds them |

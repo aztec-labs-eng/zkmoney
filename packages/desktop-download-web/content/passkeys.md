@@ -21,7 +21,8 @@ zk.money works with a passkey saved in:
 - iCloud Keychain (Apple Passwords)
 - Google Password Manager
 - 1Password
-- a YubiKey 5 security key
+- a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
+  account name on the sign-in screen: it does not appear under **Show passkeys**)
 
 It refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello.
 zk.money has not tested that they give the same secret key on every device, and a secret key that
@@ -48,8 +49,8 @@ places this browser can use. Pick one, then choose **Continue**:
   1Password app can take it there. If a password manager's extension pops up, dismiss it and use
   the browser's own prompt.
 - **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
-- **Security key**: a YubiKey 5 you plug in or tap. Open **About security keys** under it first:
-  the key keeps the only copy of your passkey.
+- **Security key**: a YubiKey 5, Trezor or Ledger you plug in or tap. Open **About security keys**
+  under it first: the key keeps the only copy of your passkey.
 
 While the passkey is being created, whichever option you picked, a red line above the button or
 spinner asks you to close a browser extension's own pop-up if one opens and to use the native

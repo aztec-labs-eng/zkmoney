@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest"
 import { encode as cborEncode } from "cbor-x"
 import { Buffer } from "buffer"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import {
   assertLinkChain,
   assertLinkClass,

@@ -11,8 +11,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   SchnorrAccountContractArtifact,
   SchnorrInitializerlessAccountContractArtifact,
-} from "@aztec/accounts/schnorr"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
+} from "@aztec-labs/accounts/schnorr"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractName } from "@obsidion/core/types"
 import {
   ADMIN_ACCOUNT_ARTIFACT,

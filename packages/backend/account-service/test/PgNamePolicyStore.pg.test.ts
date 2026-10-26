@@ -287,7 +287,7 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
     const ask = REGISTRATION_ASK_DEPOSIT_TOTAL.standard
     const swapped = ask - (ask * SIPA_SWAP_MAX_SLIPPAGE_BPS) / 10_000n
     expect(swapped).toBeGreaterThanOrEqual(
-      registrationFloor({ min: lowered.minDeposit, fee: lowered.fee }, dai(10n)),
+      registrationFloor({ min: lowered.minDeposit, fee: lowered.fee }),
     )
   })
 

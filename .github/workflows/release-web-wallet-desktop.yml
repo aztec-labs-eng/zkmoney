@@ -39,7 +39,7 @@ on:
         default: staging
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
 
 permissions:
   contents: write # draft release + asset upload
@@ -107,7 +107,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Enable Corepack
         run: corepack enable
@@ -192,22 +192,34 @@ jobs:
           OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
+      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
       # SKIP_MONOREPO_BUILD: install + front-core just ran above (with CI's
       # cache tiers), so build-web.sh only bakes the env, runs the vite build,
       # grep-guards the baked values, and copies dist → web/.
       - name: Build wallet bundle
         env:
           SKIP_MONOREPO_BUILD: "1"
+          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           # `x-api-key` for a gateway-fronted node; unset targets an open node.
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          # The v5 archive node the migration reads anchor blocks from; its key is a separate secret.
+          VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
+          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.environment }}
-          DESKTOP_PAGE_HOSTNAME: ${{ needs.gate.outputs.environment == 'production' && 'wallet.zk.money' || 'wallet.staging.zk.money' }}
+          DESKTOP_PAGE_HOSTNAME:
+            ${{ needs.gate.outputs.environment == 'production' && 'wallet.zk.money' ||
+            'wallet.staging.zk.money' }}
           VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
@@ -215,7 +227,8 @@ jobs:
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
           # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
-          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
+          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
+            ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           ./packages/web-wallet-desktop/scripts/build-web.sh
@@ -262,7 +275,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       # --workspaces=false: the repo root declares npm workspaces over
       # packages/*, and npm would otherwise climb to it and choke on
@@ -308,7 +321,8 @@ jobs:
           DESKTOP_WIN_AZURE_CLIENT_ID: ${{ secrets.DESKTOP_WIN_AZURE_CLIENT_ID }}
           DESKTOP_WIN_AZURE_CLIENT_SECRET: ${{ secrets.DESKTOP_WIN_AZURE_CLIENT_SECRET }}
           DESKTOP_WIN_AZURE_ENDPOINT: ${{ secrets.DESKTOP_WIN_AZURE_ENDPOINT }}
-          DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT: ${{ secrets.DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT }}
+          DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT:
+            ${{ secrets.DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT }}
           DESKTOP_WIN_AZURE_CERT_PROFILE: ${{ secrets.DESKTOP_WIN_AZURE_CERT_PROFILE }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
@@ -424,11 +438,11 @@ jobs:
       - name: Attach user docs
         run: cp packages/desktop-download-web/content/{desktop,how-it-works}.md release-assets/
 
-      # Channels: publishing the draft as a full release is the prod channel — the stable 
-      # `releases/latest/download/<asset>` permalinks (version-less artifactNames, see 
-      # package.json `build`) resolve to it; publishing as a PRE-RELEASE is the staging 
-      # channel — GitHub excludes pre-releases from `latest`, so permalinks and default 
-      # updaters never see it. A hyphenated version (desktop-v1.2.3-rc1) drafts as 
+      # Channels: publishing the draft as a full release is the prod channel — the stable
+      # `releases/latest/download/<asset>` permalinks (version-less artifactNames, see
+      # package.json `build`) resolve to it; publishing as a PRE-RELEASE is the staging
+      # channel — GitHub excludes pre-releases from `latest`, so permalinks and default
+      # updaters never see it. A hyphenated version (desktop-v1.2.3-rc1) drafts as
       # pre-release automatically; the human can still toggle the box before publishing.
       # latest*.yml are electron-updater's metadata (auto-update is a follow-up; attaching
       # them now means already-shipped releases update once the app gains the updater).

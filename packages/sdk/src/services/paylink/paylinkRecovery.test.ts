@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
-import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { deriveDeterministicPaylinkKeys, deriveLegacyPaylinkKeys } from "./paylinkKeys.js"
 import { scanPaylinkEscrows, type PaylinkScanNode } from "./paylinkRecovery.js"
@@ -49,6 +49,6 @@ describe("scanPaylinkEscrows", () => {
       toDay: DAY,
     })
     expect(hits.map((h) => h.n).sort((a, b) => a - b)).toEqual([3, 9])
-    expect(hits.find((h) => h.n === 3)?.keys.seed).toEqual(seeded.seed)
+    expect(hits.find((h) => h.n === 3)?.keys.link?.seed).toEqual(seeded.link!.seed)
   })
 })

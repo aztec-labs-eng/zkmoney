@@ -172,14 +172,10 @@ module "app_tier" {
   edge_observability_notification_topic_arn = one(data.aws_sns_topic.prod_us_east_1_alerts[*].arn)
 
   config_service_bucket_name = var.config_service_bucket_name
-  # Which document to fetch is an operator knob; which identity the tier accepts is a property of
-  # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
-  # able to catch a tier pointed at the wrong profile. The generation is the deploy's
-  # MANIFEST_AZTEC_VERSION (services fetch profiles/<generation>/current.json); the expected id is
-  # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
-  # here — which is the deliberate redeploy.
-  config_profile_generation  = "v5"
-  config_expected_profile_id = "${var.environment}-v5"
+  # The generation selects profiles/<generation>/current.json and matches the tier's
+  # MANIFEST_AZTEC_VERSION. Pin the expected identity separately so a wrong URL fails at boot.
+  config_profile_generation  = "v6"
+  config_expected_profile_id = "${var.environment}-v6"
 
   # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
   # deployed reader. A tier set to null gets no reader from them.

@@ -6,12 +6,12 @@
  * The old instance is re-derived the same way and its hash checked against the profile it is
  * recorded in — if that reproduces, the slot mapping and the hash function are the deploy's own.
  */
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { buildClaimFpcPolicy, KIND_BY_ANY, serializeClaimFpcPolicy } from "@obsidion/sdk"
 import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidion/core/constants"
 import { hashClaimFpcConfig } from "../src/claimFpcConfig.js"
 
-const NODE = "https://v5.testnet.rpc.aztec-labs.com"
+const NODE = "https://testnet-v5-archive.rpc2.aztec-labs.com"
 
 // Storage: password_hash (1) + its WithHash (2), then Config's 14 fields at 3..16.
 const CONFIG_SLOTS = 14
@@ -56,7 +56,11 @@ async function readConfig(address: string) {
       // The fingerprint canonicalizes number / bigint / Fr differently, so the reconstruction has
       // to carry each field in the type `ClaimFpcConfig` declares for it.
       if (name === "max_daily_tx") return [name, Number(asBigInt)]
-      if (name === "refill_period" || name === "max_fee_per_da_gas" || name === "max_fee_per_l2_gas") {
+      if (
+        name === "refill_period" ||
+        name === "max_fee_per_da_gas" ||
+        name === "max_fee_per_l2_gas"
+      ) {
         return [name, asBigInt]
       }
       return [name, new Fr(asBigInt)]
@@ -67,7 +71,9 @@ async function readConfig(address: string) {
 
 const [oldAddress, newAddress, expectedOldHash] = process.argv.slice(2)
 if (!oldAddress || !newAddress || !expectedOldHash) {
-  throw new Error("usage: refreshClaimFpcProfileEntry.ts <oldAddress> <newAddress> <expectedOldConfigHash>")
+  throw new Error(
+    "usage: refreshClaimFpcProfileEntry.ts <oldAddress> <newAddress> <expectedOldConfigHash>",
+  )
 }
 
 for (const [label, address] of [

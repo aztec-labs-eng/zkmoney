@@ -31,6 +31,10 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/, "expected lowercase SHA-256 va
 const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char lowercase git sha")
 const isoInstant = z.iso.datetime({ offset: true })
 const httpUrl = z.url({ protocol: /^https?$/ })
+const versionProfileUrl = httpUrl.refine(
+  (value) => !new URL(value).pathname.endsWith("/current.json"),
+  "profile reference must not name mutable current.json",
+)
 
 const profileId = z
   .string()
@@ -94,6 +98,8 @@ const sharedSchema = z.strictObject({
   xmtpEnv: z.enum(["local", "dev", "production"]),
   /** The rollup every version here runs on. A different rollup is a different document. */
   rollupVersion: z.string().regex(/^\d+$/, "on-chain rollupVersion as a decimal string"),
+  /** The final profile of the generation this one replaced. */
+  previousGenerationProfile: versionProfileUrl.nullable().optional(),
 })
 
 /**
@@ -111,7 +117,7 @@ const versionSchema = z.strictObject({
   l1RpcUrl: httpUrl,
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
   accountServiceUrl: httpUrl,
-  zkmoneyApiUrl: httpUrl,
+  zkmoneyApiUrl: httpUrl.optional(),
   /** Origin the wallet composes claim/request links against, e.g. `https://paylink.test.zk.money`. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by
@@ -123,9 +129,11 @@ const versionSchema = z.strictObject({
     expectedGitSha: fullGitSha.optional(),
   }),
   /**
-   * Every asset the wallet holds: its token symbol and its deployment, found by portal in `oxide`'s
-   * manifest. The wallet token (DAI) is `oxide`'s own deployment, where names and registration
-   * live, and no other asset is; `oxide` stays for clients that predate this field.
+   * Display metadata for the wallet's assets: a symbol and a place in the list for the deployment found by portal in
+   * `oxide`'s manifest. The deposit tokens come from the pinned forwarding table's rows; an asset only names and
+   * orders a row, and adds or removes none. Withdrawals and savings find an asset's deployment by its portal. The
+   * wallet token (DAI) is `oxide`'s own deployment, where names and registration live, and no other asset is;
+   * `oxide` stays for clients that predate this field.
    */
   assets: z
     .array(
@@ -337,12 +345,15 @@ export const configProfileSchema = baseSchema.check((ctx) => {
   // `network` so a document cannot opt itself out via a self-declared tier.
   if (p.network !== "sandbox") {
     const urls: [string, string][] = []
+    if (p.shared.previousGenerationProfile) {
+      urls.push(["shared.previousGenerationProfile", p.shared.previousGenerationProfile])
+    }
     for (const [id, version] of Object.entries(p.versions)) {
       if (!isSupportedVersion(version)) continue
       urls.push([`versions.${id}.nodeUrl`, version.nodeUrl])
       urls.push([`versions.${id}.l1RpcUrl`, version.l1RpcUrl])
       urls.push([`versions.${id}.accountServiceUrl`, version.accountServiceUrl])
-      urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
+      if (version.zkmoneyApiUrl) urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
       urls.push([`versions.${id}.paylinkDomain`, version.paylinkDomain])
       urls.push([`versions.${id}.oxide.manifestUrl`, version.oxide.manifestUrl])
     }

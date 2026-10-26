@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { NO_WAIT } from "@aztec/aztec.js/contracts"
-import { EthCheatCodes } from "@aztec/ethereum/test"
-import { Fr } from "@aztec/aztec.js/fields"
-import { DateProvider } from "@aztec/foundation/timer"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
+import { EthCheatCodes } from "@aztec-labs/ethereum/test"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { DateProvider } from "@aztec-labs/foundation/timer"
 import {
   createAztecNodeAdminClient,
   createAztecNodeDebugClient,
-} from "@aztec/stdlib/interfaces/client"
+} from "@aztec-labs/stdlib/interfaces/client"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
 import { healNonceGaps, makeRpc } from "../../../../scripts/reorg-l1.mjs"
@@ -107,8 +107,6 @@ const notificationIdFor = (o: ConfirmationOutcome): string | null => {
       return `reorg:failed:${o.txHash}:${o.reorgEpoch ?? 0}`
     case "re-confirmed":
       return o.hadAlerted ? `reorg:reconfirmed:${o.txHash}:${o.reorgEpoch ?? 0}` : null
-    case "exit-required":
-      return `reorg:exit:${o.txHash}`
     default:
       return null
   }

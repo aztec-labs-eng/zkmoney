@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import type { AztecNode } from "@aztec/aztec.js/node"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   RequestStorage,
   trackSubmission,

@@ -8,18 +8,18 @@ import { ctr } from "@noble/ciphers/aes"
 import { ed25519 } from "@noble/curves/ed25519"
 import { hkdf } from "@noble/hashes/hkdf"
 import { sha256 } from "@noble/hashes/sha2"
-import { Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
-} from "@aztec/stdlib/contract"
-import { computeSiloedPrivateLogFirstField } from "@aztec/stdlib/hash"
-import { SiloedTag } from "@aztec/stdlib/logs"
+} from "@aztec-labs/stdlib/contract"
+import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
+import { SiloedTag } from "@aztec-labs/stdlib/logs"
 import {
   type ContractService,
   DEFAULT_CONTRACTS,

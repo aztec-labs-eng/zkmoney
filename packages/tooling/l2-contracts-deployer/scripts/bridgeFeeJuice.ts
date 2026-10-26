@@ -27,8 +27,8 @@
  */
 
 import { parseArgs } from "node:util"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   TESTNET_NODE_URL,
   AZTEC_NODE_URL,
@@ -129,7 +129,11 @@ async function main() {
 
   const isMainnet = network === Network.MAINNET
   // Mainnet has no bundled Aztec node URL — it must come from env for this dev/ops script.
-  const nodeUrl = isSandbox ? AZTEC_NODE_URL : isMainnet ? process.env.NODE_URL_MAINNET || "" : TESTNET_NODE_URL
+  const nodeUrl = isSandbox
+    ? AZTEC_NODE_URL
+    : isMainnet
+    ? process.env.NODE_URL_MAINNET || ""
+    : process.env.NODE_URL_TESTNET || TESTNET_NODE_URL
   const l1RpcUrl =
     values.l1RpcUrl ||
     process.env.L1_RPC_URL ||
@@ -137,11 +141,13 @@ async function main() {
   const l1ChainId = isSandbox
     ? L1_CHAIN_ID.LOCAL
     : isMainnet
-      ? L1_CHAIN_ID.MAINNET
-      : L1_CHAIN_ID.SEPOLIA
+    ? L1_CHAIN_ID.MAINNET
+    : L1_CHAIN_ID.SEPOLIA
 
   if (isMainnet && !nodeUrl) {
-    console.error("❌ --network mainnet requires NODE_URL_MAINNET (no default node URL for mainnet)")
+    console.error(
+      "❌ --network mainnet requires NODE_URL_MAINNET (no default node URL for mainnet)",
+    )
     process.exit(1)
   }
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
-} from "@aztec/stdlib/contract"
+} from "@aztec-labs/stdlib/contract"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   bundledLinkLocator,

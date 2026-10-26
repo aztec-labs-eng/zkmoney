@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest"
 import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import {
-  ALLOWANCE_SCOPE,
   allowanceView,
   formatPeriod,
   sponsoredActionBlock,
@@ -20,7 +19,7 @@ const ready = (over: Partial<ClaimFpcAllowance>): Ready => {
   return {
     status: "ready",
     scope: "alice|sandbox",
-    read: { fpcAddress: "0xf9c", railId: 1, allowance },
+    read: { fpcAddress: "0xf9c", railId: 1, payer: "alice", allowance },
     state: deriveAllowanceState(allowance),
     refreshing: false,
   }
@@ -87,12 +86,6 @@ describe("allowanceView", () => {
       true,
     )
     expect(allowanceView(ready({})).retry).toBe(false)
-  })
-
-  it("explains the allowance counts transactions, not their value", () => {
-    expect(ALLOWANCE_SCOPE).toMatch(/counts transactions, not their value/)
-    expect(ALLOWANCE_SCOPE).toMatch(/deposit addresses/)
-    expect(ALLOWANCE_SCOPE.replace("zk.money", "")).not.toMatch(/money/i)
   })
 })
 

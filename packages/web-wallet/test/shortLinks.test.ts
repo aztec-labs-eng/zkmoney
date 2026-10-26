@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The codec's byte checks need one realm, which jsdom splits.
 import { describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"
 
 vi.stubGlobal("location", { origin: "https://wallet.zk.money" })

@@ -64,14 +64,13 @@ iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_M
 iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_EARNED_MIN # 150000000000000000
 ```
 
-Then check that every fee covers the deployed registration SIPA's `depositFee()`. A lower fee makes every sweep revert, and the deposit can only be refunded. `SIPA_FACTORY` and `POOL` come from the Oxide manifest entry the profile points at; intent `2` is registration.
+Then check that every fee covers the registration row's sweep tip in the deployment's forwarding table. A lower fee makes every sweep revert, and the deposit can only be refunded. `FORWARDING_TABLE` and `FEE_TOKEN` come from the Oxide manifest entry the profile points at; intent `2` is registration.
 
 ```sh
-IMPL=$(cast call "$SIPA_FACTORY" "implementationFor(address,uint8)(address)" "$POOL" 2 --rpc-url "$RPC")
-cast call "$IMPL" "depositFee()(uint256)" --rpc-url "$RPC"
+cast call "$FORWARDING_TABLE" "rowFor(address,uint8)(address,address,uint128,uint128)" "$FEE_TOKEN" 2 --rpc-url "$RPC"
 ```
 
-The result must equal `ACCOUNT_REGISTRATION_SWEEP_FEE` if you set it (otherwise `500000000000000000`) and be no more than any configured fee. Then [re-roll](operations.md#re-roll-a-service).
+The last value is the sweep tip. It must equal `ACCOUNT_REGISTRATION_SWEEP_FEE` if you set it (otherwise `500000000000000000`) and be no more than any configured fee. Then [re-roll](operations.md#re-roll-a-service).
 
 ### Verify the domain-owner address
 
@@ -209,7 +208,7 @@ A new container service touches the package, the image recipe, Terraform, secret
 6. **First deploy.** The task family does not exist yet, so the image lookup fails on the first apply. Build the image first, then apply once with the tag pinned and tracking off, then deploy normally:
 
    ```sh
-   scripts/deployctl backend deploy --target $ENV --services <name> --build-only
+   pnpm deployctl backend deploy --target $ENV --services <name> --build-only
    iac/scripts/tf.sh $ENV zkmoney-app apply \
      -var '<name_underscored>_image_tag=<full git sha>' \
      -var '<name_underscored>_track_deployed_image=false'

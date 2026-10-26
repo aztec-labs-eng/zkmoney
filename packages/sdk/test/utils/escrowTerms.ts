@@ -1,6 +1,6 @@
-import type { ContractBase } from "@aztec/aztec.js/contracts"
-import type { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { ContractBase } from "@aztec-labs/aztec.js/contracts"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { paylinkTerms } from "../../src/services/paylink/paylinkNoteData.js"
 
 /** The terms a claim on a hand-built escrow asserts, off the note its deposit wrote. */

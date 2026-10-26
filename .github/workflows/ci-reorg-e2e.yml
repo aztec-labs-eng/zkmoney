@@ -20,7 +20,7 @@ on:
       - "scripts/reorg-l1.mjs"
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
 
 jobs:
   reorg-e2e:
@@ -43,7 +43,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Cache Aztec installation
         id: cache-aztec

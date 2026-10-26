@@ -5,10 +5,10 @@
  * and a payload signed by any other key never opens a link.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
@@ -136,7 +136,7 @@ describe("short links (e2e)", () => {
 
     const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
     const authorizeCall = (
-      await accountContract.methods.authorize_intents(padIntentHashes([])).request()
+      await accountContract.methods.authorize_intents!(padIntentHashes([])).request()
     ).calls[0]!
     await wallet.sendTx(
       await buildClaimSubscribePayload({

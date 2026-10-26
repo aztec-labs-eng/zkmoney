@@ -6,18 +6,18 @@
 import { mkdirSync, readFileSync, writeFileSync } from "fs"
 import { dirname, resolve } from "path"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
-import { DomainSeparator, NOTE_HASH_TREE_HEIGHT } from "@aztec/constants"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { Noir, type CompiledCircuit } from "@aztec/noir-noir_js"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
+import { DomainSeparator, NOTE_HASH_TREE_HEIGHT } from "@aztec-labs/constants"
+import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   type ContractInstanceWithAddress,
   getContractClassFromArtifact,
-} from "@aztec/stdlib/contract"
-import { computeMerkleHash, computeUniqueNoteHash, siloNoteHash } from "@aztec/stdlib/hash"
+} from "@aztec-labs/stdlib/contract"
+import { computeMerkleHash, computeUniqueNoteHash, siloNoteHash } from "@aztec-labs/stdlib/hash"
 import { type ContractName, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import type { Hex } from "viem"
 import {

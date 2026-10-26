@@ -1,5 +1,5 @@
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import type { ContractService } from "@obsidion/contracts"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { findLinkPayloads, LinkKind, linkSecret } from "../linkLocator/linkLocator.js"

@@ -13,13 +13,15 @@
  * is hidden, cannot starve the rest. It is never shorter than the scanner's catch-up read, or
  * waiters would flood the queue in the middle of the very first note discovery they wait for.
  * `deposits` settles on its own `DEPOSITS_WAIT_MS` after `notes`, so a slow L1 cannot hold the
- * balance or the other readers. `history` likewise settles on `HISTORY_WAIT_MS` after the balance.
+ * other readers. `history` likewise settles on `HISTORY_WAIT_MS` after the balance.
  *
- * A catch-up that starts before the balance settles opens a boot sync that lasts until it does: the
- * balance shows as "syncing deposits", since it can still be short of replayed claims, and the
- * sync holds a catch-up of its own so the activity skeleton stays up across the gap between the
- * scanner's pass and the replays. It never reopens once closed. Readers at `restore` rebuild what
- * a replay needs: at `notes` while the boot sync is open, else at `settled`.
+ * A catch-up that starts before the balance settles opens a boot sync that lasts until the replays
+ * end, even past `DEPOSITS_WAIT_MS`, so the balance never changes once it stops showing as syncing;
+ * it closes regardless `BALANCE_SYNC_WAIT_MS` after `notes`. While open, the balance shows as
+ * "syncing deposits", since it can still be short of replayed claims, and the sync holds a catch-up
+ * of its own so the activity skeleton stays up across the gap between the scanner's pass and the
+ * replays. It never reopens once closed. Readers at `restore` rebuild what a replay needs: at
+ * `notes` while the boot sync is open, else at `settled`.
  */
 
 import { logger } from "src/utils/logger"
@@ -28,6 +30,7 @@ import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "./TransferEventScanner"
 
 export const BOOT_WAIT_MS = TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
 export const DEPOSITS_WAIT_MS = 60_000
+export const BALANCE_SYNC_WAIT_MS = 180_000
 export const HISTORY_WAIT_MS = 60_000
 
 /**
@@ -55,11 +58,15 @@ export const BOOT_ORDER = {
   resolverPayments: "notes",
   withdrawalRescan: "restore",
   paylinkRescan: "settled",
-  migrationProbe: "settled",
+  migrationProbe: "notes",
   /** A fresh device's search for registration addresses it has no record of. */
   registrationDiscovery: "settled",
   /** A pool fill is a proof. */
   depositPool: "history",
+  /** The account's rows in retired rollups' databases, each opened whole: after the probe has read the rows as they were. */
+  historicActivity: "history",
+  /** A frozen source's links its refunds paid out on L1: escrow note reads, after the import. */
+  refundedLinks: "history",
 } as const satisfies Record<string, BootStage>
 
 export type BootReader = keyof typeof BOOT_ORDER
@@ -85,6 +92,8 @@ export class BootPriority {
   private readonly history: Promise<void>
   private notesReached = false
   private balanceSettled = false
+  /** The replays ended, or the boot sync stopped waiting for them. */
+  private replaysEnded = false
   /** The boot sync was open at `notes`: restore readers run then, and the moves replay counts. */
   private restoring = false
   private historySettled = false
@@ -99,6 +108,7 @@ export class BootPriority {
     opts: {
       waitMs?: number
       depositsWaitMs?: number
+      syncWaitMs?: number
       historyWaitMs?: number
       now?: () => number
       catchUp?: CatchUpSource
@@ -113,10 +123,16 @@ export class BootPriority {
       this.syncing = true
       this.endCatchUp = catchUp.beginSyncCatchUp()
       this.notify()
-      void this.whenStage("settled").then(() => this.closeSync())
+      // A sync whose notes wait gave up has no replay to wait for.
+      void this.whenStage("settled").then(() => {
+        if (!this.notesReached) this.closeSync()
+      })
     }
     let notesAt = 0
-    void Promise.all([this.sipa.promise, this.moves.promise]).then(() => this.deposits.resolve())
+    void Promise.all([this.sipa.promise, this.moves.promise]).then(() => {
+      this.deposits.resolve()
+      this.endReplays()
+    })
     void this.notes.promise.then(() => {
       notesAt = now()
       this.notesReached = true
@@ -124,14 +140,21 @@ export class BootPriority {
       if (!this.restoring) this.moves.resolve()
       setTimeout(() => {
         if (!this.balanceSettled)
-          logger.warn("[bootPriority] deposit replay still running; not waiting")
+          logger.warn("[bootPriority] deposit replay still running; readers not waiting")
         this.deposits.resolve()
       }, opts.depositsWaitMs ?? DEPOSITS_WAIT_MS)
+      setTimeout(() => {
+        if (this.syncing && !this.replaysEnded)
+          logger.warn(
+            "[bootPriority] deposit replay still running; balance stops showing as syncing",
+          )
+        this.endReplays()
+      }, opts.syncWaitMs ?? BALANCE_SYNC_WAIT_MS)
     })
     this.settled = Promise.all([this.notes.promise, this.deposits.promise]).then(() => {
       this.balanceSettled = true
       catchUp.offSyncCatchUpChanged(onCatchUp)
-      this.closeSync()
+      if (this.replaysEnded) this.closeSync()
       logger.log(
         `[bootPriority] balance settled at ${Math.round(now())}ms (notes at ${Math.round(
           notesAt,
@@ -204,6 +227,11 @@ export class BootPriority {
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  private endReplays(): void {
+    this.replaysEnded = true
+    if (this.balanceSettled) this.closeSync()
   }
 
   private closeSync(): void {
