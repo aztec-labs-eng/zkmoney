@@ -247,6 +247,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
+    // Process manually on an old-version withdrawal no relayer sent.
+    "withdraw:old-version-self-refund",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",

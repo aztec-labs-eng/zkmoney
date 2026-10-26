@@ -53,7 +53,12 @@ Unclaimed deposits from Savings moves also enter the frozen-source refund scan. 
 
 ## Withdrawal instead of upgrade
 
-While a frozen source holds refundable funds and no upgrade run holds them, Withdraw refunds all of them to the user's own L1 address. The withdrawal uses the upgrade's source runtime and saved approvals, with no relayer tip, and needs no migration route on the destination. The user's L1 wallet is the recipient and tip recipient, and it submits each batch to the source portal and pays its gas. An account that has not upgraded has no sponsorship on the destination, so it cannot broadcast there. Deposits waiting for a final L1 block and notes above the portal's cap stay on the source.
+While a frozen source holds refundable funds and no upgrade run holds them, Withdraw refunds all of them to an L1 address. Both routes use the upgrade's source runtime and saved approvals and need no migration route on the destination. Deposits waiting for a final L1 block and notes above the portal's cap stay on the source.
+
+- **Pay from zk.money:** the account claims its name on the destination, then each refund batch goes to the address the user names in a broadcast its sponsorship pays. A relayer on the destination's rollup runs it on the source portal and takes a flat tip from it.
+- **Pay from wallet:** the user's L1 wallet is the recipient and tip recipient, and it submits each batch to the source portal with no tip and pays its gas.
+
+A refund's proof and signatures commit to its recipient and tip, not to who takes the tip. A refund needs no L2 network proof before it runs, so when no relayer has run a zk.money refund within the wait a swap gets before Run swap manually, its row offers Process manually: the user's L1 wallet sends the same refund, with the same notes, recipient and tip, and takes the tip itself, as a relayer would.
 
 ## History from a retired rollup
 
