@@ -993,6 +993,50 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       ])
     })
 
+    it("never moves the ring back once the queue hands its last run to the follower", async () => {
+      both(registration({ phase: "needsApproval", error: "needs you", bootstrapTx: undefined }))
+      const sending: Record<string, Record<string, unknown>> = {}
+      const listeners: (() => void)[] = []
+      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
+        .service
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: {
+          historic,
+          load: async () => {},
+          getSnapshot: () => sending[historic.portal] ?? null,
+          subscribe: (listener: () => void) => {
+            listeners.push(listener)
+            return () => {}
+          },
+        },
+        service,
+      }))
+      const send = (portal: string, phase: string) => {
+        sending[portal] = { phase, plan: "signed" }
+        for (const listener of listeners) listener()
+      }
+      let handOff!: () => void
+      h.runMetadata.mockImplementation(
+        async (c: Controller, opts: RunOptions & { prepareOnly?: boolean }) => {
+          if (opts.observeOnly || opts.promptless) return untilAborted(opts.signal)
+          if (opts.prepareOnly) return { plan: "signed", phase: "broadcasting" }
+          if (c.historic.portal === current.portal) {
+            send(current.portal, "done")
+            return sending[current.portal]
+          }
+          send(old.portal, "arriving")
+          await new Promise<void>((resolve) => (handOff = resolve))
+          return sending[old.portal]
+        },
+      )
+      await render()
+      await continueStopped()
+      // One run done, one arriving.
+      expect(detectedModal()?.textContent).toContain("93%")
+      await act(async () => handOff())
+      expect(detectedModal()?.textContent).toContain("93%")
+    })
+
     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
       both(registration(), { ...oldRun, phase: "waiting" })
       let release!: () => void
