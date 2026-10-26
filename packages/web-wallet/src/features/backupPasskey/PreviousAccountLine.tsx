@@ -9,7 +9,7 @@ import {
   previousAccountCopy,
   type PreviousAccountView,
 } from "./backupPasskeyCopy"
-import { getBackupRotationStore } from "./backupRotationStore"
+import { useBackupRotations, type BackupRotations } from "./backupRotationStore"
 import {
   getPreviousAccountWatcher,
   type PreviousAccountState,
@@ -29,33 +29,6 @@ function count(outcome: PreviousMoveOutcome): void {
   }
 }
 
-type Rotations = readonly BackupRotationRecord[] | "loading" | "unreadable"
-
-/** Every rotation record on this device, kept current. */
-function useRotations(): Rotations {
-  const [records, setRecords] = useState<Rotations>("loading")
-  useEffect(() => {
-    let live = true
-    const store = getBackupRotationStore()
-    const off = store.onChanged((next) => {
-      if (live) setRecords(next)
-    })
-    store.list().then(
-      (next) => {
-        if (live) setRecords(next)
-      },
-      () => {
-        if (live) setRecords("unreadable")
-      },
-    )
-    return () => {
-      live = false
-      off()
-    }
-  }, [])
-  return records
-}
-
 /** A rotation that no longer moves its one-key account's balance. */
 const finished = (record: BackupRotationRecord) =>
   record.phase === "done" ||
@@ -66,7 +39,7 @@ const finished = (record: BackupRotationRecord) =>
 
 function viewOf(
   state: PreviousAccountState,
-  rotations: Rotations,
+  rotations: BackupRotations,
   { refusals, cap }: { refusals: number; cap?: bigint },
 ): PreviousAccountView | undefined {
   if (state.moving) return "moving"
@@ -94,7 +67,7 @@ export function PreviousAccountLine() {
   const watcher = getPreviousAccountWatcher()
   const state = useSyncExternalStore(watcher.subscribe, watcher.getSnapshot)
   const tries = useSyncExternalStore(streak.subscribe, streak.get)
-  const rotations = useRotations()
+  const rotations = useBackupRotations()
   const [hideBal] = useHideBalances()
   const [sheet, setSheet] = useState(false)
   const leave = useRef<AbortController | undefined>(undefined)

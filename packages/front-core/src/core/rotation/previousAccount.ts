@@ -116,22 +116,25 @@ export function pushWatch(watch: PreviousAccountWatch, now: number): PreviousAcc
 
 /**
  * The watch after a check at `now`. Holding pushes it out. It closes only past its end, on a
- * complete check that found nothing, with no chunk stored or being sent; a closed watch's check
- * reopens it on anything less. An open watch is returned as it is when nothing changes.
+ * complete check that found nothing, with no chunk stored or being sent. A closed watch reopens on
+ * money or a chunk; an incomplete check leaves it closed and unchecked, dated so the taper still
+ * runs out. A watch is returned as it is when nothing changes.
  */
 export function observeWatch(
   watch: PreviousAccountWatch,
   observation: WatchObservation,
   now: number,
 ): PreviousAccountWatch {
-  const empty = observation.completed && !observation.held && !observation.inFlight && !watch.move
+  const moving = observation.inFlight || !!watch.move
   if (watch.closed) {
-    return empty
-      ? { ...watch, closedAtMs: watch.closedAtMs ?? now, lastCheckAtMs: now }
-      : pushWatch(watch, now)
+    if (observation.held || moving) return pushWatch(watch, now)
+    if (observation.completed) {
+      return { ...watch, closedAtMs: watch.closedAtMs ?? now, lastCheckAtMs: now }
+    }
+    return watch.closedAtMs === undefined ? { ...watch, closedAtMs: now } : watch
   }
   if (observation.held) return pushWatch(watch, now)
-  if (!empty || now < watch.watchUntilMs) return watch
+  if (!observation.completed || moving || now < watch.watchUntilMs) return watch
   return { ...watch, closed: true, closedAtMs: now, lastCheckAtMs: now }
 }
 

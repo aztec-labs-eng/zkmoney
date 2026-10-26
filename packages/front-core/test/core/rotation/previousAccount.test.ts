@@ -244,11 +244,20 @@ describe("the watch window", () => {
       expect(observeWatch(closed, holding, nextDay).closedAtMs).toBeUndefined()
     })
 
-    it("reopens on an incomplete check, such as one that adopted a stray deposit", () => {
-      const reopened = observeWatch(closed, { ...empty, completed: false }, nextDay)
-      expect(reopened.closed).toBeUndefined()
-      expect(reopened.watchUntilMs).toBe(nextDay + WATCH_WINDOW_MS)
-      expect(watchCheckDue(reopened, nextDay + WATCH_CHECK_MS)).toBe(false)
+    it("stays closed and unchecked on an incomplete check, so it is still due", () => {
+      const short = { ...empty, completed: false }
+      expect(observeWatch(closed, short, nextDay)).toBe(closed)
+      expect(watchCheckDue(closed, nextDay + 1)).toBe(true)
+      expect(observeWatch(closed, { ...holding, completed: false }, nextDay).closed).toBeUndefined()
+    })
+
+    it("dates an undated closed watch on an incomplete check, so the taper still runs out", () => {
+      const { closedAtMs: _, ...undated } = closed
+      const short = { ...empty, completed: false }
+      const dated = observeWatch(undated, short, nextDay)
+      expect(dated).toEqual({ ...undated, closedAtMs: nextDay })
+      expect(observeWatch(dated, short, nextDay + WATCH_TAPER_MS)).toBe(dated)
+      expect(watchCheckDue(dated, nextDay + WATCH_TAPER_MS)).toBe(false)
     })
 
     it("reopens when a chunk is stored or being sent", () => {

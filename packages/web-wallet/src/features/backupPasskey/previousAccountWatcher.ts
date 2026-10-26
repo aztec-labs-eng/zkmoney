@@ -5,7 +5,6 @@
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { TxHash } from "@aztec-labs/stdlib/tx"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -26,7 +25,6 @@ import {
   WATCH_CHECK_MS,
   watchCheckDue,
   type MovedTokenRow,
-  type OutcomeNode,
   type PaylinkTransaction,
   type PreviousAccountWatch,
   type PreviousMoveDeps,
@@ -57,7 +55,7 @@ import { unlockedSessionKeys } from "../onboarding/registrationResume"
 import { singleKeyAccount } from "../onboarding/sponsorAccounts"
 import { l2TokenService } from "../token/l2TokenService"
 import { currentTxAmountCap } from "../token/oxideToken"
-import { sponsoredTokenService } from "./backupPasskeyRuntime"
+import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
 
 /** How often an open watch runs the previous account's claims pass. */
 export const PREVIOUS_PASS_MS = 5 * 60_000
@@ -136,7 +134,7 @@ interface Life {
   found: Promise<Found>
 }
 
-/** An account's last pass: when it was reserved, whether it still runs, and whether it threw. */
+/** An account's last pass: when it was reserved, whether it runs, and whether it fell short. */
 type Pass = { at: number; running: boolean; failed?: true }
 
 export class PreviousAccountWatcher {
@@ -183,7 +181,10 @@ export class PreviousAccountWatcher {
       found = await pending
     } catch (err) {
       console.warn("[previousAccount] could not find the previous account", err)
-      if (life === this.life && life.found === pending) life.found = this.find(life)
+      if (life === this.life && life.found === pending) {
+        this.clear(life)
+        this.seek(life)
+      }
       return
     }
     try {
@@ -243,7 +244,7 @@ export class PreviousAccountWatcher {
   private begin(wallet: ObsidionWallet): void {
     const life: Life = { wallet, found: Promise.resolve({}) }
     this.life = life
-    life.found = this.find(life)
+    this.seek(life)
     void bootPriority.whenReady("deposits").then(() => {
       this.booted = true
       return this.tick()
@@ -251,23 +252,45 @@ export class PreviousAccountWatcher {
     void this.tick()
   }
 
+  /** Starts `life`'s search for the previous account; a tick that reads a failure searches again. */
+  private seek(life: Life): void {
+    life.found = this.find(life)
+    // Marks the rejection handled only: `life.found` still rejects for the tick that reads it.
+    life.found.catch(() => undefined)
+  }
+
+  /** A new session on the same wallet: the line keeps its account until the new search answers. */
   private restart(life: Life): void {
     if (life !== this.life) return
-    this.stop()
+    this.abortRun?.abort()
     this.begin(life.wallet)
+  }
+
+  /** Clears the line while `life` is the watcher's: its search failed or found no account. */
+  private clear(life: Life): void {
+    if (life === this.life && this.state !== NONE) this.set(NONE)
   }
 
   /** The previous account of the session's record, with its watch opened on first sight. */
   private async find(life: Life): Promise<Found> {
     const keys = await unlockedSessionKeys(life.wallet)
-    if (!keys) return {}
+    if (!keys) {
+      this.clear(life)
+      return {}
+    }
     const signer = keys.authProvider
     const session = keys.account.getAddress()
     const record = await getAuthService().accountRecord(session.toString())
     const root = record && previousRootKey(record)
-    if (!record || !root) return { signer }
+    if (!record || !root) {
+      this.clear(life)
+      return { signer }
+    }
     const address = await life.wallet.deriveAccountAddress(keys.secretKey, [root])
-    if (address.equals(session)) return { signer }
+    if (address.equals(session)) {
+      this.clear(life)
+      return { signer }
+    }
     const config = getConfig()
     const [fee, pinned] = await Promise.all([getFeeTokenBridgeTuple(config), getOxideTuple(config)])
     warnOnSecondBridge(fee, pinned)
@@ -286,7 +309,8 @@ export class PreviousAccountWatcher {
       current ? null : openWatch(key, Date.now()),
     )
     if (life === this.life) {
-      this.set({ ...this.state, address: key, signs: previous.signs })
+      const kept = this.state.address === key ? this.state : NONE
+      this.set({ ...kept, address: key, signs: previous.signs })
       if (watch) this.publishWatch(watch)
     }
     return { signer, previous }
@@ -322,7 +346,8 @@ export class PreviousAccountWatcher {
 
   /**
    * One claims pass and balance read once boot released deposits: every `PREVIOUS_PASS_MS` while
-   * the watch is open, and once a day while closed. The slot is reserved before the pass queues.
+   * the watch is open, and once a day while closed, or again after `PREVIOUS_PASS_MS` when the
+   * last one threw or fell short. The slot is reserved before the pass queues.
    */
   private async passIfDue(
     life: Life,
@@ -348,7 +373,9 @@ export class PreviousAccountWatcher {
         previous.address,
         (l2Token) => l2TokenService(previous.wallet, registered.account, l2Token),
       )
-      if (life === this.life) await this.observe(life, previous, registered, completed)
+      if (life === this.life && !(await this.observe(life, previous, registered, completed))) {
+        pass.failed = true
+      }
     } catch (err) {
       pass.failed = true
       throw err
@@ -381,14 +408,15 @@ export class PreviousAccountWatcher {
 
   /**
    * Reads the balance, which syncs the account's notes, and applies what the check found to the
-   * watch. A record or a refund of the previous account still holding money holds it too.
+   * watch. A record or a refund of the previous account still holding money holds it too. Answers
+   * whether the check was complete.
    */
   private async observe(
     life: Life,
     previous: Previous,
     { account, dust }: Registered,
     passCompleted: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const address = previous.address.toString()
     let balance: bigint | undefined
     try {
@@ -419,9 +447,11 @@ export class PreviousAccountWatcher {
       const next = observeWatch(current ?? openWatch(address, now), observation, now)
       return next === current ? null : next
     })
-    if (life !== this.life) return
-    if (balance !== undefined) this.set({ ...this.state, amount: balance })
-    if (watch) this.publishWatch(watch)
+    if (life === this.life) {
+      if (balance !== undefined) this.set({ ...this.state, amount: balance })
+      if (watch) this.publishWatch(watch)
+    }
+    return observation.completed
   }
 
   private async runMove(
@@ -545,22 +575,7 @@ async function namedOnL1(
 
 /** `txOutcome` over the wallet's node. */
 function outcomeOf(wallet: ObsidionWallet) {
-  const node: OutcomeNode = {
-    getTxReceipt: async (txHash) => {
-      const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
-      return {
-        status: receipt.status,
-        blockNumber: receipt.blockNumber,
-        blockHash: receipt.blockHash?.toString(),
-        executionResult: receipt.executionResult,
-      }
-    },
-    finalizedTimestampMs: async () => {
-      const block = await wallet.node.getBlockData("finalized")
-      if (!block) throw new Error("no finalized block")
-      return Number(block.header.globalVariables.timestamp) * 1000
-    },
-  }
+  const node = walletOutcomeNode(wallet)
   return (txHash: string, expiresAtMs: number) => txOutcome(node, txHash, expiresAtMs)
 }
 

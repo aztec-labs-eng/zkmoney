@@ -5,13 +5,13 @@ import { createExternalState } from "../../lib/externalState"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 /** The saved records; `loading` until the first read lands, `unreadable` while storage refuses to be read. */
-type Records = readonly BackupRotationRecord[] | "loading" | "unreadable"
+export type BackupRotations = readonly BackupRotationRecord[] | "loading" | "unreadable"
 
 /** A record, none, or why none can be told yet. */
 export type BackupRotationState = BackupRotationRecord | null | "loading" | "unreadable"
 
 let store: BackupRotationStore | undefined
-const records = createExternalState<Records>("loading")
+const records = createExternalState<BackupRotations>("loading")
 
 function read(from: BackupRotationStore): void {
   from.list().then(
@@ -51,6 +51,14 @@ export function useBackupRotation(owner?: string): BackupRotationState {
   if (owner === undefined) return current[0] ?? null
   const key = owner.toLowerCase()
   return current.find((record) => record.owner.toLowerCase() === key) ?? null
+}
+
+/** Every rotation record on this device, kept current, whatever the settings flag says. */
+export function useBackupRotations(): BackupRotations {
+  useEffect(() => {
+    getBackupRotationStore()
+  }, [])
+  return useSyncExternalStore(records.subscribe, records.get, records.get)
 }
 
 /** Test seam: drops the page's store so the next read builds one over the current storage. */

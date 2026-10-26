@@ -42,14 +42,18 @@ const h = vi.hoisted(() => {
 vi.mock("../src/features/backupPasskey/previousAccountWatcher", () => ({
   getPreviousAccountWatcher: () => h.watcher,
 }))
-vi.mock("../src/features/backupPasskey/backupRotationStore", () => ({
-  getBackupRotationStore: () => ({
-    list: () => h.list(),
-    onChanged: (listener: (records: unknown[]) => void) => {
+// The page's rotation store runs as it is, over a store whose saved records the test sets.
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  BackupRotationStore: class {
+    list() {
+      return h.list()
+    }
+    onChanged(listener: (records: unknown[]) => void) {
       h.changed.add(listener)
       return () => h.changed.delete(listener)
-    },
-  }),
+    }
+  },
 }))
 vi.mock("../src/ui/PasskeysModal", () => ({
   PasskeysModal: ({ onClose }: { onClose: () => void }) => (
@@ -64,6 +68,7 @@ import {
   PreviousAccountLine,
   resetPreviousAccountLineForTests,
 } from "../src/features/backupPasskey/PreviousAccountLine"
+import { resetBackupRotationStoreForTests } from "../src/features/backupPasskey/backupRotationStore"
 
 const CENT = 10n ** 16n
 const PREVIOUS = `0x${"0a".repeat(32)}`
@@ -127,6 +132,7 @@ beforeEach(() => {
   h.move.mockReset()
   h.refresh.mockClear()
   resetPreviousAccountLineForTests()
+  resetBackupRotationStoreForTests()
 })
 
 afterEach(async () => {
