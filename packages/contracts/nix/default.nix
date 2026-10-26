@@ -36,15 +36,14 @@ let
     }
   );
   toolchainLock = lib.importJSON ./aztec-toolchain/package-lock.json;
+  updateVersions = (lib.importJSON (repo + "/package.json")).scripts.update-versions;
   pinsAgree =
     assert lib.assertMsg (lib.hasInfix "noir: v${noirVersion}\n" aztecPins)
       "nix/default.nix pins nargo ${noirVersion}, Aztec ${aztecVersion} does not";
     assert lib.assertMsg (toolchainLock.packages."node_modules/@aztec/aztec".version == aztecVersion)
       "nix/aztec-toolchain/package-lock.json does not resolve @aztec/aztec ${aztecVersion}";
-    assert lib.assertMsg (
-      builtins.match ".*--newVersion v${lib.escapeRegex aztecVersion}( .*)?" (lib.importJSON (repo + "/package.json")).scripts.update-versions
-      != null
-    ) "nix/default.nix pins Aztec ${aztecVersion}, the root package.json does not";
+    assert lib.assertMsg (builtins.match ".*--newVersion v${lib.escapeRegex aztecVersion}( .*)?" updateVersions != null)
+      "nix/default.nix pins Aztec ${aztecVersion}, the root package.json does not";
     true;
 
   # The release aztec-up installs as internal-bin/nargo.
@@ -117,7 +116,10 @@ let
   gitEntry =
     key:
     lock.gitDeps.${key}
-      or (throw "nargo git dependency ${key} is not in packages/contracts/nix/lock.json; run packages/contracts/nix/update-lock.sh with the packages built with Nix");
+      or (throw (
+        "nargo git dependency ${key} is not in packages/contracts/nix/lock.json; "
+        + "run packages/contracts/nix/update-lock.sh with the packages built with Nix"
+      ));
 
   # Only the files nargo compiles: scripts/build_contracts.sh's target/ and codegen leftovers stay out of the key.
   noirSource =

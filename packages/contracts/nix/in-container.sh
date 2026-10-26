@@ -82,6 +82,8 @@ npm_deps_hash() {
 
 lock() {
   local dirs="$1" entries=() missing key owner repo tag sparse hash npm_hash
+  local fields='ms: builtins.concatStringsSep "" (map (m:
+    "${m.gitKey} ${m.owner} ${m.repo} ${m.tag} ${builtins.concatStringsSep "," m.sparseCheckout}\n") ms)'
   found() {
     local IFS=,
     printf '{%s}' "${entries[*]}"
@@ -89,8 +91,8 @@ lock() {
   npm_hash="$(npm_deps_hash)"
   # Each round hashes the clones reached so far without one; their manifests may name more.
   while :; do
-    missing="$(nix eval --raw -f "$nix_dir/lock.nix" missing --argstr dirs "$dirs" --argstr found "$(found)" --apply \
-      'ms: builtins.concatStringsSep "" (map (m: "${m.gitKey} ${m.owner} ${m.repo} ${m.tag} ${builtins.concatStringsSep "," m.sparseCheckout}\n") ms)')"
+    missing="$(nix eval --raw -f "$nix_dir/lock.nix" missing --argstr dirs "$dirs" --argstr found "$(found)" \
+      --apply "$fields")"
     [ -n "$missing" ] || break
     while read -r key owner repo tag sparse; do
       echo "noir-nix: hashing $key" >&2
@@ -102,7 +104,8 @@ lock() {
         echo "noir-nix: could not fetch $key" >&2
         exit 1
       }
-      entries+=("\"$key\":{\"owner\":\"$owner\",\"repo\":\"$repo\",\"tag\":\"$tag\",\"hash\":\"$hash\",\"sparseCheckout\":[${sparse:+\"${sparse//,/\",\"}\"}],\"deps\":[]}")
+      entries+=("$(printf '"%s":{"owner":"%s","repo":"%s","tag":"%s","hash":"%s","sparseCheckout":[%s],"deps":[]}' \
+        "$key" "$owner" "$repo" "$tag" "$hash" "${sparse:+\"${sparse//,/\",\"}\"}")")
     done <<<"$missing"
   done
   printf '{"aztecToolchainNpmDeps":"%s","gitDeps":%s}\n' "$npm_hash" \

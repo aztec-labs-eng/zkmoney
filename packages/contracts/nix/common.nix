@@ -74,7 +74,8 @@ in
         builtins.genericClosure {
           startSet = [ { key = normalize dir; } ];
           operator =
-            { key }: map (d: { key = normalize "${key}/${d.path}"; }) (lib.filter (d: d ? path) (dependencies root key));
+            { key }:
+            map (d: { key = normalize "${key}/${d.path}"; }) (lib.filter (d: d ? path) (dependencies root key));
         }
       );
     in
