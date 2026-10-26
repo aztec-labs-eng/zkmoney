@@ -3785,7 +3785,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(button("Withdraw funds instead")!.disabled).toBe(false)
     })
 
-    it("holds the boot screen over Home until the account's L1 record answers", async () => {
+    it("keeps the boot screen up until the account's L1 record answers", async () => {
       let stale = (_: boolean) => {}
       h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
 
@@ -3801,7 +3801,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).not.toBeNull()
     })
 
-    it("gives Home the screen once the record outlasts its wait, and keeps it there", async () => {
+    it("shows Home if the record misses its wait, and keeps Home when it answers late", async () => {
       let stale = (_: boolean) => {}
       h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
       await reboot()
@@ -3813,7 +3813,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
-    it("holds the boot screen through a check that fails before the record answers", async () => {
+    it("keeps the boot screen up through a failed check until the record answers", async () => {
       let stale = (_: boolean) => {}
       h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
       act(() => root.unmount())
@@ -3831,7 +3831,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
-    it("never stands in after a boot that opened on Withdraw, nor reports a request there", async () => {
+    it("leaves Home up after a boot on Withdraw, and reports no request there", async () => {
       markUpgradeMovesFunds("0xabc", true)
       let go = (_: string) => {}
       function Nav() {
@@ -3860,7 +3860,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
-    it("never comes back over Home after the new-version prompt", async () => {
+    it("leaves Home up after the new-version prompt", async () => {
       markUpgradeMovesFunds("0xabc", true)
       await reboot()
       expect(choose()).not.toBeNull()
@@ -3873,7 +3873,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
-    it("stands in from boot over a released lock once a later check offered funds", async () => {
+    it("stands in from boot over a released lock when the last check offered funds to move", async () => {
       walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
       markUpgradeMovesFunds("0xabc", true)
 
@@ -3886,7 +3886,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       }
     })
 
-    it("never comes back over Home once it steps aside", async () => {
+    it("leaves Home up through later checks once it steps aside", async () => {
       withTokenService()
       session()
       markUpgradeMovesFunds("0xabc", true)
@@ -3902,7 +3902,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
-    it("reports a request that reaches it, and stays up", async () => {
+    it("reports a dialog request made while it shows, and stays up", async () => {
       markUpgradeMovesFunds("0xabc", true)
       await reboot()
 
@@ -3915,7 +3915,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).not.toBeNull()
     })
 
-    it("keeps Home up once it shows, until the check offers what the probe found", async () => {
+    it("leaves Home up through the check when boot chose Home, then offers what the probe found", async () => {
       withTokenService()
       session()
       let quoted = () => {}
@@ -3938,7 +3938,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).not.toBeNull()
     })
 
-    it("shows the probe's figure from a stale record while it reads what moves", async () => {
+    it("shows the probe's figure while it reads what moves, when a stale record chose it", async () => {
       withTokenService()
       session()
       h.recordStale.mockResolvedValue(true)
@@ -4025,7 +4025,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
-    it("orders boot by this browser's last answer before the stale record", async () => {
+    it("decides boot by this browser's last answer, not a stale record", async () => {
       const { upgradeFirst } = await import("../src/features/migration/upgradeFirst")
       const order = vi.spyOn(upgradeFirst, "recordChecked")
       walletStorage.setItem(`webwallet.upgradeMovesFunds/${BOOTED_PORTAL.toLowerCase()}/0xabc`, "0")
@@ -4054,7 +4054,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).toBeNull()
     })
 
-    it("leaves Home up from boot with no check answered before", async () => {
+    it("leaves Home up from boot with no check answered before and a current record", async () => {
       await record(10n ** 18n)
 
       await reboot()
