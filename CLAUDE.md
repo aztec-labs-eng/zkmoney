@@ -55,6 +55,10 @@ The public root `package.json` is generated from the private root manifest by `p
 
 A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. Do not copy artifacts from a sibling worktree; they may come from other sources.
 
+## Workflow rule: keep the v5 generation pin current
+
+`packages/generation-v5/pin.json` pins the sha256 of the v5 source-generation bundle's `manifest.json`. Any change to a bundle input (`bundleInputs` in `packages/generation-v5/scripts/check.mjs`: `adapter/`, `source.json`, `scripts/build.mjs` and `packages/core/src/types/sourceGeneration.ts`) changes that digest, so the same PR must move the pin. Install the v5 toolchain (`aztec-up install 5.2.0`, then `aztec-up use 6.0.0`), run `pnpm --filter @obsidion/generation-v5 build:bundle`, set `manifestSha256` to the digest it prints, and confirm with `pnpm --filter @obsidion/generation-v5 check:bundle`. Never set the pin to a digest you did not build. `CI — v5 source generation` skips draft PRs, so add the `ci-draft` label to have CI check the pin before review.
+
 ## Workflow rule: run the narrow tests first and the full suite once
 
 Several agents share one host, and a package's full suite uses every core: the web-wallet suite takes about 2 minutes alone and 5 to 7 minutes under load.
