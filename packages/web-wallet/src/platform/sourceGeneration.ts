@@ -148,6 +148,7 @@ async function open(nodeUrl: string, account: ObsidionAccount) {
     l1ChainId: config.l1ChainId,
     network: config.network,
     contracts: rollup.contracts,
+    artifacts: rollup.artifacts,
     proverEnabled: config.proverEnabled,
   })
 }

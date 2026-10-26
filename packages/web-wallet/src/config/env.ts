@@ -5,7 +5,7 @@ import {
   retiredRollupNodes,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
-  type RetiredRollupVersion,
+  type WalletSourceRollup,
   type ConfigVersion,
   type WalletProfileBoot,
   type ResolveWalletProfileInput,
@@ -28,11 +28,7 @@ import {
   PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
-import type {
-  ContractServiceConfig,
-  ContractServiceOptions,
-  OxideEnvProfile,
-} from "@obsidion/core/types"
+import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import type { PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
@@ -88,7 +84,7 @@ export type WebWalletConfig = {
    */
   sourceRollupNodes?: ReadonlyMap<string, string>
   /** The rollups a cutover left, each with its version's contracts. */
-  sourceRollups?: readonly (RetiredRollupVersion & { contracts: ContractServiceConfig })[]
+  sourceRollups?: readonly WalletSourceRollup[]
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
