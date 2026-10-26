@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   pending: [] as Record[],
   notify: vi.fn(),
   settle: vi.fn(),
+  producing: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", () => ({ runMetadataMigration: m.register }))
 vi.mock("@obsidion/sdk", () => ({
@@ -45,6 +46,7 @@ vi.mock("../src/features/withdraw/oldVersionWithdrawals", () => ({
   withdrawalSent: (record: Record) => record.refunds.reduce((sum, f) => sum + BigInt(f.usd), 0n),
   notifyOldVersionWithdrawal: m.notify,
   settleOldVersionWithdrawal: m.settle,
+  setProducingOldVersionWithdrawal: m.producing,
 }))
 
 const { FrozenMetadataMigrationSource } = await import("@obsidion/sdk")
@@ -85,6 +87,7 @@ beforeEach(() => {
   m.saved = []
   m.pending = []
   m.notify.mockReset()
+  m.producing.mockReset()
   m.register.mockReset().mockImplementation(async () => {
     m.order.push("register")
     return { phase: "done" }
@@ -130,6 +133,8 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     })
     expect(m.notify).toHaveBeenCalledTimes(2)
     expect(result).toEqual({ sent: 2n * TIP + 8n * TIP, left: 3n + 6n, hash: "0xl11" })
+    // Process manually stays off the record only while the run sends.
+    expect(m.producing.mock.calls).toEqual([[m.saved[0]!.id], [undefined]])
   })
 
   it("sends nothing when the name claim stops", async () => {

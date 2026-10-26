@@ -11,6 +11,7 @@ import {
   OldVersionWithdrawalStorage,
   useAztecContext,
   useCachedRecords,
+  WITHDRAWAL_DELAYED_THRESHOLD_MS,
   type BroadcastTxState,
   type OldVersionWithdrawal,
 } from "@obsidion/front-core"
@@ -38,6 +39,23 @@ export const pendingRefundIds = (records: readonly OldVersionWithdrawal[]) =>
       r.refunds.filter((f) => !f.l1TxHash && !f.dropped).flatMap((f) => f.ids),
     ),
   )
+
+// The record a zk.money run in this tab is still sending.
+let producing: string | undefined
+
+export function setProducingOldVersionWithdrawal(id: string | undefined) {
+  producing = id
+}
+
+/**
+ * The refund the user may send themselves: the first one no relayer ran, once the withdrawal has
+ * waited as long as a regular withdrawal does before Finalize manually.
+ */
+export function oldVersionRefundOffer(record: OldVersionWithdrawal, now = Date.now()) {
+  if (record.phase !== "sending" || record.id === producing) return undefined
+  if (now - record.startTime < WITHDRAWAL_DELAYED_THRESHOLD_MS) return undefined
+  return record.refunds.find((r) => !r.l1TxHash && !r.dropped)
+}
 
 const BELL = {
   sending: { title: "Withdrawing to Ethereum", icon: "arrow.up.right", severity: "info" },
@@ -121,15 +139,50 @@ export async function settleOldVersionWithdrawal(
         checked.set(refund.l2TxHash, { dropped: true })
     }),
   )
-  const next = await records.update(id, (latest) => {
-    const refunds = latest.refunds.map((refund) => ({ ...refund, ...checked.get(refund.l2TxHash) }))
-    const open = !latest.allSent || refunds.some((refund) => !refund.l1TxHash && !refund.dropped)
-    return {
+  const next = await records.update(id, (latest) =>
+    withPhase({
       ...latest,
-      refunds,
-      phase: open ? "sending" : refunds.some((refund) => refund.l1TxHash) ? "done" : "failed",
-    }
-  })
+      // A refund saved as run since the read stays run.
+      refunds: latest.refunds.map((refund) =>
+        refund.l1TxHash ? refund : { ...refund, ...checked.get(refund.l2TxHash) },
+      ),
+    }),
+  )
+  if (next && next.phase !== "sending") await notifyOldVersionWithdrawal(next)
+  return next
+}
+
+function withPhase(record: OldVersionWithdrawal): OldVersionWithdrawal {
+  const { refunds } = record
+  const open = !record.allSent || refunds.some((refund) => !refund.l1TxHash && !refund.dropped)
+  return {
+    ...record,
+    phase: open ? "sending" : refunds.some((refund) => refund.l1TxHash) ? "done" : "failed",
+  }
+}
+
+/**
+ * Saves the refund the user sent themselves as run, whatever L2 made of its broadcast. No run sends
+ * the record anymore, since the offer skips one that does, so no refund joins it after this.
+ */
+export async function noteSelfRefunded(
+  id: string,
+  refund: OldVersionWithdrawal["refunds"][number],
+  l1TxHash: Hex,
+) {
+  const records = getOldVersionWithdrawalStore()
+  await records.load()
+  const to = records.get(id)?.to as Address | undefined
+  if (to) await noteRefundedSavingsMoves(refund.deposits ?? [], to, l1TxHash)
+  const next = await records.update(id, (latest) =>
+    withPhase({
+      ...latest,
+      allSent: true,
+      refunds: latest.refunds.map((r) =>
+        r.l2TxHash === refund.l2TxHash ? { ...r, l1TxHash, dropped: undefined } : r,
+      ),
+    }),
+  )
   if (next && next.phase !== "sending") await notifyOldVersionWithdrawal(next)
   return next
 }

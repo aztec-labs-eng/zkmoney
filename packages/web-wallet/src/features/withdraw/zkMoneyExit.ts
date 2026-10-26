@@ -15,6 +15,7 @@ import {
   getOldVersionWithdrawalStore,
   notifyOldVersionWithdrawal,
   pendingRefundIds,
+  setProducingOldVersionWithdrawal,
   settleOldVersionWithdrawal,
   withdrawalSent,
 } from "./oldVersionWithdrawals"
@@ -131,6 +132,7 @@ export function zkMoneyExit(): ZkMoneyExit {
       }
       let sent = 0
       let left = 0n
+      setProducingOldVersionWithdrawal(base.id)
       try {
         // Main first, then Savings, which pays out its own token.
         for (const ws of [
@@ -165,6 +167,7 @@ export function zkMoneyExit(): ZkMoneyExit {
           left += usd(ws, result.stranded + result.waiting)
         }
       } finally {
+        setProducingOldVersionWithdrawal(undefined)
         // A stopped run sends no more, so its record can end once its refunds do.
         if (sent) await records.update(base.id, (record) => ({ ...record, allSent: true }))
       }
