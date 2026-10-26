@@ -60,6 +60,7 @@ import {
   type ObsidionAccount,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts"
+import type { L2BlockTag, L2TipId } from "@aztec/stdlib/block"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
 import { TxHash } from "@aztec/stdlib/tx"
 import {
@@ -169,8 +170,39 @@ const l1Chain = (id: number): Chain =>
     name: `Chain ${id}`,
   }
 
+/**
+ * `node` with its chain tips held at the tip given to `hold`. A frozen source refunds what its freeze
+ * archive holds, so its PXE stops there, and its synced state and cached node reads stay valid.
+ */
+function holdableNode(node: AztecNode) {
+  let held: L2TipId | undefined
+  const cap = (tip: L2TipId) => (held && tip.block.number > held.block.number ? held : tip)
+  const proxy = new Proxy(node, {
+    get(target, key, receiver) {
+      if (key === "getChainTips")
+        return async () => {
+          const tips = await target.getChainTips()
+          if (!held) return tips
+          return {
+            proposed: tips.proposed.number > held.block.number ? held.block : tips.proposed,
+            checkpointed: cap(tips.checkpointed),
+            proven: cap(tips.proven),
+            finalized: cap(tips.finalized),
+          }
+        }
+      if (key === "getBlockNumber")
+        return async (tip?: L2BlockTag) => {
+          const number = await target.getBlockNumber(tip)
+          return held && number > held.block.number ? held.block.number : number
+        }
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  return { node: proxy, hold: (tip: L2TipId | undefined) => void (held = tip) }
+}
+
 export const open: SourceGenerationModule["open"] = async (params) => {
-  const node = createNode(params.nodeUrl, params.nodeApiKey)
+  const { node, hold } = holdableNode(createNode(params.nodeUrl, params.nodeApiKey))
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), undefined)
   let wallet: ObsidionWallet
@@ -204,6 +236,7 @@ export const open: SourceGenerationModule["open"] = async (params) => {
     l1ChainId: params.l1ChainId,
     masterSecret: Fr.fromString(params.account.secretKey),
     rollupAddress: rollupAddress.toString(),
+    hold,
   })
 }
 
@@ -215,6 +248,7 @@ function session(o: {
   l1ChainId: number
   masterSecret: Fr
   rollupAddress: string
+  hold: (tip: L2TipId | undefined) => void
 }): SourceGenerationSession {
   const { wallet, account, client } = o
   const portalOf = (tuple: OxideEnvTuple) =>
@@ -281,6 +315,40 @@ function session(o: {
         }),
       )
     ).flat()
+  // A freeze is final, so each portal's freeze tip is read once. A live portal needs the tip, so
+  // once one is seen the session never holds.
+  const freezeTips = new Map<string, L2TipId>()
+  let live = false
+  let held: L2TipId | undefined
+  /** Holds the PXE at the latest freeze among the frozen portals the session reads. */
+  const holdAtFreeze = async (tuple: OxideEnvTuple) => {
+    if (live) return
+    const key = tuple.portal.toLowerCase()
+    let tip = freezeTips.get(key)
+    if (!tip) {
+      const portal = portalOf(tuple)
+      if (!(await portal.isFrozen())) {
+        live = true
+        return o.hold((held = undefined))
+      }
+      const block = await wallet.node.getBlockData({ archive: await portal.getFreezeArchive() })
+      if (!block) throw new Error("The source freeze archive has no block")
+      const [checkpoint] = await wallet.node.getCheckpointsData({
+        from: block.checkpointNumber,
+        limit: 1,
+      })
+      if (!checkpoint) throw new Error("The source freeze checkpoint has no data")
+      tip = {
+        block: {
+          number: block.header.globalVariables.blockNumber,
+          hash: block.blockHash.toString(),
+        },
+        checkpoint: { number: block.checkpointNumber, hash: checkpoint.header.hash().toString() },
+      }
+      freezeTips.set(key, tip)
+    }
+    if (!held || tip.block.number > held.block.number) o.hold((held = tip))
+  }
   // Sponsored calls run with the deployment's ClaimFPC as msg_sender, so the notes they mint for
   // the account are tagged with it. A new PXE finds those notes only with the FPC as a sender.
   const registerClaimFpc = async (tuple: OxideEnvTuple) => {
@@ -355,6 +423,7 @@ function session(o: {
     )
     const portal = portalOf(tuple)
     if (!open.length || !(await portal.isFrozen())) return []
+    await holdAtFreeze(tuple)
     await atFrozenAnchor(tuple)
     const freezeEnd = await wallet.node.getBlockData({ archive: await portal.getFreezeArchive() })
     if (!freezeEnd) throw new Error("The source freeze archive has no block")
@@ -402,6 +471,7 @@ function session(o: {
     history: (scan) =>
       takeTurn(async () => {
         const { tuple } = scan
+        await holdAtFreeze(tuple)
         const tokenService = await prepareSipaScan(scan)
         setActiveNetworkId(o.rollupAddress)
         const items = new Map<string, string>()
@@ -618,6 +688,7 @@ function session(o: {
       }),
 
     async balance({ tuple }) {
+      await holdAtFreeze(tuple)
       await registerClaimFpc(tuple)
       const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
       return (await (await TokenService.create(wallet, account, token)).getBalance()).toString()
@@ -625,6 +696,7 @@ function session(o: {
 
     async sipaSources(scan) {
       const { tuple } = scan
+      await holdAtFreeze(tuple)
       await prepareSipaScan(scan)
       const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
       const events = await fetchSipaEvents(wallet, token, account.getAddress())
@@ -658,6 +730,7 @@ function session(o: {
     },
 
     async savingsMoves({ tuple }) {
+      await holdAtFreeze(tuple)
       await registerClaimFpc(tuple)
       await TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
       const source = createWithdrawEventSource({
@@ -682,6 +755,7 @@ function session(o: {
 
     // Mirrors v5's `frozenSourceSummary`, and also sums what the waiting deposits hold.
     async frozenSummary({ tuple, depositDescriptors, paylinkRows }) {
+      await holdAtFreeze(tuple)
       await registerClaimFpc(tuple)
       const portal = portalOf(tuple)
       if (!(await portal.isFrozen())) return undefined
@@ -742,6 +816,7 @@ function session(o: {
     async refundRuntime({ tuple, tipRecipient, depositDescriptors, paylinkRows }) {
       if (!tuple.plainWithdrawalExecutor)
         throw new Error("The frozen source has no withdrawal executor")
+      await holdAtFreeze(tuple)
       await registerClaimFpc(tuple)
       const portal = portalOf(tuple)
       const teeSigner = await loadTeeSigner(
