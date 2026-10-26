@@ -457,23 +457,23 @@ export function worstPaylinkDepositMarginal(): ClaimFpcMeasuredTx {
   )
 }
 
-/** What every claim emits: the escrow holds one deposit note and pays it out whole, so the inner
- * transfer spends one note with no change; plus the recipient's claim authwit, the paylink
- * replay nullifier and the Transfer event. */
+/** What every claim emits: the inner transfer pays out the escrow's one deposit note whole, and the
+ * token still creates a 0 change note, whose log is random but as long as a delivery log; plus the
+ * recipient's claim authwit, the paylink replay nullifier and the Transfer event. */
 const claimStructuralEffects = (): SideEffects =>
   mergeEffects(
     {
       nullifiers: 3,
-      noteHashes: 1,
-      privateLogEmittedLengths: [DELIVERY_LOG_LENGTH],
+      noteHashes: 2,
+      privateLogEmittedLengths: [DELIVERY_LOG_LENGTH, DELIVERY_LOG_LENGTH],
       l2ToL1Msgs: 0,
     },
     transferEventEffects(),
   )
 
-/** The DA a claim publishes: the recipient's note and the spent escrow note. */
+/** The DA a claim publishes: the recipient's note, the escrow's change and the spent escrow note. */
 const claimPublishDaEffects = () =>
-  publishDaEffects({ teeNotes: 1, requiredNullifiers: 1, withdrawalMessageHashes: 0 })
+  publishDaEffects({ teeNotes: 2, requiredNullifiers: 1, withdrawalMessageHashes: 0 })
 
 /** A direct claim's whole tx: the claim window is checked privately, so it has no public calls. */
 export function paylinkClaimTxGas(base: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
@@ -485,14 +485,11 @@ export function paylinkClaimTxGas(base: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx 
   )
 }
 
-/** What a claim may emit on top of that: a dust-topped escrow can add a change note, and the first
- * transfer call can pull its per-call maxima (the deposit note always covers the amount, so the
- * ladder never recurses). */
+/** What a claim may emit on top of that: the first transfer call can pull its per-call maxima (the
+ * deposit note always covers the amount, so the ladder never recurses). */
 const claimWorstExtraEffects = (): SideEffects => ({
+  ...NO_EFFECTS,
   nullifiers: SPEND_LADDER.initialNotes - 1 + SPEND_LADDER.initialDeposits,
-  noteHashes: 1,
-  privateLogEmittedLengths: [DELIVERY_LOG_LENGTH],
-  l2ToL1Msgs: 0,
 })
 
 /** paylink_email.claim enqueues the OidcKeyRegistry `assert_valid` view; its exit does too. */

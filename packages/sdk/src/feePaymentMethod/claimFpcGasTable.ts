@@ -36,8 +36,8 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     l2Gas: 872175,
   },
   "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]": {
-    daGas: 3648,
-    l2Gas: 599600,
+    daGas: 4256,
+    l2Gas: 611300,
   },
   "sponsor[authorize_intents,paylink_direct.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]": {
     daGas: 7232,
@@ -48,12 +48,12 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     l2Gas: 685200,
   },
   "sponsor[authorize_intents,paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 2560,
-    l2Gas: 840011,
+    daGas: 3232,
+    l2Gas: 864286,
   },
   "sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]": {
-    daGas: 3584,
-    l2Gas: 868410,
+    daGas: 4192,
+    l2Gas: 890185,
   },
   "sponsor[authorize_intents,paylink_email.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]": {
     daGas: 7232,
@@ -92,20 +92,20 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     l2Gas: 678112,
   },
   "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 1952,
-    l2Gas: 752451,
+    daGas: 2624,
+    l2Gas: 776726,
   },
   "sponsor[paylink_direct.claim_with_withdrawal,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 3744,
-    l2Gas: 812526,
+    daGas: 4352,
+    l2Gas: 834301,
   },
   "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 4416,
-    l2Gas: 867263,
+    daGas: 5024,
+    l2Gas: 889038,
   },
   "sponsor[paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 1952,
-    l2Gas: 787436,
+    daGas: 2624,
+    l2Gas: 811711,
   },
   "subscribe[nameClaim,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]": {
     daGas: 1408,
