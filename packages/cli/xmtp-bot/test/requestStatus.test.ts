@@ -1,0 +1,37 @@
+import { afterAll, describe, expect, it, vi } from "vitest"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
+import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
+import { botRequests, watchRequestStatus } from "../src/pipeline/mount.ts"
+
+const dir = mkdtempSync(join(tmpdir(), "xmtp-bot-status-"))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+describe("request status", () => {
+  it("reports a decline only once it is saved, and the retry that lands reports it once", async () => {
+    const path = join(dir, "store.json")
+    const { kv } = new FileStorageAdapter(path)
+    const requests = botRequests(kv, createActivity({ kv, networkId: () => undefined }))
+    await requests.add({
+      id: "r1",
+      contactTag: "alice",
+      amount: 1,
+      asset: "USD",
+      direction: "incoming",
+      status: "pending",
+      createdAt: 1,
+      kind: "contact",
+    })
+    const onStatus = vi.fn()
+    watchRequestStatus(requests, onStatus)
+    // A directory where the temp file goes makes the write fail.
+    mkdirSync(`${path}.tmp`)
+    await expect(requests.decline("r1")).rejects.toThrow()
+    expect(onStatus).not.toHaveBeenCalled()
+    rmSync(`${path}.tmp`, { recursive: true })
+    await requests.decline("r1")
+    expect(onStatus.mock.calls).toEqual([["r1", "declined", undefined]])
+  })
+})

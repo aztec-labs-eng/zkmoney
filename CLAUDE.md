@@ -247,18 +247,25 @@ earns you sdk. Depends on contracts (and therefore core).
 services (relayer, gateway), pure data transforms and domain services that don't call contracts.
 Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
 call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
-`derived`, `batch`, the catch-up flag, persistent stores over a sync `KvStore`, error codes, and
-the task runtime `startRuntime`) and the domain stores built on them (`balances`, read by the views
-as bigint through `useAssetContext().balances`; `activity`), which run without React. Background
-work is a runtime task with a boot stage, a cadence and persisted backoff, never a `*Mount`
-component; web starts the runtime on unlock (`useWalletRuntime`). The React contexts, hooks and
-mounts still here predate that; new view code reads engine state through
+`derived`, `batch`, the catch-up flag, the ticking `clock`, persistent stores over a sync `KvStore`,
+error codes, and the task runtime `startRuntime`), the domain stores built on them (`balances`,
+read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
+stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
+only through `requestTransition`), and the pure
+selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
+`selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
+inputs. Background work is a runtime task with a boot stage, a cadence and persisted backoff, never
+a `*Mount` component; web starts the runtime on unlock (`useWalletRuntime`). The React contexts,
+hooks and mounts still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
 **5. `web-wallet/src/`** — The browser wallet app. The `web-wallet/src/platform/` subtree holds the
 browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP); the rest of `src/` is the
 React app surface that composes front-core services with those adapters. Top of the stack — nothing
-imports from here.
+imports from here. Feed rows render from `selectFeed` items (`ui/activity/`), and
+`ActivityDetailHost` owns every detail and exit sheet a row opens, plus the router deep links into
+them. Migrated views take their words from a colocated `Foo.copy.ts` (a plain object, `as const`)
+and fill `{placeholders}` with `fmt` (`src/lib/fmt.ts`), which type-checks them.
 
 ### Where the config-client leaf sits
 
@@ -345,8 +352,9 @@ never the reverse.
 - `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
   (node RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC,
   not contract interaction — it stays in front-core.
-- `BridgeActivityFeed` — in-memory aggregator merging the SIPA-deposit and withdrawal stores into a
-  unified subscribe-able list. Pure orchestration over storage.
+- `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
+  moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
+  over records, node-tested.
 
 **Belongs in `sdk`:**
 

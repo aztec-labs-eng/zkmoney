@@ -4,6 +4,7 @@ export default migrated({
   tsconfigRootDir: import.meta.dirname,
   engine: [
     "src/engine/**/*.ts",
+    "src/core/paymentRequest/requestLinkMint.ts",
     "src/core/services/transactions/TransferEventScanner.ts",
     "src/core/services/transactions/WalletSyncCoordinator.ts",
   ],
@@ -12,6 +13,7 @@ export default migrated({
     "test/engine/**/*.ts",
     "test/hooks/useStore.test.tsx",
     "test/core/failureReason.test.ts",
+    "test/paymentRequest/requestLinkMint.test.ts",
     "test/services/transactions/transferScanCommit.test.ts",
     "test/services/transactions/TransferEventScanner.test.ts",
     "test/services/transactions/WalletSyncCoordinator.test.ts",

@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom"
 import {
   recentContacts,
   useContactsDirectory,
+  useStore,
+  type ContactActivitySources,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
 import {
@@ -21,11 +23,13 @@ import { useBack } from "../../ui/hooks"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { REQUESTS_PATH } from "../requests/nonContactView"
 import { TagSearchBar } from "./TagSearchBar"
-import { useContactActivity } from "./useContactActivity"
 import { useNotUpgradedTags } from "./useNotUpgradedTags"
+import { contactActivity } from "../../ui/activity/feedSources"
 import emptyArt from "../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsEntry } from "../requests/NonContactRequestsScreen"
+
+const NO_SOURCES: ContactActivitySources = {}
 
 function ContactGroup({ label, contacts, phone, notUpgraded }: {
   label: string
@@ -73,7 +77,9 @@ export function ContactsScreen() {
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
   const back = useBack(REQUESTS_PATH)
-  const sources = useContactActivity(phone)
+  const all = useStore(contactActivity())
+  // Only the phone layout lists recent contacts.
+  const sources = phone ? all : NO_SOURCES
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
   const notUpgraded = useNotUpgradedTags(
     useMemo(() => contacts.filter((c) => c.addressKind === "aztec-l2").map((c) => c.tag), [contacts]),

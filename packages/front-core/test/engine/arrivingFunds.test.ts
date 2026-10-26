@@ -4,18 +4,15 @@
  */
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import type {
-  SIPADepositRecord,
-  SavingsMoveRecord,
-  Transaction,
-  WithdrawalPhase,
-  WithdrawalRecord,
-} from "@obsidion/front-core"
-import { arrivingFunds } from "../src/ui/screens/arrivingFunds"
+import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { WithdrawalPhase, WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { SavingsMoveRecord } from "../../src/core/services/savings/types"
+import type { Transaction } from "../../src/types/transactions"
+import { arrivingFunds } from "../../src/engine/activityFeed"
 
 const E18 = 10n ** 18n
 const SIPA = `0x${"5a".repeat(20)}` as const
-const none = { deposits: [], burns: [], moves: [], transactions: [] }
+const none = { deposits: [], burns: [], moves: [], rows: [] }
 
 const deposit = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
   ({ sipaAddress: SIPA, phase: "broadcast", amount: "800", ...patch } as SIPADepositRecord)
@@ -60,7 +57,7 @@ const moveBurn = (phase: WithdrawalPhase = "l2_mined"): WithdrawalRecord =>
 const mined = [moveBurn()]
 
 const claim = (status: Transaction["status"], action: string = PaylinkActionEnum.CLAIM) =>
-  ({ action, status, token: { amount: 25, decimals: 18 } } as unknown as Transaction)
+  ({ action, status, amountAtomic: 25n * E18, token: { decimals: 18 } } as unknown as Transaction)
 
 describe("arrivingFunds", () => {
   it("counts a deposit from its sweep, at its net, until it is claimed", () => {
@@ -176,9 +173,9 @@ describe("arrivingFunds", () => {
   })
 
   it("counts a link claim while its transaction is pending, and no send", () => {
-    expect(arrivingFunds({ ...none, transactions: [claim("pending")] }).main).toBe(25n * E18)
-    expect(arrivingFunds({ ...none, transactions: [claim("success")] }).main).toBe(0n)
-    expect(arrivingFunds({ ...none, transactions: [claim("pending", "send")] }).main).toBe(0n)
+    expect(arrivingFunds({ ...none, rows: [claim("pending")] }).main).toBe(25n * E18)
+    expect(arrivingFunds({ ...none, rows: [claim("success")] }).main).toBe(0n)
+    expect(arrivingFunds({ ...none, rows: [claim("pending", "send")] }).main).toBe(0n)
   })
 })
 
